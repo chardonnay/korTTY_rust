@@ -260,7 +260,7 @@ fn journal_screenshot_edit_retains_recovery_and_does_not_overwrite_a_substitute(
 
 #[test]
 fn journal_screenshot_edit_never_clobbers_a_file_arriving_in_either_publication_gap() {
-    for during_rollback in [false, true] {
+    fn check_case(during_rollback: bool) {
         let fixture = Fixture::new(XML);
         let edit = fixture
             .draft()
@@ -299,4 +299,6 @@ fn journal_screenshot_edit_never_clobbers_a_file_arriving_in_either_publication_
             fixture.png
         );
     }
+    check_case(false);
+    check_case(true);
 }
