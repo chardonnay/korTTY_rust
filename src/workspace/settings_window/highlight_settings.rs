@@ -3,6 +3,7 @@ use std::fmt;
 use iced::widget::{button, checkbox, column, pick_list, row, text};
 use iced::{Alignment, Element, Length, Task, window};
 
+use super::super::dialog_design::keyboard_table;
 use super::{Desktop, Dialog, Message, Section, Setting, Workspace, highlighted};
 use crate::workspace::highlight;
 
@@ -135,6 +136,7 @@ impl Workspace {
             pick_list(options, Some(selected), move |choice: Choice| {
                 message(Edit::DefaultSet(choice.id))
             })
+            .keyboard_navigation(iced::widget::Id::new("settings-highlighting-default"))
             .width(Length::Fill)
             .into()
         } else {
@@ -147,35 +149,63 @@ impl Workspace {
             Setting::Highlighting,
             column![
                 text(Setting::Highlighting.label()).size(16),
-                checkbox(draft.enabled)
-                    .label("Enable terminal highlighting")
-                    .on_toggle(move |enabled| message(Edit::Enabled(enabled))),
-                checkbox(draft.alternate_screen)
-                    .label("Highlight full-screen applications")
-                    .on_toggle_maybe(
-                        draft
-                            .enabled
-                            .then_some(move |enabled| message(Edit::AlternateScreen(enabled)))
-                    ),
+                dialog.action(
+                    Setting::Highlighting,
+                    checkbox(draft.enabled)
+                        .label("Enable terminal highlighting")
+                        .on_toggle(move |enabled| message(Edit::Enabled(enabled))),
+                    Some(message(Edit::Enabled(!draft.enabled))),
+                    false
+                ),
+                keyboard_table::action(
+                    checkbox(draft.alternate_screen)
+                        .label("Highlight full-screen applications")
+                        .on_toggle_maybe(
+                            draft
+                                .enabled
+                                .then_some(move |enabled| message(Edit::AlternateScreen(enabled)))
+                        )
+                        .into(),
+                    draft
+                        .enabled
+                        .then_some(message(Edit::AlternateScreen(!draft.alternate_screen))),
+                    false
+                ),
                 row![
                     text("Default rule set"),
                     default,
-                    button("Edit Rules…").on_press_maybe(
+                    keyboard_table::action(
+                        button("Edit Rules…")
+                            .on_press_maybe(
+                                self.clipboard
+                                    .policy
+                                    .problem
+                                    .is_none()
+                                    .then_some(message(Edit::OpenRules))
+                            )
+                            .into(),
                         self.clipboard
                             .policy
                             .problem
                             .is_none()
-                            .then_some(message(Edit::OpenRules))
+                            .then_some(message(Edit::OpenRules)),
+                        true,
                     ),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
-                checkbox(triggers_allowed && draft.triggers_enabled)
-                    .label("Allow rule notifications and reviewed snippet requests")
-                    .on_toggle_maybe(
-                        (draft.enabled && triggers_allowed)
-                            .then_some(move |enabled| message(Edit::Triggers(enabled)))
-                    ),
+                keyboard_table::action(
+                    checkbox(triggers_allowed && draft.triggers_enabled)
+                        .label("Allow rule notifications and reviewed snippet requests")
+                        .on_toggle_maybe(
+                            (draft.enabled && triggers_allowed)
+                                .then_some(move |enabled| message(Edit::Triggers(enabled)))
+                        )
+                        .into(),
+                    (draft.enabled && triggers_allowed)
+                        .then_some(message(Edit::Triggers(!draft.triggers_enabled))),
+                    false
+                ),
                 (!triggers_allowed).then(|| text("Rule actions are disabled by policy.").size(13)),
             ]
             .spacing(8),

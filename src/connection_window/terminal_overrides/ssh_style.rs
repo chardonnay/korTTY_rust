@@ -84,20 +84,22 @@ impl Draft {
                 .or(inherited)
         };
         column![
-            field("Theme", theme).map(form::Edit::Terminal),
-            field("Font family", self.ssh_font_family(font, own)).map(form::Edit::Terminal),
-            field(
+            enabled_field("Theme", theme, own).map(form::Edit::Terminal),
+            enabled_field("Font family", self.ssh_font_family(font, own), own)
+                .map(form::Edit::Terminal),
+            enabled_field(
                 "Font size",
                 quantity(
                     &size,
                     size_input,
                     i64::from(MIN_TERMINAL_FONT)..=i64::from(MAX_TERMINAL_FONT),
                     own.then_some(Edit::FontSize),
-                )
+                ),
+                own,
             )
             .map(form::Edit::Terminal),
             rule::horizontal(1),
-            labeled(
+            labeled_enabled(
                 "Text color",
                 picker
                     .view(
@@ -105,9 +107,10 @@ impl Draft {
                         appearance_color(0, defaults.foreground),
                         own
                     )
-                    .map(form::Edit::ColorPicker)
+                    .map(form::Edit::ColorPicker),
+                own,
             ),
-            labeled(
+            labeled_enabled(
                 "Background color",
                 picker
                     .view(
@@ -115,7 +118,8 @@ impl Draft {
                         appearance_color(1, defaults.background),
                         own
                     )
-                    .map(form::Edit::ColorPicker)
+                    .map(form::Edit::ColorPicker),
+                own,
             ),
             ssh_checkbox(
                 "Enable terminal colors",
@@ -278,6 +282,7 @@ pub(in crate::connection_window) fn ssh_checkbox<'a, Message: Clone + 'a>(
     let checkbox = checkbox(value)
         .label(label)
         .text_size(13)
+        .style(dialog_design::form_checkbox)
         .on_toggle_maybe(own.then_some(move |value| edit(Some(value))));
     let inherit = (own && selected.is_some()).then(|| edit(None));
     row![
@@ -300,11 +305,37 @@ fn field<'a>(label: &'static str, control: impl Into<Element<'a, Edit>>) -> Elem
     labeled(label, control.into())
 }
 
+fn enabled_field<'a>(
+    label: &'static str,
+    control: impl Into<Element<'a, Edit>>,
+    enabled: bool,
+) -> Element<'a, Edit> {
+    labeled_enabled(label, control.into(), enabled)
+}
+
 fn labeled<'a, M: 'a>(label: &'static str, control: Element<'a, M>) -> Element<'a, M> {
-    row![text(label).size(13).width(LABEL_WIDTH), control]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+    labeled_enabled(label, control, true)
+}
+
+fn labeled_enabled<'a, M: 'a>(
+    label: &'static str,
+    control: Element<'a, M>,
+    enabled: bool,
+) -> Element<'a, M> {
+    row![
+        text(label)
+            .size(13)
+            .width(LABEL_WIDTH)
+            .style(move |theme| if enabled {
+                text::default(theme)
+            } else {
+                text::secondary(theme)
+            }),
+        control
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn input<'a>(

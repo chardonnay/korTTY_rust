@@ -146,7 +146,17 @@ impl Form {
     }
 }
 
+pub(super) fn form_name_id(target: Option<&iced::widget::Id>) -> iced::widget::Id {
+    target
+        .cloned()
+        .unwrap_or_else(|| "settings-theme-name".into())
+}
+
 impl Editor {
+    pub(super) fn form_open(&self) -> bool {
+        self.form.is_some()
+    }
+
     pub(super) fn editing(&self) -> bool {
         self.form.is_some() || self.deletion.is_some() || self.exchange.open()
     }
@@ -361,12 +371,33 @@ impl Editor {
         }
         let list = column![
             container(scrollable(choices).height(260)).style(container::bordered_box),
-            button("Add")
-                .width(Length::Fill)
-                .on_press_maybe(themes.can_add().then_some(Edit::New)),
-            button("Edit")
-                .width(Length::Fill)
-                .on_press_maybe(selected.is_some().then_some(Edit::Modify)),
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button("Add")
+                    .width(Length::Fill)
+                    .on_press_maybe(themes.can_add().then_some(Edit::New))
+                    .into(),
+                themes.can_add().then_some(Edit::New),
+                true,
+                Some(
+                    target
+                        .cloned()
+                        .unwrap_or(iced::widget::Id::new("settings-theme-add"))
+                ),
+            ),
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button("Edit")
+                    .width(Length::Fill)
+                    .on_press_maybe(selected.is_some().then_some(Edit::Modify))
+                    .into(),
+                selected.is_some().then_some(Edit::Modify),
+                true,
+                Some(
+                    target
+                        .filter(|_| !themes.can_add())
+                        .cloned()
+                        .unwrap_or(iced::widget::Id::new("settings-theme-edit"))
+                ),
+            ),
             button("Duplicate").width(Length::Fill).on_press_maybe(
                 (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate)
             ),
@@ -457,10 +488,9 @@ impl Editor {
             .size(20),
             field(
                 "Name",
-                crate::settings_search::mark_input(
-                    text_input("Theme name", &form.name).on_input(Edit::Name),
-                    target,
-                ),
+                text_input("Theme name", &form.name)
+                    .on_input(Edit::Name)
+                    .id(form_name_id(target)),
             ),
             field(
                 "Font family",

@@ -22,6 +22,8 @@ pub(crate) fn view<'a, Message: 'a>(
         content,
         on_key,
         id: None,
+        forward_key_events: true,
+        enabled: true,
     })
 }
 
@@ -34,6 +36,33 @@ pub(crate) fn view_with_id<'a, Message: 'a>(
         content,
         on_key,
         id: Some(id),
+        forward_key_events: true,
+        enabled: true,
+    })
+}
+
+/// Own list input while allowing explicitly focused child controls to handle their keys.
+pub(crate) fn control_with_id<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    id: Id,
+    on_key: impl Fn(&Key, keyboard::Modifiers, bool) -> TableKey<Message> + 'a,
+) -> Element<'a, Message> {
+    control_with_id_enabled(content, id, true, on_key)
+}
+
+/// Retain child widget state while disabling table focus and keyboard actions.
+pub(crate) fn control_with_id_enabled<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    id: Id,
+    enabled: bool,
+    on_key: impl Fn(&Key, keyboard::Modifiers, bool) -> TableKey<Message> + 'a,
+) -> Element<'a, Message> {
+    Element::new(Table {
+        content,
+        on_key,
+        id: Some(id),
+        forward_key_events: false,
+        enabled,
     })
 }
 
@@ -67,6 +96,8 @@ pub(crate) fn action_with_id<'a, Message: Clone + 'a>(
         content,
         on_key,
         id,
+        forward_key_events: true,
+        enabled: true,
     })
 }
 
@@ -74,10 +105,24 @@ struct Table<'a, Message, OnKey> {
     content: Element<'a, Message>,
     on_key: OnKey,
     id: Option<Id>,
+    forward_key_events: bool,
+    enabled: bool,
 }
 
 #[derive(Default)]
-struct Focus(bool);
+struct Focus(bool, Option<Id>);
+
+struct ChildFocus(bool);
+
+impl Operation for ChildFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.0 |= state.is_focused();
+    }
+}
 
 impl Focusable for Focus {
     fn is_focused(&self) -> bool {
@@ -102,7 +147,7 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Focus::default())
+        tree::State::new(Focus(false, self.id.clone()))
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -110,7 +155,16 @@ where
     }
 
     fn diff(&self, tree: &mut Tree) {
+        if tree.state.downcast_ref::<Focus>().1 != self.id {
+            // A different action must not inherit focus or a pending pointer press.
+            tree.state = self.state();
+            tree.children = self.children();
+            return;
+        }
         tree.diff_children(&[&self.content]);
+        if !self.enabled {
+            tree.state.downcast_mut::<Focus>().unfocus();
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -135,11 +189,13 @@ where
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        operation.focusable(
-            self.id.as_ref(),
-            layout.bounds(),
-            tree.state.downcast_mut::<Focus>(),
-        );
+        if self.enabled {
+            operation.focusable(
+                self.id.as_ref(),
+                layout.bounds(),
+                tree.state.downcast_mut::<Focus>(),
+            );
+        }
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -160,7 +216,8 @@ where
         let before = focus.0;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                focus.0 = cursor.is_over(layout.bounds()) && cursor.is_over(*viewport);
+                focus.0 =
+                    self.enabled && cursor.is_over(layout.bounds()) && cursor.is_over(*viewport);
             }
             Event::Window(window::Event::Unfocused) => focus.unfocus(),
             _ => {}
@@ -168,7 +225,23 @@ where
         if before != focus.0 {
             shell.request_redraw();
         }
+        let keyboard_event = matches!(
+            event,
+            Event::Keyboard(
+                keyboard::Event::KeyPressed { .. } | keyboard::Event::KeyReleased { .. }
+            )
+        );
+        let mut child_focus = ChildFocus(false);
+        if !self.forward_key_events && keyboard_event {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                &mut child_focus,
+            );
+        }
         if focus.0
+            && !child_focus.0
             && !shell.is_event_captured()
             && let Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
@@ -184,6 +257,9 @@ where
             shell.capture_event();
             return;
         }
+        if !self.forward_key_events && !child_focus.0 && keyboard_event {
+            return;
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -194,6 +270,24 @@ where
             shell,
             viewport,
         );
+        if matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) {
+            // A header action can share the click with its table. Only the more
+            // specific focused control should receive the subsequent key.
+            let mut child = ChildFocus(false);
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                &mut child,
+            );
+            if child.0 && tree.state.downcast_ref::<Focus>().0 {
+                tree.state.downcast_mut::<Focus>().unfocus();
+                shell.request_redraw();
+            }
+        }
     }
 
     fn draw(
@@ -215,7 +309,8 @@ where
             cursor,
             viewport,
         );
-        if tree.state.downcast_ref::<Focus>().0
+        if self.enabled
+            && tree.state.downcast_ref::<Focus>().0
             && let Some(bounds) = layout.bounds().intersection(viewport)
         {
             renderer.fill_quad(

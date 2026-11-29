@@ -202,6 +202,9 @@ impl Workspace {
                 return Task::none();
             }
         };
+        if let Some(window) = self.windows.get_mut(&source) {
+            window.notice = None;
+        }
         self.show_sftp_window(Some(source), state, started, incognito)
     }
 

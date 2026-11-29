@@ -120,6 +120,9 @@ impl Editor {
             pick_list(Backend::ALL, Some(backend), move |backend| {
                 message(Edit::Backend(backend))
             })
+            .keyboard_navigation(
+                reveal.control_id(Setting::Knowledge(KnowledgeSetting::VectorStorage)),
+            )
             .dismiss_on_escape()
         } else {
             text(backend.to_string()).into()
@@ -147,6 +150,9 @@ impl Editor {
                 pick_list(choices, selected, move |choice: CredentialChoice| {
                     message(Edit::VaultKey((!choice.id.is_empty()).then_some(choice.id)))
                 })
+                .keyboard_navigation(
+                    reveal.control_id(Setting::Knowledge(KnowledgeSetting::QdrantAuthentication)),
+                )
                 .dismiss_on_escape()
             } else {
                 text(selected.map_or_else(String::new, |choice| choice.label)).into()
@@ -256,6 +262,7 @@ impl Editor {
                     .width(Length::Fill)
                     .size(13)
                     .style(dialog_design::form_input)
+                    .vertical_steps(up.clone(), down.clone())
                     .on_input_maybe(
                         can_edit.then_some(move |value| message(Edit::Dimensions(value)))
                     ),

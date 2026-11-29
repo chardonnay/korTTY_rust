@@ -9,7 +9,7 @@ use crate::clipboard_policy::ClipboardPolicy;
 use crate::local_ai::cli::{self, ModelList};
 
 use super::super::{Editor, Field, Message, Profile, ProfileId, picker};
-use super::{Action as CliAction, preset_arguments};
+use super::{Action as CliAction, keyboard_action, preset_arguments};
 
 #[derive(Clone)]
 pub(crate) enum Action {
@@ -40,6 +40,8 @@ pub(crate) struct Ticket {
     path: String,
     list: ModelList,
     root: PathBuf,
+    model_choice: iced::widget::Id,
+    load_choice: iced::widget::Id,
 }
 
 impl Ticket {
@@ -300,6 +302,8 @@ impl Editor {
             return Task::none();
         };
         let ticket = Arc::new(Ticket {
+            model_choice: iced::widget::Id::unique(),
+            load_choice: iced::widget::Id::unique(),
             profile_id: profile.id,
             path: path.into(),
             list,
@@ -410,18 +414,16 @@ impl Editor {
             .as_ref()
             .filter(|state| state.ticket.matches(profile));
         let actions = row![
-            button("Review loaded models…")
-                .style(button::secondary)
-                .on_press_maybe(
-                    (enabled && !path.is_empty())
-                        .then_some(cli_message(Action::Start(ModelList::Loaded)))
-                ),
-            button("Review downloaded models…")
-                .style(button::secondary)
-                .on_press_maybe(
-                    (enabled && !path.is_empty())
-                        .then_some(cli_message(Action::Start(ModelList::Downloaded)))
-                ),
+            keyboard_action(
+                button("Review loaded models…").style(button::secondary),
+                (enabled && !path.is_empty())
+                    .then_some(cli_message(Action::Start(ModelList::Loaded)))
+            ),
+            keyboard_action(
+                button("Review downloaded models…").style(button::secondary),
+                (enabled && !path.is_empty())
+                    .then_some(cli_message(Action::Start(ModelList::Downloaded)))
+            ),
         ]
         .spacing(8)
         .wrap();
@@ -429,7 +431,8 @@ impl Editor {
             return Some(actions.into());
         };
         let cancel = || {
-            button("Cancel").style(button::secondary).on_press_maybe(
+            keyboard_action(
+                button("Cancel").style(button::secondary),
                 enabled.then_some(cli_message(Action::Cancel(state.ticket.clone()))),
             )
         };
@@ -438,7 +441,7 @@ impl Editor {
             Phase::Review(review) => column![
                 text(review.command_review()).size(13),
                 text("This command receives no prompt and runs with your operating system permissions. LM Studio may start its local service.").size(13),
-                row![cancel(), button("Run this list command").on_press_maybe(
+                row![cancel(), keyboard_action(button("Run this list command"),
                     enabled.then_some(cli_message(Action::Run(state.ticket.clone())))
                 )].spacing(8),
             ].spacing(8).into(),
@@ -448,13 +451,13 @@ impl Editor {
                 text(load.command_review()).size(13).font(iced::Font::MONOSPACE),
                 text("LM Studio will load the downloaded model into memory. The command receives no prompt and runs with your operating system permissions.").size(13),
                 row![
-                    button("Back").style(button::secondary).on_press(cli_message(Action::BackFromLoad(Arc::clone(ticket)))),
-                    button("Load this model").on_press_maybe(enabled.then(|| cli_message(Action::Load(Arc::clone(ticket))))),
+                    keyboard_action(button("Back").style(button::secondary), Some(cli_message(Action::BackFromLoad(Arc::clone(ticket))))),
+                    keyboard_action(button("Load this model"), enabled.then(|| cli_message(Action::Load(Arc::clone(ticket))))),
                 ].spacing(8),
             ].spacing(8).into(),
             Phase::Loading { ticket, .. } => row![
                 text(format!("Loading {} in LM Studio…", ticket.model)),
-                button("Cancel").style(button::secondary).on_press(cli_message(Action::BackFromLoad(Arc::clone(ticket)))),
+                keyboard_action(button("Cancel").style(button::secondary), Some(cli_message(Action::BackFromLoad(Arc::clone(ticket))))),
             ].spacing(8).into(),
             Phase::Choices(choices) => {
                 let models = choices.models.keys();
@@ -474,7 +477,7 @@ impl Editor {
                     content = content.push(picker::escape_dismissible(
                         pick_list(models, selected, move |model| {
                             cli_message(Action::Choose(ticket.clone(), model))
-                        }).placeholder(label),
+                        }).placeholder(label).keyboard_navigation(state.ticket.model_choice.clone()),
                     ));
                     if profile.cli.as_ref().is_some_and(|settings| settings.has_preset(cli::LM_STUDIO_LOADED_STDIN)) {
                         content = content.push(text("Choosing a model switches to the explicit model preset.").size(13));
@@ -487,8 +490,8 @@ impl Editor {
                         content = content.push(row![
                             picker::escape_dismissible(pick_list(models, choices.load_selection.as_ref(), move |model| {
                                 cli_message(Action::SelectLoad(Arc::clone(&ticket), model))
-                            }).placeholder("Choose a model to load")),
-                            button("Review model load…").on_press_maybe(review),
+                            }).placeholder("Choose a model to load").keyboard_navigation(state.ticket.load_choice.clone())),
+                            keyboard_action(button("Review model load…"), review),
                         ].spacing(8).wrap());
                     }
                 }
@@ -518,6 +521,8 @@ mod tests {
         let root = PathBuf::from("fixture root");
         let new_ticket = || {
             Arc::new(Ticket {
+                model_choice: iced::widget::Id::unique(),
+                load_choice: iced::widget::Id::unique(),
                 profile_id,
                 path: path.to_string_lossy().into_owned(),
                 list: ModelList::Downloaded,
@@ -579,6 +584,8 @@ mod tests {
         settings.path = path.to_str().unwrap().into();
         settings.fingerprint = Some([1; 32]);
         let ticket = Arc::new(Ticket {
+            model_choice: iced::widget::Id::unique(),
+            load_choice: iced::widget::Id::unique(),
             profile_id: editor.selected().unwrap().id,
             path: path.to_str().unwrap().into(),
             list: ModelList::Downloaded,
@@ -649,3 +656,6 @@ mod tests {
         assert_eq!(settings.fingerprint, Some([1; 32]));
     }
 }
+
+#[cfg(test)]
+mod keyboard_tests;

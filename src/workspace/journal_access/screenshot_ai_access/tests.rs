@@ -194,6 +194,101 @@ fn local_usage() -> ObservedUsage {
     }
 }
 
+fn denied_installed_policies() -> Vec<ClipboardPolicy> {
+    [
+        "[rule.features]\nai='deny'",
+        "[rule.features]\nsession-journal='deny'",
+        "[rule.session-journal]\nai-screenshot-analysis=false",
+    ]
+    .into_iter()
+    .map(|rule| {
+        crate::clipboard_policy::parse(&format!("[meta]\nschema-version=1\n[[rule]]\n{rule}\n"))
+            .unwrap()
+    })
+    .chain([ClipboardPolicy {
+        problem: Some("Malformed installed policy".into()),
+        ..ClipboardPolicy::default()
+    }])
+    .collect()
+}
+
+#[test]
+fn screenshot_analysis_requires_current_policy_even_when_startup_allowed_it() {
+    let fixture = Fixture::new();
+    let (mut workspace, _, id) = fixture.open(false);
+    configure(&mut workspace);
+    let trigger = Trigger::Manual(Origin::Viewer(id));
+    assert!(workspace.screenshot_analysis_profile(trigger).is_some());
+    for policy in denied_installed_policies() {
+        assert!(
+            workspace
+                .screenshot_analysis_profile_with_policy(trigger, &policy)
+                .is_none(),
+            "installed denial must override startup permission"
+        );
+    }
+    workspace.clipboard.policy.ai_allowed = false;
+    assert!(
+        workspace
+            .screenshot_analysis_profile_with_policy(trigger, &ClipboardPolicy::default())
+            .is_none(),
+        "current permission must not override startup denial"
+    );
+}
+
+#[test]
+fn installed_policy_denial_rejects_a_late_screenshot_reply_and_its_usage() {
+    let _exclusive = crate::local_ai::test_support::exclusive_run();
+    for policy in denied_installed_policies() {
+        let fixture = Fixture::new();
+        let (mut workspace, owner, id) = fixture.open(false);
+        configure(&mut workspace);
+        let Mode::Viewer(viewer) = &workspace.journals[&id].mode else {
+            panic!("expected viewer");
+        };
+        let source = viewer.source.clone();
+        let asset = Arc::new(Screenshot::review(&source, "screen", REFERENCE).unwrap());
+        let analyzed = Arc::new(Analyzed {
+            asset,
+            analysis: screenshot_ai::Analyzed {
+                result: Ok(Analysis {
+                    description: "Late reply".into(),
+                    tags: vec!["late".into()],
+                    model: "fixture-vision".into(),
+                }),
+                usage: Some(local_usage()),
+            },
+        });
+        let trigger = Trigger::Manual(Origin::Viewer(id));
+        let profile = workspace.screenshot_analysis_profile(trigger).unwrap();
+        let (session, cancel) = local_ai::Session::begin(profile.clone()).unwrap();
+        let ticket = workspace.allocate();
+        workspace.journal_screenshot_analyses.pending.insert(
+            ticket,
+            Request {
+                window: owner,
+                trigger,
+                source: source.clone(),
+                entry_id: "screen".into(),
+                profile,
+                phase: Phase::Analyzing { _cancel: cancel },
+            },
+        );
+        let before = std::fs::read(source.directory().join("journal.xml")).unwrap();
+        let task = workspace.persist_screenshot_analysis_with_policy(ticket, Ok(analyzed), &policy);
+        assert!(
+            iced_runtime::task::into_stream(task).is_none(),
+            "denied reply must not start a writer"
+        );
+        assert!(workspace.journal_screenshot_analyses.pending.is_empty());
+        assert!(!session.client().active());
+        assert_eq!(
+            std::fs::read(source.directory().join("journal.xml")).unwrap(),
+            before
+        );
+    }
+}
+
 #[test]
 fn journal_screenshot_analysis_revocation_cancels_an_active_model_session() {
     let _exclusive = crate::local_ai::test_support::exclusive_run();

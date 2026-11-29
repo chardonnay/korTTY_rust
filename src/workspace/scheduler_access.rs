@@ -7,6 +7,7 @@ use kortty_jobs::{JobId, RunRequest, WebhookOutcome};
 
 use crate::ai_manager::Configuration;
 use crate::clipboard_policy::ClipboardPolicy;
+#[cfg(test)]
 use crate::connection_store::Connection;
 use crate::connection_store::Store as ConnectionStore;
 use crate::job_executor;
@@ -1427,10 +1428,7 @@ impl Workspace {
                 .targets()
                 .map(|reference| {
                     self.scheduler_agent_server(reference)?;
-                    let connection = store
-                        .get(reference.id)
-                        .ok_or("The saved SSH connection is unavailable.")?;
-                    agent::Target::capture(reference, connection, &trust)
+                    agent::Target::capture_saved(reference, &store, &trust)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let mut skill_setup = None;
@@ -1679,12 +1677,9 @@ impl Workspace {
         let executions = action
             .targets()
             .map(|reference| {
-                let connection = store
-                    .get(reference.id)
-                    .ok_or("The saved SSH connection is unavailable.")?;
                 self.scheduler_agent_execution(
                     reference,
-                    connection,
+                    store,
                     directory,
                     trust,
                     |id, kind, endpoint| self.vault_credential(id, kind, endpoint),
@@ -2118,9 +2113,7 @@ impl Workspace {
         {
             return Err("Managed policy blocks this SSH route.");
         }
-        let current = store
-            .get(reference.id)
-            .and_then(|connection| agent::Target::capture(reference, connection, trust).ok());
+        let current = agent::Target::capture_saved(reference, store, trust).ok();
         if current.as_ref() != Some(target) {
             return Err("The reviewed SSH route or host keys changed. Review it again.");
         }
@@ -2242,15 +2235,12 @@ impl Workspace {
                 let mut vault_revision = None;
                 let target = (|| {
                     self.scheduler_agent_server(reference)?;
-                    let connection = store
-                        .get(reference.id)
-                        .ok_or("The saved SSH connection is unavailable.")?;
-                    if agent::Target::capture(reference, connection, &trust)? != *approved {
+                    if agent::Target::capture_saved(reference, &store, &trust)? != *approved {
                         return Err("The reviewed SSH route or host keys changed.");
                     }
                     self.scheduler_agent_execution(
                         reference,
-                        connection,
+                        &store,
                         directory,
                         &trust,
                         |id, kind, endpoint| {
@@ -2295,10 +2285,10 @@ impl Workspace {
     fn scheduler_agent_execution(
         &self,
         reference: &scheduler_window::ConnectionRef,
-        connection: &Connection,
+        store: &ConnectionStore,
         directory: &str,
         trust: &kortty_ssh::TrustStore,
-        secret: impl FnMut(
+        mut secret: impl FnMut(
             &str,
             Kind,
             &crate::ssh_dialog::LoginTarget,
@@ -2308,12 +2298,25 @@ impl Workspace {
 
         let review = Review::capture(reference.clone(), directory.to_owned(), trust)
             .map_err(|_| "The reviewed SSH destination is unavailable.")?;
-        let credentials = job_executor::Credentials::resolve_directory_browser(
+        let connection = reference.saved_connection(store)?;
+        let mut uses_vault = false;
+        let mut credentials = job_executor::Credentials::resolve_agent(
             reference,
-            connection,
+            store,
             self.clipboard.policy.server_access(),
-            secret,
+            |id, kind, endpoint| {
+                uses_vault = true;
+                secret(id, kind, endpoint)
+            },
         )?;
+        if uses_vault && reference.shared_identity().is_some() {
+            let revision = self
+                .vault
+                .as_ref()
+                .and_then(|vault| vault.credential_revision())
+                .ok_or(crate::vault_window::VAULT_LOCKED)?;
+            credentials.bind_shared_vault_revision(revision);
+        }
         Ok(Execution {
             review: std::sync::Arc::new(review),
             current: reference.clone(),

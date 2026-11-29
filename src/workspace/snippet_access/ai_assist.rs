@@ -1282,33 +1282,40 @@ impl Workspace {
         &'a self,
         id: window::Id,
         editor: &'a EditorWindow,
-        wrap_editor: impl Fn(editor_window::Message) -> Message + 'a,
+        wrap_editor: impl Fn(editor_window::Message) -> Message + Copy + 'a,
     ) -> Element<'a, Message> {
         if let Some(panel) = editor.ai_assist.view(editor, None) {
             return panel.map(move |event| Message::FileAssist(id, event));
         }
-        let body = editor
-            .view(
-                self.editor_content_theme(),
-                self.window_settings.editor_appearance(),
-                self.window_settings.editor_caret,
-            )
-            .map(wrap_editor);
-        if !editor.file_ai_available()
-            || editor.ai_origin.authorize(&self.clipboard.policy).is_err()
-        {
-            return body;
-        }
-        column![
-            row![
-                button("AI assistance…").on_press_maybe(
-                    self.ai_configuration()
-                        .map(|_| Message::FileAssist(id, ActionMessage::Open))
+        iced::widget::responsive(move |size| {
+            let body = editor
+                .view(
+                    self.editor_content_theme(),
+                    self.window_settings.editor_appearance(),
+                    self.window_settings.editor_caret,
                 )
-            ]
-            .padding(8),
-            body
-        ]
+                .map(wrap_editor);
+            let access: Element<'_, Message> = if editor.file_ai_access_visible()
+                && editor.ai_origin.authorize(&self.clipboard.policy).is_ok()
+            {
+                row![
+                    button("AI assistance…").on_press_maybe(
+                        (editor.file_ai_available() && self.ai_configuration().is_some())
+                            .then_some(Message::FileAssist(id, ActionMessage::Open))
+                    )
+                ]
+                .padding(if size.height < 420.0 { [0, 8] } else { [8, 8] })
+                .into()
+            } else {
+                iced::widget::space::vertical().height(0).into()
+            };
+            // Keep zero-height access in the tree: Column::push would omit it.
+            // The editor must retain its child index when AI access changes.
+            iced::widget::Column::from_vec(vec![access, body])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        })
         .into()
     }
 

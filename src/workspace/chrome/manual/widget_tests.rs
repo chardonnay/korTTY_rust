@@ -131,3 +131,93 @@ fn native_manual_navigation_reveals_section_and_source_at_zoom_extremes() {
         }
     }
 }
+
+fn focused_search_key(
+    size: Size,
+    value: &str,
+    modifiers: Modifiers,
+    repeat: bool,
+) -> Vec<WorkspaceMessage> {
+    use iced::advanced::clipboard;
+    use iced::keyboard::{Location, key};
+
+    let mut workspace = Workspace::default();
+    let _ = workspace.show_manual();
+    let reader = workspace.chrome.manual.window.as_mut().unwrap();
+    reader.query = "ssh".into();
+    let (id, search) = (reader.id, reader.search.clone());
+    let mut renderer = Renderer::new(Font::DEFAULT, 15.0.into());
+    let mut ui = UserInterface::build(
+        workspace.manual_view(id).unwrap(),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    ui.operate(&renderer, &mut operation::focusable::focus::<()>(search));
+    let key = Key::Character(value.into());
+    let mut messages = Vec::new();
+    let (_, status) = ui.update(
+        &[iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers,
+            text: Some(value.into()),
+            repeat,
+        })],
+        iced::mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(status, [iced::event::Status::Captured]);
+    messages
+}
+
+#[test]
+fn manual_zoom_shortcuts_precede_focused_search_editing() {
+    for size in [Size::new(1120.0, 820.0), Size::new(600.0, 375.0)] {
+        for value in ["+", "=", "-", "0"] {
+            for modifiers in [Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT] {
+                for repeat in [false, true] {
+                    let messages = focused_search_key(size, value, modifiers, repeat);
+                    let [WorkspaceMessage::Chrome(Message::Manual(_, event))] = messages.as_slice()
+                    else {
+                        panic!("zoom must publish one manual action without editing search");
+                    };
+                    assert!(
+                        match value {
+                            "+" | "=" => matches!(event, Event::Larger),
+                            "-" => matches!(event, Event::Smaller),
+                            "0" => matches!(event, Event::Reset),
+                            _ => unreachable!(),
+                        },
+                        "zoom shortcut must win over search input"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn manual_zoom_does_not_consume_plain_search_characters() {
+    for value in ["+", "=", "-", "0"] {
+        let messages =
+            focused_search_key(Size::new(600.0, 375.0), value, Modifiers::empty(), false);
+        let [WorkspaceMessage::Chrome(Message::Manual(_, Event::Search(query)))] =
+            messages.as_slice()
+        else {
+            panic!("plain characters must still edit the focused manual search");
+        };
+        assert_eq!(query, &format!("ssh{value}"));
+        assert!(
+            zoom_shortcut(
+                &Key::Character(value.into()),
+                Modifiers::COMMAND | Modifiers::ALT
+            )
+            .is_none()
+        );
+    }
+}

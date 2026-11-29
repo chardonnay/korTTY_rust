@@ -48,6 +48,8 @@ pub(crate) const LM_STUDIO_STDIN: &[&str] =
 // With piped stdin, lms uses a loaded model or exits before prompting for one.
 pub(crate) const LM_STUDIO_LOADED_STDIN: &[&str] =
     &["chat", "-p", LM_STUDIO_PROMPT, "{stdinPrompt}"];
+// Let Codex select its API or ChatGPT endpoint from the existing sign-in.
+// Forcing an API base URL sends ChatGPT credentials to an incompatible route.
 pub(crate) const CODEX_STDIN: &[&str] = &[
     "exec",
     "--sandbox=read-only",
@@ -56,7 +58,6 @@ pub(crate) const CODEX_STDIN: &[&str] = &[
     "--ignore-user-config",
     "--config=approval_policy=\"never\"",
     "--config=model_provider=\"openai\"",
-    "--config=openai_base_url=\"https://api.openai.com/v1\"",
     "--config=chatgpt_base_url=\"https://chatgpt.com/backend-api/\"",
     "--config=web_search=\"disabled\"",
     "--config=features.shell_tool=false",
@@ -802,7 +803,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_preset_binds_the_reviewed_endpoints_and_uses_stdin() {
+    fn codex_preset_preserves_auth_selected_openai_endpoints_and_uses_stdin() {
         #[cfg(unix)]
         let executable = PathBuf::from("/fixture/codex");
         #[cfg(windows)]
@@ -831,6 +832,22 @@ mod tests {
                 .contains("features.shell_tool=false")
         );
         assert_eq!(request.primary().0, "Exact UTF-8 stdin");
+        assert!(
+            !request
+                .reviewed_arguments()
+                .any(|argument| argument.starts_with("--config=openai_base_url="))
+        );
+        for required in [
+            "--ignore-user-config",
+            "--config=model_provider=\"openai\"",
+            "--config=chatgpt_base_url=\"https://chatgpt.com/backend-api/\"",
+        ] {
+            assert!(
+                request
+                    .reviewed_arguments()
+                    .any(|argument| argument == required)
+            );
+        }
         assert!(
             !request
                 .launch

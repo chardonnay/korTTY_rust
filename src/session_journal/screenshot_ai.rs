@@ -51,7 +51,14 @@ pub(crate) fn analyze(
     screenshot: &Screenshot,
     redactor: Option<&Redactor>,
 ) -> Analyzed {
-    analyze_guarded(client, screenshot, redactor, None, || Ok(()))
+    analyze_guarded(client, screenshot, redactor, None, || {
+        let policy = crate::clipboard_policy::ClipboardPolicy::load();
+        if super::topic_ai_settings::vision_allowed(&policy) {
+            Ok(())
+        } else {
+            Err("Screenshot analysis is disabled by policy.".into())
+        }
+    })
 }
 
 pub(crate) fn analyze_guarded(

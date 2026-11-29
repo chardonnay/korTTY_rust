@@ -517,7 +517,7 @@ where
         _renderer: &Renderer,
         _clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State<Renderer::Paragraph>>();
 
@@ -540,6 +540,13 @@ where
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                let is_over = cursor.is_over(layout.bounds())
+                    && cursor.is_over(*viewport);
+                let focused = self.focus_id.is_some() && is_over;
+                if state.focused != focused {
+                    state.focused = focused;
+                    shell.request_redraw();
+                }
                 if state.is_open.get() {
                     // Event wasn't processed by overlay, so cursor was clicked either outside its
                     // bounds or on the drop-down, either way we close the overlay.
@@ -550,7 +557,7 @@ where
                     }
 
                     shell.capture_event();
-                } else if cursor.is_over(layout.bounds()) {
+                } else if is_over {
                     self.open_menu(state, shell);
                 }
             }

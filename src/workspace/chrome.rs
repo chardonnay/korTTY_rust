@@ -2552,8 +2552,25 @@ impl Workspace {
             {
                 return Some((true, false));
             }
+            if action == Find
+                && let Some(enabled) = self
+                    .native_focused_window
+                    .and_then(|id| self.native_connection_find_enabled(id))
+            {
+                return Some((enabled, false));
+            }
             if modal_blocks {
                 return Some((false, false));
+            }
+            if action == Find
+                && let Some(enabled) = self
+                    .native_focused_window
+                    .and_then(|id| self.native_logfile_find_enabled(id))
+            {
+                return Some((
+                    enabled && active.is_none_or(|(_, window)| !self.native_menu_blocked(window)),
+                    false,
+                ));
             }
             let active = if native_menu_requires_focused_owner(action) {
                 self.native_focused_main_owner()
@@ -2577,7 +2594,7 @@ impl Workspace {
                 },
                 |(id, window)| {
                     (
-                        self.chrome_enabled(id, action),
+                        !self.native_menu_blocked(window) && self.chrome_enabled(id, action),
                         self.chrome_checked(id, window, action),
                     )
                 },
@@ -2692,8 +2709,24 @@ impl Workspace {
         {
             return self.close_window(id);
         }
+        if action == Find
+            && let Some(task) = self
+                .native_focused_window
+                .and_then(|id| self.native_connection_find(id))
+        {
+            return task;
+        }
         if modal_blocks {
             return Task::none();
+        }
+        if action == Find && active.is_some_and(|(_, window)| self.native_menu_blocked(window)) {
+            return Task::none();
+        }
+        if action == Find
+            && let Some(id) = self.native_focused_window
+            && let Some(task) = self.native_logfile_find(id)
+        {
+            return task;
         }
         if action == CloseTab
             && let Some((owner, _)) = self.native_focused_main_owner()
@@ -2844,25 +2877,55 @@ fn native_can_open_window(action: Action) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+type NativeBranches =
+    [(Branch, Vec<kortty_macos::ApplicationMenuEntry<'static>>); Branch::ALL.len()];
+
+#[cfg(target_os = "macos")]
+fn native_menu_leaf(
+    entry: Entry,
+    category: Category,
+) -> Option<kortty_macos::ApplicationMenuEntry<'static>> {
+    use kortty_macos::ApplicationMenuEntry;
+    Some(match entry {
+        Item(action) => ApplicationMenuEntry::Action {
+            title: action.label(category),
+            id: action as u16,
+        },
+        Separator => ApplicationMenuEntry::Separator,
+        Entry::BackgroundTransparency | Submenu(_) => return None,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn native_menu_branches() -> NativeBranches {
+    Branch::ALL.map(|branch| {
+        (
+            branch,
+            branch
+                .entries()
+                .iter()
+                .filter_map(|entry| native_menu_leaf(*entry, branch.category()))
+                .collect(),
+        )
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn native_submenu_entries(
+    branches: &NativeBranches,
+    wanted: Branch,
+) -> &[kortty_macos::ApplicationMenuEntry<'static>] {
+    branches
+        .iter()
+        .find(|(branch, _)| *branch == wanted)
+        .map(|(_, entries)| entries.as_slice())
+        .expect("every native submenu is in the branch catalog")
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn install_native_menus() {
     use kortty_macos::{ApplicationMenu, ApplicationMenuEntry};
-    fn leaf(entry: Entry, category: Category) -> Option<ApplicationMenuEntry<'static>> {
-        Some(match entry {
-            Item(action) => ApplicationMenuEntry::Action {
-                title: action.label(category),
-                id: action as u16,
-            },
-            Separator => ApplicationMenuEntry::Separator,
-            Entry::BackgroundTransparency | Submenu(_) => return None,
-        })
-    }
-    let branches = Branch::ALL.map(|branch| {
-        branch
-            .entries()
-            .iter()
-            .filter_map(|entry| leaf(*entry, branch.category()))
-            .collect::<Vec<_>>()
-    });
+    let branches = native_menu_branches();
     let entries: Vec<Vec<_>> = Category::ALL
         .into_iter()
         .map(|category| {
@@ -2882,15 +2945,15 @@ pub(super) fn install_native_menus() {
                     Submenu(Branch::RemoteSidebar) => {
                         Some(ApplicationMenuEntry::ConditionalSubmenu {
                             title: Branch::RemoteSidebar.title(),
-                            entries: &branches[Branch::RemoteSidebar as usize],
+                            entries: native_submenu_entries(&branches, Branch::RemoteSidebar),
                             visibility_key: NATIVE_REMOTE_SIDEBAR_VISIBILITY,
                         })
                     }
                     Submenu(branch) => Some(ApplicationMenuEntry::Submenu {
                         title: branch.title(),
-                        entries: &branches[branch as usize],
+                        entries: native_submenu_entries(&branches, branch),
                     }),
-                    entry => leaf(entry, category),
+                    entry => native_menu_leaf(entry, category),
                 })
                 .collect()
         })
@@ -3041,6 +3104,40 @@ pub(super) fn tab_button_style(
 
 #[cfg(test)]
 mod menu_tests {
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_submenu_content_follows_branch_identity_in_any_catalog_order() {
+        use super::*;
+        use kortty_macos::ApplicationMenuEntry;
+
+        let mut branches = native_menu_branches();
+        for _ in 0..2 {
+            for branch in Branch::ALL {
+                let expected: Vec<_> = branch
+                    .entries()
+                    .iter()
+                    .filter_map(|entry| match *entry {
+                        Item(action) => {
+                            Some(Some((action as u16, action.label(branch.category()))))
+                        }
+                        Separator => Some(None),
+                        Entry::BackgroundTransparency | Submenu(_) => None,
+                    })
+                    .collect();
+                let actual: Vec<_> = native_submenu_entries(&branches, branch)
+                    .iter()
+                    .map(|entry| match entry {
+                        ApplicationMenuEntry::Action { id, title } => Some((*id, *title)),
+                        ApplicationMenuEntry::Separator => None,
+                        _ => panic!("unexpected non-leaf in native submenu"),
+                    })
+                    .collect();
+                assert_eq!(actual, expected, "{branch:?}");
+            }
+            branches.reverse();
+        }
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn terminal_ai_actions_keep_native_identifiers_and_require_a_focused_owner() {

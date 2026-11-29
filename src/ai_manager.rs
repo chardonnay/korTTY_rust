@@ -27,6 +27,7 @@ use crate::{
 
 pub(crate) mod backup;
 mod chat_terminal_actions;
+mod child_navigation;
 mod code_text_language;
 mod document_find;
 mod file_chooser;
@@ -34,8 +35,15 @@ mod general_defaults;
 #[cfg(test)]
 mod general_keyboard_tests;
 mod internet;
+mod inventory_focus;
 pub(crate) mod java_knowledge;
 pub(crate) mod java_models;
+#[cfg(test)]
+mod local_preference_keyboard_tests;
+#[cfg(test)]
+mod profile_keyboard_tests;
+mod refresh_focus;
+mod request_focus;
 pub(crate) use local::ModelConfigurationKind;
 mod java_roles;
 mod lm_studio;
@@ -2756,6 +2764,7 @@ pub(crate) enum Message {
     SearchEscape,
     Reveal(search::Target),
     Find,
+    LocalSearchFocusReady(Id, bool),
     Help,
     Features(bool),
     ConfirmBeforeSend(bool),
@@ -2950,11 +2959,16 @@ pub(crate) struct Dialog {
     local_section: LocalSection,
     search: String,
     search_id: Id,
-    general_focus_scope: Id,
+    focus_scope: Id,
     search_selection: usize,
     search_scroll: Id,
     search_row: Id,
     revealed: search::Reveal,
+    pending_local_search_focus: Option<Id>,
+    refresh_focus: request_focus::State,
+    inventory_focus: request_focus::State,
+    repair_focus: request_focus::State,
+    child_navigation: child_navigation::Navigation,
     notice: String,
     editable: bool,
     saving: bool,
@@ -2966,89 +2980,75 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
-    pub(crate) fn focus_general_next(&self, backwards: bool) -> Option<Task<Message>> {
-        use iced::advanced::widget::operation::{Operation, Outcome, focusable, scope};
-        if self.page != Page::General
+    pub(crate) fn focus_next(&self, backwards: bool) -> Option<Task<Message>> {
+        self.refresh_focus.invalidate_intent();
+        self.inventory_focus.invalidate_intent();
+        self.repair_focus.invalidate_intent();
+        let profile_wizard = self.page == Page::Profiles && self.profile_wizard_open();
+        if !(matches!(
+            self.page,
+            Page::General | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
+        ) || profile_wizard)
             || self.setup.is_some()
             || (!self.search.is_empty() && self.close_token.is_none())
+            || (self.close_token.is_none()
+                && (self.runtime_review_title().is_some()
+                    || self.model_configuration_kind().is_some()
+                    || self.model_review_title().is_some()
+                    || self.page == Page::Knowledge
+                        && (self.local.knowledge_settings_title().is_some()
+                            || self.local.knowledge_source_picker_open())))
         {
             return None;
         }
-        struct FocusAt {
-            target: Option<usize>,
-            current: usize,
-        }
-        impl Operation for FocusAt {
-            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-                operate(self);
-            }
-
-            fn focusable(
-                &mut self,
-                _id: Option<&Id>,
-                _bounds: iced::Rectangle,
-                state: &mut dyn focusable::Focusable,
-            ) {
-                if self.target == Some(self.current) {
-                    state.focus();
-                } else {
-                    state.unfocus();
-                }
-                self.current += 1;
-            }
-        }
-        struct FocusCycle {
-            total: usize,
-            focused: Option<usize>,
-            backwards: bool,
-        }
-        impl Operation for FocusCycle {
-            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-                operate(self);
-            }
-
-            fn focusable(
-                &mut self,
-                _id: Option<&Id>,
-                _bounds: iced::Rectangle,
-                state: &mut dyn focusable::Focusable,
-            ) {
-                if state.is_focused() {
-                    self.focused = Some(self.total);
-                }
-                self.total += 1;
-            }
-
-            fn finish(&self) -> Outcome<()> {
-                let target = (self.total > 0).then(|| match (self.focused, self.backwards) {
-                    (Some(0) | None, true) => self.total - 1,
-                    (Some(index), true) => index - 1,
-                    (Some(index), false) => (index + 1) % self.total,
-                    (None, false) => 0,
-                });
-                Outcome::Chain(Box::new(FocusAt { target, current: 0 }))
-            }
-        }
-        let cycle = scope(
-            self.general_focus_scope.clone(),
-            FocusCycle {
-                total: 0,
-                focused: None,
-                backwards,
+        let cycle = dialog_design::focus::cycle(self.focus_scope.clone(), backwards);
+        let cycle = if self.page == Page::LocalModels {
+            cycle.chain(self.local.reveal_hub_header_focus().map(Message::Local))
+        } else {
+            cycle
+        };
+        Some(
+            if profile_wizard
+                || matches!(
+                    self.page,
+                    Page::LocalModels | Page::LocalPreferences | Page::Knowledge
+                )
+            {
+                cycle.chain(dialog_design::scroll::reveal_focused(
+                    self.revealed.content_scope.clone(),
+                    self.revealed.viewport.clone(),
+                ))
+            } else {
+                cycle
             },
-        );
-        Some(iced_runtime::task::effect(iced_runtime::Action::widget(
-            cycle,
-        )))
+        )
     }
 
-    fn general_action<'a>(
+    pub(crate) fn focus_child_next(&self, backwards: bool) -> Option<Task<Message>> {
+        if self.local.knowledge_settings_title().is_some() {
+            return Some(self.child_navigation.focus_next_in(
+                backwards,
+                self.revealed.content_scope.clone(),
+                self.revealed.viewport.clone(),
+            ));
+        }
+        (self.runtime_review_title().is_some()
+            || self.model_configuration_kind().is_some()
+            || self.model_review_title().is_some())
+        .then(|| self.child_navigation.focus_next(backwards))
+    }
+
+    fn root_action<'a>(
         &self,
         content: impl Into<Element<'a, Message>>,
         message: Option<Message>,
     ) -> Element<'a, Message> {
         let content = content.into();
-        if self.page == Page::General {
+        if matches!(
+            self.page,
+            Page::General | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
+        ) || self.profile_wizard_open()
+        {
             dialog_design::keyboard_table::action(content, message, true)
         } else {
             content
@@ -3106,11 +3106,16 @@ impl Dialog {
             local_section: LocalSection::default(),
             search: String::new(),
             search_id: Id::unique(),
-            general_focus_scope: Id::unique(),
+            focus_scope: Id::unique(),
             search_selection: 0,
             search_scroll: Id::unique(),
             search_row: Id::unique(),
             revealed: search::Reveal::default(),
+            pending_local_search_focus: None,
+            refresh_focus: request_focus::State::default(),
+            inventory_focus: request_focus::State::default(),
+            repair_focus: request_focus::State::default(),
+            child_navigation: child_navigation::Navigation::default(),
             notice: problem.unwrap_or_default().into(),
             editable,
             saving: false,
@@ -3233,6 +3238,10 @@ impl Dialog {
     pub(crate) fn prompt_close(&mut self, token: Option<u64>) {
         self.close_token = token;
         if token.is_some() {
+            self.refresh_focus.invalidate();
+            self.inventory_focus.invalidate();
+            self.repair_focus.invalidate();
+            self.pending_local_search_focus = None;
             self.lm_studio_metadata = None;
         }
     }
@@ -3339,6 +3348,20 @@ impl Dialog {
         self.update(Message::Skills(skills::Message::Find(
             document_find::Message::Open,
         )))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_knowledge_form_for_test(&mut self) {
+        self.page = Page::Knowledge;
+        let _ = self.update(Message::Local(local::Message::KnowledgeSettings(
+            local::knowledge_settings::Action::Open { create: true },
+        )));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_runtime_review_for_test(&mut self) {
+        self.page = Page::LocalModels;
+        let _ = self.update(Message::Local(local::Message::OpenStableRuntimeReview));
     }
 
     #[cfg(test)]
@@ -3480,6 +3503,27 @@ impl Dialog {
         vault: Option<&VaultWindow>,
         load_policy: impl FnOnce() -> ProfilePolicy,
     ) -> Task<Message> {
+        self.invalidate_local_focus_for(&message);
+        if matches!(
+            &message,
+            Message::Search(_)
+                | Message::SearchEscape
+                | Message::Find
+                | Message::Page(_)
+                | Message::LocalSection(_)
+                | Message::GeneralSection(_)
+                | Message::Save
+                | Message::Close
+                | Message::CloseAnswer(_)
+                | Message::Escape
+                | Message::Setup(_)
+        ) || matches!(&message, Message::Local(event) if !matches!(event,
+            local::Message::Finished(..) | local::Message::ManagedBackendLoaded(..)
+                | local::Message::PolicyEmbeddingsLoaded(..) | local::Message::SourceResults(..)
+                | local::Message::HubSizeResolved(..)
+        )) {
+            self.pending_local_search_focus = None;
+        }
         if matches!(
             &message,
             Message::Page(Page::Profiles)
@@ -3547,10 +3591,19 @@ impl Dialog {
                 self.revealed.setting = None;
                 self.search.clear();
                 self.search_selection = 0;
-                return iced::widget::operation::snap_to(
+                let scroll = iced::widget::operation::snap_to(
                     self.revealed.viewport.clone(),
                     iced::widget::operation::RelativeOffset::START,
                 );
+                let load = if section == LocalSection::Runtime
+                    && self.editable()
+                    && !self.local.embedding_inventory_ready()
+                {
+                    self.local.open_managed_models().map(Message::Local)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([scroll, load]);
             }
             Message::ManagedModelStatusTick if self.shows_managed_model_status() => {
                 self.local.refresh_managed_model_status();
@@ -3604,6 +3657,23 @@ impl Dialog {
             }
             Message::Reveal(target) => return self.open_page(target),
             Message::Find => return iced::widget::operation::focus(self.search_id.clone()),
+            Message::LocalSearchFocusReady(ticket, focused)
+                if self.pending_local_search_focus.as_ref() == Some(&ticket) =>
+            {
+                self.pending_local_search_focus = None;
+                if focused
+                    && self.editable()
+                    && self.local.embedding_inventory_ready()
+                    && self.page == Page::LocalPreferences
+                    && self.search.is_empty()
+                    && self.revealed.setting
+                        == Some(search::Setting::LocalPreference(
+                            search::LocalPreference::EmbeddingSource,
+                        ))
+                {
+                    return self.apply_search_focus();
+                }
+            }
             Message::Features(value) if editable => {
                 self.general.features_enabled = value;
                 if !value {
@@ -3729,10 +3799,25 @@ impl Dialog {
             {
                 let discovery_root = (self.general.features_enabled && self.request.is_none())
                     .then_some(self.profile_dir.as_path());
-                return self
+                let reveal_focus = self.profile_wizard_open()
+                    && matches!(
+                        action,
+                        profiles::CliAction::AddArgument
+                            | profiles::CliAction::RemoveArgument(_)
+                            | profiles::CliAction::Argument(..)
+                    );
+                let task = self
                     .profiles
                     .update_cli(action, profile_editable, discovery_root)
                     .map(Message::Profiles);
+                return if reveal_focus {
+                    task.chain(crate::workspace::dialog_design::scroll::reveal_focused(
+                        self.revealed.content_scope.clone(),
+                        self.revealed.viewport.clone(),
+                    ))
+                } else {
+                    task
+                };
             }
             Message::Profiles(profiles::Message::Discover) if profile_editable => {
                 return self.request(true);
@@ -4015,6 +4100,7 @@ impl Dialog {
                         && matches!(
                             event,
                             local::Message::CloseBackendRepair
+                                | local::Message::Cancel
                                 | local::Message::CloseRuntimeReview
                                 | local::Message::CancelRuntimeRemoval
                                 | local::Message::CancelSourceSync
@@ -4026,6 +4112,17 @@ impl Dialog {
                                 )
                         )) =>
             {
+                if matches!(
+                    event,
+                    local::Message::NavigateKnowledgeStore(_)
+                        | local::Message::NavigateKnowledgeSource(..)
+                ) && (self.page != Page::Knowledge
+                    || !self.search.trim().is_empty()
+                    || self.close_token.is_some()
+                    || !self.local.knowledge_navigation_open())
+                {
+                    return Task::none();
+                }
                 if let local::Message::HuggingFace(action) = event {
                     if editable
                         && (matches!(action, local::huggingface::Action::Progress(..))
@@ -4057,7 +4154,44 @@ impl Dialog {
                         Message::ManagedDefaultSaved,
                     );
                 }
+                let starts_repair_check = self.page == Page::LocalModels
+                    && self.local.backend_repair_open()
+                    && matches!(&event, local::Message::CheckRuntimeOnline)
+                    && !self.local.busy();
+                let finishes_repair_check = match &event {
+                    local::Message::Finished(generation, result)
+                        if self.local.active_request_generation() == Some(*generation) =>
+                    {
+                        Some((
+                            *generation,
+                            matches!(result, Ok(local::Output::RuntimeCatalog(_)) | Err(_)),
+                        ))
+                    }
+                    _ => None,
+                };
+                let starts_refresh = self.page == Page::LocalModels
+                    && matches!(&event, local::Message::Discover)
+                    && !self.local.busy();
+                let finishes_refresh = match &event {
+                    local::Message::Finished(generation, result)
+                        if self.local.active_request_generation() == Some(*generation) =>
+                    {
+                        Some((
+                            *generation,
+                            matches!(result, Ok(local::Output::Models(_)) | Err(_)),
+                        ))
+                    }
+                    _ => None,
+                };
+                let finishes_inventory = self.local.inventory_completion(&event);
+                let knowledge_navigation = matches!(
+                    event,
+                    local::Message::NavigateKnowledgeStore(_)
+                        | local::Message::NavigateKnowledgeSource(..)
+                )
+                .then(|| event.clone());
                 let source_picker = self.local.knowledge_source_picker_open();
+                let embedding_inventory_ready = self.local.embedding_inventory_ready();
                 let task = self
                     .local
                     .update_with_vault(
@@ -4068,12 +4202,84 @@ impl Dialog {
                         vault,
                     )
                     .map(Message::Local);
+                if let Some(event) = knowledge_navigation {
+                    return Task::batch([
+                        task,
+                        self.local
+                            .reveal_knowledge_navigation(&event, self.revealed.viewport.clone())
+                            .map(Message::Local),
+                    ]);
+                }
+                if starts_repair_check
+                    && let Some(generation) = self.local.active_request_generation()
+                {
+                    self.repair_focus
+                        .arm(generation, self.repair_focus_target());
+                }
+                if let Some((generation, expected)) = finishes_repair_check
+                    && let Some((target, valid)) = self.repair_focus.take(generation)
+                    && expected
+                    && self.can_restore_repair_focus()
+                {
+                    return Task::batch([
+                        task,
+                        dialog_design::focus::restore_if_vacant(
+                            self.focus_scope.clone(),
+                            target,
+                            valid,
+                        ),
+                    ]);
+                }
+                if starts_refresh && let Some(generation) = self.local.active_request_generation() {
+                    self.refresh_focus
+                        .arm(generation, self.refresh_focus_target());
+                }
+                if let Some((generation, expected)) = finishes_refresh
+                    && let Some((target, valid)) = self.refresh_focus.take(generation)
+                    && expected
+                    && self.can_restore_refresh_focus()
+                {
+                    let focus = dialog_design::focus::restore_if_vacant(
+                        self.focus_scope.clone(),
+                        target,
+                        valid,
+                    );
+                    return Task::batch([task, focus]);
+                }
+                if let Some((generation, expected)) = finishes_inventory
+                    && let Some((target, valid)) = self.inventory_focus.take(generation)
+                    && expected
+                    && self.can_focus_inventory()
+                {
+                    return Task::batch([
+                        task,
+                        dialog_design::focus::transfer_from(
+                            self.focus_scope.clone(),
+                            self.search_id.clone(),
+                            target,
+                            valid,
+                            self.revealed.content_scope.clone(),
+                            self.revealed.viewport.clone(),
+                        ),
+                    ]);
+                }
                 if backend_repair != self.local.backend_repair_open()
                     || source_picker != self.local.knowledge_source_picker_open()
                 {
                     self.search.clear();
                     self.search_selection = 0;
                     self.revealed.setting = None;
+                    self.pending_local_search_focus = None;
+                }
+                if !embedding_inventory_ready
+                    && self.local.embedding_inventory_ready()
+                    && let Some(ticket) = self.pending_local_search_focus.clone()
+                {
+                    // The user may have moved to another field while the inventory loaded.
+                    let focus = iced::widget::operation::is_focused(self.search_id.clone()).map(
+                        move |focused| Message::LocalSearchFocusReady(ticket.clone(), focused),
+                    );
+                    return Task::batch([task, focus]);
                 }
                 return task;
             }
@@ -4291,6 +4497,9 @@ impl Dialog {
             search::Target::Setting(search::Setting::WizardScan | search::Setting::WizardTest) => {
                 self.profile_wizard_open()
             }
+            search::Target::Setting(search::Setting::Profile(
+                search::ProfileSetting::CloudProvider,
+            )) => self.editable() && self.profile_form_lock().is_none(),
             search::Target::Setting(search::Setting::Profile(search::ProfileSetting::Web(
                 setting,
             ))) => self.profiles.can_reveal_web_setting(setting),
@@ -4300,9 +4509,14 @@ impl Dialog {
                     self.editable() && self.profile_form_lock().is_none(),
                 )
             }
-            search::Target::Setting(search::Setting::Knowledge(setting)) => self
-                .local
-                .can_reveal_knowledge_setting(&self.local_state, self.profiles.catalog(), setting),
+            search::Target::Setting(search::Setting::Knowledge(setting)) => {
+                self.local.can_reveal_knowledge_setting(
+                    &self.local_state,
+                    self.profiles.catalog(),
+                    setting,
+                    self.editable(),
+                )
+            }
             search::Target::Setting(search::Setting::Hub(setting)) => self
                 .local
                 .can_reveal_hub_setting(setting, self.editable() && self.general.features_enabled),
@@ -4311,6 +4525,7 @@ impl Dialog {
                     setting,
                     self.editable(),
                     self.general.features_enabled,
+                    &self.local_state,
                 )
             }
             search::Target::Setting(search::Setting::Mlx(setting)) => self
@@ -4336,7 +4551,16 @@ impl Dialog {
         }
     }
 
+    fn apply_search_focus(&self) -> Task<Message> {
+        if self.model_configuration_kind().is_some() {
+            self.revealed.apply_in(self.child_navigation.viewport())
+        } else {
+            self.revealed.apply()
+        }
+    }
+
     fn open_page(&mut self, target: search::Target) -> Task<Message> {
+        self.pending_local_search_focus = None;
         if self.local.knowledge_source_advanced_open()
             && let search::Target::Setting(
                 setting @ search::Setting::Knowledge(
@@ -4350,7 +4574,7 @@ impl Dialog {
             self.search.clear();
             self.search_selection = 0;
             self.revealed.setting = Some(setting);
-            return self.revealed.apply();
+            return self.apply_search_focus();
         }
         if self.local.backend_repair_open() {
             let search::Target::Setting(setting) = target else {
@@ -4368,9 +4592,9 @@ impl Dialog {
                     if control.runtime_progress()
                         || matches!(control, search::Control::CloseRuntimeRepair | search::Control::InstallRuntime)
             ) {
-                return Task::none();
+                return crate::settings_search::focus_if_present(self.revealed.control_id(setting));
             }
-            return self.revealed.apply();
+            return self.apply_search_focus();
         }
         if self.profile_wizard_open() {
             let search::Target::Setting(setting) = target else {
@@ -4383,7 +4607,7 @@ impl Dialog {
             self.search.clear();
             self.search_selection = 0;
             self.revealed.setting = Some(setting);
-            return self.revealed.apply();
+            return self.apply_search_focus();
         }
         let state_dependent = match target {
             search::Target::Setting(
@@ -4468,13 +4692,33 @@ impl Dialog {
                 setting.advanced_store_settings(),
             );
             return Task::batch([
-                self.revealed.apply(),
+                self.apply_search_focus(),
                 self.local.suggest_local_dimensions().map(Message::Local),
             ]);
         }
+        // Opening a configuration changes its native viewport. Choose it after staging the form.
+        if let Some(search::Setting::Managed(setting)) = self.revealed.setting {
+            let load = self.local.reveal_managed_setting(setting, self.editable());
+            if setting == search::ManagedSetting::Select {
+                self.arm_inventory_focus();
+            }
+            return Task::batch([self.apply_search_focus(), load.map(Message::Local)]);
+        }
+        if let Some(search::Setting::Mlx(setting)) = self.revealed.setting {
+            let load = self.local.reveal_mlx_setting(setting);
+            if setting == search::MlxSetting::Select {
+                self.arm_inventory_focus();
+            }
+            return Task::batch([self.apply_search_focus(), load.map(Message::Local)]);
+        }
         let scroll = match self.revealed.setting {
-            Some(search::Setting::Control(control)) if control.runtime_progress() => Task::none(),
-            Some(_) => self.revealed.apply(),
+            Some(search::Setting::Control(control)) if control.runtime_progress() => {
+                // Progress actions sit below the page viewport and only need focus.
+                crate::settings_search::focus_if_present(
+                    self.revealed.control_id(search::Setting::Control(control)),
+                )
+            }
+            Some(_) => self.apply_search_focus(),
             None => iced::widget::operation::snap_to(
                 self.revealed.viewport.clone(),
                 iced::widget::operation::RelativeOffset::START,
@@ -4487,10 +4731,6 @@ impl Dialog {
             ))
         ) {
             return scroll;
-        }
-        if let Some(search::Setting::Managed(setting)) = self.revealed.setting {
-            let load = self.local.reveal_managed_setting(setting, self.editable());
-            return Task::batch([scroll, load.map(Message::Local)]);
         }
         if self.page == Page::LocalModels
             && matches!(
@@ -4505,10 +4745,10 @@ impl Dialog {
         {
             self.local.reveal_offline_runtime();
         }
-        if let Some(search::Setting::Mlx(setting)) = self.revealed.setting {
+        if self.revealed.setting == Some(search::Setting::Hub(search::HubSetting::Repository)) {
             return Task::batch([
                 scroll,
-                self.local.reveal_mlx_setting(setting).map(Message::Local),
+                self.local.reveal_hub_repository().map(Message::Local),
             ]);
         }
         if matches!(
@@ -4567,6 +4807,9 @@ impl Dialog {
                     self.revealed.setting,
                     Some(search::Setting::Control(
                         search::Control::LocalEndpoint
+                            | search::Control::RefreshModels
+                            | search::Control::InstalledModel
+                            | search::Control::TestModel
                             | search::Control::SignedIndex
                             | search::Control::IndexSignature
                             | search::Control::RuntimePackage
@@ -4581,11 +4824,38 @@ impl Dialog {
                 // edit them independently of the managed-model inventory.
                 Task::none()
             }
+            Page::LocalPreferences
+                if matches!(
+                    self.revealed.setting,
+                    Some(
+                        search::Setting::Role(_)
+                            | search::Setting::Embedding
+                            | search::Setting::LocalPreference(
+                                search::LocalPreference::RuntimeUpdatePolicy
+                                    | search::LocalPreference::RuntimeBackend
+                                    | search::LocalPreference::ImportedRole(_)
+                            )
+                    )
+                ) =>
+            {
+                // These preferences use saved profiles or settings, not the model inventory.
+                // A search reveal must not start work that immediately disables its target.
+                Task::none()
+            }
             Page::LocalModels | Page::Knowledge | Page::LocalPreferences if self.editable() => {
                 self.local.open_managed_models().map(Message::Local)
             }
             _ => Task::none(),
         };
+        if self.editable()
+            && self.local.embedding_inventory_loading()
+            && self.revealed.setting
+                == Some(search::Setting::LocalPreference(
+                    search::LocalPreference::EmbeddingSource,
+                ))
+        {
+            self.pending_local_search_focus = Some(Id::unique());
+        }
         Task::batch([
             scroll,
             load,
@@ -5073,6 +5343,17 @@ impl Dialog {
                     }
                     let managed = profile.is_managed();
                     let cli = profile.is_cli();
+                    if cli {
+                        // Saved CLI authority includes this identity when it rebuilds the transport.
+                        config = config.with_journal_identity(local_ai::JournalProfileIdentity {
+                            reference: profile.reference(),
+                            name: crate::session_journal::display_text(&profile.name),
+                            java_id: profile
+                                .java_source
+                                .as_ref()
+                                .map(|source| source.id().to_owned()),
+                        });
+                    }
                     let saved_cli = (cli
                         && self.saved.saved_root().is_some()
                         && self.saved.profiles.profile(profile.id) == Some(profile))
@@ -5289,8 +5570,11 @@ impl Dialog {
 
     pub(crate) fn runtime_review_view(&self) -> Option<Element<'_, Message>> {
         self.local
-            .runtime_review_view(self.editable() && self.general.features_enabled)
-            .map(|view| view.map(Message::Local))
+            .runtime_review_view(
+                self.editable() && self.general.features_enabled,
+                &self.child_navigation,
+            )
+            .map(|view| self.child_navigation.wrap(view.map(Message::Local)))
     }
 
     pub(crate) fn model_review_title(&self) -> Option<&'static str> {
@@ -5310,8 +5594,9 @@ impl Dialog {
             .model_configuration_view(
                 self.editable() && self.general.features_enabled,
                 &self.revealed,
+                &self.child_navigation,
             )
-            .map(|view| view.map(Message::Local))
+            .map(|view| self.child_navigation.wrap(view.map(Message::Local)))
     }
 
     pub(crate) fn cancel_model_configuration(&mut self) {
@@ -5320,8 +5605,11 @@ impl Dialog {
 
     pub(crate) fn model_review_view(&self) -> Option<Element<'_, Message>> {
         self.local
-            .model_review_view(self.editable() && self.general.features_enabled)
-            .map(|view| view.map(Message::Local))
+            .model_review_view(
+                self.editable() && self.general.features_enabled,
+                &self.child_navigation,
+            )
+            .map(|view| self.child_navigation.wrap(view.map(Message::Local)))
     }
 
     pub(crate) fn cancel_model_review(&mut self) {
@@ -5340,7 +5628,7 @@ impl Dialog {
                 self.editable(),
                 &self.revealed,
             )
-            .map(|view| view.map(Message::Local))
+            .map(|view| self.child_navigation.wrap(view.map(Message::Local)))
     }
 
     pub(crate) fn view_with_skill_credentials(
@@ -5398,7 +5686,7 @@ impl Dialog {
         }
         let search = container(container(search).max_width(640)).center_x(Length::Fill);
         let tabs = scrollable(row(Page::ALL.into_iter().map(|page| {
-            self.general_action(
+            self.root_action(
                 dialog_design::primary_tab(page.title(), page == self.page, Message::Page(page)),
                 Some(Message::Page(page)),
             )
@@ -5478,13 +5766,13 @@ impl Dialog {
                     && self.local_state.needs_guided_embedding()
                 {
                     let role = Some(setup::Role::Embedding);
-                    let setup = button("Set up an embedding model…").on_press_maybe(
-                        self.can_open_guided_setup(role)
-                            .then_some(Message::Setup(setup::Message::Open(role))),
-                    );
-                    let setup = self.revealed.action(
+                    let message = self
+                        .can_open_guided_setup(role)
+                        .then_some(Message::Setup(setup::Message::Open(role)));
+                    let setup = self.revealed.button(
                         search::Setting::LocalPreference(search::LocalPreference::EmbeddingSetup),
-                        setup,
+                        button("Set up an embedding model…"),
+                        message,
                     );
                     column![content, setup]
                         .spacing(8)
@@ -5514,17 +5802,18 @@ impl Dialog {
             && self.dirty())
         .then_some(Message::Save);
         let footer = row![
-            (!child_form_open).then(|| self.general_action(
+            (!child_form_open).then(|| self.root_action(
                 button(text("Manual").size(13))
                     .style(button::text)
                     .on_press(Message::Help),
                 Some(Message::Help),
             )),
             notice,
-            self.request
-                .as_ref()
-                .map(|_| button("Cancel request").on_press(Message::CancelRequest)),
-            (!child_form_open).then(|| self.general_action(
+            self.request.as_ref().map(|_| self.root_action(
+                button("Cancel request").on_press(Message::CancelRequest),
+                Some(Message::CancelRequest)
+            )),
+            (!child_form_open).then(|| self.root_action(
                 button(container(text("Close").size(13)).center_x(Length::Fill))
                     .width(76)
                     .padding([7, 5])
@@ -5538,18 +5827,24 @@ impl Dialog {
         let content: Element<'_, Message> = if self.page == Page::LocalPreferences {
             let tabs = row(LocalSection::ALL.into_iter().map(|section| {
                 let selected = self.local_section == section;
-                button(text(section.title()).size(13))
-                    .padding([7, 14])
-                    .style(move |theme, status| dialog_design::tab(theme, status, selected))
-                    .on_press(Message::LocalSection(section))
-                    .into()
+                self.root_action(
+                    button(text(section.title()).size(13))
+                        .padding([7, 14])
+                        .style(move |theme, status| dialog_design::tab(theme, status, selected))
+                        .on_press(Message::LocalSection(section)),
+                    Some(Message::LocalSection(section)),
+                )
             }));
             column![
                 tabs,
                 iced::widget::rule::horizontal(1),
-                scrollable(container(content).padding([12, 10]))
-                    .id(self.revealed.viewport.clone())
-                    .height(Length::Fill),
+                container(
+                    scrollable(container(content).padding([12, 10]))
+                        .id(self.revealed.viewport.clone())
+                        .height(Length::Fill)
+                )
+                .id(self.revealed.content_scope.clone())
+                .height(Length::Fill),
             ]
             .height(Length::Fill)
             .into()
@@ -5561,11 +5856,12 @@ impl Dialog {
         } else {
             container(content).height(Length::Fill).into()
         };
+        let content = container(content);
         let content = column![
             content,
             (!child_form_open && self.page != Page::Profiles).then(|| row![
                 space::horizontal(),
-                self.general_action(
+                self.root_action(
                     button(
                         container(text(if self.saving { "Saving…" } else { "Save" }).size(13))
                             .center_x(Length::Fill)
@@ -5616,7 +5912,10 @@ impl Dialog {
                 .height(Length::Fill),
         ]
         .height(Length::Fill);
-        let body = if self.page == Page::General {
+        let body = if matches!(
+            self.page,
+            Page::General | Page::Profiles | Page::LocalPreferences | Page::LocalModels
+        ) {
             general_defaults::shortcuts(body.into())
         } else {
             body.into()
@@ -5629,11 +5928,11 @@ impl Dialog {
                         column![
                             text("Discard unsaved AI Manager changes?").size(18),
                             row![
-                                self.general_action(
+                                self.root_action(
                                     button("Keep editing").on_press(Message::CloseAnswer(false)),
                                     Some(Message::CloseAnswer(false))
                                 ),
-                                self.general_action(
+                                self.root_action(
                                     button("Discard").style(button::danger).on_press_maybe(
                                         (!self.busy()).then_some(Message::CloseAnswer(true))
                                     ),
@@ -5647,12 +5946,12 @@ impl Dialog {
                     )
                     .center(Length::Fill)
                     .style(container::dark)
-                    .id(self.general_focus_scope.clone())
+                    .id(self.focus_scope.clone())
                 )
             ]
             .into()
         } else {
-            container(body).id(self.general_focus_scope.clone()).into()
+            container(body).id(self.focus_scope.clone()).into()
         }
     }
 
@@ -5769,7 +6068,7 @@ impl Dialog {
         );
         let tab_row = row(GeneralSection::ALL.into_iter().map(|section| {
             let selected = self.general_section == section;
-            self.general_action(
+            self.root_action(
                 button(text(section.title()).size(13))
                     .padding([7, 14])
                     .style(move |theme, status| dialog_design::tab(theme, status, selected))
@@ -6416,6 +6715,30 @@ mod tests {
         assert_eq!(saved.preferred_journal_summary_cli_id(), Some(1));
         assert!(saved.agent_profile_id().is_none());
         assert!(saved.journal_summary_default_id().is_none());
+        let saved_bytes = std::fs::read(root.join("ai-manager.json")).unwrap();
+        std::fs::remove_file(&marker).unwrap();
+        let mut reopened = Dialog::new(
+            Arc::new(saved.clone()),
+            root.clone(),
+            Vec::new(),
+            true,
+            None,
+        );
+        let test = send(&mut reopened, ProfileMessage::Test);
+        finish(&mut reopened, test);
+        assert!(
+            reopened.notice.contains("responded successfully"),
+            "{}",
+            reopened.notice
+        );
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap(),
+            "System prompt:\nReply with exactly OK.\n\nUser prompt:\nConnection test.\n"
+        );
+        assert_eq!(
+            std::fs::read(root.join("ai-manager.json")).unwrap(),
+            saved_bytes
+        );
         let (_, _, _, destination) = saved.reviewed_agent_cli_profiles().next().unwrap();
         let reference = saved.profile_reference(1).unwrap();
         let (transport, limit) = saved

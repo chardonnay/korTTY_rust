@@ -26173,3 +26173,10671 @@ Windows remains deferred.
 - [Manual restoration](target/verification/20261126-native-metro-motion/clean/metro-animated-manually-restored.jpg) · [Analysis station detail](target/verification/20261126-native-metro-motion/clean/metro-animated-analysis-details.jpg) · [Narrow rail and answer tooltip](target/verification/20261126-native-metro-motion/clean/metro-animated-narrow-answer.jpg)
 - [Intermediate travel frame](target/verification/20261126-native-metro-motion/capture/metro-animated-travel-intermediate-0.png) · [Mid-fade frame](target/verification/20261126-native-metro-motion/capture/metro-animated-fade-intermediate.png) · [Reduced-motion travel endpoint](target/verification/20261126-native-metro-motion/capture/metro-reduced-travel-end.png) · [Frame measurements](target/verification/20261126-native-metro-motion/capture/motion-results.json)
 - [Cleanup log](target/verification/20261126-native-metro-motion/cleanup.log) · [Evidence checksums](target/verification/20261126-native-metro-motion/evidence.sha256)
+
+
+## November 26 concurrent SSH Agent modes and renewed approvals on macOS
+
+On this Apple Silicon macOS desktop, the native application opened Run, Ask
+and Planning from one pinned loopback SSH pane. All three used hosted tabs.
+Run and Planning presented separate environment-probe approvals; Ask kept
+its own masked model review. While Run's approved probe was held on the SSH
+server, approving Planning reported the occupied command worker and retained
+Planning's review. Completing Run's probe did not start Planning. A fresh
+Planning approval dispatched its own probe, then presented its model review.
+The server recorded exactly two probe command channels.
+
+Run and Ask then occupied the two model workers after independent approvals.
+Planning refreshed its quota, reported the occupied workers and kept its
+request. Completing only Run left Ask running and Planning unsent. A fresh
+Planning approval sent the third request. Planning received its questions
+while Ask was still running; Ask subsequently received its own answer.
+Reviewing the Planning answers opened another model review without sending it.
+Cancelling that follow-up left the wire at exactly three requests, one per
+mode. Changed quota reservations required a refreshed review before dispatch.
+
+A second native case held the pane's worker with an approved ordinary command
+from another Run. The first Run's password-sudo approval returned to the same
+review without opening its private password channel. After the ordinary
+command completed, sudo still required a new approval. Only that approval
+opened the masked one-use password entry. The simulated sudo endpoint
+accepted the fixture password and recorded exactly one execution receipt.
+Both command results then waited in their own model reviews. The model saw
+only the two initial requests and never received the fixture password.
+
+The native binary used source `8e7c29f` with a temporary profile-root redirect
+in `main.rs`, recorded in the evidence. That redirect was removed before the
+final regression build; no production behavior change was needed for these
+flows. All keys, profiles and live app copies were disposable. The OpenSSH
+transport was real; the model and sudo responder were deterministic local
+fixtures. These results do not establish external-provider or real elevated
+remote-command acceptance. Windows remains deferred.
+
+- [Independent Ask review](target/verification/20261126-ssh-concurrent-modes/ask-independent-review.png) · [Occupied SSH worker](target/verification/20261126-ssh-concurrent-modes/planning-shell-busy.png) · [Fresh probe approval required](target/verification/20261126-ssh-concurrent-modes/planning-still-needs-probe-approval.png)
+- [Occupied model workers](target/verification/20261126-ssh-concurrent-modes/planning-model-workers-busy.png) · [Planning still unsent after Run finished](target/verification/20261126-ssh-concurrent-modes/planning-still-needs-model-approval.png) · [Finished Ask](target/verification/20261126-ssh-concurrent-modes/ask-finished.png) · [Planning follow-up review](target/verification/20261126-ssh-concurrent-modes/planning-next-request-needs-approval.png)
+- [Blocked sudo approval](target/verification/20261126-ssh-concurrent-modes/sudo-case/sudo-blocked-by-ordinary-command.png) · [Password prompt after renewed approval](target/verification/20261126-ssh-concurrent-modes/sudo-case/password-prompt-only-after-renewed-approval.png) · [Masked test password](target/verification/20261126-ssh-concurrent-modes/sudo-case/masked-test-password.png) · [Sudo output held for review](target/verification/20261126-ssh-concurrent-modes/sudo-case/sudo-output-held-for-review.png)
+- [Native request checkpoints](target/verification/20261126-ssh-concurrent-modes/native-checkpoints.json) · [Model wire](target/verification/20261126-ssh-concurrent-modes/model-wire.json) · [Sudo results](target/verification/20261126-ssh-concurrent-modes/sudo-case/results.json) · [Native results](target/verification/20261126-ssh-concurrent-modes/native-results.json)
+
+The final macOS Agent suite passed **413 tests**, with 15 ignored by its
+normal filter. The new same-pane OpenSSH regression and the existing sudo
+preflight regression each passed separately with `--ignored`. The new test
+checks exact multiline SSH command receipts, per-mode request bodies,
+stale approval rejection and explicit retry after only one model worker
+becomes available. Strict application/test Clippy, formatting and diff
+checks passed. The native build emitted the existing dependency deprecation
+warnings and large-unwind-table linker warning.
+
+- [Same-pane OpenSSH regression](target/verification/20261126-ssh-concurrent-modes/live-ssh-test.log) · [Sudo preflight regression](target/verification/20261126-ssh-concurrent-modes/sudo-regression.log) · [Agent tests](target/verification/20261126-ssh-concurrent-modes/agent-tests.log) · [Strict Clippy](target/verification/20261126-ssh-concurrent-modes/clippy.log)
+
+The owned apps, SSH sessions, command processes and listeners exited. Private
+profiles, keys, app copies and scratch directories were removed. After all
+checks finished, `cargo clean --profile dev` removed 3.7 GiB. The remaining
+checkout measured 57 MiB, including 3.0 MiB in `target`; no task scratch
+directory remained under `/private/tmp`. No release package was rebuilt.
+[Checks](target/verification/20261126-ssh-concurrent-modes/checks.json) · [Cleanup](target/verification/20261126-ssh-concurrent-modes/cleanup.log) · [Evidence checksums](target/verification/20261126-ssh-concurrent-modes/evidence.sha256)
+
+## November 27 concurrent SSH Agent modes recheck
+
+The current source repeated the native Run, Ask and Planning acceptance on
+this Apple Silicon Mac. Three hosted tools used one authenticated, pinned
+loopback SSH pane in a 1000 × 640 window. Run and Planning retained separate
+probe approvals, while Ask retained its own model review. Holding Run's probe
+blocked Planning without opening another SSH command channel. Releasing it
+left Planning unsent; only renewed approval dispatched Planning's probe.
+
+Separately approved Run and Ask requests then occupied both model workers.
+Planning retained its request and reported the occupied workers. Completing
+only Run left Ask running and Planning unsent. After refreshing the changed
+quota review and explicitly approving it, Planning sent its request and
+received its questions while Ask still ran. Ask subsequently received its own
+answer. Reviewing the Planning answers required another model approval;
+cancelling that follow-up sent nothing. The recorded wire contains exactly
+two SSH command channels and three model requests, one per mode.
+
+The acceptance-only startup guard required a private profile directory and
+was removed from source immediately after the build. No production behavior
+change was needed. The native application and SSH server exited normally,
+and their private profile, keys, app bundle and scratch directory were removed.
+The model was a deterministic loopback fixture; configured external providers
+and real remote sudo are outside this recheck. Windows remains deferred.
+
+- [Native results and scope](target/verification/20261127-ssh-concurrent-recheck/native-results.json) · [Request checkpoints](target/verification/20261127-ssh-concurrent-recheck/native-checkpoints.json) · [Model wire](target/verification/20261127-ssh-concurrent-recheck/model-wire.json)
+- [Blocked SSH worker](target/verification/20261127-ssh-concurrent-recheck/planning-shell-busy.jpg) · [Probe approval still required](target/verification/20261127-ssh-concurrent-recheck/planning-still-needs-probe-approval.jpg)
+- [Blocked model workers](target/verification/20261127-ssh-concurrent-recheck/planning-model-workers-busy.jpg) · [Model approval still required](target/verification/20261127-ssh-concurrent-recheck/planning-still-needs-model-approval.jpg) · [Ask still running after Planning answered](target/verification/20261127-ssh-concurrent-recheck/ask-running-after-planning-response.jpg)
+- [Separate follow-up approval](target/verification/20261127-ssh-concurrent-recheck/planning-followup-needs-approval.jpg) · [Cancelled follow-up](target/verification/20261127-ssh-concurrent-recheck/planning-followup-cancelled.jpg)
+
+The targeted same-pane OpenSSH regression and sudo preflight regression each
+passed separately. The workspace Agent filter passed **311 tests**, with
+15 ignored by its ordinary filter and no failures. Formatting and diff checks
+passed. The build retained the existing vendored deprecation warnings and
+large-unwind-table linker warning. The 2,870 production source files match
+the pre-check snapshot; only these acceptance notes and the plan were updated.
+[Check commands and results](target/verification/20261127-ssh-concurrent-recheck/checks.json)
+· [Source audit](target/verification/20261127-ssh-concurrent-recheck/production-source-unchanged.json)
+· [Cleanup](target/verification/20261127-ssh-concurrent-recheck/cleanup.json)
+· [Evidence checksums](target/verification/20261127-ssh-concurrent-recheck/evidence.sha256)
+
+## November 26 native Settings and AI Manager search comparison
+
+This Apple Silicon macOS desktop compared the Rust dialogs with Java v2.26.0
+(commit `b235d91f20356f8a9b33ad5398550a043cc21ed2`). The Java reference used the
+hash-verified release JAR, the release libraries and the installed JDK 25.
+A small JavaFX harness opened the unmodified `SettingsDialog` and
+`AiManagerDialog` directly in private profiles. It did not launch the full
+Java application. The macOS release ZIP matched its published SHA-256, but
+strict signature verification reported altered runtime resources. This
+comparison therefore does not establish signed-package acceptance.
+
+In Settings, both implementations returned scrollback matches, supported
+Down/Enter selection and revealed the corresponding Terminal area. Rust
+focused editable search results; selecting the scrollbar checkbox left the
+search focused, so Space entered query text instead of toggling the control.
+That checkbox keyboard-access difference is addressed by the following [switch focus and persistence check](#november-26-settings-switch-keyboard-focus-and-persistence). The result labels and
+inventories differ, so this check does not claim identical result ordering.
+Clearing the query and typing again retained search focus in both dialogs.
+
+In AI Manager, `timeout` returned the corresponding controls and choosing an
+editable timeout result focused its input. Command-F from that input returned
+to search. Clearing the query and typing again retained focus in both
+implementations. Command-F while already inside search appended subsequent
+text in both the Java reference and Rust; no AI Manager change was made.
+
+The Rust Settings comparison exposed a separate defect: focused text inputs
+consumed Command-F before the workspace shortcut handler, sometimes inserting
+`f` into the query. Settings now intercepts the search shortcut before its
+base text inputs and applies the existing focus-and-select-all operation.
+Shortcut recording retains its own key capture, and forwarded overlays retain
+precedence. A widget regression exercises the shortcut from the search field
+and a revealed editable setting, then verifies that typing replaces the query.
+
+This is a normal-size, selected-control comparison. The complete search
+inventory, other checkbox pages, compact geometry, Save/Cancel/restart matrix
+and configured external providers remain separate acceptance work. Windows
+remains deferred.
+
+- [Reference provenance](target/verification/20261126-native-search/java-reference.json) · [Java dialog harness](target/verification/20261126-native-search/java-harness.java) · [Observed cases and limits](target/verification/20261126-native-search/acceptance-notes.json)
+- [Java Settings results](target/verification/20261126-native-search/java-settings-scroll.png) · [Rust Settings results](target/verification/20261126-native-search/rust-settings-scroll.png) · [Checkbox focus difference](target/verification/20261126-native-search/rust-settings-checkbox-keeps-search-focus.png)
+- [Java AI Manager results](target/verification/20261126-native-search/java-ai-timeout-results.png) · [Rust AI Manager results](target/verification/20261126-native-search/rust-ai-timeout-results.png) · [Java clear-query focus](target/verification/20261126-native-search/java-ai-clear-retains-focus.png) · [Rust clear-query focus](target/verification/20261126-native-search/rust-ai-clear-retains-focus.png)
+
+The macOS regression run passed **124 Settings tests**, **2 shared-search
+tests** and **18 AI Manager search tests**, with no failures or ignored tests
+in those filters. The new shortcut regression is included in the Settings
+suite. [Check commands and results](target/verification/20261126-native-search/checks.json) · [Settings tests](target/verification/20261126-native-search/settings-tests.log) · [Shared matcher tests](target/verification/20261126-native-search/shared-search-tests.log) · [AI Manager tests](target/verification/20261126-native-search/ai-search-tests.log)
+Strict application/test Clippy also passed. The builds retained the existing
+vendored deprecation warnings and the large-unwind-table linker warning.
+[Clippy log](target/verification/20261126-native-search/clippy.log)
+
+The rebuilt native app then passed both shortcut cases: after Enter revealed
+and focused Terminal font size, Command-F sent `backup` to search; Command-F
+inside that search replaced it with `scroll` instead of appending text or
+inserting `f`. Escape cleared the query before closing Settings on the next
+press. No settings were saved. The temporary profile redirect was removed
+from source after the build.
+
+- [Editable result focus](target/verification/20261126-native-search/rust-fixed-editable-result-focus.png) · [Command-F from the setting](target/verification/20261126-native-search/rust-fixed-cmdf-from-setting.png) · [Replacement of the existing query](target/verification/20261126-native-search/rust-fixed-cmdf-replaces-query.png) · [Native retest record](target/verification/20261126-native-search/native-retest.json)
+
+Both native app runs and the Java reference processes exited. Their private
+profiles, app bundles, copied runtime and scratch directories were removed;
+no owned process or `kortty.*` scratch directory remained. Formatting and
+diff checks passed. `cargo clean --profile dev` removed 3.6 GiB. The checkout
+then measured 246 MiB, with 191 MiB in `target`, including 185 MiB of pinned
+reference archives and 2.1 MiB of this comparison's evidence. The two verified
+Java release archives and their checksums remain for later comparisons. No
+release package was built. [Cleanup](target/verification/20261126-native-search/cleanup.json) · [Evidence checksums](target/verification/20261126-native-search/evidence.sha256)
+
+## November 26 Settings switch keyboard focus and persistence
+
+Settings now uses the existing keyboard-action wrapper for 18 switches:
+16 individually indexed Terminal switches, the coding-agent desktop notification
+switch and the automatic-update switch. Search reveals and focuses the exact
+switch; Space changes its draft value and shows the same focus outline used
+by the Window and Security pages. Each enabled switch also has a stable ID
+for normal Tab navigation. Disabled switches do not acquire a keyboard action.
+This does not complete the other Settings pages' control inventory.
+
+The regression covers both directions for all 18 switches. Searching and
+revealing a control leaves the complete draft unchanged, Space emits that
+control's expected action, and applying it changes the draft while preserving
+the saved preferences. Four managed-policy cases verify that clipboard read,
+clipboard write, coding-agent desktop notifications and automatic updates
+remain disabled and reject direct edit messages. The policy cases keep the
+search field focused when the target has no enabled edit action.
+
+On this Mac, all **126 Settings tests**, **2 shared-search tests** and **18 AI
+Manager search tests** passed. Strict application/test Clippy passed. The
+normal vendored deprecation and large-unwind-table linker warnings remain.
+[Check commands and results](target/verification/20261126-settings-toggle/checks.json) · [Settings regressions](target/verification/20261126-settings-toggle/settings-tests.log) · [Clippy](target/verification/20261126-settings-toggle/clippy.log)
+
+The native Java v2.26.0 reference focused its scrollbar checkbox after search;
+Space switched it off and on. The Rust app now did the same. Cancelling the
+Rust draft left the original profile byte-for-byte unchanged; restarting
+showed the scrollbar still enabled. In a second draft, Space disabled the
+scrollbar and SSH keepalive independently. Saving through the native Save
+button wrote both values as `false`. After another restart, both controls
+remained disabled. Space then enabled both in a new draft, and cancelling
+preserved the previously saved profile byte-for-byte.
+
+The attempted Command-F / Shift-Tab / Space route did not activate Save in
+this native run. The pointer-driven Save and persistence checks passed;
+footer keyboard navigation was left unverified in that run; the [subsequent focus-cycle check](#november-26-settings-footer-keyboard-cycle) closes this gap.
+The UI automation connection also reset during the run; the same live app
+was reattached and its visible state was checked before continuing.
+
+The reference used the same hash-verified release JAR and installed JDK 25 as
+the preceding search comparison, in an isolated JavaFX dialog harness. The
+macOS archive's failed resource-signature check remains a release-acceptance
+limitation. No user profile or configured external service was used. Windows
+remains deferred.
+
+- [Java focused switch](target/verification/20261126-settings-toggle/java-scrollbar-focused.png) · [Java Space result](target/verification/20261126-settings-toggle/java-scrollbar-space-off.png) · [Rust focused switch](target/verification/20261126-settings-toggle/rust-scrollbar-focused.png) · [Rust Space result](target/verification/20261126-settings-toggle/rust-scrollbar-space-off.png)
+- [Cancel/restart](target/verification/20261126-settings-toggle/rust-cancel-restart-retains-scrollbar.png) · [Saved profile values](target/verification/20261126-settings-toggle/after-save.json) · [Save/restart](target/verification/20261126-settings-toggle/rust-save-restart-keepalive-off.png) · [Second unsaved draft](target/verification/20261126-settings-toggle/rust-unsaved-both-on.png) · [Final state and source hashes](target/verification/20261126-settings-toggle/native-results.json)
+
+The owned native and reference processes exited, including the restarted
+app's child shells. The private profiles, app copies, extracted Java runtime
+and scratch directory were removed. Formatting and diff checks passed.
+`cargo clean --profile dev` removed 3.7 GiB; the checkout then measured
+247 MiB, with 192 MiB in `target`, including 185 MiB of pinned reference
+archives and 1.6 MiB of this run's evidence. No release package was built.
+[Cleanup](target/verification/20261126-settings-toggle/cleanup.json) · [Evidence checksums](target/verification/20261126-settings-toggle/evidence.sha256)
+
+## November 26 Settings footer keyboard cycle
+
+The preceding native check found that Shift-Tab from Settings search did not
+activate Save. Source inspection traced this to the standard focus step:
+when the first or last focusable widget is reached, it clears focus instead
+of wrapping. Settings now uses the same bounded, two-pass focus cycle that
+AI Manager General already used. The implementation is shared; each caller
+retains its own dialog scope and eligibility guards.
+
+The Settings regression sends Tab through the widget event path and then the
+workspace handler, applies the resulting focus operation, and activates the
+focused control. It covers search to Save, Save to search, Save to Cancel
+and Cancel to Save on Font, Terminal and Window, with empty search and with
+visible search results. It inspects activation messages without saving test
+preferences. The existing AI Manager General keyboard tests also exercise
+the shared cycle.
+
+The macOS regression run passed **127 Settings tests**, **2 shared-search
+tests** and **14 AI Manager General keyboard tests**, with no failures or
+ignored tests in those filters. The Settings regression covers six starting
+states across the three pages; the AI tests retain their existing General
+navigation and save/close-review checks.
+[Commands and results](target/verification/20261126-settings-focus-cycle/checks.json) · [Settings tests](target/verification/20261126-settings-focus-cycle/settings-tests.log) · [AI Manager keyboard tests](target/verification/20261126-settings-focus-cycle/ai-general-tests.log)
+Strict application/test Clippy passed as well. The build retained the known
+vendored deprecations and the large-unwind-table linker warning.
+[Clippy log](target/verification/20261126-settings-focus-cycle/clippy.log)
+
+The rebuilt native app passed the boundary cases on this Mac. After search
+focused the scrollbar switch, Space changed its draft to disabled.
+Command-F, Shift-Tab and Space reached Save and closed Settings; the profile
+contained `show_terminal_scrollbar: false`, and the value remained disabled
+after restarting the application. A new draft enabled the switch again.
+With search results visible, Shift-Tab reached Save, Tab returned to the
+search field, and typing appended to the query. Two reverse steps reached
+Cancel; Space closed the dialog and left the previously saved profile
+byte-for-byte unchanged.
+
+This closes the footer keyboard gap observed in the preceding run. It is a
+normal-size Settings check, not acceptance of all remaining dialog layouts.
+Windows remains deferred. The test app used a private profile and the same
+temporary profile-root redirect as earlier checks; the redirect was removed
+from source after compilation.
+
+- [Draft switch](target/verification/20261126-settings-focus-cycle/scrollbar-off-draft.png) · [Shift-Tab to Save](target/verification/20261126-settings-focus-cycle/shift-tab-focuses-save.png) · [Space saves](target/verification/20261126-settings-focus-cycle/space-activates-save.png) · [Saved profile](target/verification/20261126-settings-focus-cycle/after-keyboard-save.json)
+- [Restarted value](target/verification/20261126-settings-focus-cycle/restart-retains-keyboard-save.png) · [Tab returns to search](target/verification/20261126-settings-focus-cycle/tab-returns-to-search.png) · [Reverse steps to Cancel](target/verification/20261126-settings-focus-cycle/shift-tab-reaches-cancel.png) · [Native results and source hashes](target/verification/20261126-settings-focus-cycle/native-results.json)
+
+Both app instances and their child processes exited. The private profile and
+app copy were removed; no task scratch directory remained. Formatting and
+diff checks passed. `cargo clean --profile dev` removed 3.7 GiB. The checkout
+then measured 248 MiB, with 193 MiB in `target`, including 1.0 MiB of this
+run's evidence and the retained pinned reference archives. No release package
+was rebuilt. [Cleanup](target/verification/20261126-settings-focus-cycle/cleanup.json) · [Evidence checksums](target/verification/20261126-settings-focus-cycle/evidence.sha256)
+
+## November 26 Settings selector and slider focus inventory
+
+Settings adds keyboard focus to the remaining selectors in Font, Appearance,
+Terminal, SFTP, Editor, Snippet Editor and Backup, plus the update interval.
+Nineteen selector widgets receive stable focus IDs. Five Terminal sliders
+(paste size, paste delay, scrollback lines, scrollback memory and SSH keepalive
+interval) now use Arrow keys and Home/End after a search reveal. The existing
+Window sliders use the same exclusive keyboard routing: the focused control
+receives Arrow keys even when the pointer rests on a different slider, while
+pointer gestures still reach the control under the pointer.
+
+A full search-inventory regression visits every declared setting, checks its
+section and verifies that revealing it does not edit preferences. It records
+whether focus actually leaves search. This report distinguishes offered
+controls from policy/capability-gated entries and does not treat a highlighted
+row as proof of keyboard access. Separate interaction regressions exercise
+selector commits, slider bounds, disabled controls and pointer/key separation.
+
+The final macOS run passed **132 Settings tests**, **2 shared-search tests**
+and **14 AI Manager General keyboard tests**. Strict application/test Clippy
+passed. An existing Escape regression now targets the intended text fields
+by their IDs instead of assuming that the third Tab stop is always a text
+field; the newly focusable font selector makes that old assumption invalid.
+
+The default-fixture inventory contains **116 declared targets**, of which
+**114 are offered** and **79 transfer focus to a control**. Restore and imported
+restore are omitted without their prerequisite state. The other 35 offered
+entries need case-specific disposition: they include deliberately disabled
+fields, read-only information and groups as well as remaining focus work.
+This count is not a claim of complete Settings keyboard parity.
+
+- [Check commands and results](target/verification/20261126-settings-controls/checks.json) · [Settings tests](target/verification/20261126-settings-controls/settings-tests.log) · [Clippy](target/verification/20261126-settings-controls/clippy.log)
+- [Full search inventory](target/verification/20261126-settings-controls/search-inventory.json) · [Inventory summary and remaining entries](target/verification/20261126-settings-controls/inventory-summary.json)
+
+Native checks passed with remembered Settings bounds of **800 × 550** and,
+after restart, **1120 × 800**. In the compact window, search focused the
+scrollback-memory slider. Home selected 1 MiB, End selected 50 MiB, and Home
+followed by Right selected 2 MiB. Keyboard selection changed Bold text to
+Bright colors and the SFTP conflict default to Skip existing entries. The
+font-family menu opened from its search target and Escape dismissed only the
+menu, preserving the dialog and its draft.
+
+Keyboard Save wrote those three values to the private profile. Restarting in
+the larger window retained all of them. A later draft changed the SFTP action
+to Ask and the memory limit to 50 MiB; keyboard Cancel left the saved profile
+byte-for-byte unchanged. These native cases complement, rather than replace,
+the per-selector and per-slider regressions. No external transfer or provider
+was used. Windows remains deferred.
+
+- [Compact slider Home](target/verification/20261126-settings-controls/compact-slider-home.png) · [End](target/verification/20261126-settings-controls/compact-slider-end.png) · [Arrow](target/verification/20261126-settings-controls/compact-slider-arrow.png)
+- [Keyboard selector commit](target/verification/20261126-settings-controls/compact-selector-committed.png) · [SFTP selector](target/verification/20261126-settings-controls/compact-sftp-selected.png) · [Font menu Escape](target/verification/20261126-settings-controls/compact-font-escape.png)
+- [Saved values](target/verification/20261126-settings-controls/after-compact-save.json) · [Restarted memory and text style](target/verification/20261126-settings-controls/normal-restart-memory.png) · [Restarted SFTP default](target/verification/20261126-settings-controls/normal-restart-sftp.png) · [Final checks and source hashes](target/verification/20261126-settings-controls/native-results.json)
+
+The test app, its restarted instance and child shells exited. The private
+profile, shell setup and app copy were removed; no task scratch directory
+remained. Formatting and diff checks passed. `cargo clean --profile dev`
+removed 3.7 GiB. The checkout then measured 250 MiB, with 195 MiB in `target`,
+including 1.2 MiB of this run's evidence and the retained reference archives.
+No release package was built. [Cleanup](target/verification/20261126-settings-controls/cleanup.json) · [Evidence checksums](target/verification/20261126-settings-controls/evidence.sha256)
+
+## November 26 conditional Settings controls and action anchors
+
+The remaining default-state search gaps now have explicit control anchors.
+Appearance, SFTP, Video, journal and snippet switches use the existing
+keyboard-action wrapper. Export watermark and footer targets focus the
+enabling checkbox while disabled and the text field while enabled; each
+state has one primary focus ID. Group targets reach Theme Add, the keyboard
+shortcut filter, terminal-notification controls, highlighting, completion
+shortcut recording, and the existing Agent Design combination picker.
+
+UI font scale responds to Arrow keys when manually controlled. Policy and
+state checks remain in force: denied switches have no keyboard action,
+automatic scaling leaves the manual scale unavailable, and SFTP timeout
+minutes become focusable only after the inactivity timeout is enabled.
+The regression checks dispatch before any edit is applied and test both
+states of the compound export controls. The full inventory now rejects
+unexplained focus gaps; its exceptions name conditional or read-only fields.
+
+The macOS run passed **137 Settings tests**, **2 shared-search tests** and
+**14 AI Manager General keyboard tests**, plus strict application/test Clippy.
+Of 116 declared search targets, 114 are offered in the default fixture and
+104 now transfer focus to a control. The ten exceptions are the inactive SFTP
+timeout, inactive Journal image input, vault startup control, read-only sandbox
+availability, inactive output-restore limit and five inactive fixed-geometry
+fields. Restore and imported restore still require their own prerequisite state.
+This verifies the default search inventory, not every Settings workflow.
+
+- [Check results](target/verification/20261126-settings-remaining-focus/checks.json) · [Inventory](target/verification/20261126-settings-remaining-focus/search-inventory.json) · [Conditional dispositions](target/verification/20261126-settings-remaining-focus/conditional-focus-dispositions.json)
+
+The compact native check exposed an additional visibility defect: searching
+for Terminal themes focused Add below the viewport. Space opened New Theme,
+but the focused action itself was invisible. Search now reveals the exact
+control after revealing its group; absent disabled targets leave the original
+highlight scroll intact. A geometry regression covers the Themes, Shortcuts
+and Agent Design group targets at 800 × 550.
+
+Twelve focused keyboard and navigation regressions for connection dialogs,
+Scheduler and Quick Connect also passed against the same test executable,
+covering callers of the shared reveal helper.
+[Shared-dialog regression results](target/verification/20261126-settings-remaining-focus/dialog-design-check.json)
+
+Native macOS checks passed at **800 × 550** and, after restart, **1120 × 800**.
+The Theme Add control is now visible after its search reveal; Space opens the
+editor and Escape returns to Settings. The export search first focused the
+inactive watermark switch, then the enabled text field. The SFTP timeout
+became editable after enabling auto-close. The shortcut group focused its
+filter, and the Agent Design target opened its combination picker with Space;
+Escape dismissed only that picker.
+
+Keyboard Save from the SFTP page persisted the enabled watermark, text
+`Native focus gate`, and a seven-minute SFTP timeout. Restart retained all
+three values. Disabling auto-close in a later draft left the timeout disabled:
+search did not transfer focus into it, and typing went to the search field.
+Keyboard Cancel left the saved profile content unchanged.
+
+Two separate native workflow gaps remain open. The Agent Design preview's
+Tab handler currently wraps the whole Settings dialog, so reverse Tab from
+global search does not reach Save on that page. Saving the same draft from
+SFTP worked. Also, opening New Theme retains the prior page scroll offset;
+its heading/name can start above the compact viewport. Neither gap is counted
+as completed by this search-inventory result. Both were subsequently fixed and
+verified in the [Settings preview and Theme follow-up](#november-26-settings-preview-focus-and-theme-form-entry). Windows remains deferred.
+
+- [Visible Theme Add](target/verification/20261126-settings-remaining-focus/compact-themes-visible.png) · [Before the scroll fix](target/verification/20261126-settings-remaining-focus/compact-themes-before.png)
+- [Watermark text](target/verification/20261126-settings-remaining-focus/compact-watermark-text.png) · [Enabled timeout](target/verification/20261126-settings-remaining-focus/compact-sftp-timeout.png) · [Shortcut filter](target/verification/20261126-settings-remaining-focus/compact-shortcut-filter.png)
+- [Restarted watermark](target/verification/20261126-settings-remaining-focus/normal-restart-watermark.png) · [Restarted timeout](target/verification/20261126-settings-remaining-focus/normal-restart-timeout.png) · [Disabled target retains search](target/verification/20261126-settings-remaining-focus/normal-disabled-timeout-keeps-search.png)
+- [Native results and open findings](target/verification/20261126-settings-remaining-focus/native-results.json) · [Source snapshot](target/verification/20261126-settings-remaining-focus/source-snapshot.json)
+
+Both native test instances and their child processes were stopped. Their
+private profiles, shell configuration and application copies were removed;
+no external task scratch directory remained. Formatting and diff checks
+passed. `cargo clean --profile dev` removed 3.7 GiB. The checkout measured
+251 MiB, with 196 MiB in `target`, including 1.9 MiB of this run's records.
+No release package was built.
+[Cleanup](target/verification/20261126-settings-remaining-focus/cleanup.json) · [Final checks](target/verification/20261126-settings-remaining-focus/final-checks.json) · [Evidence checksums](target/verification/20261126-settings-remaining-focus/evidence.sha256)
+
+## November 26 Settings preview focus and Theme form entry
+
+The global Settings Agent Design page routes preview Tab events through the
+same bounded search/page/footer cycle as the other Settings pages. Standalone
+Agent Design keeps its own preview navigation. After a global focus move,
+scroll reveal is scoped to the page content; search and footer focus do not
+scroll the page to their unrelated coordinates.
+
+Opening New, Edit or Duplicate Theme from the list resets the Settings page
+to its top and focuses/selects the form's name field. This runs only when a
+form actually opens, preserving policy guards and edits within an existing
+form. The name has a stable focus ID even when the entry did not come from
+Settings search. Theme drafts still require Apply and Settings Save.
+
+The macOS regression run passed **138 Settings tests**, **2 shared-search
+tests** and **14 AI Manager General keyboard tests**, with strict
+application/test Clippy. The footer test now routes the real captured preview
+Tab event for the Agent Design page, in addition to the normal ignored-key
+route used by the other pages. Theme entry tests cover New, Edit and Duplicate
+from scrolled pages both with and without search, checking focused name
+visibility and unchanged preferences before Apply/Save.
+
+[Check results](target/verification/20261126-settings-nested-focus/checks.json) · [Settings regression log](target/verification/20261126-settings-nested-focus/settings-tests.log) · [Java form reference](target/verification/20261126-settings-nested-focus/java-reference.json)
+
+Native acceptance passed with Settings at **800 × 550** and **1120 × 800**.
+From a scrolled Themes page, New opened at the top with the name focused.
+Typing `Native focus theme` updated that name without an extra click. The
+inner Save theme action applied the theme to the draft. On the Agent Design
+page, Command-F followed by Shift-Tab reached Save; Tab returned to search.
+With populated search results visible, Shift-Tab and Space saved and closed
+Settings. The private profile contained the new custom theme, and the theme
+was selected after restarting the app.
+
+In the larger window, Edit opened at the top and selected the existing name.
+A rename to `Discarded rename` was applied to the draft. On Agent Design,
+Command-F and two reverse Tab steps reached Cancel; Space closed Settings.
+The saved profile SHA-256 remained unchanged, retaining `Native focus theme`.
+These checks close the two workflow gaps recorded in the preceding run.
+Full Theme-editor and standalone Agent Design parity remain separate gates;
+Windows remains deferred.
+
+- [New form at top](target/verification/20261126-settings-nested-focus/compact-new-theme-top.png) · [Name entry](target/verification/20261126-settings-nested-focus/compact-new-theme-name.png)
+- [Tab returns to search](target/verification/20261126-settings-nested-focus/compact-agent-tab-returns-search.png) · [Keyboard Save closes Settings](target/verification/20261126-settings-nested-focus/compact-agent-keyboard-save.png)
+- [Theme after restart](target/verification/20261126-settings-nested-focus/normal-theme-restart.png) · [Edit name selected](target/verification/20261126-settings-nested-focus/normal-edit-theme-name-selected.png) · [Keyboard Cancel](target/verification/20261126-settings-nested-focus/normal-agent-keyboard-cancel.png)
+- [Saved theme](target/verification/20261126-settings-nested-focus/after-keyboard-save.json) · [Native results](target/verification/20261126-settings-nested-focus/native-results.json) · [Source snapshot](target/verification/20261126-settings-nested-focus/source-snapshot.json)
+
+The native app instances and owned child processes exited; their private
+profile, shell setup and app copy were removed. No external task scratch
+directory remained. Formatting and diff checks passed. `cargo clean --profile
+dev` removed 3.7 GiB. The checkout measured 253 MiB, with 198 MiB in `target`,
+including 1.8 MiB of evidence from this run. No release package was built.
+[Cleanup](target/verification/20261126-settings-nested-focus/cleanup.json) · [Final checks](target/verification/20261126-settings-nested-focus/final-checks.json) · [Evidence checksums](target/verification/20261126-settings-nested-focus/evidence.sha256)
+
+## November 26 AI Manager search inventory
+
+A synchronous widget inventory now enumerates the AI Manager search targets
+under empty, profile, wizard, knowledge and skill-editor states. It checks
+that offered labels remain findable, open the expected page and leave the
+General settings, profile catalogue, local configuration, skill store and
+shared defaults unchanged. The report records highlighted rows, exact target
+focus and clipping through nested scroll areas. Fixed headers are measured
+against their actual ancestors rather than the page's scroll viewport.
+Provider requests, runtime discovery and other deferred tasks are not run by
+this inventory; it is not configured-provider acceptance.
+
+The first pass exposed a concrete availability mismatch: Clear default
+managed GGUF model was offered without any default model, although the view
+had no corresponding action. Availability now uses the same resolved default
+as the installed-model view. An unavailable but still selected model retains
+the Clear default action. This does not alter the saved model marker.
+
+The final matrix covers **22 fixture states**, **350 distinct target keys**
+and **208 distinct offered targets** in **7,341 observations**. Of those,
+**63 distinct targets transfer focus to an explicit control**. All focused
+controls fit their actual visible clip in these fixtures. The profile name
+and skill-library search fields are valid fixed-header controls, not clipped
+fields. The other offered targets still need individual disposition: the
+count includes disabled controls and informational rows as well as remaining
+keyboard work. Read-only mode preserves discoverability without transferring focus to any
+of the offered setting targets.
+
+All **19 AI Manager search tests** and strict application/test Clippy passed.
+The first availability bug is fixed and regression-covered. The matrix also
+identifies remaining offered rows to inspect: Available Models for three
+exact-endpoint transports, and several knowledge-editor fields. Those are
+tracked as unresolved rather than counted as completed GUI parity.
+
+- [Inventory](target/verification/20261126-ai-manager-inventory/search-inventory.json) · [Summary by fixture](target/verification/20261126-ai-manager-inventory/inventory-summary.json)
+- [Check results](target/verification/20261126-ai-manager-inventory/checks.json) · [Search tests](target/verification/20261126-ai-manager-inventory/search-tests.log) · [Before the availability fix](target/verification/20261126-ai-manager-inventory/before-search-inventory.json)
+
+The native countercheck also tests a cold first visit. The initial availability
+filter correctly removed the empty-default action, but a persisted default
+was not searchable until the model inventory had been visited. The manager
+now reads the bounded, private default marker when its local model state is
+created. The existing full inventory refresh retains detailed error reporting.
+The regression fixtures cover a stored marker, the legacy default and an
+explicitly cleared marker overriding that legacy value before any model-page
+visit. No model binary is loaded by this metadata read.
+
+The complete AI Manager module suite subsequently passed **442 tests** with
+**12 pre-existing ignored tests**; all **15 desktop AI-manager integration
+tests** passed. Strict application/test Clippy also passed. The cold-state
+inventory includes stored, legacy and explicitly cleared model defaults.
+[AI Manager suite](target/verification/20261126-ai-manager-inventory/ai-manager-tests.log) · [Desktop integration](target/verification/20261126-ai-manager-inventory/ai-access-tests.log)
+
+Native macOS acceptance passed at **800 × 550** and **1120 × 800**. In the
+empty private profile, searching for Clear default managed GGUF model showed
+no match. After restarting with a valid private marker for an unavailable
+model, the same search immediately offered the action from General. Enter
+opened Local Models and revealed Clear default without a prior page visit.
+The marker stayed byte-for-byte unchanged, and the manager closed without a
+dirty-state review. No model was downloaded or run.
+
+The preliminary fixture marker was correctly rejected because its test
+writer had left mode 0644. The final fixture uses 0600. Both the unit cases
+and native retest preserve the existing private-file checks. Other AI Manager
+keyboard and contextual-row work remains open, as does configured-provider
+acceptance. Windows remains deferred.
+
+- [No default: no match](target/verification/20261126-ai-manager-inventory/final-empty-default-search.png) · [Stored default: first search](target/verification/20261126-ai-manager-inventory/final-cold-default-search.png) · [Revealed action](target/verification/20261126-ai-manager-inventory/final-cold-default-revealed.png)
+- [Native results](target/verification/20261126-ai-manager-inventory/native-results.json) · [Source snapshot](target/verification/20261126-ai-manager-inventory/source-snapshot.json)
+
+All owned native instances and child processes exited. Both private test roots
+were removed, and no external task scratch directory remained. Formatting
+and diff checks passed. `cargo clean --profile dev` removed 3.7 GiB. The
+checkout measured 256 MiB, with 202 MiB in `target`, including 3.6 MiB of this
+run's evidence. No release package was built.
+[Cleanup](target/verification/20261126-ai-manager-inventory/cleanup.json) · [Final checks](target/verification/20261126-ai-manager-inventory/final-checks.json) · [Evidence checksums](target/verification/20261126-ai-manager-inventory/evidence.sha256)
+
+## November 26 AI Manager offered-row consistency
+
+Ordinary profile model-list search targets now follow the same discovery
+capability check as the rendered profile form. OpenAI exact-endpoint,
+Anthropic exact-endpoint and loopback Messages profiles no longer advertise
+an Available models row when their form has no such row.
+
+Knowledge settings are advertised only when the corresponding editor can
+open. The initial inventory's knowledge fixture had left a background model
+inventory request pending; the fixture now distinguishes that loading state
+from an idle store. Idle, loading and read-only store states are separate
+checks. Disabled Create/Configure controls remain discoverable where they are
+actually shown; an absent store-name field is not advertised in read-only
+mode. The existing imported-name row is preserved.
+
+The follow-up also aligns Folder sync mode with its rendered state: its
+selector is hidden while editing is unavailable, so the search target is
+hidden in the same state. The inventory now records all missing rows before
+failing instead of stopping at the first row. Its read-only store fixture is
+created with read-only capability from the start, including its Memory child
+state; it no longer flips only the parent flag after construction.
+
+Native macOS checks passed at **800 × 550** and **1120 × 800** using an isolated
+profile containing one empty knowledge store. Searching for Local embedding
+dimensions opened its owned settings window and focused the numeric input.
+Typing 256 changed only that form; Escape returned to the manager. Searching
+for New store name opened the creation form with its name focused. A typed
+new-store draft was also cancelled. The manager then closed without a dirty
+review, and its saved configuration remained byte-for-byte unchanged.
+
+A new unsaved AI profile selected the exact OpenAI-compatible completion URL
+transport. Available models produced no matching setting. Switching the same
+draft to the local OpenAI-compatible API restored the result, and Enter
+revealed the actual Load models row. The test did not activate model loading
+or send a provider request. Closing and explicitly discarding the profile
+draft preserved the saved configuration hash.
+
+- [Dimensions target](target/verification/20261126-ai-manager-visible-targets/knowledge-dimensions-reveal.png) · [Typed dimensions](target/verification/20261126-ai-manager-visible-targets/knowledge-dimensions-draft.png) · [Name target](target/verification/20261126-ai-manager-visible-targets/knowledge-new-name-reveal.png)
+- [Unsupported model-list target omitted](target/verification/20261126-ai-manager-visible-targets/exact-endpoint-no-model-list.png) · [Supported target retained](target/verification/20261126-ai-manager-visible-targets/supported-model-list-search.png) · [Actual model-list row](target/verification/20261126-ai-manager-visible-targets/supported-model-list-reveal.png)
+- [Discard review](target/verification/20261126-ai-manager-visible-targets/profile-discard-review.png) · [Native results](target/verification/20261126-ai-manager-visible-targets/native-results.json)
+
+The production changes passed **442 AI Manager tests** (12 existing ignored
+fixtures), **15 desktop integration tests**, and strict application/test
+Clippy. After correcting the construction of the read-only fixture, its
+isolated inventory test was repeated. The final **24-state** report contains
+**8,039 observations**, **350 distinct keys**, **210 distinct offered keys**
+and **71 keys with explicit control focus**. Every offered key has a rendered
+row in these states, and every focused control fits its clip. This is not a
+claim that disabled controls or all other Manager actions now have keyboard
+bindings.
+
+- [Production check results](target/verification/20261126-ai-manager-visible-targets/checks.json) · [Corrected fixture checks](target/verification/20261126-ai-manager-visible-targets/fixture-checks.json)
+- [Final inventory](target/verification/20261126-ai-manager-visible-targets/search-inventory.json) · [Summary](target/verification/20261126-ai-manager-visible-targets/inventory-summary.json)
+
+All native test processes and their owned children exited, and the private
+profile/application copy and test directories were removed. No external
+scratch directory remained. Formatting, diff checks and the final strict
+Clippy pass were clean. `cargo clean --profile dev` removed 3.7 GiB. The
+checkout measured 259 MiB, with 205 MiB in `target`, including 3.1 MiB of this
+run's evidence. No release package was built. Windows remains deferred.
+[Cleanup](target/verification/20261126-ai-manager-visible-targets/cleanup.json) · [Final checks](target/verification/20261126-ai-manager-visible-targets/final-checks.json) · [Evidence checksums](target/verification/20261126-ai-manager-visible-targets/evidence.sha256)
+
+
+## November 26 AI profile keyboard controls
+
+AI Manager profile search now transfers focus to the connection, model-selection,
+reasoning, vision, prompt-preset, tokenizer and Web-provider selectors. The CLI
+reasoning selector uses the same binding. Dynamic LM Studio and MLX reasoning
+choices retain their existing supported-option lists. Opening a selector and
+cancelling with Escape preserves the draft; committing uses its existing update
+message and validation.
+
+The profile default and endpoint-trust switches now accept Space with the same
+availability guards as their pointer actions. The separate reviewed HTTPS
+switches for Agent and Planning remain gated by endpoint trust. Search for an
+unset timeout or output-token override focuses its enable switch; once enabled,
+the same search focuses the numeric input. Read-only fields keep their existing
+non-editable presentation.
+
+The pinned Java v2.26.0 dialog declares reasoning and vision ComboBoxes and a
+separate timeout-override CheckBox and Spinner. The keyboard bindings use the existing
+Rust provider and policy rules. [Reference inventory](target/verification/20261126-ai-profile-keyboard/reference.json)
+
+The first verification run passed 446 AI Manager tests (12 existing ignored)
+and 15 AI-access/window tests, plus strict Clippy. The inventory covered 8,039
+observations, 350 keys and 24 fixture states: 210 keys were offered and 81 had an
+explicit focus binding, up from 71. Every offered row existed and every focused
+control was visible in the 800 by 550 widget audit. The window test now selects
+the wizard endpoint through search instead of assuming a fixed number of Tab
+stops before a text input.
+
+Native Apple Silicon checks at 800 by 550 and 1120 by 800 confirmed separate
+Agent and Planning choices, trust revocation, enabling an override and then
+editing its numeric value, pointer Save, restart persistence, selector
+commit/cancel, and discarding further changes without changing saved bytes. The
+fixture used a synthetic HTTPS destination without credentials. No connection
+test, discovery or inference was requested. During this acceptance, Command-S
+and Command-F were found to reach a focused profile input as literal text; the
+follow-up below addresses their event routing. Windows verification remains
+deferred.
+
+- [Automated checks](target/verification/20261126-ai-profile-keyboard/checks.json) · [Inventory](target/verification/20261126-ai-profile-keyboard/inventory-summary.json)
+- [Native results](target/verification/20261126-ai-profile-keyboard/native-results.json) · [Saved configuration check](target/verification/20261126-ai-profile-keyboard/native-save-check.json)
+- [Agent only](target/verification/20261126-ai-profile-keyboard/agent-only-approved.png) · [Both permissions](target/verification/20261126-ai-profile-keyboard/both-permissions-approved.png) · [Restart](target/verification/20261126-ai-profile-keyboard/restarted-saved-profile.png)
+- [Revoked trust](target/verification/20261126-ai-profile-keyboard/saved-permissions-revoked-in-draft.png) · [Cancelled selector](target/verification/20261126-ai-profile-keyboard/connection-selection-cancelled.png) · [Reasoning choice](target/verification/20261126-ai-profile-keyboard/reasoning-committed.png)
+
+
+## November 26 AI profile command routing
+
+Native profile acceptance reproduced Command-S appending `s` and Command-F
+appending `f` in a focused timeout input. The existing command wrapper was
+limited to the General page. It now also wraps Profiles, including its setup
+wizard, before native text input receives the event. Command-W uses the same
+route. The existing wizard guard still rejects Save until the wizard closes.
+Other pages retain their document-specific routing.
+
+The regression sends each command with its native printable text payload in
+both the profile form and the wizard. It requires exactly the corresponding
+Save, Find or Close message and an unchanged profile draft.
+[Command-S reproduction](target/verification/20261126-ai-profile-keyboard/profile-command-s-input-leak.png) · [Command-F reproduction](target/verification/20261126-ai-profile-keyboard/profile-command-f-input-leak.png)
+
+The final run passed 447 AI Manager tests (12 existing ignored), all 15
+AI-access/window tests and strict Clippy. The search inventory still covers
+350 keys in 24 states, with 210 offered keys and 81 explicit focus bindings.
+
+On this Mac, Command-S from the focused timeout field saved `4` without
+inserting a character. Command-F from the same field focused Settings search;
+entering `API endpoint` and Return moved to the original endpoint without
+modifying it. Command-W closed the clean manager from that endpoint input.
+After restarting at 1120 by 800, the saved timeout was still `4`. Changing it
+to `5` and pressing Command-W opened the dirty-close review. Discard preserved
+the exact saved bytes. The ordinary search, Save and clean close were also
+verified at 800 by 550. No provider test, discovery or inference action was invoked.
+
+- [Final automated checks](target/verification/20261126-ai-profile-shortcuts/checks.json) · [Final inventory](target/verification/20261126-ai-profile-shortcuts/inventory-summary.json)
+- [Native results](target/verification/20261126-ai-profile-shortcuts/native-results.json) · [Saved-byte check](target/verification/20261126-ai-profile-shortcuts/native-save-check.json)
+- [Command-S](target/verification/20261126-ai-profile-shortcuts/command-s-saved.png) · [Command-F](target/verification/20261126-ai-profile-shortcuts/command-f-focus.png) · [Search jump](target/verification/20261126-ai-profile-shortcuts/command-f-search-result.png)
+- [Restart](target/verification/20261126-ai-profile-shortcuts/restart-timeout-four.png) · [Dirty close](target/verification/20261126-ai-profile-shortcuts/command-w-dirty-review.png)
+
+The broader D4/V2/V5 review remains open for other conditional controls,
+provider/runtime states and native desktops. Windows remains deferred.
+
+
+Both native application runs and their child processes exited. Their private
+profiles and application copies were removed, and no external scratch test
+directory remained. The final source checksums match the verified sources;
+formatting and diff checks passed. The shared development target was cleaned
+with `cargo clean --profile dev`. The checkout measured 266 MiB, including
+212 MiB in `target`. No release package was built.
+[Cleanup record](target/verification/20261126-ai-profile-shortcuts/cleanup.json) · [Final checks](target/verification/20261126-ai-profile-shortcuts/final-checks.json) · [Evidence checksums](target/verification/20261126-ai-profile-shortcuts/evidence.sha256)
+
+
+## November 26 AI profile action focus
+
+Profile action buttons now share their activation message between pointer and
+keyboard handling. Search can focus connection and CLI tests, model discovery,
+managed-model refresh and imported-model review, and the separate delete,
+cancel and confirm steps. The recorded-usage button remains unavailable while
+its local ledger read is pending. Its idle and read-only states have separate
+widget checks.
+
+The cloud-provider preset selector, the available-model selector and the
+managed-model selector now accept keyboard navigation through their existing
+choice lists. Provider selection retains the endpoint-trust reset. A
+read-only profile no longer offers a cloud-preset search result for a selector
+which its form omits. Search still opens the existing controls without
+activating their network, file or deletion actions.
+
+The search inventory adds a populated model list, an open deletion review and
+a read-only HTTPS profile. The automated Mac run passed 452 AI Manager tests
+(12 existing ignored), all 15 AI-access/window tests and strict Clippy. It
+recorded 9,086 observations of 350 keys across 27 fixture states, with 212
+unique offered keys and 90 explicit focus bindings. Every offered row existed,
+and all focused controls were visible. The fixture covers the disabled local
+ledger read separately from an idle recorded-usage button.
+
+Native Apple Silicon acceptance at 800 by 550 and 1120 by 800 verified
+provider-menu cancellation, selecting a different preset and clearing endpoint
+trust, and choosing a model from the existing offline suggestions. Search and
+fresh Enter/Space presses opened the separate deletion review, cancelled it,
+and removed the profile only from the draft. Closing and choosing Discard
+preserved the original settings bytes and restored the profile after restart.
+A second deletion followed by Command-S saved an empty catalog. A further
+restart retained that empty catalog and no longer offered the Delete profile
+search action. No provider test, discovery or inference action was invoked.
+
+That native run found that Escape dismissed the provider picker but lost its
+previous keyboard focus. The acceptance run refocused it through search before
+committing a choice. The [Escape focus follow-up](#november-26-picker-escape-focus)
+now resolves that behavior. Provider, runtime, policy and cross-desktop
+acceptance under D4/V2/V5 remains open. Windows verification stays deferred.
+
+- [Automated checks](target/verification/20261126-ai-profile-actions/checks.json) · [Inventory](target/verification/20261126-ai-profile-actions/inventory-summary.json) · [Tagged Java reference](target/verification/20261126-ai-profile-actions/java-reference.json)
+- [Native results](target/verification/20261126-ai-profile-actions/native-results.json) · [Discarded draft](target/verification/20261126-ai-profile-actions/discard-check.json) · [Saved deletion](target/verification/20261126-ai-profile-actions/save-check.json)
+- [Provider choice](target/verification/20261126-ai-profile-actions/provider-changed-needs-trust.png) · [Model choice](target/verification/20261126-ai-profile-actions/model-choice-selected.png)
+- [Deletion review](target/verification/20261126-ai-profile-actions/delete-review.png) · [Cancelled deletion](target/verification/20261126-ai-profile-actions/delete-cancelled.png) · [Saved deletion](target/verification/20261126-ai-profile-actions/profile-deletion-saved.png) · [Restart](target/verification/20261126-ai-profile-actions/restart-empty-catalog.png)
+
+
+The native application and its owned child processes exited; their private
+profile and application copy were removed. No external scratch directory
+remained after cleanup. Formatting and diff checks passed, and the verified
+source checksums were unchanged. The shared development target was cleaned
+with `cargo clean --profile dev`. The checkout measured 269 MiB, including
+215 MiB in `target`. No release package was built.
+[Cleanup](target/verification/20261126-ai-profile-actions/cleanup.json) · [Final checks](target/verification/20261126-ai-profile-actions/final-checks.json) · [Evidence checksums](target/verification/20261126-ai-profile-actions/evidence.sha256)
+
+
+## November 26 picker Escape focus
+
+The AI Manager picker wrapper previously intercepted Escape before its
+keyboard-aware menu could close itself, then rebuilt the picker state. This
+also discarded the selector's focus. The wrapper now lets the child menu
+handle the event first. A captured Escape preserves its focus and close
+callback; the existing local-state fallback still dismisses older pick lists
+without keyboard support.
+
+The regression covers keyboard and pointer opening after focus, one close
+callback, a second Escape propagating from a closed picker, and reopening and
+selecting without a new focus operation. Profile and wizard provider tests
+and the General selector test also exercise cancel followed by reopening in
+the same widget tree.
+
+The Mac run passed 454 AI Manager tests (12 existing ignored), all 15
+AI-access/window tests and strict Clippy. The 27-state inventory still covers
+350 keys, with 212 unique offered keys and 90 explicit focus bindings. Every
+offered row exists, and every focused control is visible in the widget audit.
+
+Native acceptance on this Apple Silicon Mac confirmed keyboard opening,
+Escape cancellation and immediate keyboard reopening without another search,
+click or focus operation. At 800 by 550, the Provider and Reasoning pickers
+preserved their values on cancellation and accepted a choice after reopening.
+At 1120 by 800 after restart, the General code-text-language picker and the
+wizard's provider picker behaved the same way. A fresh Escape with no menu
+open still reached the parent close review or cancelled the wizard, leaving
+its parent draft available. Both runs discarded their test changes and kept
+the original settings bytes. No provider test, discovery or inference was
+invoked. Other conditional controls and cross-platform D4/V2/V5 gates remain
+open; Windows remains deferred.
+
+- [Automated checks](target/verification/20261126-picker-escape-focus/checks.json) · [Native results](target/verification/20261126-picker-escape-focus/native-results.json)
+- [Provider after Escape](target/verification/20261126-picker-escape-focus/provider-after-escape.png) · [Provider reopened](target/verification/20261126-picker-escape-focus/provider-reopened-without-refocus.png)
+- [Reasoning after Escape](target/verification/20261126-picker-escape-focus/reasoning-after-escape.png) · [Committed choice](target/verification/20261126-picker-escape-focus/reasoning-choice-committed.png)
+- [General reopened](target/verification/20261126-picker-escape-focus/general-reopened-without-refocus.png) · [Wizard reopened](target/verification/20261126-picker-escape-focus/wizard-reopened-without-refocus.png) · [Parent after cancellation](target/verification/20261126-picker-escape-focus/parent-after-wizard-cancel.png)
+
+
+The native app and its child processes exited, and their private profiles,
+application copies and external scratch directories were removed. Formatting,
+diff checks and the verified source checksums passed. The shared development
+target was cleaned with `cargo clean --profile dev`; the checkout measured
+273 MiB, including 218 MiB in `target`. No release package was built.
+[Cleanup](target/verification/20261126-picker-escape-focus/cleanup.json) · [Final checks](target/verification/20261126-picker-escape-focus/final-checks.json) · [Evidence checksums](target/verification/20261126-picker-escape-focus/evidence.sha256)
+
+
+## November 26 local AI preference focus
+
+Searching for a saved Local AI role used to start a managed-model inventory.
+That request disabled the role selector before the search could focus it.
+Role assignments, manual embedding text, imported role choices and runtime
+update preferences now reveal without starting that unrelated inventory.
+An existing inventory request stays in place and continues to disable edits;
+a renewed search works after its actual completion.
+
+The five role selectors already had keyboard navigation. The runtime update
+mode and backend selectors now have matching search-focus bindings. Local AI
+preferences also use the existing Command-F/S/W wrapper, so native command
+text payloads cannot enter the manual embedding field. The inventory-backed
+embedding source and other conditional controls remain separate follow-up
+work.
+
+Seven new widget and persistence tests cover independent roles, default
+fallback, unavailable references, cancellation, read-only and download-policy
+guards, an actual inventory completion, command payload routing and Save.
+The full Mac run passed 461 AI Manager tests (12 existing ignored) and all 15
+AI-access/window tests. Strict Clippy also passed. The synchronous inventory now covers 350 keys in
+30 fixture states: 212 unique keys are offered and 98 have explicit focus
+bindings. Every offered row exists and every focused control is visible.
+This inventory does not run provider or runtime discovery acceptance.
+
+Native acceptance on this Apple Silicon Mac at 800 by 550 verified search
+focus and keyboard selection for all five role assignments. Each choice
+preserved the other roles. The runtime backend accepted CPU while updates
+remained Off; cancelling the update-mode menu preserved Off. Command-S from
+the manual embedding input saved all five roles and the backend without
+inserting command text. The settings file remained unchanged before Save.
+
+After restart at 1120 by 800, all five roles, CPU and Off were present.
+Command-F from the manual embedding field reopened search without changing
+its text. A new default-role draft changed only Text. Command-W from the
+embedding input opened the dirty-close review; Discard closed the manager
+and left the saved configuration byte-for-byte unchanged. No provider test,
+discovery, inference or download was invoked. The existing D4/V2/V5 gates
+remain open, including the remaining conditional Local AI controls. Windows
+verification remains deferred.
+
+- [Automated checks](target/verification/20261126-local-ai-preferences/checks.json) · [Inventory](target/verification/20261126-local-ai-preferences/inventory-summary.json) · [Native results](target/verification/20261126-local-ai-preferences/native-results.json)
+- [Independent Text role](target/verification/20261126-local-ai-preferences/roles-text-only.jpg) · [All five roles](target/verification/20261126-local-ai-preferences/roles-all-five.jpg) · [Roles after restart](target/verification/20261126-local-ai-preferences/roles-after-restart.jpg)
+- [CPU with updates Off](target/verification/20261126-local-ai-preferences/backend-cpu-updates-off.jpg) · [Cancelled update mode](target/verification/20261126-local-ai-preferences/update-mode-cancelled.jpg) · [Backend after restart](target/verification/20261126-local-ai-preferences/backend-after-restart.jpg)
+- [Save from input](target/verification/20261126-local-ai-preferences/saved-from-embedding-field.jpg) · [Independent default draft](target/verification/20261126-local-ai-preferences/role-default-draft.jpg) · [Dirty-close review](target/verification/20261126-local-ai-preferences/dirty-close-review.jpg) · [After Discard](target/verification/20261126-local-ai-preferences/after-discard.jpg)
+
+The native app and its owned child processes exited. Its private profile,
+app copy and scratch directory were removed. Formatting, diff checks and
+source checksums passed, and `cargo clean --profile dev` removed the shared
+development build artifacts. Disk usage and the inspection of external test
+directories are recorded below. No release package was built.
+[Cleanup](target/verification/20261126-local-ai-preferences/cleanup.json) · [Final checks](target/verification/20261126-local-ai-preferences/final-checks.json) · [Evidence checksums](target/verification/20261126-local-ai-preferences/evidence.sha256)
+
+
+## November 26 embedding source search focus
+
+The default embedding source depends on the managed-model and policy-model
+inventories. Its selector now has keyboard navigation and defers search focus
+until both inventory results have been applied. While policy models are still
+loading, the default source remains read-only even if the managed-model worker
+has already finished.
+
+A pending reveal has its own ticket. The completion checks whether the search
+input still owns focus before scrolling to and focusing the selector. A new
+search, navigation, editing, cancellation or close invalidates that ticket;
+a reply from an older search cannot consume its replacement. A source that
+is no longer available is preserved until the user explicitly chooses another
+source. The same picker has a keyboard binding in the knowledge-store form
+and retains its separate Store message scope and read-only guard.
+
+A managed-model worker rejected by global contention does not count as a
+completed inventory. The default source stays read-only and its failure
+status remains visible. A renewed search can load it after the worker is
+free. Opening the Runtime section after an inventory-free role search also
+loads the choices on demand. The worker exclusion remains in force.
+
+Ten new widget tests cover both completion orders, focus moved elsewhere,
+stale and renewed searches, unavailable saved sources, policy choices and
+unknown-ID rejection, cancellation and the parent close review, read-only
+views, occupied workers, on-demand Runtime loading and the shared Store
+picker. The final Mac suite passed 471 AI Manager tests (12 existing ignored)
+and all 15 AI-access/window tests. Strict Clippy also passed. The synchronous audit still covers 350
+keys in 30 states, with 212 unique offered keys and now 99 focused keys.
+Every offered row exists and every focused control is visible. The default
+source's deferred focus is verified after inventory completion in the widget
+tests, rather than counted as synchronous focus. Busy-state audit fixtures
+now require an actual undispatched request; a rejected start is a separate
+state.
+
+Native acceptance on this Apple Silicon Mac used a private profile and an
+owned fixture holding the real runtime worker API, without replacing the
+inventory results. At 800 by 550, source search kept the selector read-only,
+left focus in search, displayed the busy reason and preserved the saved
+unavailable source. After the owned worker was released, renewing the same
+search completed the inventories and focused the selector. Keyboard opening,
+Home and Escape preserved the unavailable value. Immediate reopening and an
+explicit choice changed the draft to the external local service and revealed
+the original manual model text. The settings bytes stayed unchanged until
+Command-S saved that explicit choice from the manual input.
+
+After restart at 1120 by 800, an inventory-free Text-role search followed by
+the Runtime tab loaded and enabled the source choices on demand. The saved
+external source and manual model text were present. Another source search
+focused the selector after loading; opening and cancelling it retained both
+values and left the saved file byte-for-byte unchanged. Command-W closed the
+clean manager and returned to its owner window. No provider test, provider
+discovery, inference or download was invoked. Other conditional contexts and
+D4/V2/V5 acceptance remain open. Windows remains deferred.
+
+- [Final automated checks](target/verification/20261126-embedding-source-focus/checks.json) · [Inventory](target/verification/20261126-embedding-source-focus/inventory-summary.json) · [Native results](target/verification/20261126-embedding-source-focus/native-results.json)
+- [Busy worker and read-only source](target/verification/20261126-embedding-source-focus/worker-busy-source-readonly.jpg) · [Focus after release and renewed search](target/verification/20261126-embedding-source-focus/source-focused-after-release.jpg)
+- [Cancelled choice](target/verification/20261126-embedding-source-focus/source-cancelled.jpg) · [Explicit external draft](target/verification/20261126-embedding-source-focus/source-external-draft.jpg) · [Saved choice](target/verification/20261126-embedding-source-focus/source-saved.jpg)
+- [Runtime tab after role search](target/verification/20261126-embedding-source-focus/runtime-section-after-role-search.jpg) · [Source after restart](target/verification/20261126-embedding-source-focus/source-after-restart.jpg) · [Clean close](target/verification/20261126-embedding-source-focus/manager-closed-cleanly.jpg)
+
+The owned app, shell and helper processes exited, and the wrapper removed the
+private profile, application copy, source backup and external run directory.
+Formatting, diff checks and source checksums passed. The shared development
+build was cleaned with `cargo clean --profile dev`; disk usage and external
+directory inspection are recorded in the cleanup result. No release package
+was built.
+[Cleanup](target/verification/20261126-embedding-source-focus/cleanup.json) · [Final checks](target/verification/20261126-embedding-source-focus/final-checks.json) · [Evidence checksums](target/verification/20261126-embedding-source-focus/evidence.sha256)
+
+
+## November 27 local AI access and actions
+
+Hugging Face access selectors now have search-focus bindings in Local AI
+preferences and in the model browser. Escape cancels and preserves focus for
+immediate reopening. A selection changes only the AI Manager session's Vault
+reference; page, AI-feature, download, worker and Vault request guards remain
+in force. The embedding setup and refresh buttons now use the same message
+and permission predicate for pointer and keyboard activation.
+
+Refresh previously updated only the user-managed registry, so the policy
+inventory's unavailable warning and choices could remain stale. The shared
+refresh action now reloads both inventories. It does not select a model or
+change saved preferences and remains a read-only metadata operation when AI
+features are off. Pending requests and read-only managers reject it.
+
+Nine new widget tests cover both access contexts, session-only references,
+lost references and Anonymous fallback, cancellation, disabled states, page
+and locked-Vault request guards, scoped setup entry and cancellation, and a
+real policy inventory refresh. The final Mac run passed 480 AI Manager tests
+(12 existing ignored) and all 15 AI-access/window tests. Strict Clippy passed. The synchronous
+search audit now covers 350 keys in 33 fixture states: 213 unique keys are
+offered and 103 have explicit focus. Every offered row exists and every
+focused control is visible. The new states include an unavailable embedding
+inventory, an unavailable token reference and denied model downloads.
+
+Native Mac acceptance at 800 by 550 verified search focus, Escape,
+immediate reopening and Anonymous selection in both access selectors. The
+setup action opened the scoped assistant with Space and cancelled back to
+the manager. After restart at 1120 by 800, Enter opened the assistant and
+Escape cancelled it; the access selector still focused and cancelled
+correctly. Command-W closed the clean manager without a discard review.
+The saved configuration remained byte-for-byte unchanged throughout. No
+provider search, model download or inference was invoked.
+
+The native refresh test used a real policy file inside the private test app.
+An unavailable local-source declaration produced the warning and a focusable
+Refresh button. After removing that declaration from the private policy,
+keyboard Refresh cleared the stale warning and removed the refresh action.
+This verifies an actual policy reload rather than a fabricated completion.
+
+Acceptance of a newly available administrator-provisioned model remains
+open. The fixture's user-owned source and ancestors are correctly rejected by
+the administrative path checks, and this Mac has no noninteractive sudo.
+The first fixture also used a digest field reserved for remote sources; that
+fixture was corrected without changing the production guard. The run does
+not establish acceptance of a healthy protected policy model. Other Hub
+controls, Vault-backed native selection and D4/V2/V5 contexts remain open.
+Windows stays deferred.
+
+- [Automated checks](target/verification/20261126-local-ai-actions/checks.json) · [Inventory](target/verification/20261126-local-ai-actions/inventory-summary.json) · [Native results](target/verification/20261126-local-ai-actions/native-results.json)
+- [Unavailable policy source](target/verification/20261126-local-ai-actions/refresh-focused-missing-model.jpg) · [Warning cleared after declaration removal](target/verification/20261126-local-ai-actions/refresh-declaration-removal-applied.jpg) · [Protected-source acceptance limit](target/verification/20261126-local-ai-actions/native-policy-acceptance-limit.json)
+- [Preferences access](target/verification/20261126-local-ai-actions/access-preference-focused.jpg) · [Model browser access](target/verification/20261126-local-ai-actions/access-browser-focused.jpg) · [Access after restart](target/verification/20261126-local-ai-actions/access-preference-after-restart.jpg)
+- [Setup focus](target/verification/20261126-local-ai-actions/embedding-setup-focused.jpg) · [Space entry](target/verification/20261126-local-ai-actions/embedding-wizard-opened-with-space.jpg) · [Enter entry](target/verification/20261126-local-ai-actions/embedding-wizard-opened-with-enter.jpg) · [Cancelled assistant](target/verification/20261126-local-ai-actions/embedding-wizard-cancelled.jpg) · [Clean close](target/verification/20261126-local-ai-actions/clean-close-after-actions.jpg)
+
+The owned app and child processes exited. The private profile, app copy,
+policy, synthetic GGUF files, source backup and run directory were removed.
+Formatting, diff checks and the source checksums passed. The shared
+`dev` profile was cleaned with `cargo clean --profile dev`; remaining disk
+usage and external-directory inspection are recorded below. No release
+package was built.
+[Cleanup](target/verification/20261126-local-ai-actions/cleanup.json) · [Final checks](target/verification/20261126-local-ai-actions/final-checks.json) · [Evidence checksums](target/verification/20261126-local-ai-actions/evidence.sha256)
+
+
+## November 27 Hugging Face keyboard controls
+
+On this Apple Silicon macOS desktop, the AI Manager's Hugging Face
+recommendation, format, reviewed-artifact and purpose selectors now use the
+shared keyboard picker. Search, repository review, download, paused-download
+lookup, resume, pause and discard actions use the same enabled message for
+pointer and keyboard activation. Held Enter/Space does not repeat an action.
+GGUF and MLX discard retain an explicit confirmation and separate Keep
+controls; the MLX Keep action now has its own search destination.
+
+Result-table arrows, Home/End and Page Up/Down follow the currently visible
+sorted rows. Selection alone does not review metadata or authorize a model
+download. Choosing another repository clears the old review; choosing the
+same repository retains it and reveals that row again. Search reveal and
+navigation scroll the selected name into both axes of the table. The shared
+search scroll operation also leaves sufficient room for tall controls at
+800 × 550. Command-F/S/W precede native text payloads on Local Models.
+
+The synchronous search audit covers **351 declared keys in 46 fixture
+states**, **225 distinct offered targets** and **124 distinct focus targets**.
+Every offered target has a rendered row; every focused target is visible.
+The new states include GGUF/MLX reviews, paused downloads, discard reviews,
+missing checksums, locked access, filtered selections and read-only views.
+The twelve new keyboard tests additionally cover pagination and active
+Pause, immutable commit/file/digest binding, cancellation and reopening,
+worker contention, disabled features, download-policy denial and repeat
+suppression. This does not establish native acceptance of every transfer
+state or keyboard traversal of the column-sort headers.
+
+The final automated run passed **648 tests**: 492 AI Manager, 138 Settings
+window, two shared-search, 15 AI-access and the explicit OpenSSH regression.
+Twelve existing AI Manager service/scale tests remain ignored. Strict Clippy
+passed with `-D warnings`.
+
+The current-source OpenSSH regression again passed concurrent Run, Ask and
+Planning on one authenticated pane, independent approvals and rejection of
+stale shell/model approvals after worker release. The earlier native SSH
+record's 56 checksum entries also passed verification.
+
+- [Checks](target/verification/20261127-hub-keyboard/checks.json) · [Search inventory](target/verification/20261127-hub-keyboard/inventory-summary.json)
+- [Current-source OpenSSH regression](target/verification/20261127-hub-keyboard/live-ssh-test.log) · [Prior native evidence integrity](target/verification/20261127-hub-keyboard/prior-native-ssh-evidence.json)
+
+
+Native acceptance used a temporary profile-root redirect, restored immediately
+after the build, and a private profile at **800 × 550** and **1120 × 800**.
+Role, recommended-model and format menus opened, cancelled with Escape and
+reopened from the same focus. Role/model changes did not start a review or
+make the settings draft dirty. Search and repository navigation passed at the
+compact size, including Home/End and restoration of a horizontally hidden
+selected name. Space enabled Show all models, and explicit Load more grew
+the result list from 61 to 121 repositories while retaining the selection.
+
+A real anonymous HTTPS request reviewed
+`aladar/tiny-random-LlamaForCausalLM-GGUF` at commit
+`6a57244a5aa2fcff3bd09899c8266a6a2df714a9`. Review left the artifact unselected
+and Download disabled. The artifact picker exposed a 2,789,632-byte file;
+selecting it displayed the commit-bound URL, byte count and SHA-256 without
+downloading it. The separate keyboard Download action registered that model.
+The installed bytes matched
+`f411bb6b67997e9d9e769c2d8438acd9759a4a3b2dc258500eeeb3c715d23e96`.
+After restart, the installed-model table showed it as STOPPED, with no local
+runtime installed. No inference was started.
+
+The first GGUF/MLX discard action only armed its own confirmation. Enter on
+Keep download and Space on Keep MLX download cancelled those reviews.
+Artifact and purpose menus also retained focus through cancellation and
+reopening. Command-S from the Hub query saved the settings without appending
+its native text payload; the second save and restart preserved those saved
+bytes. Command-W from that input closed cleanly without a discard review.
+Hub browsing selections remained transient across restart.
+
+**Open acceptance:** Direct Tab from the recommendation role did not move to
+the recommended-model selector. Complete Local Models Tab/Shift-Tab traversal
+needs its own follow-up; this run establishes search-directed focus.
+Native resumable Pause/Resume, MLX transfers, Vault-backed access, healthy
+administrator-provisioned model acceptance and the other conditional D4/V2/V5
+contexts remain open. Windows stays deferred.
+
+- [Native results](target/verification/20261127-hub-keyboard/native-results.json) · [Reviewed download receipt](target/verification/20261127-hub-keyboard/download-receipt.json) · [Installed model manifest](target/verification/20261127-hub-keyboard/installed-model-v1.json)
+- [Selected last row](target/verification/20261127-hub-keyboard/compact-repository-end-selected.jpg) · [Same row revealed horizontally](target/verification/20261127-hub-keyboard/compact-same-selection-revealed.jpg) · [Explicit review](target/verification/20261127-hub-keyboard/compact-review-action-before-send.jpg)
+- [Reviewed plan before download](target/verification/20261127-hub-keyboard/compact-reviewed-plan-download-still-separate.jpg) · [Download result](target/verification/20261127-hub-keyboard/compact-reviewed-download-result.jpg) · [Stopped model after restart](target/verification/20261127-hub-keyboard/normal-installed-model-stopped-after-restart.jpg)
+- [GGUF confirmation](target/verification/20261127-hub-keyboard/compact-gguf-discard-needs-confirmation.jpg) · [MLX confirmation](target/verification/20261127-hub-keyboard/compact-mlx-discard-needs-confirmation.jpg) · [Clean keyboard close](target/verification/20261127-hub-keyboard/normal-clean-close-with-command-w.jpg) · [Tab follow-up](target/verification/20261127-hub-keyboard/normal-tab-did-not-move-from-role.jpg)
+
+The owned app and child processes exited. The private profile, test model,
+app copy, source backup and run directory were removed. The final format,
+diff and source-checksum checks and shared `dev` cleanup are recorded below.
+No release package was built.
+[Cleanup](target/verification/20261127-hub-keyboard/cleanup.json) · [Final checks](target/verification/20261127-hub-keyboard/final-checks.json) · [Evidence checksums](target/verification/20261127-hub-keyboard/evidence.sha256)
+
+
+## November 27 Local Models tab navigation
+
+The parent AI Manager now handles Tab/Shift-Tab on Local Models and Local AI
+as well as General. The focus cycle stays inside the active manager and
+wraps through its enabled controls, page tabs and footer. Page focus reveals
+the control inside that page's own scroll viewport; footer actions and
+progress cancellation are outside that scroll scope. Search results and
+open setup, runtime/model review, repair and configuration forms keep their
+separate handling. Command-modified Tab is not part of this cycle.
+
+Runtime, managed-model and MLX action buttons now use the same enabled
+message for pointer and keyboard activation. The release-package and local
+service selectors and the parent GGUF import-purpose picker have keyboard
+bindings. The installed-model table has a stable search focus target for
+both GGUF and MLX selections. Read-only or empty service choices remain
+inactive. Search focus on a local-service control does not start the
+unrelated managed-model inventory. A progress action receives focus without
+scrolling, pausing or cancelling its request.
+
+The seven new widget tests cover **32 complete Local Models cycles** across
+eight selected/reviewed/paused/discard/filtered states, both directions and
+800 × 550 / 1120 × 800; six Local AI cycles across its three sections; and
+read-only, disabled-feature and occupied-worker states. They verify one
+focused control, full visibility, wraparound, Escape/Tab menu cancellation,
+explicit action messages, repeat suppression, modal close trapping and no
+work on focus or selection. A workspace test checks the active native
+window and hosted-tab route against an unrelated window.
+
+The final automated run passed **499 AI Manager tests** and **16 AI-access
+tests**. Twelve existing service/scale tests remain ignored. Strict Clippy
+passed with `-D warnings`.
+
+The synchronous search inventory now covers **351 keys in 47 fixture states**,
+**225 distinct offered targets** and **140 focus targets**. Every offered
+target has a rendered row; every focused target is fully visible. This
+measures the implemented widget states, and does not establish native
+acceptance of every runtime, transfer or configuration state.
+
+- [Navigation tests](target/verification/20261127-local-models-tab/local-navigation-tests.log) · [Checks](target/verification/20261127-local-models-tab/checks.json) · [Inventory](target/verification/20261127-local-models-tab/inventory-summary.json)
+
+
+Native checks passed at **800 × 550** and, after restart, **1120 × 800**.
+Tab from an open recommendation-role menu cancelled the highlighted change
+and focused the recommended model. Shift-Tab returned to the role. The
+search/Close cycle wrapped without moving the page. Runtime review opened
+from the keyboard and cancelled with Escape. Offline package paths received
+focus and scrolled into view; the unavailable install action was skipped.
+The installed-model table, Setup and Import GGUF followed in order, and the
+native file chooser cancelled without importing a file. Local AI's role,
+runtime and Hub sections also passed forward/backward control and section-tab
+navigation. The saved configuration stayed byte-for-byte unchanged.
+
+A private loopback service exposed two synthetic model names. The first held
+request timed out before cancellation was attempted; no production timeout
+was changed. The fixture's own Python server was then briefly suspended to
+hold a fresh real request. A short Shift-Tab/Enter sequence cancelled the
+app's request while it was Working. The fixture runner was resumed, and the
+late response left the UI Cancelled with no model choices. Only a new explicit
+Refresh loaded the names. Keyboard selection remained transient and did not
+send an inference request. Across both app launches the fixture recorded
+five GET `/v1/models` requests and no POST. No runtime or model was installed.
+
+**Observed follow-up:** After a successful Refresh, its temporarily disabled
+keyboard wrapper loses focus. A subsequent Tab starts at search. The parent
+cycle works after explicit refocus, but automatic continuation from the
+trigger is not yet accepted. Preserve newer user focus when implementing
+that restoration. Separate child-form cycles, sort headers, other AI Manager
+pages, configured providers, resumable/MLX transfers and healthy protected
+policy-model acceptance remain open. Windows remains deferred.
+
+- [Native results](target/verification/20261127-local-models-tab/native-results.json) · [Service wire](target/verification/20261127-local-models-tab/service-wire.json) · [Compact checkpoint](target/verification/20261127-local-models-tab/compact-checkpoint.json)
+- [Role → model by Tab](target/verification/20261127-local-models-tab/compact-role-menu-tab-to-model.jpg) · [Same route after restart](target/verification/20261127-local-models-tab/normal-role-menu-tab-to-model.jpg) · [Footer wrap](target/verification/20261127-local-models-tab/compact-tab-wraps-to-search.jpg)
+- [Runtime review](target/verification/20261127-local-models-tab/compact-runtime-review-opened-by-keyboard.jpg) · [Package path focus](target/verification/20261127-local-models-tab/compact-tab-reveals-package-path.jpg) · [Cancelled native chooser](target/verification/20261127-local-models-tab/compact-native-gguf-chooser-cancelled.jpg)
+- [Real request cancelled](target/verification/20261127-local-models-tab/compact-real-worker-cancelled-by-tab-enter.jpg) · [Late response ignored](target/verification/20261127-local-models-tab/compact-late-service-response-still-cancelled.jpg) · [Explicit refresh](target/verification/20261127-local-models-tab/compact-service-list-after-explicit-refresh.jpg)
+- [Service selection](target/verification/20261127-local-models-tab/compact-service-model-selected-with-tab.jpg) · [Runtime policy → backend](target/verification/20261127-local-models-tab/compact-runtime-policy-tab-cancels-to-backend.jpg) · [Section → Hub access](target/verification/20261127-local-models-tab/compact-section-tab-to-hub-access.jpg)
+- [Remaining asynchronous focus case](target/verification/20261127-local-models-tab/compact-async-refresh-tab-restarts-search.jpg) · [Clean close](target/verification/20261127-local-models-tab/normal-clean-close-after-tab-navigation.jpg)
+
+The owned app, local service and child processes exited. The fixture runner
+was resumed before shutdown. The private profiles, app copy, source backup
+and run directory were removed. The final format/diff/source checks, shared
+`dev` cleanup and remaining disk usage are recorded below. No release package
+was built.
+[Cleanup](target/verification/20261127-local-models-tab/cleanup.json) · [Final checks](target/verification/20261127-local-models-tab/final-checks.json) · [Evidence checksums](target/verification/20261127-local-models-tab/evidence.sha256)
+
+
+## November 27 Local Models focus after refresh
+
+The previously observed asynchronous Refresh gap is resolved. Each explicit
+local-service discovery records its request generation and a one-use focus
+intent. Only that request's completion can offer the trigger focus. Newer
+Tab, search, page, endpoint, cancellation or action intent revokes the offer,
+including an offer already queued for the widget tree. Restoration also
+requires vacant focus inside this dialog. It does not scroll the page,
+start another request or change an approval.
+
+Eleven new widget/controller tests cover successful, empty and failed
+responses at 800 × 550 and 1120 × 800, direct Tab continuation to the model
+picker, cancellation, replacement and duplicate/stale completions, queued
+focus rejection, pointer-like focus with no controller message, unchanged
+scroll position, dialog isolation and actual loopback HTTP discovery.
+The complete run passed **510 AI Manager tests**, **16 AI-access tests** and
+one explicitly selected live-SSH concurrency test: **527 unique tests**.
+Twelve existing AI service/scale tests remain ignored. Strict Clippy passed
+with `-D warnings`. The inventory remains **351 keys in 47 fixture states**,
+**225 offered targets** and **140 focus targets**; every offered row is
+present and every focused target is fully visible.
+
+### Concurrent SSH modes and renewed approval
+
+The live OpenSSH regression repeated Run, Ask and Planning in one pane.
+Two separately approved probes and three separately approved model requests
+retained their own reviews. Shell and model-worker contention each renewed
+Planning's review. After worker release, old approvals were rejected and
+only a fresh explicit approval dispatched Planning. No automatic retry or
+follow-up was sent. This supplements the earlier native same-pane check;
+it does not establish configured external-provider or real remote sudo
+acceptance. Windows remains deferred.
+
+- [Current SSH regression](target/verification/20261127-refresh-focus/ssh-concurrency-tests.log) · [Earlier native SSH evidence](target/verification/20261126-ssh-concurrent-modes/native-results.json)
+- [Checks and timings](target/verification/20261127-refresh-focus/checks.json) · [Focus regressions](target/verification/20261127-refresh-focus/refresh-focus-tests.log) · [Inventory](target/verification/20261127-refresh-focus/inventory-summary.json)
+
+### Native refresh focus
+
+The native app used a private profile and a loopback service with two
+synthetic model names per request. At **800 × 550**, a successful response
+left Refresh focused and the next Tab reached the model picker directly.
+Space/End/Enter selected only transient metadata. During a six-second
+response, Command-F/Shift-Tab moved to Close; completion preserved Close,
+and the following Shift-Tab reached Manual. A third request completed after
+switching to General and focusing search. It neither changed the page nor
+moved focus; its distinct names were present after an explicit return.
+
+After restart at **1120 × 800**, successful Refresh again continued directly
+to the picker. During another six-second response, a mouse click focused
+search without typing. Completion preserved that focus. Command-W then
+closed AI Manager without a dirty prompt. Across both launches the fixture
+recorded **five GET `/v1/models` requests and no POST**. The saved configuration
+was byte-for-byte unchanged. No runtime or model was installed. The production
+discovery timeout remained ten seconds.
+
+- [Native results](target/verification/20261127-refresh-focus/native-results.json) · [Service requests](target/verification/20261127-refresh-focus/service-wire.json) · [Compact checkpoint](target/verification/20261127-refresh-focus/compact-checkpoint.json)
+- [Compact restored trigger](target/verification/20261127-refresh-focus/compact-success-refresh-focused.jpg) · [Direct Tab continuation](target/verification/20261127-refresh-focus/compact-tab-directly-to-picker.jpg) · [Transient selection](target/verification/20261127-refresh-focus/compact-model-metadata-selected.jpg)
+- [Newer Close focus while Working](target/verification/20261127-refresh-focus/compact-working-newer-close-focus.jpg) · [Close after reply](target/verification/20261127-refresh-focus/compact-completion-preserves-close-focus.jpg) · [Next Shift-Tab to Manual](target/verification/20261127-refresh-focus/compact-next-shift-tab-reaches-manual.jpg)
+- [General/search after reply](target/verification/20261127-refresh-focus/compact-late-completion-preserves-general-and-search.jpg) · [Distinct third reply after explicit return](target/verification/20261127-refresh-focus/compact-third-response-observed-after-explicit-return.jpg)
+- [Normal restored trigger](target/verification/20261127-refresh-focus/normal-success-refresh-focused.jpg) · [Normal Tab continuation](target/verification/20261127-refresh-focus/normal-tab-directly-to-picker.jpg) · [Pointer focus while Working](target/verification/20261127-refresh-focus/normal-working-pointer-search-focus.jpg) · [Pointer focus after reply](target/verification/20261127-refresh-focus/normal-completion-preserves-pointer-search-focus.jpg) · [Clean close](target/verification/20261127-refresh-focus/normal-clean-command-w-close.jpg)
+
+Separate child-form cycles, sort headers, other AI Manager pages and
+conditional D4/V2/V5 states remain open, as do configured providers, native
+resumable/MLX transfers and a healthy protected policy-model fixture.
+The full port and release gates are not complete.
+
+The owned app, local HTTP server and app children exited; the private
+profiles, app copy, source backup and run directory were removed. Final
+source/format/diff checks, shared dev cleanup, disk usage and external scratch
+audit are recorded below. No release package was built.
+[Cleanup](target/verification/20261127-refresh-focus/cleanup.json) · [Final checks](target/verification/20261127-refresh-focus/final-checks.json) · [Evidence checksums](target/verification/20261127-refresh-focus/evidence.sha256)
+
+
+## November 27 native AI Manager child navigation
+
+Selected native AI Manager children now have their own focus and scrolling
+scope. Tab/Shift-Tab wraps inside runtime reviews, GGUF/MLX configuration
+and managed-model reviews. Only the active child window receives the shortcut,
+including when its manager is hosted in a tab. Keyboard messages keep the
+child route. Disabled actions are skipped; moving focus does not approve or
+start work. Save/Cancel, review actions, version rows and Never unload use
+matching pointer and keyboard conditions with repeat suppression.
+
+The first native compact check exposed a separate search-ordering defect:
+GGUF GPU search focused the field below the viewport. The scroll task had
+been constructed before staging the configuration, so it selected the parent
+viewport. The final change stages GGUF/MLX forms before constructing their
+search-focus task. The new regression starts with a closed configuration;
+it verifies both GPU and MLX idle fields in their compact child viewport.
+Native retesting confirmed each field visible immediately on first open.
+
+Nine new child tests cover full forward/reverse cycles, compact scrolling,
+menu cancellation on Tab, disabled timeout fields, explicit nonrepeating
+Save/Cancel, runtime policy/worker/read-only guards, 32 signed fixture version
+rows, import/backend/start/removal reviews and parent/dialog isolation.
+A new workspace test verifies native-child routing with a standalone or
+hosted manager. The final source passed **519 AI Manager tests** and
+**17 AI-access tests**, **536 unique functional tests**, plus strict Clippy
+with `-D warnings`. Twelve existing AI service/scale tests remain ignored.
+The search inventory remains **351 keys in 47 fixture states**, **225 offered
+targets** and **140 focus targets**. Every offered row is present and every
+focused target is fully visible in the synchronous inventory.
+
+- [Final checks and timings](target/verification/20261127-child-navigation/checks.json) · [Child tests](target/verification/20261127-child-navigation/child-navigation-tests.log) · [Workspace routing](target/verification/20261127-child-navigation/ai-access-tests.log) · [Inventory](target/verification/20261127-child-navigation/inventory-summary.json)
+- [Initial native search defect](target/verification/20261127-child-navigation/initial-native-gap.json) · [GPU below viewport before fix](target/verification/20261127-child-navigation/before-fix-compact-gpu-focused-below-viewport.jpg) · [First-open GPU after fix](target/verification/20261127-child-navigation/compact-first-search-gpu-visible.jpg) · [First-open MLX idle after fix](target/verification/20261127-child-navigation/compact-first-search-mlx-idle-visible.jpg)
+
+### Native configuration and review checks
+
+A private profile contained one metadata-only GGUF registration and one
+metadata-only MLX registration, without executable weights or a runtime.
+The manager ran at **800 × 550** and, after restart, **1120 × 800**.
+GGUF configuration passed at **460 × 314** and **700 × 480**; MLX passed at
+**446 × 212** and **622 × 248** (content sizes exclude the title bar).
+Reverse traversal revealed Name. Tab cancelled highlighted Backend/Purpose
+changes; their saved values remained Auto/Chat. Up changed context from
+4096 to 4608, and Down restored 4096. Space checked Never and disabled idle.
+Keyboard Cancel discarded changed names. Explicit keyboard Save persisted
+both names and zero idle timeouts. Restart reopened both saved configurations;
+reverse traversal skipped disabled idle and footer traversal wrapped to Name.
+
+A native chooser selected a private 32-byte GGUF header for review. Tab
+cancelled its purpose menu and reached projector, private-copy, external
+registration and Cancel separately. Cancel left no new registration.
+The GGUF and MLX removal reviews at **430 × 232** and **650 × 360** exposed
+separate confirmation and Cancel actions; focusing confirmation did not
+remove a model. Both were cancelled. Command-W closed the manager without
+a dirty prompt. The AI Manager configuration remained byte-for-byte unchanged.
+Both saved model manifests remained identical after restart and later cancels.
+
+The stable runtime review passed its three-control cycle, wrap and explicit
+Cancel at the observed **490 × 212** content size. Its requested **420 × 188**
+geometry was not applied, and a corner-drag attempt did not resize it; that
+native minimum-size case remains unaccepted. The signed versions review
+passed at **440 × 228** and **598 × 378**. The real signed channel returned
+six compatible packages. Tab revealed the last row in the compact list;
+Space selected its metadata and enabled the separate Install action without
+starting a download. Reverse Tab reached the last row in the larger list.
+Cancel closed each review. No installation was approved; no runtime archive
+was present and no model/runtime execution was requested.
+
+- [Native results](target/verification/20261127-child-navigation/native-results.json) · [Saved compact checkpoint](target/verification/20261127-child-navigation/compact-checkpoint.json) · [Final model registrations](target/verification/20261127-child-navigation/model-registrations-after.json)
+- [Reverse scroll to Name](target/verification/20261127-child-navigation/compact-gguf-shift-tab-reveals-name.jpg) · [GGUF Cancel draft](target/verification/20261127-child-navigation/compact-gguf-draft-cancel-focused.jpg) · [Original name retained](target/verification/20261127-child-navigation/compact-gguf-cancel-kept-original-name.jpg)
+- [Backend menu cancelled](target/verification/20261127-child-navigation/compact-backend-menu-tab-cancels-to-purpose.jpg) · [Numeric step](target/verification/20261127-child-navigation/compact-context-up-increments-to-4608.jpg) · [Never disables idle](target/verification/20261127-child-navigation/compact-gguf-never-space-disables-idle.jpg) · [Keyboard Save](target/verification/20261127-child-navigation/compact-gguf-save-keyboard-focus.jpg)
+- [MLX Cancel draft](target/verification/20261127-child-navigation/compact-mlx-draft-cancel-focused.jpg) · [Original MLX name retained](target/verification/20261127-child-navigation/compact-mlx-cancel-kept-original-name.jpg) · [MLX Never and Save](target/verification/20261127-child-navigation/compact-mlx-never-disables-idle-save-focused.jpg)
+- [Import purpose → projector](target/verification/20261127-child-navigation/compact-import-purpose-tab-cancels-to-projector.jpg) · [Import Cancel](target/verification/20261127-child-navigation/compact-import-cancel-focused.jpg) · [Removal focus without execution](target/verification/20261127-child-navigation/compact-removal-confirmation-focused-without-execution.jpg) · [Removal Cancel](target/verification/20261127-child-navigation/compact-removal-wrap-to-cancel.jpg)
+- [Stable runtime Cancel](target/verification/20261127-child-navigation/runtime-review-cancel-focused.jpg) · [Compact last package revealed](target/verification/20261127-child-navigation/compact-runtime-tab-reveals-last-package.jpg) · [Selection without installation](target/verification/20261127-child-navigation/compact-runtime-package-selected-without-download.jpg) · [Normal reverse traversal](target/verification/20261127-child-navigation/normal-runtime-reverse-tab-to-last-package.jpg)
+- [Saved names after restart](target/verification/20261127-child-navigation/normal-restart-shows-saved-names-and-never.jpg) · [GGUF after restart](target/verification/20261127-child-navigation/normal-gguf-saved-configuration-after-restart.jpg) · [Disabled idle skipped](target/verification/20261127-child-navigation/normal-gguf-reverse-tab-skips-disabled-idle.jpg) · [GGUF wrap](target/verification/20261127-child-navigation/normal-gguf-footer-tab-wraps-to-name.jpg)
+- [MLX after restart](target/verification/20261127-child-navigation/normal-mlx-saved-configuration-after-restart.jpg) · [MLX wrap](target/verification/20261127-child-navigation/normal-mlx-four-control-cycle-wraps-to-name.jpg) · [MLX removal Cancel](target/verification/20261127-child-navigation/normal-mlx-removal-review-cancel-focused.jpg) · [Clean close](target/verification/20261127-child-navigation/normal-clean-manager-close.jpg)
+
+### Remaining cases
+
+The first search for the managed-model table still leaves focus in search
+while its initial inventory loads. Repeating after loading focuses the table.
+This was observed on both launches and is the next request-bound focus case.
+[Initial inventory focus](target/verification/20261127-child-navigation/remaining-initial-model-inventory-search-focus.jpg)
+
+Matching-backend and large-memory Start reviews have widget/controller
+coverage but need dedicated native fixtures. Runtime repair, profile/knowledge
+child cycles, sort headers and other D4/V2/V5 contexts remain open, as do
+configured providers, resumable/MLX transfers and a healthy protected
+policy-model fixture. Windows remains deferred. The full port and release
+gates remain open.
+
+The initial failed native fixture and both final app launches exited with
+their owned children. Their private profiles, app copies, source backups and
+run directories were removed. Final source/format/diff checks, shared dev
+cleanup, remaining disk usage and external scratch audit are recorded below.
+No release package was built.
+[Cleanup](target/verification/20261127-child-navigation/cleanup.json) · [Final checks](target/verification/20261127-child-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-child-navigation/evidence.sha256)
+
+## November 27 initial model inventory focus and native dialog minimum
+
+### Inventory focus after the first read
+
+The first search for the managed GGUF or registered MLX table now records a
+one-use focus intent for that inventory request generation. Only a matching
+successful inventory completion may transfer focus from the still-focused
+search field to the existing table. The focus check, transfer and reveal run
+in one scoped widget operation. Newer search, Tab, page, request, cancellation
+or modal intent invalidates the offer. Pointer focus also prevents transfer
+and preserves the viewport. No model is selected and no operation is started
+by moving focus. Only pure inventory reads carry this marker; unrelated
+configuration snapshots cannot satisfy it.
+
+Ten new tests use actual registry reads with held completion delivery. They
+cover GGUF and MLX at compact and normal sizes, empty/error responses, stale
+and replacement requests, repeated explicit search, cancelled work, later
+keyboard/pointer focus, page/modal/read-only guards and disabled-AI metadata
+inspection. A held actual shared managed worker verifies busy searches arm
+no focus intent and schedule no retry; a new explicit search after release
+succeeds. Existing Refresh focus tests continue to pass with the shared
+request-intent state.
+
+On this Mac, a private profile held one metadata-only GGUF registration and
+one metadata-only MLX registration. The first GGUF search at **800 × 550**
+and the first MLX search after restart at **1120 × 800** each focused the
+visible table without selecting a row. Home explicitly selected the model
+and enabled its applicable actions. A separate launch held the private
+GGUF registry's exclusive lock. The first search reported “Another managed
+model operation is running” and kept search focused. Releasing the lock
+left that error and empty list unchanged. Only a new explicit search loaded
+the list and focused the table without selection. This native case exercises
+registry contention; the held global-worker case is covered by the automated
+test, and the earlier native SSH approval evidence retains its separate scope.
+
+- [Native results](target/verification/20261127-inventory-focus/native-results.json) · [Request/focus regressions](target/verification/20261127-inventory-focus/inventory-focus-tests.log) · [Registry lock events](target/verification/20261127-inventory-focus/registry-events.json)
+- [First GGUF search](target/verification/20261127-inventory-focus/compact-first-gguf-search.jpg) · [Explicit GGUF selection](target/verification/20261127-inventory-focus/compact-explicit-home-selects-gguf.jpg) · [First MLX search](target/verification/20261127-inventory-focus/normal-first-mlx-search.jpg) · [Explicit MLX selection](target/verification/20261127-inventory-focus/normal-explicit-home-selects-mlx.jpg)
+- [Registry busy](target/verification/20261127-inventory-focus/normal-registry-busy-first-search.jpg) · [Released without automatic retry](target/verification/20261127-inventory-focus/normal-registry-released-no-automatic-retry.jpg) · [Explicit retry](target/verification/20261127-inventory-focus/normal-explicit-retry-table-focused.jpg)
+
+### Native runtime review minimum
+
+Dialog geometry had reused the main window's 200-point minimum height,
+rejecting the runtime review's valid saved 188-point height. Dialog storage
+now accepts positive finite dimensions within the existing upper bounds and
+retains position, size-limit and file guards. Each native dialog owner clamps
+restored dimensions to its declared minimum. Dialogs with no declared minimum
+preserve their saved dimensions. Main workspace geometry constraints remain
+unchanged. New round-trip and placement tests cover small runtime, design-name
+and picture-in-picture bounds, invalid values and component-specific clamping.
+
+The stable runtime review now opens at **420 × 188** content points
+(**420 × 220** including its title bar), both initially and after restart.
+Tab/Shift-Tab traversed signed files, Install and Cancel with wrap. Focusing
+Install did not execute it; Space on Cancel closed the review. The saved
+geometry remained 420 × 188 and no invalid-geometry warning occurred.
+This closes the minimum-size gap recorded in the preceding child-navigation
+run. No runtime archive, model weights, install or runtime execution was used.
+
+- [First open](target/verification/20261127-inventory-focus/compact-runtime-minimum-first-open.jpg) · [Reverse wrap to Cancel](target/verification/20261127-inventory-focus/compact-runtime-minimum-reverse-wrap-cancel.jpg) · [Install focused without execution](target/verification/20261127-inventory-focus/compact-runtime-minimum-install-focused-without-execution.jpg) · [After restart](target/verification/20261127-inventory-focus/normal-restart-runtime-minimum-preserved.jpg)
+- [Dialog storage tests](target/verification/20261127-inventory-focus/profile-tests.log) · [Native placement tests](target/verification/20261127-inventory-focus/dialog-placement-tests.log) · [Compact saved geometry](target/verification/20261127-inventory-focus/compact-checkpoint.json)
+
+### Verification and remaining scope
+
+The final source passed **529 AI Manager**, **17 AI-access**, **56 profile**
+and **10 dialog-placement** tests. The ten inventory tests are included in
+the AI Manager run; profile filtering also overlaps existing AI CLI-profile
+tests. Counting full test names yields **608 unique passed tests** and
+**14 existing ignored cases**, with no failures. Strict Clippy passed with
+`-D warnings`. The synchronous inventory remains **351 keys in 47 states**,
+**225 offered targets** and **140 focus targets**; all offered rows and
+focused targets are present and visible.
+
+The three native launches exited with their owned children. Command-W closed
+the manager without a dirty prompt; AI configuration and both model manifests
+remained byte-for-byte unchanged. Two accidentally concurrent acceptance-build
+runners were stopped before any GUI launch, their source shims were restored
+and verified, and the final run used an exclusive runner lock. Private profiles,
+app copies, backups and scratch roots were removed. Formatting, diff checks,
+source hashes, dev cleanup, disk usage and the external scratch audit are
+recorded below. No release package was built.
+
+Runtime repair, profile/knowledge child cycles, sort headers, matching-backend
+and large-memory Start native fixtures, configured providers, resumable/MLX
+transfers and a healthy protected policy-model fixture remain open. Windows
+remains deferred. The full port and release qualification remain incomplete.
+
+- [Checks and timings](target/verification/20261127-inventory-focus/checks.json) · [Unique test names and counts](target/verification/20261127-inventory-focus/test-summary.json) · [Search inventory](target/verification/20261127-inventory-focus/inventory-summary.json)
+- [Unchanged manifests](target/verification/20261127-inventory-focus/model-registrations-after.json) · [Clean close](target/verification/20261127-inventory-focus/normal-clean-manager-close.jpg) · [Interrupted duplicate start](target/verification/20261127-inventory-focus/interrupted-duplicate-native-start.json)
+- [Cleanup](target/verification/20261127-inventory-focus/cleanup.json) · [Final checks](target/verification/20261127-inventory-focus/final-checks.json) · [Evidence checksums](target/verification/20261127-inventory-focus/evidence.sha256)
+
+## November 27 native knowledge-store keyboard navigation
+
+### Store configuration
+
+Knowledge-store configuration now uses a native-child focus scope, with
+Tab/Shift-Tab wrap and scrolling to the active field. Text, Coding and Agent
+availability toggle with Space. Advanced, Save/Next and Cancel have explicit
+nonrepeating keyboard actions using the same availability as their pointer
+actions. Backend and Qdrant authentication pickers support keyboard selection;
+Tab dismisses an uncommitted menu choice. Up/Down in the dimensions input uses
+the existing numeric-step messages. Read-only, empty-name and populated-store
+conditions skip unavailable controls. Advanced remains available for inspection.
+The existing profile-binding identity checks and store validation remain intact.
+
+Six new interaction tests cover compact and normal Local/Qdrant forms,
+forward/reverse cycles and visibility, role bindings, Space/Enter/repeat
+behavior, Save/Cancel draft isolation, empty names, read-only and populated
+stores, numeric steps and menu cancellation. The existing workspace routing
+test now covers both runtime reviews and knowledge forms, with standalone
+and hosted managers: only the child receives Tab, and its actions retain the
+child message route.
+
+On this Mac, a private profile contained one empty knowledge store and a local
+metadata-only profile assigned to Text and Coding. The manager ran at
+**800 × 550** and, after restart, **1120 × 800**. Store configuration passed
+at **440 × 278**, **440 × 470**, **668 × 278** and **668 × 470** content points.
+Tab reached Name, embedding selection, each role, Advanced and separate footer
+actions. Expanded forms scrolled forward to endpoint/model and back to Name.
+Footer traversal wrapped in both directions. Tab discarded a highlighted
+Qdrant backend choice and reached the dimensions input; Up set 1024. Explicit
+Qdrant selection exposed its endpoint, collection and authentication controls;
+Tab closed its authentication menu and revealed the API-variable input.
+Qdrant was only a draft and was switched back to Local before saving.
+
+Keyboard Cancel discarded changed name, roles and dimensions. Reopening showed
+the original name and unchecked roles. A second keyboard Store Save updated
+only the parent draft: the profile file was still byte-for-byte identical to
+the initial fixture. The separate parent Save persisted the new name, both
+profile bindings, Agent availability and 1024 local dimensions under the same
+store ID. Restart reopened those values. No test, indexing or backend connection
+was requested by these field and selection actions.
+
+- [Native results](target/verification/20261127-knowledge-navigation/native-results.json) · [Interaction tests](target/verification/20261127-knowledge-navigation/knowledge-navigation-tests.log) · [Window/tab routing](target/verification/20261127-knowledge-navigation/ai-access-tests.log)
+- [Compact form](target/verification/20261127-knowledge-navigation/compact-initial-store-form.jpg) · [First Tab to Name](target/verification/20261127-knowledge-navigation/compact-first-tab-name.jpg) · [Role draft](target/verification/20261127-knowledge-navigation/compact-role-draft-advanced-focused.jpg)
+- [Backend menu cancelled](target/verification/20261127-knowledge-navigation/compact-backend-menu-tab-keeps-local-index.jpg) · [Dimensions step](target/verification/20261127-knowledge-navigation/compact-dimensions-keyboard-step.jpg) · [Qdrant draft](target/verification/20261127-knowledge-navigation/compact-qdrant-draft-selected-without-request.jpg) · [Authentication menu cancelled](target/verification/20261127-knowledge-navigation/compact-auth-menu-tab-reveals-variable.jpg)
+- [Forward scroll to model](target/verification/20261127-knowledge-navigation/compact-tab-reveals-local-model.jpg) · [Reverse scroll to Name](target/verification/20261127-knowledge-navigation/compact-reverse-scroll-reveals-name.jpg) · [Cancel retained original](target/verification/20261127-knowledge-navigation/compact-cancel-retains-original-name-and-roles.jpg)
+- [Store Save in parent draft](target/verification/20261127-knowledge-navigation/compact-store-save-updates-parent-draft.jpg) · [Unchanged file before parent Save](target/verification/20261127-knowledge-navigation/before-parent-save.json) · [Persisted fixture](target/verification/20261127-knowledge-navigation/compact-saved-profile.json)
+- [Saved roles after restart](target/verification/20261127-knowledge-navigation/normal-restart-saved-name-and-roles.jpg) · [Saved local dimensions](target/verification/20261127-knowledge-navigation/normal-restart-saved-local-dimensions.jpg) · [Normal footer wrap to Name](target/verification/20261127-knowledge-navigation/normal-footer-tab-wraps-and-reveals-name.jpg)
+
+### Initial source-type choice
+
+The initial source-type step has a scoped three-control cycle: selector,
+Continue and Cancel. Selecting a type does not open the native chooser.
+Continue remains the separate action that requests it. The new-store draft
+is not inserted into the manager's store list until its source flow completes.
+The interaction test covers the compact **440 × 178** widget and cancellation.
+
+Native checking used **668 × 178**. With an empty name, reverse traversal
+skipped disabled Next and reached Advanced from Cancel. After a name was entered,
+explicit Next opened the source-type step. Space/Home highlighted Add files;
+Tab discarded that choice and kept Add folder. A second explicit Enter selected
+Add files without opening a chooser. Forward and reverse footer wrap stayed
+inside the step. Space on Cancel discarded the new store. The manager still
+contained one store and Command-W closed it without a dirty prompt. The saved
+profile remained byte-for-byte identical after restart and these later cancels.
+
+- [Disabled Next skipped](target/verification/20261127-knowledge-navigation/normal-empty-name-reverse-skips-next.jpg) · [Initial source choice](target/verification/20261127-knowledge-navigation/normal-initial-source-choice.jpg) · [Menu choice cancelled by Tab](target/verification/20261127-knowledge-navigation/normal-source-menu-tab-keeps-folder.jpg)
+- [Type selection without chooser](target/verification/20261127-knowledge-navigation/normal-file-type-selected-without-picker.jpg) · [Separate Cancel](target/verification/20261127-knowledge-navigation/normal-source-cancel-focused.jpg) · [Footer wrap](target/verification/20261127-knowledge-navigation/normal-source-footer-wraps-to-selector.jpg)
+- [New store discarded](target/verification/20261127-knowledge-navigation/normal-cancel-new-store-keeps-one-store.jpg) · [Clean close](target/verification/20261127-knowledge-navigation/normal-clean-manager-close.jpg) · [Unchanged persisted checkpoint](target/verification/20261127-knowledge-navigation/normal-checkpoint.json)
+
+### Verification and remaining cases
+
+The final source passed **535 AI Manager tests** and **17 AI-access tests**:
+**552 unique passed tests**, including the six new interaction tests.
+Twelve existing service/scale cases remain ignored. Strict Clippy passed
+with `-D warnings`. The synchronous inventory remains **351 keys in 47 states**
+and **225 offered targets**; focused targets increased from 140 to **142**
+with the backend and authentication pickers. All offered rows and focused
+targets are present and visible.
+
+Both native app launches and their owned children exited. Private profiles,
+app copies, source backup and run roots were removed; source hashes, formatting,
+diff checks, shared dev cleanup, disk usage and external scratch audit are
+recorded below. No release package was built. No source file, model weights
+or runtime was imported, and no model/runtime execution or indexing was invoked.
+
+The profile wizard, runtime repair and remaining knowledge-source review,
+sync, removal and advanced child cycles remain open, alongside sort headers,
+matching-backend/large-memory Start native fixtures, configured providers,
+resumable/MLX transfers and healthy protected policy-model acceptance.
+Windows remains deferred. The complete port and release gates remain open.
+
+- [Checks and timings](target/verification/20261127-knowledge-navigation/checks.json) · [Unique test names](target/verification/20261127-knowledge-navigation/test-summary.json) · [Search inventory](target/verification/20261127-knowledge-navigation/inventory-summary.json)
+- [Cleanup](target/verification/20261127-knowledge-navigation/cleanup.json) · [Final checks](target/verification/20261127-knowledge-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-knowledge-navigation/evidence.sha256)
+
+## November 27 native profile wizard keyboard navigation
+
+### Keyboard navigation and scan focus
+
+The inline profile wizard now participates in the manager's scoped Tab and
+Shift-Tab cycle, including search and the separate request-cancellation footer.
+Its scroll container reveals the active field. Cancel, Back, Next, Finish,
+Scan, Use endpoint and the fixed connection test have nonrepeating keyboard
+actions with the same availability as their pointer actions. Disabled Back
+and other unavailable controls are skipped. Parent navigation and saving
+remain blocked while the wizard is open. Finish adds the candidate to the
+manager draft; the separate Save persists it.
+
+The first native scan exposed a focus loss: idle and complete scans used a
+Column, while the pending state replaced it with a Row and moved the action.
+After completion, three Tabs reached Connection instead of the third result.
+The pending scan now keeps the action at the same position in a Column.
+The widget state therefore retains current focus through both transitions;
+no deferred focus offer is required. A newer Search or Next focus stays put.
+The final native scan continued directly through the result actions and
+explicitly adopted the private service's discovered model choices.
+
+Cancel scan now remains effective after profile editing becomes read-only,
+just as cancelling the wizard already did. It removes the active scan ticket;
+a late result cannot be adopted after cancellation, including after editing
+becomes available again. This permits cancellation only and grants no new
+editing or request permission.
+
+Seven new interaction tests cover all four steps at **640 × 400**,
+**800 × 550** and **1120 × 800**, complete cycles and visibility, retained
+fields, explicit Next/Back/Finish/Cancel, validation errors, repeat suppression,
+menu cancellation, eight scan rows, endpoint adoption, read-only cancellation,
+late replies and scan transitions with current or newer focus. A new workspace
+test verifies routing for a standalone manager and a hosted tab, and isolation
+from another window. These cases use the local OpenAI-compatible candidate;
+additional conditional native wizard variants remain open.
+
+- [Wizard regressions](target/verification/20261127-wizard-navigation/wizard-navigation-tests.log) · [Window/tab routing](target/verification/20261127-wizard-navigation/ai-access-tests.log)
+- [Initial native gap](target/verification/20261127-wizard-navigation/before-fix-native-gap.json) · [Three Tabs reached Connection before fix](target/verification/20261127-wizard-navigation/before-scan-focus-fix-three-tabs-reached-connection.jpg)
+- [Final completed scan](target/verification/20261127-wizard-navigation/compact-completed-scan-retains-action-focus.jpg) · [Direct Tab to first result](target/verification/20261127-wizard-navigation/compact-first-tab-reaches-first-scan-result.jpg) · [Third private result](target/verification/20261127-wizard-navigation/compact-third-tab-reaches-private-scan-result.jpg)
+
+### Native candidate, cancellation and persistence
+
+The native app used a private profile and deterministic loopback HTTP service
+on this Mac. At the manager's **760 × 480** minimum content size, search reached
+the endpoint and Scan action. Explicit Space started one GET `/v1/models`.
+The scan also displayed the two default loopback endpoints as unavailable;
+the private endpoint returned two synthetic model names. Tab traversed their
+separate Use endpoint actions, and Space adopted the private result. Back
+preserved the entered model and discovered choices; Next restored the edited
+name. Keyboard Cancel discarded the candidate. The profile file remained
+byte-for-byte `{}` and no POST had been sent.
+
+After restart at **1120 × 800**, a second manual candidate reached Test and
+finish without a discovery or inference request. The first explicit keyboard
+Test sent one POST `/v1/chat/completions`. Its response was held by the fixture.
+Command-F followed by reverse Tab reached the separate Cancel request footer;
+Space cancelled the request while retaining the candidate and Test step.
+Releasing the late response neither retried the test nor finished the wizard.
+A second explicit Test sent the second POST and reported success. Both POSTs
+contained the same fixed connection-test messages and model identifier.
+
+Keyboard Finish added the profile to the parent draft, with the on-screen
+instruction to Save. The file was still byte-for-byte `{}`. Separate Command-S
+persisted the name, endpoint and model. A third native launch reopened all
+three values under the saved profile. No additional request was sent on
+Finish, Save, restart or inspection. Command-W closed the manager cleanly,
+and the saved file remained byte-for-byte unchanged. Across the final native
+run the private service recorded **one GET and two POST requests**. The earlier
+pre-fix launch is retained separately and recorded only its scan GET.
+
+- [Native results](target/verification/20261127-wizard-navigation/native-results.json) · [Service wire](target/verification/20261127-wizard-navigation/service-wire.json) · [Compact checkpoint](target/verification/20261127-wizard-navigation/compact-checkpoint.json)
+- [Compact initial step](target/verification/20261127-wizard-navigation/compact-initial-connection-step.jpg) · [Back retains model](target/verification/20261127-wizard-navigation/compact-back-retains-model-and-discovered-choices.jpg) · [Next retains name](target/verification/20261127-wizard-navigation/compact-next-retains-name.jpg) · [Cancel leaves empty catalog](target/verification/20261127-wizard-navigation/compact-cancel-keeps-empty-profile-catalog.jpg)
+- [No implicit test](target/verification/20261127-wizard-navigation/normal-test-step-without-implicit-request.jpg) · [Wire before explicit Test](target/verification/20261127-wizard-navigation/before-explicit-test.json) · [Held request](target/verification/20261127-wizard-navigation/normal-explicit-test-working.jpg) · [Keyboard request cancellation](target/verification/20261127-wizard-navigation/normal-test-cancel-keeps-wizard-candidate.jpg)
+- [Late reply has no automatic retry](target/verification/20261127-wizard-navigation/normal-late-test-reply-does-not-retry-or-finish.jpg) · [Release checkpoint](target/verification/20261127-wizard-navigation/cancelled-test-release-checkpoint.json) · [Second explicit Test succeeds](target/verification/20261127-wizard-navigation/normal-second-explicit-test-success.jpg)
+- [Finish updates only draft](target/verification/20261127-wizard-navigation/normal-finish-adds-only-to-parent-draft.jpg) · [File before separate Save](target/verification/20261127-wizard-navigation/before-parent-save.json) · [Separate Save](target/verification/20261127-wizard-navigation/normal-parent-save-completed.jpg) · [Saved fixture](target/verification/20261127-wizard-navigation/saved-profile.json)
+- [Name and endpoint after restart](target/verification/20261127-wizard-navigation/restart-saved-name-and-endpoint.jpg) · [Model after restart](target/verification/20261127-wizard-navigation/restart-saved-model-identifier.jpg) · [Clean close](target/verification/20261127-wizard-navigation/restart-clean-manager-close.jpg) · [Unchanged restart checkpoint](target/verification/20261127-wizard-navigation/restart-checkpoint.json)
+
+### Verification and remaining cases
+
+The final source passed **542 AI Manager tests** and **18 AI-access tests**:
+**560 unique passed tests**, including the seven new wizard tests and new
+workspace routing test. Twelve existing service/scale cases remain ignored.
+Strict Clippy passed with `-D warnings`. The synchronous search inventory
+remains **351 keys in 47 states**, **225 offered targets** and now **143 focus
+targets**, including the Scan action. Every offered row and focused target
+is present and visible.
+
+The pre-fix launch and all three final launches exited with their owned children.
+The local HTTP server also stopped. Private profiles, app copies, source backups
+and run directories were removed; final source hashes, format/diff checks,
+shared dev cleanup, disk usage and external scratch audit are recorded below.
+No model or runtime was installed or executed and no release package was built.
+The HTTP replies were synthetic, so this does not establish configured-provider
+or real-model acceptance.
+
+Runtime repair, conditional CLI/managed/provider wizard native fixtures,
+knowledge-source review/sync/removal/advanced child cycles and sort headers
+remain open, alongside matching-backend/large-memory Start fixtures,
+configured providers, resumable/MLX transfers and healthy protected policy-model
+acceptance. Windows remains deferred. The complete port and release gates
+remain open.
+
+- [Checks and timings](target/verification/20261127-wizard-navigation/checks.json) · [Unique test names](target/verification/20261127-wizard-navigation/test-summary.json) · [Search inventory](target/verification/20261127-wizard-navigation/inventory-summary.json)
+- [Cleanup](target/verification/20261127-wizard-navigation/cleanup.json) · [Final checks](target/verification/20261127-wizard-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-wizard-navigation/evidence.sha256)
+
+
+## November 27 native runtime repair and signed Metal installation
+
+### Keyboard navigation, cancellation and focus
+
+The inline Local Models runtime repair now participates in the manager's scoped
+Tab/Shift-Tab cycle. Its body has a stable scroll scope; path fields, signed
+channel/package choices, import, discard review and return/cancel actions are
+revealed as focus moves. Disabled actions are skipped. Keyboard actions use the
+same guards as pointer actions, and repeated Enter does not start work.
+The progress/footer area reserves stable space across idle, busy and completed
+states. Search can focus the header import and footer cancellation actions
+without moving the repair body away from the searched field.
+
+Signed-channel metadata checks now offer a one-use focus restoration for their
+matching request generation. Completion restores Check signed runtime updates
+only when focus is vacant and the repair is still eligible. A newer Tab,
+pointer focus, search, cancellation, page intent or request invalidates the
+offer, including an already queued restoration. This does not approve an
+installation, retry a request or select a package. Offline import and download
+completion do not receive this metadata-check focus offer.
+
+Return/cancel remains a separate action. During work it requests cancellation
+and keeps the repair open until the matching completion; afterward it closes
+the repair and restores the model selection. Cancellation also remains possible
+if editing becomes read-only. This extends cancellation only, with no new
+editing, download or installation permission.
+
+Seven new interaction tests cover complete cycles at **760 × 480** and
+**1120 × 800**, empty/filled paths, catalog, selected package, discard decision,
+installed, read-only and downloads-disabled states. They verify visibility,
+explicit actions, menu cancellation, private repair paths, wrong-backend receipt
+rejection, separate return after a matching receipt, cancellation while
+read-only, and current/newer focus across successful or failed metadata checks.
+A new workspace test covers both standalone and hosted managers, isolation
+from another window, and keyboard cancellation without losing the dialog route.
+
+- [Repair interaction tests](target/verification/20261127-repair-navigation/repair-navigation-tests.log) · [Window/tab routing](target/verification/20261127-repair-navigation/ai-access-tests.log)
+
+### Native compact repair and failed import
+
+Three native launches used a disposable profile on this Mac and a metadata-only
+managed GGUF fixture requiring Metal. The fixture had no weights file. At
+**760 × 480**, search opened repair for the selected model. Tab skipped disabled
+Install and traversed all three private path fields, scrolling each into view.
+The discard action opened its own decision; a separate Keep action cancelled
+that decision. No saved ZIP was present or removed in this compact case.
+
+Searching for Install signed runtime focused the action without starting it.
+Explicit Space attempted the three deliberately missing files and reported the
+filesystem error. The repair remained open and retained all three entered paths.
+Separate Cancel returned to the original model; reopening repair reset its paths.
+Command-W closed only the repair. Configuration remained byte-for-byte `{}`,
+the model manifest was unchanged, and no runtime had yet been activated.
+
+- [Compact checkpoint](target/verification/20261127-repair-navigation/compact-checkpoint.json) · [Initial repair](target/verification/20261127-repair-navigation/compact-repair-open.jpg) · [Package path revealed](target/verification/20261127-repair-navigation/compact-tab-reveals-package-path.jpg)
+- [Separate discard decision](target/verification/20261127-repair-navigation/compact-discard-review-separate-keep.jpg) · [Install focus before execution](target/verification/20261127-repair-navigation/compact-offline-install-focused-without-execution.jpg) · [Missing files rejected](target/verification/20261127-repair-navigation/compact-offline-missing-files-rejected.jpg)
+- [Paths retained after failure](target/verification/20261127-repair-navigation/compact-failed-import-retains-paths.jpg) · [Reopened repair has empty paths](target/verification/20261127-repair-navigation/compact-reopen-discards-repair-paths.jpg)
+
+### Native signed Metal installation and restart
+
+After restart at **1120 × 800**, explicit keyboard Check signed runtime updates
+fetched the official signed channel. Completion reported three compatible
+packages and restored Check focus. The next Tab reached the package picker.
+Opening the menu and moving to a choice did not select it: Tab cancelled the
+pending choice. A second opening followed by explicit Enter selected
+`llama-b11727-kortty2-macos-aarch64-metal`. Its backend, URL and size were visible;
+selection and focus on Download did not start a transfer.
+
+Separate Space on Download installed the signed **5,759,495-byte** Metal ZIP.
+The application verified the signed index, archive, extracted payload and
+runtime version before publishing activation. The repair stayed open with a
+separate Return to model action. Explicit Return restored the original selected
+GGUF model, still **STOPPED**. No model Start was requested.
+
+An independent subprocess also executed the installed `llama-server --version`
+with a private temporary directory and exited **0**, reporting build **11727**,
+commit `8f97d82da33b5f4262a87b9c4208298378b8a165`, AppleClang and Darwin arm64.
+The retained ZIP's size and SHA-256 matched the signed package metadata:
+`564fb2a62138ea346224a008aadf49be22d567b4e79cf40095a96027b727d889`.
+The archive, checksum, signed index and detached signature are retained in
+`target/dist/`; the extracted test installation is removed during cleanup.
+
+A third native launch recognized the installed Metal runtime and the original
+stopped model. Search no longer offered Install matching GGUF runtime for this
+already available backend. Command-W closed the manager cleanly. The profile
+configuration and model manifest were still byte-for-byte unchanged. Activation
+still recorded `pending_first_launch: true`: the runtime version executable ran,
+but model loading, first-launch confirmation and Metal inference remain open.
+
+- [Native results](target/verification/20261127-repair-navigation/native-results.json) · [Package verification](target/verification/20261127-repair-navigation/runtime-package-verification.json) · [Independent version probe](target/verification/20261127-repair-navigation/runtime-version-probe.json)
+- [Metadata completion focus](target/verification/20261127-repair-navigation/normal-signed-channel-completed-focus.jpg) · [Next Tab reaches picker](target/verification/20261127-repair-navigation/normal-channel-tab-directly-to-package-picker.jpg) · [Tab cancels menu choice](target/verification/20261127-repair-navigation/normal-package-menu-tab-cancels-selection.jpg)
+- [Selection without download](target/verification/20261127-repair-navigation/normal-metal-package-selected-without-download.jpg) · [Explicit transfer](target/verification/20261127-repair-navigation/normal-explicit-metal-download-started.jpg) · [Installed repair](target/verification/20261127-repair-navigation/normal-metal-installation-result.jpg)
+- [Separate Return focused](target/verification/20261127-repair-navigation/normal-return-to-model-focused-without-start.jpg) · [Original model after Return](target/verification/20261127-repair-navigation/normal-repair-returned-to-original-metal-model.jpg)
+- [Runtime and model after restart](target/verification/20261127-repair-navigation/restart-active-metal-runtime-and-stopped-model.jpg) · [Matching repair no longer offered](target/verification/20261127-repair-navigation/restart-matching-runtime-repair-not-offered.jpg) · [Clean manager close](target/verification/20261127-repair-navigation/restart-clean-manager-close.jpg) · [Restart checkpoint](target/verification/20261127-repair-navigation/restart-checkpoint.json)
+- [Verified Metal archive](target/dist/kortty-runtime-llama-b11727-kortty2-macos-aarch64-metal.zip) · [Archive checksum](target/dist/kortty-runtime-llama-b11727-kortty2-macos-aarch64-metal.zip.sha256) · [Signed index](target/dist/kortty-runtime-llama-b11727-kortty2-macos-aarch64-metal.runtime-index-v1.json) · [Detached signature](target/dist/kortty-runtime-llama-b11727-kortty2-macos-aarch64-metal.runtime-index-v1.sig)
+
+### Verification, cleanup and remaining cases
+
+The frozen source passed **549 AI Manager tests** and **19 AI-access tests**:
+**568 unique passed tests**, including the seven new repair cases and routing
+case. Twelve existing service/scale cases remain ignored. Strict Clippy passed
+with `-D warnings`. The synchronous search inventory remains **351 keys in 47
+states**, **225 offered targets**, **143 focus targets** and **16,112 observations**;
+all offered rows and focused targets in those fixtures were present and visible.
+
+All three app launches, owned children and the independent version probe exited.
+Private profiles, app copies, extracted runtime binaries and scratch directories
+were removed. Source hashes, format/diff checks, shared dev/release cleanup,
+disk usage and the external scratch audit are recorded below. The verified
+runtime ZIP and its verification metadata are retained; no Rust app release
+package was built in this run.
+
+This closes the native repair navigation, missing-file recovery, signed Metal
+installation and restart-detection cases. Interrupted/resumable downloads,
+actual model start/inference, other backend/large-memory Start reviews,
+conditional CLI/managed/provider wizard fixtures, remaining knowledge-source
+child cycles, configured providers, MLX transfers and healthy protected
+policy-model acceptance remain open. Windows remains deferred; the complete
+port and release gates remain open.
+
+- [Checks and timings](target/verification/20261127-repair-navigation/checks.json) · [Unique test names](target/verification/20261127-repair-navigation/test-summary.json) · [Search inventory](target/verification/20261127-repair-navigation/inventory-summary.json)
+- [Cleanup](target/verification/20261127-repair-navigation/cleanup.json) · [Final checks](target/verification/20261127-repair-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-repair-navigation/evidence.sha256)
+
+
+## November 27 native CLI profile wizard and separate approvals
+
+### Keyboard controls and conditional discovery
+
+The configured-CLI connection form now exposes keyboard actions for command
+presets, argument removal, MiniMax region/literal-argument choices, executable
+approval and Back. Its provider picker has a stable keyboard target. Installation
+search, cancellation and suggestion adoption also have keyboard actions; adopting
+paths grants no executable approval. LM Studio list and load reviews have separate
+keyboard actions, and each discovery ticket owns distinct stable model-choice
+and load-choice picker IDs. Existing enablement and validation guards remain in
+force, and repeated Enter does not execute an action twice.
+
+The first compact native run exposed three additional issues. Completed executable
+inspection left the previous Checking status visible. CLI candidates offered an
+irrelevant local HTTP server scan. Adding an argument cleared focus when a notice
+and the optional preset discovery row disappeared. The completed inspection now
+asks the user to approve or go back. The wizard groups its noninteractive heading
+and notices separately from the focusable body/footer. The CLI form also groups
+its optional discovery prefix separately from argument controls. Synchronous
+argument edits reveal the currently focused control without assigning a new focus.
+This preserves a newer focus and does not dispatch a command.
+
+Local server scans are now limited to local OpenAI-compatible and LM Studio
+connection modes. Their controls and search targets are absent for CLI, managed,
+remote HTTPS and other ineligible candidates. Changing connection mode cancels
+the current scan, and late replies or stale endpoint-adoption actions cannot
+replace the new candidate. This is separate from reviewing a local CLI list
+command; that command retains its own executable inspection and explicit Run.
+
+Eight new interaction regressions cover complete compact/normal CLI cycles,
+all preset branches, argument and region actions, repeat suppression, provider
+menu cancellation, searchable keyboard targets, installation suggestion adoption,
+program review/Back/approval, separate fixed-test/Finish actions, list choices,
+separate load review/Back, scan revocation and retained argument focus. The
+MiniMax/other vendor branches here are widget checks, not native vendor acceptance.
+
+- [CLI wizard tests](target/verification/20261127-cli-wizard-navigation/cli-keyboard-tests.log) · [Discovery keyboard tests](target/verification/20261127-cli-wizard-navigation/cli-discovery-keyboard-tests.log) · [Full AI Manager tests, including installation suggestions](target/verification/20261127-cli-wizard-navigation/ai-manager-tests.log)
+- [Initial native gaps and wire](target/verification/20261127-cli-wizard-navigation/compact-before-conditional-fix.json) · [Checking status after completed inspection, before fix](target/verification/20261127-cli-wizard-navigation/compact-executable-back-focused-before-approval.jpg) · [Focus loss after Add, before fix](target/verification/20261127-cli-wizard-navigation/compact-after-add-focus-cleared.jpg)
+- [Retained Add focus](target/verification/20261127-cli-wizard-navigation/final-compact-add-retains-action-focus.jpg) · [Direct reverse Tab to new Remove](target/verification/20261127-cli-wizard-navigation/final-compact-direct-reverse-tab-to-remove.jpg) · [Retained argument input focus](target/verification/20261127-cli-wizard-navigation/final-compact-edit-keeps-argument-input-focus.jpg)
+- [Completed inspection now requests approval](target/verification/20261127-cli-wizard-navigation/final-compact-completed-inspection-back-focused.jpg) · [CLI HTTP scan no longer offered](target/verification/20261127-cli-wizard-navigation/final-compact-cli-has-no-http-server-scan.jpg)
+
+### Native compact approvals and cancellation
+
+The final native build used a private profile and a locally compiled copy of the
+repository's CLI test helper. It used the LM Studio loaded-model argument template,
+but all list and answer data were synthetic. The helper recorded its process ID
+and exact arguments; the fixed test also recorded its complete stdin.
+
+At **760 × 480**, keyboard search reached the executable path and preset group.
+Next refused to leave Connection before executable approval. Adding a blank
+argument cleared the earlier validation notice while retaining Add focus; the
+next reverse Tab reached its Remove action directly. Executable inspection showed
+the path, SHA-256 and argument template, with distinct Back and Approve actions.
+Back discarded the pending approval. A second inspection and explicit Approve
+approved the program without starting it or saving the candidate.
+
+Opening the loaded-model list review and focusing Run also started no process.
+Separate Space on Run executed exactly one `ps --json`. The resulting model
+picker opened by keyboard; Tab discarded its highlighted choice and left the
+model unselected. Editing the first argument removed the optional discovery
+controls while preserving the input focus and visibility. Keyboard Cancel then
+discarded the candidate; the profile file remained byte-for-byte `{}`. No fixed
+CLI test ran in this compact launch. The earlier pre-fix launch separately recorded
+one approved `ps --json`, with no fixed test or saved candidate.
+
+- [Final compact checkpoint](target/verification/20261127-cli-wizard-navigation/final-compact-checkpoint.json) · [No process before separate list approval](target/verification/20261127-cli-wizard-navigation/final-before-list-approval.json)
+- [Next requires approval](target/verification/20261127-cli-wizard-navigation/final-compact-next-blocked-before-approval.jpg) · [Program approved without testing](target/verification/20261127-cli-wizard-navigation/final-compact-approved-without-test.jpg) · [Separate list Run](target/verification/20261127-cli-wizard-navigation/final-compact-list-run-awaits-separate-approval.jpg)
+- [Pending model choice](target/verification/20261127-cli-wizard-navigation/final-compact-list-menu-pending-choice.jpg) · [Tab keeps model unselected](target/verification/20261127-cli-wizard-navigation/final-compact-list-tab-keeps-model-unselected.jpg) · [Cancel leaves catalog empty](target/verification/20261127-cli-wizard-navigation/final-compact-cancel-keeps-catalog-empty.jpg)
+
+### Native renewed approval, fixed test and persistence
+
+After restart at **1120 × 800**, a new candidate received its first explicit
+program approval. Changing the executable path and restoring the original path
+invalidated that approval. Next again required inspection and approval, even
+though the final path was unchanged. A second explicit approval allowed the
+candidate to reach Model, Name and Test. No additional process had started and
+the profile file was still `{}` when Test and finish opened.
+
+Separate Run fixed CLI test started exactly one `chat` command with the reviewed
+loaded-model template. Its stdin was exactly the fixed system instruction
+`Reply with exactly OK.` and the user message `Connection test.`, with the CLI
+role delimiters. The application reported success. Finish added the named CLI
+profile only to the manager draft and explicitly asked for Save; the file was
+still byte-for-byte `{}`. Separate Command-S persisted the name, connection mode,
+path, template and approved executable fingerprint. The saved fingerprint matched
+the native fixture's SHA-256.
+
+A third launch reopened the saved name, provider/template, path and approved
+program review. Inspection and clean Command-W close left the saved bytes
+unchanged. The final fixture recorded **one list command and one fixed CLI test**
+across its three launches. Finish, Save, restart and inspection caused no further
+execution. Together with the earlier pre-fix list command, the two isolated native
+runs recorded three short-lived test-helper processes, all accounted for below.
+
+- [Path change requires renewed approval](target/verification/20261127-cli-wizard-navigation/normal-path-roundtrip-requires-renewed-approval.jpg) · [Renewed approval focused](target/verification/20261127-cli-wizard-navigation/normal-renewed-program-approval-focused.jpg) · [Before fixed Test](target/verification/20261127-cli-wizard-navigation/before-fixed-test.json)
+- [Test step without implicit execution](target/verification/20261127-cli-wizard-navigation/normal-fixed-cli-test-not-started.jpg) · [Explicit fixed Test succeeds](target/verification/20261127-cli-wizard-navigation/normal-explicit-fixed-cli-test-result.jpg) · [Exact fixed stdin](target/verification/20261127-cli-wizard-navigation/fixed-test-stdin.txt) · [Final process wire](target/verification/20261127-cli-wizard-navigation/cli-wire.json)
+- [Finish changes only parent draft](target/verification/20261127-cli-wizard-navigation/normal-finish-adds-cli-profile-to-parent-draft.jpg) · [File and wire before parent Save](target/verification/20261127-cli-wizard-navigation/before-parent-save.json) · [Separate Save](target/verification/20261127-cli-wizard-navigation/normal-separate-parent-save.jpg)
+- [Saved profile](target/verification/20261127-cli-wizard-navigation/saved-profile.json) · [Saved fingerprint checkpoint](target/verification/20261127-cli-wizard-navigation/saved-checkpoint.json) · [Name/path/provider after restart](target/verification/20261127-cli-wizard-navigation/restart-saved-cli-name-path-and-provider.jpg) · [Approved template after restart](target/verification/20261127-cli-wizard-navigation/restart-approved-cli-template-and-fingerprint.jpg) · [Unchanged restart checkpoint](target/verification/20261127-cli-wizard-navigation/restart-checkpoint.json)
+
+### Verification, cleanup and remaining cases
+
+The frozen source passed **557 AI Manager tests** and **19 AI-access tests**:
+**576 unique passed tests**, including the eight new regressions. Twelve existing
+service/scale cases remain ignored. Strict Clippy passed with `-D warnings`.
+The synchronous search audit covered **351 keys in 47 states**, **225 offered
+targets**, **147 focused targets** and **16,112 observations**. All offered rows
+and focused targets in those fixtures were present and visible. Verification
+iterations, including the initial harness/lint corrections and deliberately
+stopped builds before the additional focus fix, are retained explicitly.
+
+The pre-fix launch, all three final launches, owned children and helper processes
+exited. Private profiles, app copies, test executables and scratch directories
+were removed. Final source hashes, formatting/diff checks, shared dev cleanup,
+disk usage and external scratch audit are recorded below. The earlier verified
+Metal ZIP remains in `target/dist/`; this run built no Rust release package and
+performed no real-model or Metal inference test.
+
+This verifies the configured-CLI wizard with the synthetic loaded-model template.
+Other native CLI/vendor variants, managed/provider wizard fixtures, configured
+services, remaining knowledge-source child cycles, actual model Start/inference,
+resumable/MLX transfers and protected policy-model acceptance remain open.
+Windows remains deferred. The complete port and release gates remain open.
+
+- [Native results](target/verification/20261127-cli-wizard-navigation/native-results.json) · [Checks and timings](target/verification/20261127-cli-wizard-navigation/checks.json) · [Unique test names](target/verification/20261127-cli-wizard-navigation/test-summary.json) · [Search inventory](target/verification/20261127-cli-wizard-navigation/inventory-summary.json) · [Verification iterations](target/verification/20261127-cli-wizard-navigation/verification-iterations.json)
+- [Cleanup](target/verification/20261127-cli-wizard-navigation/cleanup.json) · [Final checks](target/verification/20261127-cli-wizard-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-cli-wizard-navigation/evidence.sha256)
+## November 27 managed GGUF wizard and real Metal first launch
+
+### Real model and signed runtime
+
+This native acceptance used the retained signed `llama-b11727-kortty2` macOS
+AArch64 Metal package and a real, pinned GGUF from `ggml-org/tiny-llamas`.
+`stories15M-q4_0.gguf` at revision
+`6e091d820cbe8f22eeb604d136403eca290b8c1e` is 19,077,344 bytes; its SHA-256 is
+`6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04`.
+The upstream model card describes testing/fun use. It is a technical loading and
+inference fixture, with no answer-quality or performance qualification.
+
+An independent loopback probe of the same verified runtime binary and weights
+produced a real response and explicitly logged **7/7 layers offloaded** to Metal.
+The device identifies itself as **Apple Paravirtual device**. Unsupported Flash
+Attention was disabled. The model has a 128-token training context; although the
+application registration requests its minimum 512, the runtime caps the slot at
+128. These results do not qualify long contexts, large models, all operators on
+GPU, or production performance. A second direct probe used the application's
+fixed connection-test messages and also returned a nonempty real response.
+
+- [Pinned upstream model](https://huggingface.co/ggml-org/tiny-llamas) · [Pinned file and digest](https://huggingface.co/ggml-org/tiny-llamas/commit/6e091d820cbe8f22eeb604d136403eca290b8c1e) · [Local provenance](target/verification/20261127-managed-metal-native/model-provenance.json)
+- [Metal probe results](target/verification/20261127-managed-metal-native/preflight-results.json) · [GPU offload log](target/verification/20261127-managed-metal-native/preflight-runtime.log) · [Fixed-message probe](target/verification/20261127-managed-metal-native/managed-preflight-results.json) · [Probe iterations and fixture limits](target/verification/20261127-managed-metal-native/verification-notes.json)
+
+### Native first launch and large-memory cancellation
+
+The first native launch used a private profile at **760 × 480**. Separate UI
+operations imported the signed runtime index/signature/archive, installed it,
+imported a private copy of the actual GGUF and saved its model configuration:
+Metal, context 512, two CPU threads and automatic GPU layers. These operations
+started no model and left the profile file byte-for-byte `{}`. The runtime's
+first-launch receipt was still pending.
+
+A synthetic registration declared 32 GiB on this 16 GiB host. With metadata alone,
+the UI correctly offered Reattach and disabled Start because weights were absent.
+A zero-byte placeholder then allowed the staged registration to reach the
+**270% RAM** Start warning. Separate Cancel closed it without launching a model,
+changing the profile or acknowledging first launch. No large model was loaded or
+large allocation attempted; approving that warning remains untested.
+
+Selecting the real model and explicitly choosing Start produced native **READY**
+and changed `pending_first_launch` from true to false. The observed child used
+the verified binary and real model, with `--n-gpu-layers 10000`, two threads and
+one slot. Its properties identified the expected model. Native runtime stderr
+retains its normal null destination: the explicit 7/7 offload log above belongs
+to the independent probe, while the native evidence establishes matching binary,
+model, backend arguments and readiness. Separate Stop terminated the native child.
+
+- [Before first Start](target/verification/20261127-managed-metal-native/before-first-start.json) · [Saved Metal configuration](target/verification/20261127-managed-metal-native/compact-real-model-config-saved.jpg)
+- [Large-memory warning](target/verification/20261127-managed-metal-native/compact-large-memory-review-before-approval.jpg) · [Separate Cancel focus](target/verification/20261127-managed-metal-native/compact-large-memory-cancel-focused.jpg) · [Cancelled without a model process](target/verification/20261127-managed-metal-native/large-memory-cancel-checkpoint.json) · [Synthetic fixture scope](target/verification/20261127-managed-metal-native/large-memory-fixture.json)
+- [Native READY](target/verification/20261127-managed-metal-native/compact-real-metal-model-ready.jpg) · [First-launch receipt and runtime identity](target/verification/20261127-managed-metal-native/first-native-start-checkpoint.json) · [Explicit Stop](target/verification/20261127-managed-metal-native/compact-real-model-stopped-after-first-start.jpg)
+
+### Native managed wizard, explicit test and separate Save
+
+In the compact wizard, Next required a managed-model selection. Opening the model
+picker and pressing Tab discarded its pending choice. Explicit Enter selected the
+real model; Back retained it. Cancel discarded the named candidate, kept the
+profile file `{}` and started no additional model process. The synthetic embedding
+registration was excluded from the chat-model picker.
+
+After restart at **1120 × 800**, a new managed candidate reached Test and finish
+without starting a model. Separate Test profile connection launched the second
+native model child and performed real inference. The UI reported success and
+**63 input / 65 output tokens**. Finish added the profile to the parent draft
+only; the on-disk profile remained `{}`. Separate Command-S persisted the name,
+managed connection and real model binding. Finish and Save launched no additional
+model. Explicit Stop reaped the child and removed its transient API-key file.
+
+A third launch reopened the saved name, managed connection and model binding.
+Inspection and clean close preserved the saved bytes and caused no automatic
+model start. Exactly two native model children were observed across these three
+launches: the explicit first Start and the explicit wizard Test. Both exited.
+
+- [Compact cancelled choice](target/verification/20261127-managed-metal-native/compact-managed-tab-discards-choice.jpg) · [Back retains selection](target/verification/20261127-managed-metal-native/compact-managed-back-keeps-model-choice.jpg) · [Compact checkpoint](target/verification/20261127-managed-metal-native/compact-managed-checkpoint.json)
+- [No process before Test](target/verification/20261127-managed-metal-native/before-managed-wizard-test.json) · [Real inference success](target/verification/20261127-managed-metal-native/normal-managed-real-inference-succeeded.jpg) · [Finish changes only draft](target/verification/20261127-managed-metal-native/before-parent-save.json) · [Separate parent Save](target/verification/20261127-managed-metal-native/normal-managed-separate-parent-save.jpg)
+- [Saved and stopped checkpoint](target/verification/20261127-managed-metal-native/saved-and-stopped-checkpoint.json) · [Reopened model binding](target/verification/20261127-managed-metal-native/restart-managed-model-binding.jpg) · [Unchanged restart checkpoint](target/verification/20261127-managed-metal-native/restart-checkpoint.json) · [Observed native model processes](target/verification/20261127-managed-metal-native/native-runtime-processes.json)
+
+### Regression checks, cleanup and remaining scope
+
+Three new interaction tests cover compact/normal managed wizard cycles for GGUF
+and supported MLX, conditional vision/reasoning controls, loading/read-only guards,
+pending picker cancellation, retained selection after Back and separate Test,
+Finish and parent Save. Merely navigating the wizard starts no model. No
+production change was required by this native fixture.
+
+The frozen source passed **560 AI Manager tests** and **19 AI-access tests**:
+**579 unique passed**, with 12 existing ignored cases. Strict Clippy passed with
+`-D warnings`. Search verification covered **351 keys in 47 states**, **225 offered
+targets**, **147 focused targets** and **16,112 observations**; all offered rows
+and focused targets were visible in those fixtures.
+
+All three app launches, both native model children, version probes and the three
+direct inference-probe processes exited. Private profiles, model weights,
+extracted runtimes, app copies and scratch directories were removed. Final
+source hashes, formatting/diff checks, shared dev/release cleanup, disk usage and
+external scratch inspection are recorded below. The verified Metal archive,
+index, signature and checksum remain in `target/dist/`. This run built no Rust
+application release package.
+
+Other native CLI/provider variants, managed vision and MLX, knowledge-source
+review/sync/removal/advanced child cycles, sort headers and remaining conditional
+D4/V2/V5 contexts remain open. Native mismatched-backend reviews and the approval
+path of large-memory Start reviews also remain open. Actual large-model loading,
+quality/performance, long contexts, protected policy-model acceptance, remaining
+cross-platform comparisons and the complete port/release gates remain open.
+Windows testing remains deferred.
+
+- [Native results](target/verification/20261127-managed-metal-native/native-results.json) · [Checks and timings](target/verification/20261127-managed-metal-native/checks.json) · [Unique test names](target/verification/20261127-managed-metal-native/test-summary.json) · [Search inventory](target/verification/20261127-managed-metal-native/inventory-summary.json)
+- [Cleanup](target/verification/20261127-managed-metal-native/cleanup.json) · [Final checks](target/verification/20261127-managed-metal-native/final-checks.json) · [Evidence checksums](target/verification/20261127-managed-metal-native/evidence.sha256)
+
+## November 27 native knowledge-source child navigation and separate approvals
+
+### Scoped keyboard traversal and independent actions
+
+AI Manager knowledge-source child windows now use the same confined Tab and
+Shift-Tab traversal as store configuration. The scope includes file review,
+source-update review, file sync, removal and advanced file/folder settings.
+Enabled buttons have explicit, nonrepeating Enter/Space actions. Folder checkboxes
+have Space actions, and the sync picker has a stable keyboard identity. Read-only
+sync inspection renders its value without an editable picker. Busy state also
+removes editing actions from these child forms.
+
+File and source-update reviews keep approval and Cancel in a fixed footer. Their
+summaries, tables and pagination scroll in the child content area. Traversal
+reveals a focused page or limit control in compact layouts. Advanced source
+forms now identify their scrolling content as well as their viewport, allowing
+focus traversal to reveal fields. Selecting, traversing or paging does not
+approve a source, grant embedding consent or save AI Manager.
+
+Six interaction regressions cover compact and normal source forms,
+editable/read-only controls, all eight folder fields/actions, file-limit and
+removal Cancel/Apply, sync menu dismissal and explicit OK, file review pagination
+and changed limits, source-update pagination/Cancel/approval and repeat
+suppression. Widget checks include advanced forms at **410 × 200**. Native
+advanced captures below use their preferred content heights instead; the native
+minimum-height resize was not established by this fixture.
+
+- [Source interaction tests](target/verification/20261127-knowledge-source-children/source-keyboard-tests.log) · [Frozen source hashes](target/verification/20261127-knowledge-source-children/source-snapshot.json) · [Verification iterations and limits](target/verification/20261127-knowledge-source-children/verification-notes.json)
+
+### Native compact file, sync and removal boundaries
+
+The first native launch used a private **800 × 550** manager with 129 individual
+text files and one reviewed folder. Child widths were 410 for advanced settings,
+405 for sync and 420 for removal. File and folder advanced content heights were
+228 and 485; sync and removal used 172 and 196. Review content was **630 × 350**.
+The retained frame dimensions include the macOS title bar.
+
+The file-limit form changed 50 MiB to 1 MiB. Keyboard Cancel discarded it, and
+reopening showed 50 again. A second edit and separate Apply changed only the
+parent draft. In Sync mode, opening Automatic and then pressing Tab discarded
+the pending choice and retained Manual. Explicit Enter selected Automatic while
+leaving the editor open; separate keyboard OK applied it to the parent draft.
+
+Removal first reviewed the original source and cancelled by keyboard. A second
+review selected `file-002.txt`; separate Space on Remove removed only that
+registration from the draft. The source file remained on disk. At this point,
+the profile file was still byte-for-byte its initial value and the embedding
+listener had received no request.
+
+- [File Cancel focus after edit](target/verification/20261127-knowledge-source-children/compact-file-edited-cancel-focused.jpg) · [Original limit reopened](target/verification/20261127-knowledge-source-children/compact-file-reopen-after-cancel.jpg) · [Separate Apply focus](target/verification/20261127-knowledge-source-children/compact-file-apply-focused.jpg)
+- [Pending sync choice](target/verification/20261127-knowledge-source-children/compact-sync-pending-choice.jpg) · [Tab discards choice](target/verification/20261127-knowledge-source-children/compact-sync-tab-discards-choice.jpg) · [Explicit choice before OK](target/verification/20261127-knowledge-source-children/compact-sync-explicit-choice-before-ok.jpg) · [Separate OK focus](target/verification/20261127-knowledge-source-children/compact-sync-ok-focused.jpg)
+- [Removal Cancel](target/verification/20261127-knowledge-source-children/compact-removal-cancel-focused.jpg) · [Different source and separate Remove](target/verification/20261127-knowledge-source-children/compact-removal-separate-remove-focused.jpg) · [Unchanged profile and retained file](target/verification/20261127-knowledge-source-children/compact-draft-checkpoint.json)
+
+### Native reviews, folder cancellation and first Save
+
+Update now reviewed all remaining sources: **128 individual files and one
+folder**, on two pages. Tab revealed Next page within the compact scroll area;
+Enter opened page two without approval. Reverse traversal reached Cancel and
+Space discarded the review.
+
+The compact folder advanced form toggled Include subfolders with Space. Cancel
+discarded the child edit, and reopening restored the original checked value.
+Separate Review files scanned the existing folder and returned an Unchanged
+result. The inline result still required its own approval; Discard review
+abandoned it. A separately selected 59-byte additional file reached Review files.
+Tab reached Add ready files without activating it, then Cancel discarded the
+candidate. The source count remained 129 and profile bytes were still unchanged.
+
+Separate Command-S then persisted the 1 MiB reviewed limit, Automatic file sync
+and source removal. The additional file was absent from the saved profile; the
+folder's recursive option was unchanged. Clean close and the next native launch
+reopened the saved file limit and Automatic mode.
+
+- [Compact page action revealed](target/verification/20261127-knowledge-source-children/compact-update-next-page-revealed.jpg) · [Second page without approval](target/verification/20261127-knowledge-source-children/compact-update-second-page-without-approval.jpg) · [Review Cancel focus](target/verification/20261127-knowledge-source-children/compact-update-cancel-focused.jpg)
+- [Folder toggle only in child draft](target/verification/20261127-knowledge-source-children/compact-folder-toggle-only-child-draft.jpg) · [Folder restored after Cancel](target/verification/20261127-knowledge-source-children/compact-folder-reopen-after-cancel.jpg) · [Separate scan action](target/verification/20261127-knowledge-source-children/compact-folder-review-action-focused.jpg)
+- [Additional file preview](target/verification/20261127-knowledge-source-children/compact-file-review-before-approval.jpg) · [Add focused without approval](target/verification/20261127-knowledge-source-children/compact-file-add-focused-without-approval.jpg) · [Before parent Save](target/verification/20261127-knowledge-source-children/compact-before-parent-save.json) · [Separate Save](target/verification/20261127-knowledge-source-children/compact-separate-parent-save.jpg) · [Saved checkpoint](target/verification/20261127-knowledge-source-children/compact-saved-checkpoint.json)
+
+### Native normal approvals, consent and restart
+
+The second launch used a **1120 × 800** manager. Advanced and sync children used
+width 526, removal width 530 and reviews **800 × 550** content. The file-limit
+and sync inspections showed the saved 1 MiB and Automatic values; keyboard Cancel
+closed both without editing. The normal removal review also cancelled separately.
+
+A second native file selection reviewed the same 59-byte additional file.
+Reverse Tab reached Add ready files; separate Space verified its contents and
+added it only to the parent draft. The UI showed 130 sources. With the row
+selection cleared, Update now reviewed **129 individual files and one folder**
+on two pages. Enter opened the second page, containing the additional file and
+the folder entry. Separate Space on Approve sources staged the review and asked
+for embedding consent before indexing. The consent checkbox remained unchecked;
+the automatic embedding destination also remained unapproved.
+
+The normal folder form traversed all eight controls/actions, including Tab from
+the multiline Include editor into Exclude and onward to Review and Cancel. A
+Space toggle changed only its child draft; Cancel discarded it. Before the
+second parent Save, the on-disk profile still exactly matched the first saved
+version. The local listener had received **zero requests**.
+
+Separate Command-S persisted the additional file. A third native launch reopened
+130 sources, including the additional file and folder, with Automatic on the
+first file. Inspection and clean close left the saved bytes unchanged. The removed
+file remained on disk throughout. No indexing or model inference was approved.
+
+- [Saved limit after restart](target/verification/20261127-knowledge-source-children/normal-restart-saved-file-limit.jpg) · [Saved sync mode](target/verification/20261127-knowledge-source-children/normal-restart-saved-sync-mode.jpg) · [Normal removal inspection](target/verification/20261127-knowledge-source-children/normal-removal-inspection.jpg)
+- [Normal file preview](target/verification/20261127-knowledge-source-children/normal-file-review-before-approval.jpg) · [Separate file approval](target/verification/20261127-knowledge-source-children/normal-file-add-focused.jpg) · [File added only to draft](target/verification/20261127-knowledge-source-children/normal-file-approved-only-draft.jpg)
+- [Second update page](target/verification/20261127-knowledge-source-children/normal-update-second-page-before-approval.jpg) · [Separate source approval](target/verification/20261127-knowledge-source-children/normal-update-separate-approve-focused.jpg) · [Embedding consent remains unchecked](target/verification/20261127-knowledge-source-children/normal-approved-sources-still-require-embedding-consent.jpg)
+- [Include editor focus](target/verification/20261127-knowledge-source-children/normal-folder-include-editor-focused.jpg) · [Exclude editor focus](target/verification/20261127-knowledge-source-children/normal-folder-exclude-editor-focused.jpg) · [Cancel after full cycle](target/verification/20261127-knowledge-source-children/normal-folder-full-cycle-cancel-focused.jpg) · [Before second Save](target/verification/20261127-knowledge-source-children/normal-before-parent-save.json)
+- [Separate second Save](target/verification/20261127-knowledge-source-children/normal-separate-parent-save.jpg) · [Saved checkpoint](target/verification/20261127-knowledge-source-children/normal-saved-checkpoint.json) · [Additional file after restart](target/verification/20261127-knowledge-source-children/restart-final-additional-file-and-folder.jpg) · [Unchanged restart checkpoint](target/verification/20261127-knowledge-source-children/restart-checkpoint.json) · [Complete request wire](target/verification/20261127-knowledge-source-children/embedding-wire.json)
+
+### Checks, cleanup and remaining scope
+
+The frozen source passed **566 AI Manager tests** and **19 AI-access tests**:
+**585 unique passed**, including the six new interaction regressions, with 12
+existing ignored cases. Strict Clippy passed with `-D warnings`. The synchronous
+search inventory covered **351 keys in 47 states**, **225 offered targets**,
+**150 focused targets** and **16,112 observations**. Offered rows and focused
+controls were visible in those fixtures. The three folder checkbox targets now
+join the focused inventory.
+
+All three app launches and owned descendants exited. Private profiles, fixture
+files, app copies and scratch directories were removed. Source hashes,
+formatting/diff checks, shared dev cleanup, disk use and external scratch audit
+are retained below. The earlier verified Metal package remains in `target/dist/`;
+this fixture built no release package and loaded no model.
+
+Conditional oversized/skipped/missing/changed file reviews, rescan failure and
+recovery, approving changed folder boundaries and folder automatic-sync reviews
+still need their native cases. Minimum-height advanced scrolling here has widget
+coverage; native advanced captures use preferred heights. Configured embedding
+services, actual indexing/recovery and the other port/release gates remain open.
+Windows testing remains deferred.
+
+- [Native results](target/verification/20261127-knowledge-source-children/native-results.json) · [Native frame sizes](target/verification/20261127-knowledge-source-children/native-image-sizes.json) · [Checks and timings](target/verification/20261127-knowledge-source-children/checks.json) · [Unique tests](target/verification/20261127-knowledge-source-children/test-summary.json) · [Search inventory](target/verification/20261127-knowledge-source-children/inventory-summary.json)
+- [Cleanup](target/verification/20261127-knowledge-source-children/cleanup.json) · [Final checks](target/verification/20261127-knowledge-source-children/final-checks.json) · [Evidence checksums](target/verification/20261127-knowledge-source-children/evidence.sha256)
+
+
+## November 27 knowledge-store and source-table keyboard navigation
+
+### Scoped selection, actions and scrolling
+
+The Knowledge Stores parent page now joins AI Manager's scoped Tab/Shift-Tab
+navigation. Each populated inventory is one focus stop. Arrows and Home/End
+select and reveal rows; Enter opens the selected store configuration or a single
+source's advanced settings. Source selection supports Shift ranges and Command-A.
+Enter with multiple sources opens no single-source form. Navigation preserves
+same-store selection and embedding consent. Stale navigation is rejected after
+a page/search change, child opening, close intent, permission loss or worker
+admission. Busy state also rejects stale store/folder approvals while retaining
+Cancel.
+
+Parent source, store and folder-review buttons now have explicit nonrepeating
+keyboard actions. Folder-sync selection has a stable focus identity; pending
+choices still require explicit selection. Consent requires its own Space action,
+and a read-only query field cannot be edited. Selecting rows, traversing controls
+or opening an editor does not index, approve sources or save configuration.
+
+An initial compact widget check found a focused PDF checkbox clipped by about
+half a pixel after Iced rounded a scroll translation. Focus scrolling now reserves
+a two-pixel margin, bounded by the available viewport, and the Knowledge content
+has matching edge padding. Ordinary row scrolling keeps its existing behavior.
+All forward/reverse cycles pass with the original visibility assertion.
+
+Eight interaction tests cover **20 compact/normal states**, with **10–37 enabled
+controls** per state, 32-store and 130-source scrolling, range/all selection,
+explicit actions, pending picker cancellation, consent, inline reviews and stale
+or busy-message rejection. Read-only/busy/Java-import conditional contexts here
+have widget coverage; native acceptance for those contexts remains open.
+
+- [Keyboard matrix](target/verification/20261127-knowledge-parent-navigation/keyboard-matrix.json) · [Interaction regressions](target/verification/20261127-knowledge-parent-navigation/knowledge-parent-tests.log) · [Verification iterations](target/verification/20261127-knowledge-parent-navigation/verification-iterations.json)
+
+### Native selection, independent review and Save
+
+Three native launches used a private profile on this Apple Silicon desktop:
+**800 × 550**, **1120 × 800**, then **800 × 550** manager content. The fixture had
+32 stores; the first contained 129 real text files and one reviewed folder.
+Only the profile-root redirect was temporary in the native build; it was restored
+before the final full workspace run. Production worker admission and consent
+gates were unchanged.
+
+In the compact manager, End revealed store 31 and Enter opened its named
+configuration. Cancel left it unchanged. Home returned to store 0; source End
+revealed the final folder. Shift-Home and Command-A selected source ranges/all
+without opening single-source properties on Enter. Tab reached Remove, and a
+separate Space opened a review explicitly naming **130 sources**. Separate Cancel
+retained every registration and file. The initial profile bytes were unchanged.
+A hover tooltip initially obscured the last store label; moving the pointer
+revealed the actual row. This was not a duplicated store or selection failure.
+
+Single-source Enter opened file properties with the original 50 MiB limit;
+keyboard Cancel discarded the inspection. Tab then reached Enable / disable.
+Separate Space disabled only the first file in the parent draft. Closing opened
+the unsaved-changes review; pointer Keep editing retained the draft. The profile
+was still byte-for-byte its initial value. Separate Command-S wrote the disabled
+file, and the normal-size restart showed it as Disabled while the others remained
+Pending. Keyboard behavior of the unsaved-close review is not claimed here.
+
+Normal-size source End, Command-A and Enter retained the parent selection scope.
+Home returned to the first source. An explicit keyboard toggle re-enabled only
+that file; separate Command-S saved it. The third launch showed Pending again.
+Normal-size manual path entry followed by Tab reached the PDF option without
+adding or scanning a source. In the final compact launch, reverse Tab from the
+size field revealed the full PDF focus outline. Clean close left the saved bytes
+unchanged. All 32 stores, 130 source registrations and fixture files remained;
+the local embedding listener recorded **zero requests**.
+
+- [Last store visible](target/verification/20261127-knowledge-parent-navigation/compact-store-last-row-visible.jpg) · [Enter opens store 31](target/verification/20261127-knowledge-parent-navigation/compact-store-enter-opens-last-store-configuration.jpg) · [Home returns to store 0](target/verification/20261127-knowledge-parent-navigation/compact-store-home-reveals-first-row.jpg) · [Source End reveals folder](target/verification/20261127-knowledge-parent-navigation/compact-source-end-reveals-folder.jpg)
+- [Separate 130-source review](target/verification/20261127-knowledge-parent-navigation/compact-explicit-review-of-130-sources.jpg) · [Unchanged selection checkpoint](target/verification/20261127-knowledge-parent-navigation/compact-selection-checkpoint.json) · [Toggle focus](target/verification/20261127-knowledge-parent-navigation/compact-toggle-source-keyboard-focused.jpg) · [Draft checkpoint](target/verification/20261127-knowledge-parent-navigation/compact-draft-checkpoint.json)
+- [Unsaved-close review](target/verification/20261127-knowledge-parent-navigation/compact-unsaved-close-review.jpg) · [Separate Save](target/verification/20261127-knowledge-parent-navigation/compact-source-separate-save.jpg) · [Disabled after restart](target/verification/20261127-knowledge-parent-navigation/normal-restart-disabled-source.jpg) · [Re-enabled after restart](target/verification/20261127-knowledge-parent-navigation/compact-restart-reenabled-source.jpg)
+- [Normal path/PDF focus](target/verification/20261127-knowledge-parent-navigation/normal-manual-path-pdf-focus.jpg) · [Compact PDF focus](target/verification/20261127-knowledge-parent-navigation/compact-pdf-focus-fully-visible.jpg) · [Native results](target/verification/20261127-knowledge-parent-navigation/native-results.json) · [Embedding request wire](target/verification/20261127-knowledge-parent-navigation/embedding-wire.json)
+
+### Full workspace checks and cleanup
+
+The final source on detached HEAD `8e7c29fe8c9c00bc0a41be5867bc89b5e6d421a1`
+passed **5,325 workspace tests, 0 failed, 238 ignored**. Counts sum 90 Cargo
+unit/integration/doc-test target summaries and exclude two nested exact-test
+subprocess summaries. Two platform-specific custom harnesses have empty macOS
+entry points and contribute no passed/ignored tests; their successful exit does
+not establish Windows or Linux sandbox acceptance.
+
+Targeted runs passed 574 AI Manager and 19 AI-access tests (**593 unique**,
+including the eight new tests; 12 existing ignored). These are subsets of the
+workspace total. Those targeted logs precede a test-only type alias introduced
+to satisfy Clippy's type-complexity lint; the final full workspace run and strict
+`cargo clippy --locked --bin kortty --tests -- -D warnings` both passed after it.
+Frozen snapshots identify both source states. Search verification covered
+351 keys in 47 states, 225 offered targets, 158 focused targets and 16,112
+observations, with no offered row missing or focused control clipped.
+
+The first broad AI run exposed an existing GGUF chooser test's assumption of
+immediate admission to the shared import worker; it passed alone. Its test now
+retries only the specific busy result for a bounded interval, verifying that
+both pending paths and review remain intact before each explicit approval.
+Production import admission was not changed.
+
+All three app launches and owned descendants exited. Private profiles, fixture
+files, app copies and scratch directories were removed. Formatting/diff checks,
+source hashes, shared dev cleanup, disk use and external scratch inspection are
+retained below. The earlier verified Metal runtime package remains in
+`target/dist/`; this increment built no release package and loaded no model.
+Conditional source scans/recovery, changed-folder approval, sorting headers,
+configured services, remaining dialog comparisons and complete port/release
+gates remain open. Windows testing remains deferred.
+
+- [Revision](target/verification/20261127-knowledge-parent-navigation/revision.json) · [Final source hashes](target/verification/20261127-knowledge-parent-navigation/source-snapshot.json) · [Checks and timings](target/verification/20261127-knowledge-parent-navigation/checks.json) · [Full workspace count and exclusions](target/verification/20261127-knowledge-parent-navigation/workspace-summary.json) · [Full workspace log](target/verification/20261127-knowledge-parent-navigation/workspace-tests.log)
+- [Unique targeted tests](target/verification/20261127-knowledge-parent-navigation/test-summary.json) · [Search inventory](target/verification/20261127-knowledge-parent-navigation/inventory-summary.json) · [Strict Clippy](target/verification/20261127-knowledge-parent-navigation/clippy.log) · [Native frame sizes](target/verification/20261127-knowledge-parent-navigation/native-image-sizes.json)
+- [Cleanup](target/verification/20261127-knowledge-parent-navigation/cleanup.json) · [Final checks](target/verification/20261127-knowledge-parent-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-knowledge-parent-navigation/evidence.sha256)
+
+
+## November 27 native folder approvals automatic sync and recovery
+
+### Fixture and separate approval boundaries
+
+Four native launches on this Apple Silicon desktop used a private profile with
+one existing folder. Manager content sizes were **800 × 550**, **1120 × 800**,
+**1120 × 800**, then **800 × 550**. Advanced child content used widths 410/526
+and height 485; this does not establish its native minimum-height behavior.
+The folder initially approved two text files, including a nested text, with an
+exact **128-byte per-file limit**. Other entries exercised ignore rules, hidden
+paths, invalid UTF-8, an unsupported format, an empty file, an oversized text and
+a symbolic link outside the folder.
+
+The native binary temporarily redirected only its profile root. The hook was
+removed after building. No production source change was required. A private
+loopback embedding service returned constant normalized two-dimensional vectors
+and recorded every input. This verifies dispatch, storage and approval behavior;
+it does not qualify an actual model, semantic ranking or a configured provider.
+
+In the compact Advanced form, changing Include subfolders and separately scanning
+produced **1 ready, 9 skipped, 1 removed**. Keyboard Discard left the saved profile
+byte-identical and reopening showed the original recursive rule. Repeating the
+intended scan and explicitly approving it changed only the manager draft. There
+was still no index or network request. Separate Command-S saved the nonrecursive
+rule and the remaining main text. The normal-size restart reopened those values.
+
+Choosing Automatic in the separate Sync editor and confirming OK opened another
+folder scan; it did not apply the mode immediately. Separate Approve folder files
+and Save persisted the Automatic directory/rule approval. No embedding destination
+was approved and no request occurred. The destination's own keyboard action then
+changed only the draft. Another separate Save enabled background indexing, which
+sent only the eligible main text. The ordinary query-consent checkbox remained
+unchecked throughout those background approvals.
+
+- [Compact changed-rule review](target/verification/20261127-knowledge-folder-approval/compact-folder-review-skipped-removed-summary.jpg) · [Original rule after Discard](target/verification/20261127-knowledge-folder-approval/compact-reopen-after-discard-original-recursive.jpg) · [Unchanged profile before Save](target/verification/20261127-knowledge-folder-approval/before-manual-save.json) · [Saved rule after restart](target/verification/20261127-knowledge-folder-approval/normal-restart-saved-recursive-rule.jpg)
+- [Automatic choice before separate OK](target/verification/20261127-knowledge-folder-approval/normal-automatic-choice-separate-ok.jpg) · [Still requires folder review](target/verification/20261127-knowledge-folder-approval/normal-automatic-still-needs-folder-review.jpg) · [Saved Automatic without destination](target/verification/20261127-knowledge-folder-approval/automatic-saved-no-destination.json) · [Destination only in draft](target/verification/20261127-knowledge-folder-approval/destination-before-save.json)
+
+### Permitted discovery and renewed boundary approval
+
+A changed main text and new eligible Gamma file were discovered after restart.
+The service received precisely those two texts, the saved manifest included both,
+and the UI showed two files and two chunks. Skipped inputs were absent from the
+wire. The warning count represented the expected excluded or invalid entries.
+
+Changing `.gitignore` to exclude Gamma and adding Delta caused **Review required**.
+The prior manifest and snapshot stayed byte-identical, and there was no new
+embedding request. Advanced Review files then showed **2 ready, 10 skipped,
+1 removed**, including the excluded Gamma removal. Neither scanning nor explicit
+folder approval alone changed the saved manifest or dispatched Delta. Separate
+Save published the renewed approval. The new snapshot excluded Gamma and included
+Delta and the main text. That fresh-boundary request embedded both eligible texts;
+unchanged-vector reuse or performance is not claimed.
+
+- [Two chunks after restart/update](target/verification/20261127-knowledge-folder-approval/normal-restart-automatic-update-two-passages.jpg) · [Review required after ignore change](target/verification/20261127-knowledge-folder-approval/normal-ignore-change-review-required.jpg) · [Unchanged snapshot while blocked](target/verification/20261127-knowledge-folder-approval/changed-ignore-blocked.json)
+- [Renewed boundary review](target/verification/20261127-knowledge-folder-approval/normal-renewed-ignore-review-before-approval.jpg) · [Oversized, recursive and removed details](target/verification/20261127-knowledge-folder-approval/normal-renewed-review-file-details.jpg) · [Approved but not saved](target/verification/20261127-knowledge-folder-approval/renewed-approved-before-save.json) · [Published renewed boundary](target/verification/20261127-knowledge-folder-approval/renewed-boundary-published.json)
+
+### Failure, unavailable folder and reopened search
+
+The service deliberately returned HTTP 503 after the main text changed again.
+Across 13 background attempts, the published snapshot and saved manifest remained
+unchanged. The live automatic status explicitly reported HTTP 503. The persisted
+last completed source outcome remained its prior Checked result; this run does
+not claim a persisted per-source Error for the transient interruption. Restoring
+the service let the next automatic attempt publish the current main text while
+retaining Delta.
+
+Temporarily moving the original folder away produced **Unavailable**, with both
+prior chunks retained and no new request. Restoring the same directory returned
+the source to Checked without re-embedding or replacing the snapshot. A final
+compact restart reopened the two-chunk index and saved approval boundaries.
+
+Entering a query and pressing Enter without individual consent dispatched
+nothing. The separate keyboard consent action also dispatched nothing. Only the
+subsequent keyboard Search sent the single query, `Recovered alpha`. The two
+native results were Delta and the recovered main text, with the removed Gamma
+absent. Search and clean close left profile and snapshot hashes unchanged.
+
+There were **18 HTTP requests** in total: one initial index request, one permitted
+edit/addition batch, one newly approved boundary batch, 13 deliberate HTTP failures,
+one recovery request and one query. All targeted the private `/api/embed` endpoint
+with the named fixture model. No skipped, hidden, linked or ignored text was sent.
+
+- [HTTP 503 status](target/verification/20261127-knowledge-folder-approval/normal-automatic-service-503-status.jpg) · [Index retained through failure](target/verification/20261127-knowledge-folder-approval/embedding-failure-retained-index.json) · [Recovered service](target/verification/20261127-knowledge-folder-approval/embedding-service-recovered.json)
+- [Unavailable with two retained chunks](target/verification/20261127-knowledge-folder-approval/normal-folder-unavailable-retains-two-chunks.jpg) · [Missing-folder checkpoint](target/verification/20261127-knowledge-folder-approval/folder-unavailable-retained-index.json) · [Restored folder checkpoint](target/verification/20261127-knowledge-folder-approval/folder-restored.json)
+- [Query blocked before consent](target/verification/20261127-knowledge-folder-approval/compact-query-enter-without-consent-disabled.jpg) · [Consent without dispatch](target/verification/20261127-knowledge-folder-approval/query-consent-no-dispatch.json) · [Reopened current excerpts](target/verification/20261127-knowledge-folder-approval/compact-reopened-search-recovered-excerpts.jpg) · [Complete request wire](target/verification/20261127-knowledge-folder-approval/embedding-wire.json)
+
+### Verification, cleanup and remaining scope
+
+The unchanged source passed **145 Knowledge-filtered regressions**, with 10
+existing ignored tests, and strict `cargo clippy --locked --bin kortty --tests --
+-D warnings`. Source hashes match the preceding **5,325 passed / 238 ignored**
+full workspace run; the full suite was not repeated for this native-only increment.
+A retained contract verifier checks the profile, snapshot and request boundaries
+above. Verification notes distinguish corrected fixture/verifier assumptions from
+application behavior. The native debug build also retains its dependency
+warnings and linker compact-unwind size warning in the log.
+
+All four app launches, owned descendants and the loopback listener exited.
+Private profiles, fixture files, native app copies and scratch directories were
+removed. The shared dev build was cleaned after all checks. The previously
+verified Metal runtime archive remains in `target/dist/`; no release package or
+actual model was used here.
+
+Native folder-root replacement, large-corpus/format reviews, permission and race
+recovery, configured embedding providers, Qdrant/MLX, other dialog comparisons and
+the complete port/release gates remain open. Windows testing remains deferred.
+
+- [Native results](target/verification/20261127-knowledge-folder-approval/native-results.json) · [Contract verifier](target/verification/20261127-knowledge-folder-approval/verify_contract.py) · [Verification notes](target/verification/20261127-knowledge-folder-approval/verification-notes.json) · [Checks](target/verification/20261127-knowledge-folder-approval/checks.json) · [Regression names](target/verification/20261127-knowledge-folder-approval/test-summary.json)
+- [Source hashes](target/verification/20261127-knowledge-folder-approval/source-snapshot.json) · [Native build log](target/verification/20261127-knowledge-folder-approval/native-build.log) · [Frame sizes](target/verification/20261127-knowledge-folder-approval/native-image-sizes.json) · [Cleanup](target/verification/20261127-knowledge-folder-approval/cleanup.json) · [Final checks](target/verification/20261127-knowledge-folder-approval/final-checks.json) · [Evidence checksums](target/verification/20261127-knowledge-folder-approval/evidence.sha256)
+
+
+## November 27 native model sort-header navigation
+
+### Header actions and focused scrolling
+
+Installed-model sort headers and Hub result sort headers now have stable keyboard
+identities and nonrepeating Space/Enter actions. Tab/Shift-Tab reaches each
+enabled header independently from the table's row-selection focus. A pointer
+click gives the specific header control keyboard ownership; a subsequent Enter
+continues sorting instead of activating the surrounding repository table.
+
+Hub focus traversal reveals the header in both scroll axes. After sorting,
+selection scrolling is followed by focused-header scrolling, so a selected row
+moving to another position does not leave the current header outside the clip.
+The helper reserves space for overlaid scrollbars and a bounded two-pixel focus
+margin. Existing ordinary row reveal operations retain their vertical behavior.
+The extra focus operation is limited to Local Models, where the result table is
+rendered. Native inspection confirmed that Local AI / Hub contains access
+settings only.
+
+Four new interaction tests cover all seven installed-model columns, all nine Hub
+columns where MLX is supported, forward/reverse cycles at **800 × 550** and
+**1120 × 800**, retained model/repository selection, no implicit artifact review,
+repeat suppression, read-only Hub headers and pointer-then-Enter ownership.
+The final full-workspace run identifies the final source separately from the
+earlier targeted runs; verification notes record the small scope refinement.
+
+- [Final targeted header log](target/verification/20261127-sort-header-navigation/final-header-tests.log) · [Final source hashes](target/verification/20261127-sort-header-navigation/source-snapshot.json) · [Earlier targeted snapshot](target/verification/20261127-sort-header-navigation/pre-scope-source-snapshot.json) · [Verification notes](target/verification/20261127-sort-header-navigation/verification-notes.json)
+
+The first full-workspace attempt exposed an existing Settings regression test:
+a hovered, unfocused native slider intercepted an arrow key intended for another
+focused slider. The shared table wrapper now forwards child keyboard events only
+when a child actually holds focus, preserving pointer-driven slider input and
+header keyboard ownership. The original failing log and subsequent verification
+are retained separately.
+
+### Native compact sorting and retained identity
+
+The first native launch used a private **800 × 550** manager, three metadata-only
+installed registrations (two GGUF and one MLX), and twelve finite Hub metadata
+rows. The acceptance build temporarily redirected the profile root and seeded
+those Hub rows. All three temporary source hooks were removed before the final
+workspace run. No weights or runtime were imported by this fixture.
+
+Selecting Alpha and pressing Tab focused the installed Name header. Space changed
+ascending to descending and Enter restored ascending; the same Alpha registration
+remained selected. All seven headers were reached, including the fully visible
+State header. A separate Space sorted State without opening model configuration
+or starting a model.
+
+AI Manager search revealed the already populated Hub table. Home selected
+`fixture/model-00` without reviewing an artifact. Tab then reached Model and all
+remaining headers. Space/Enter on Size reversed the twelve numeric rows;
+`fixture/model-11` appeared first in descending order. Traversing to RAM fit moved
+the horizontal viewport to keep that header fully visible. Clicking the RAM
+header and then pressing Enter continued sorting in the parent table. Reverse
+Tab back to Model revealed the original selected repository. Review repository
+remained a separate unactivated action.
+
+- [Compact Name header focus](target/verification/20261127-sort-header-navigation/compact-installed-name-header-focused.jpg) · [Descending Name](target/verification/20261127-sort-header-navigation/compact-installed-name-descending-selection-retained.jpg) · [Last installed header](target/verification/20261127-sort-header-navigation/compact-installed-last-header-visible.jpg)
+- [Selected repository and first Hub header](target/verification/20261127-sort-header-navigation/compact-hub-first-header-selected-repository.jpg) · [Descending numeric rows](target/verification/20261127-sort-header-navigation/compact-hub-size-descending-header-focus-retained.jpg) · [Last Hub header revealed horizontally](target/verification/20261127-sort-header-navigation/compact-hub-last-header-fully-visible.jpg)
+- [Pointer then Enter stays on header](target/verification/20261127-sort-header-navigation/compact-hub-pointer-then-enter-stays-on-sort-header.jpg) · [Reverse traversal retains repository](target/verification/20261127-sort-header-navigation/compact-hub-reverse-header-cycle-reveals-selection.jpg) · [Unchanged compact checkpoint](target/verification/20261127-sort-header-navigation/compact-sorting-unchanged.json)
+
+### Normal-size repeat and remaining scope
+
+The second launch used **1120 × 800** content. Sorting installed Name descending
+moved Alpha to the bottom while retaining its selection and showing all three
+registrations. The Hub table again retained `fixture/model-00`. Size sorting in
+both directions showed the expected numeric order and kept the focused header
+visible. All nine Hub headers were reached, with RAM fit visibly focused after
+its separate action. The repository review button stayed available and was not
+activated. Clean close in both launches left AI Manager configuration bytes and all three
+saved model manifests unchanged.
+
+### Final-source native confirmation and slider recovery
+
+After the slider correction, two further private native launches repeated the
+compact and normal header checks on the final source. Compact installed Name,
+all nine Hub header focus stops, RAM sorting and pointer-then-Enter still worked.
+Normal installed Name and Hub Size sorting retained their focus and selection
+boundaries. Both closed cleanly without saving configuration or model metadata.
+
+The corrected build also ran the native Settings case. A pointer click placed
+the cursor on the lines slider and set its draft to 35,084 lines. Tab moved
+focus to the memory slider; ArrowUp changed only memory from 10 to 11 MiB, leaving
+lines at 35,084. A pointer click on memory then set its draft to 18 MiB. Reverse
+Tab focused lines, and ArrowUp changed only lines to 35,085 while memory stayed
+at 18 MiB. Cancel discarded the draft. Reopening showed the original **10,000
+lines and 10 MiB**; the Settings file remained byte-for-byte unchanged. No Settings
+Save was approved. These are normal-size Settings checks; no compact Settings
+minimum-height acceptance is claimed.
+
+- [Final compact header confirmation](target/verification/20261127-sort-header-navigation/final-compact-hub-last-header-works-after-slider-fix.jpg) · [Final pointer-then-Enter](target/verification/20261127-sort-header-navigation/final-compact-pointer-then-enter-still-only-sorts.jpg) · [Final normal numeric sort](target/verification/20261127-sort-header-navigation/final-normal-hub-numeric-sort-and-focus.jpg)
+- [Pointer on lines before Tab](target/verification/20261127-sort-header-navigation/final-native-slider-pointer-on-lines-before-tab.jpg) · [Only focused memory changes](target/verification/20261127-sort-header-navigation/final-native-slider-memory-follows-keyboard-focus.jpg) · [Pointer on memory](target/verification/20261127-sort-header-navigation/final-native-slider-pointer-on-memory-before-reverse-tab.jpg) · [Only focused lines change](target/verification/20261127-sort-header-navigation/final-native-slider-lines-follow-keyboard-focus.jpg)
+- [Cancel reopens original values](target/verification/20261127-sort-header-navigation/final-native-slider-cancel-reopens-original-values.jpg) · [Settings results and unchanged bytes](target/verification/20261127-sort-header-navigation/final-native-slider-results.json) · [Final compact checkpoint](target/verification/20261127-sort-header-navigation/final-compact-sorting-and-slider-unchanged.json) · [Final normal checkpoint](target/verification/20261127-sort-header-navigation/final-normal-sorting-unchanged.json)
+
+### Final checks and cleanup
+
+The final recorded source on detached HEAD `8e7c29fe8c9c` passed **5,329 workspace
+tests, 0 failed and 238 ignored**. Counts sum 90 Cargo unit/integration/doc-test
+target summaries and exclude two nested exact-test subprocess summaries. Two
+platform-specific custom harnesses have empty macOS entry points and contribute
+no passed or ignored tests; they do not establish Windows or Linux sandbox
+acceptance.
+
+After the slider correction, **40 Header-filtered tests**, the original **slider
+regression** and **19 AI-access tests** passed: **60 unique targeted tests**, all
+subsets of the workspace total. Strict `cargo clippy --locked --bin kortty --tests
+-- -D warnings` passed on the same final source. The earlier 578-passed/12-ignored
+AI Manager run predates the final slider correction; its log is historical and is
+not added to the final totals. The final full workspace run includes those cases.
+
+All four native launches and owned descendants exited. Both private fixture
+roots, profiles, app copies and scratch directories were removed. Shared dev
+cleanup, formatting/diff checks, source hashes and disk use are recorded below.
+The earlier verified Metal runtime archive remains in `target/dist/`; this
+increment built no release package and imported no executable model weights.
+The native debug build's existing dependency and linker compact-unwind warnings
+remain in its log; performance is not qualified by this check.
+
+The metadata-only registrations cannot establish real model/runtime acceptance.
+No external Hub/provider network capture is claimed. Native read-only/busy header
+contexts, provider-specific wizards, other dialog comparisons and the complete
+port/release gates remain open. Windows testing remains deferred.
+
+- [Normal installed selection after sort](target/verification/20261127-sort-header-navigation/normal-installed-sort-selection-retained.jpg) · [Normal numeric direction and focus](target/verification/20261127-sort-header-navigation/normal-hub-size-descending-focus-retained.jpg) · [Normal last header and selected repository](target/verification/20261127-sort-header-navigation/normal-hub-last-header-focus-and-selection-retained.jpg) · [Unchanged normal checkpoint](target/verification/20261127-sort-header-navigation/normal-sorting-unchanged.json)
+- [Native results](target/verification/20261127-sort-header-navigation/native-results.json) · [Frame sizes](target/verification/20261127-sort-header-navigation/native-image-sizes.json) · [Checks and timings](target/verification/20261127-sort-header-navigation/checks.json) · [Unique targeted tests](target/verification/20261127-sort-header-navigation/test-summary.json)
+- [Full workspace totals and exclusions](target/verification/20261127-sort-header-navigation/workspace-summary.json) · [Full workspace log](target/verification/20261127-sort-header-navigation/workspace-tests.log) · [Final strict Clippy](target/verification/20261127-sort-header-navigation/final-clippy.log)
+- [Cleanup](target/verification/20261127-sort-header-navigation/cleanup.json) · [Final checks](target/verification/20261127-sort-header-navigation/final-checks.json) · [Evidence checksums](target/verification/20261127-sort-header-navigation/evidence.sha256)
+
+- [Original failed workspace log](target/verification/20261127-sort-header-navigation/pre-slider-fix-workspace-tests.log) · [Final direct slider regression](target/verification/20261127-sort-header-navigation/slider-regression.log) · [Final targeted commands](target/verification/20261127-sort-header-navigation/final-targeted-checks.json)
+
+
+## November 27 Teamwork Agent and Swarm scheduling
+
+The requested Rust extension now admits scheduled Agent and Swarm jobs on live
+Teamwork connections and source-qualified groups. Ordinary shared-route jobs
+retain the same resolver. Agent model reviews, secret masks, skill assignments,
+execution permits, comparison/web follow-ups and target journal completion now
+reload the reviewed route instead of treating its Teamwork identity as a local
+connection ID. Current source membership, effective login, local unattended
+authentication, isolation/privacy restrictions and host-key pins remain required.
+Temporary-key and imported-AI adoption restrictions are unchanged.
+
+On this Apple Silicon Mac, two explicit OpenSSH fixtures passed: a Teamwork
+Agent executing only reviewed ordered commands, and an iterative Swarm mixing a
+Teamwork target with a local target whose encrypted key uses the fixture vault.
+The latter verifies independent targets/round tickets, stale-ticket rejection,
+masked evidence and complete input-enabled journals. Route checks also reject
+changed group membership, local authentication, missing pins, Incognito and
+Agent-disabled source entries. The initial fixture setup omitted the live
+catalog, then exposed a local-ID assumption in iterative journal finalization;
+both were corrected before the passing run.
+
+The native Scheduler selected the source-qualified Fleet group and its
+subgroups, reviewed the model template and saved it. A firing waited for its
+separate exact-command review. Adding a descendant before approval blocked that
+firing without an SSH receipt. After restoring the original source, a new firing
+was similarly blocked when its pinned host key was replaced. Restoring the
+original pin required a new firing and command approval. The successful final
+run wrote exactly one `native-approved` line and persisted a successful run.
+Two blocked records remain distinct in the saved journal.
+
+The first positive native attempt failed because the short-lived Rust fixture's
+SSH accept wait expired during manual reviews. It is preserved as a harness
+failure. A long-lived private Python model/inetd SSH fixture on the same reviewed
+endpoints completed the renewed native run; this required no application change.
+The native app had a temporary profile-root hook, removed after the debug build.
+All model traffic stayed on loopback. No configured external provider or real
+remote sudo acceptance is claimed. Native Teamwork jump routes, vault-password
+authentication, larger Swarms and remaining platform/release gates remain open.
+Windows testing remains deferred.
+
+The current-source OpenSSH regression also passed Run, Ask and Planning on one
+SSH pane: two separately approved probes, three separately approved model
+requests, and rejection of stale shell/model approvals after worker release.
+The final restored-source workspace run passed **5,329 tests**, with **0 failed**
+and **240 ignored**, across 90 Cargo result summaries. Two nested exact-test
+subprocess summaries are excluded from that sum. The 223 Scheduler tests are a
+workspace subset. The three explicitly run OpenSSH cases passed separately;
+they are normally ignored and are not added to the workspace passed total.
+The final two Teamwork cases ran directly from the verified workspace test
+executable after a redundant Cargo root rebuild was cancelled before tests
+started. Strict `cargo clippy --locked --bin kortty --tests -- -D warnings`,
+formatting and diff checks passed on the restored source. All native app, shell
+and server processes exited; private profiles, SSH keys, app copies and scratch
+roots were removed. Shared dev cleanup and final disk usage are recorded below.
+No release package was built; the verified Metal runtime archive is retained.
+
+- [Native model-template review](target/verification/20261127-scheduler-teamwork-agent/native-teamwork-workflow-review.png) · [Changed membership blocked](target/verification/20261127-scheduler-teamwork-agent/native-membership-change-blocked.png) · [Changed pin blocked](target/verification/20261127-scheduler-teamwork-agent/native-pin-change-blocked.png) · [Renewed native run successful](target/verification/20261127-scheduler-teamwork-agent/native-renewed-run-successful.png)
+- [Native results](target/verification/20261127-scheduler-teamwork-agent/native-results.json) · [Exactly one execution receipt](target/verification/20261127-scheduler-teamwork-agent/native-execution-receipt.txt) · [Persisted native jobs and run journal](target/verification/20261127-scheduler-teamwork-agent/native-jobs.json) · [Long-lived SSH fixture results](target/verification/20261127-scheduler-teamwork-agent/native-python-ssh-results.json)
+- [Run/Ask/Planning regression](target/verification/20261127-scheduler-teamwork-agent/ssh-concurrent-modes.log) · [Final Teamwork OpenSSH tests](target/verification/20261127-scheduler-teamwork-agent/teamwork-openssh-final.log) · [Full workspace log](target/verification/20261127-scheduler-teamwork-agent/workspace-tests.log) · [Final checks](target/verification/20261127-scheduler-teamwork-agent/final-checks.json)
+
+- [Workspace totals and exclusions](target/verification/20261127-scheduler-teamwork-agent/workspace-summary.json) · [Source hashes](target/verification/20261127-scheduler-teamwork-agent/source-snapshot.json) · [Strict Clippy](target/verification/20261127-scheduler-teamwork-agent/clippy.log) · [Cleanup](target/verification/20261127-scheduler-teamwork-agent/cleanup.json) · [Evidence checksums](target/verification/20261127-scheduler-teamwork-agent/evidence.sha256)
+
+
+## November 27 Teamwork Agent jump-host acceptance
+
+This Mac verified a scheduled Teamwork Agent through two private OpenSSH
+endpoints. Target authentication uses the reviewed Teamwork default key; the
+bastion uses a distinct local saved login and key. The new ignored regression
+rechecks both pins, rejects a changed local jump login and rejects two matching
+local jump logins. A separately reviewed command then runs through the bastion,
+leaves one receipt and completes once. Both SSH servers authenticate once, and
+the bastion log confirms a `direct-tcpip` channel. The Teamwork test picker now
+matches the entry's jump endpoint as well as its target. This increment adds
+acceptance evidence and a regression without changing production routing.
+
+The native Scheduler selected the source-qualified Fleet group with its nested
+entry. The model review showed both hop pins and the jump login. After separate
+model-template approval and Save, each firing awaited its own command review.
+Changing only the saved bastion key path blocked the first pending firing with
+no command receipt. After restoring the local login, substituting only the
+bastion host-key pin blocked a second firing, also without a receipt. Restoring
+the original pins and approving a fresh third firing completed exactly one
+command. The persisted journal retains two blocked records and one success.
+
+The native server logs show distinct accepted client-key fingerprints for the
+target and jump host, one authentication per hop, successful exits from both
+servers and the bastion's forwarded channel. The app and the interactive Rust
+fixture exited successfully. The native build used temporary profile-root and
+longer fixture-listener hooks; the source was restored before regression checks.
+All model traffic was deterministic loopback traffic. This does not establish
+configured-provider, native Swarm jump-host or vault-password SSH acceptance.
+Those cases and the remaining port/release gates remain open. Windows remains
+deferred.
+
+On the restored source, the complete workspace passed **5,329 tests**, with
+**0 failed** and **241 ignored**, across 90 Cargo result summaries. Two nested
+exact-test subprocess summaries are excluded. The three explicit Teamwork
+OpenSSH cases passed directly from the verified workspace test executable.
+The initial single jump test is a subset of those three; it is not added again.
+Production-file hashes match the preceding verified Scheduler increment; only
+the Teamwork test helper and the new jump regression changed. Strict
+`cargo clippy --locked --bin kortty --tests -- -D warnings`, formatting and
+diff checks passed. All owned native processes exited, the private profile, SSH
+keys, app copy and scratch root were removed, and the shared dev profile was
+cleaned after verification. No release package was built; the verified Metal
+runtime archive is retained. Final cleanup and disk usage are recorded below.
+
+- [Native group and route](target/verification/20261127-teamwork-jump/native-group-route.png) · [Both pins visible in model review](target/verification/20261127-teamwork-jump/native-two-pins-visible.png) · [Changed jump login blocked](target/verification/20261127-teamwork-jump/native-jump-auth-change-blocked.png) · [Changed jump pin blocked](target/verification/20261127-teamwork-jump/native-jump-pin-change-blocked.png) · [Renewed run successful](target/verification/20261127-teamwork-jump/native-renewed-jump-run-successful.png)
+- [Native results](target/verification/20261127-teamwork-jump/native-results.json) · [Persisted journal](target/verification/20261127-teamwork-jump/native-jobs.json) · [Single command receipt](target/verification/20261127-teamwork-jump/native-execution-receipt.txt) · [Jump SSH log](target/verification/20261127-teamwork-jump/native-jump-sshd.log) · [Target SSH log](target/verification/20261127-teamwork-jump/native-target-sshd.log)
+- [Initial two-hop regression](target/verification/20261127-teamwork-jump/jump-openssh.log) · [Final Teamwork SSH cases](target/verification/20261127-teamwork-jump/teamwork-openssh-final.log) · [Workspace totals](target/verification/20261127-teamwork-jump/workspace-summary.json) · [Final checks](target/verification/20261127-teamwork-jump/final-checks.json) · [Cleanup](target/verification/20261127-teamwork-jump/cleanup.json) · [Evidence checksums](target/verification/20261127-teamwork-jump/evidence.sha256)
+
+
+## November 27 Teamwork Swarm jump-host acceptance
+
+This Mac verified a native scheduled iterative Swarm with a Teamwork target
+through a pinned OpenSSH bastion and a second direct local target. The native
+Scheduler selected both explicit entries and their source-qualified Fleet group;
+expansion retained two targets in reviewed order. Model-template review showed
+the three host pins, fixed initial environment probe and single-target request
+template. Target parallelism was one. The initial probes used their standing
+review, while each generated command round required a separate exact-command
+approval.
+
+Before Alpha's first approval neither command receipt existed. After approval,
+only its first line existed, and the second Alpha command awaited renewed
+approval. After that approval Alpha had exactly two lines, while Beta's receipt
+was still absent and its command awaited independent approval. Beta's model
+request started at round one with no prior rounds and its own environment
+probe. Five loopback model requests completed the two target workflows without
+mixing their evidence. The final run persisted Success, two linked journals and
+a saved Swarm report. Reopening the report displayed both completed targets.
+
+The decompressed final journals each have a completion marker, successful
+metadata and an end record. Alpha contains its probe and two approved input
+records; Beta contains its probe and one approved input record. Outputs remain
+separate. The journals share the final run identity and are distinct from the
+earlier failed attempt. SSH logs confirm three target authentications through
+three bastion `direct-tcpip` channels and two direct Beta authentications. All
+eight server processes exited successfully, using three distinct client keys.
+
+The first native attempt reached the last model completion, then the disposable
+Rust fixture read an accepted nonblocking socket and panicked with `WouldBlock`.
+The application correctly retained a failed run. That attempt and its captures
+remain in the evidence. Blocking private Python model/inetd listeners on the same
+endpoints, fresh keys and explicit review of the new pins completed the second
+run. No production fix was needed. Temporary native profile and fixture hooks
+were removed before final source checks.
+
+Reopening exposed a separate remaining gap: the Teamwork target appears as
+unavailable in the saved conversation's follow-up selector. No follow-up was
+sent. Saved shared-route follow-ups, native vault-password SSH authentication,
+larger/concurrent Swarms and configured providers remain open. This two-target
+serial check does not establish those cases. Windows remains deferred.
+
+The new ignored regression exercises the existing iterative approval, stale
+ticket, evidence masking and journal assertions through a Teamwork jump route.
+The full restored-source workspace passed **5,329 tests**, with **0 failed** and
+**242 ignored**, across 90 Cargo result summaries. Two nested exact-test
+subprocess summaries are excluded; the macOS no-op Windows/Linux sandbox
+harnesses establish no platform acceptance. Four explicit Teamwork OpenSSH cases
+passed separately from the verified workspace test executable. The initial new
+jump test is a subset and is not added again. Production-file hashes match the
+preceding verified increment; only test helpers and the new regression changed.
+Strict `cargo clippy --locked --bin kortty --tests -- -D warnings`, formatting
+and diff checks passed. All owned processes exited, private roots and app copies
+were removed, and the shared dev profile was cleaned. No release package was
+built; the verified Metal runtime archive is retained.
+
+- [Two targets and source group](target/verification/20261127-teamwork-swarm-jump/native-group-and-two-targets.png) · [Fresh pins reviewed](target/verification/20261127-teamwork-swarm-jump/native-recovery-new-pin-review.png) · [Second Alpha approval](target/verification/20261127-teamwork-swarm-jump/native-recovery-alpha-two-awaiting.png) · [Independent Beta approval](target/verification/20261127-teamwork-swarm-jump/native-recovery-beta-awaiting.png)
+- [Successful run](target/verification/20261127-teamwork-swarm-jump/native-recovery-swarm-success.png) · [Reopened report and follow-up gap](target/verification/20261127-teamwork-swarm-jump/native-recovery-saved-swarm-report.png) · [Validated native results](target/verification/20261127-teamwork-swarm-jump/native-results.json) · [Persisted jobs](target/verification/20261127-teamwork-swarm-jump/native-jobs.json) · [Decompressed journals](target/verification/20261127-teamwork-swarm-jump/native-journal-captures.json)
+- [Original harness failure](target/verification/20261127-teamwork-swarm-jump/native-fixture.log) · [Recovery server exits](target/verification/20261127-teamwork-swarm-jump/recovery-cleanup.json) · [Final four SSH cases](target/verification/20261127-teamwork-swarm-jump/teamwork-openssh-final.log) · [Workspace totals](target/verification/20261127-teamwork-swarm-jump/workspace-summary.json)
+- [Final checks](target/verification/20261127-teamwork-swarm-jump/final-checks.json) · [Cleanup and disk usage](target/verification/20261127-teamwork-swarm-jump/cleanup.json) · [Evidence checksums](target/verification/20261127-teamwork-swarm-jump/evidence.sha256)
+
+
+## November 27 saved Teamwork Swarm follow-ups
+
+The unavailable shared target observed in the preceding native check was caused
+by a local-only catalog and local connection-ID assumptions in interactive
+Swarm execution. Saved conversations now load eligible Teamwork entries with
+their current source, effective local authentication and reviewed jump route.
+Model review, credential masking, dispatch and batch destination checks retain
+the shared reference and reload its current membership, security settings and
+host pins. A local group selection excludes shared entries with the same path;
+shared targets remain separately selectable with their source shown.
+
+On this Mac, the native AI Swarm selected the local Fleet/Swarm group without
+selecting its identically named Teamwork entry. Saved Chats reopened a previous
+shared-target report with its Teamwork route available. The fresh follow-up
+review displayed the absolute directory, target, bastion and both pins. Moving
+only that shared entry to another group after review blocked Start without a
+model request or command receipt. Restoring the source required a fresh review
+and Start.
+
+The renewed run separately approved the fixed environment probe, first model
+request, exact proposed command and final model request. Checkpoints show no
+model call before its approval, no command receipt before command approval and
+exactly one receipt before the final model approval. Two loopback requests used
+the fresh question and current directory without the historical question or
+answer markers. The saved record advanced from revision one to two, retaining
+the previous turn and appending one successful turn with its directory and
+group metadata. Closing and reopening the conversation retained both turns and
+the available shared target. The four SSH servers exited successfully; each
+authenticated once, and both bastion connections opened `direct-tcpip` channels
+using a different client key from the target.
+
+The new ignored OpenSSH regression extends the existing saved-follow-up flow
+through a Teamwork bastion. It exercises local/shared group separation, renewed
+reviews after changes to group membership, Incognito, Agent-disable settings,
+the bastion pin and local bastion key path, separate probe/model/command review,
+stale approval rejection, actual SSH execution and reopening the appended turn.
+Native vault-password SSH, larger/concurrent Swarms and configured providers
+remain open. Windows testing remains deferred.
+
+Regular app exit is not established by this run. Cmd-Q closed the child tools
+but left a blank owner window and the private app and shell running. The test
+wrapper terminated only those owned processes; the app exited on SIGTERM
+(`-15`), while the fixture and all SSH servers exited successfully. The blank
+quit window was retained as an open native acceptance issue and is resolved
+for this flow in the subsequent native quit-ordering check below. The private profile
+and app copy were removed. Temporary profile-root and longer fixture-listener
+hooks were restored before final source verification.
+
+The restored-source workspace passed **5,329 tests**, with **0 failed** and
+**243 ignored**, across 90 Cargo result summaries. Two nested exact-test
+subprocess summaries are excluded. Four scheduled Teamwork cases, two saved
+follow-up cases and the Run/Ask/Planning same-pane case passed separately from
+the verified workspace test executable. They are normally ignored and are not
+added to the workspace passed total. The initial two follow-up cases and the
+normal conversation test are subsets of the final checks. The temporary native
+fixture's setup/server loop is not counted as another regression. The macOS
+no-op Windows/Linux sandbox harnesses establish no platform acceptance.
+
+Strict `cargo clippy --locked --bin kortty --tests -- -D warnings` passed on the
+permanent source; the exact source snapshot was restored and matched after the
+native build. Formatting and diff checks passed. Only three production Swarm
+files, the existing follow-up tests and a new Teamwork test helper changed from
+the preceding verified snapshot. The shared dev profile was cleaned after all
+builds and owned processes had stopped. No release package was built; the
+verified Metal runtime archive is retained.
+
+- [Local group excludes shared target](target/verification/20261127-teamwork-swarm-followup/native-local-group-excludes-teamwork.png) · [Saved shared target available](target/verification/20261127-teamwork-swarm-followup/native-shared-target-available.png) · [Both pins reviewed](target/verification/20261127-teamwork-swarm-followup/native-fresh-followup-two-pins-review.png) · [Moved entry blocked](target/verification/20261127-teamwork-swarm-followup/native-membership-change-blocked.png)
+- [Probe review](target/verification/20261127-teamwork-swarm-followup/native-fixed-probe-awaiting.png) · [First model review](target/verification/20261127-teamwork-swarm-followup/native-first-model-awaiting.png) · [Exact command review](target/verification/20261127-teamwork-swarm-followup/native-command-awaiting.png) · [Final model review](target/verification/20261127-teamwork-swarm-followup/native-final-model-awaiting.png)
+- [Saved completion](target/verification/20261127-teamwork-swarm-followup/native-followup-saved.png) · [Reopened result and route](target/verification/20261127-teamwork-swarm-followup/native-reopened-followup-and-route.png) · [Validated native results](target/verification/20261127-teamwork-swarm-followup/native-results.json) · [Persisted conversation](target/verification/20261127-teamwork-swarm-followup/native-final-conversation.json)
+- [Blank quit window](target/verification/20261127-teamwork-swarm-followup/native-quit-owner-blank.png) · [Quit observation](target/verification/20261127-teamwork-swarm-followup/native-quit-observation.json) · [Owned process results](target/verification/20261127-teamwork-swarm-followup/native-process-results.json) · [Server results](target/verification/20261127-teamwork-swarm-followup/native-server-results.json)
+- [Final saved-follow-up tests](target/verification/20261127-teamwork-swarm-followup/followup-openssh-final.log) · [Same-pane regression](target/verification/20261127-teamwork-swarm-followup/ssh-concurrent-modes.log) · [Workspace totals and exclusions](target/verification/20261127-teamwork-swarm-followup/workspace-summary.json) · [Final checks](target/verification/20261127-teamwork-swarm-followup/final-checks.json)
+- [Source snapshot](target/verification/20261127-teamwork-swarm-followup/source-snapshot.json) · [Strict Clippy](target/verification/20261127-teamwork-swarm-followup/clippy.log) · [Cleanup and disk usage](target/verification/20261127-teamwork-swarm-followup/cleanup.json) · [Evidence checksums](target/verification/20261127-teamwork-swarm-followup/evidence.sha256)
+
+
+## November 27 native quit review above modeless tools
+
+The blank owner observed after the preceding saved-Swarm check was an ordering
+problem. The owner did create and render its terminal close review, but its
+maximized modeless Saved Chats child stayed above it. A diagnostic native run
+confirmed that direct Cmd-Q displayed the review and that closing Saved Chats
+exposed the covered owner. The existing native termination handshake was not
+the cause.
+
+On macOS, pending terminal quit reviews now temporarily order their owner's
+opened modeless children below the owner before focusing it. Repeated Quit
+requests apply that ordering again. Answering the review restores the children
+above the same native parent; other owners and modal children are excluded.
+The helper retains native ownership and dialog state.
+
+The corrected native app on this Apple Silicon desktop opened a saved Swarm
+from maximized Saved Chats. Cmd-Q visibly displayed the owner's terminal close
+review above the library. Repeated Cmd-Q kept that review visible. Cancel
+rejected native termination; the library and saved conversation could be
+reopened with their two historical turns. Fresh Cmd-Q displayed a new review,
+and Continue exited normally with code zero. Both the app and its private
+shell were gone after the wrapper finished. No model request or SSH follow-up
+was sent during this ordering check; the copied disposable target was unavailable.
+
+This establishes one owner with Saved Chats and a saved Swarm in the normal
+design. Multiwindow ordering, modal children and children opened during an
+already pending quit review remain outside this native check. The subsequent
+multiwindow record below verifies two and three owners in its stated scope. Windows testing
+remains deferred. The earlier positive same-pane Run/Ask/Planning native
+acceptance retains its original pinned SSH and deterministic loopback-model
+scope, including simulated sudo rather than real remote sudo.
+
+Temporary profile-root and diagnostic tracing hooks were restored before the
+permanent-source regression run. The permanent increment changes only the
+macOS helper/export, dialog ordering helper and workspace quit transitions.
+Native baseline and corrected app builds both completed; temporary app copies,
+profiles and shells were removed after normal exits. The baseline required
+closing Saved Chats manually to expose its review; the corrected run did not.
+The first diagnostic harness setup hit a pre-existing profile-directory name
+and an incomplete copied-record wrapper; those disposable setup issues were
+corrected before the native reproducer, without production changes.
+
+The first default-thread workspace attempt failed one existing serial-journal
+reconnect test: after disconnect, capture was Truncated instead of Recording.
+The same unchanged executable passed that exact test three times in isolation.
+The output masking path has an eight-millisecond chunk deadline and truncates
+when safe preparation fails. Scheduling pressure is a plausible explanation,
+not a proven diagnosis. The full retry uses four test threads without changing
+source or the production masking budget. The failed first log is retained;
+this does not establish that the default-thread intermittency is resolved.
+
+The full unchanged-source retry passed **5,329 tests**, with **0 failed** and
+**243 ignored**, across 90 Cargo result summaries, using
+`cargo test --locked --workspace -- --test-threads=4`. Two nested exact-test
+subprocess summaries are excluded. Four scheduled Teamwork OpenSSH cases,
+two saved-follow-up cases and the same-pane Run/Ask/Planning case passed
+separately from that workspace executable. The normally ignored fixtures and
+three isolated serial-journal retries are not added to the workspace passed
+total. The macOS no-op Windows/Linux sandbox harnesses establish no platform
+acceptance.
+
+- [Final workspace totals and counting method](target/verification/20261127-native-quit/workspace-summary.json) · [Seven SSH fixtures](target/verification/20261127-native-quit/final-checks.json) · [Same-pane renewed approval](target/verification/20261127-native-quit/ssh-concurrent-modes.log)
+- [Initial workspace failure](target/verification/20261127-native-quit/workspace-tests-initial.log) · [Failure analysis and scope](target/verification/20261127-native-quit/regression-failure-observation.json) · [Three unchanged isolated retries](target/verification/20261127-native-quit/serial-journal-retries.json)
+- [Covered baseline owner](target/verification/20261127-native-quit/diagnostic-swarm-quit-frame.jpg) · [Review after manually closing library](target/verification/20261127-native-quit/diagnostic-quit-after-library-close.jpg) · [Baseline trace](target/verification/20261127-native-quit/diagnostic-app.log)
+- [Visible fixed review](target/verification/20261127-native-quit/fixed-swarm-quit-visible.jpg) · [Repeated Quit](target/verification/20261127-native-quit/fixed-repeated-quit-visible.jpg) · [Retained conversation after Cancel](target/verification/20261127-native-quit/fixed-swarm-after-cancel.jpg) · [Fresh review](target/verification/20261127-native-quit/fixed-fresh-quit-visible.jpg)
+- [Native observations and scope](target/verification/20261127-native-quit/native-observations.json) · [Normal fixed process exit](target/verification/20261127-native-quit/fixed-result.json) · [Fixed trace](target/verification/20261127-native-quit/fixed-app.log)
+
+Strict `cargo clippy --locked --bin kortty --tests -- -D warnings`, formatting
+and diff checks passed on the permanent source. All 2,865 source hashes match
+the tested snapshot. Only four existing source files changed in this increment.
+After all builds and owned processes stopped, `cargo clean --profile dev`
+removed the shared development artifacts. Native, regression and cleanup
+scratch roots are absent. Final disk usage is **403 MiB** for the checkout and
+**348 MiB** for `target` as reported by `du -sh`. No release package was built;
+the previously verified Metal runtime archive and its checksum are retained.
+
+- [Strict Clippy](target/verification/20261127-native-quit/clippy.log) · [Final commands and exits](target/verification/20261127-native-quit/final-checks.json) · [Exact source snapshot](target/verification/20261127-native-quit/source-snapshot.json) · [Cleanup and disk audit](target/verification/20261127-native-quit/cleanup.json) · [Evidence checksums](target/verification/20261127-native-quit/evidence.sha256)
+
+
+## November 27 native multiwindow quit approvals
+
+This Apple Silicon desktop extended the preceding quit-ordering check without
+changing permanent source. The first private native run used two normal-size
+main windows, each with its own maximized modeless Saved Chats child, and an
+opened saved Swarm. Cmd-Q from Swarm visibly focused the first main owner's
+terminal close review. Continue visibly moved to the second owner's independent
+review. A process checkpoint confirmed that both original shell PIDs remained
+live after the first approval. Repeated Cmd-Q retained the second review.
+
+Cancel in the second owner rejected native termination. Fresh Cmd-Q returned
+to the first owner and required both approvals again. Selecting Saved Chats
+explicitly through the AI menu while the first review was pending focused the
+library; another Cmd-Q returned to that pending owner review. The library is
+therefore still focusable while a quit review is pending; this run does not
+claim an application-modal quit UI. After both fresh approvals, the app exited
+normally with code zero and both owned shells were gone.
+
+A second private profile used AtlantaFX Primer Light and fixed **640 × 400**
+main-window content sizes. Both initial owners' reviews remained fully visible
+above their maximized libraries. After approving the first owner, both shells
+remained live while the second owner awaited approval. A third main window and
+shell were then opened through File > New Window during the pending second
+review. Cmd-Q returned to that second review. Cancel rejected termination;
+fresh Cmd-Q required the first and second approvals again and then displayed
+an independent review for the newly added third owner. Before that final
+approval, a process checkpoint confirmed all three shell PIDs still live.
+Repeated Cmd-Q retained the third review. Its approval exited the app normally
+with code zero and all three shells were gone.
+
+The diagnostic traces independently record owner sequences **1, 4, 1, 4** and
+**1, 4, 1, 4, 6**, followed by a positive native termination reply. These are
+internal owner IDs, not the window title numbers. Each cancellation records a
+negative native reply. No model request, SSH command or follow-up was sent; the
+copied saved target was deliberately unavailable. The same instrumented binary
+was reused for both profiles and its SHA-256 matches both launched copies.
+Temporary private-profile and tracing hooks were restored before launch. All
+**2,865** permanent-source hashes match the preceding full-workspace snapshot.
+
+The preceding snapshot's full workspace result remains **5,329 passed, 0 failed,
+243 ignored**, using four test threads, plus seven explicit OpenSSH fixtures
+and strict Clippy. Those tests were not rerun in this unchanged-source native
+increment and are not counted again. The earlier default-thread serial-journal
+intermittency remains unresolved. Modal child ordering, native-open callbacks
+racing a pending quit review, and native reconnection or replacement of an
+already approved terminal stream remain outside this acceptance. Windows
+remains deferred.
+
+- [Normal second owner](target/verification/20261127-native-quit-multiwindow/normal-second-owner-created.jpg) · [First review](target/verification/20261127-native-quit-multiwindow/normal-first-review.jpg) · [Independent second review](target/verification/20261127-native-quit-multiwindow/normal-second-review.jpg) · [Both shells retained after first approval](target/verification/20261127-native-quit-multiwindow/normal-after-first-approval.json)
+- [Fresh first approval after Cancel](target/verification/20261127-native-quit-multiwindow/normal-fresh-first-review.jpg) · [Explicit library focus during review](target/verification/20261127-native-quit-multiwindow/normal-library-during-review.jpg) · [Returned pending review](target/verification/20261127-native-quit-multiwindow/normal-returned-review-after-library.jpg) · [Fresh second approval](target/verification/20261127-native-quit-multiwindow/normal-fresh-second-review.jpg)
+- [640 × 400 light design](target/verification/20261127-native-quit-multiwindow/light-small-first-owner.jpg) · [Light first review](target/verification/20261127-native-quit-multiwindow/light-small-first-review.jpg) · [Light second review](target/verification/20261127-native-quit-multiwindow/light-small-second-review.jpg) · [Both shells retained](target/verification/20261127-native-quit-multiwindow/light-small-after-first-approval.json)
+- [New window during review](target/verification/20261127-native-quit-multiwindow/light-small-new-owner-during-review.jpg) · [Fresh first review](target/verification/20261127-native-quit-multiwindow/light-small-fresh-first-review.jpg) · [Fresh second review](target/verification/20261127-native-quit-multiwindow/light-small-fresh-second-review.jpg) · [Independent third review](target/verification/20261127-native-quit-multiwindow/light-small-third-owner-review.jpg) · [All three shells retained until final approval](target/verification/20261127-native-quit-multiwindow/light-small-before-third-approval.json)
+- [Validated native results and scope](target/verification/20261127-native-quit-multiwindow/native-results.json) · [Normal app exit](target/verification/20261127-native-quit-multiwindow/normal-result.json) · [Light app exit](target/verification/20261127-native-quit-multiwindow/atlantafx-primer-light-result.json) · [Unchanged-source workspace totals](target/verification/20261127-native-quit/workspace-summary.json)
+
+Formatting and diff checks passed after source restoration. The shared dev
+profile was cleaned after both native wrappers exited. All five owned shell
+processes, both private apps and their scratch roots are gone; the cleanup
+wrapper's scratch root was also removed. Final disk usage is **404 MiB** for
+the checkout and **349 MiB** for `target` as reported by `du -sh`. The previously
+verified Metal runtime archive retains its recorded checksum. No release
+package was built.
+
+- [Permanent source snapshot](target/verification/20261127-native-quit-multiwindow/source-snapshot.json) · [Native build](target/verification/20261127-native-quit-multiwindow/normal-build.log) · [Final checks](target/verification/20261127-native-quit-multiwindow/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-native-quit-multiwindow/cleanup.json) · [Evidence checksums](target/verification/20261127-native-quit-multiwindow/evidence.sha256)
+
+
+## November 27 modal and delayed-child quit ordering
+
+The preceding quit-ordering helper did not cover a native show already queued
+behind owner lookup. A controlled native baseline held Saved Chats before its
+AppKit mapping, opened an owner terminal quit review, then released the child.
+The child took focus above the owner. The captured baseline still shows the
+review in the background; it does not establish total occlusion. A separate
+baseline Cmd-Q with About open created a terminal review while the
+application-modal About window remained open. Cancelling the review returned
+focus to About. The baseline later exited normally through explicit approval.
+
+Pending modeless opens now share the current desired owner order with their
+native callback. Quit and Cancel update that order even before native mapping;
+queued ordering callbacks read the current value rather than a captured old
+choice. A below-owner show restores owner focus. A completion event then
+refocuses the currently pending quit review, which may belong to another main
+window. A completion after cancellation or child closure cannot initiate quit.
+Native ownership and the existing close-cancellation token remain intact.
+
+Quit now defers to an owned modal before creating that owner's terminal review.
+An existing review is also held while a later modal is open, including when an
+old affirmative callback arrives. The pending request is removed only after
+that validation. The intermediate targeted regression found that the earlier
+version removed this request too soon; its four-passed/one-failed log is kept.
+The corrected handler preserves the request and rejects stale approvals.
+
+On this Mac, the corrected normal-design fixture held the first owner's child,
+approved that owner's terminal review and visibly reached the second owner's
+review with both shells still live. Releasing the first owner's child returned
+focus to the current second-owner review. After cancellation, Quick Connect on
+the second owner retained `quit-draft.invalid`: Quit reviewed the first owner,
+then deferred to the modal without creating the second terminal review. The
+checkpoint records no pending terminal review and a negative native quit reply,
+with both shells still live. About on the second owner blocked terminal quit
+review application-wide through repeated Cmd-Q. Closing it required fresh first
+and second approvals; the app exited with code zero.
+
+The same corrected binary ran with AtlantaFX Primer Light and **640 × 400**
+main-window content sizes. A same-owner delayed show left the existing review
+focused. A second child was released only after Quit had been cancelled; it
+appeared normally and no quit review restarted. A later Quick Connect menu
+probe left the pending review visible. Transient menu enabled states and
+screenshot availability in that probe do not establish native creation of a
+modal after an already pending review. That defensive case is covered by the
+new controller regression rather than claimed as native acceptance.
+
+A subsequent two-owner light-design Quick Connect retained
+`light-quit-draft.invalid` when quit reached its owner. After independently
+closing the second main window, the sole remaining owner's Quick Connect kept
+`single-quit-draft.invalid` through repeated Cmd-Q, without creating a terminal
+review. Cancel followed by a new Quit required explicit terminal approval and
+exited normally. No Connect action, model request or remote SSH execution was
+requested in these private native runs. All three native apps exited zero.
+
+The light-design screenshots also expose a separate open issue: several Quick
+Connect labels are nearly black on the dark form area. The functional quit
+checks do not establish visual acceptance of that form. Other modal classes,
+other designs and native reconnection or replacement of an already approved
+terminal stream remain open. Windows testing remains deferred.
+
+Five new controller regressions cover owner-local modality, a later modal and
+an already queued affirmative callback, a modal on the second owner with fresh
+first-owner approval afterward, an application modal owned by another window,
+and delayed show completion after the active review changes or quit is
+cancelled. The normally ignored OpenSSH fixtures remain separate checks.
+Temporary private-profile, tracing and marker-delay hooks were restored before
+final source verification. The first delay-harness build had an FnMut capture
+error and the first new test compilation had test-only enum comparison and
+visibility errors; both were corrected before the corresponding native or
+regression checks. These development failures are not successful tests.
+
+- [Baseline review before release](target/verification/20261127-native-quit-child-ordering/baseline-review-before-release.jpg) · [Late child takes focus](target/verification/20261127-native-quit-child-ordering/baseline-delayed-child-covers-review.jpg) · [Baseline modal and owner review](target/verification/20261127-native-quit-child-ordering/baseline-about-and-terminal-review.jpg)
+- [Second review before late first-owner child](target/verification/20261127-native-quit-child-ordering/fixed-second-review-before-release.jpg) · [Current review after release](target/verification/20261127-native-quit-child-ordering/fixed-current-owner-review-after-release.jpg) · [Live-shell release checkpoint](target/verification/20261127-native-quit-child-ordering/fixed-release-checkpoint.json)
+- [Retained second-owner modal draft](target/verification/20261127-native-quit-child-ordering/fixed-second-owner-modal-draft-retained.jpg) · [Modal deferral checkpoint](target/verification/20261127-native-quit-child-ordering/fixed-modal-deferral-checkpoint.json) · [Application modal retained](target/verification/20261127-native-quit-child-ordering/fixed-about-modal-retained.jpg) · [Fresh first approval](target/verification/20261127-native-quit-child-ordering/fixed-fresh-first-review-after-modal.jpg)
+- [Compact same-owner review before release](target/verification/20261127-native-quit-child-ordering/light-review-before-release.jpg) · [Focused review after release](target/verification/20261127-native-quit-child-ordering/light-review-after-release.jpg) · [Release after Cancel](target/verification/20261127-native-quit-child-ordering/light-release-after-cancel.json) · [Normally shown child after Cancel](target/verification/20261127-native-quit-child-ordering/light-child-after-cancel.jpg)
+- [Light second-owner draft](target/verification/20261127-native-quit-child-ordering/light-modal-draft-retained.jpg) · [Sole-owner modal and contrast gap](target/verification/20261127-native-quit-child-ordering/light-single-owner-modal-retained.jpg) · [Fresh terminal approval](target/verification/20261127-native-quit-child-ordering/light-fresh-review-after-single-modal.jpg) · [Validated native results and limitations](target/verification/20261127-native-quit-child-ordering/native-results.json)
+- [Intermediate regression failure](target/verification/20261127-native-quit-child-ordering/quit-tests-intermediate-failure.log) · [Exact final source snapshot](target/verification/20261127-native-quit-child-ordering/source-snapshot.json)
+
+The final restored-source workspace passed **5,334 tests**, with **0 failed**
+and **243 ignored**, across 90 Cargo result summaries, using
+`cargo test --locked --workspace -- --test-threads=4`. Two nested exact-test
+subprocess summaries are excluded. All five new controller regressions passed.
+Four scheduled Teamwork cases, two saved-follow-up cases and the same-pane
+Run/Ask/Planning contention case passed separately from the verified workspace
+executable. These normally ignored fixtures are not added to the workspace
+passed total. The earlier serial-journal default-thread intermittency is not
+resolved by this run. The macOS no-op Windows/Linux sandbox entrypoints do not
+establish acceptance on those platforms.
+
+- [Final workspace totals and exclusions](target/verification/20261127-native-quit-child-ordering/workspace-summary.json) · [Final workspace log](target/verification/20261127-native-quit-child-ordering/workspace-tests.log) · [Seven explicit SSH cases](target/verification/20261127-native-quit-child-ordering/final-checks.json) · [Same-pane contention and renewed approval](target/verification/20261127-native-quit-child-ordering/ssh-concurrent-modes.log)
+
+Strict `cargo clippy --locked --bin kortty --tests -- -D warnings`, formatting
+and diff checks passed on the permanent source. All **2,865** source hashes
+match the verified snapshot. The increment changes four existing source files,
+including the five new tests in the workspace module. All builds and owned
+native processes stopped before `cargo clean --profile dev`. Native, regression
+and cleanup scratch roots are absent. Final disk usage is **407 MiB** for the
+checkout and **352 MiB** for `target` as reported by `du -sh`. No release package
+was built; the previously verified Metal runtime archive and checksum remain.
+
+- [Strict Clippy](target/verification/20261127-native-quit-child-ordering/clippy.log) · [Final commands and exits](target/verification/20261127-native-quit-child-ordering/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-native-quit-child-ordering/cleanup.json) · [Evidence checksums](target/verification/20261127-native-quit-child-ordering/evidence.sha256)
+
+## November 27 Quick Connect theme contrast
+
+The preceding light-design quit check exposed nearly black labels on Quick
+Connect's fixed dark form surface. The form now uses the application's surface
+and text pair. Enabled neutral controls use the foreground belonging to their
+actual active, hovered or pressed background. When a palette pair falls below
+4.5:1, the control chooses the more readable black or white foreground. The
+normal dark form retains its existing colors. Selected tabs share the form
+surface when active.
+
+One new regression computes luminance independently and checks the actual form,
+neutral-button and selected-tab styles across all **17** application designs.
+Body text and enabled Active, Hovered and Pressed states must reach **4.5:1**.
+Disabled controls are excluded. The exact regression passed; this is a bounded
+style invariant, not complete accessibility acceptance.
+
+The final binary passed native checks on this Apple Silicon Mac with three
+light designs, Nord Dark and Normal. Primer Light, Nord Dark and Normal used
+**750 × 730** content sizes; Nord Light and Cupertino Light used **700 × 400**.
+The form labels, neutral controls and selected-tab hover remained readable.
+Nord Light visibly focused terminal emulation through keyboard navigation.
+The compact designs exposed lower sections by scrolling while keeping the
+footer available. Tab switching retained the host draft in Primer Light,
+Cupertino Light, Nord Dark and Normal. Cmd-Q retained the open modal draft in
+Primer Light and Normal; Cancel discarded the Primer Light draft on reopening.
+All five apps subsequently exited normally with code zero.
+
+The native executable contained only a temporary private-profile root hook in
+main.rs. That source was restored immediately after building, before launch and
+the final source snapshot. No Connect action, provider request or remote command
+was requested in these contrast checks. Other controls, protocols, dialog
+classes, Java visual parity and outstanding platforms retain their separate
+acceptance gates. Windows testing remains deferred.
+
+Two unsuccessful intermediate implementations are retained separately. Delegating
+to the stock secondary button produced a **3.84:1** hovered label in Primer Dark.
+Using its strong palette pair still produced **4.33:1**. The full suites for
+those versions were interrupted to correct the failed invariant. Partial native
+observations from the first attempt and five normally exited native runs from
+the second are not final acceptance. The third version passed the exact
+regression and the five final native checks above.
+
+- [Contrast implementation and regression](src/workspace/quick_connect/view.rs) · [Exact contrast test log](target/verification/20261127-quick-connect-contrast/targeted-contrast.log)
+- [Primer Light form](target/verification/20261127-quick-connect-contrast/primer-light-full.jpg) · [Hovered tab](target/verification/20261127-quick-connect-contrast/primer-light-group-hover.jpg) · [Retained modal draft](target/verification/20261127-quick-connect-contrast/primer-light-draft-retained.jpg) · [Draft discarded on reopening](target/verification/20261127-quick-connect-contrast/primer-light-reopened-after-cancel.jpg)
+- [Nord Light minimum size](target/verification/20261127-quick-connect-contrast/nord-light-minimum.jpg) · [Visible keyboard focus](target/verification/20261127-quick-connect-contrast/nord-light-keyboard-focus.jpg) · [Scrolled sections](target/verification/20261127-quick-connect-contrast/nord-light-scrolled.jpg)
+- [Cupertino Light minimum size](target/verification/20261127-quick-connect-contrast/cupertino-light-minimum.jpg) · [Hovered tab](target/verification/20261127-quick-connect-contrast/cupertino-light-group-hover.jpg) · [Retained draft](target/verification/20261127-quick-connect-contrast/cupertino-light-draft-retained.jpg) · [Scrolled sections](target/verification/20261127-quick-connect-contrast/cupertino-light-scrolled.jpg)
+- [Nord Dark form](target/verification/20261127-quick-connect-contrast/nord-dark-full.jpg) · [Hovered tab](target/verification/20261127-quick-connect-contrast/nord-dark-group-hover.jpg) · [Scrolled sections](target/verification/20261127-quick-connect-contrast/nord-dark-scrolled.jpg)
+- [Normal form](target/verification/20261127-quick-connect-contrast/normal-full.jpg) · [Hovered tab](target/verification/20261127-quick-connect-contrast/normal-group-hover.jpg) · [Retained modal draft](target/verification/20261127-quick-connect-contrast/normal-draft-retained.jpg) · [Scrolled sections](target/verification/20261127-quick-connect-contrast/normal-scrolled.jpg)
+- [Native scope, intermediate failures and results](target/verification/20261127-quick-connect-contrast/native-results.json) · [Native binary checksum](target/verification/20261127-quick-connect-contrast/native-binary.sha256) · [Restored source snapshot](target/verification/20261127-quick-connect-contrast/source-snapshot.json)
+
+The final restored-source workspace passed **5,335 tests**, with **0 failed**
+and **243 ignored**, across 90 Cargo result summaries with four test threads.
+The two nested exact-test subprocess summaries are excluded. The new contrast
+regression is included in that total. Four scheduled Teamwork OpenSSH cases,
+two saved-follow-up cases and the same-pane Run/Ask/Planning contention case
+passed separately from the final workspace executable; they are not added to
+the workspace total. The same-pane check again rejected stale shell and model
+approvals after worker release and required a fresh approval for Planning.
+The previously recorded default-thread serial-journal intermittency remains
+open. Empty macOS entrypoints for Windows/Linux sandbox tests establish no
+native acceptance on those platforms.
+
+- [Workspace totals and exclusions](target/verification/20261127-quick-connect-contrast/workspace-summary.json) · [Full workspace log](target/verification/20261127-quick-connect-contrast/workspace-tests.log) · [Separate SSH commands and exits](target/verification/20261127-quick-connect-contrast/final-checks.json) · [Same-pane contention and renewed approval](target/verification/20261127-quick-connect-contrast/ssh-concurrent-modes.log)
+
+Strict root `cargo clippy --locked --bin kortty --tests -- -D warnings`,
+formatting and diff checks passed. All **2,865** source hashes match the verified
+snapshot; this increment changes only Quick Connect's view source, including
+the new regression. All final and intermediate owned native processes are
+gone, and the recorded test roots were removed. After the builds finished,
+`cargo clean --profile dev` passed. The cleanup audit reports **414 MiB** for
+the checkout and **359 MiB** for `target`. No release package was built; the
+previously verified Metal runtime archive retains its expected checksum.
+
+- [Strict Clippy](target/verification/20261127-quick-connect-contrast/clippy.log) · [Final checks and exits](target/verification/20261127-quick-connect-contrast/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-quick-connect-contrast/cleanup.json) · [Recursive evidence checksums](target/verification/20261127-quick-connect-contrast/evidence.sha256)
+
+## November 27 native RAM-warning Start approval
+
+This Mac now verifies the approval path previously left open by the large-memory
+Cancel fixture. The final production source is unchanged from the **5,335 passed,
+0 failed, 243 ignored** worktree. A private native acceptance build temporarily
+redirected its profile and supplied **9,538,672 bytes** as the RAM input at the
+existing Start-warning call. Both source hooks were restored before launch.
+The real host has **16 GiB**. The actual model remains the verified **19,077,344-byte**
+`stories15M-q4_0.gguf`, so its displayed **270%** warning tests consent without
+allocating a large model or falsifying model registration sizes.
+
+The native AI Manager imported the retained signed Metal runtime and a private
+copy of the pinned GGUF. Its separately saved model configuration used Metal,
+context 512, two CPU threads and automatic GPU layers. In the **760 × 480**
+manager, forward Tab reached Start selected and then Cancel in the separate
+warning window. Explicit keyboard Cancel started no model and left the runtime's
+first-launch receipt pending. The warning window was observed at **514 × 288**
+including its title bar; the manager sizes do not describe the child review.
+
+With the warning open again, the fixture renamed the private model registration.
+The original review still showed the original name. Its explicit Start was
+rejected with the changed-registration notice and instructions to refresh and
+select again. No model process or first-launch acknowledgement was created.
+Explicit Refresh, selection and Start then opened a new warning identifying the
+renamed model. Fresh Tab/Enter approval reached native **READY** and the model's
+own loopback health endpoint returned **HTTP 200**, `status: ok`. The running
+executable and weights matched the signed runtime and pinned GGUF hashes.
+Only this successful Start acknowledged first launch. Separate Stop reaped it.
+
+After restart with a **1120 × 800** manager, reverse Shift-Tab reached Cancel in
+the warning; Enter again started nothing. A new warning and keyboard approval
+produced the second READY process with matching executable, weights and health
+response. Separate Stop reaped that process. A second restart at **760 × 480**
+retained the renamed registration, backend and model parameters in STOPPED state.
+Inspection and closing caused no additional model startup. The parent AI Manager
+configuration stayed byte-for-byte `{}` throughout; no parent Save was requested.
+
+Exactly **two model children** and **one separate runtime version probe** were
+observed. All exited. All three app generations exited normally with code zero.
+A CUA observation failure initially obscured the first main-window quit review:
+the review remained open and responded to Escape, so the recorded process sample
+does not establish a shutdown hang. After cancelling it, the private shell exited
+normally and regular Quit closed the app. Later generations had no active
+terminal panes. These runs do not extend terminal quit-review acceptance.
+
+The final CUA status observation timed out after the last runner-owned app
+exited. Final process inventory then found an additional instance of the test
+bundle, started during that observation, with open locks in the default profile.
+It received no subsequent UI actions and was stopped separately with SIGTERM.
+The default-profile file-time audit found only `logs/kortty.log` modified since
+that process started. Default-profile files were preserved. This extra instance
+is not an accepted native test generation.
+
+This is bounded native consent, stale-registration rejection and restart
+acceptance for a small real model. It does not qualify actual large-model loading,
+RAM-estimation accuracy, model quality/performance, other designs, mismatched
+backends, MLX or configured providers. No new inference result or authenticated
+properties response is claimed; this check used native READY, process identity
+and health. Windows testing remains deferred.
+
+- [Fixture, pinned model and simulated RAM scope](target/verification/20261127-memory-start-approval/fixture.json) · [Temporary source hashes](target/verification/20261127-memory-start-approval/temporary-source-hashes.json) · [Native executable checksum](target/verification/20261127-memory-start-approval/native-binary.sha256)
+- [Compact warning](target/verification/20261127-memory-start-approval/compact-memory-review-before-cancel.jpg) · [Keyboard Cancel focus](target/verification/20261127-memory-start-approval/compact-cancel-focused.jpg) · [No model after Cancel](target/verification/20261127-memory-start-approval/compact-after-cancel.json)
+- [Original review](target/verification/20261127-memory-start-approval/compact-review-before-registration-change.jpg) · [Registration edit](target/verification/20261127-memory-start-approval/registration-change.json) · [Old Start rejected](target/verification/20261127-memory-start-approval/compact-stale-start-rejected.jpg) · [No process after rejection](target/verification/20261127-memory-start-approval/compact-stale-start-rejected.json)
+- [Renewed review](target/verification/20261127-memory-start-approval/compact-renewed-memory-review.jpg) · [Fresh keyboard approval](target/verification/20261127-memory-start-approval/compact-renewed-start-focused.jpg) · [READY](target/verification/20261127-memory-start-approval/compact-renewed-start-result.jpg) · [Runtime identity and health](target/verification/20261127-memory-start-approval/compact-runtime-identity.json) · [Explicit Stop](target/verification/20261127-memory-start-approval/compact-stopped.json)
+- [Normal warning](target/verification/20261127-memory-start-approval/normal-memory-review-before-cancel.jpg) · [Reverse Cancel focus](target/verification/20261127-memory-start-approval/normal-cancel-focused.jpg) · [No start after Cancel](target/verification/20261127-memory-start-approval/normal-after-cancel.json) · [Normal READY](target/verification/20261127-memory-start-approval/normal-ready.jpg) · [Identity and health](target/verification/20261127-memory-start-approval/normal-runtime-identity.json)
+- [Retained STOPPED registration](target/verification/20261127-memory-start-approval/restart-stopped-model-retained.jpg) · [Restart checkpoint](target/verification/20261127-memory-start-approval/restart-no-automatic-start.json) · [All observed runtime processes](target/verification/20261127-memory-start-approval/runtime-processes.json) · [App exits](target/verification/20261127-memory-start-approval/native-process-results.json)
+- [Validated native scope and results](target/verification/20261127-memory-start-approval/native-results.json) · [Harness corrections and observation limits](target/verification/20261127-memory-start-approval/verification-notes.json)
+- [Additional observation-time instance and cleanup](target/verification/20261127-memory-start-approval/late-process-cleanup.json)
+
+All **2,865** permanent source hashes match the previously verified full-workspace
+and strict root Clippy source. The full suite and Clippy were not rerun for this
+source-unchanged native increment. Formatting and diff checks passed; shared dev
+artifacts were cleaned after all native processes stopped. Private profiles,
+model copies, extracted runtime, app copy and scratch roots are removed, including
+the initial harness setup failure. Cleanup reports **416 MiB** for the checkout
+and **361 MiB** for `target`. No release package was built; the retained Metal
+archive keeps its verified checksum.
+
+- [Unchanged source snapshot](target/verification/20261127-memory-start-approval/source-snapshot.json) · [Final checks](target/verification/20261127-memory-start-approval/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-memory-start-approval/cleanup.json) · [Evidence checksums](target/verification/20261127-memory-start-approval/evidence.sha256)
+
+## November 27 terminal-close review keyboard navigation
+
+The preceding native run exposed that the terminal-close review accepted Escape
+but its ordinary buttons could not be reached with Tab. The view now wraps its
+Cancel and Continue/Close actions in the existing keyboard-action widget. The
+owner's key handler cycles only those review actions with Tab/Shift-Tab; Enter
+and Space activate the focused action without key-repeat activation. Bare Enter
+without focus leaves the review open. Escape retains its cancellation behavior.
+Existing window/request validation and modal precedence remain in force.
+
+Each action identity includes its owner, request and decision. When that identity
+changes, the keyboard wrapper now resets its focus and its child's pending input
+state. This prevents a new review from inheriting an approval focus or completing
+a pointer press begun on an earlier request. Stable identities retain their
+focus. The first implementation relied on a keyed column, but the renewed-review
+test failed because equal-length reconciliation retained the old focus. That
+implementation was replaced rather than weakening the test.
+
+Three widget regressions exercise the actual workspace view and focus operations.
+They cover visible action bounds and wrapping at 640 × 400 and 1000 × 640 for
+Quit, Window, Tab and TabBatch, separate fresh-key Enter/Space decisions, ignored
+modified/repeated activation, renewed requests, another owner, stale callbacks
+and pointer release across a request change. The first two passed the targeted
+rerun before the pointer regression was added to the final workspace suite.
+These checks do not establish native serial-hardware or every close workflow's
+desktop acceptance.
+
+The native Normal run used **1000 × 640** main-window content. Cmd-Q followed by
+unfocused Enter left review open. Tab selected Cancel, and Space cancelled Quit
+while retaining the live shell. A new Quit again ignored bare Enter. Explicit
+Shift-Tab selected Continue; Enter exited with code zero and reaped the shell.
+
+The native AtlantaFX Primer Light run used **640 × 400** and two main windows,
+numbered 1 and 9 by the application. After explicit first-owner approval, the
+second review ignored unfocused Enter while both shells stayed live. Tab/Space
+Cancel in the second owner cancelled global quit. A later Quit required a fresh
+first-owner review; Enter alone did not reuse its previous approval. Tab traversal
+and Space approved only the first owner. The fresh second review again ignored
+bare Enter while both shells stayed live. Explicit Shift-Tab/Enter approved the
+last owner. The app exited zero and both private shells stopped.
+
+Only a temporary startup hook was compiled into the private native executable;
+the permanent source was restored before launch and final source verification.
+The hook requires an existing explicit private profile root and otherwise exits
+before profile preparation. A direct no-override probe exited zero. This avoids
+the preceding run's default-profile fallback during observation-helper relaunch.
+The two native generations used the fixed production close-review code. The
+macOS debug linker emitted an unwind-table size warning; these runs do not
+qualify exception performance or release-package behavior.
+
+The pinned Java reference uses a themed standard JavaFX confirmation. This
+increment verifies Rust keyboard reachability and request isolation, without
+claiming a new complete native Java layout comparison. Other dialog classes,
+standalone native tab/pane/group close, close-all summary, stream replacement,
+other designs and outstanding platforms retain their separate gates. Windows
+testing remains deferred.
+
+- [Close-review view](src/workspace/terminal_close_review.rs) · [Interaction regressions](src/workspace/terminal_close_review/tests.rs) · [Action identity reconciliation](src/workspace/dialog_design/keyboard_table.rs) · [Pinned Java source reference](target/verification/20261127-terminal-close-keyboard/java-reference.json)
+- [Initial regression failure](target/verification/20261127-terminal-close-keyboard/targeted-tests-initial-failure.log) · [Targeted corrected tests](target/verification/20261127-terminal-close-keyboard/targeted-tests.log) · [Final source snapshot](target/verification/20261127-terminal-close-keyboard/source-snapshot.json)
+- [Normal unfocused Enter](target/verification/20261127-terminal-close-keyboard/normal-unfocused-enter.jpg) · [Cancel selected](target/verification/20261127-terminal-close-keyboard/normal-cancel-focused.jpg) · [Keyboard Cancel](target/verification/20261127-terminal-close-keyboard/normal-keyboard-cancelled.jpg) · [Renewed unfocused review](target/verification/20261127-terminal-close-keyboard/normal-renewed-unfocused-review.jpg) · [Continue selected](target/verification/20261127-terminal-close-keyboard/normal-continue-focused.jpg)
+- [Compact first review](target/verification/20261127-terminal-close-keyboard/light-first-unfocused-review.jpg) · [Second owner review](target/verification/20261127-terminal-close-keyboard/light-second-owner-review.jpg) · [Second owner's unfocused Enter](target/verification/20261127-terminal-close-keyboard/light-second-unfocused-enter.jpg) · [Both shells live](target/verification/20261127-terminal-close-keyboard/light-second-review-both-shells-live.json) · [Second-owner Cancel](target/verification/20261127-terminal-close-keyboard/light-second-keyboard-cancelled.jpg)
+- [Fresh first-owner review](target/verification/20261127-terminal-close-keyboard/light-fresh-first-owner-review.jpg) · [Fresh second-owner review](target/verification/20261127-terminal-close-keyboard/light-fresh-second-owner-review.jpg) · [Unfocused Enter still blocked](target/verification/20261127-terminal-close-keyboard/light-fresh-second-unfocused-enter.jpg) · [Both shells still live](target/verification/20261127-terminal-close-keyboard/light-fresh-second-review-both-shells-live.json) · [Last explicit Continue](target/verification/20261127-terminal-close-keyboard/light-final-continue-focused.jpg)
+- [Validated native scope and results](target/verification/20261127-terminal-close-keyboard/native-results.json) · [Native process exits](target/verification/20261127-terminal-close-keyboard/native-process-results.json) · [Acceptance-only startup guard](target/verification/20261127-terminal-close-keyboard/native-guard.json) · [Temporary hook hashes](target/verification/20261127-terminal-close-keyboard/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-terminal-close-keyboard/native-binary.sha256)
+
+The final restored-source workspace passed **5,338 tests**, with **0 failed** and
+**243 ignored**, across 90 Cargo result summaries using four test threads. The
+two nested exact-test subprocess summaries are excluded. All three new widget
+regressions are included in the total. Four scheduled Teamwork OpenSSH cases,
+two saved-follow-up cases and the same-pane Run/Ask/Planning worker-contention
+case passed separately from the final workspace executable; they are not added
+to the workspace total. The same-pane fixture again rejected stale shell and
+model approvals after worker release and required renewed Planning approval.
+The earlier default-thread serial-journal intermittency remains open. Empty
+macOS entrypoints for Windows/Linux sandbox tests establish no native acceptance
+on those platforms.
+
+- [Workspace totals and exclusions](target/verification/20261127-terminal-close-keyboard/workspace-summary.json) · [Full workspace log](target/verification/20261127-terminal-close-keyboard/workspace-tests.log) · [Seven explicit SSH cases](target/verification/20261127-terminal-close-keyboard/final-checks.json) · [Concurrent SSH modes and renewed approval](target/verification/20261127-terminal-close-keyboard/ssh-concurrent-modes.log)
+
+Strict root `cargo clippy --locked --bin kortty --tests -- -D warnings`,
+formatting and diff checks passed. All **2,867** source hashes match the final
+snapshot. This increment changes the existing workspace routing/view and shared
+keyboard-action reconciliation, and adds the close-review module with three
+interaction regressions. The full workspace result includes the existing dialog,
+AI Manager, Settings and keyboard tests affected by the shared wrapper.
+
+Both native generations and all recorded private shells are gone. Native and
+regression scratch roots were removed. After all builds finished,
+`cargo clean --profile dev` passed. Cleanup reports **418 MiB** for the checkout
+and **363 MiB** for `target`. No release package was built; the retained Metal
+runtime archive has its expected checksum. The broader porting goal and remaining
+native/release gates stay open.
+
+- [Strict root Clippy](target/verification/20261127-terminal-close-keyboard/clippy.log) · [Final checks and exits](target/verification/20261127-terminal-close-keyboard/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-terminal-close-keyboard/cleanup.json) · [Verification notes](target/verification/20261127-terminal-close-keyboard/verification-notes.json) · [Evidence checksums](target/verification/20261127-terminal-close-keyboard/evidence.sha256)
+
+## November 27 close workflows and native submenu routing
+
+Close All Tabs now gives its Cancel and OK actions scoped Tab/Shift-Tab traversal
+and focused Enter/Space activation. Action identities include the dialog and
+request, so a new review cannot inherit the preceding approval focus. Focused
+Cancel captures Enter before the existing default OK handler. Bare Enter on a
+fresh, unfocused Close All dialog retains its previous approval behavior;
+repeated Enter is ignored. Escape still cancels. The separate inline terminal
+review continues to require explicit focus before Enter can approve it.
+
+Two widget regressions exercise the actual workspace view at 410 × 205 and
+475 × 220. They verify bounds, cycle wrapping, separate cancellation/approval,
+captured key events, ignored repeated/modified activation, stale callbacks after
+Escape/reopen, the default Enter action and the reviewed tab snapshot. Tabs
+added later and another owner are not closed by the old decision.
+
+The first native pass exposed an independent macOS submenu bug. The menu catalog
+enumerated branches in a different order from their enum discriminants, but the
+factory indexed the generated vectors by discriminant. Consequently Panes showed
+File Browser actions, and other submenus were similarly mismatched. The factory
+now retains each branch identity with its entries and selects by that identity.
+A macOS regression checks the actions, labels and separators of all eleven
+branches, then reverses the generated catalog and checks them again. The catalog
+and action definitions are unchanged. Final native View and Configuration AX
+captures confirm the corrected contents; Close Pane becomes enabled with two
+panes and opens the correct terminal-session review.
+
+The initial native/full-suite attempts were deliberately interrupted to apply
+this fix. Their private processes and roots were removed; their incomplete logs
+are retained under `pre-submenu-fix/` and are not counted as successful final
+verification. The corrected-source targeted run passed all three new tests.
+
+### Native close workflows
+
+The final Normal run used a 1000 × 640 main window and private local shells:
+
+- Window: Cmd-Shift-W opened the review for Window 10. Tab/Enter cancelled,
+  retaining both windows and shells. Fresh Shift-Tab/Enter closed only Window 10.
+- Busy Tab: a controlled `sleep 600` made the original tab busy. Tab/Space
+  cancelled; the shell and job stayed live. Fresh approval stopped both.
+- Busy Pane: native View › Panes › Close Pane reviewed the right pane. Cancel
+  retained both panes and its controlled job. Fresh approval stopped only the
+  right shell/job, leaving the left shell live.
+- Close Other Tabs: Cancel preserved the retained tab and the busy other tab.
+  Fresh approval stopped only the other tab and its job.
+- Close All Tabs: the 475 × 220 dialog correctly reported two tabs and the
+  disconnect/new-session/discarded-output consequences. Tab/Enter cancelled and
+  preserved both shells. A fresh dialog followed by Shift-Tab/Space approved,
+  leaving an empty main window and no shell processes.
+
+The final AtlantaFX Primer Light run used a 640 × 400 main window. Its persisted
+Close All size was the minimum 410 × 205. The count, consequence text and footer
+buttons fit completely. A CUA input timeout reset the controller during the
+initial dialog sequence. The surviving focus was unknown, so that sequence is
+excluded from cancellation acceptance and its captures are retained separately.
+With two newly opened tabs and a fresh dialog, Tab/Space cancelled and process
+checks confirmed both shells remained. Reopening and bare Enter approved and
+stopped both shells. File › Reopen Closed Tab restored the closed two-tab group
+with two new shell PIDs and fresh prompts in both tabs. Escape cancelled its
+review; a new dialog followed by Shift-Tab/Enter closed the group. Both final
+design generations exited zero after their tabs were gone.
+
+The native executable used only a temporary guarded startup hook to select the
+private profile and initial shell. Production source was restored before launch.
+Without an existing explicit private root the hook exits before profile access;
+the direct no-override probe exited zero. The recorded binary hash identifies
+that acceptance executable. The debug linker warning about unwind-table size
+does not establish release or exception-performance acceptance.
+
+These observations cover only the named local-shell routes and designs. Native
+Close Tabs to the Right, SSH/serial/editor close guards, stream replacement,
+other designs/platforms and a complete Java layout comparison remain open.
+Windows tests remain deferred.
+
+- [Close All view](src/workspace/close_all_dialog.rs) · [Interaction regressions](src/workspace/terminal_close_review/tests.rs) · [Native submenu factory and regression](src/workspace/chrome.rs) · [Targeted results](target/verification/20261127-close-all-keyboard/targeted-checks.json)
+- [Corrected native View menu](target/verification/20261127-close-all-keyboard/fixed-native-view-menu.txt) · [Security menu](target/verification/20261127-close-all-keyboard/fixed-native-configuration-menu.txt) · [Enabled Close Pane](target/verification/20261127-close-all-keyboard/fixed-native-pane-menu-enabled.txt) · [Interrupted first attempt](target/verification/20261127-close-all-keyboard/pre-submenu-fix/interrupted-for-menu-fix.json)
+- [Window review](target/verification/20261127-close-all-keyboard/normal-window-close-review.jpg) · [Busy tab review](target/verification/20261127-close-all-keyboard/normal-busy-tab-close-review.jpg) · [Busy pane review](target/verification/20261127-close-all-keyboard/normal-busy-pane-close-review.jpg) · [Close Other Tabs review](target/verification/20261127-close-all-keyboard/normal-other-tabs-close-review.jpg)
+- [Normal Close All](target/verification/20261127-close-all-keyboard/normal-close-all-review.jpg) · [Normal cancellation preserves shells](target/verification/20261127-close-all-keyboard/normal-close-all-cancel-processes.json) · [Normal approval stops shells](target/verification/20261127-close-all-keyboard/normal-close-all-confirmed-processes.json) · [Compact light minimum](target/verification/20261127-close-all-keyboard/light-close-all-review.jpg)
+- [Fresh light cancellation](target/verification/20261127-close-all-keyboard/light-fresh-close-all-cancelled.jpg) · [Preserved shells](target/verification/20261127-close-all-keyboard/light-fresh-close-all-cancel-processes.json) · [Fresh default Enter](target/verification/20261127-close-all-keyboard/light-fresh-default-enter-processes.json) · [Reopened new shells](target/verification/20261127-close-all-keyboard/light-reopened-new-shells.json) · [Reopened output](target/verification/20261127-close-all-keyboard/light-reopened-group-fresh-output.jpg) · [Final approval](target/verification/20261127-close-all-keyboard/light-final-confirmed-processes.json)
+- [Validated scope and native results](target/verification/20261127-close-all-keyboard/native-results.json) · [Native exits](target/verification/20261127-close-all-keyboard/native-process-results.json) · [Controller interruption](target/verification/20261127-close-all-keyboard/controller-reset/notes.json) · [Startup guard](target/verification/20261127-close-all-keyboard/native-guard.json) · [Temporary source hook](target/verification/20261127-close-all-keyboard/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-close-all-keyboard/native-binary.sha256)
+
+### Run, Ask and Planning on the same SSH pane
+
+The explicit OpenSSH concurrency regression passed again from the final
+workspace executable. Run, Ask and Planning shared one authenticated pane while
+retaining two independently approved probes and three independently approved
+model requests. Stale shell and model approvals were rejected after worker
+release; renewed Planning approval was required before dispatch. Four scheduled
+Teamwork OpenSSH tests and two saved-follow-up OpenSSH tests also passed. These
+seven cases are reported separately from the workspace total. The private
+deterministic fixtures do not establish configured external-provider or real
+remote sudo acceptance.
+
+- [Same-pane concurrency and renewed approval](target/verification/20261127-close-all-keyboard/ssh-concurrent-modes.log) · [Seven explicit OpenSSH cases](target/verification/20261127-close-all-keyboard/final-checks.json)
+
+### Workspace verification and remaining scope
+
+The final restored-source suite passed **5,341 tests, 0 failed and 243 ignored**
+across 90 Cargo result summaries with four test threads. Two nested subprocess
+summaries are excluded. All three new regressions are included. Strict root
+Clippy with `-D warnings`, formatting and diff checks passed. All 2,867 source
+hashes match the snapshot. Relative to the preceding verified increment, only
+the workspace key handler, Close All view, close-review tests and native menu
+factory/test changed. The earlier default-thread serial-journal intermittency
+remains open; empty macOS Windows/Linux sandbox entrypoints establish no native
+acceptance for those platforms. The broader port and release gates remain open.
+
+- [Workspace totals and exclusions](target/verification/20261127-close-all-keyboard/workspace-summary.json) · [Workspace log](target/verification/20261127-close-all-keyboard/workspace-tests.log) · [Strict Clippy](target/verification/20261127-close-all-keyboard/clippy.log) · [Final checks](target/verification/20261127-close-all-keyboard/final-checks.json) · [Final source snapshot](target/verification/20261127-close-all-keyboard/source-snapshot.json)
+
+After all builds and native runs finished, `cargo clean --profile dev` passed.
+All recorded private app/shell/job processes and test roots, including the
+interrupted first attempt, are gone. The finalizer's own wrapper also removed
+its private directory. Disk usage is **422 MiB** for the checkout and **367 MiB**
+for `target`. No release package was built; the retained signed Metal runtime
+archive keeps its verified checksum. Sources, user profiles and shared
+toolchains are preserved.
+
+- [Cleanup and disk audit](target/verification/20261127-close-all-keyboard/cleanup.json) · [Verification notes](target/verification/20261127-close-all-keyboard/verification-notes.json) · [Evidence checksums](target/verification/20261127-close-all-keyboard/evidence.sha256)
+
+## November 27 native OpenSSH close and Editor safeguards
+
+This increment adds native macOS acceptance evidence without changing production
+source. All **2,867** source hashes match the preceding verified snapshot. The
+preceding **5,341 passed, 0 failed, 243 ignored** workspace result, strict root
+Clippy and seven explicit OpenSSH regressions therefore apply to the identical
+source. They were not rerun or counted again here. The new private native build,
+final formatting and diff checks passed. Its temporary startup hook requires an
+explicit existing private profile root and exits before profile preparation when
+the override is absent. That no-override probe exited zero; production source
+was restored before the native runs.
+
+The fixture used an ephemeral pinned Ed25519 OpenSSH server on loopback, with
+disposable public-key authentication and a real interactive `/bin/sh`. The shell
+emitted no OSC 133 prompt marker, so the idle SSH terminal exercised the unknown
+prompt close rule. Both SSH launches were selected explicitly through Quick
+Connect. The harness also wrote root-level recovery seeds, which were unused
+because recovery reads the `session` subdirectory. No automatic restore claim
+is made. A long initial CUA key sequence timed out and reset the controller;
+fresh observed dialogs were used to repeat the actual tab acceptance with
+shorter calls. The timeout is not treated as an application crash or a passing
+observation.
+
+### Normal SSH and right-tab close
+
+At **1000 × 640** in Normal, Cmd-W on the authenticated SSH tab opened the
+terminal review. Unfocused Enter left it open. Tab/Enter cancelled and retained
+the same remote shell, PID 92476, alongside the local shell. Fresh
+Shift-Tab/Space approved the SSH close; the remote shell stopped while the local
+shell stayed live.
+
+File › Reopen Closed Tab established a new authenticated shell. Cmd-Shift-O
+created a second SSH pane on the same saved endpoint. Native View › Panes ›
+Close Pane opened the correct selected-session review. Tab/Space cancelled and
+preserved both remote shells, PIDs 94142 and 94151. A fresh review followed by
+Shift-Tab/Enter stopped only the selected right shell, retaining PID 94142 and
+the adjacent local tab.
+
+The Close Tabs to the Right case had four tabs: a left local tab, SSH, the
+selected local anchor and a busy local right tab running `sleep 600`.
+File › Close Tabs to the Right opened its batch review. Tab/Enter cancelled,
+retaining all tabs and the job. Fresh Shift-Tab/Space closed only the right tab
+and its job. Process checkpoints confirmed that the original local shell, SSH
+shell and anchor shell remained live with their previous PIDs.
+
+### Dirty Editor and independent terminal review
+
+A new local Editor contained the unsaved marker
+`PRIVATE_UNSAVED_EDITOR_CLOSE_MARKER`. Cmd-Q first displayed the Editor's save
+guard. Clicking Keep editing cancelled Quit, retained the exact draft and left
+all three terminal shells running. A new Cmd-Q required the Editor decision
+again. Explicit Discard and close closed only the disposable Editor draft and
+continued to the separate terminal Quit review. Cancelling that review retained
+the SSH and local shells. No save or remote-editor behavior is established by
+this discard-only case.
+
+Cmd-Shift-W then displayed the whole-window terminal review. Tab/Enter cancelled
+and retained all three shells. A fresh review followed by Shift-Tab/Enter closed
+the main window and stopped those shells. The macOS app remained running without
+windows; Cmd-Q then exited normally with code zero. The observation helper's
+subsequent no-window/process-not-found messages are not reported as app crashes.
+
+### Compact SSH window and quit
+
+At **640 × 400** in AtlantaFX Primer Light, the live pinned SSH tab and adjacent
+local tab showed the same window-close review without clipped text or actions.
+Tab/Space cancelled while remote PID 95057 and local PID 94888 remained live.
+Cmd-Q and bare Enter left the separate Quit review open. Tab/Enter cancelled,
+again preserving both PIDs. New Cmd-Q followed by bare Enter still required an
+explicit selection. Shift-Tab/Enter approved the fresh review; the app exited
+zero and both shells stopped.
+
+These observations cover Normal local right-tab/Editor guards, Normal pinned
+SSH tab/pane/window close, and compact pinned SSH window cancellation and Quit.
+Native replacement/reconnection of an already approved stream remains open.
+Hosted/remote Editor Save/Cancel/close, serial/hardware guards, compact
+right-tab/Editor cases, other designs and other platforms retain their separate
+gates. No complete Java layout comparison, external deployment, release package
+or performance acceptance is claimed. Windows remains deferred. The debug
+linker's existing unwind-table warning and non-root OpenSSH BSM/login-record
+notices are retained in the logs.
+
+- [Validated native scope and process assertions](target/verification/20261127-native-ssh-close/native-results.json) · [Source snapshot](target/verification/20261127-native-ssh-close/source-snapshot.json) · [Temporary startup hook](target/verification/20261127-native-ssh-close/native-source-hashes.json) · [Startup guard](target/verification/20261127-native-ssh-close/native-guard.json) · [Native binary checksum](target/verification/20261127-native-ssh-close/native-binary.sha256) · [Build log](target/verification/20261127-native-ssh-close/native-build.log)
+- [Connected SSH](target/verification/20261127-native-ssh-close/normal-connected.jpg) · [Unfocused tab review](target/verification/20261127-native-ssh-close/normal-ssh-tab-unfocused-enter.jpg) · [Cancellation preserves SSH](target/verification/20261127-native-ssh-close/normal-ssh-tab-cancel-processes.json) · [Tab approval stops SSH only](target/verification/20261127-native-ssh-close/normal-ssh-tab-closed-processes.json)
+- [Two SSH panes](target/verification/20261127-native-ssh-close/normal-two-ssh-panes.jpg) · [Pane review](target/verification/20261127-native-ssh-close/normal-ssh-pane-review.jpg) · [Both remote shells after Cancel](target/verification/20261127-native-ssh-close/normal-ssh-pane-cancel-processes.json) · [Only selected pane stopped](target/verification/20261127-native-ssh-close/normal-ssh-pane-closed-processes.json)
+- [Right-tab selection](target/verification/20261127-native-ssh-close/normal-right-tab-selection.jpg) · [Batch review](target/verification/20261127-native-ssh-close/normal-right-tab-review.jpg) · [Cancelled job stays live](target/verification/20261127-native-ssh-close/normal-right-tab-cancel-processes.json) · [Only right tab gone](target/verification/20261127-native-ssh-close/normal-right-tab-closed.jpg) · [Preserved anchor and left sessions](target/verification/20261127-native-ssh-close/normal-right-tab-closed-processes.json)
+- [Dirty Editor quit review](target/verification/20261127-native-ssh-close/normal-editor-quit-review.jpg) · [Preserved draft](target/verification/20261127-native-ssh-close/normal-editor-kept-editing.jpg) · [Separate terminal review after discard](target/verification/20261127-native-ssh-close/normal-editor-discard-then-terminal-review.jpg) · [Editor cancellation preserves terminals](target/verification/20261127-native-ssh-close/normal-editor-quit-cancel-processes.json) · [Window review](target/verification/20261127-native-ssh-close/normal-ssh-window-review.jpg) · [Window Cancel preserves sessions](target/verification/20261127-native-ssh-close/normal-ssh-window-cancel-processes.json)
+- [Compact connection](target/verification/20261127-native-ssh-close/light-connected.jpg) · [Compact window review](target/verification/20261127-native-ssh-close/light-ssh-window-review.jpg) · [Window cancellation](target/verification/20261127-native-ssh-close/light-ssh-window-cancel-processes.json) · [Unfocused Quit Enter](target/verification/20261127-native-ssh-close/light-ssh-quit-unfocused-enter.jpg) · [Quit cancellation](target/verification/20261127-native-ssh-close/light-ssh-quit-cancel-processes.json) · [Fresh Quit review](target/verification/20261127-native-ssh-close/light-ssh-fresh-quit-review.jpg)
+
+Both native generations exited zero. All recorded app, local shell, remote
+shell/job and server processes are gone; the private root, keys, profiles and
+app copy were removed. `cargo clean --profile dev` passed after the runs. Disk
+usage is **424 MiB** for the checkout and **368 MiB** for `target`. The finalizer's
+own scratch directory was removed as well. The retained signed Metal runtime
+archive has its expected checksum; no release package was built. Sources, user
+profiles and shared toolchains are preserved. The full porting goal stays open.
+
+- [Native process exits](target/verification/20261127-native-ssh-close/native-process-results.json) · [Server log](target/verification/20261127-native-ssh-close/sshd.log) · [Final checks](target/verification/20261127-native-ssh-close/final-checks.json) · [Cleanup audit](target/verification/20261127-native-ssh-close/cleanup.json) · [Final evidence audit](target/verification/20261127-native-ssh-close/final-audit.json) · [Evidence checksums](target/verification/20261127-native-ssh-close/evidence.sha256)
+
+## November 27 native SSH reconnect during quit review
+
+Normal and compact AtlantaFX Primer Light now have native evidence that a saved
+SSH reconnect invalidates an earlier owner approval during global Quit. This
+increment changes no production source. The private executable includes a
+guarded profile startup hook, an acceptance-only timing gate and a read-only
+state observer. All three temporary source modifications were restored before
+launch. The production Quit, request validation, reconnect commit and session
+shutdown logic were not replaced.
+
+The fixture used pinned ephemeral loopback OpenSSH. A recovery seed opened one
+offline saved SSH pane; a manual Reconnect connected it before the case began.
+The preparatory callback completed before the timing gate was armed again. A
+second native GUI Reconnect then prepared a real authenticated candidate and
+completed the actual scrollback transfer. Only dispatch of its normal
+`ReconnectHistoryReady` callback was held. No synthetic session, approval or
+decision was injected. File › New Window created the second local-shell owner.
+
+### Replacement after the first owner's approval
+
+Cmd-Q reviewed the first owner, Window 3, while the candidate remained held.
+Explicit keyboard approval moved to the second owner's independent review.
+The checkpoint verified the first approval still named the old SSH session and
+the candidate was not yet installed. Releasing the timing gate allowed the
+production callback to install the new running SSH session and stop the old
+remote shell. The second owner's request and the old approval snapshot stayed
+unchanged. Approving that second owner returned to a fresh Window 3 review for
+the replacement session instead of exiting.
+
+| Design and main content | Second owner | Old → new SSH session | Preserved second request | Renewed first request |
+| --- | --- | --- | --- | --- |
+| Normal, 1000 × 640 | Window 16 | 9 → 13 | 21 | 22 |
+| Primer Light, 640 × 400 | Window 15 | 9 → 12 | 20 | 21 |
+
+Both new reviews ignored unfocused Enter, demonstrating that the earlier
+approval focus was not inherited. Keyboard Cancel then stopped global Quit,
+retaining the replacement SSH shell and the second owner's local shell. The
+replacement remote PIDs were 97239 and 97711 respectively. A later Cmd-Q
+required fresh first-owner and second-owner approvals. Only after the final
+explicit approval did each app exit normally with code zero. The compact
+review text and both actions fit at 640 × 400.
+
+The verifier compares session IDs, approval snapshots, request identities,
+running status and process checkpoints across these stages. An initial verifier
+assumed its trace would include `exiting=true`. Inspection showed the observer
+samples immediately after the final answer, before asynchronous final placement
+inspection sets that flag. The verifier now requires the final current-owner
+approval with no pending review and uses the separate normal process exit and
+owned-process audit to establish completion. The recorded native runs were not
+restarted or discarded because of that verification-script assumption.
+
+- [Validated native results](target/verification/20261127-native-reconnect-quit/native-results.json) · [Verifier](target/verification/20261127-native-reconnect-quit/verify_results.py) · [Observer assumption and correction](target/verification/20261127-native-reconnect-quit/validator-initial-failure.json) · [Temporary hook scope](target/verification/20261127-native-reconnect-quit/hook-scope.json)
+- [Normal first review](target/verification/20261127-native-reconnect-quit/normal-first-review-before-replacement.jpg) · [First approval before release](target/verification/20261127-native-reconnect-quit/normal-first-approved-before-release.json) · [Committed replacement under second review](target/verification/20261127-native-reconnect-quit/normal-reconnect-committed-under-second-review.json) · [Required renewed first review](target/verification/20261127-native-reconnect-quit/normal-renewed-first-review-after-second-approval.json) · [Unfocused renewed review](target/verification/20261127-native-reconnect-quit/normal-renewed-first-unfocused-review.jpg) · [Cancel retains both sessions](target/verification/20261127-native-reconnect-quit/normal-cancel-renewed-first.json) · [Fresh approvals after Cancel](target/verification/20261127-native-reconnect-quit/normal-fresh-first-approved.json)
+- [Compact first review](target/verification/20261127-native-reconnect-quit/light-first-review-before-replacement.jpg) · [First approval before release](target/verification/20261127-native-reconnect-quit/light-first-approved-before-release.json) · [Committed replacement under second review](target/verification/20261127-native-reconnect-quit/light-reconnect-committed-under-second-review.json) · [Required renewed first review](target/verification/20261127-native-reconnect-quit/light-renewed-first-review-after-second-approval.json) · [Unfocused renewed review](target/verification/20261127-native-reconnect-quit/light-renewed-first-unfocused-review.jpg) · [Cancel retains both sessions](target/verification/20261127-native-reconnect-quit/light-cancel-renewed-first.json) · [Fresh approvals after Cancel](target/verification/20261127-native-reconnect-quit/light-fresh-first-approved.json)
+
+### Verification and remaining scope
+
+All **2,867** production-source hashes match the preceding snapshot. Its
+**5,341 passed, 0 failed, 243 ignored** workspace result, strict root Clippy and
+seven explicit OpenSSH regressions apply to identical source; they were not
+rerun or counted again. The new native build, no-override startup guard,
+formatting and diff checks passed. The existing debug linker unwind-table
+warning remains recorded. No release package or performance claim is made.
+
+The gate controls timing after a real history transfer; it does not qualify
+deployment timing or network performance. This case replaces SSH with a new
+session ID, and does not exercise same-ID generation changes. Other transports,
+hosted/remote Editor and serial/hardware guards, remaining designs/platforms and
+the full release gates remain open. Windows remains deferred.
+
+Both native generations exited zero. All recorded app, local/remote shell and
+server processes are gone. The private keys, profiles, app copy and scratch root
+were removed. After builds and native runs finished, `cargo clean --profile dev`
+passed; temporary Python bytecode was removed as well. The finalizer's own
+scratch directory is gone. Disk usage is **425 MiB** for the checkout and
+**369 MiB** for `target`. The retained signed Metal runtime archive keeps its
+verified checksum. Sources, user profiles and shared toolchains are preserved.
+The broader porting goal remains active.
+
+- [Source snapshot](target/verification/20261127-native-reconnect-quit/source-snapshot.json) · [Temporary source hashes](target/verification/20261127-native-reconnect-quit/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-native-reconnect-quit/native-binary.sha256) · [Native exits](target/verification/20261127-native-reconnect-quit/native-process-results.json) · [SSH server log](target/verification/20261127-native-reconnect-quit/sshd.log) · [Final checks](target/verification/20261127-native-reconnect-quit/final-checks.json) · [Cleanup](target/verification/20261127-native-reconnect-quit/cleanup.json) · [Final audit](target/verification/20261127-native-reconnect-quit/final-audit.json) · [Evidence checksums](target/verification/20261127-native-reconnect-quit/evidence.sha256)
+
+## November 27 Editor close-review keyboard actions
+
+The local/SFTP Editor's unsaved-file review previously used ordinary buttons
+without a keyboard focus cycle. It now gives Keep editing, Discard and close/
+open, and Save and close scoped Tab/Shift-Tab navigation and focused Enter/Space
+activation. Escape cancels the current decision. Bare Enter without an action
+selected does not approve. Disabled actions are skipped. An untitled draft's
+editable destination field participates in the same cycle; Enter in that field
+does not save during review. The separate Save and close action must be selected.
+Path Enter outside a review retains its existing Open behavior.
+
+Every review action includes the editor identity and current request. A reopened
+review, a different Open/Close intent and a failed Save use a new request, so old
+callbacks or focus cannot approve the new decision. Repeated close commands keep
+the current request stable. Focused actions ignore repeated or modified
+activation. Existing file conflict, write permissions and remote route/policy
+checks remain in force. Desktop messages are resolved against the current
+request before central workspace guards, including the hosted Editor route.
+The Editor's direct update entrypoint also validates review actions.
+
+The question and wrapping action row are grouped with the path and disabled
+toolbar under one review focus scope. The body keeps its document and cursor.
+Three new widget regressions build the actual Editor view at 600 × 320,
+640 × 400 and 1050 × 660. They check action bounds, path access, disabled Save,
+cycle wrapping, actual key messages, fresh versus repeated/modified activation,
+Escape, stale callbacks, intent changes and new decisions after Save failure.
+The existing layout regression follows the new heading container. Existing
+native-Quit and hosted-close routing tests now exercise bound review choices,
+including rejection of stale choices. The initial three-test run passed before
+the final central-routing/path-submit refinements; final-source verification is
+recorded separately below.
+
+### Native local-file acceptance
+
+The Normal run used 1000 × 640 main-window content and a 1050 × 660 Editor.
+A private file containing `EDITOR_BASE` was opened through the native Tools
+Editor and given `NORMAL_EDITOR_MARKER`. Cmd-W followed by bare Enter kept its
+review open. Tab/Space Keep editing retained the draft. A new Cmd-Q followed by
+Escape cancelled global Quit and kept the same private shell; the file on disk
+still contained only the baseline. Fresh Cmd-W and Shift-Tab/Enter explicitly
+saved all 33 bytes and closed the Editor.
+
+A new untitled draft contained `NORMAL_UNTITLED_MARKER`. During its close review,
+Tab reached the path field. Typing the private destination and Enter created no
+file. Shift-Tab/Space then explicitly selected Save and close, wrote all 23 bytes
+and closed the Editor.
+
+The Primer Light run used 640 × 400 main content and the Editor's persisted
+minimum **600 × 320**. The question, all three actions and draft text were visible.
+Keep editing and Escape from app Quit retained the draft and shell. The test
+then externally replaced only its private source file with `OTHER_WRITER`.
+Explicit Save reported the concurrent change, preserved those 13 disk bytes and
+retained `LIGHT_EDITOR_MARKER` in the open Editor. Bare Enter after failure did
+not retry. After the fixture restored the original baseline on disk, a fresh
+Shift-Tab/Space saved the complete 32-byte draft and closed.
+
+The compact untitled case similarly created no file after path entry and Enter;
+fresh Shift-Tab/Enter wrote all 22 bytes. A further disposable untitled draft
+left Save disabled. Reverse Tab skipped it, and Space on Discard and close
+removed only that unsaved draft. The previously saved files were unchanged.
+Both app generations then required the separate terminal Quit review, exited
+normally with code zero and stopped their private shells.
+
+Only a temporary guarded startup hook selected private profiles; production
+source was restored before native launch. The no-override probe exited before
+profile preparation. The existing debug linker unwind-table warning remains
+recorded; it establishes no release or performance acceptance.
+
+The native observations cover local Editor windows in these two designs.
+Hosted/remote Editor desktop Save/Cancel/close remains separate acceptance,
+despite regression coverage of the common dispatch and policy paths. The
+inactive stale-outline hint clips at the minimum review height; the decision
+controls and draft remain visible, but the broader compact Editor layout is
+not fully qualified. Other designs/platforms, a complete Java comparison and
+release gates remain open. Windows remains deferred.
+
+- [Editor review implementation](src/editor_window/close_review.rs) · [Widget regressions](src/editor_window/close_review/tests.rs) · [Central routing](src/workspace.rs) · [Hosted routing](src/workspace/project_access/local_files.rs) · [Source change scope](target/verification/20261127-editor-close-keyboard/source-change-scope.json) · [Initial three-test result](target/verification/20261127-editor-close-keyboard/initial-targeted-run.json)
+- [Normal unfocused review](target/verification/20261127-editor-close-keyboard/normal-loaded-review-unfocused-enter.jpg) · [Keyboard cancellation](target/verification/20261127-editor-close-keyboard/normal-keep-editing-cancelled.jpg) · [Disk unchanged after Cancel/Escape](target/verification/20261127-editor-close-keyboard/normal-loaded-cancel-and-escape.json) · [Full loaded-file writeback](target/verification/20261127-editor-close-keyboard/normal-loaded-saved.json) · [Path Enter creates no file](target/verification/20261127-editor-close-keyboard/normal-untitled-enter-no-file.json) · [Explicit untitled writeback](target/verification/20261127-editor-close-keyboard/normal-untitled-saved.json)
+- [Minimum review](target/verification/20261127-editor-close-keyboard/light-minimum-review-unfocused-enter.jpg) · [Retained compact draft](target/verification/20261127-editor-close-keyboard/light-keep-and-escape-retain-draft.jpg) · [Conflict remains in review](target/verification/20261127-editor-close-keyboard/light-save-conflict-retains-review.jpg) · [Other writer preserved](target/verification/20261127-editor-close-keyboard/light-conflict-file-preserved.json) · [Fresh approved retry](target/verification/20261127-editor-close-keyboard/light-loaded-saved-after-conflict.json) · [Compact untitled writeback](target/verification/20261127-editor-close-keyboard/light-untitled-saved.json) · [Explicit discard](target/verification/20261127-editor-close-keyboard/light-discard-confirmed.jpg) · [Saved files preserved](target/verification/20261127-editor-close-keyboard/light-discard-preserves-saved-files.json)
+- [Validated native scope and file assertions](target/verification/20261127-editor-close-keyboard/native-results.json) · [Native exits](target/verification/20261127-editor-close-keyboard/native-process-results.json) · [Startup guard](target/verification/20261127-editor-close-keyboard/native-guard.json) · [Temporary startup source hashes](target/verification/20261127-editor-close-keyboard/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-editor-close-keyboard/native-binary.sha256)
+
+### Final workspace and routing verification
+
+The final restored-source workspace passed **5,344 tests, 0 failed and 243
+ignored** across 90 Cargo result summaries with four test threads. Two nested
+subprocess summaries are excluded. All three new widget regressions are included.
+Selected reruns passed 96 Editor tests (five ignored), one native Editor Quit
+routing test and five hosted-file routing tests; these are workspace subsets,
+not additional passed tests. The earlier default-thread serial-journal
+intermittency remains open. Empty macOS Windows/Linux sandbox entrypoints
+establish no native acceptance for those platforms.
+
+Strict root `cargo clippy --locked --bin kortty --tests -- -D warnings`,
+formatting and diff checks passed. All **2,869** source hashes match the final
+snapshot. Relative to the preceding verified increment, this changes the Editor
+view/state, central workspace dispatch and hosted-file routing, and adds the
+Editor review module and three interaction tests. Unrelated worktree changes
+are preserved.
+
+- [Full workspace counts and exclusions](target/verification/20261127-editor-close-keyboard/workspace-summary.json) · [Workspace log](target/verification/20261127-editor-close-keyboard/workspace-tests.log) · [Editor subset](target/verification/20261127-editor-close-keyboard/editor-tests.log) · [Native Quit routing](target/verification/20261127-editor-close-keyboard/native-quit-routing.log) · [Hosted routing](target/verification/20261127-editor-close-keyboard/hosted-routing.log) · [Strict Clippy](target/verification/20261127-editor-close-keyboard/clippy.log) · [All check exits](target/verification/20261127-editor-close-keyboard/final-checks.json) · [Final source snapshot](target/verification/20261127-editor-close-keyboard/source-snapshot.json)
+
+### Run, Ask and Planning regression
+
+The explicit same-pane OpenSSH case passed again from the final workspace
+executable after these Editor changes. Run, Ask and Planning retained separate
+reviews: two independently approved probes and three independently approved
+model requests. Stale shell and model approvals were rejected after worker
+release; dispatch still required renewed Planning approval. Four scheduled
+Teamwork OpenSSH cases and two saved-follow-up cases also passed. These seven
+cases are separate from the workspace total. The deterministic private fixture
+does not qualify configured external providers or real remote sudo.
+
+- [Same-pane worker contention and renewed approval](target/verification/20261127-editor-close-keyboard/ssh-concurrent-modes.log) · [Scheduled Teamwork OpenSSH](target/verification/20261127-editor-close-keyboard/teamwork-openssh-final.log) · [Saved follow-ups](target/verification/20261127-editor-close-keyboard/followup-openssh-final.log)
+
+All native app/shell processes and the native profile root are gone. Regression
+scratch directories were removed; the finalizer's wrapper removed its own root
+as well. `cargo clean --profile dev` passed after all checks finished. Disk
+usage is **427 MiB** for the checkout and **372 MiB** for `target`. No release
+package was built; the retained signed Metal runtime archive keeps its verified
+checksum. Sources, user profiles and shared toolchains are preserved. The full
+porting goal and the remaining layout/native/release gates stay open.
+
+- [Cleanup and disk audit](target/verification/20261127-editor-close-keyboard/cleanup.json) · [Verification notes](target/verification/20261127-editor-close-keyboard/verification-notes.json) · [Final audit](target/verification/20261127-editor-close-keyboard/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-close-keyboard/evidence.sha256)
+
+## November 27 Editor review layout at minimum size
+
+The preceding keyboard check exposed a clipped inactive structure hint at the
+Editor minimum of 600 × 320 content pixels. The close review now replaces the
+inactive toolbar and temporarily hides tool panels and Find/Replace. Their state
+is retained and restored by Keep editing. This gives the decision, draft and
+structure hint room, including when a long save-conflict error wraps in the footer.
+Review decisions and file policy are unchanged by this layout increment.
+
+One added regression builds the real Editor widget tree at 600 × 320, 640 × 400
+and 1050 × 660. For stale and current empty outlines, it requires the complete
+short hint to fit its viewport and at least 80 pixels of document height with
+a long error. It checks reachable review focus, hidden Find controls and restored
+query/replacement state after Keep editing.
+
+### Native local Editor verification
+
+This Apple Silicon Mac passed Normal at 1050 × 660 and AtlantaFX Primer Light
+at the persisted 600 × 320 minimum. Each loaded a private local document, added
+a distinct draft line and opened Find with the query `retained`. Clicking Close
+editor hid Find and inactive tools while showing the full draft and stale-outline
+hint. Bare Enter did not approve. Tab followed by Space or Enter selected Keep
+editing and restored the query. A new close request and explicit Save choice
+wrote the complete draft before closing the Editor; the private shell stayed alive.
+
+At the minimum size, changing the disposable source file externally produced a
+real concurrent-write error on Save. The full hint and draft remained visible
+alongside the wrapped error. The other writer's content survived, and bare Enter
+did not retry. Restoring the private baseline and selecting Save again wrote the
+draft. Both app cases then passed their separate terminal Quit review, exited
+with code zero and stopped their shells. The guarded startup hook was restored
+before launch and its no-override probe exited before profile access.
+
+This closes the specific stale-hint clipping issue in the close review.
+Ordinary Find at minimum size still consumes the document region and remains
+an open layout gate. Hosted/remote Editor desktop acceptance, other designs and
+platforms, complete Java comparison, release and performance gates remain open.
+Windows testing remains deferred.
+
+- [View and regression change scope](target/verification/20261127-editor-review-layout/source-change-scope.json) · [Geometry and Find-state regression](src/editor_window/close_review/tests.rs)
+- [Normal Find before review](target/verification/20261127-editor-review-layout/normal-find-before-review.jpg) · [Normal review](target/verification/20261127-editor-review-layout/normal-review-with-find-hidden.jpg) · [Restored Find](target/verification/20261127-editor-review-layout/normal-find-restored.jpg) · [Full writeback](target/verification/20261127-editor-review-layout/normal-loaded-saved.json)
+- [Minimum Find before review](target/verification/20261127-editor-review-layout/light-find-before-review.jpg) · [Minimum review with full hint](target/verification/20261127-editor-review-layout/light-minimum-review-find-hidden.jpg) · [Restored query](target/verification/20261127-editor-review-layout/light-find-restored.jpg) · [Conflict review](target/verification/20261127-editor-review-layout/light-conflict-review-full-hint.jpg) · [Other writer preserved](target/verification/20261127-editor-review-layout/light-conflict-file-preserved.json) · [Fresh Save writeback](target/verification/20261127-editor-review-layout/light-loaded-saved-after-conflict.json)
+- [Validated native scope and assertions](target/verification/20261127-editor-review-layout/native-results.json) · [Native exits](target/verification/20261127-editor-review-layout/native-process-results.json) · [Startup guard](target/verification/20261127-editor-review-layout/native-guard.json) · [Temporary startup hashes](target/verification/20261127-editor-review-layout/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-editor-review-layout/native-binary.sha256)
+
+### Workspace and routing verification
+
+The restored-source workspace passed **5,345 tests, 0 failed and 243 ignored**
+across 90 Cargo result summaries with four test threads. Two nested subprocess
+summaries are excluded. The selected Editor rerun passed 97 tests with five
+ignored; native Editor Quit routing passed one and hosted-file routing passed
+five. These reruns are workspace subsets, not additional passed tests.
+The earlier default-thread serial-journal intermittency remains open. Empty
+macOS Windows/Linux sandbox entrypoints establish no native platform acceptance.
+
+Strict root Clippy, formatting and diff checks passed. All **2,869** source
+hashes match the final snapshot. Relative to the preceding verified increment,
+only the Editor view and its close-review regression file changed; unrelated
+worktree changes are preserved. The debug linker unwind-table warning remains
+recorded and establishes no release or performance acceptance.
+
+- [Workspace counts and exclusions](target/verification/20261127-editor-review-layout/workspace-summary.json) · [Full log](target/verification/20261127-editor-review-layout/workspace-tests.log) · [Editor subset](target/verification/20261127-editor-review-layout/editor-tests.log) · [Native Quit routing](target/verification/20261127-editor-review-layout/native-quit-routing.log) · [Hosted routing](target/verification/20261127-editor-review-layout/hosted-routing.log) · [Strict Clippy](target/verification/20261127-editor-review-layout/clippy.log) · [All check exits](target/verification/20261127-editor-review-layout/final-checks.json) · [Source snapshot](target/verification/20261127-editor-review-layout/source-snapshot.json)
+
+### Run, Ask and Planning regression
+
+The final executable passed the explicit same-pane OpenSSH case again. Run, Ask
+and Planning kept separate reviews: two independently approved probes and three
+independently approved model requests. Old shell and model approvals were rejected
+after worker release, and Planning dispatched only after renewed approval.
+Four scheduled Teamwork OpenSSH cases and two saved-follow-up cases also passed.
+These seven cases are separate from the workspace total. The private pinned SSH
+and deterministic model fixture does not qualify configured external providers
+or real remote sudo.
+
+- [Same-pane contention and renewed approval](target/verification/20261127-editor-review-layout/ssh-concurrent-modes.log) · [Scheduled Teamwork OpenSSH](target/verification/20261127-editor-review-layout/teamwork-openssh-final.log) · [Saved follow-ups](target/verification/20261127-editor-review-layout/followup-openssh-final.log)
+
+All owned native processes and temporary profile roots are gone. The regression
+and finalizer wrappers removed their scratch directories. After every build had
+finished, `cargo clean --profile dev` passed. Disk usage is **430 MiB** for the
+checkout and **374 MiB** for `target`; no external test directory remains. No
+release package was built. The retained Metal runtime archive keeps its verified
+checksum. Sources, user profiles and shared toolchains are preserved. The full
+porting goal remains in progress.
+
+- [Cleanup and disk audit](target/verification/20261127-editor-review-layout/cleanup.json) · [Verification notes](target/verification/20261127-editor-review-layout/verification-notes.json) · [Final audit](target/verification/20261127-editor-review-layout/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-review-layout/evidence.sha256)
+
+## November 27 compact Editor Find and Replace
+
+At the minimum Editor size, the previous Find/Replace form consumed the document
+region. Find now uses the available Editor height to reserve space for the draft,
+footer and padding. In a compact view, the Find form comes first in a scrollable
+controls area; the file path, toolbar and tool panels remain reachable below it.
+Command-F scrolls that area back to the start before focusing the query. The
+ordinary larger view retains its existing control order.
+
+Two new real-widget regressions require a readable document and fully visible
+Find, replacement and action controls, including a loaded-file footer and
+read-only files. The tested Editor-body sizes are 600 × 264, 600 × 320,
+640 × 344 and 1050 × 604; the shortest accounts for the external AI-assistance
+row. The second regression scrolls to tools, requests Find again and verifies
+zero scroll translation and focused query.
+
+### Native local Editor acceptance
+
+This Apple Silicon desktop passed Normal at 1050 × 660 content pixels and
+AtlantaFX Primer Light at the persisted 600 × 320 minimum. Both loaded a private
+local file containing two `needle` matches. Find selected the first match and
+Replace All changed both lines. Normal toolbar Undo restored the complete
+original content, and toolbar Redo restored both replacements.
+
+At the minimum, the full Find form and both draft lines remained visible with
+the AI-assistance row present. Scrolling the controls exposed the path and full
+file toolbar while the draft stayed visible. Clicking the document and pressing
+Command-F brought the retained query and replacement back into view with query
+focus. Closing Find restored the ordinary toolbar/document layout. Each explicit
+close review saved the exact expected replacement text before returning to the
+still-running shell. Both apps then passed a separate terminal Quit review,
+exited with code zero and stopped their shells.
+
+Command-Z immediately after clicking Replace All did not change the Normal
+draft. The toolbar Undo/Redo actions passed; this checkpoint left native
+shortcut/focus handoff after Find actions unqualified. The later
+[native key-mapping check](#november-27-native-editor-undo-and-redo-key-mapping)
+resolves this observation. This checkpoint alone was not evidence
+that all Editor keyboard behavior is accepted. Hosted/remote Editor desktop
+acceptance, other designs/platforms, remaining tool/completion layouts and
+unusually tall error footers remain separate gates. Windows remains deferred.
+
+The guarded private-profile startup hook was restored before native launch;
+its no-override probe exited before profile preparation. The existing debug
+linker unwind-table warning and vendor Iced deprecation warnings are recorded.
+This establishes no release or performance acceptance.
+
+- [Source change scope](target/verification/20261127-editor-compact-find/source-change-scope.json) · [New widget regressions](src/editor_window/compact_find_tests.rs)
+- [Normal selected match](target/verification/20261127-editor-compact-find/normal-find-selected.jpg) · [Normal Replace All](target/verification/20261127-editor-compact-find/normal-replaced-all.jpg) · [Toolbar Undo](target/verification/20261127-editor-compact-find/normal-undo-restored.jpg) · [Complete saved file](target/verification/20261127-editor-compact-find/normal-loaded-saved.json)
+- [Minimum Find and document](target/verification/20261127-editor-compact-find/light-minimum-find-selected.jpg) · [Minimum Replace All](target/verification/20261127-editor-compact-find/light-minimum-replaced-all.jpg) · [Tools after scrolling](target/verification/20261127-editor-compact-find/light-tools-scrolled.jpg) · [Command-F reveals query](target/verification/20261127-editor-compact-find/light-query-revealed.jpg) · [Find closed](target/verification/20261127-editor-compact-find/light-find-closed.jpg) · [Complete saved file](target/verification/20261127-editor-compact-find/light-loaded-saved.json)
+- [Validated native scope and files](target/verification/20261127-editor-compact-find/native-results.json) · [Native exits](target/verification/20261127-editor-compact-find/native-process-results.json) · [Startup guard](target/verification/20261127-editor-compact-find/native-guard.json) · [Temporary startup hashes](target/verification/20261127-editor-compact-find/native-source-hashes.json) · [Native binary checksum](target/verification/20261127-editor-compact-find/native-binary.sha256)
+
+### Targeted Editor and routing verification
+
+The final Editor suite passed **99 tests, 0 failed and 5 ignored**, including
+both new regressions and the existing close-review geometry/keyboard cases.
+Native Editor Quit routing passed one test and hosted-file routing passed five.
+Strict root Clippy, formatting and diff checks passed. All **2,870** source
+hashes match the final snapshot. Relative to the preceding verified increment,
+only the Editor view/state file changed and the compact Find test module was
+added; unrelated worktree changes are preserved.
+
+This increment uses targeted coverage. The latest full workspace run remains
+the preceding 5,345 passed, 0 failed and 243 ignored result; it precedes these
+changes and is not relabeled as a full run of the current source. The earlier
+default-thread serial-journal intermittency remains open.
+
+The initial test work exposed a non-Sync reference in the probe, an unnecessary
+overflow requirement for controls that may fit, and an offset type conversion
+needed by the core scroll-operation API. These were corrected before the final
+passing suite. The two known failing compiler runs were explicitly stopped and
+reaped by their scratch wrappers; their diagnostic records are retained.
+
+- [Editor suite](target/verification/20261127-editor-compact-find/editor-tests.log) · [Editor command and exit](target/verification/20261127-editor-compact-find/initial-editor-result.json) · [Native Quit routing](target/verification/20261127-editor-compact-find/native-quit-routing.log) · [Hosted routing](target/verification/20261127-editor-compact-find/hosted-routing.log) · [Strict Clippy](target/verification/20261127-editor-compact-find/clippy.log) · [All check exits](target/verification/20261127-editor-compact-find/final-checks.json) · [Final source snapshot](target/verification/20261127-editor-compact-find/source-snapshot.json)
+
+### Run, Ask and Planning regression
+
+The final production-source test executable passed the explicit same-pane
+OpenSSH case again. Run, Ask and Planning kept separate reviews: two independently
+approved probes and three independently approved model requests. Old shell and
+model approvals were rejected after worker release; Planning started only after
+renewed approval. Four scheduled Teamwork OpenSSH cases and two saved-follow-up
+cases also passed. These seven cases are separate from the Editor test total.
+The private pinned SSH and deterministic model fixture does not qualify
+configured external providers or real remote sudo.
+
+- [Same-pane contention and renewed approval](target/verification/20261127-editor-compact-find/ssh-concurrent-modes.log) · [Scheduled Teamwork OpenSSH](target/verification/20261127-editor-compact-find/teamwork-openssh-final.log) · [Saved follow-ups](target/verification/20261127-editor-compact-find/followup-openssh-final.log)
+
+All owned app/shell processes and private profile roots are gone. Every scratch
+wrapper, including the explicitly stopped compiler runs and the finalizer,
+removed its run directory. `cargo clean --profile dev` passed after all builds
+finished. Disk usage is **432 MiB** for the checkout and **376 MiB** for `target`;
+no external test directory remains. No release package was built, and the
+retained Metal runtime archive keeps its verified checksum. Sources, user
+profiles and shared toolchains are preserved. The full porting goal remains
+in progress.
+
+- [Cleanup and disk audit](target/verification/20261127-editor-compact-find/cleanup.json) · [Verification notes](target/verification/20261127-editor-compact-find/verification-notes.json) · [Final audit](target/verification/20261127-editor-compact-find/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-compact-find/evidence.sha256)
+
+## November 27 native Editor Undo and Redo key mapping
+
+The preceding compact Find check left an apparent Command-Z failure immediately
+after Replace All. A private native run on this Apple Silicon Mac captured the
+actual command-key event, focus and writability without recording document text.
+The named automation call `super+z` delivered logical `y`, physical `KeyZ` and
+the Command modifier to a focused, writable Editor. That selects Redo with an
+empty redo stack, which explains the unchanged document.
+
+On the same desktop, automation `super+y` delivered logical `z` and physical
+`KeyY`; it undid the complete two-match replacement. `super+shift+y` delivered
+logical `z`, modified `Z`, physical `KeyY` and Shift plus Command; it restored
+both replacements. The key mapping was identical in Normal at 1050 × 660 and
+AtlantaFX Primer Light at its persisted 600 × 320 content minimum, including
+the external AI-assistance row and compact Find form. The focused Editor handled
+both operations immediately after Replace All in each case.
+
+This qualifies logical Command-Z/Shift-Command-Z for these local Editor cases.
+Production bindings are unchanged. Future desktop automation should check the
+delivered logical key against the active layout before classifying a shortcut
+regression. Other keyboard layouts, hosted/remote Editor desktops, other designs
+and platforms remain separate native gates.
+
+### Native protection and saved-file verification
+
+Normal restored both original `needle` lines on Undo and both `changed` lines
+on Redo. Primer Light similarly restored `needle`, then `compact`. In the
+minimum close review, logical Undo and unfocused Enter left both replacement
+lines and the review unchanged. A fresh explicit Save choice wrote exactly
+`first compact` and `second compact`. Normal's explicit Save wrote the matching
+two `changed` lines. Both private shells remained alive until their separate
+terminal Quit review; both app processes exited with code zero and stopped them.
+
+The only temporary source changes were the guarded private-profile startup hook
+and a read-only command-key observer. Both source files were restored before
+native launch. The no-override guard exited before profile preparation. The
+debug linker unwind-table and vendor Iced deprecation warnings remain recorded;
+they establish no release or performance acceptance.
+
+- [Named Z event trace](target/verification/20261127-editor-native-undo-keys/normal-named-z-keys.json) · [Normal complete key sequence](target/verification/20261127-editor-native-undo-keys/normal-undo-redo-keys.json) · [Minimum complete key sequence](target/verification/20261127-editor-native-undo-keys/light-undo-redo-keys.json)
+- [Normal replacements](target/verification/20261127-editor-native-undo-keys/normal-replaced-all.jpg) · [Named Z unchanged](target/verification/20261127-editor-native-undo-keys/normal-named-z-no-change.jpg) · [Logical Undo](target/verification/20261127-editor-native-undo-keys/normal-logical-z-undo.jpg) · [Logical Redo](target/verification/20261127-editor-native-undo-keys/normal-logical-z-redo.jpg) · [Exact saved file](target/verification/20261127-editor-native-undo-keys/normal-loaded-saved.json)
+- [Minimum replacements](target/verification/20261127-editor-native-undo-keys/light-replaced-all.jpg) · [Minimum logical Undo](target/verification/20261127-editor-native-undo-keys/light-logical-z-undo.jpg) · [Minimum logical Redo](target/verification/20261127-editor-native-undo-keys/light-logical-z-redo.jpg) · [Review before Undo](target/verification/20261127-editor-native-undo-keys/light-review-before-undo.jpg) · [Protected review unchanged](target/verification/20261127-editor-native-undo-keys/light-review-blocked-undo.jpg) · [Exact saved file](target/verification/20261127-editor-native-undo-keys/light-loaded-saved.json)
+- [Validated native scope and assertions](target/verification/20261127-editor-native-undo-keys/native-results.json) · [Native exits](target/verification/20261127-editor-native-undo-keys/native-process-results.json) · [Temporary source hashes](target/verification/20261127-editor-native-undo-keys/native-source-hashes.json) · [Startup guard](target/verification/20261127-editor-native-undo-keys/native-guard.json) · [Binary checksum](target/verification/20261127-editor-native-undo-keys/native-binary.sha256)
+
+### Existing Editor, routing and Run/Ask/Planning regression evidence
+
+All **2,870** production source hashes match the preceding compact Find snapshot.
+There is no permanent implementation change in this checkpoint. Its 99 passed,
+0 failed and 5 ignored Editor tests, one native Quit-routing test, five hosted
+routing tests, seven OpenSSH tests and strict root Clippy result therefore remain
+evidence for this exact production source. They were not rerun here. The seven
+OpenSSH cases include the explicit same-pane Run/Ask/Planning worker-contention
+case, which rejects stale shell and model approvals after worker release and
+requires renewed Planning approval.
+
+The most recent complete workspace run remains the earlier 5,345 passed,
+0 failed and 243 ignored result, which precedes the compact Find increment.
+Neither that result nor the unchanged-source regression bridge establishes
+release, performance, configured external-provider or real remote sudo acceptance.
+The full porting goal remains in progress. Windows remains deferred.
+
+- [Unchanged-source snapshot](target/verification/20261127-editor-native-undo-keys/source-before.json) · [Preceding tested snapshot](target/verification/20261127-editor-compact-find/source-snapshot.json) · [Preceding check exits](target/verification/20261127-editor-compact-find/final-checks.json) · [Same-pane worker contention](target/verification/20261127-editor-compact-find/ssh-concurrent-modes.log)
+
+Formatting and diff checks passed. Both native app/shell generations, their
+private profile root and all scratch directories are gone. After the diagnostic
+build finished, `cargo clean --profile dev` passed. Disk usage is **433 MiB** for
+the checkout and **378 MiB** for `target`; no external test directory remains.
+No release package was built. The retained Metal runtime archive keeps its
+verified checksum. User profiles, shared toolchains and sources are preserved.
+
+- [Regression source bridge](target/verification/20261127-editor-native-undo-keys/regression-bridge.json) · [Current check exits](target/verification/20261127-editor-native-undo-keys/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-editor-native-undo-keys/cleanup.json) · [Final audit](target/verification/20261127-editor-native-undo-keys/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-native-undo-keys/evidence.sha256)
+
+## November 27 project-hosted local Editor Save, Cancel and close
+
+This Apple Silicon Mac opened a private Java-compatible `.kortty` project through
+File > Open Project, the regular folder browser and the explicit Open and replace
+tabs confirmation. The project restored two named local Editor tabs, Hosted A
+and Hosted B, with distinct private files and baseline contents. The initial
+private shell closed as part of the explicitly approved project replacement.
+
+The project omitted window geometry and therefore restored the Java importer's
+800 × 600 content default in both Normal and AtlantaFX Primer Light. The captured
+windows are 800 × 632 pixels including the title bar. The initial startup sizes
+and the standalone Editor geometry setting do not describe the restored hosted
+view. This checkpoint does not qualify minimum-size hosted Editor layouts.
+
+### Native independent file decisions
+
+In Normal, editing A and requesting Close opened its review. Unfocused Enter
+left it pending; Tab/Space on Keep editing retained the complete A draft and
+left both files unchanged on disk. Editing B and cancelling its close review
+with Escape retained B's separate draft. Returning to A showed its original
+draft intact. Explicit Save and close wrote only A and removed only A's tab;
+B stayed dirty and its disk file retained the baseline. Opening B's own review
+and making its explicit Save choice wrote the complete B draft and removed its
+tab. The owner window stayed open with no tabs.
+
+In Primer Light, global Quit opened dirty A's review; Escape cancelled Quit and
+retained the draft. B was then edited independently. A controlled external write
+to the disposable B file caused a real Save conflict: the close review, the B
+draft and the A draft remained, A's disk file stayed unchanged and B's other-writer
+content was preserved. Enter left the review and disk state unchanged. Restoring
+the owned B baseline and making a fresh Save choice wrote B and removed only its
+tab. A's draft remained visible and unwritten. A new A review and explicit
+Discard and close removed that draft while preserving A's baseline and the
+already saved B file.
+
+Both app generations exited normally with code zero after their file tabs were
+closed. The file checkpoints distinguish A and B at every stage; they establish
+the write destination and peer preservation as well as the observed UI behavior.
+
+- [A review](target/verification/20261127-hosted-editor-close/normal-a-close-review.jpg) · [Keep editing retains A](target/verification/20261127-hosted-editor-close/normal-a-cancelled.jpg) · [Both disk files unchanged](target/verification/20261127-hosted-editor-close/normal-a-cancelled.json) · [B Escape retains B](target/verification/20261127-hosted-editor-close/normal-b-escape-retained.jpg) · [A survives B cancellation](target/verification/20261127-hosted-editor-close/normal-a-retained-after-peer-cancel.jpg)
+- [A closed while B stayed dirty](target/verification/20261127-hosted-editor-close/normal-a-closed-b-draft-remains.jpg) · [Only A written](target/verification/20261127-hosted-editor-close/normal-a-saved-b-unwritten.json) · [Both separately saved](target/verification/20261127-hosted-editor-close/normal-both-saved.json)
+- [Global Quit reviews A](target/verification/20261127-hosted-editor-close/light-global-quit-review-a.jpg) · [Quit cancelled with draft retained](target/verification/20261127-hosted-editor-close/light-global-quit-cancelled.jpg) · [B conflict review](target/verification/20261127-hosted-editor-close/light-b-conflict-review.jpg) · [Other writer and A preserved](target/verification/20261127-hosted-editor-close/light-conflict-preserved.json)
+- [B saved, A draft retained](target/verification/20261127-hosted-editor-close/light-b-saved-a-draft-remains.jpg) · [Only B written](target/verification/20261127-hosted-editor-close/light-b-saved-a-unwritten.json) · [A discarded](target/verification/20261127-hosted-editor-close/light-a-discarded-b-saved.jpg) · [A baseline and saved B preserved](target/verification/20261127-hosted-editor-close/light-a-discarded-b-preserved.json)
+- [Validated native scope and file assertions](target/verification/20261127-hosted-editor-close/native-results.json) · [Native exits](target/verification/20261127-hosted-editor-close/native-process-results.json) · [Private startup source hashes](target/verification/20261127-hosted-editor-close/native-source-hashes.json) · [Startup guard](target/verification/20261127-hosted-editor-close/native-guard.json) · [Native binary checksum](target/verification/20261127-hosted-editor-close/native-binary.sha256)
+
+### Existing Editor, hosted routing and Run/Ask/Planning regressions
+
+All **2,870** production source hashes match the preceding compact Find source.
+Only the temporary guarded private-profile startup hook was used; it was restored
+before native launch, and its no-override probe exited before profile access.
+There is no permanent implementation change. The existing 99 passed, 0 failed,
+5 ignored Editor suite, five hosted-file routing tests, one native Quit-routing
+test, seven OpenSSH cases and strict root Clippy result remain associated with
+this exact source and were not rerun here. The same-pane OpenSSH case rejects
+old Run/Ask/Planning shell and model approvals after worker release and requires
+renewed Planning approval. The private fixture does not qualify configured
+external providers or real remote sudo.
+
+The most recent full workspace result remains the earlier 5,345 passed,
+0 failed and 243 ignored run, which precedes the compact Find change. These
+hosted local observations do not qualify remote/SFTP Editor desktop Save,
+Cancel or close, changed remote route or managed policy, hosted minimum-size
+layouts, other designs/platforms, every tool/completion layout, complete Java
+comparison, release or performance gates. The debug linker unwind-table and
+vendor Iced deprecation warnings remain recorded. The full porting goal stays
+in progress; Windows remains deferred.
+
+- [Production source snapshot before the check](target/verification/20261127-hosted-editor-close/source-before.json) · [Preceding tested source](target/verification/20261127-editor-compact-find/source-snapshot.json) · [Preceding check exits](target/verification/20261127-editor-compact-find/final-checks.json) · [Hosted routing regression](target/verification/20261127-editor-compact-find/hosted-routing.log) · [Same-pane worker contention](target/verification/20261127-editor-compact-find/ssh-concurrent-modes.log)
+
+Formatting and diff checks passed. All owned app/shell processes, private profile
+roots and scratch directories are gone. `cargo clean --profile dev` passed after
+the native build finished. Final disk usage is **435 MiB** for the checkout and
+**379 MiB** for `target`; no external test directory remains. No release package
+was built. The retained Metal runtime archive keeps its verified checksum.
+Sources, user profiles and shared toolchains are preserved.
+
+- [Regression source bridge](target/verification/20261127-hosted-editor-close/regression-bridge.json) · [Current check exits](target/verification/20261127-hosted-editor-close/final-checks.json) · [Cleanup and disk audit](target/verification/20261127-hosted-editor-close/cleanup.json) · [Final audit](target/verification/20261127-hosted-editor-close/final-audit.json) · [Evidence checksums](target/verification/20261127-hosted-editor-close/evidence.sha256)
+
+## November 27 hosted Editor close review at the main-window minimum
+
+The preceding hosted Editor check restored 800 × 600 project windows. This
+checkpoint exercised the actual main-window minimum of **520 × 280** content
+pixels on the designated Apple Silicon desktop. A regular two-window project
+provided a large Editor owner and a minimum-size owner. The draft was edited
+visibly in the large owner and transferred with View > Move Tab into the small
+one, then closed through the native File menu. This avoided an automation
+limitation when targeting the native resize border.
+
+### Before and after native verification
+
+Before the fix, the disabled main ribbon, connection strip and in-app menu used
+almost all the minimum window. The close question, actions and draft were
+outside the visible viewport. The captured window is 520 × 312 pixels including
+the title bar. After recording this clipping, only the owned disposable baseline
+app was terminated; both fixture files remained unchanged. This stopped run is
+a reproduction record, not a successful exit or a keyboard-routing diagnosis.
+
+During a hosted Editor close review, the owner now temporarily omits inactive
+chrome, banners and side status. The Editor uses the full footer width for its
+status or save error, omitting inactive line-ending/caret metadata. Slightly
+smaller review spacing and padding leave the complete short outline hint visible.
+The model retains these controls and messages, and Cancel restores their normal
+presentation. Other tool types retain their existing owner chrome.
+
+Normal and AtlantaFX Primer Light both passed at the same 520 × 280 content
+minimum. The question, all three decisions, full two-line draft, outline hint
+and status were visible. Unfocused Enter left the Normal review pending;
+Tab/Space Keep editing restored the main controls. A fresh close request showed
+the complete retained draft. Keyboard Save completed and wrote exactly the A
+draft; reopening the project displayed that exact saved file as a clean document.
+The peer B file stayed at its distinct baseline.
+
+An early Normal file checkpoint preceded asynchronous Save completion. Its
+baseline bytes initially led to a provisional failed-Save/Discard interpretation;
+the later exact-byte checkpoint and project reopen disproved that interpretation.
+The record retains both observations and the correction. Later save validation
+explicitly waits for expected bytes while confirming that the owned app remains live.
+
+In Primer Light, Escape cancelled the global Quit review and restored the
+original controls. A separate close review then survived a controlled external
+write to A. The minimum view showed the full wrapped save error, draft, hint
+and all choices; the other writer and peer B were preserved. After restoring
+the private A baseline, a fresh explicit Save choice wrote exactly the A draft
+and closed its tab. Both corrected app generations exited normally with code
+zero. The temporary startup guard was restored before launch and its no-override
+probe exited before profile access.
+
+This qualifies hosted close reviews at the minimum in these two designs.
+Ordinary hosted editing/Find/tool layouts at that size remain open: restoring
+the full owner chrome is not a claim that those ordinary layouts fit. Remote/SFTP
+desktop saves and changed remote route/policy, other designs/platforms, complete
+Java comparison, release and performance gates remain open. Windows stays deferred.
+
+- [Before: clipped minimum review](target/verification/20261127-hosted-editor-minimum/before/minimum-review-clipped.jpg) · [Baseline stop and unchanged files](target/verification/20261127-hosted-editor-minimum/before/baseline-stop.json) · [Baseline native exit](target/verification/20261127-hosted-editor-minimum/before/native-process-results.json)
+- [Normal minimum review](target/verification/20261127-hosted-editor-minimum/after/normal-minimum-review.jpg) · [Cancel restores chrome](target/verification/20261127-hosted-editor-minimum/after/normal-cancel-restores-chrome.jpg) · [Unwritten files after Cancel](target/verification/20261127-hosted-editor-minimum/after/normal-cancelled.json) · [Retained draft in fresh review](target/verification/20261127-hosted-editor-minimum/after/normal-rereview-retains-draft.jpg)
+- [Completed Normal save](target/verification/20261127-hosted-editor-minimum/after/normal-saved.json) · [Clean reopened document](target/verification/20261127-hosted-editor-minimum/after/normal-reopened-saved-file.jpg) · [Asynchronous observation correction](target/verification/20261127-hosted-editor-minimum/normal-save-observation.json)
+- [Light minimum Quit review](target/verification/20261127-hosted-editor-minimum/after/light-minimum-quit-review.jpg) · [Quit cancelled](target/verification/20261127-hosted-editor-minimum/after/light-cancel-restores-chrome.jpg) · [Full minimum conflict error](target/verification/20261127-hosted-editor-minimum/after/light-minimum-conflict-review.jpg) · [Other writer preserved](target/verification/20261127-hosted-editor-minimum/after/light-conflict-preserved.json) · [Completed fresh save](target/verification/20261127-hosted-editor-minimum/after/light-save-completed.json) · [Exact A write and unchanged B](target/verification/20261127-hosted-editor-minimum/after/light-saved.json)
+- [Validated native scope](target/verification/20261127-hosted-editor-minimum/native-results.json) · [Corrected native exits](target/verification/20261127-hosted-editor-minimum/after/native-process-results.json) · [Private startup hashes](target/verification/20261127-hosted-editor-minimum/after/native-source-hashes.json) · [Corrected binary checksum](target/verification/20261127-hosted-editor-minimum/after/native-binary.sha256)
+
+### Targeted layout and close-routing regression
+
+The new real-workspace widget regression checks 520 × 280, 640 × 400,
+800 × 600 and 1000 × 640 in both designs, with ordinary and failed-Save status.
+It requires readable document height, the complete hint, visible question/actions
+and error, temporarily omitted inactive metadata, restored main controls/notice
+after Cancel and unchanged disk content. Its first version found the last
+1.7-pixel hint clipping; review spacing/padding was corrected. A subsequent
+test-fixture error omitted the native save-error prefix and was corrected.
+
+The final restored-source results are **6 hosted-file tests**, **99 Editor tests
+with 5 ignored**, and **25 workspace tests**, all with zero failures. The separate
+native Editor Quit-routing rerun passed one test already contained in that
+workspace group. These are targeted subsets, not a new full workspace total.
+The initial tool-module filter selected zero tests; the audit replaced it with
+the real 25-test workspace group and retains the empty-selection diagnostic.
+
+Strict root Clippy, formatting and diff checks passed. All **2,870** source hashes
+match the final snapshot. Only the Editor view, workspace view and hosted-file
+test file changed relative to the preceding verified increment; unrelated
+worktree changes are preserved. The latest full workspace run remains the earlier
+5,345 passed, 0 failed and 243 ignored result, preceding compact Find and this
+increment. The default-thread serial-journal intermittency remains open. Known
+vendor Iced deprecation and debug linker unwind-table warnings are recorded.
+
+- [Source change scope](target/verification/20261127-hosted-editor-minimum/source-change-scope.json) · [Hosted layout/routing tests](target/verification/20261127-hosted-editor-minimum/hosted-tests.log) · [Editor subset](target/verification/20261127-hosted-editor-minimum/editor-tests.log) · [Workspace subset](target/verification/20261127-hosted-editor-minimum/workspace-tests.log) · [Native Quit subset](target/verification/20261127-hosted-editor-minimum/native-quit-routing.log) · [Strict Clippy](target/verification/20261127-hosted-editor-minimum/clippy.log) · [Final check exits](target/verification/20261127-hosted-editor-minimum/final-checks.json) · [Final source snapshot](target/verification/20261127-hosted-editor-minimum/source-snapshot.json)
+
+### Run, Ask and Planning regression
+
+The final executable passed the explicit same-pane OpenSSH case again after
+these view changes. Run, Ask and Planning kept separate reviews: two independently
+approved probes and three independently approved model requests. Old shell and
+model approvals were rejected after worker release; Planning started only after
+renewed approval. Four scheduled Teamwork and two saved-follow-up OpenSSH cases
+also passed. These seven cases are separate from the targeted subset totals.
+They use private pinned SSH and a deterministic model fixture; configured
+external-provider and real remote sudo acceptance remain open.
+
+- [Same-pane contention and renewed approval](target/verification/20261127-hosted-editor-minimum/ssh-concurrent-modes.log) · [Scheduled Teamwork SSH](target/verification/20261127-hosted-editor-minimum/teamwork-openssh-final.log) · [Saved follow-ups](target/verification/20261127-hosted-editor-minimum/followup-openssh-final.log)
+
+All owned app/shell processes, both native profile roots and regression scratch
+directories are gone. The stopped baseline and both successful corrected runs
+are recorded separately. After every build finished, `cargo clean --profile dev`
+passed; the finalizer's wrapper removed its own run directory. Remaining disk
+usage and the empty external-test-directory audit are recorded below. No release
+package was built; the retained Metal runtime archive keeps its verified checksum.
+Sources, user profiles and shared toolchains are preserved. The full porting
+goal remains in progress.
+
+- [Cleanup and disk audit](target/verification/20261127-hosted-editor-minimum/cleanup.json) · [Verification notes](target/verification/20261127-hosted-editor-minimum/verification-notes.json) · [Final audit](target/verification/20261127-hosted-editor-minimum/final-audit.json) · [Evidence checksums](target/verification/20261127-hosted-editor-minimum/evidence.sha256)
+
+## November 27 hosted Editor editing and Find at the main-window minimum
+
+Ordinary hosted Editor tabs now remain usable at the real 520 × 280 main-window
+minimum. Below 560 pixels of owner height, an active hosted Editor presents a
+compact Commands button instead of the full main toolbars and in-app menu.
+It opens the existing searchable command palette. Larger owners retain full
+chrome, and an active toolbar-customization draft keeps its existing surface.
+This changes presentation without changing saved visibility preferences.
+
+A short Editor places its controls in a bounded scrollable area, with Find
+first while open. The document remains visible beneath it. Line endings and
+caret/dirty metadata remain reachable in that area; status text has a bounded
+scrollable footer. Closing Find returns to the ordinary controls and document
+focus; Command-F reveals and focuses the retained query. The separate dirty
+close-review layout and approval boundaries remain intact.
+
+Native Normal and Primer Light runs opened a regular two-window project, with
+both A and B tabs in the 520 × 280 owner. Each run edited A directly at that
+minimum, entered a Find query, scrolled to Replacement, replaced exactly two
+occurrences, and used Command-F to restore the original query. Closing Find
+and scrolling exposed Save. Clicking it wrote the exact expected draft; B
+remained unchanged on disk and in its hosted tab. Both runs also reached line
+endings/caret metadata, searched the Commands palette and dismissed it with
+Escape. Their 800 × 600 owners showed the full main chrome. Both app runs exited
+normally. Screenshots measure 520 × 312 including the native title bar.
+
+An exploratory Command-S did not save: the existing Editor key map has no Save
+binding. The accepted saves used the visible Save button. Save-shortcut parity
+remains open, alongside remote/SFTP desktop saves, changed remote routes and
+policies, other designs/platforms and complete tool/completion layouts. Windows
+remains deferred. These checks do not establish full Editor or full port parity.
+
+- [Normal minimum document](target/verification/20261127-hosted-editor-compact/normal-minimum-edit.jpg) · [Find query](target/verification/20261127-hosted-editor-compact/normal-find-query.jpg) · [Replacement controls](target/verification/20261127-hosted-editor-compact/normal-find-replacement.jpg) · [Two replacements](target/verification/20261127-hosted-editor-compact/normal-replaced.jpg) · [Restored query](target/verification/20261127-hosted-editor-compact/normal-find-restored.jpg)
+- [Normal saved draft](target/verification/20261127-hosted-editor-compact/normal-saved.jpg) · [Exact saved bytes](target/verification/20261127-hosted-editor-compact/normal-wait-save.json) · [Unchanged peer](target/verification/20261127-hosted-editor-compact/normal-peer-preserved.jpg) · [Commands](target/verification/20261127-hosted-editor-compact/normal-command-palette.jpg) · [Metadata](target/verification/20261127-hosted-editor-compact/normal-metadata.jpg) · [Large owner chrome](target/verification/20261127-hosted-editor-compact/normal-large-owner-chrome.jpg)
+- [Light minimum document](target/verification/20261127-hosted-editor-compact/light-minimum-edit.jpg) · [Find query](target/verification/20261127-hosted-editor-compact/light-find-query.jpg) · [Replacement controls](target/verification/20261127-hosted-editor-compact/light-find-replacement.jpg) · [Two replacements](target/verification/20261127-hosted-editor-compact/light-replaced.jpg) · [Restored query](target/verification/20261127-hosted-editor-compact/light-find-restored.jpg)
+- [Light saved draft](target/verification/20261127-hosted-editor-compact/light-saved.jpg) · [Exact saved bytes](target/verification/20261127-hosted-editor-compact/light-wait-save.json) · [Unchanged peer](target/verification/20261127-hosted-editor-compact/light-peer-preserved.jpg) · [Commands](target/verification/20261127-hosted-editor-compact/light-command-palette.jpg) · [Metadata](target/verification/20261127-hosted-editor-compact/light-metadata.jpg) · [Large owner chrome](target/verification/20261127-hosted-editor-compact/light-large-owner-chrome.jpg)
+- [Validated native scope and observations](target/verification/20261127-hosted-editor-compact/native-results.json) · [Normal exits](target/verification/20261127-hosted-editor-compact/native-process-results.json) · [Guarded startup hashes](target/verification/20261127-hosted-editor-compact/native-source-hashes.json)
+
+A new real-workspace layout regression checks ordinary editing and Find at
+520 × 280, 640 × 400, 800 × 600 and 1000 × 640 in both designs. It requires at
+least 64 pixels of document height, visible query focus, reachable scrolled
+metadata, stable document geometry and unchanged window preferences/files.
+The existing close-review regression still passes, including error visibility
+and restoration after Cancel. The zoom regression now measures actual public
+widget bounds rather than depending on the old internal tree shape.
+
+The final targeted run passed **7 hosted-file tests**, **99 Editor tests with
+5 ignored**, **25 workspace tests**, **12 file-assistance tests**, **3 toolbar
+tests**, and the explicit same-pane OpenSSH regression. No selected test failed.
+Strict root Clippy, formatting and diff checks passed. These are targeted
+subsets, not a new full workspace result. Existing vendor deprecation and debug
+linker unwind-table warnings remain. The source audit records five changed
+files and no additions relative to the preceding verified source snapshot;
+unrelated worktree changes are preserved. The temporary startup guard was
+removed before native launch and all 2,870 final source hashes match the
+checked snapshot.
+
+- [Commands and results](target/verification/20261127-hosted-editor-compact/checks.json) · [Hosted tests](target/verification/20261127-hosted-editor-compact/hosted-tests-final.log) · [Editor tests](target/verification/20261127-hosted-editor-compact/editor-tests.log) · [File assistance](target/verification/20261127-hosted-editor-compact/file-assist-tests.log) · [Toolbar tests](target/verification/20261127-hosted-editor-compact/toolbar-tests.log) · [Same-pane renewed approvals](target/verification/20261127-hosted-editor-compact/ssh-concurrent-modes.log) · [Strict Clippy](target/verification/20261127-hosted-editor-compact/clippy.log) · [Source scope](target/verification/20261127-hosted-editor-compact/source-change-scope.json)
+
+Owned app/shell processes and private native/regression roots were removed.
+After all builds finished, `cargo clean --profile dev` removed the development
+artifacts. No release package was rebuilt; the verified Metal runtime archive
+and its checksum were retained. The full porting goal remains in progress.
+[Cleanup and disk audit](target/verification/20261127-hosted-editor-compact/cleanup.json)
+· [Final verification audit](target/verification/20261127-hosted-editor-compact/final-audit.json)
+· [Evidence checksums](target/verification/20261127-hosted-editor-compact/evidence.sha256)
+
+## November 27 Editor Save shortcut and native SFTP conflict recovery
+
+The focused native document now handles primary S through the existing Save
+action: Command-S on this Mac and the platform primary modifier elsewhere.
+Shift/Alt combinations, unfocused documents and read-only documents do not
+select this action. This matches the code-area binding in Java v2.26.0,
+commit `b235d91f20356f8a9b33ad5398550a043cc21ed2`. It adds no separate save path
+or implicit Save-and-close action. Existing local conflict checks, remote
+route/policy checks and SFTP version checks remain in the regular dispatch.
+[Reference provenance](target/verification/20261127-editor-save-shortcut/java-reference.json)
+· [Tagged Java binding](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/FileEditorTab.java#L476-L479)
+
+Native Normal at 1000 × 640 and Primer Light at the actual 520 × 280 main-window
+minimum both edited a local CRLF file, opened its dirty close review and pressed
+Command-S. The review stayed pending and the file stayed at its original bytes.
+Escape retained the draft. After explicitly focusing the document, Command-S
+saved the exact expected CRLF content without closing the tab. A third peer
+file remained unchanged. The Normal saved local file also survived project
+reopening.
+
+Both designs then separately reviewed a remote file target and its saved SSH
+route, signed in with a disposable key against pinned loopback OpenSSH, and
+loaded the real SFTP document. Command-S from that focused document saved the
+expected CRLF bytes. The remote file retained mode 0640, the peer remained
+unchanged and no private SFTP staging remained. The compact route review and
+scrollable sign-in action were reachable at the real main-window minimum.
+
+Normal additionally changed the remote receiver through a controlled second
+writer after an earlier successful save. Command-S reported the changed file
+and retained the unsaved draft. Closing and cancelling retained that draft
+and the other writer's bytes. A new explicit Discard closed only that editor.
+Reopening the project required a new route review and sign-in, and showed the
+other writer's current file. A fresh edit and Command-S then saved successfully.
+The two Normal SFTP connections and one Light connection exited normally,
+as did both native applications.
+
+The accepted native chords were sent from an explicitly focused document.
+Focus retention after asynchronous Save was not qualified: the next edit was
+explicitly focused after an early unfocused typing attempt. This remains a
+separate native check, together with other keyboard layouts/designs and
+standalone Editor contexts. Changed SSH routes/policies, disconnected or
+uncertain saves and privileged remote editors remain open. Windows remains
+deferred; these results do not establish full Editor or full port parity.
+
+- [Normal review rejects shortcut](target/verification/20261127-editor-save-shortcut/normal-review-rejects-save-shortcut.jpg) · [Original files retained](target/verification/20261127-editor-save-shortcut/normal-review-shortcut-unsaved.json) · [Local keyboard Save](target/verification/20261127-editor-save-shortcut/normal-local-shortcut-saved.jpg) · [Reopened local content](target/verification/20261127-editor-save-shortcut/normal-local-reopened.jpg)
+- [Normal remote route review](target/verification/20261127-editor-save-shortcut/normal-remote-route-review.jpg) · [Remote keyboard Save](target/verification/20261127-editor-save-shortcut/normal-remote-shortcut-saved.jpg) · [Exact CRLF bytes and mode](target/verification/20261127-editor-save-shortcut/normal-wait-remote.json)
+- [Changed remote file rejected](target/verification/20261127-editor-save-shortcut/normal-remote-conflict.jpg) · [Cancel retains draft](target/verification/20261127-editor-save-shortcut/normal-remote-conflict-cancelled.jpg) · [Other writer retained](target/verification/20261127-editor-save-shortcut/normal-conflict-cancelled.json) · [Explicit Discard](target/verification/20261127-editor-save-shortcut/normal-remote-discarded.jpg) · [Reopened current file](target/verification/20261127-editor-save-shortcut/normal-remote-reopened-current-file.jpg) · [Fresh successful Save](target/verification/20261127-editor-save-shortcut/normal-remote-recovered-save.jpg) · [Recovered bytes](target/verification/20261127-editor-save-shortcut/normal-wait-recovered.json)
+- [Light review rejects shortcut](target/verification/20261127-editor-save-shortcut/light-review-rejects-save-shortcut.jpg) · [Original files retained](target/verification/20261127-editor-save-shortcut/light-review-shortcut-unsaved.json) · [Local keyboard Save](target/verification/20261127-editor-save-shortcut/light-local-shortcut-saved.jpg) · [Remote route review](target/verification/20261127-editor-save-shortcut/light-remote-route-review.jpg) · [Remote keyboard Save](target/verification/20261127-editor-save-shortcut/light-remote-shortcut-saved.jpg) · [Exact CRLF bytes and mode](target/verification/20261127-editor-save-shortcut/light-wait-remote.json)
+- [Normal peer](target/verification/20261127-editor-save-shortcut/normal-peer-preserved.jpg) · [Light peer](target/verification/20261127-editor-save-shortcut/light-peer-preserved.jpg) · [Validated native scope](target/verification/20261127-editor-save-shortcut/native-results.json) · [App and SSH exits](target/verification/20261127-editor-save-shortcut/native-process-results.json)
+
+Two new regressions check the key's modifier/focus/write boundary and send it
+through the real Editor widget into the asynchronous local save. The latter
+checks CRLF bytes, unchanged cursor/draft, a normal non-closing save and refusal
+to overwrite another writer. The final targeted run passed **101 Editor tests
+with 5 ignored**, **7 hosted-file tests**, **25 workspace tests**, the explicit
+same-pane Run/Ask/Planning OpenSSH regression and the SSH remote-text contract.
+The initial 15-test Editor filter is a subset, not an additional total.
+
+The SSH remote-text contract also covers the stricter external-editor upload.
+Its first run correctly rejected the shared `/private/tmp` ancestor. The rerun
+used the same scratch wrapper under the private native macOS temp parent and
+passed, without changing product or test code. The initial failure is retained
+separately. Strict root Clippy, formatting and diff checks passed. This is a
+targeted regression, not a new full-workspace run. Existing vendor deprecation
+and debug linker unwind-table warnings remain recorded.
+
+- [Final commands and results](target/verification/20261127-editor-save-shortcut/checks.json) · [Editor tests](target/verification/20261127-editor-save-shortcut/editor-tests.log) · [Hosted-file tests](target/verification/20261127-editor-save-shortcut/hosted-tests.log) · [Workspace tests](target/verification/20261127-editor-save-shortcut/workspace-tests.log) · [Same-pane approvals](target/verification/20261127-editor-save-shortcut/ssh-concurrent-modes.log) · [Remote-text contract](target/verification/20261127-editor-save-shortcut/ssh-remote-text.log)
+- [Initial shared-temp rejection](target/verification/20261127-editor-save-shortcut/initial-ssh-remote-text-shared-temp.log) · [Private-temp rerun](target/verification/20261127-editor-save-shortcut/trusted-temp-rerun.json) · [Strict Clippy](target/verification/20261127-editor-save-shortcut/clippy.log) · [Source change scope](target/verification/20261127-editor-save-shortcut/source-change-scope.json)
+
+The source audit records only `src/editor_window.rs` changed relative to the
+preceding verified increment; unrelated worktree edits are preserved. The
+temporary startup guard was restored immediately after the native build.
+All 2,870 final source hashes match the checked snapshot. After every build
+finished, development artifacts were cleaned. Owned app/shell/server processes
+and private scratch roots, including the private macOS temp rerun, were removed.
+The verified Metal runtime archive and checksum were retained. The full porting
+goal remains in progress.
+[Cleanup and disk audit](target/verification/20261127-editor-save-shortcut/cleanup.json)
+· [Final audit](target/verification/20261127-editor-save-shortcut/final-audit.json)
+· [Evidence checksums](target/verification/20261127-editor-save-shortcut/evidence.sha256)
+
+## November 27 Editor focus across asynchronous saves
+
+The project-hosted Editor lost keyboard focus when Save disabled the AI assistance
+row: the view changed its root and moved the document in the widget tree. An open
+Lua completion list could also shift the document when the controls disappeared.
+The new real-widget regression failed against the prior production source with
+`None` instead of the focused document ID during Save. The fix retains the hosted
+wrapper, keeps the authorized AI row visible but disabled while busy, and groups
+ordinary controls in a stable child slot. Save completion does not issue a focus
+command, so it respects a tab or focus choice made while the operation was pending.
+Existing authorization, busy and close-review guards remain in force.
+
+[Failing baseline](target/verification/20261127-editor-save-focus/before-focus-tests.log)
+· [Baseline record](target/verification/20261127-editor-save-focus/baseline-result.json)
+· [Source scope](target/verification/20261127-editor-save-focus/source-change-scope.json)
+
+### Native local and SFTP focus checks
+
+This Mac tested project-hosted Editors in Normal at 1000 × 640 and AtlantaFX
+Primer Light at the actual 520 × 280 content minimum. A private profile and pinned
+loopback OpenSSH server isolated each design. The acceptance binary delayed only
+delivery of the real local/SFTP Save result; it did not replace filesystem or SSH
+operations. Both temporary source hooks were restored immediately after building.
+All eight held results were released explicitly before their timeout.
+
+In each design, Command-S saved local CRLF text, rejected typing while busy, and
+accepted continued typing after completion without another click. A second Save
+completed while the peer Editor was selected; subsequent typing stayed in that
+peer. Explicit Discard left its original file unchanged. SFTP success likewise
+retained document focus. After a separate writer changed the remote file, the
+real Save rejected the conflict and still allowed typing without refocusing.
+Explicit Discard preserved the other writer's exact CRLF bytes, mode 0640 and an
+empty staging directory. Both applications and both SSH servers exited with zero
+status; all fixture processes and temporary profiles were removed.
+
+- [Normal local continuation](target/verification/20261127-editor-save-focus/normal-local-continued-without-click.jpg) · [Newer peer focus](target/verification/20261127-editor-save-focus/normal-peer-retains-focus-after-completion.jpg) · [SFTP continuation](target/verification/20261127-editor-save-focus/normal-remote-continued-without-click.jpg) · [Conflict continuation](target/verification/20261127-editor-save-focus/normal-error-continued-without-click.jpg)
+- [Minimum local continuation](target/verification/20261127-editor-save-focus/light-local-continued-without-click.jpg) · [Minimum peer focus](target/verification/20261127-editor-save-focus/light-peer-retains-focus-after-completion.jpg) · [Minimum SFTP continuation](target/verification/20261127-editor-save-focus/light-remote-continued-without-click.jpg) · [Minimum conflict continuation](target/verification/20261127-editor-save-focus/light-error-continued-without-click.jpg)
+- [Validated native scope](target/verification/20261127-editor-save-focus/native-results.json) · [Process results](target/verification/20261127-editor-save-focus/native-process-results.json) · [Temporary hooks](target/verification/20261127-editor-save-focus/native-hooks.patch)
+
+### Regression checks and remaining scope
+
+The new regression exercises 32 combinations of size, design, plain/Lua completion,
+successful/conflicting local Save and retaining/changing the selected Editor. It
+uses the real Workspace view, persistent Iced widget cache, asynchronous Save
+task and keyboard event routing. It checks focus during Save and after completion,
+busy edit rejection, the selected recipient of the next key and exact file bytes.
+Targeted results: hosted files 8, Editor 101, Workspace 25, file assistance 12, and
+the explicitly enabled same-pane OpenSSH regression 1: **147 passed, zero failed**.
+Five Editor tests stayed ignored in this selection. Strict Clippy, formatting and
+diff checks passed. This increment did not rerun the full workspace suite.
+
+The SSH regression again passed parallel Run, Ask and Planning with independent
+reviews and renewed approval after worker contention. The earlier native same-pane
+recheck remains the GUI evidence for that flow. Standalone Editor focus, native
+Lua completion, other window/focus destinations, changed routes/policies and
+disconnected or uncertain remote saves remain separate acceptance work. Windows
+remains deferred, and the full porting goal is still in progress.
+
+- [Commands and results](target/verification/20261127-editor-save-focus/checks.json) · [Hosted regression](target/verification/20261127-editor-save-focus/hosted-tests.log) · [File assistance](target/verification/20261127-editor-save-focus/file-assist-tests.log) · [Strict Clippy](target/verification/20261127-editor-save-focus/clippy.log)
+- [Same-pane renewed approval](target/verification/20261127-editor-save-focus/ssh-concurrent-modes.log) · [Native same-pane recheck](target/verification/20261127-ssh-concurrent-recheck/native-results.json)
+- [Cleanup](target/verification/20261127-editor-save-focus/cleanup.json) · [Final audit](target/verification/20261127-editor-save-focus/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-save-focus/evidence.sha256)
+
+## November 27 native Lua completion and standalone Editor Save focus
+
+The next native Editor check found that clicking the Lua list's Dismiss button
+removed the list but lost document focus: the following `X` did not reach `pri`.
+The prior-source Normal screenshot records that failure. Dismiss now returns
+focus only when an available Editor actually dismisses an existing list. A later
+duplicate dismissal cannot pull focus away from Find, and a busy Editor or close
+review cannot use the action. Choosing a completion already returned focus.
+
+[Native failing baseline](target/verification/20261127-editor-lua-standalone/baseline/normal-dismiss-typing-baseline.jpg)
+· [Baseline scope](target/verification/20261127-editor-lua-standalone/baseline/scope.json)
+· [Source change scope](target/verification/20261127-editor-lua-standalone/source-change-scope.json)
+
+### Lua completion in hosted and standalone Editors
+
+This Mac verified Control-Space, selecting `print`, clicking Dismiss and typing
+immediately afterward without another document click. Normal used a 1000 × 640
+main window and 1050 × 660 standalone Editor. Primer Light used their actual
+minima, 520 × 280 and 600 × 320. The hosted minimum exposes the suggestions through
+its scrollable controls; both actions remained reachable without enlarging it.
+
+- [Normal hosted Dismiss](target/verification/20261127-editor-lua-standalone/normal-hosted-dismiss-continued.jpg) · [Normal hosted selection](target/verification/20261127-editor-lua-standalone/normal-hosted-picked-continued.jpg) · [Normal standalone Dismiss](target/verification/20261127-editor-lua-standalone/normal-standalone-dismiss-continued.jpg) · [Normal standalone selection](target/verification/20261127-editor-lua-standalone/normal-standalone-picked-continued.jpg)
+- [Minimum hosted Dismiss](target/verification/20261127-editor-lua-standalone/light-hosted-dismiss-continued.jpg) · [Minimum hosted selection](target/verification/20261127-editor-lua-standalone/light-hosted-picked-continued.jpg) · [Minimum standalone Dismiss](target/verification/20261127-editor-lua-standalone/light-standalone-dismiss-continued.jpg) · [Minimum standalone selection](target/verification/20261127-editor-lua-standalone/light-standalone-picked-continued.jpg)
+
+### Save completion, conflicts and newer window intent
+
+Each design also saved while a Lua list was open in a hosted local Editor, a
+hosted pinned-SFTP Editor and a standalone local Editor. The guarded acceptance
+binary held only delivery of each real Save result. Both temporary source hooks
+were restored immediately after building. All twelve held outcomes were released
+explicitly before their timeout. After success, further typing reached the same
+document without clicking it. Real local and remote version conflicts preserved
+the other writer and likewise allowed continuing the unsaved draft without a
+click. Explicit Discard then preserved those other-writer bytes.
+
+During another standalone Save, Command-grave switched to the main window. The
+peer Editor retained subsequent input after that Save completed, so completion
+did not activate the old window. Explicit Discard left the peer file unchanged.
+The final local file retained the intended CRLF content, both conflicting files
+retained `OTHER_WRITER` with CRLF, the remote mode stayed 0640 and its staging
+directory was empty. Both applications and both SSH servers exited with status
+zero. The earlier baseline was intentionally stopped after its normal case; its
+application exited normally and its private root was removed.
+
+Two long UI-control calls returned transport errors. The same live instance was
+reobserved before further actions; no held Save was pending during those errors.
+The corrected Dismiss sequence was repeated with a fresh `pri` draft. Later
+actions used smaller calls, and all held-result records report no timeout.
+
+- [Normal local Save](target/verification/20261127-editor-lua-standalone/normal-hosted-save-continued.jpg) · [Normal SFTP Save](target/verification/20261127-editor-lua-standalone/normal-remote-save-continued.jpg) · [Normal SFTP conflict](target/verification/20261127-editor-lua-standalone/normal-remote-conflict-continued.jpg)
+- [Minimum local Save](target/verification/20261127-editor-lua-standalone/light-hosted-save-continued.jpg) · [Minimum SFTP Save](target/verification/20261127-editor-lua-standalone/light-remote-save-continued.jpg) · [Minimum SFTP conflict](target/verification/20261127-editor-lua-standalone/light-remote-conflict-continued.jpg)
+- [Normal standalone Save](target/verification/20261127-editor-lua-standalone/normal-standalone-save-continued.jpg) · [Normal standalone conflict](target/verification/20261127-editor-lua-standalone/normal-standalone-conflict-continued.jpg) · [Newer main-window focus](target/verification/20261127-editor-lua-standalone/normal-other-window-retains-focus.jpg)
+- [Minimum standalone Save](target/verification/20261127-editor-lua-standalone/light-standalone-save-continued.jpg) · [Minimum standalone conflict](target/verification/20261127-editor-lua-standalone/light-standalone-conflict-continued.jpg) · [Newer minimum-window focus](target/verification/20261127-editor-lua-standalone/light-other-window-retains-focus.jpg)
+- [Native validation](target/verification/20261127-editor-lua-standalone/native-results.json) · [Process exits](target/verification/20261127-editor-lua-standalone/native-process-results.json) · [Temporary hooks](target/verification/20261127-editor-lua-standalone/native-hooks.patch)
+
+### Regression and remaining acceptance
+
+The real-widget test clicks Dismiss through the Workspace view and Iced event
+pipeline in eight combinations of hosted/standalone context, size and design.
+It verifies document focus, subsequent keyboard routing, unchanged disk content
+and preservation of a later Find focus after a duplicate dismissal. The existing
+32-case asynchronous Save test also passed. Targeted results were **148 passed,
+zero failed**: hosted files 9, Editor 101, Workspace 25, file assistance 12 and the
+explicit same-pane OpenSSH regression 1. Five Editor tests stayed ignored in this
+selection. Strict Clippy, formatting and diff checks passed. The final direct test
+binary runs used the same recorded source content as the corrected native build;
+the source audit checks every recorded file after restoring the temporary hooks.
+Initial interrupted test-harness builds are retained separately in `baseline/`;
+their incomplete runs are not counted. No full workspace rerun is claimed.
+
+The SSH regression again passed independent Run, Ask and Planning reviews and
+renewed approval after worker contention. The earlier native same-pane recheck
+remains its GUI evidence. Standalone SFTP, other tools and completion languages,
+changed routes/policies, disconnected or uncertain remote saves and Finder/Dock
+launch remain separate gates. Windows remains deferred; the full porting goal
+is still in progress.
+
+- [Commands and results](target/verification/20261127-editor-lua-standalone/checks.json) · [Hosted focus regressions](target/verification/20261127-editor-lua-standalone/hosted-tests.log) · [Initial matrix run](target/verification/20261127-editor-lua-standalone/focus-tests.log) · [Strict Clippy](target/verification/20261127-editor-lua-standalone/clippy.log)
+- [Same-pane renewed approval](target/verification/20261127-editor-lua-standalone/ssh-concurrent-modes.log) · [Native same-pane evidence](target/verification/20261127-ssh-concurrent-recheck/native-results.json)
+- [Cleanup](target/verification/20261127-editor-lua-standalone/cleanup.json) · [Final audit](target/verification/20261127-editor-lua-standalone/final-audit.json) · [Evidence checksums](target/verification/20261127-editor-lua-standalone/evidence.sha256)
+
+## November 27 AI Manager read-only and busy sorting
+
+This Mac qualified disabled model-table header activation in Normal at
+1120 × 800 and AtlantaFX Primer Light at the actual 760 × 480 Manager minimum.
+The work used private profiles with two installed GGUF metadata registrations and
+twelve finite Hub rows, including GGUF and MLX metadata. The guarded acceptance
+binary seeded the visible metadata and delayed delivery of real managed-model
+inventory results. All three temporary source hooks were restored immediately
+after building. No weights or runtime were imported, and no model action or
+repository review was approved. This is UI-state acceptance, not configured
+provider, policy-model or inference qualification.
+
+The user paused after both Normal cases. Those applications had exited with
+status zero and their evidence was preserved. The first Light application was
+launched but not inspected and was interrupted during pause cleanup; it is
+excluded from acceptance. After resume, all 2,871 source hashes matched the paused
+snapshot. Fresh Light cases then completed with status zero on that same source.
+The interrupted workspace attempt is not counted as a complete test run.
+
+[Paused checkpoint](target/verification/20261127-model-sort-states/paused-checkpoint.json)
+· [Resume provenance](target/verification/20261127-model-sort-states-resumed/resume-provenance.json)
+· [Combined native validation](target/verification/20261127-model-sort-states-resumed/native-results.json)
+
+### Read-only tables
+
+An intentionally malformed private AI configuration exercised the real
+configuration-error/read-only path. The error remained visible, Save stayed
+disabled, and both metadata tables remained readable. Clicking installed Name or
+Hub Size, followed by Space and Enter, changed neither order nor selection and
+opened no model action. Tab after the disabled Hub header moved to Manager search
+rather than giving the header a keyboard action. The malformed configuration bytes
+and both registered model manifests remained unchanged after closing.
+
+- [Normal installed header](target/verification/20261127-model-sort-states/normal-readonly-installed-activation-ignored.jpg) · [Normal Hub header](target/verification/20261127-model-sort-states/normal-readonly-hub-activation-ignored.jpg) · [Normal Tab navigation](target/verification/20261127-model-sort-states/normal-readonly-tab-skips-headers.jpg)
+- [Minimum installed header](target/verification/20261127-model-sort-states-resumed/light-readonly-installed-activation-ignored.jpg) · [Minimum Hub header](target/verification/20261127-model-sort-states-resumed/light-readonly-hub-activation-ignored.jpg) · [Minimum Tab navigation](target/verification/20261127-model-sort-states-resumed/light-readonly-tab-skips-headers.jpg)
+
+### Busy inventory reads and fresh actions
+
+The editable cases selected Alpha and sorted Name descending before Refresh.
+While delivery of the real inventory result was held, the interface showed
+Reading managed models and a separate Cancel request action. Disabled Name
+clicks, Space and Enter did not sort. Releasing the result retained the descending
+order and Alpha selection; blocked inputs were not replayed. A new header click
+sorted ascending, and a new Enter sorted descending with header focus retained.
+
+The same sequence covered the Hub Size header with the original repository
+selection retained. Descending order kept model-11 first through the busy period
+and completion. Only a new action changed the order; ascending order revealed the
+still-selected model-00, and Enter sorted descending again without opening a
+repository review.
+
+Each design also requested cancellation after a real read result had already been
+computed but before its delivery. The Manager search was then focused and given
+`retained query`. After release, typing ` AFTER` continued in that search field.
+This verifies newer focus through late completion after a cancellation request;
+it does not establish interruption of an in-progress filesystem read.
+All six held result receipts matched their generations and reported no timeout.
+
+- [Normal disabled Name](target/verification/20261127-model-sort-states/normal-busy-installed-activation-ignored.jpg) · [Normal post-read order](target/verification/20261127-model-sort-states/normal-busy-installed-after-release.jpg) · [Normal fresh sort](target/verification/20261127-model-sort-states/normal-busy-installed-fresh-sort.jpg) · [Normal keyboard restored](target/verification/20261127-model-sort-states/normal-busy-installed-keyboard-restored.jpg)
+- [Minimum disabled Name](target/verification/20261127-model-sort-states-resumed/light-busy-installed-activation-ignored.jpg) · [Minimum post-read order](target/verification/20261127-model-sort-states-resumed/light-busy-installed-after-release.jpg) · [Minimum fresh sort](target/verification/20261127-model-sort-states-resumed/light-busy-installed-fresh-sort.jpg) · [Minimum keyboard restored](target/verification/20261127-model-sort-states-resumed/light-busy-installed-keyboard-restored.jpg)
+- [Normal disabled Hub](target/verification/20261127-model-sort-states/normal-busy-hub-activation-ignored.jpg) · [Normal fresh Hub sort](target/verification/20261127-model-sort-states/normal-busy-hub-fresh-sort.jpg) · [Normal late-result search](target/verification/20261127-model-sort-states/normal-busy-cancel-late-result-retains-search.jpg)
+- [Minimum disabled Hub](target/verification/20261127-model-sort-states-resumed/light-busy-hub-activation-ignored.jpg) · [Minimum fresh Hub sort](target/verification/20261127-model-sort-states-resumed/light-busy-hub-fresh-sort.jpg) · [Minimum late-result search](target/verification/20261127-model-sort-states-resumed/light-busy-cancel-late-result-retains-search.jpg)
+
+### Full workspace regression and cleanup
+
+After restoring the temporary hooks, this Mac completed
+`cargo test --locked --workspace -- --test-threads=4` with **5,353 passed,
+zero failed and 243 ignored**. These totals use the final summary from each of
+90 Cargo unit, integration and doctest targets. The log has 92 target sections;
+two `harness = false` PTY binaries have cfg-gated empty entry points on macOS and
+contribute no passing tests. The two earlier exact-test subprocess summaries
+inside the main binary's target are excluded because its final 4,681-pass summary
+already counts those tests. The initial naive tally of 5,355 was corrected from
+the same complete log without rerunning tests or changing source.
+
+The separately enabled live-OpenSSH Run/Ask/Planning contention and renewed-approval
+test passed once and is not added to that workspace total. The earlier native
+same-pane recheck remains GUI evidence for that workflow. Strict Clippy for the
+entire workspace and all targets, formatting and diff checks passed. The full
+suite includes the recent compact Editor, hosted review, Save shortcut/focus and
+Lua dismissal changes. All 2,871 recorded source hashes still match the pre-check
+snapshot; this increment changes the porting documents, not production code.
+
+All four accepted native cases exited normally, left the two model registrations
+and AI configuration unchanged, and imported no weights or runtime. The resumed
+native and check roots were removed. After checks finished, `cargo clean --profile
+dev` removed 4.1 GiB. The previously verified signed Metal runtime archive remains
+in `target/dist/` with its recorded checksum. The 243 default-ignored tests are
+listed separately and are not claimed as passing.
+
+- [Workspace totals and exclusions](target/verification/20261127-model-sort-states-resumed/workspace-summary.json) · [Per-target tally](target/verification/20261127-model-sort-states-resumed/workspace-target-tally.json) · [Full log](target/verification/20261127-model-sort-states-resumed/workspace-tests.log) · [Default-ignored inventory](target/verification/20261127-model-sort-states-resumed/ignored-tests.json)
+- [Commands and exits](target/verification/20261127-model-sort-states-resumed/checks.json) · [Live SSH regression](target/verification/20261127-model-sort-states-resumed/ssh-concurrent-modes.log) · [Strict Clippy](target/verification/20261127-model-sort-states-resumed/clippy.log) · [Unchanged source](target/verification/20261127-model-sort-states-resumed/source-unchanged.json)
+- [Cleanup](target/verification/20261127-model-sort-states-resumed/cleanup.json) · [Final audit](target/verification/20261127-model-sort-states-resumed/final-audit.json) · [Evidence checksums](target/verification/20261127-model-sort-states-resumed/evidence.sha256)
+
+### Remaining scope
+
+At compact width, the Hub horizontal viewport returns toward its left edge when
+controls become busy. A fresh header activation reveals the full header again,
+but this checkpoint did not preserve the prior horizontal offset. The later
+[Hub viewport follow-up](#november-27-hub-viewport-stability-during-inventory-reads)
+resolves that gap. These checks do not establish preservation of a header's focus
+while disabled; the follow-up deliberately clears that focus.
+Mismatched-backend reviews, other conditional knowledge-source cases, configured
+providers and healthy administrator-provisioned policy models remain separate
+acceptance work. Windows remains deferred; the full porting goal is in progress.
+
+
+## November 27 Hub viewport stability during inventory reads
+
+The follow-up reproduced the previously observed Hub scroll reset with a real
+Iced widget-tree regression. Switching the Hub to its disabled form changed its
+root widget, discarded the scrollable state, and reset the measured translation
+from `(169, 198)` to `(0, 0)`. The baseline test failed at that assertion.
+
+The Hub now retains the same table wrapper when its controls are disabled.
+The shared wrapper has an explicit enabled state: a disabled table keeps its
+children and scroll operations, clears its own focus, offers no table Tab stop,
+and does not execute table keyboard actions. Existing callers remain enabled
+by default. The individual disabled sort headers still offer no action.
+
+The regression builds the actual Hub view and retains its Iced UI cache across
+updates. It covers two viewport sizes and both Size-header and repository-table
+focus. It checks both scroll axes before disabling, new wheel scrolling while
+disabled, preservation after enabling, zero disabled Tab stops, no stale Enter
+action after completion, and an explicitly refocused fresh Size action. Selection
+and separate repository/file review remain unchanged.
+
+[Failing baseline](target/verification/20261127-hub-scroll-stability/before-scroll-test.log)
+· [Baseline result](target/verification/20261127-hub-scroll-stability/baseline-result.json)
+· [Source change scope](target/verification/20261127-hub-scroll-stability/source-change-scope.json)
+
+### Native macOS verification
+
+All four cases were rerun on this desktop: Normal at 1120 × 800 and AtlantaFX
+Primer Light at the Manager minimum of 760 × 480, each with read-only and busy
+profiles. The guarded acceptance app used two GGUF metadata registrations and
+twelve finite Hub rows. Temporary source hooks only seeded metadata and delayed
+delivery after real inventory reads completed. All three hooks were restored
+after building; native and regression checks use the same production source.
+
+In both read-only cases, disabled Name and Size clicks, Space and Enter left the
+order unchanged. Tab after a disabled Hub header focused Manager search, and
+manual scrolling remained available. The actual malformed-config error stayed
+visible and Save stayed disabled.
+
+In both busy cases, Name/Size input stayed disabled and was not replayed after
+release. Enter without a fresh focus action did not sort or open review. Explicit
+new header activation sorted successfully. The Normal Hub retained its visible
+row fragment while disabling, and retained a newer vertical scroll after release.
+At compact width, focusing Size first exposed a horizontal offset as well. Both
+axes survived disabling. A new vertical scroll and horizontal scrollbar drag
+while busy also survived release. The progress row changes the outer page layout;
+the retained state refers to the inner Hub scrollable, not absolute screen
+coordinates. A fresh sort intentionally reveals its header and selected row.
+
+Each busy design also requested cancellation after the inventory read had
+completed, focused Manager search and typed `retained query`. After late delivery,
+` AFTER` continued in that field. This covers focus through late completion,
+not interruption of an in-progress filesystem read. All six held results arrived
+with matching generations and no timeout.
+
+All four applications exited with status zero. The private configuration bytes
+and both model manifests remained unchanged. No weights or runtime were imported,
+and no repository review or model operation was approved. This is UI-state
+acceptance; configured providers, inference, policy models, mismatched-backend
+reviews and the other porting gates remain separate. Windows stays deferred.
+
+- [Native results and scope](target/verification/20261127-hub-scroll-stability/native-results.json)
+- [Compact before disabling](target/verification/20261127-hub-scroll-stability/light-busy-hub-before.png) · [Disabled state retained](target/verification/20261127-hub-scroll-stability/light-busy-hub-held-before-new-scroll.png)
+- [New disabled scroll on both axes](target/verification/20261127-hub-scroll-stability/light-busy-hub-held-new-both-axes.png) · [After release](target/verification/20261127-hub-scroll-stability/light-busy-hub-released-both-axes.png) · [Explicit new sort](target/verification/20261127-hub-scroll-stability/light-busy-hub-new-sort.png)
+- [Normal disabled viewport](target/verification/20261127-hub-scroll-stability/normal-busy-hub-held-new-scroll.png) · [Normal after release](target/verification/20261127-hub-scroll-stability/normal-busy-hub-released.png)
+- [Read-only compact controls](target/verification/20261127-hub-scroll-stability/light-readonly-hub-disabled-scroll.png) · [Newer compact search focus](target/verification/20261127-hub-scroll-stability/light-busy-cancel-focus-after.png)
+
+
+### Full regression and cleanup
+
+After restoring the native hooks, this Mac ran the full workspace with four test
+threads: **5,354 passed, zero failed and 243 ignored**. The total uses the final
+summary from each of 90 Cargo unit, integration and doctest targets across 92
+sections. Two cfg-gated empty `harness = false` PTY binaries contribute no tests
+on macOS. Two nested exact-test subprocess summaries are excluded because the
+main target's final 4,682-pass summary already includes them.
+
+The separately enabled live-OpenSSH same-pane Run/Ask/Planning regression passed
+once and is not added to the workspace total. It checked two separately approved
+probes, three separately approved model requests and rejection of stale shell
+and model approvals after worker release. Only renewed approval dispatched the
+waiting request. The earlier native same-pane GUI recheck retains its scope.
+
+Strict workspace Clippy for all targets, formatting and diff checks passed.
+All 2,872 recorded production/test source hashes match the native-build source
+snapshot after normalizing the three temporary hooks. Relative to the preceding
+checkpoint, this increment changes the Hub browser and shared keyboard-table
+wrapper and adds the real-view scroll regression. The default-ignored tests are
+listed separately and are not claimed as passing.
+
+The native profiles and acceptance binary were removed after the four normal
+application exits. The checks' private run directory was removed after completion.
+After all builds finished, the development profile was cleaned. The existing
+verified Metal runtime archive and checksum remain in `target/dist/`. Cleanup
+records inspect the owned processes, run directories and remaining disk usage.
+No release or Windows qualification is claimed; the full port remains in progress.
+
+- [Workspace totals and exclusions](target/verification/20261127-hub-scroll-stability/workspace-summary.json) · [Per-target tally](target/verification/20261127-hub-scroll-stability/workspace-target-tally.json) · [Full log](target/verification/20261127-hub-scroll-stability/workspace-tests.log) · [Ignored inventory](target/verification/20261127-hub-scroll-stability/ignored-tests.json)
+- [Commands and exits](target/verification/20261127-hub-scroll-stability/checks.json) · [Live SSH regression](target/verification/20261127-hub-scroll-stability/ssh-concurrent-modes.log) · [Strict Clippy](target/verification/20261127-hub-scroll-stability/clippy.log)
+- [Source change scope](target/verification/20261127-hub-scroll-stability/source-change-scope.json) · [Cleanup](target/verification/20261127-hub-scroll-stability/cleanup.json) · [Final audit](target/verification/20261127-hub-scroll-stability/final-audit.json) · [Evidence checksums](target/verification/20261127-hub-scroll-stability/evidence.sha256)
+
+
+## November 27 native CPU-to-Metal backend review and repair
+
+This Mac completed three native application launches in each of Normal and
+AtlantaFX Primer Light: edit and decline, reopen and repair, and reopen after
+activation. The Manager used 1120 × 800 and its 760 × 480 minimum respectively.
+The GGUF configuration and ensuing reused review window were observed at
+700 × 480 and 460 × 314 content sizes. This does not qualify the smaller dedicated
+430 × 232 model-review geometry.
+
+Each private profile began with a real installed CPU runtime and one 32-byte
+metadata-only GGUF registration set to Auto. The CPU archive came from the
+retained signed index for `llama-b11727-kortty2`; its size and SHA-256 matched
+before use. A temporary guarded main entry point called the production signed
+import and version-check path, required CPU and verified the resulting active
+backend. It did not inject Manager state or change import validation. The hook
+was restored immediately after building, and all 2,872 source hashes match the
+preceding complete workspace verification. The acceptance binary exits without
+opening a profile unless its private root is provided.
+
+### Separate Save, review and installation
+
+Changing the model to Metal showed the unavailable-backend explanation. Save
+persisted the model metadata, then opened Matching runtime with the saved model,
+required Metal backend and active CPU backend named. No package was replaced.
+In Normal, Tab and Shift-Tab remained within the two review actions; Space on
+Keep current runtime declined. The compact Light case declined by pointer. Both
+kept the Metal model settings and actual CPU activation.
+
+After a clean application exit and restart, the Metal settings and CPU runtime
+were still present. The model detail explained the unavailable backend. Opening
+Install matching runtime only opened the repair view. Escape in Normal and Cancel
+repair in Light returned without changing the runtime. Reopening model settings
+and saving again offered a fresh Matching runtime review. Tab and Enter on Review
+matching runtime opened repair without installing anything.
+
+The signed index, detached signature and deliberately wrong CPU package were
+entered through the visible native fields. Only the separate Install matching
+signed runtime action attempted import. Both designs reported that the selected
+signed package was CPU while the repair required Metal. The activation file's
+SHA-256 remained identical to its pre-attempt value, and model metadata stayed
+unchanged. Replacing only the archive path with the matching Metal ZIP still
+required the explicit Install action. That import verified and activated Metal.
+Return to model changed the view without starting or testing a model.
+
+A third application launch in each design reopened Metal as the installed backend
+and the same model settings without the unavailable-backend hint. Inspecting and
+cancelling the configuration changed neither registration nor activation. The AI
+Manager configuration stayed `{}` throughout. All six applications exited with
+status zero. No weights or model API-key file existed. The two observed runtime
+children during the native UI repairs were `llama-server --version`, not inference
+requests. CPU bootstrap also used the production import/version path.
+
+- [Native results, checkpoints and scope](target/verification/20261127-native-backend-mismatch/native-results.json) · [Signed package inputs](target/verification/20261127-native-backend-mismatch/package-inputs.json)
+- [Normal independent review](target/verification/20261127-native-backend-mismatch/normal-edit-matching-review.jpg) · [Normal secondary keyboard focus](target/verification/20261127-native-backend-mismatch/normal-edit-review-secondary-focus.jpg) · [Compact independent review](target/verification/20261127-native-backend-mismatch/light-edit-matching-review.jpg)
+- [Normal CPU rejection](target/verification/20261127-native-backend-mismatch/normal-repair-cpu-rejected.jpg) · [Compact CPU rejection](target/verification/20261127-native-backend-mismatch/light-repair-cpu-rejected.jpg)
+- [Normal completed Metal import](target/verification/20261127-native-backend-mismatch/normal-repair-install-completed.jpg) · [Compact completed Metal import](target/verification/20261127-native-backend-mismatch/light-repair-install-completed.jpg)
+- [Normal reopened activation](target/verification/20261127-native-backend-mismatch/normal-reopen-metal-inventory.jpg) · [Compact reopened activation](target/verification/20261127-native-backend-mismatch/light-reopen-metal-runtime.jpg) · [Compact reopened settings](target/verification/20261127-native-backend-mismatch/light-reopen-metal-settings.jpg)
+
+### Verification basis and remaining scope
+
+This increment changes documentation, with no production or test source change.
+The preceding complete workspace result remains **5,354 passed, zero failed and
+243 ignored**, plus the separately enabled same-pane Run/Ask/Planning OpenSSH
+regression and strict Clippy. Those commands were not repeated for identical
+source. Current formatting, diff and source-identity checks are recorded below.
+
+[Unchanged source and complete-suite basis](target/verification/20261127-native-backend-mismatch/source-unchanged.json)
+· [Previous complete workspace results](target/verification/20261127-hub-scroll-stability/workspace-summary.json)
+· [Previous SSH regression](target/verification/20261127-hub-scroll-stability/ssh-concurrent-modes.log)
+
+The private profiles, app copy, downloaded/extracted runtime copies and wrapper
+run directory were removed after the six normal exits. Development and release
+build caches were cleaned after builds ended. The verified CPU and Metal archives,
+signed indexes, signatures and archive checksums remain in `target/dist/`; no Rust
+release package was built. Cleanup checks inspect the owned PIDs, external scratch
+locations and remaining disk usage.
+
+This qualifies the CPU-to-Metal review and offline repair lifecycle on this Mac.
+The model is metadata only; no inference, quality or performance claim follows.
+Other backend/platform variants, configured providers, managed vision and MLX,
+healthy administrator-provisioned policy models and the other port/release gates
+remain open. Windows testing remains deferred and the full port remains in progress.
+
+[Commands and exits](target/verification/20261127-native-backend-mismatch/checks.json)
+· [Cleanup](target/verification/20261127-native-backend-mismatch/cleanup.json)
+· [Final audit](target/verification/20261127-native-backend-mismatch/final-audit.json)
+· [Evidence checksums](target/verification/20261127-native-backend-mismatch/evidence.sha256)
+
+
+## November 28 native managed MLX wizard and inference
+
+This Apple Silicon desktop completed the managed MLX profile flow using the real
+signed `mlx-0.31.3-kortty2-macos-aarch64` runtime and the pinned Qwen3-0.6B-4bit
+revision `73e3e38d981303bc594367cd910ea6eb48349da8`. The run began November 27 and
+finished after midnight local time on November 28. Three native app launches used
+one private profile: compact setup at 760 × 480 in AtlantaFX Primer Light,
+normal Test/Finish/Save at 1120 × 800, and compact restart/retest.
+
+The runtime's 136,672,258-byte archive matched its signed-index digest. All nine
+model files, totalling 351,383,618 bytes, matched their pinned Hub Git blob or LFS
+hashes. Only data assets were fetched; model Python code was not loaded. The
+native runtime Review verified the signature and showed catalog/package hashes.
+Cancel left no activation. Reopening Review still required the separate Install
+MLX runtime action. Installation published the real activation with first launch
+pending and started no model. The model import separately listed all nine files;
+only Import MLX model published the private registration.
+
+The compact profile wizard selected Managed Apple MLX. Tab dismissed an
+uncommitted model choice, and Next remained at Model. Explicit selection exposed
+the Qwen reasoning choices. None was selected; Back retained that setting and
+the model. Cancel discarded the profile draft. On-disk configuration stayed `{}`,
+no sidecar started and first launch remained pending.
+
+After restart, the normal wizard used the same model with Reasoning None and the
+name Native MLX Qwen acceptance. Reaching Test started nothing. Only Test
+connection launched the signed Python sidecar. The native UI reported success
+with **33 input and 3 output tokens**; the activation's pending flag cleared.
+Finish added the profile to the parent draft while the configuration file still
+contained zero profiles. Separate Command-S persisted the managed MLX binding,
+name and reasoning setting. Neither Finish nor Save launched another sidecar.
+Explicit Stop reaped that process and removed its temporary API-key file.
+
+A third launch in compact Light reopened the saved binding and None setting
+without starting a model. A second explicit Test connection succeeded with
+**33 input and 3 output tokens**, using a new sidecar. Explicit Stop again reaped
+it and removed the temporary key. The saved configuration SHA-256 stayed identical
+through restart, retest and Stop. All three app launches exited with status zero;
+exactly two MLX server processes were observed and both exited.
+
+- [Native results and thirteen checkpoints](target/verification/20261127-native-mlx-wizard/native-results.json) · [Runtime package input](target/verification/20261127-native-mlx-wizard/runtime-input.json) · [Pinned model file hashes](target/verification/20261127-native-mlx-wizard/model-inputs.json)
+- [Signed runtime review](target/verification/20261127-native-mlx-wizard/compact-mlx-signed-review.jpg) · [Model file confirmation](target/verification/20261127-native-mlx-wizard/compact-mlx-model-confirmation-visible.jpg)
+- [Uncommitted picker](target/verification/20261127-native-mlx-wizard/compact-mlx-picker-tab-keeps-unselected.jpg) · [Back retains the draft](target/verification/20261127-native-mlx-wizard/compact-mlx-back-retains-choice.jpg) · [Cancelled wizard](target/verification/20261127-native-mlx-wizard/compact-mlx-wizard-cancelled.jpg)
+- [Real normal inference](target/verification/20261127-native-mlx-wizard/normal-mlx-real-inference-success.jpg) · [Finish changes the draft](target/verification/20261127-native-mlx-wizard/normal-mlx-finished-parent-draft.jpg) · [Separate Save checkpoint](target/verification/20261127-native-mlx-wizard/normal-test-saved-profile.json)
+- [Reopened settings](target/verification/20261127-native-mlx-wizard/compact-reopen-model-and-reasoning.jpg) · [Real compact inference](target/verification/20261127-native-mlx-wizard/compact-mlx-real-inference-success.jpg) · [Stopped compact model](target/verification/20261127-native-mlx-wizard/compact-mlx-second-explicit-stop.jpg)
+
+### Verification provenance, cleanup and remaining scope
+
+No production or test source changed. The guarded temporary main hook redirected
+the native app to the private profile and exited without that root; it changed
+neither MLX validation nor requests. The first preparation failed before opening
+any app because the wrapper already owned its `profile` directory. Its root was
+removed and all source hashes were restored. The retry used `native-profile` and
+reused the exact recorded binary after matching both original and temporary-hook
+hashes and the binary digest. The failed setup contributes no native acceptance.
+A checkpoint initially counted fields of the serialized profile catalog rather
+than its nested profile list; the verifier was corrected and confirmed that Save
+had already succeeded. These fixture corrections did not change application code.
+
+All 2,872 source hashes still match the preceding full **5,354 passed, zero failed,
+243 ignored** workspace suite, separately enabled live-SSH concurrency test and
+strict Clippy. Those commands were not repeated for unchanged source. Current
+formatting, diff and source-identity checks are recorded separately.
+
+Private model files, installed/extracted runtime copies, app binaries, both
+preparation roots and the finishing root were removed. The development and
+release caches were cleaned after all builds ended. The verified MLX package,
+index, signature and checksum remain in `target/dist/`, alongside the retained
+CPU and Metal packages. No Rust application release package was built.
+
+One native display gap remains: Local Models reports 0 managed models in the
+status line while the combined table correctly shows the one MLX model as READY.
+The status count at this checkpoint included GGUF registrations only. The later
+[combined inventory count follow-up](#november-28-combined-local-model-inventory-count)
+resolves that display gap. The run qualifies the
+small managed MLX text-model lifecycle with Reasoning None, not managed vision,
+other reasoning settings, inference quality/performance, native Hub/resumable MLX
+transfers or configured external providers. The regular profile on this Mac has
+no external provider configuration. Windows remains deferred; the full port and
+release gates remain in progress.
+
+[Source identity and prior suite basis](target/verification/20261127-native-mlx-wizard/source-unchanged.json)
+· [Commands and exits](target/verification/20261127-native-mlx-wizard/checks.json)
+· [Cleanup](target/verification/20261127-native-mlx-wizard/cleanup.json)
+· [Final audit](target/verification/20261127-native-mlx-wizard/final-audit.json)
+· [Evidence checksums](target/verification/20261127-native-mlx-wizard/evidence.sha256)
+
+
+## November 28 combined local-model inventory count
+
+The native MLX acceptance exposed a real mismatch: the table showed one MLX model
+while its status line said 0 managed models. The new integration regression
+reproduced this against unchanged production code, reading one private MLX
+registration and receiving `Some("0 managed models")` instead of
+`Some("1 managed model")`.
+
+The worker no longer formats a count from the GGUF registry alone. Its optional
+notice now distinguishes a concrete action message from an automatic summary.
+Completion first merges the GGUF results and any MLX snapshot, then formats the
+count from the combined installed table's state. Singular and plural wording are
+handled correctly. Existing action messages remain intact. Default-model and
+MLX-inventory errors remain appended; an MLX read failure retains its previously
+visible rows, and the count includes those retained rows while the warning is
+visible.
+
+Two real-worker integration tests cover empty, GGUF-only, MLX-only and mixed
+registries, addition and removal, simultaneous default/MLX errors, retained cached
+MLX rows, recovery and an actual model-metadata Save whose action notice must
+remain unchanged. They use private metadata registrations and do not start models.
+The initial test-driver attempt incorrectly expected only one Refresh response;
+its failure is excluded. The corrected driver processes the passive policy reply
+as well as the single inventory completion. It also handles a passive policy
+reply when worker contention prevents a model request from starting. A check
+build interrupted for that driver refinement is not counted as a complete run.
+
+[Reproduced product failure](target/verification/20261128-model-inventory-count/baseline.log)
+· [Baseline source identity](target/verification/20261128-model-inventory-count/baseline-source.json)
+· [Excluded driver attempt](target/verification/20261128-model-inventory-count/baseline-driver-correction.json)
+· [Interrupted check disposition](target/verification/20261128-model-inventory-count/interrupted-check-reason.json)
+
+### Native macOS verification
+
+Normal at 1120 × 800 and AtlantaFX Primer Light at the Manager minimum of
+760 × 480 each passed six real registry-read states. Only the private registry
+files were changed between states; every new inventory was loaded through the
+visible Refresh action. The guarded acceptance binary changed only profile
+selection, and that temporary main hook was restored after building.
+
+| Registry state | Visible inventory and status |
+| --- | --- |
+| Empty | Empty table and 0 managed models. |
+| MLX only | One MLX row and 1 managed model. |
+| Mixed | Two GGUF and two MLX rows; 4 managed models. |
+| MLX read failure | Three newly read GGUF rows and two retained MLX rows; 5 managed models plus the explicit MLX read warning. |
+| Recovered | Three GGUF and three MLX rows; 6 managed models, with the warning cleared. |
+| Removed | Empty table and 0 managed models again. |
+
+Scrolling the table confirmed both retained MLX rows during failure and all three
+MLX rows after recovery. Both app launches exited with status zero, retained the
+original `{}` AI configuration, and ended with no model manifests. No runtime,
+weights, model import, metadata Save or inference was approved in this native run.
+The earlier signed MLX inference acceptance retains its recorded source/scope.
+
+- [Native results and twelve fixture receipts](target/verification/20261128-model-inventory-count/native-results.json)
+- [Normal one MLX row](target/verification/20261128-model-inventory-count/normal-mlx-only.jpg) · [Compact one MLX row](target/verification/20261128-model-inventory-count/light-mlx-only.jpg)
+- [Normal mixed four](target/verification/20261128-model-inventory-count/normal-mixed-four.jpg) · [Compact mixed four](target/verification/20261128-model-inventory-count/light-mixed-four.jpg)
+- [Normal retained MLX rows and warning](target/verification/20261128-model-inventory-count/normal-partial-retained-mlx-rows.jpg) · [Compact partial failure](target/verification/20261128-model-inventory-count/light-partial-five-warning.jpg)
+- [Normal recovered six](target/verification/20261128-model-inventory-count/normal-recovered-six.jpg) · [Compact recovered six](target/verification/20261128-model-inventory-count/light-recovered-six.jpg)
+- [Normal cleared inventory](target/verification/20261128-model-inventory-count/normal-cleared-zero.jpg) · [Compact cleared inventory](target/verification/20261128-model-inventory-count/light-cleared-zero.jpg)
+
+The production source used by the native app is unchanged in the final regression
+run. Only the `cfg(test)` helper was refined after the native build; its exact
+source difference is recorded rather than claiming all native and final test
+source hashes are identical.
+[Native/final source scope](target/verification/20261128-model-inventory-count/native-final-source-scope.json)
+
+
+### Complete regression and cleanup
+
+The final unchanged production implementation completed the full workspace with
+four test threads: **5,356 passed, zero failed and 243 ignored**. The two new
+integration regressions passed. Totals use the final summary of each of 90 Cargo
+unit, integration and doctest targets across 92 sections. Two cfg-gated empty
+`harness = false` PTY binaries contribute no tests on macOS. The two earlier
+exact-test subprocess summaries inside the main target are excluded because its
+final 4,684-pass summary already counts those tests.
+
+The separately enabled live-OpenSSH same-pane Run/Ask/Planning regression passed
+once and is not added to the workspace total. It verified two separately approved
+probes, three separately approved model requests, and rejection of stale shell
+and model approvals after worker release. Only renewed approval sent the waiting
+request. Strict workspace Clippy for all targets, formatting and diff checks also
+passed. The earlier driver failure and interrupted attempt are excluded.
+
+Relative to the preceding 2,872-file source snapshot, this increment changes the
+completion handler, managed-model producer, shared inventory summary and inventory
+integration tests. No source file was added. Final source identity and the exact
+post-native test-only difference are recorded. Default-ignored tests are listed
+separately and are not claimed as passing.
+
+After both native apps and all checks finished, development cleanup removed
+4.9 GiB. The two baseline roots, native root, interrupted and completed check roots,
+and cleanup root were removed. Owned processes are gone, and external scratch
+locations were inspected. The previously verified CPU, Metal and MLX archives
+remain in `target/dist/` with unchanged checksums. No release package was built
+or installed by this count verification.
+
+This closes the observed combined-count display gap on this Mac. Configured
+external providers, other native functionality/platform contexts, model quality
+and performance, and the remaining release gates stay open. Windows testing
+remains deferred; the full porting goal remains in progress.
+
+- [Workspace totals and exclusions](target/verification/20261128-model-inventory-count/workspace-summary.json) · [Per-target tally](target/verification/20261128-model-inventory-count/workspace-target-tally.json) · [Full log](target/verification/20261128-model-inventory-count/workspace-tests.log) · [Ignored inventory](target/verification/20261128-model-inventory-count/ignored-tests.json)
+- [Commands and exits](target/verification/20261128-model-inventory-count/checks.json) · [Live SSH regression](target/verification/20261128-model-inventory-count/ssh-concurrent-modes.log) · [Strict Clippy](target/verification/20261128-model-inventory-count/clippy.log)
+- [Source change scope](target/verification/20261128-model-inventory-count/source-change-scope.json) · [Cleanup](target/verification/20261128-model-inventory-count/cleanup.json) · [Final audit](target/verification/20261128-model-inventory-count/final-audit.json) · [Evidence checksums](target/verification/20261128-model-inventory-count/evidence.sha256)
+
+
+## November 28 concurrent SSH Agent modes and renewed approvals
+
+This Apple Silicon Mac repeated the native Run, Ask and Planning acceptance
+against the current source in a 1000 × 640 window. Three hosted tools were
+bound to one authenticated, pinned loopback SSH pane. The private profile,
+OpenSSH endpoint and deterministic loopback model were disposable fixtures;
+this run does not qualify a configured external provider or real remote sudo.
+Windows testing remains deferred.
+
+### Independent reviews and the SSH worker
+
+Run and Planning each displayed their own environment-probe review; Ask had
+its own masked model-request review. Approving Run's probe occupied the SSH
+worker. Planning's separately approved probe was refused with the instruction
+to review again after the other command finished. Releasing Run's probe left
+Planning in review: the server still recorded exactly one command channel and
+no model request. Only renewed Planning approval opened its second probe
+channel and then its separate model-request review.
+
+### Model-worker release and renewed approval
+
+Separately approved Run and Ask requests occupied both model workers.
+Planning retained its request and reported that the workers were busy.
+Completing Run left Ask waiting for its own response and Planning unsent.
+The changed quota required a refreshed review and a fresh Planning approval;
+only that approval sent Planning's request. Planning received its questions
+while Ask still ran. Ask subsequently completed with its own response.
+Selecting a Planning answer opened another masked request review. Cancelling
+that follow-up left the model wire at exactly three requests, one per mode.
+The seven recorded checkpoints agree with the native screenshots and the two
+actual SSH command receipts.
+
+- [Native results and limitations](target/verification/20261128-ssh-concurrent-native/native-results.json) · [Seven request checkpoints](target/verification/20261128-ssh-concurrent-native/native-checkpoints.json) · [Model wire](target/verification/20261128-ssh-concurrent-native/model-wire.json)
+- [Planning blocked by SSH worker](target/verification/20261128-ssh-concurrent-native/planning-shell-busy.jpg) · [Probe review after worker release](target/verification/20261128-ssh-concurrent-native/planning-still-needs-probe-approval.jpg)
+- [Both model workers busy](target/verification/20261128-ssh-concurrent-native/planning-model-workers-busy.jpg) · [Planning still unsent after Run](target/verification/20261128-ssh-concurrent-native/planning-still-needs-model-approval.jpg) · [Ask still running](target/verification/20261128-ssh-concurrent-native/ask-running-after-planning-response.jpg)
+- [Separate follow-up review](target/verification/20261128-ssh-concurrent-native/planning-followup-needs-approval.jpg) · [Cancelled without dispatch](target/verification/20261128-ssh-concurrent-native/planning-followup-cancelled.jpg)
+
+The acceptance-only startup guard redirected the app to the private profile;
+the original source was restored immediately after the build. All 2,872 source-file hashes
+match the preceding verified snapshot, whose full workspace suite passed
+5,356 tests with no failures and 243 ignored. No product change was needed,
+and that full suite is carried forward rather than claimed as rerun here.
+The native application and OpenSSH server both exited with status zero, and
+their private profile, keys, copied app and scratch root were removed.
+[Source comparison](target/verification/20261128-ssh-concurrent-native/preceding-source-comparison.json) · [Native cleanup](target/verification/20261128-ssh-concurrent-native/native-cleanup.json)
+
+### Regression checks and cleanup
+
+The separately enabled same-pane OpenSSH test passed, explicitly rejecting
+stale shell and model approvals after worker release. The sudo-preflight
+OpenSSH regression passed separately. The ordinary workspace Agent filter
+passed 311 tests with no failures and 15 ignored; the two explicitly enabled
+OpenSSH cases are recorded separately from that count. Formatting and diff
+checks passed. The build retained the existing vendored deprecation warnings
+and large-unwind-table linker warning.
+[Commands and results](target/verification/20261128-ssh-concurrent-native/checks.json) · [Same-pane regression](target/verification/20261128-ssh-concurrent-native/live-ssh-test.log) · [Separate sudo regression](target/verification/20261128-ssh-concurrent-native/sudo-regression.log)
+
+After all builds and checks finished, `cargo clean --profile dev` removed
+4,127 files and 3.3 GiB. No owned process or external `kortty.*` scratch root
+remained. The checkout measured 616 MiB, including 559 MiB in `target`.
+All three retained Metal, CPU and MLX runtime archives still matched their
+recorded SHA-256 checksums and sidecars. No release package was built.
+The 50-file acceptance record is sealed with verified checksums.
+[Cleanup and package identities](target/verification/20261128-ssh-concurrent-native/cleanup.json) · [Evidence checksums](target/verification/20261128-ssh-concurrent-native/evidence.sha256)
+
+
+## November 28 real Codex CLI and saved-profile retests
+
+The designated Apple Silicon Mac now has a real Codex CLI acceptance case for
+an existing ChatGPT sign-in and the fixed text connection test. The final run
+passed in Normal at 1120 × 800 and AtlantaFX Primer Light at 760 × 480. It
+found and corrected two independent defects before both native cases passed.
+This qualifies that vendor/version, sign-in and text-test scope; API-key
+sign-in, other CLI vendors, coding tools, quality, performance and release
+packages remain separate. Windows testing remains deferred.
+
+### Authentication and preset approval
+
+The installed native Codex CLI was version 0.172.0, 304,630,320 bytes, SHA-256
+`f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6`.
+The installed Homebrew path was not suggested and failed explicit program
+review. Its Caskroom ancestor has mode 0775, which the existing owner-controlled
+ancestor policy refuses. The tests left those installation permissions intact
+and used a byte-identical private copy made with `ditto --rsrc --extattr`.
+Both source and copy passed strict code-signature verification. The original
+quarantine attribute remained identical; additional macOS provenance on the
+new file was retained. No login credentials were copied into the test profile.
+
+The original preset forced `openai_base_url` to the API endpoint. With the
+existing ChatGPT sign-in, the native fixed test reached its 30-second deadline.
+A same-preset diagnostic recorded API model/read and responses/write permission
+failures. Removing only the API URL override returned `OK` in 7.387 seconds.
+The [official configuration sample](https://learn.chatgpt.com/docs/config-file/config-sample)
+documents that override as optional and the ChatGPT base URL separately.
+The corrected preset preserves Codex's endpoint selection for its sign-in,
+while retaining the explicit OpenAI provider, ignored user configuration,
+read-only mode and tool restrictions. The new regression also verifies that
+reapplying the preset removes an older API override and clears its program
+approval. Loading an older saved profile leaves its reviewed arguments intact;
+README documents the explicit reselect, review, approve and Save workflow.
+
+- [Native failure and diagnostic results](target/verification/20261128-real-codex-cli/baseline-results.json) · [Exact-preset diagnostic](target/verification/20261128-real-codex-cli/exact-preset-diagnostic.log) · [Single-argument countercheck](target/verification/20261128-real-codex-cli/auth-default-diagnostic.log)
+- [Installed path permissions](target/verification/20261128-real-codex-cli/installation-path-policy.json) · [Final executable identity and metadata](target/verification/20261128-real-codex-cli-reopen/private-vendor-copy.json) · [Program and argument review](target/verification/20261128-real-codex-cli-reopen/normal-program-review-with-auth-selected-endpoint.jpg)
+
+### Fixed CLI test after Save and reopen
+
+The first corrected native setup completed real inference, Finish and separate
+Save. Its compact saved-profile retest was then refused before another CLI
+process started, although the stored profile hash was unchanged. AI Manager
+built the expected fixed-test transport without the journal identity attached
+to saved terminal transports. The complete transport comparison therefore
+reported a changed profile. Fixed CLI tests now receive that same identity;
+the existing late comparison still checks the complete saved transport.
+The worker regression now executes the fixed test again after Save and reload,
+recreates the stdin receipt and verifies that the saved bytes do not change.
+
+That intermediate run initially used the invalid fixture design value `light`.
+Before its second Test, Settings explicitly selected and saved AtlantaFX Primer
+Light, and the compact AI Manager was reopened with the visibly light palette.
+Its failed retest is retained as an unresolved intermediate result, not counted
+as successful acceptance. The final run starts directly with the correct
+`atlantafx-primer-light` value and needs no theme correction.
+
+- [Intermediate result and saved-profile defect](target/verification/20261128-real-codex-cli-fixed/native-results.json) · [Rejected unchanged saved profile](target/verification/20261128-real-codex-cli-fixed/light-saved-profile-review-rejected.jpg) · [Preliminary theme correction](target/verification/20261128-real-codex-cli-fixed/native-setup-correction.json)
+
+In the final native run, program inspection and approval started no CLI.
+Only the separate fixed Test launched Codex and displayed a successful response
+within the unchanged deadline. Finish added the profile to the draft while
+the stored configuration still contained zero profiles. Separate Command-S
+persisted one reviewed profile. After app restart, the compact Primer Light
+manager retained its name, path, empty optional model and reviewed arguments,
+with no new CLI process. Explicit Test then launched the second Codex process
+and displayed a successful response. The saved configuration SHA-256 remained
+`b79893914a750355835cbe5c2041ea283a782a22aeafe3da5457f3160911a824`.
+Both apps exited with status zero, and both CLI processes and private request
+directories were gone. The acceptance-only startup guard was removed from
+source immediately after each native build.
+
+- [Final native acceptance and scope](target/verification/20261128-real-codex-cli-reopen/native-results.json) · [Checkpoint receipts](target/verification/20261128-real-codex-cli-reopen/native-checkpoints.json) · [Actual CLI arguments and working directories](target/verification/20261128-real-codex-cli-reopen/native-cli-processes.json)
+- [Normal successful real test](target/verification/20261128-real-codex-cli-reopen/normal-real-codex-test-success.jpg) · [Finish before Save](target/verification/20261128-real-codex-cli-reopen/normal-finish-before-parent-save.jpg) · [Separate Save](target/verification/20261128-real-codex-cli-reopen/normal-separate-parent-save.jpg)
+- [Primer Light reopen without execution](target/verification/20261128-real-codex-cli-reopen/light-reopened-without-new-cli-request.jpg) · [Successful real saved-profile retest](target/verification/20261128-real-codex-cli-reopen/light-real-codex-test-success.jpg)
+
+### Automated verification and cleanup
+
+The final workspace run passed **5,357 tests, 0 failed and 243 ignored** with
+four threads. Strict workspace/all-targets Clippy with `-D warnings`, formatting
+and diff checks passed. The separately enabled live OpenSSH same-pane
+Run/Ask/Planning regression also passed, retaining independent reviews and
+rejecting stale approvals after worker release. That one test is outside the
+workspace total. The tally uses the last summary per Cargo target, excluding
+two nested exact-helper summaries already included in the main target's
+4,685 passed and 213 ignored. The two cfg-gated harness=false targets on macOS
+count no passing tests. Existing vendored deprecation and large-unwind-table
+linker warnings retain their prior scope.
+
+The final native and fully tested 2,872-file source snapshots are identical.
+Across this increment, three Rust files and README changed; the plan and this
+parity record document the result separately. The earlier successful automated
+run predates the saved-profile fix and is retained with its partial native
+result. Initial process snapshots omit unrelated command arguments, and the
+redaction receipts retain their original and retained hashes.
+
+- [Final commands and exits](target/verification/20261128-real-codex-cli-reopen/checks.json) · [Full workspace tally](target/verification/20261128-real-codex-cli-reopen/workspace-summary.json) · [Same-pane SSH regression](target/verification/20261128-real-codex-cli-reopen/ssh-concurrent-modes.log) · [Combined source scope](target/verification/20261128-real-codex-cli-reopen/combined-source-scope.json)
+
+After all checks and native runs ended, development cleanup removed 7,908 files
+and 4.9 GiB; release cleanup removed zero files. All eight recorded private
+roots and all recorded owned processes were absent, with no remaining external
+`kortty.*` directory. The checkout measured 625 MiB, including 568 MiB in
+`target`. The retained Metal, CPU and MLX runtime archives and their checksum
+sidecars still match their recorded identities. No release package was built.
+[Cleanup and retained archives](target/verification/20261128-real-codex-cli-reopen/cleanup.json) · [Final evidence checksums](target/verification/20261128-real-codex-cli-reopen/evidence.sha256)
+
+## November 28 native knowledge folder-root replacement
+
+The designated Apple Silicon Mac passed the remaining native same-path
+folder replacement case with Normal at 1120 × 800 and AtlantaFX Primer Light
+at 760 × 480. A private loopback HTTP fixture returned constant normalized
+two-dimensional embeddings for synthetic text. This verifies the native
+approval and persistence lifecycle, not a real embedding model, provider or
+semantic quality. Windows testing remains deferred. Other source formats,
+large corpora, permission and scan races, other designs and release packages
+remain separate gates.
+
+### Separate folder and destination approvals
+
+The fixture seeded one manual folder manifest with two eligible text files,
+without Automatic folder approval or an approved embedding destination. Native
+Sync mode selected Automatic and triggered a folder review. Approving its
+files and separately saving the manager persisted the directory identity and
+reviewed options but sent no requests and created no index. Approving the
+Automatic embedding destination changed only the draft; the saved profile
+hash remained unchanged and no request was sent. Separate Command-S then
+sent one batch containing exactly the two original texts and published one
+index. The hidden file, `.gitignore` and its excluded file were skipped.
+
+### Same path and different directory identity
+
+The controller renamed the original directory aside and placed a different
+directory at its exact path, retaining identical `.gitignore` bytes and
+reviewed options. The native source row showed Review required and retained
+two files/two chunks. Checkpoints verified the different device/inode pair,
+unchanged saved profile and manifest, identical index bytes and no second
+embedding request. Restoring the original directory identity returned the
+persisted source outcome to Checked without changing the index or sending
+anything. Replacing it again with the same new directory required review
+again.
+
+Native Advanced source settings and Review files showed two eligible files,
+three skipped files and one removed file. Approve folder files changed only
+the draft: the original saved approval, manifest, index and request count
+remained intact. Separate Save recorded the new identity and manifest, sent
+exactly its two new texts and replaced the index. The old-only passage was
+absent from the published index.
+
+### Compact restart, Discard and search
+
+The first app exited with status zero. A compact Primer Light restart retained
+the new scope and index without another embedding request. A third directory
+at the same path again produced Review required while preserving that saved
+index. Approving its review and closing AI Manager displayed the separate
+unsaved-change decision. Discard retained the previous saved profile, manifest
+and index and sent no new text. Reopening still required review. Only a fresh
+review, approval and separate Save admitted the third directory, embedded its
+two eligible texts and replaced the index.
+
+Entering a query and pressing Return without query consent sent nothing.
+Checking the separate consent box also sent nothing. Explicit Search then
+sent only the query and displayed two passages from the current directory;
+neither earlier corpus remained in the published index. Search changed
+neither saved configuration nor index bytes. The wire phase label for that
+last request remains query-consent-only because labels persist until the next
+controller checkpoint; checkpoint 16 predates the request and records exactly
+three requests, while checkpoint 17 records the fourth after Search.
+The second app also exited with status zero and the HTTP server stopped.
+
+- [Native acceptance and limits](target/verification/20261128-knowledge-root-replacement/native-results.json) · [Contract verifier](target/verification/20261128-knowledge-root-replacement/verify_contract.py) · [Exact embedding/query wire](target/verification/20261128-knowledge-root-replacement/embedding-wire.json)
+- [Normal replacement blocked](target/verification/20261128-knowledge-root-replacement/03-normal-replacement-blocked.jpg) · [Normal renewed approval before Save](target/verification/20261128-knowledge-root-replacement/07-replacement-a-draft.json) · [Original identity restored](target/verification/20261128-knowledge-root-replacement/05-original-identity-restored.json)
+- [Primer Light retained index](target/verification/20261128-knowledge-root-replacement/08-light-index-restored.jpg) · [Discard decision](target/verification/20261128-knowledge-root-replacement/12-light-discard-confirmation.jpg) · [Discard preserved saved scope](target/verification/20261128-knowledge-root-replacement/12-light-draft-discarded.json) · [Current-directory search results](target/verification/20261128-knowledge-root-replacement/16-light-current-root-query-results.jpg)
+
+### Verification basis and cleanup
+
+All 17 native checkpoints and the exact four-request wire passed the contract
+verifier. The 2,872-file source snapshot matches the latest fully tested
+November 28 Codex CLI retest snapshot, and an after-run audit confirms no
+production source changes. The temporary guarded private-profile startup hook
+was restored immediately after the native build; an unconfigured launch exited
+with status zero. The native build retained the already recorded large-unwind
+linker warning. The existing root/ignore approval regression is covered by the
+unchanged full suite: 5,357 passed, zero failed and 243 ignored with four threads,
+strict workspace/all-targets Clippy and a separately passed live SSH
+Run/Ask/Planning regression. Those checks were not redundantly rerun for this
+unchanged source. Formatting and diff checks were run again for this increment.
+
+Development cleanup removed 4,051 files and 2.5 GiB after both apps and the
+server stopped; release cleanup removed zero files. All three recorded scratch
+roots and four recorded owned processes were absent. No external `kortty.*`
+directory remained, and the native test binary was removed. The checkout
+measured 627 MiB, including 571 MiB in `target`. The retained Metal, CPU and MLX
+runtime archives and their checksum sidecars still matched their recorded
+identities. No release package was built.
+[Checks and cleanup commands](target/verification/20261128-knowledge-root-replacement/checks.json) · [Cleanup and retained archive identities](target/verification/20261128-knowledge-root-replacement/cleanup.json) · [Evidence checksums](target/verification/20261128-knowledge-root-replacement/evidence.sha256)
+
+## November 28 native knowledge folder file capacity
+
+This Apple Silicon desktop passed the native folder file-count boundary in
+Normal at 1120 × 800, with compact AtlantaFX Primer Light restart and review
+checks at 760 × 480. The corpus contains 5,000 synthetic 39-byte text files,
+195,000 source bytes in total. A private loopback service returns constant
+normalized two-dimensional vectors. This establishes the file-count, approval,
+persistence and recovery lifecycle. Real embedding models/providers, semantic
+quality, performance, the 500-MiB aggregate byte limit, large individual
+sources, PDF formats, permission/scan races, other designs and release packages
+remain separate. Windows remains user-deferred.
+
+### Legacy scope and refused overflow
+
+The private fixture seeded two files and an older Automatic folder approval
+without the large_corpus field, using the real directory identity and a
+128-byte per-file limit. The embedding destination was initially unapproved.
+Native destination approval alone sent nothing and left the saved profile
+unchanged. Separate Save enabled one batch with the two original texts and
+published the initial two-passage index. This is a deliberately seeded legacy
+configuration, not a backup produced by an older binary.
+
+Adding files through doc-05000.txt produced 5,001 on disk. The old background
+approval reported Unavailable while retaining the saved two-file manifest,
+profile and index, without further embedding requests. Native Advanced source
+settings followed by Review files refused the folder with the store file-limit
+error; no partial review could be approved. Removing the extra file left
+exactly 5,000 on disk, while the saved legacy approval and two-passage index
+remained unchanged until a new explicit review.
+
+### Forty-page review and separate Save
+
+The successful review showed 5,000 ready, zero skipped and zero removed, with
+40 pages of 128 rows. Normal advanced from page 1 through page 40, showing
+doc-04999.txt on the last page. The last Next page action was disabled;
+Previous and Next returned through the page boundary without approval.
+Discard review retained the exact saved profile, legacy approval, manifest,
+index bytes and single initial request. A fresh review returned to page 1.
+Approve folder files still changed only the draft; the stored profile and
+index remained unchanged with no additional requests.
+
+Separate Command-S persisted large_corpus: true and all 5,000 exact file
+names/digests, retaining the independently reviewed embedding destination.
+The service then received exactly the 5,000 corpus texts in 313 batches of
+at most 16 inputs, in addition to the initial two-text batch. The native row
+showed Ready and 5,000 files/5,000 chunks. The single published snapshot was
+702,279 bytes and contained exactly records 00000 through 04999. This check
+does not claim cross-scope vector reuse: all 5,000 texts were sent for the
+newly saved scope.
+
+A seven-click UI automation batch completed to page 9 but exceeded the tool
+MRTR limit, and the tool session reset. Rebinding the same running app showed
+page 9; smaller batches continued to page 40. The native app, private profile
+and service were not restarted for that recovery.
+
+### Compact restart, retained search and recovery
+
+After the Normal app exited with status zero, compact Primer Light reopened
+the unchanged 5,000-file manifest and index without new requests. Its native
+review showed 40 pages; Next and Previous worked at the minimum manager size.
+Discarding the repeated review changed neither persisted data nor request
+count. Adding the 5,001st file again reported Unavailable and retained all
+5,000 published passages and the exact configuration/index hashes.
+
+While that overflow remained present, entering a query and pressing Return
+without search consent sent nothing. Consent alone also sent nothing. Explicit
+Search sent only the query, the 315th total request, and returned five saved
+passages with line citations. The overflow file was never embedded. The
+constant vectors intentionally do not establish semantic ranking quality.
+Removing the extra file returned the persisted source outcome to Checked and
+the native row to Ready without new embedding requests or changes to the
+index or saved configuration. The compact app also exited with status zero;
+the fixture HTTP server stopped.
+
+- [Native result and scope](target/verification/20261128-knowledge-file-capacity/native-results.json) · [Contract verifier](target/verification/20261128-knowledge-file-capacity/verify_contract.py) · [Exact request wire](target/verification/20261128-knowledge-file-capacity/embedding-wire.json)
+- [5,001-file refusal](target/verification/20261128-knowledge-file-capacity/03-normal-5001-file-review-refused.jpg) · [First review page](target/verification/20261128-knowledge-file-capacity/04-normal-review-page-01.jpg) · [Last page and file](target/verification/20261128-knowledge-file-capacity/06-normal-review-page-40.jpg) · [Approval before Save](target/verification/20261128-knowledge-file-capacity/07-expanded-approval-draft.json)
+- [Published 5,000-file index](target/verification/20261128-knowledge-file-capacity/09-normal-5000-file-index-published.jpg) · [Compact reopened index](target/verification/20261128-knowledge-file-capacity/10-light-5000-file-index-reopened.jpg) · [Compact page 2](target/verification/20261128-knowledge-file-capacity/12-light-review-page-02.jpg)
+- [Retained index during overflow](target/verification/20261128-knowledge-file-capacity/14-light-5001-file-pause.jpg) · [Search of saved passages](target/verification/20261128-knowledge-file-capacity/17-light-retained-index-query-results.jpg) · [Ready after recovery](target/verification/20261128-knowledge-file-capacity/18-light-capacity-restored.jpg)
+
+### Verification basis and cleanup
+
+The verifier passed all 16 checkpoints, the exact 315-request wire, saved
+manifest names and digests, index record coverage, approval and Save boundaries,
+source outcomes and unchanged configuration/index hashes. All 2,872 source
+files match the latest fully tested November 28 snapshot; no production code
+changed. The acceptance-only private-profile hook was restored immediately
+after the native build, and a launch without that override exited zero.
+The build retains the previously recorded vendored deprecation and large-unwind
+linker warnings. All 71 sealed files from the automated basis were reverified.
+That unchanged basis passed 5,357 tests with zero failures and 243 ignored,
+strict workspace/all-targets Clippy and a separately enabled same-pane SSH
+Run/Ask/Planning regression. Full tests and Clippy were not repeated for
+unchanged source. Formatting and diff checks passed again for this increment.
+[Verified automated basis](target/verification/20261128-knowledge-file-capacity/automated-basis.json)
+
+After both apps and the service stopped, development cleanup removed 4,051
+files and 2.5 GiB; release cleanup removed zero files. All three recorded
+scratch roots and four recorded owned processes were absent. No external
+`kortty.*` directory or native test binary remained. The checkout measured
+631 MiB, including 575 MiB in `target`. The retained Metal, CPU and MLX archives
+and their checksum sidecars still matched their recorded identities. No
+release package was built.
+[Checks and cleanup commands](target/verification/20261128-knowledge-file-capacity/checks.json) · [Cleanup and retained packages](target/verification/20261128-knowledge-file-capacity/cleanup.json) · [Evidence checksums](target/verification/20261128-knowledge-file-capacity/evidence.sha256)
+
+## November 28 native managed embeddings and new-store source flow
+
+The real managed-embedding acceptance exposed a new-store source-dialog defect
+before any model inference was requested. After selecting a folder in the
+native file panel, an empty child remained over the actual review in AI Manager.
+The initial run is retained as incomplete; it saved no store and performed no
+embedding inference. Both the private profile and its verified Nomic weights
+were removed after a clean application exit.
+
+The new-store source flow now retains its child title, height and content
+through native selection, scan, retry and folder review. Its source content
+scrolls within the child and its actions participate in keyboard navigation.
+The regression drives both individual-file and folder selection through real
+manager actions and widgets, at normal and minimum child sizes, covering
+approval, cancellation, stale replies, unchanged embedding consent and no
+persistence before the separate manager Save.
+[Initial native failure](target/verification/20261128-real-managed-embeddings/baseline-results.json) · [Blank child](target/verification/20261128-real-managed-embeddings/03-normal-blank-child-after-native-folder-selection.jpg) · [Review behind the child](target/verification/20261128-real-managed-embeddings/04-normal-review-behind-blank-child.jpg)
+
+### Automated verification
+
+The new source-dialog regression passed separately. The intermediate workspace
+suite then passed
+**5,358 tests, zero failed and 243 ignored**, using four threads. Strict
+workspace/all-targets Clippy with -D warnings, formatting and diff checks
+passed. The separately enabled live OpenSSH Run/Ask/Planning regression passed
+with independent approvals and renewed approval after worker contention; it
+is outside the workspace total. The tally takes the final summary per Cargo
+target and excludes two earlier exact-helper summaries already counted in
+the main target, which passed 4,686 tests with 213 ignored. The two macOS
+cfg-gated harness=false targets count no passing tests. Existing vendored
+deprecation and large-unwind linker warnings retain their prior scope.
+
+The source audit records exactly three files changed since the previous
+2,872-file tested snapshot: the source inventory view, knowledge settings view
+and its source keyboard regression. Windows testing remains deferred. This
+intermediate source basis precedes the shutdown fix and final verification below.
+[Full checks](target/verification/20261128-real-managed-embeddings-fixed/checks.json) · [Workspace tally](target/verification/20261128-real-managed-embeddings-fixed/workspace-summary.json) · [Source scope](target/verification/20261128-real-managed-embeddings-fixed/source-change-scope.json) · [Separate SSH regression](target/verification/20261128-real-managed-embeddings-fixed/ssh-concurrent-modes.log)
+
+### Real embedding result and native Quit failure
+
+The first corrected native run passed the new-store folder review in Normal.
+Approval added the store and folder only to the draft. Embedding consent alone
+started no model and sent no request. Explicit Rebuild index used the signed
+Metal runtime and pinned Nomic Embed Text v1.5 Q8 model, returning three distinct
+normalized vectors of 768 dimensions. The index remained in memory until the
+separate manager Save published the store and three-passage snapshot. A freshly
+consented query ranked the SSH runbook first at 0.834; profile and index bytes
+remained unchanged.
+
+This intermediate run is still partial: after native Command-Q, the application
+exited zero but its llama-server continued sleeping under parent PID 1. A
+120-second restart check still found PID 29286. The test recorded its exact
+private-profile executable, then explicitly sent SIGTERM and confirmed it was
+gone before closing the second app and removing the private weights/profile.
+The full 5,358-test result belongs to the source-dialog fix before the subsequent
+shutdown change, not to completed end-to-end acceptance.
+
+AppKit can terminate the process when the delayed native Quit is accepted,
+without returning from the event loop to the cleanup in main. Application
+startup now defers ExitReady until the managed runtime shutdown future finishes;
+duplicate ready events do not bypass that wait or start cleanup again. A
+controlled regression holds the cleanup pending and checks the final ready
+message only after completion. The completed verification for this additional
+fix follows below.
+[Intermediate native scope](target/verification/20261128-real-managed-embeddings-fixed/native-results.json) · [Native shutdown failure and explicit cleanup](target/verification/20261128-real-managed-embeddings-fixed/shutdown-failure.json) · [Real source/query observer](target/verification/20261128-real-managed-embeddings-fixed/embedding-observer.jsonl) · [Real ranked query](target/verification/20261128-real-managed-embeddings-fixed/09-normal-real-query-ranked-ssh-first.jpg)
+
+### Final source verification
+
+After the native shutdown fix, the full workspace suite passed **5,359 tests,
+zero failed and 243 ignored**, using four threads. Strict workspace/all-targets
+Clippy with -D warnings, formatting and diff checks passed. The separate live
+OpenSSH same-pane Run/Ask/Planning regression passed again, including independent
+approvals and renewed approval after worker contention; it remains outside the
+workspace total. The main target passed 4,687 tests with 213 ignored. The tally
+again excludes the two nested helper summaries and counts no passing tests for
+the two macOS-inapplicable harness=false targets.
+
+All 2,872 native-build source hashes match the final tested source and restored
+checkout. Exactly four files changed since the earlier 5,357-test basis: the
+three source-dialog files and src/startup.rs. The guarded private-profile and
+read-only request/vector observation hooks were restored immediately after the
+native build. The guarded executable also exited zero without the override.
+[Final checks](target/verification/20261128-real-managed-embeddings-exit/checks.json) · [Final tally](target/verification/20261128-real-managed-embeddings-exit/workspace-summary.json) · [Source scope](target/verification/20261128-real-managed-embeddings-exit/source-change-scope.json) · [Separate same-pane regression](target/verification/20261128-real-managed-embeddings-exit/ssh-concurrent-modes.log)
+
+### Final real-model native acceptance
+
+The final repetition used the retained signed Metal llama-b11727-kortty2 runtime
+and the official Nomic Q8 GGUF at revision
+0188c9bf409793f810680a5a431e7b899c46104c: 146,146,432 bytes, SHA-256
+3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7.
+The pinned official metadata, download and imported weights agree. Production
+signed-import and model-registration APIs provisioned the private profile; this
+does not establish native installation-wizard acceptance. The three English
+source documents explicitly contain search_document: and the query contains
+search_query:, as required by the [official Nomic model card](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF).
+Automatic task-prefix insertion is not claimed.
+
+Normal retained a titled, populated Create knowledge store child after the
+native folder chooser. Tab/Space approved its three ready files. Source approval
+and model consent alone persisted nothing and sent no inference. Explicit
+Rebuild index produced three distinct normalized 768-dimensional vectors in
+memory. Separate Command-S saved one store and its 9,888-byte, three-passage
+index. Search without consent sent nothing; consent alone sent nothing; explicit
+Search sent only the query and ranked the SSH runbook first at 0.834, followed
+by bread at 0.366 and garden at 0.355.
+
+With that model resident, Cancel in the native terminal Quit review preserved
+the app and worker. A new Command-Q required fresh approval. Continue exited
+zero and stopped PID 34211 before the compact Primer Light app reopened. The
+reopened store and index had identical hashes and no model process or extra
+inference. New compact folder and individual-file drafts showed populated
+review children and were cancelled without changing the stored data. The folder
+child was 440 pixels wide; an attempted edge drag did not reduce its review
+height. Native minimum-height coverage is therefore not claimed. Automated
+minimum-size widget coverage remains separate. Escape closed the folder child
+and exposed the pending review in AI Manager; explicit parent Cancel discarded
+that draft. The file review was cancelled directly with its Cancel button.
+
+Freshly consented Search reused the saved index and started PID 35057 only for
+the query. Stop selected ended that worker. With consent cleared, no search was
+sent; fresh consent alone also started nothing. Explicit Search then started
+PID 35412 and again ranked the SSH runbook first. Final native Quit exited zero
+and reaped that resident worker before fixture cleanup. No manual process kill
+was used in this final run.
+
+The verifier checks 19 checkpoints, exactly four actual inference requests
+(one three-text source batch and three single-query requests), matching real
+response vectors and saved index entries, unchanged saved configuration/index
+bytes after Save, three distinct model processes and their termination, and the
+2,872 matching source hashes. The read-only observer records requests after
+authorization and validated real responses; it substitutes no response and
+changes no routing or approval behavior. Runtime properties and arguments
+identify an actual loopback Metal llama-server with mean embedding pooling.
+This bounded example does not establish general semantic quality, performance,
+other models/providers, larger sources, the previously synthetic recovery
+sequences, or Windows acceptance.
+
+- [Final native result](target/verification/20261128-real-managed-embeddings-exit/native-results.json) · [Contract verifier](target/verification/20261128-real-managed-embeddings-exit/verify_native.py) · [Pinned inputs](target/verification/20261128-real-managed-embeddings-exit/input-identities.json)
+- [Retained source-review child](target/verification/20261128-real-managed-embeddings-exit/02-normal-folder-child.jpg) · [Draft before Save](target/verification/20261128-real-managed-embeddings-exit/03-real-index-draft.json) · [Published index](target/verification/20261128-real-managed-embeddings-exit/published-index.json)
+- [Ranked real query](target/verification/20261128-real-managed-embeddings-exit/05-real-search-results.jpg) · [Reopen without a worker](target/verification/20261128-real-managed-embeddings-exit/09-light-reopened.json) · [Compact folder child](target/verification/20261128-real-managed-embeddings-exit/07-compact-folder-review.jpg) · [Compact file child](target/verification/20261128-real-managed-embeddings-exit/08-compact-file-review.jpg)
+- [Post-Stop query](target/verification/20261128-real-managed-embeddings-exit/10-post-stop-real-query.jpg) · [Runtime process lifetimes](target/verification/20261128-real-managed-embeddings-exit/native-runtime-processes.json) · [Native cleanup before wrapper removal](target/verification/20261128-real-managed-embeddings-exit/native-cleanup.json)
+
+### Final cleanup and retained evidence
+
+After both native apps exited and all three model processes stopped, formatting
+and diff checks passed again. Development cleanup removed the temporary build
+outputs; release cleanup removed no files. Nine earlier recorded scratch roots
+and 26 recorded owned processes were absent. The final cleanup wrapper's own
+root was checked after it returned. No kortty.* directory remained in the
+external test locations. Private Nomic weights, extracted runtime and app copies
+were removed; all three retained runtime archives and their checksum sidecars
+still match the recorded Metal, CPU and MLX identities. Both earlier evidence
+sets, 37 baseline files and 71 intermediate files, were reverified unchanged.
+The checkout measured 638 MiB, including 582 MiB in target. No release package
+was built. Windows testing remains deferred.
+[Final commands](target/verification/20261128-real-managed-embeddings-exit/final-checks.json) · [Cleanup and retained archives](target/verification/20261128-real-managed-embeddings-exit/cleanup.json) · [Final external audit](target/verification/20261128-real-managed-embeddings-exit/final-audit.json) · [Evidence checksums](target/verification/20261128-real-managed-embeddings-exit/evidence.sha256)
+
+## November 28 real managed embedding source and model recovery
+
+### Basis and separate automatic approvals
+
+This Apple Silicon desktop continued the bounded real-model acceptance with the
+same signed Metal llama-b11727-kortty2 runtime and pinned Nomic Embed Text v1.5 Q8
+GGUF. The official pinned metadata, downloaded bytes and imported weights again
+agree at 146,146,432 bytes and SHA-256
+3e24342164b3d94991ba9692fdc0dd08e3fd7362e0aacc396a9a5c54a544c3b7.
+Sources and the query explicitly include Nomic task prefixes. Production import
+APIs provisioned the model; native installation-wizard and automatic-prefix
+acceptance remain separate. There was no synthetic embedding service.
+
+The fixture seeded a manual three-file store based on the previous native
+configuration, with fresh private paths/model identity and no index or automatic
+model approval. The first seed used an invalid nonhex store ID. The app correctly
+refused it; that attempt exited zero without starting a model and its root was
+removed. After correcting the fixture to a valid 32-character ID, the same
+hash-verified native binary was reused in a new wrapper root. No application
+source was changed for this correction.
+
+In Normal at 1120 × 800 content size, choosing Automatic opened a separate folder
+review. Approval alone retained the saved manual configuration. Separate Save
+persisted the folder rules but started no model. Approve automatic embedding
+destination also remained draft-only. Its own separate Save enabled the first
+real inference batch, containing exactly the three approved source texts. The
+ordinary source/search consent checkbox remained unchecked throughout these
+background approvals.
+[Automatic review](target/verification/20261128-managed-embedding-recovery/01-automatic-folder-review.jpg) · [Saved rules without model approval](target/verification/20261128-managed-embedding-recovery/02-automatic-saved-no-destination.json) · [Destination before Save](target/verification/20261128-managed-embedding-recovery/03-destination-draft.json) · [Initial real index](target/verification/20261128-managed-embedding-recovery/03-initial-real-automatic-index.jpg)
+
+### Permitted updates and renewed folder boundaries
+
+Changing the SSH runbook and adding an incident text embedded exactly those two
+texts and published four passages. The unchanged bread/garden vectors were
+retained exactly. Changing .gitignore to exclude garden and adding a new text
+then produced Review required. The saved configuration, four-passage index and
+two-request count stayed unchanged through scanning and renewed folder approval.
+The native review showed four ready, two skipped and one removed. Separate Save
+published the new folder authority and a four-text real embedding batch. The new
+index includes bread, incident, renewed and SSH passages; garden and .gitignore
+are absent. The two skipped entries account for the Warning row and completed
+Checked outcome with two problems.
+[Permitted four-passage update](target/verification/20261128-managed-embedding-recovery/04-permitted-edit-add-four-passages.jpg) · [Changed rules pause](target/verification/20261128-managed-embedding-recovery/05-ignore-change-review-required.jpg) · [Renewed review](target/verification/20261128-managed-embedding-recovery/06-renewed-folder-review.jpg) · [Approved but unsaved](target/verification/20261128-managed-embedding-recovery/08-renewed-approved-draft.json) · [Published renewed scope](target/verification/20261128-managed-embedding-recovery/09-renewed-index-published.json)
+
+### Actual model unavailability and restoration
+
+Stop selected ended the resident model. The fixture then temporarily renamed
+only its private model.gguf and edited the SSH source. The native automatic
+summary reported that the managed model was unavailable, with OS error 2. It
+started no replacement model and sent no inference. The saved manifest and
+published index remained byte-identical; the persisted last completed source
+outcome remained Checked with the two prior skipped entries. This does not claim
+a persisted Error outcome for an early model-resolution failure.
+
+Restoring the exact hash-verified weight file let the next automatic attempt
+start a new actual Metal process and embed only the changed SSH text. Publication
+updated its digest and vector while retaining the other three passages/vectors.
+No extra user approval was needed because the saved source rules and automatic
+model identity were unchanged. This tests missing/restored local model assets,
+not an HTTP 503 or interrupted streaming response.
+[Native missing-model summary](target/verification/20261128-managed-embedding-recovery/08-real-model-unavailable-retained-index.jpg) · [Unchanged publication during failure](target/verification/20261128-managed-embedding-recovery/11-model-unavailable-retains-index.json) · [Recovered publication](target/verification/20261128-managed-embedding-recovery/12-model-restored-publishes.json)
+
+### Missing folder, compact restart and guarded search
+
+Moving the same corpus directory aside produced Unavailable while retaining the
+saved manifest and all four passages with no additional inference. Native Quit
+exited zero and reaped the model before restart. Primer Light at 760 × 480
+reopened the identical configuration/index and persisted Unavailable outcome
+without starting a model.
+
+Entering a query and pressing Return without individual consent sent nothing.
+Consent alone also started nothing. Explicit Search while the folder was still
+missing correctly refused before embedding the query. The initial fixture
+expectation assumed that retaining the snapshot permits offline retrieval; the
+source inspection corrected that assumption. Index::query_vector deliberately
+checks current reviewed source bytes and digests before inference, with further
+digest checks after it. The existing source-integrity regression also refuses
+stale originals. No validation was removed. The obsolete response wait was
+stopped explicitly and recorded; the rejected request changed no saved data.
+
+Restoring the original directory returned the completed outcome to Checked with
+the two expected skipped inputs, without re-embedding or changing saved hashes.
+A newly explicit Search then sent only the query and ranked the updated SSH
+runbook first at 0.743, followed by incident at 0.585, renewed at 0.522 and bread
+at 0.346. The ignored garden passage was absent. Search retained the exact
+configuration and index bytes. Final native Quit exited zero and reaped this
+third model process before wrapper cleanup.
+[Missing folder retains four passages](target/verification/20261128-managed-embedding-recovery/09-folder-unavailable-four-passages-retained.jpg) · [Compact reopen](target/verification/20261128-managed-embedding-recovery/10-light-missing-folder-reopened.jpg) · [Source-validation refusal](target/verification/20261128-managed-embedding-recovery/11-retained-query-blocked-by-missing-folder.jpg) · [Expectation correction](target/verification/20261128-managed-embedding-recovery/query-expectation-correction.json) · [Restored without re-embedding](target/verification/20261128-managed-embedding-recovery/18-folder-restored-no-reembedding.json) · [Restored ranked query](target/verification/20261128-managed-embedding-recovery/13-restored-real-query-ssh-first.jpg)
+
+### Verification scope
+
+The contract verifier passes 20 checkpoints and five real inference calls with
+3/2/4/1/1 inputs. It compares each published 768-dimensional vector with the
+actual validated model responses, including exact reuse of unchanged vectors;
+checks the renewed manifest names/digests, saved configuration/index hashes,
+source outcomes and refusal before query inference; and confirms three reaped
+model processes and two clean app exits. Runtime arguments identify the actual
+signed Metal server with mean embedding pooling. Both private native runs have
+ended and their profiles, weights and extracted runtime copies are removed.
+
+All 2,872 source hashes match the last full 5,359-passed / zero-failed /
+243-ignored workspace run, strict Clippy and separately passing same-pane SSH
+regression. Its 89 sealed evidence files were reverified. With unchanged source,
+full tests and Clippy were not repeated. The temporary profile/observer source
+hooks were restored after building. Existing native build warnings retain their
+recorded scope. This bounded recovery check does not qualify general semantic
+quality, performance, offline retrieval, HTTP/SSE interruptions, Qdrant, other
+models/providers, native installation or Windows. Windows remains deferred.
+[Native result](target/verification/20261128-managed-embedding-recovery/native-results.json) · [Verifier](target/verification/20261128-managed-embedding-recovery/verify_contract.py) · [Actual request/response observer](target/verification/20261128-managed-embedding-recovery/embedding-observer.jsonl) · [Unchanged automated basis](target/verification/20261128-managed-embedding-recovery/automated-basis.json) · [Runtime lifetimes](target/verification/20261128-managed-embedding-recovery/native-runtime-processes.json)
+
+Formatting and diff checks passed after documentation. Development cleanup
+removed 4,051 files and 2.5 GiB; release cleanup removed no files. Three
+recorded earlier scratch roots, their two corpus directories and 17 recorded
+owned processes were absent,
+followed by a check of the finalizer's root after its wrapper returned. No
+external kortty.* test directory remained. All three retained runtime archives
+and checksum sidecars still match their verified identities. The unchanged
+89-file full-test/native basis was reverified. After compacting duplicate vector
+evidence, disk usage was 641 MiB for the checkout, including 586 MiB in target.
+No release package was built.
+[Final commands](target/verification/20261128-managed-embedding-recovery/final-checks.json) · [Cleanup](target/verification/20261128-managed-embedding-recovery/cleanup.json) · [Final audit](target/verification/20261128-managed-embedding-recovery/final-audit.json) · [Evidence checksums](target/verification/20261128-managed-embedding-recovery/evidence.sha256)
+
+## November 28 native PDF source review and real managed page citations
+
+### Fixture, extraction route and unchanged source
+
+This Apple Silicon desktop continued B6 native source-format and source-change
+acceptance with the same signed Metal llama-b11727-kortty2 runtime and pinned
+Nomic Embed Text v1.5 Q8 model. The private corpus contained a two-page text PDF,
+one UTF-8 note and four deliberately rejected PDFs: AES-256 password protection,
+raster-only content, a malformed file and 129 pages against the 128-page limit.
+ReportLab generated the documents; pypdf independently checked the page count,
+text layer and protection. Poppler-rendered previews were visually inspected,
+including both later revisions of page 2. Sources and queries explicitly contain
+Nomic task prefixes; no automatic prefixing or user document was used.
+
+The guarded native profile override was placed after the existing worker
+dispatchers. This preserves the actual PDF worker route with its cleared
+environment; putting the desktop guard before dispatch would incorrectly return
+early in these children. A read-only parent observer recorded spawn/reap events
+without changing input, output, environment or protocol. The existing real-model
+observer recorded requests after authorization and validated response vectors.
+All three temporary source hooks were restored immediately after building.
+
+Five separate invocations of the actual native --knowledge-pdf-worker executable
+used an empty environment. They returned protocol statuses 0/2/3/1/4 for the
+valid/protected/image-only/malformed/page-limit fixtures, respectively. The valid
+reply contained exactly two pages with the expected text. Every invocation exited
+zero; nonzero reply statuses represent encoded extraction failures, not crashed
+processes. These probes are separate from the later native UI worker count.
+[Inputs and exact expected reasons](target/verification/20261128-native-pdf-managed-embeddings/pdf-inputs.json) · [Actual worker replies](target/verification/20261128-native-pdf-managed-embeddings/worker-protocol-probes.json) · [Generated page 2](target/verification/20261128-native-pdf-managed-embeddings/fixture-runbook-page-2.png) · [Raster-only preview](target/verification/20261128-native-pdf-managed-embeddings/fixture-image-only-page.png)
+
+### Native source review, stale approval and separate publication
+
+Normal AI Manager at 1120 × 800 created a store through its owned child and chose
+all six files in the native macOS panel. Review files showed two usable files,
+one PDF and one text, and four skipped entries with the expected extraction
+reasons. Changing the valid PDF after that scan made Add ready files refuse with
+the changed-source message. Configuration and index remained absent; no model
+process or inference started. Choose again and a fresh native multi-selection
+rescanned the current bytes, again showing two usable and four skipped.
+
+The new approval added only the two ready files to the draft. Ordinary embedding
+consent alone also saved nothing and started no model. Explicit Rebuild index
+sent exactly three inputs to the real model: the note, PDF page 1 and revised
+PDF page 2. It prepared three normalized 768-dimensional vectors in memory.
+Separate Command-S published one store and a 9,903-byte snapshot with two source
+records and three passages. The source rows distinguish File and PDF and retain
+separate 1/1 and 1/2 file/chunk counts.
+
+After clearing consent, entering a query and pressing Return dispatched nothing.
+Consent alone also dispatched nothing. Explicit Search sent only that query and
+returned PDF page 2 first at 0.839, the note at line 1 at 0.619 and PDF page 1 at
+0.366. The native result contains the correct page citations and revised SSH
+text. Saved configuration and snapshot bytes remained unchanged.
+[Mixed review](target/verification/20261128-native-pdf-managed-embeddings/01-normal-mixed-pdf-review.jpg) · [Changed PDF refuses approval](target/verification/20261128-native-pdf-managed-embeddings/02-changed-pdf-approval-refused.jpg) · [Fresh scan](target/verification/20261128-native-pdf-managed-embeddings/03-fresh-mixed-pdf-review.jpg) · [Source approval remains draft-only](target/verification/20261128-native-pdf-managed-embeddings/03-ready-files-draft.json) · [Index before separate Save](target/verification/20261128-native-pdf-managed-embeddings/05-real-pdf-index-before-save.jpg) · [Real page citations](target/verification/20261128-native-pdf-managed-embeddings/06-normal-real-pdf-page-citations.jpg)
+
+### Compact restart, rejected review and changed-PDF search guard
+
+Native Quit exited zero and reaped the first model before compact Primer Light
+reopened the identical store and snapshot without inference or model startup.
+The 760 × 480 manager showed the PDF's retained two chunks. Selecting existing
+sources for addition correctly refused their overlap. Choosing only the four
+unregistered invalid PDFs then opened Review files at 630 × 350 content size:
+zero usable, four skipped, with Add ready files disabled. Tab/Tab reached Cancel
+and Space closed the review. Stored paths, configuration, index and request count
+remained unchanged.
+
+Entering the same query without new consent sent nothing. The fixture then
+changed PDF page 2 after Save. Consent alone still started nothing, and explicit
+Search refused with source changed before embedding the query. Exact approved
+PDF bytes were restored from the private run copy; restoration alone dispatched
+nothing. Only a newly explicit Search started the second real model and returned
+the same page-2-first ranking. Neither rejected nor successful search changed
+the stored configuration or index. The later, unreviewed PDF text never entered
+the model request wire.
+
+The final CUA Quit observation timed out. Polling the same live fixture handle
+confirmed terminal exit zero, both clean app exits and the final model reaped;
+no app restart or second Quit was issued to work around the observation timeout.
+[Reopened metadata](target/verification/20261128-native-pdf-managed-embeddings/07-light-pdf-index-reopened.jpg) · [Overlap refused](target/verification/20261128-native-pdf-managed-embeddings/08-light-existing-source-overlap-refused.jpg) · [All-rejected compact review](target/verification/20261128-native-pdf-managed-embeddings/09-light-invalid-pdf-review.jpg) · [Keyboard Cancel](target/verification/20261128-native-pdf-managed-embeddings/10-light-invalid-review-cancel-focused.jpg) · [Changed PDF blocks query](target/verification/20261128-native-pdf-managed-embeddings/11-light-changed-pdf-query-refused.jpg) · [Restored page 2 result](target/verification/20261128-native-pdf-managed-embeddings/13-light-restored-page-two-first.jpg)
+
+### Verification and remaining scope
+
+The verifier passes 17 checkpoints, three actual inference calls with 3/1/1
+inputs, exact page/line locations, all saved vectors against real model responses,
+the unchanged 9,903-byte index after Save, and the source-change/refusal boundaries.
+The observer recorded 20 native UI extraction workers; every start is paired with
+a zero-status reap and an empty explicit environment. The five independent
+protocol probes are additional. Both model processes and all recorded owned
+processes are absent, and the private root with its PDFs, weights and extracted
+runtime was removed.
+
+All 2,872 source hashes match the last full 5,359-passed / zero-failed /
+243-ignored workspace run, strict Clippy and separate passing same-pane SSH
+regression. Its 89 sealed files were reverified. No production source change was
+needed, so the full suite and Clippy were not repeated. Existing native build
+warnings retain their recorded scope. This closes the bounded text-PDF review,
+page-citation and source-change cases; OCR, password entry, arbitrary PDF
+encodings, larger-source parser memory/cancellation, configured providers,
+Qdrant, model quality/performance and Windows remain separate gates. Windows
+testing remains deferred.
+[Native result](target/verification/20261128-native-pdf-managed-embeddings/native-results.json) · [Contract verifier](target/verification/20261128-native-pdf-managed-embeddings/verify_contract.py) · [Actual model wire/vectors](target/verification/20261128-native-pdf-managed-embeddings/embedding-observer.jsonl) · [Native PDF worker lifetimes](target/verification/20261128-native-pdf-managed-embeddings/pdf-worker-observer.jsonl) · [Unchanged automated basis](target/verification/20261128-native-pdf-managed-embeddings/automated-basis.json)
+
+Formatting and diff checks passed again. Development cleanup removed 4,051 files
+and 2.5 GiB; release cleanup removed zero files. Both earlier recorded scratch
+roots and 34 recorded owned processes were absent, followed by an external
+audit of the cleanup wrapper's own root and process after return. No external
+kortty.* test directory remained. The retained Metal, CPU and MLX archives and
+checksum sidecars still match their verified identities. The earlier 89-file
+full-test basis and 105-file recovery evidence set were reverified unchanged.
+Disk usage was 644 MiB for the checkout, including 588 MiB in target. No release
+package was built.
+[Final commands](target/verification/20261128-native-pdf-managed-embeddings/final-checks.json) · [Cleanup and retained archives](target/verification/20261128-native-pdf-managed-embeddings/cleanup.json) · [Final external audit](target/verification/20261128-native-pdf-managed-embeddings/final-audit.json) · [Evidence checksums](target/verification/20261128-native-pdf-managed-embeddings/evidence.sha256)
+
+## November 28 native managed vision wizard and separate image transport
+
+### Pinned assets and unchanged verification basis
+
+This Apple Silicon desktop continued the conditional managed-GGUF wizard with
+the signed Metal llama-b11727-kortty2 runtime and a real SmolVLM 256M Q8 model and
+projector. The [official pinned repository metadata](https://huggingface.co/api/models/ggml-org/SmolVLM-256M-Instruct-GGUF/revision/b9e4379657e1450d04d02eec8e345667265b0a00?blobs=true)
+identifies revision b9e4379657e1450d04d02eec8e345667265b0a00:
+
+- SmolVLM-256M-Instruct-Q8_0.gguf: 175,054,528 bytes, SHA-256 2a31195d3769c0b0fd0a4906201666108834848db768af11de1d2cef7cd35e65.
+- mmproj-SmolVLM-256M-Instruct-Q8_0.gguf: 103,769,856 bytes, SHA-256 7e943f7c53f0382a6fc41b6ee0c2def63ba4fded9ab8ed039cc9e2ab905e0edd.
+
+The pinned metadata, downloads and private imported assets agree. Production
+signed-runtime and projector-pair import APIs provisioned each private profile;
+this is not native projector-import UI acceptance. The first fixture incorrectly
+required an explicit purpose field; Chat is the omitted serialization default.
+That bootstrap-only attempt performed no model inference and its scratch root
+was removed. Correcting the fixture's default handling reused the verified
+native binary without changing product source.
+
+All 2,872 production source hashes match the last complete 5,359-passed /
+zero-failed / 243-ignored workspace run, strict Clippy and separately passing
+same-pane SSH regression. Its 89 sealed files and the 91-file native PDF record
+were reverified unchanged. Full tests and Clippy were not repeated for unchanged
+source. Guarded desktop/bootstrap code and a read-only completion observer were
+restored immediately after both acceptance builds. The API-only rebuild changed
+the temporary probe limit, leaving the native production source basis identical.
+[Pinned inputs](target/verification/20261128-native-managed-vision/input-identities.json) · [Automated basis](target/verification/20261128-native-managed-vision/automated-basis.json) · [Default-purpose correction](target/verification/20261128-native-managed-vision/default-purpose-attempt/result.json)
+
+### Native wizard, explicit Test and separate Save
+
+Normal AI Manager at 1120 × 800 selected the managed llama.cpp connection and
+registered SmolVLM pair. The Vision selector appeared only after selection and
+defaulted to Disabled. Choosing Enabled started no model and sent nothing.
+Back/Next retained the chosen model, Enabled flag and entered profile name.
+Reaching Test and finish also dispatched nothing. Only Test connection started
+the actual runtime with its --mmproj argument and sent the fixed text test.
+The model returned a nonempty acknowledgement; exact OK wording is not required
+by this connection test and the actual answer was Thank you for your feedback.
+No image was included in this native test.
+
+Finish added one profile only to the manager draft. The saved configuration
+remained byte-identical to the empty initial profile through the completed
+native test and Finish. Separate Command-S saved the default managed profile,
+its exact model identity and Vision Enabled. Native Quit exited zero and reaped
+the resident model before restart.
+[Conditional Enabled control without startup](target/verification/20261128-native-managed-vision/01-normal-vision-enabled-no-start.jpg) · [Back retains choice](target/verification/20261128-native-managed-vision/02-normal-back-retains-vision-choice.jpg) · [Successful real text test](target/verification/20261128-native-managed-vision/04-normal-real-test-succeeded.jpg) · [Finish remains draft-only](target/verification/20261128-native-managed-vision/04-finished-unsaved-profile.json) · [Vision before separate Save](target/verification/20261128-native-managed-vision/06-normal-vision-draft-before-save.jpg) · [Saved profile](target/verification/20261128-native-managed-vision/05-profile-saved-enabled.json)
+
+### Compact restart, cancellation and keyboard scope
+
+Primer Light at 760 × 480 reopened the same saved identity and Enabled flag
+without model startup or a new request. In a separate new wizard, a pointer-open
+Vision menu followed by End/Escape retained Disabled. Explicit Tab entry then
+reached Vision; Space/End/Enter selected Enabled. Back/Next retained it, and
+Cancel discarded the entire new wizard. The saved profile count, configuration
+hash and single prior request remained unchanged. The explicitly requested
+saved-profile Test then succeeded with a second real text-only request. Native
+Stop selected ended that second model. Closing the app exited zero.
+
+The keyboard scope is deliberately limited: immediately pressing Space after the
+pointer-open menu's Escape did not reopen it. Tab entered Search, then three
+further Tabs reached Vision and keyboard selection worked. Immediate pointer-to-
+keyboard re-entry therefore remains an open focus observation for investigation;
+this run does not close that path or claim all selector behavior is accepted.
+[Saved Enabled after restart](target/verification/20261128-native-managed-vision/07-light-saved-vision-enabled.jpg) · [Escape retains Disabled](target/verification/20261128-native-managed-vision/08-light-vision-menu-escape-keeps-disabled.jpg) · [Explicit Tab/keyboard Enabled](target/verification/20261128-native-managed-vision/09-light-keyboard-vision-enabled.jpg) · [Cancel retains saved profile](target/verification/20261128-native-managed-vision/07-light-wizard-cancelled.json) · [Saved-profile test](target/verification/20261128-native-managed-vision/12-light-saved-profile-test-succeeded.jpg) · [Native Stop](target/verification/20261128-native-managed-vision/13-light-model-stopped.jpg) · [Open follow-ups](target/verification/20261128-native-managed-vision/known-followups.json)
+
+### Separate real image API probes
+
+After the GUI apps ended, the first API-only probe used a 64-token limit below
+the application's 256-token minimum. It was refused before any image inference.
+The GUI checks remain valid independently of this fixture error. The corrected
+API-only build used 256 tokens and a fresh private registration with the same
+hash-verified model/projector assets. Its model ID differs from the GUI profile;
+it is not presented as a native image-analysis workflow or a retest of the saved
+GUI registration.
+
+The production Client with Vision Disabled refused the generated PNG input.
+With Enabled, it sent exactly two image requests containing the original
+512 × 512 RGB PNG bytes, one red and one blue, through the signed Metal runtime.
+The accepted responses were Red and Blue. Both requests carry the same explicit
+color question and 256-token limit; no disabled request reached the wire. The
+probe shut down its model before returning. This establishes the bounded image
+transport and projector integration, not general visual quality or performance.
+[Corrected API result](target/verification/20261128-native-managed-vision/api-retest/vision-probe-results.json) · [Exact API payloads and parsed answers](target/verification/20261128-native-managed-vision/api-retest/chat-observer.jsonl) · [Probe correction and registration scope](target/verification/20261128-native-managed-vision/api-expectation-correction.json) · [Generated image identities](target/verification/20261128-native-managed-vision/vision-inputs.json)
+
+### Verification and remaining acceptance
+
+The verifier passes ten GUI checkpoints, the exact two native fixed-test requests,
+separate image requests/answers and PNG hashes, preserved configuration hashes
+through Finish/Save/restart/Cancel/retest, three actual model processes and their
+termination, and all 2,872 unchanged source hashes. The second GUI process and
+the API process reported vision=true in runtime properties. Properties were not
+captured for the first GUI process; its actual projector launch arguments and
+successful text response remain recorded. This limitation is retained explicitly.
+The GUI fixture's nonzero wrapper result belongs to the rejected API-only token
+limit, while both native apps exited zero. The corrected API wrapper exited zero.
+All private profiles, model weights, projectors and runtime copies were removed.
+
+The native screenshot capture/review/analysis workflow, native projector import,
+immediate keyboard reopening after pointer/Escape, other models/providers,
+quality/performance and Windows remain separate work. Windows testing remains
+deferred.
+[Result and exact scope](target/verification/20261128-native-managed-vision/native-results.json) · [Contract verifier](target/verification/20261128-native-managed-vision/verify_contract.py) · [Native runtime lifetimes](target/verification/20261128-native-managed-vision/native-runtime-processes.json) · [API runtime lifetime](target/verification/20261128-native-managed-vision/api-retest/runtime-processes.json) · [Verification notes](target/verification/20261128-native-managed-vision/verification-notes.json)
+
+Formatting and diff checks passed. Development cleanup removed 4,051 files and
+2.5 GiB; release cleanup removed no files. Four earlier recorded scratch roots
+and 16 recorded owned processes were absent. The cleanup wrapper's own root and
+process were checked after it returned. No external kortty.* test directory
+remained. The retained signed Metal, CPU and MLX archives and checksum sidecars
+still match their verified identities. The 89-file full-test basis and 91-file
+PDF evidence set were reverified unchanged. Disk usage was 646 MiB for the
+checkout, including 591 MiB in target. No release package was built.
+[Final commands](target/verification/20261128-native-managed-vision/final-checks.json) · [Cleanup](target/verification/20261128-native-managed-vision/cleanup.json) · [Final external audit](target/verification/20261128-native-managed-vision/final-audit.json) · [Evidence checksums](target/verification/20261128-native-managed-vision/evidence.sha256)
+
+## November 28 latest requested same-pane SSH recheck
+
+The requested native Run, Ask and Planning check passed again on this Mac
+against the current source. Three hosted tools shared one authenticated,
+host-key-pinned loopback SSH pane in a 1000 × 640 native window. A private
+profile and deterministic local HTTP model made each worker release explicit.
+No product source change was needed for this acceptance check. The existing
+uncommitted picker pointer-focus test edit was preserved and is outside this
+SSH verification. Windows testing remains deferred.
+
+### Separate probe and model approvals
+
+Before approval, no SSH exec channel or model request was recorded. Run and
+Planning had distinct environment-probe reviews, while Ask had its own model
+review. Approving Run occupied the SSH worker. Attempting Planning approval
+returned only Planning to its probe review with the busy-worker notice. After
+Run's probe ended, Planning stayed unsent: the receipt still contained one
+SSH command and the model wire was empty. A new Planning approval executed
+its own probe and reached its separate model review.
+[Run review](target/verification/20261128-ssh-concurrent-latest/run-probe-review.jpg) · [Ask review](target/verification/20261128-ssh-concurrent-latest/ask-independent-review.jpg) · [Planning blocked by SSH worker](target/verification/20261128-ssh-concurrent-latest/planning-shell-busy.jpg) · [Planning still requires approval after release](target/verification/20261128-ssh-concurrent-latest/planning-still-needs-probe-approval.jpg)
+
+Separate model approvals started Run and Ask, occupying both provider workers.
+Planning's attempted send returned to its own review with the busy-worker
+notice. Releasing Run completed only Run; Ask continued waiting for its answer
+and Planning remained unsent. The wire still contained only Run and Ask.
+Explicitly approving Planning again, including the refreshed quota review,
+sent exactly its one request. Its planning questions arrived while Ask still
+ran. The independent responses and goals remained assigned to the right mode.
+[Planning model contention](target/verification/20261128-ssh-concurrent-latest/planning-model-workers-busy.jpg) · [Run finished](target/verification/20261128-ssh-concurrent-latest/run-finished-other-modes-active.jpg) · [Ask still running](target/verification/20261128-ssh-concurrent-latest/ask-still-running-after-run.jpg) · [Renewed Planning approval](target/verification/20261128-ssh-concurrent-latest/planning-renewed-model-approval.jpg) · [Planning questions](target/verification/20261128-ssh-concurrent-latest/planning-questions-ask-running.jpg)
+
+Answering Planning's question opened a separately reviewed options request.
+Cancelling that review sent no fourth model request. Ask then completed with
+its own response. Native Quit confirmed closure of the private terminal
+sessions; the app and owned SSH child exited zero. The verifier passed all
+seven checkpoints, exactly two SSH exec receipts and three model requests in
+Run/Ask/Planning order. The private native profile and test root were removed.
+This establishes the bounded loopback acceptance, not configured external
+provider or real remote sudo acceptance.
+[Follow-up review](target/verification/20261128-ssh-concurrent-latest/planning-followup-needs-approval.jpg) · [Cancelled follow-up](target/verification/20261128-ssh-concurrent-latest/planning-followup-cancelled.jpg) · [Ask complete](target/verification/20261128-ssh-concurrent-latest/ask-finished.jpg) · [Native results](target/verification/20261128-ssh-concurrent-latest/native-results.json) · [Exact checkpoints](target/verification/20261128-ssh-concurrent-latest/native-checkpoints.json)
+
+### Targeted regressions and cleanup
+
+The separately enabled live-SSH concurrency regression passed, including stale
+probe and model approvals after worker release. The separately enabled SSH
+sudo-preflight regression also passed. The terminal Agent group passed 311
+tests with 15 ignored; these targeted results are separate from the preceding
+full-workspace basis. Formatting and diff checks passed. All 2,872 source hashes
+recorded at the start of this run remained unchanged after the temporary native
+profile hook was restored.
+[Check commands and counts](target/verification/20261128-ssh-concurrent-latest/checks.json) · [Live SSH regression](target/verification/20261128-ssh-concurrent-latest/live-ssh-test.log) · [Agent tests](target/verification/20261128-ssh-concurrent-latest/agent-tests.log) · [Source comparison](target/verification/20261128-ssh-concurrent-latest/preceding-source-comparison.json)
+
+Development cleanup removed 4,127 files and 3.4 GiB; release cleanup removed
+no files. The native, regression and cleanup scratch directories were removed,
+all recorded owned processes were absent, and no external kortty.* test root
+remained. The retained Metal, CPU and MLX archives and their checksum sidecars
+still matched their verified identities. Disk usage was 650 MiB for the checkout,
+including 594 MiB in target. No release package was built. The 56-file evidence
+set has a checksum manifest. The remaining porting gates stay open.
+[Cleanup audit](target/verification/20261128-ssh-concurrent-latest/cleanup.json) · [Evidence checksums](target/verification/20261128-ssh-concurrent-latest/evidence.sha256)
+
+## November 28 pointer focus and immediate keyboard reopening
+
+The shared keyboard-enabled PickList now acquires focus when its visible
+control is pressed and releases that focus on an outside pointer press.
+Keyboard opening already required this state, but pointer opening did not set
+it. Consequently Escape closed a pointer-opened menu while leaving no focused
+control to handle the next Space key. The earlier Escape test pre-focused both
+opening paths and did not expose that native case.
+
+Removing the artificial pre-focus from the pointer branch reproduced the native
+failure: Space after Escape was Ignored instead of Captured. The production
+fix retains the existing close callback and explicit selection behavior. The
+corrected test passes, including exactly one close callback. Two new regressions
+verify alternating pointer focus between selectors, outside-click blur, and
+the actual managed-Vision wizard at 760 × 480 and 1120 × 800 with both vacant
+and prior Search focus. Escape preserves Disabled; only explicit Enter emits
+Enabled; clicking Search leaves exactly Search focused. No model request or
+profile persistence is caused by these actions. All 95 targeted profile tests
+passed, with three ignored.
+[Reproduced failure](target/verification/20261128-picker-pointer-focus/baseline.log) · [Targeted results](target/verification/20261128-picker-pointer-focus/targeted-result.json) · [Targeted test log](target/verification/20261128-picker-pointer-focus/targeted.log)
+
+### Full macOS verification
+
+The full workspace suite passed with 5,361 passed, zero failed and 243 ignored
+using four test threads. The main application target contributes 4,689 passed
+and 213 ignored. The per-target tally uses the final summary in each of 90
+summary-bearing target sections, excluding two nested exact-test helper
+summaries already counted in the main result. Two additional harness=false
+targets have cfg-gated empty mains on macOS and contribute no passing tests.
+The separately enabled live-SSH Run/Ask/Planning concurrency regression passed
+outside this total, including rejection of stale approvals after worker
+release. Strict workspace/all-targets Clippy with -D warnings, formatting and
+diff checks passed. The source comparison identifies exactly the shared
+PickList and the two profile test files, with no added source paths.
+[Full summary](target/verification/20261128-picker-pointer-focus/workspace-summary.json) · [Per-target counting](target/verification/20261128-picker-pointer-focus/workspace-target-tally.json) · [Commands and results](target/verification/20261128-picker-pointer-focus/checks.json) · [Source scope](target/verification/20261128-picker-pointer-focus/source-change-scope.json) · [SSH regression](target/verification/20261128-picker-pointer-focus/ssh-concurrent-modes.log)
+
+### Native Normal and compact Primer Light
+
+The actual AI Manager wizard passed at 1120 × 800 in Normal and 760 × 480 in
+Primer Light. Each fresh wizard used two synthetic valid managed-vision
+registrations, without weights, projector files or a runtime. This isolates
+the reported control behavior and does not claim new model inference, native
+image analysis or installation-wizard acceptance. The preceding real-model
+vision evidence remains separate.
+
+In both native views, pointer-open Vision followed by End/Escape retained
+Disabled. Immediate Space reopened the same menu, and End/Enter explicitly
+selected Enabled. Clicking Search then pressing Space edited only Search and
+kept Vision closed. Returning to Vision by pointer and pressing Escape/Space
+again reopened it. Moving by pointer to Managed model transferred focus: after
+Escape, Space opened only the model menu. Explicitly selecting the second model
+and going Back/Next retained that model and Vision Enabled. Cancel discarded
+the wizard. All eight checkpoints kept the original ai-manager.json bytes; no
+weights or runtime directory was created. Both apps exited zero and their
+recorded owned processes were absent after the wrapper removed the private root.
+[Normal Escape](target/verification/20261128-picker-pointer-focus/normal-01-escape-keeps-disabled.jpg) · [Normal immediate Space](target/verification/20261128-picker-pointer-focus/normal-02-space-reopens-vision.jpg) · [Normal Search scope](target/verification/20261128-picker-pointer-focus/normal-04-search-space-keeps-menu-closed.jpg) · [Normal model transfer](target/verification/20261128-picker-pointer-focus/normal-06-space-opens-only-model-menu.jpg) · [Normal retained draft](target/verification/20261128-picker-pointer-focus/normal-07-back-next-retains-model-vision.jpg)
+
+[Compact Escape](target/verification/20261128-picker-pointer-focus/light-01-escape-keeps-disabled.jpg) · [Compact immediate Space](target/verification/20261128-picker-pointer-focus/light-02-space-reopens-vision.jpg) · [Compact Search scope](target/verification/20261128-picker-pointer-focus/light-04-search-space-keeps-menu-closed.jpg) · [Compact model transfer](target/verification/20261128-picker-pointer-focus/light-06-space-opens-only-model-menu.jpg) · [Compact retained draft](target/verification/20261128-picker-pointer-focus/light-07-back-next-retains-model-vision.jpg) · [Compact Cancel](target/verification/20261128-picker-pointer-focus/light-08-cancel-keeps-empty-profile.jpg) · [Native results and scope](target/verification/20261128-picker-pointer-focus/native-results.json) · [Eight checkpoints](target/verification/20261128-picker-pointer-focus/native-checkpoints.json)
+
+This closes the immediate pointer/Escape keyboard-focus observation from the
+preceding real managed-vision run. Native screenshot capture/review/analysis,
+other conditional dialog contexts, other providers and the remaining porting
+gates stay open. Windows testing remains deferred.
+
+### Final cleanup
+
+Development cleanup removed 7,909 files and 5.0 GiB; release cleanup removed no
+files. The baseline failure, initial test compilation attempt, targeted suite,
+full checks, native apps and cleanup run all used private wrapper-owned scratch
+directories. Their recorded roots and owned processes were absent at the final
+audit, and no external kortty.* test directory remained. All 2,872 tested source
+hashes still matched after restoring the temporary native profile hook. The
+retained signed Metal, CPU and MLX archives and checksum sidecars remained
+unchanged. Disk usage was 653 MiB for the checkout, including 597 MiB in target.
+No release package was built. Verification records and screenshots have a
+checksum manifest.
+[Final cleanup](target/verification/20261128-picker-pointer-focus/cleanup.json) · [Evidence checksums](target/verification/20261128-picker-pointer-focus/evidence.sha256) · [Verification notes](target/verification/20261128-picker-pointer-focus/verification-notes.json)
+
+## November 28 native journal screenshot analysis with a managed vision model
+
+This Mac completed the native manual Session Journal screenshot workflow with
+the real pinned SmolVLM 256M Q8 model/projector pair and signed Metal runtime.
+The fixture used production import/registration APIs as bootstrap setup, then
+the actual native app for capture, preview, menu dismissal, manual analysis,
+publication, Quit, compact restart and a second explicit analysis. Bootstrap
+is not new native installation-wizard acceptance. Automatic screenshot analysis
+and Journal summaries were disabled. No production source change was needed.
+
+### Capture, review and manual dispatch
+
+In Normal at 1100 × 760, an owned local terminal displayed the defined fixture
+text. Start journal, Screenshot and Stop journal produced one native 967 × 370
+PNG and a completed journal. No model request or model process existed at that
+point. Opening the saved journal, viewing the image and opening/dismissing its
+context menu with Escape also dispatched nothing. Only explicitly choosing
+Analyze screenshot with AI started the real managed model and sent one image
+request. The image payload was byte-identical to the native capture: 16,447
+bytes, SHA-256 6c9b97e0d7bb550e609a14974cbdcc227df7d688012209620887c6ff6e1097c5.
+The image was below the 1,200-pixel width limit and needed no resizing.
+[Native capture](target/verification/20261128-native-journal-vision/01-native-capture-without-analysis.jpg) · [Saved-image preview](target/verification/20261128-native-journal-vision/02-native-screenshot-preview-no-analysis.jpg) · [Manual action](target/verification/20261128-native-journal-vision/03-native-image-menu-before-approval.jpg) · [Dismissal without dispatch](target/verification/20261128-native-journal-vision/04-native-dismissed-menu-unsent.jpg) · [Exact first image receipt](target/verification/20261128-native-journal-vision/first-native-image-receipt.json)
+
+The production analysis path returned Local Journal Capture Fixtures and the
+normalized tag 1. capture. It published only the supported description, tags
+and managed model identity to that screenshot entry. An additional output
+object in the raw model response was ignored and was absent from the journal
+XML. Both the full image preview and timeline displayed the saved analysis.
+This records integration and persistence, not a general model-quality claim.
+[Saved preview](target/verification/20261128-native-journal-vision/05-native-analysis-saved-in-preview.jpg) · [Saved timeline](target/verification/20261128-native-journal-vision/06-native-analysis-in-timeline.jpg) · [Actual requests and replies](target/verification/20261128-native-journal-vision/chat-observer.jsonl)
+
+### Compact restart and explicit keyboard reanalysis
+
+Native Quit exited zero and reaped the first model. Primer Light at 760 × 480
+reopened the same saved journal through the native catalog. Its image preview
+retained the description, tag and model identity. Restart, reopening and a
+dismissed context menu kept the request count at one and started no model.
+Opening the context menu, moving three times with ArrowDown to Analyze, and
+explicitly pressing Enter then started a second managed process and sent just
+one additional request. That payload again matched the native PNG exactly.
+The second result was the same supported description/tag and remained visible.
+Native Quit exited zero and reaped the second model.
+[Persisted compact preview](target/verification/20261128-native-journal-vision/07-light-reopened-persisted-analysis.jpg) · [Compact dismissal](target/verification/20261128-native-journal-vision/08-light-dismissed-menu-unsent.jpg) · [Keyboard action before Enter](target/verification/20261128-native-journal-vision/09-light-keyboard-analysis-review.jpg) · [Second analysis saved](target/verification/20261128-native-journal-vision/10-light-explicit-analysis-saved.jpg)
+
+### Verification scope
+
+The contract verifier passes all ten checkpoints, exactly two image requests
+and two real responses, identical native PNG bytes in both requests, stable
+screenshot/journal identity, the published fields after restart, and both
+model lifetimes. Both servers launched with the registered private projector.
+The second server reported vision=true. Properties were not captured for the
+first; its actual projector arguments and successful exact-image request are
+recorded independently. Private model/runtime copies and the test profile were removed with the run directory.
+
+All 2,872 source hashes match the preceding 5,361-pass/243-ignored full macOS
+workspace and strict Clippy basis after restoring the temporary private-profile
+guard and read-only request/reply observer. No full suite rerun is claimed for
+this unchanged-source native check. Edited-image analysis, automatic recording
+consent, other capture origins, other models/providers and quality/performance
+remain separate acceptance work. Windows testing remains deferred.
+[Native result and limits](target/verification/20261128-native-journal-vision/native-results.json) · [Contract verifier](target/verification/20261128-native-journal-vision/verify_contract.py) · [Ten checkpoints](target/verification/20261128-native-journal-vision/native-checkpoints.json) · [Runtime processes](target/verification/20261128-native-journal-vision/native-runtime-processes.json) · [Pinned input identities](target/verification/20261128-native-journal-vision/input-identities.json) · [Provisioned asset hashes](target/verification/20261128-native-journal-vision/provisioned-assets.json) · [Full-test basis](target/verification/20261128-native-journal-vision/test-basis.json)
+
+Formatting and diff checks passed. Development cleanup removed 4,051 files and
+2.5 GiB; release cleanup removed no files. The private model, projector, runtime
+copies and profiles were removed with the run directory. Recorded owned
+processes were absent, no external kortty.* test directory remained, and the
+retained signed Metal, CPU and MLX archives and checksum sidecars matched their
+verified identities. The preceding 76-file full-test evidence set was rechecked
+unchanged. Disk usage was 653 MiB for the checkout, including 598 MiB in target.
+No release package was built.
+[Final checks](target/verification/20261128-native-journal-vision/final-checks.json) · [Cleanup audit](target/verification/20261128-native-journal-vision/cleanup.json) · [Evidence checksums](target/verification/20261128-native-journal-vision/evidence.sha256)
+
+
+## November 28 native automatic screenshot consent and edited images
+
+This Apple Silicon Mac completed a bounded Session Journal consent and annotation
+workflow using the actual native app, the pinned SmolVLM 256M Q8 model/projector
+pair and the signed Metal runtime. Normal ran at 1100 × 760; Primer Light reopened
+the private journals at 760 × 480. Bootstrap used production signed import and
+registration APIs; this does not add installation-wizard acceptance. Global
+automatic screenshot analysis was enabled and journal summaries were disabled.
+[Input identities](target/verification/20261128-native-vision-consent-edit/input-identities.json) · [Provisioned assets](target/verification/20261128-native-vision-consent-edit/provisioned-assets.json)
+
+### Recording consent and independent captures
+
+The first recording began with Analyze screenshots in this recording checked.
+Unchecking it and capturing OPT-OUT IMAGE ONE started no model and sent nothing.
+Checking it again did not analyze that existing image. A new AUTOMATIC IMAGE TWO
+capture then sent exactly one image request and published description, tags and
+model identity only on that new entry. Both captures were genuine 967 × 352
+native terminal PNGs. The authorized request matched the captured bytes exactly,
+SHA-256 22f7ab1c6195a0a5522d87d39d3384fa6b51d4a70d2bf2301c89d07c5eb4801a.
+A second recording received its own initially checked consent control. Unchecking
+it and capturing SECOND JOURNAL OPT-OUT added no request or analysis. The saved
+global preference remained enabled throughout.
+[Initial consent](target/verification/20261128-native-vision-consent-edit/01-recording-default-consent.jpg) · [Opt-out](target/verification/20261128-native-vision-consent-edit/02-opted-out-screenshot.jpg) · [Re-enabled without replay](target/verification/20261128-native-vision-consent-edit/03-reenabled-without-retroactive-analysis.jpg) · [Only the authorized image analyzed](target/verification/20261128-native-vision-consent-edit/05-only-authorized-image-has-analysis.jpg) · [Independent new recording](target/verification/20261128-native-vision-consent-edit/06-new-recording-own-default-consent.jpg) · [Second opt-out](target/verification/20261128-native-vision-consent-edit/07-second-recording-opted-out.jpg)
+
+### Native annotation, Cancel, Save and explicit reanalysis
+
+Normal Quit exited zero and reaped its model. Compact Primer Light reopened the
+saved authorized image with its analysis intact, without starting another model.
+A visible Box draft followed by Cancel left the PNG unchanged and created no
+original backup or new request. A separately drawn Box followed by OK saved one
+annotation and changed the visible PNG. The .orig.png backup matched the original
+captured bytes. Existing description, tags and model identity were retained.
+This matches the immutable Java b235d91f2035 viewer, annotator and entry-copy
+contract; editing does not itself require clearing or regenerating the analysis.
+[Compact restored analysis](target/verification/20261128-native-vision-consent-edit/08-light-reopened-auto-analysis.jpg) · [Visible cancelled draft](target/verification/20261128-native-vision-consent-edit/09-editor-draft-before-cancel.jpg) · [Cancel result](target/verification/20261128-native-vision-consent-edit/10-editor-cancel-keeps-original-analysis.jpg) · [Saved Box](target/verification/20261128-native-vision-consent-edit/12-editor-box-to-save.jpg) · [Pinned Java source identities and contract](target/verification/20261128-native-vision-consent-edit/baseline/java-reference.json)
+
+After Save, scrolling to View screenshot and clicking that visible button opened
+the edited image. Neither Save nor reopening sent another request. Explicitly
+choosing Analyze screenshot with AI then sent one additional request. Its bytes
+matched the visible annotated PNG exactly, SHA-256
+cb7b8d0f92446494ce8a4254291837f058909cfce89649245c49fe61d2cb7dcf, and differed
+from the original backup. The new supported fields were saved on the same entry.
+The final generated description was only an ellipsis, so this is transport,
+consent, publication and persistence evidence, not a model-quality conclusion.
+Both opted-out images were absent from both requests. Compact Quit exited zero
+and reaped the second model.
+[Opened through the visible action](target/verification/20261128-native-vision-consent-edit/15-edited-preview-through-visible-action.jpg) · [Saved new analysis](target/verification/20261128-native-vision-consent-edit/16-edited-analysis-saved.jpg) · [Exact request/reply observer](target/verification/20261128-native-vision-consent-edit/chat-observer.jsonl) · [Thirteen checkpoints](target/verification/20261128-native-vision-consent-edit/native-checkpoints.json) · [Contract verifier](target/verification/20261128-native-vision-consent-edit/verify_contract.py) · [Native results and limits](target/verification/20261128-native-vision-consent-edit/native-results.json)
+
+The UI connection reset once during the Normal round; its live state and request
+counts were observed again before continuing. Some editor drag attempts produced
+no visible annotation. Rebinding and raising the editor window allowed drawing;
+no application change or restart intervened. Only visibly verified drafts were
+cancelled or saved. This records an automation observation without assigning it
+to an application defect.
+
+### Compact Journal viewport correction
+
+The initial native baseline passed the functional contracts but exposed a real
+layout failure: at 760 × 480, wrapped tools and selected-entry details collapsed
+the timeline and clipped the screenshot actions. Enter could still open the
+selected image, allowing the baseline data-flow checks to finish. That keyboard
+path did not close the layout gate. The 58-file baseline remains separately
+sealed and unchanged.
+[Baseline finding](target/verification/20261128-native-vision-consent-edit/baseline/baseline-results.json) · [Before correction](target/verification/20261128-native-vision-consent-edit/baseline/15-compact-selected-timeline-before-fix.jpg) · [Baseline checksums](target/verification/20261128-native-vision-consent-edit/baseline/evidence.sha256)
+
+The viewer now measures the space remaining after its wrapped tools and notices.
+When that mounted page area is compact, it keeps the existing 176-pixel timeline
+and scrolls the complete page to its details/actions. The shared Manager compact
+threshold is unchanged. A new geometry regression mounts the real viewer with a
+selected analyzed screenshot at 620 × 400, 760 × 480 and 1120 × 800. It requires
+at least 112 pixels of timeline height and a scrollable overflowing page at the
+two small sizes. The final native round shows the full timeline after annotation
+Save, reaches both captured-activity and screenshot actions by scrolling, clicks
+View screenshot, and reaches the actions again after the saved-analysis notice.
+[Timeline after correction](target/verification/20261128-native-vision-consent-edit/13-selected-timeline-after-save.jpg) · [Reachable actions](target/verification/20261128-native-vision-consent-edit/14-visible-screenshot-action.jpg) · [Actions after result notice](target/verification/20261128-native-vision-consent-edit/17-result-actions-reachable.jpg)
+
+### Full macOS checks
+
+The targeted Journal suite passed 161 tests, with one ignored. The full workspace
+suite passed **5,362 tests, 0 failed and 243 ignored**, using four threads. Counting
+uses the final summary of each Cargo target: 90 summaries in 92 target sections;
+two cfg-gated harness=false targets have no macOS test main, and two nested exact
+helper summaries are excluded because their tests are already in the main total.
+The main binary passed 4,690 tests with 213 ignored. Strict workspace/all-targets
+Clippy with -D warnings, formatting and diff checks passed. The only source
+changes in this increment are the Journal viewport and its geometry regression;
+all 2,872 source hashes match between the complete checks and the restored native
+build sources.
+[Targeted Journal tests](target/verification/20261128-native-vision-consent-edit/targeted-result.json) · [Complete check results](target/verification/20261128-native-vision-consent-edit/checks.json) · [Full test log](target/verification/20261128-native-vision-consent-edit/workspace-tests.log) · [Per-target counting](target/verification/20261128-native-vision-consent-edit/workspace-target-tally.json) · [Source scope](target/verification/20261128-native-vision-consent-edit/source-change-scope.json)
+
+### Requested same-pane SSH regression
+
+The opt-in live OpenSSH concurrency regression passed separately after this
+change. Run, Ask and Planning shared one authenticated pane while keeping two
+probe approvals and three model approvals independent. Both SSH-worker and
+model-worker contention invalidated the old Planning approval; releasing the
+worker required renewed approval before dispatch. This result is outside the
+5,362-pass total. The earlier native same-pane acceptance retains its own scope.
+[Current live-SSH result](target/verification/20261128-native-vision-consent-edit/ssh-concurrent-modes.log) · [Latest native same-pane acceptance](#november-28-latest-requested-same-pane-ssh-recheck)
+
+This closes the bounded automatic-consent and edited-image cases for one native
+terminal capture origin and the Box tool. Consent changes during in-flight work,
+other annotation tools and capture origins, other models/providers and quality
+or performance remain separate gates. Windows testing remains deferred. Full
+Java parity and release qualification remain partial.
+
+
+### Final cleanup
+
+Development cleanup removed 7,908 files and 5.0 GiB; release cleanup removed no
+files. Both native apps exited zero, both real model processes were reaped, and
+all recorded owned processes and private test roots were absent at the final
+audit. No external kortty.* test directory remained. The temporary profile guard
+and read-only observer were restored after the build, and all 2,872 tested
+source hashes still matched. Retained signed Metal, CPU and MLX archives and
+their checksum sidecars matched their verified identities. The sealed baseline
+and the preceding manual-image, selector-focus and same-pane SSH evidence sets
+were rechecked unchanged. Disk usage was 658 MiB for the checkout, including
+603 MiB in target. No release package was built. The complete evidence directory
+has a checksum manifest.
+[Native process lifetimes](target/verification/20261128-native-vision-consent-edit/native-runtime-processes.json) · [Final checks](target/verification/20261128-native-vision-consent-edit/final-checks.json) · [Cleanup audit](target/verification/20261128-native-vision-consent-edit/cleanup.json) · [Evidence checksums](target/verification/20261128-native-vision-consent-edit/evidence.sha256)
+
+
+## November 28 native screenshot consent revocation and recording replacement
+
+This Mac completed the per-recording in-flight continuation of the preceding
+native screenshot checks. A deterministic numeric-loopback HTTP model held each
+response until explicitly released. The actual native app captured the terminal
+PNG, ran the production analysis client and persisted the production journal.
+No production source change was needed. The initial global automatic preference
+was enabled and journal summaries were disabled. This verifies consent and
+recording identity boundaries, not real-model inference, external providers or
+model quality.
+[Fixture scope](target/verification/20261128-native-journal-consent-races/fixture-scope.json) · [HTTP request/reply records](target/verification/20261128-native-journal-consent-races/model-wire.json)
+
+### Native per-recording consent revocation
+
+In Normal, the active recording captured REVOKED CONSENT IMAGE and sent its
+request while the server held the reply. Unchecking Analyze screenshots in this
+recording removed that ticket from the valid pending set. Its eventual native
+worker event had pending=false and produced no save. Checking the control again
+sent no request for the old image. Only a newly captured FRESH CONSENT IMAGE sent
+a second request. Releasing both held responses published only that fresh
+image's description, tags and model identity. The journal recorded one usage
+call and 40 fixture tokens; the cancelled image had no analysis or usage entry.
+[Normal pending capture](target/verification/20261128-native-journal-consent-races/normal-01-first-pending.jpg) · [Normal revoked consent](target/verification/20261128-native-journal-consent-races/normal-02-revoked-while-pending.jpg) · [Re-enabled without replay](target/verification/20261128-native-journal-consent-races/normal-03-reenabled-no-replay.jpg) · [Fresh capture](target/verification/20261128-native-journal-consent-races/normal-04-fresh-image-pending.jpg)
+
+The same native sequence passed in Primer Light with the main window at
+760 × 480. Revocation removed its own ticket, re-enabling sent nothing, and only
+the fresh image received saved analysis and one usage call. Compact startup
+retained the preceding Normal journals without sending another image request.
+[Compact pending capture](target/verification/20261128-native-journal-consent-races/light-01-first-pending.jpg) · [Compact revoked consent](target/verification/20261128-native-journal-consent-races/light-02-revoked-while-pending.jpg) · [Compact renewed consent](target/verification/20261128-native-journal-consent-races/light-03-reenabled-no-replay.jpg) · [Compact fresh capture](target/verification/20261128-native-journal-consent-races/light-04-fresh-image-pending.jpg)
+
+### Native recording replacement before response
+
+In each design, another screenshot request remained held while Stop journal
+completed the old recording. Start journal created a new recording with its own
+initially checked consent control, and a new screenshot sent an independently
+bound request. Only after the new request was present were the old and new
+responses released. The old recording's native worker event still had a pending
+ticket, but its replaced recording binding prevented a save. The old image and
+its usage were not written to either journal. The new recording saved only its
+own description/tags/model and one 40-token usage call. Its native viewer showed
+the expected request-specific result in both designs.
+[Normal new recording consent](target/verification/20261128-native-journal-consent-races/normal-06-new-recording-own-consent.jpg) · [Normal own result](target/verification/20261128-native-journal-consent-races/normal-07-new-recording-only-own-analysis.jpg) · [Compact new recording consent](target/verification/20261128-native-journal-consent-races/light-06-new-recording-own-consent.jpg) · [Compact own result](target/verification/20261128-native-journal-consent-races/light-07-new-recording-only-own-analysis.jpg)
+
+The accepted old-recording replies were released after 20.19 seconds in Normal
+and 19.97 seconds in Light, within the production 120-second deadline. Across the
+eight controlled requests, exactly four analyses and four usage calls totaling
+160 fixture tokens were saved. All request images matched their visible native
+PNG bytes exactly. The observer's success field describes the outer worker
+Result; it is not the nested model-analysis Result or a model-quality claim.
+Its pending flag and the presence/absence of a Saved event establish the native
+persistence boundary together with the journal XML and usage totals.
+[Native analysis events](target/verification/20261128-native-journal-consent-races/analysis-events.jsonl) · [Nineteen checkpoints](target/verification/20261128-native-journal-consent-races/native-checkpoints.json) · [Contract verifier](target/verification/20261128-native-journal-consent-races/verify_contract.py) · [Verified cases and scope](target/verification/20261128-native-journal-consent-races/native-results.json)
+
+### Interrupted attempt and observed geometry
+
+One initial Normal recording-replacement attempt was interrupted by a CUA
+input_required/MRTR failure followed by a 297-second UI reconnect. Its request
+exceeded the app's deadline before the fixture released it at 341.94 seconds;
+the server recorded BrokenPipeError. That request is retained as actual wire
+request 2 and is excluded from the controlled late-response acceptance. The same
+live app and profile then repeated the replacement using requests 3 and 4; that
+bounded retry passed. There were nine actual image requests, including this
+interrupted attempt, and no duplicate replay of a cancelled image. The timed-out
+image also remained without analysis or usage. The full original evidence is
+retained rather than counted as a passing late-response case.
+[Interrupted attempt and recovery](target/verification/20261128-native-journal-consent-races/interrupted-attempt.json) · [Bounded retry pending](target/verification/20261128-native-journal-consent-races/normal-05b-old-recording-retry-pending.jpg)
+
+The Normal main window used the observed default 1000 × 640 content area; its
+journal viewer used 1100 × 760. A local-terminal recovery snapshot alone did not
+set the initial main geometry. Before compact restart, the private last-window
+file explicitly supplied 760 × 480. The native main and viewer screenshots both
+confirm that compact content size, with a separate 32-pixel title bar. This is
+fixture setup, not a claimed application geometry defect.
+[Observed geometry](target/verification/20261128-native-journal-consent-races/geometry-observed.json) · [Compact main startup setup](target/verification/20261128-native-journal-consent-races/light-main-geometry-setup.json) · [Compact main window](target/verification/20261128-native-journal-consent-races/light-00-compact-main-before-capture.jpg)
+
+### Source identity and final cleanup
+
+All 2,872 source hashes match the preceding 5,362-pass/243-ignored full macOS
+workspace and strict Clippy basis. The native build temporarily added only a
+guarded private-profile redirect and a read-only event-receipt observer, then
+restored both files immediately after compilation. The observer changed no
+request, approval or response. No full-suite or Clippy rerun is claimed for this
+unchanged-source native case. Formatting and diff checks passed.
+[Full-test basis](target/verification/20261128-native-journal-consent-races/test-basis.json) · [Temporary native build scope](target/verification/20261128-native-journal-consent-races/native-source.json) · [Final checks](target/verification/20261128-native-journal-consent-races/final-checks.json)
+
+Both native apps exited zero. Their owned local terminals, the fixture HTTP
+server and all recorded processes were stopped and reaped; the HTTP port refused
+connections. Development cleanup removed 4,051 files and 2.5 GiB; release cleanup
+removed no files. Private roots were removed and no external kortty.* directory
+remained. The prior 148-file evidence set, retained signed Metal/CPU/MLX archives
+and checksum sidecars were rechecked unchanged. Disk usage was 660 MiB for the
+checkout, including 605 MiB in target. No release package was built. The evidence
+set has its own checksum manifest.
+[Native cleanup](target/verification/20261128-native-journal-consent-races/native-cleanup.json) · [Final cleanup audit](target/verification/20261128-native-journal-consent-races/cleanup.json) · [Evidence checksums](target/verification/20261128-native-journal-consent-races/evidence.sha256)
+
+This closes only per-recording revocation/re-enable and recording replacement
+for the captured native terminal images. Global setting, profile and policy
+changes during in-flight work, other capture origins and annotation tools remain
+separate cases. The existing same-pane Run/Ask/Planning acceptance retains its
+recorded scope. Windows testing remains deferred; full porting and release
+qualification remain partial.
+
+
+## November 28 read-only cryptography dependency and upstream refresh
+
+This assessment refreshed only the two named V6 dependency alerts against the
+current checkout and official registry/advisory/upstream records. Both remain
+open. It changed no dependency, application source or cryptography constraint.
+The checkout HEAD is 8e7c29fe8c9c00bc0a41be5867bc89b5e6d421a1. Cargo.lock is
+unchanged from that HEAD, SHA-256
+93cd32814f6d5c5301945be60385e4f4d10602a872c517e6f79fce4d8a483a16.
+Other pre-existing local porting changes remain in the worktree. Per-file hashes
+and matches_head flags identify the exact inspected state.
+[Assessment and limits](target/verification/20261128-crypto-dependency-refresh/assessment.json) · [Lock copies and static parent paths](target/verification/20261128-crypto-dependency-refresh/lock-inspection.json) · [Inspected checkout files](target/verification/20261128-crypto-dependency-refresh/inspected-checkout-files.json)
+
+### RUSTSEC-2026-0387 and remaining bigint paths
+
+The refreshed [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html)
+still identifies versions at or above 0.7.6 as patched. The lock contains affected
+crypto-bigint 0.5.5 and a separate 0.7.11 copy outside this advisory's affected
+range. The old copy is required by elliptic-curve 0.13.8 and cx448 0.1.1. Desktop
+SSH explicitly enables Sunset ecdsa-userkeys, which enables ecdsa-hostkeys and
+the exact p256_portable/p384_portable/p521_portable 0.13 dependencies. Their
+private NIST implementation therefore remains a relevant source path. The
+normal pgp dependency also retains the old curve and X448 arithmetic generation.
+This is source/manifest reachability evidence, not a timing attack demonstration.
+
+Official registry metadata reports elliptic-curve 0.14.3 as the latest stable
+release at inspection. Its checksum-verified published manifest requires
+crypto-bigint 0.7.8 through the bigint alias. A child-only lock refresh cannot
+replace Sunset's exact old curve pins. The currently locked corrected bigint
+0.7.11 has an unconditional ctutils 0.4.8 dependency, which requires cmov 0.5.4.
+The checksum-verified cmov manifest has no Cargo features, and its backend source
+selects assembly for normal AArch64 and x86/x86-64 builds. The soft fallback is
+selected for other supported architecture conditions or Miri; Miri is not a
+normal portable release configuration.
+[Official release metadata](target/verification/20261128-crypto-dependency-refresh/elliptic-curve.json) · [Published and locked source facts](target/verification/20261128-crypto-dependency-refresh/source-facts.json) · [Official source identities](target/verification/20261128-crypto-dependency-refresh/official-source-records.json)
+
+HANDOFF.md permits the cmov exception specifically for corrected SSH RSA/SHA-2.
+This refresh neither expands it to NIST/OpenPGP nor accepts the outstanding risk.
+A separately verified backend/backport or an explicit scope decision is needed
+before a migration that expands assembly use. Preserve encrypted OpenSSH and
+PKCS#8 compatibility, all three NIST algorithms, route/host-pin checks and the
+required native wire verification when evaluating a concrete change. No verified
+old-generation backport was established in this assessment.
+
+### RUSTSEC-2023-0071 and OpenPGP private decryption
+
+The refreshed [RustSec RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
+still identifies rsa 0.10.0 and later as patched. Sunset's selected RSA provider
+is already 0.10.0, with crypto-bigint 0.7.11. These two copies are outside the
+affected ranges of the two named alerts; that is not an exhaustive security
+assessment of the SSH provider. The application and pgp retain rsa 0.9.10.
+Direct application uses include the public-key parts trait and digest trait
+re-exports; removing that direct requirement alone would not remove pgp's copy
+or its private operation.
+
+The application's bounded, reviewed OpenPGP document importer reads a matching
+private key and calls Message::decrypt_the_ring. In the locked pgp 0.21.0 RSA
+Decryptor, the call is RsaPrivateKey::decrypt with PKCS#1 v1.5 padding. The
+checksum-verified rsa 0.9.10 implementation passes no RNG to padding.decrypt;
+it has a separate decrypt_blinded method, which this pgp path does not use.
+This establishes missing RSA blinding in that source path. It does not establish
+practical exploitability, a remote timing oracle or key recovery in this app.
+Recipient checks, size bounds and MDC-before-plaintext parsing remain present;
+they do not make the dependency a patched copy.
+[Source excerpts and archive hashes](target/verification/20261128-crypto-dependency-refresh/source-facts.json) · [Application private-decryption path](src/profile_backup/openpgp.rs)
+
+Official registry metadata reports pgp 0.21.1 as the latest stable release. The
+published archive was checked against its registry checksum before inspecting
+its manifest and RSA implementation. It retains rsa 0.9.10, elliptic-curve 0.13,
+p256/p384/p521 0.13 and cx448 0.1.1, and its RSA decrypt path still uses the same
+method without a blinding RNG. Thus upgrading only to that patch does not close
+either named alert. The [upstream migration PR #573](https://github.com/rpgp/rpgp/pull/573)
+was still open and unmerged in the official API response. A corrected parent
+migration or verified backport needs compatibility and legacy-backup evaluation;
+this assessment does not qualify the unmerged branch as a replacement.
+[Official pgp release metadata](target/verification/20261128-crypto-dependency-refresh/pgp.json) · [RSA release metadata](target/verification/20261128-crypto-dependency-refresh/rsa.json) · [Recorded PR state and head](target/verification/20261128-crypto-dependency-refresh/rpgp-pr-573.json)
+
+### Feature, target and verification limits
+
+The static lock graph also lists ssh-key dependencies on old RSA and curve
+backends. Those are optional features. The selected desktop ssh-key dependency
+requests std, ecdsa, ed25519 and encryption, which do not themselves request the
+rsa/p256/p384/p521 backend features. A shortest lock path is therefore not proof
+that an optional private backend is active. The remaining Sunset portable NIST
+and normal OpenPGP paths are identified separately through their explicit local
+manifest requests and source calls. No fresh Cargo feature resolution or
+per-target build was performed, and the static manifest inference is labelled.
+Windows testing remains deferred.
+
+Eight existing registry archives were verified against their locked checksums.
+The two proposed-release archives were verified against official registry
+checksums before source inspection. Raw advisories, publication metadata, exact
+source-file hashes and compact excerpts are retained. Selected extracted package
+copies were removed; shared registry caches and toolchains were preserved. The
+inspection invoked no package manager, project build script, compilation or
+installation. Its private run directories and recorded owned processes were
+absent afterward, with no external kortty.* directory remaining.
+[Inspection scope](target/verification/20261128-crypto-dependency-refresh/inspection-run.json) · [Cleanup](target/verification/20261128-crypto-dependency-refresh/cleanup.json)
+
+All 2,872 source hashes still match the preceding 5,362-pass/243-ignored macOS
+workspace and strict Clippy basis. No full-suite, Clippy, exploitability or timing
+rerun is claimed. Formatting was not changed; the final diff check passed.
+No build cache or package was created, so no additional Cargo cleanup was needed.
+The retained runtime archives and the preceding native evidence remain intact.
+The independent external SSH review remains open and cannot be replaced by this
+self-assessment. The refresh is evidence for the next migration decision, not a
+checkout fix, deployed fix, dismissal or risk acceptance. Verification records
+have a checksum manifest.
+[Evidence checksums](target/verification/20261128-crypto-dependency-refresh/evidence.sha256)
+
+## November 28 native manual history and keyboard approvals on macOS
+
+The next U2 native check found a real keyboard gap in Ask the manual: the
+manual key handler swallowed Tab, and the history picker had no keyboard focus
+identity. Pointer recall focused the editable question, but keyboard selection
+was unavailable. The baseline dispatched no request and left all ten seeded
+history entries unchanged. Its screenshots, source hashes and explicit fixture
+shutdown remain sealed separately; it was not a native Quit acceptance run.
+[Baseline result](target/verification/20261128-native-manual-history/baseline/baseline-results.json) · [Baseline checksums](target/verification/20261128-native-manual-history/baseline/evidence.sha256)
+
+The fix focuses the question when Ask opens, scopes Tab/Shift-Tab to the enabled
+Ask controls, enables history-picker keyboard navigation and reveals a focused
+action inside the scroll viewport. Send, Cancel and source actions have distinct
+identities tied to the current review. Switching to a busy request drops the old
+Send focus. Disabled controls stay outside the focus cycle. Three real-widget
+tests cover history recall and subsequent input, reviewed Send versus busy
+Cancel, repeated Enter rejection, compact scroll reveal and exact source
+navigation. No question, request, approval or masking policy was relaxed.
+[Production change scope](target/verification/20261128-native-manual-history/source-change-scope.json) · [Targeted tests](target/verification/20261128-native-manual-history/targeted-result.json)
+
+On this Apple Silicon desktop, a private profile and held numeric-loopback model
+covered three native app runs: Normal with a 1120 × 820 manual, Primer Light at
+600 × 375, and a second compact restart. Dimensions exclude the native titlebar.
+The main windows used 1000 × 640 and 760 × 480 respectively. The synthetic
+history starts with ten distinct questions; it is not a Java-produced restore.
+A guarded test-profile hook and read-only navigation observer were restored
+immediately after building. The 2,873 production source hashes match the full
+suite snapshot. The observer records the exact validated chapter, block, UTF-8
+range and excerpt; it changes no application state or model request.
+[Fixture scope](target/verification/20261128-native-manual-history/fixture-scope.json) · [Build and observer scope](target/verification/20261128-native-manual-history/native-source.json) · [Tested source snapshot](target/verification/20261128-native-manual-history/tested-source-snapshot.json)
+
+Fourteen native checkpoints and 25 screenshots establish these results:
+
+- Help → Manual, F1 and Command-F work. Pointer zoom reached 120 percent;
+  Command-0 reset to 100. Reopening and both compact restarts retained the saved
+  120 percent value.
+- Shift-Tab, Space, End and Enter selected history, including scrolling to the
+  final entry in the compact popup. Recall focused the input for direct edits.
+  Recall, editing and review sent nothing and left history unchanged.
+- Explicit Send dispatched request 0 and recorded only the masked question.
+  Capacity stayed ten, dropping the oldest entry. Cancel required its own
+  focus and activation. Delivery after 12.97 seconds did not publish an answer;
+  the UI remained cancelled. A fresh review was unsent until renewed Send.
+- Request 1 repeated the same reviewed wire bytes without duplicating or changing
+  the stored history. Its displayed answer masked the fixture password, kept
+  valid citation [1] and removed invalid [999]. Source [1] opened the exact same
+  reviewed excerpt at both 120 and 100 percent without another request.
+- In the compact Light run, keyboard Review via Space remained unsent. Reverse
+  Tab wrapped to Send and scrolled it into view. Explicit Send dispatched
+  request 2 and promoted the selected existing question without duplication.
+  Pointer source [1] and the initially hidden source [6] via Shift-Tab/Enter
+  opened their respective exact reviewed excerpts.
+- The final restart retained the promoted ten-entry history, masking and zoom.
+  Recall, a further edit and fresh review sent no fourth request and made no
+  history change. All three apps exited normally with code 0. The owned local
+  shell exited 0 before the Normal app quit.
+
+[Native observations and limits](target/verification/20261128-native-manual-history/native-observations.json) · [Native checkpoints](target/verification/20261128-native-manual-history/native-checkpoints.json) · [Wire](target/verification/20261128-native-manual-history/model-wire.json) · [Exact navigation](target/verification/20261128-native-manual-history/manual-navigation.jsonl) · [Contract verification](target/verification/20261128-native-manual-history/contract-results.json)
+
+The controlled response qualifies dispatch, cancellation, masking, citation and
+navigation behavior, not external-provider acceptance or real-model answer
+quality. CUA symbol-name synthesis did not qualify native +/- zoom shortcuts.
+An immediate same-call Tab/Space pair preceded focus settlement; the accepted
+native steps observed focus before activation. Rapid key-sequence timing is not
+qualified. Baseline coordinate-input failures and delayed UI observations are
+recorded without inferring a product cause. Java restore review, remaining
+styles and other desktops remain open. Windows testing remains deferred.
+
+The full macOS workspace suite passed **5,365 tests, 0 failed, 243 ignored**, with
+four threads. The desktop target contributed 4,693 passed and 213 ignored.
+Totals use the final summary of each of 90 Cargo targets, excluding two nested
+exact-test helper summaries already counted in the desktop total. Two macOS
+cfg-empty harness=false targets are recorded separately. The live same-pane SSH
+Run/Ask/Planning regression passed outside that total, preserving separate reviews
+and requiring fresh approval after shell/model worker contention. Strict
+workspace/all-target Clippy, formatting and diff checks passed. The 21 targeted
+manual tests passed separately.
+[Checks](target/verification/20261128-native-manual-history/checks.json) · [Counting method](target/verification/20261128-native-manual-history/workspace-target-tally.json) · [SSH regression](target/verification/20261128-native-manual-history/ssh-concurrent-modes.log)
+
+After the native runs, the fixture stopped its HTTP server and waited for its
+apps. All 13 recorded owned PIDs and five private run directories, including
+the baseline run, were absent; the HTTP port was closed and no external
+kortty.* scratch directory remained. Development cleanup removed 7,908 files
+(5.0 GiB); release cleanup removed zero. The three retained signed runtime
+archives and their sidecar checksums were unchanged. The baseline's 35 files
+and the preceding 148-file, 82-file and 56-file evidence sets verified against
+their seals. Disk usage was 669 MiB for the checkout, including 613 MiB in target.
+No release package was built. The new evidence has a checksum manifest.
+[Cleanup audit](target/verification/20261128-native-manual-history/cleanup.json) · [Final checks](target/verification/20261128-native-manual-history/final-checks.json) · [Evidence checksums](target/verification/20261128-native-manual-history/evidence.sha256)
+
+## November 28 native Java manual history restore on macOS
+
+This U2 continuation verifies the previously open native Java-history restore
+review on this Apple Silicon desktop. It changes no production source. All
+2,873 source hashes still match the preceding 5,365-pass, 243-ignored workspace
+and strict Clippy basis. The existing same-pane SSH acceptance retains its
+recorded scope. Windows remains deferred.
+[Unchanged source snapshot](target/verification/20261128-native-java-manual-restore/source-before.json) · [Full-suite basis](target/verification/20261128-native-java-manual-restore/test-basis.json)
+
+A small producer harness ran the unchanged official Java v2.26.0 release classes
+under installed JDK 25. It called GlobalSettingsManager.save and
+BackupManager.createBackup for ten synthetic questions. Two questions differ
+only in their fixture password; one question contains ö, 東京 and an ampersand.
+Only global-settings.xml is included in the resulting 3,433-byte AES-256 ZIP.
+The in-memory archive credential was never saved or included. This exercises
+the actual producer APIs, not the Java Backup menu or full application startup.
+The reference revision is b235d91f20356f8a9b33ad5398550a043cc21ed2.
+
+The retained reference package and standalone JAR match their recorded official
+release checksums. As in the earlier reference inspection, the published macOS
+ZIP flattened 63 legal-file symlinks. The first attempt stopped at the signature
+check. Recreating exactly the links in signed CodeResources restored successful
+deep, strict verification without resigning or altering executable/JAR bytes.
+The failed guard attempt and its removed private run directory are recorded.
+Dependencies came from that signature-verified package; the application classes
+came from the checksum-verified release JAR.
+[Producer, hashes and source identities](target/verification/20261128-native-java-manual-restore/java-provenance.json) · [Producer harness](target/verification/20261128-native-java-manual-restore/ManualHistoryProducer.java) · [Producer log](target/verification/20261128-native-java-manual-restore/java-producer.log) · [Java fixture checksum](target/verification/20261128-native-java-manual-restore/java-manual-history.zip.sha256)
+
+Five regular native Rust runs covered a fresh profile and a second profile
+with three local questions, including the Unicode question shared with Java.
+Normal used a 740 × 510 Restore dialog, 1120 × 820 manual and 1000 × 640 main
+window. Primer Light used the Restore minimum of 480 × 375, the manual minimum
+of 600 × 375 and a 760 × 480 main window. Dimensions exclude native titlebars.
+A guarded private-profile override was restored immediately after building.
+The normal production profile lease, inspection, review, queue and startup
+migration paths were exercised without replacement.
+[Native build scope](target/verification/20261128-native-java-manual-restore/native-source.json) · [Fixture scope](target/verification/20261128-native-java-manual-restore/fixture-scope.json)
+
+Thirteen checkpoints and twelve native screenshots show:
+
+- File → Import Backup detects the Java password ZIP from its contents. A wrong
+  password is rejected, with no history file or pending restore. The valid
+  review identifies AES-256 and nine masked, distinct incoming questions.
+- Cancel leaves the fresh profile without a pending restore or history. In the
+  colliding profile, Cancel retains the exact local history bytes. The compact
+  review, its scroll area and Back/Cancel/Merge actions fit the minimum window.
+- Explicit Merge on Restart queues the seven supported profile files without
+  changing the current history. The UI reports Add Java profile data and
+  Restart required. Only the next production startup applies the import.
+- The fresh profile receives nine questions in source order. Redaction collapses
+  the two password variants to one password=*** question. Unicode survives XML
+  decoding and the native history popup. A separately reviewed and approved
+  reimport followed by another startup preserves the file byte for byte.
+- The colliding profile retains all three local questions in their original
+  order, appends distinct masked Java questions and stops at ten. The shared
+  Unicode entry is not duplicated. The final incoming jump-host question is
+  omitted because no slot remains.
+- Native keyboard End/Return recalls the tenth question into the focused input.
+  Editing it and pressing Return creates a fresh review, with no model dispatch
+  or saved history change. No Send was authorized in this verification. The
+  loopback monitor recorded zero requests throughout all five runs.
+
+[Native observations and limits](target/verification/20261128-native-java-manual-restore/native-observations.json) · [Checkpoints and profile hashes](target/verification/20261128-native-java-manual-restore/native-checkpoints.json) · [Contract results](target/verification/20261128-native-java-manual-restore/contract-results.json) · [Request monitor](target/verification/20261128-native-java-manual-restore/model-requests.json)
+
+The native build and guard passed; formatting and final diff checks passed.
+The full suite and Clippy were not rerun for these unchanged production sources;
+the per-file hashes bind this acceptance to the preceding complete basis.
+All five apps exited normally with code 0. Both owned local test shells exited
+0, the HTTP monitor stopped, all twelve recorded owned PIDs and four private
+run directories were absent, and no external kortty.* directory remained.
+Development cleanup removed 4,051 files (2.5 GiB); release cleanup removed zero.
+The three signed runtime archives and both Java reference archives remain
+unchanged. The preceding 126-file Manual and 56-file SSH evidence sets verified
+against their seals. The small Java fixture is retained with its checksum.
+Disk usage was 670 MiB for the checkout, including 614 MiB in target.
+No release package was built. The new evidence has a checksum manifest.
+[Native exits and server cleanup](target/verification/20261128-native-java-manual-restore/native-cleanup.json) · [Cleanup audit](target/verification/20261128-native-java-manual-restore/cleanup.json) · [Final checks](target/verification/20261128-native-java-manual-restore/final-checks.json) · [Evidence checksums](target/verification/20261128-native-java-manual-restore/evidence.sha256)
+
+This closes Java-produced Manual history restore review and replay only for the
+recorded macOS designs and profiles. Remaining designs, other desktops, native
++/- zoom shortcuts and configured-provider answer quality remain separate cases.
+Full Java parity and release qualification remain partial.
+
+## November 28 native global screenshot settings and saved-profile revocation
+
+This continuation closes bounded global automatic-screenshot and saved model
+identifier races on this Apple Silicon desktop. The source is the local porting
+worktree on top of `8e7c29fe8c9c`; Java parity and release qualification remain
+partial. Windows testing remains deferred. The native fixtures use private
+profiles, regular local shells and deterministic loopback vision responses.
+They do not establish external-provider acceptance or real-model answer quality.
+
+The immutable functional baseline contains 33 checkpoints, including one
+identical repeated read, and 32 native screenshots in Normal and compact Primer
+Light. Twelve captured images produced ten actual requests: two captures made
+while global automatic analysis was disabled were not sent. Six replies saved
+only their own description, tags and model and recorded six usage calls with
+240 tokens. Four revoked replies saved no analysis or usage. Every controlled
+reply was delivered within the production 120-second deadline.
+[Baseline scope](target/verification/20261128-native-journal-global-races/baseline/fixture-scope.json) · [Baseline contracts](target/verification/20261128-native-journal-global-races/baseline/baseline-results.json) · [Baseline checkpoints](target/verification/20261128-native-journal-global-races/baseline/native-checkpoints.json) · [Baseline wire](target/verification/20261128-native-journal-global-races/baseline/model-wire.json)
+
+Normal covered global automatic-analysis draft Cancel, off/Save during a held
+request, disabled capture, on/Save without replay, and a fresh authorized image.
+It also covered editing the saved default profile's model identifier from A to
+B: Close/Discard retained A and allowed the existing A reply, whereas Save
+revoked the old A ticket and required a fresh B image. Compact Primer Light
+repeated global off/on and saved-model Save revocation. The profile identity
+remained 1 throughout; the separate default-profile checkbox saves immediately
+and was reset during fixture preparation. These results do not qualify other
+profile fields or managed-policy changes.
+
+The baseline exposed a native drawing defect: after global off/Save/on/Save,
+the recording-consent label stopped at “Analyze screenshots in th” in both
+designs. An attempted checkbox width change did not fix it and was reverted.
+That failed attempt remains sealed. A subsequent read-only widget trace showed
+complete text and a 246.875-pixel minimum width both before and after remounting;
+a checkbox click repainted the complete label. Neither diagnostic changes
+approval, request or result handling.
+[Failed width hypothesis](target/verification/20261128-native-journal-global-races/width-attempt/attempt-result.json) · [Drawing diagnosis](target/verification/20261128-native-journal-global-races/diagnostic/diagnostic-results.json) · [Observed layout](target/verification/20261128-native-journal-global-races/diagnostic/checkbox-trace.log)
+
+The correction is in vendored `iced_tiny_skia` Layer::damage. When insertion of
+a live label shifts a scaled terminal text group, the prior implementation
+applied the prior group's transformation to both compared text items. Damage
+now uses each item's own transformation when the transformations differ. The
+existing fine-grained path remains for equal transformations. Consent and
+worker logic are unchanged. A pixel regression compares incremental and full
+repaints for scaled-group-to-live-label and live-label-to-larger-group changes
+at 1× and 2×. Without the correction it fails with 2,253 different pixels in
+the first case; with the correction all seven renderer unit tests pass.
+The initial test-import compilation error is retained separately and is not
+the red regression witness.
+[Fix scope](target/verification/20261128-native-journal-global-races/fix-scope.json) · [Red/green renderer checks](target/verification/20261128-native-journal-global-races/renderer-checks.json) · [Red witness](target/verification/20261128-native-journal-global-races/renderer-red.log) · [Renderer suite](target/verification/20261128-native-journal-global-races/renderer-green.log)
+
+The corrected native build then repeated global off/Save/on/Save in fresh
+Normal and Primer Light profiles. Main windows were 1000 × 640 and 760 × 480;
+Settings used 1120 × 760 and 760 × 480, excluding native titlebars. The complete
+recording-consent label appeared immediately after re-enabling, without a
+pointer toggle or resize. Neither re-enable replayed an existing image. Four
+requests sent four exact captured PNGs: replies 0 and 2 were revoked, and only
+fresh replies 1 and 3 saved their own analysis and usage, totaling two calls
+and 80 tokens. Delivery delays were 31.25, 3.47, 43.68 and 5.02 seconds.
+Both native viewers showed the old entry without analysis and the fresh entry
+with its own caption and tags.
+[Normal corrected label](target/verification/20261128-native-journal-global-races/normal-03-on-full-label.jpg) · [Compact corrected label](target/verification/20261128-native-journal-global-races/light-03-on-full-label.jpg) · [Normal journal](target/verification/20261128-native-journal-global-races/normal-06-viewer.jpg) · [Compact journal](target/verification/20261128-native-journal-global-races/light-06-viewer.jpg)
+
+Thirteen corrected-build checkpoints and eight screenshots retain these
+observations. One Light snapshot already had the saved analysis and usage
+before the fixture copied the latest receipt events; a separate settled
+snapshot records all six events. A search activation that did not settle was
+repeated with observed focus before Return. The first compact Settings capture
+included separated app windows; raising Settings established the normal
+compact capture before coordinate actions. These transport observations are
+recorded without assigning a product cause. Both owned shells visibly exited
+0 before native Quit, and both corrected apps independently exited 0.
+[Native observations and limits](target/verification/20261128-native-journal-global-races/native-observations.json) · [Corrected checkpoints](target/verification/20261128-native-journal-global-races/native-checkpoints.json) · [Corrected wire](target/verification/20261128-native-journal-global-races/model-wire.json) · [Corrected contract results](target/verification/20261128-native-journal-global-races/contract-results.json)
+
+
+After the renderer correction, the fresh full macOS workspace suite passed
+**5,365 tests, 0 failed and 243 ignored** with four threads. The desktop target
+contributed 4,693 passed and 213 ignored. The tally uses the final summary of
+each of 90 Cargo targets; two nested exact-test helper summaries are excluded
+because they are already counted in the desktop total. Two cfg-empty macOS
+harness=false targets are recorded separately. The seven renderer tests run
+outside that workspace total. The opt-in same-pane SSH Run/Ask/Planning test
+also passed separately, retaining independent reviews and renewed approval
+after shell/model worker contention. Strict workspace/all-target and
+renderer/all-target Clippy, both formatting checks and diff checks passed.
+All 2,873 source hashes match between native pre-build, restored native source
+and the final tested snapshot; only vendor/iced-tiny-skia/src/layer.rs differs
+from the preceding functional baseline. The private-profile and read-only
+analysis receipt hooks were restored immediately after building.
+[Checks](target/verification/20261128-native-journal-global-races/checks.json) · [Counting method](target/verification/20261128-native-journal-global-races/workspace-target-tally.json) · [SSH regression](target/verification/20261128-native-journal-global-races/ssh-concurrent-modes.log) · [Source binding](target/verification/20261128-native-journal-global-races/test-basis.json) · [Native build scope](target/verification/20261128-native-journal-global-races/native-source.json)
+
+All six native apps across the functional baseline, failed width hypothesis,
+read-only diagnosis and corrected recheck exited normally with code 0. The
+unused Light gate of the failed width attempt was explicitly interrupted after
+its Normal app had quit; its cleanup and nonzero fixture exit remain recorded.
+The four HTTP servers stopped, all 25 recorded owned PIDs and nine private run
+directories were absent, all four fixture ports were closed, and no external
+kortty.* scratch directory remained. Development cleanup removed 7,906 files
+(4.1 GiB); release cleanup removed zero. The three signed runtime archives,
+their checksum sidecars and both Java reference archives are unchanged.
+The 72-file baseline, 50-file failed width attempt, 29-file diagnosis, and
+preceding 126-file Manual, 73-file Java restore and 56-file SSH evidence sets
+verified against their seals. Disk usage was 682 MiB for the checkout,
+including 626 MiB in target. No release package was built. The complete new
+evidence has a checksum manifest.
+[Native cleanup](target/verification/20261128-native-journal-global-races/native-cleanup.json) · [Cleanup audit](target/verification/20261128-native-journal-global-races/cleanup.json) · [Final checks](target/verification/20261128-native-journal-global-races/final-checks.json) · [Evidence checksums](target/verification/20261128-native-journal-global-races/evidence.sha256)
+
+Other global/profile fields, managed policies, annotation tools, capture origins,
+configured providers, remaining designs and other desktops retain their separate
+acceptance gates. Full Java parity and release qualification remain partial.
+
+## November 28 native manual zoom with focused search
+
+This U2 continuation verifies native keyboard zoom on the current Apple Silicon
+Mac keyboard layout. The Java v2.26.0 reference is
+b235d91f20356f8a9b33ad5398550a043cc21ed2. GuideViewer defines ten-point steps,
+shortcut Plus/Equals/Add, Minus/Subtract and Digit0/Numpad0; GlobalSettings
+sets the 70–250 percent bounds and default 100. This is a pinned source
+comparison, not a new Java GUI run. Windows remains deferred.
+[Java source identities and excerpts](target/verification/20261128-native-manual-zoom/java-zoom-reference.json)
+
+A native Normal baseline proved standard and keypad plus/minus/reset, both
+clamps, and no zoom for bare Plus without Command. It also exposed a real
+focus defect: Command-Plus and Command-Minus appended characters to the focused
+search instead of zooming. Iced marked those text-input events captured, so
+the ignored-event subscription never delivered them to manual_key. The baseline
+has 15 checkpoints, screenshots and 65 key receipts. Its Normal app and shell
+exited 0; the unused Light restart gate was then explicitly stopped. No Light
+acceptance is claimed for that baseline. A Command-Shift-0 attempt actually
+received Character("0"), so it does not qualify the native Equals alias.
+[Baseline result](target/verification/20261128-native-manual-zoom/baseline/baseline-results.json) · [Focused Plus failure](target/verification/20261128-native-manual-zoom/baseline/normal-12-search-plus.jpg) · [Focused Minus failure](target/verification/20261128-native-manual-zoom/baseline/normal-13-search-minus.jpg) · [Baseline checksums](target/verification/20261128-native-manual-zoom/baseline/evidence.sha256)
+
+The reader now uses the existing dialog pre-child key handler for zoom before
+a focused search input can edit its text. That handler and the existing manual
+key route share one shortcut mapping. The Ask view, request approvals and
+ordinary text editing are unchanged. Two real-widget tests cover 32 combinations
+of normal/compact size, Plus/Equals/Minus/Zero, Command with or without Shift,
+and fresh/repeated presses, plus four plain-character search cases and Alt
+exclusion. Removing the pre-child handler reproduces the focused-search test
+failure; both tests pass with it. The initial test-operation type error is
+retained separately and is not the red regression witness.
+[Red regression](target/verification/20261128-native-manual-zoom/zoom-shortcut-red.log) · [Red witness scope](target/verification/20261128-native-manual-zoom/zoom-shortcut-red.json) · [Source change scope](target/verification/20261128-native-manual-zoom/source-change-scope.json)
+
+Four corrected native apps used one private profile: Normal at 1120 × 820,
+Primer Light at the 600 × 375 manual minimum, Nord Dark at the same minimum,
+and a further Nord Dark restart. Main windows were 1000 × 640 or 760 × 480.
+Dimensions exclude native titlebars. The fixture changes design and geometry
+between runs but never overwrites an existing zoom. Native Dismiss rejects
+only the synthetic previous shell session before opening each fresh test shell.
+A guarded private-profile override and read-only physical/logical key and
+post-zoom query observers were restored immediately after building.
+[Fixture scope](target/verification/20261128-native-manual-zoom/fixture-scope.json) · [Native build scope](target/verification/20261128-native-manual-zoom/native-source.json)
+
+Thirty checkpoints, 19 native screenshots and 183 key receipts, including
+66 raw key events and 47 zoom updates, establish:
+
+- Standard Command-Plus, Command-Minus and Command-0 work. True NumpadAdd,
+  NumpadSubtract and Numpad0 are observed as Numpad location with the expected
+  physical codes and logical characters. They produce the same actions.
+- Lower 70 and upper 250 bounds hold after further presses. Bare Plus without
+  Command leaves zoom unchanged. Reset returns from 250 to 100.
+- With the search focused, “ssh” remains unchanged while Plus, Minus and Reset
+  update zoom in Normal, Primer Light and Nord Dark. Both the rendered
+  percentage and the private saved profile agree.
+- Pointer close and F1 reopen retain each final value. Full app restarts load
+  130 percent in Light, 120 in Nord Dark and 80 in the further Nord restart.
+  All four shells visibly exit 0 before native Quit; all four apps independently
+  exit 0. The request monitor records zero model requests throughout.
+
+[Corrected Normal search](target/verification/20261128-native-manual-zoom/normal-12-search-plus.jpg) · [Corrected compact Light search](target/verification/20261128-native-manual-zoom/light-01-search-plus.jpg) · [Corrected compact Nord search](target/verification/20261128-native-manual-zoom/nord-01-search-plus.jpg) · [Final restart](target/verification/20261128-native-manual-zoom/nord-reopen-00-initial.jpg) · [Contracts](target/verification/20261128-native-manual-zoom/contract-results.json)
+
+The CUA checkpoint closure retained its initial generation/design labels in
+13 later-phase records. Original observations remain unchanged in the raw
+file. The derived checkpoint file corrects only those two labels using the
+explicit stages, native app-generation receipts, rendered designs and four
+independent final-profile hashes that exactly match the corresponding final
+checkpoints. All profile readings used the same intentionally shared profile
+and key-log paths, so the readings themselves were current. The verifier checks
+that every other field is unchanged. These observer labels are not a product
+finding.
+[Raw checkpoints](target/verification/20261128-native-manual-zoom/native-checkpoints.raw.json) · [Derived checkpoints](target/verification/20261128-native-manual-zoom/native-checkpoints.json) · [Metadata correction and independent bindings](target/verification/20261128-native-manual-zoom/checkpoint-metadata-correction.json) · [Key receipts](target/verification/20261128-native-manual-zoom/manual-keys.jsonl) · [Native observations and limits](target/verification/20261128-native-manual-zoom/native-observations.json)
+
+The full macOS workspace suite passed **5,367 tests, 0 failed and 243 ignored**
+with four threads. The desktop target contributed 4,695 passed and 213 ignored.
+Totals use the final summaries of 90 Cargo targets, excluding two nested helper
+summaries already counted in the desktop result. Two cfg-empty macOS
+harness=false targets are recorded separately. The opt-in same-pane SSH
+Run/Ask/Planning regression passed outside that total, preserving independent
+reviews and renewed approval after worker contention. Strict workspace/all-target
+Clippy passed. Final workspace and renderer formatting and diff checks passed.
+A required reflow changed only whitespace in one test-helper call after the
+full run and Clippy. The exact before/after binding reconstructs its compiled
+hash; every production source and all other test files are byte-identical.
+The native build and restored sources match all 2,873 final formatted hashes.
+The unchanged renderer retains its separate seven-test basis from the preceding
+increment. No release qualification is implied.
+[Checks](target/verification/20261128-native-manual-zoom/checks.json) · [Counting method](target/verification/20261128-native-manual-zoom/workspace-target-tally.json) · [Source and test basis](target/verification/20261128-native-manual-zoom/test-basis.json) · [Test-only format binding](target/verification/20261128-native-manual-zoom/test-format-binding.json) · [SSH regression](target/verification/20261128-native-manual-zoom/ssh-concurrent-modes.log)
+
+Native Equals on a matching layout, physical autorepeat, remaining designs and
+other desktops retain separate gates. Equals and repeat are covered by the real
+widget tests, not those native cases. Nord Dark zoom coverage does not qualify
+all Manual history, source navigation or configured-provider answer workflows.
+Full Java parity and release qualification remain partial.
+
+After all apps and checks finished, cleanup removed 7,908 development files
+(4.9 GiB); release cleanup removed zero. The baseline and four corrected apps
+all exited 0. All 18 recorded owned PIDs/process groups and six recorded private
+run directories were absent, both monitor ports were closed, and no external
+kortty.* scratch directory remained. One empty stdin-based wrapper invocation
+performed no verification and is excluded; the stored verification driver was
+subsequently executed and its outputs checked. The unnamed directory of that
+empty invocation was removed by the wrapper and the external scan was empty.
+The three signed runtime archives, checksum sidecars and both Java reference
+archives remain unchanged. The 40-file baseline and preceding 245-file global
+race, 126-file Manual, 73-file Java restore and 56-file SSH evidence sets verified
+against their seals. Disk usage was 689 MiB for the checkout, including 633 MiB
+in target. No release package was built. The new evidence has a checksum manifest.
+[Cleanup audit](target/verification/20261128-native-manual-zoom/cleanup.json) · [Final checks](target/verification/20261128-native-manual-zoom/final-checks.json) · [Runner notes](target/verification/20261128-native-manual-zoom/runner-notes.json) · [Evidence checksums](target/verification/20261128-native-manual-zoom/evidence.sha256)
+
+## November 28 native AI master and Vision capability revocation
+
+This continuation closes two further in-flight AI Manager cases on this Apple
+Silicon desktop: the saved master Enable AI features setting and the saved
+profile's Vision Enabled/Disabled capability. It changes no permanent production
+source. All 2,873 source hashes match the final formatted snapshot of the
+preceding 5,367-pass, 243-ignored workspace and strict Clippy basis, including
+that basis's explicit test-helper whitespace-only binding. The earlier same-pane
+SSH acceptance and regression retain their recorded scope. Windows remains
+deferred. Full Java parity and release qualification remain partial.
+[Unchanged source and test basis](target/verification/20261128-native-ai-capability-races/test-basis.json) · [Source snapshot](target/verification/20261128-native-ai-capability-races/source-before.json)
+
+Two ordinary native apps used separate fresh private profiles, regular local
+shells and a deterministic loopback image endpoint. Normal used a 1000 × 640
+main window, 1120 × 760 AI Manager and 1100 × 760 journal viewer. Primer Light
+used 760 × 480 for all three. Dimensions exclude native titlebars. Profile 1
+remained default throughout, retaining its name, endpoint and fixture-vision-a
+model identifier. Global automatic journal screenshot analysis stayed enabled;
+only the AI Manager master switch or profile Vision capability changed.
+The guarded private-profile hook and read-only analysis-receipt observer were
+restored immediately after building. Neither alters approval or result handling.
+[Fixture scope](target/verification/20261128-native-ai-capability-races/fixture-scope.json) · [Native build scope](target/verification/20261128-native-ai-capability-races/native-source.json)
+
+Normal covered both draft and saved changes for each setting:
+
+- A held image request remains valid while the master switch is edited off and
+  the AI Manager is closed with explicit Discard. Its reply publishes only its
+  own analysis and usage; the saved switch remains on.
+- Off/Save revokes the next held request. Delivering that reply adds no
+  description, tags, model or usage. A further screenshot is recorded locally
+  without a request. On/Save sends neither image; a new capture publishes its
+  own response. AI Manager remains reachable while AI features are disabled.
+- Vision Disabled followed by Close/Discard likewise preserves the held request
+  and the saved Enabled value. Disabled/Save revokes the next held reply and
+  leaves a further disabled capture unsent. Enabled/Save does not replay either
+  image; only the next new capture publishes.
+
+Compact Primer Light repeated both off/Save, disabled capture, on/Save and fresh
+capture paths. The profile editor's scroll area revealed the Vision control
+and preserved access to Save/Close. Both recording-consent labels remained
+complete after re-enable. Native viewers showed revoked or disabled entries
+without analysis and the fresh entries with only their respective captions and
+tags. Both owned local shells visibly exited 0 before native Quit; the fixture
+independently recorded both app exits as 0.
+[Normal saved master off](target/verification/20261128-native-ai-capability-races/normal-02-master-saved-off.jpg) · [Normal saved Vision disabled](target/verification/20261128-native-ai-capability-races/normal-06-vision-saved-disabled.jpg) · [Compact master off](target/verification/20261128-native-ai-capability-races/light-00-master-saved-off.jpg) · [Compact Vision disabled](target/verification/20261128-native-ai-capability-races/light-03-vision-saved-disabled.jpg) · [Normal journal](target/verification/20261128-native-ai-capability-races/normal-10-viewer-last.jpg) · [Compact journal](target/verification/20261128-native-ai-capability-races/light-07-viewer-last.jpg)
+
+Thirty-four checkpoints and 21 native screenshots establish the bounded result.
+Fourteen distinct captures produced ten actual image requests, each carrying
+the exact saved PNG bytes. Four disabled captures were never sent. Replies
+1, 4, 6 and 8 were revoked; only replies 0, 2, 3, 5, 7 and 9 saved descriptions,
+tags and model. Usage totals are six calls and 240 tokens, divided four/two
+calls between the two recordings. All ten controlled replies were delivered
+within 4.30–51.84 seconds, below the production 120-second deadline. No request
+was excluded or retried. Sixteen worker receipts include four analyzed tickets
+that were no longer pending; only the six accepted tickets have saved receipts.
+The verifier checks configuration, no replay, every checkpoint's metadata and
+usage, exact wire/image identity, final XML, source hashes and app/process exits.
+[Checkpoints](target/verification/20261128-native-ai-capability-races/native-checkpoints.json) · [Image wire](target/verification/20261128-native-ai-capability-races/model-wire.json) · [Worker receipts](target/verification/20261128-native-ai-capability-races/analysis-events.jsonl) · [Contract results](target/verification/20261128-native-ai-capability-races/contract-results.json) · [Native observations and limits](target/verification/20261128-native-ai-capability-races/native-observations.json)
+
+The native build and missing-profile guard passed. Full workspace tests and
+Clippy were not rerun for these unchanged sources; the per-file hashes bind the
+native acceptance to the preceding complete basis. Final formatting and diff
+checks are recorded with cleanup. The endpoint supplies controlled replies,
+not real-model answer quality or configured external-provider acceptance.
+Other global/profile fields, managed-policy changes, other asynchronous request
+phases, capture origins, designs and desktops retain their separate gates.
+
+After both apps and all checks finished, development cleanup removed 4,051 files
+(2.5 GiB); release cleanup removed zero. All seven recorded owned PIDs/process
+groups and both private run directories were absent, the endpoint port was
+closed, and no external kortty.* scratch directory remained. Final workspace
+and renderer formatting and diff checks passed. The three retained runtime
+archives and both Java reference archives are unchanged. The preceding 149-file
+Manual zoom, 245-file global race, 73-file Java restore and 56-file SSH evidence
+sets verified against their seals. Disk usage was 695 MiB for the checkout,
+including 638 MiB in target. No release package was built. This increment's
+evidence is sealed with a checksum manifest.
+[Cleanup audit](target/verification/20261128-native-ai-capability-races/cleanup.json) · [Final checks](target/verification/20261128-native-ai-capability-races/final-checks.json) · [Evidence checksums](target/verification/20261128-native-ai-capability-races/evidence.sha256)
+
+## November 28 native installed screenshot-policy revocation
+
+The next in-flight policy check reproduced and fixed stale installed-policy
+admission on this Mac. An ordinary native app started with permission to analyze
+journal screenshots. After an actual image request reached a controlled loopback
+endpoint, a regular policy file beside the private app was atomically replaced
+with `rule.features.ai = "deny"`. Releasing the reply still published analysis
+and 40 journal tokens. A further capture under the denial sent another request
+and published another analysis. The two entries had identical PNG bytes, so this
+baseline establishes ordered sends and publications by entry ID and checkpoint,
+not distinct image content. Its app exited 0 and the private root was removed.
+The original 32-file baseline is sealed.
+[Baseline result](target/verification/20261128-native-journal-policy-races/baseline/baseline-result.json) · [Baseline checkpoints](target/verification/20261128-native-journal-policy-races/baseline/native-checkpoints.json) · [Baseline identity limit](target/verification/20261128-native-journal-policy-races/baseline-observations.json) · [Baseline seal](target/verification/20261128-native-journal-policy-races/baseline/evidence.sha256)
+
+The workspace now checks the currently installed policy as well as its startup
+policy when admitting a screenshot request and when accepting a model reply.
+The ordinary image worker also rechecks the installed policy before metadata
+and image dispatch through its existing guarded request path. A current allow
+does not override a startup denial. Global AI denial, Journal denial, the
+dedicated screenshot prohibition and a reported policy problem are covered by
+two regression tests. The late-reply test verifies that denial cancels the
+session, removes the ticket, starts no writer and leaves the journal bytes
+unchanged. Before the predicate was added, that test failed because it started
+a writer. The broad red-test filter also selected one existing passing and two
+ignored tests; those are not a full-suite result.
+[Expected red regression](target/verification/20261128-native-journal-policy-races/policy-red-result.json) · [Exact source scope](target/verification/20261128-native-journal-policy-races/source-change-scope.json)
+
+Java v2.26.0's pinned analyzer checks the global AI feature and dedicated image
+mandate for automatic and manual analysis. This increment's late-result guard
+is an additional native authority check; it does not claim that the Java
+analyzer itself rechecks after its model reply.
+[Pinned Java source identity](target/verification/20261128-native-journal-policy-races/java-policy-reference.json)
+
+The corrected native apps used separate fresh profiles, default profile 1 with
+unchanged fixture-vision-a settings, local shells and the same installed-policy
+loader used by production. The regular file was under the private bundle's
+Contents/app/policy directory; no policy-loading override was added. Only the
+guarded private-profile hook and read-only event receipts were temporary, and
+both source files were restored immediately after building. The receipt observer
+also records entry IDs. Normal used a 1000 × 640 main window and 1100 × 760
+viewer; compact Primer Light used 760 × 480. Both AI Managers opened under global
+denial with the visible policy notice, disabled Save and reachable Close. Their
+configured sizes were 1120 × 760 and 760 × 480, excluding native titlebars.
+Some native screenshots composite the owned windows; their pixel dimensions
+are recorded separately rather than treated as single-window geometry.
+[Native build scope](target/verification/20261128-native-journal-policy-races/native-source.json) · [Native observations](target/verification/20261128-native-journal-policy-races/native-observations.json) · [Normal policy notice](target/verification/20261128-native-journal-policy-races/normal-ai-policy-readonly.jpg) · [Compact policy notice](target/verification/20261128-native-journal-policy-races/light-ai-policy-readonly.jpg)
+
+Both designs passed two installed changes while an image reply was held:
+global AI denial and `rule.session-journal.ai-screenshot-analysis = false`.
+The denial remained installed when each reply was delivered. Each old reply
+was rejected without description, tags, model or journal usage. A further
+capture stayed local. Restoring permission sent neither old image; only a new
+explicit capture was analyzed. Distinct terminal markers make all twelve
+corrected captures distinguishable. Native viewers show blank analysis for the
+denied entries and the respective fresh caption and tags. Compact outer and
+inner scrolling preserve access to the first and last entries.
+[Normal first entries](target/verification/20261128-native-journal-policy-races/normal-viewer-first.jpg) · [Normal last entries](target/verification/20261128-native-journal-policy-races/normal-viewer-last.jpg) · [Compact first entry](target/verification/20261128-native-journal-policy-races/light-viewer-first-revealed.jpg) · [Compact last entry](target/verification/20261128-native-journal-policy-races/light-viewer-last.jpg)
+
+Thirty checkpoints and thirteen native screenshots establish the corrected
+bounded result: twelve captured PNGs, eight actual requests carrying exactly
+their saved PNG bytes, four rejected replies, four never-sent captures and four
+saved analyses. Journal usage is four calls and 160 tokens, two calls per
+recording. All eight replies were delivered within 3.63–25.34 seconds, below the
+120-second deadline. No image request was retried or excluded. Twelve worker
+receipts bind the accepted writes to their own entries. The verifier checks
+every checkpoint's metadata and usage, policy contents, no replay, wire/image
+identity, final XML, source binding and process cleanup. Both corrected apps
+exited 0. Explicit shell exit commands were sent and the owned shells were
+absent before Quit; the terminal did not paint a separate final status line,
+so a native shell exit-code assertion is not made for this increment.
+[Native results](target/verification/20261128-native-journal-policy-races/native-results.json) · [Checkpoints](target/verification/20261128-native-journal-policy-races/native-checkpoints.json) · [Image wire](target/verification/20261128-native-journal-policy-races/model-wire.json) · [Worker receipts](target/verification/20261128-native-journal-policy-races/analysis-events.jsonl)
+
+The final formatted source passed the complete macOS workspace suite:
+**5,369 passed, zero failed and 243 ignored**, using four test threads. The
+per-target tally uses the final summary of each target and excludes two nested
+helper summaries already counted in the main target. Two cfg-empty macOS
+harness=false targets are recorded without counting passing tests. The opt-in
+same-pane SSH Run/Ask/Planning test passed separately, preserving independent
+reviews and renewed approval after shell/model-worker contention. Strict
+workspace/all-target Clippy, workspace and renderer formatting and diff checks
+passed. No source reflow followed the run. All 2,873 hashes match the corrected
+native build's restored sources. Exactly two production files and their existing
+test file changed. The unchanged renderer retains its prior seven-test basis.
+Windows remains deferred; full parity and release qualification remain partial.
+[Full test and Clippy basis](target/verification/20261128-native-journal-policy-races/test-basis.json) · [Counting method](target/verification/20261128-native-journal-policy-races/workspace-target-tally.json) · [Checks](target/verification/20261128-native-journal-policy-races/checks.json) · [SSH regression](target/verification/20261128-native-journal-policy-races/ssh-concurrent-modes.log)
+
+This checks the installed policy present at request dispatch and reply admission.
+It does not establish a general policy file watcher or hot projection of every
+existing control, revocation through an unobserved deny/allow interval, or later
+filesystem publication races. Other policy/profile fields, capture origins,
+designs and configured providers retain separate gates. Replies were controlled;
+external-provider acceptance and model quality were not evaluated.
+
+After all apps and checks finished, development cleanup removed 7,908 files
+(4.9 GiB); release cleanup removed zero. All twenty recorded owned PIDs/process
+groups and five recorded private run directories were absent, both endpoint
+ports were closed, and no external kortty.* scratch directory remained.
+The first targeted red command's root and processes were recorded after launch;
+that timing is explicit in its receipt. The subsequent check driver records
+its root and initial process inventory before starting child checks. The three
+retained runtime archives, checksum sidecars and both Java reference archives
+are unchanged. The 32-file baseline and preceding 89-file AI capability,
+149-file Manual zoom, 245-file global race, 73-file Java restore and 56-file SSH
+evidence sets verified against their seals. Disk usage was 700 MiB for the
+checkout, including 645 MiB in target. No release package was built. The new
+evidence set has a checksum manifest.
+[Cleanup audit](target/verification/20261128-native-journal-policy-races/cleanup.json) · [Final checks](target/verification/20261128-native-journal-policy-races/final-checks.json) · [Red-run process receipt](target/verification/20261128-native-journal-policy-races/red-process-observation.json) · [Evidence checksums](target/verification/20261128-native-journal-policy-races/evidence.sha256)
+
+## November 28 native Connection folder moves and successive Undo
+
+This Mac now passes the outstanding native D2 folder-movement case in Normal
+and minimum-size Primer Light. No permanent source change was required. All
+2,873 source hashes match the preceding complete 5,369-pass, 243-ignored workspace
+and strict Clippy basis. Those checks and the separate passing same-pane SSH
+Run/Ask/Planning regression were not rerun for these unchanged sources. Windows
+remains deferred; overall Java parity and release qualification remain partial.
+[Unchanged test basis](target/verification/20261128-native-connection-folder-moves/test-basis.json) · [Source snapshot](target/verification/20261128-native-connection-folder-moves/source-before.json)
+
+The native apps used separate private Normal and Primer Light profiles, each
+containing three synthetic saved SSH profiles, one serial profile, one local
+shell profile and Alpha/Beta folders. An actual private Teamwork XML file supplied
+one read-only entry. Each design then reopened the same profile in a new process.
+No saved SSH or serial Connect action was activated. The only temporary source
+hook selected the private profile; main.rs was restored immediately after the
+build. No pointer, folder action, Undo or store result was injected. The pinned
+Java v2.26.0 tree source has connection drag/drop and move history; this increment
+checks native Rust behavior rather than a new Java visual comparison.
+[Fixture scope](target/verification/20261128-native-connection-folder-moves/fixture-scope.json) · [Native source scope](target/verification/20261128-native-connection-folder-moves/native-source.json) · [Pinned Java identity](target/verification/20261128-native-connection-folder-moves/java-reference.json)
+
+Normal used a 1240 × 760 client area. A pointer drag moved the root SSH profile
+into Alpha through the list tree. A second drag moved the root serial profile
+into Beta through the sidebar. A map drag then moved SSH from Alpha to Beta.
+Undo in the map restored SSH to Alpha, Undo in the list restored serial to the
+root, and a final Undo in the map restored SSH to the root. The history was then
+empty. Each successful write retained every other connection field and identity.
+[List move](target/verification/20261128-native-connection-folder-moves/normal-list-ssh-to-alpha.jpg) · [Sidebar move](target/verification/20261128-native-connection-folder-moves/normal-sidebar-serial-to-beta.jpg) · [Map move](target/verification/20261128-native-connection-folder-moves/normal-map-ssh-to-beta.jpg) · [Restored data](target/verification/20261128-native-connection-folder-moves/normal-undo-all-restored.jpg)
+
+Local shell and Teamwork rows supplied no drag source in both list and map.
+An SSH drop onto the Teamwork sidebar also changed nothing. The local store's
+bytes stayed unchanged through all five negative cases, and the Teamwork source
+remained byte-identical. Two newly saved local moves then survived complete
+native Quit and restart. The reopened Manager showed the saved memberships and
+an empty per-window Undo history; another Undo attempt preserved the file.
+[Read-only source](target/verification/20261128-native-connection-folder-moves/normal-map-shared-selected.jpg) · [Refused Teamwork destination](target/verification/20261128-native-connection-folder-moves/normal-shared-destination-refused.jpg) · [Normal restart](target/verification/20261128-native-connection-folder-moves/normal-reopen-persisted.jpg)
+
+Primer Light's initial list and sidebar moves passed at the 940 × 520 client
+minimum. During the first map sequence the window changed to 1224 × 718 for an
+undetermined reason. Two corner-resize attempts did not restore the minimum;
+native Zoom expanded to the desktop and back to the larger size. These raw
+observations are retained and excluded from minimum-size acceptance. The larger
+map move and three Undo steps passed, followed by two saved moves. After the app
+exited 0, the private geometry input was reset to 940 × 520 before starting the
+next process. The connection file was untouched by that fixture setup.
+The source of the initial size transition remains a separate V2 investigation.
+[Initial minimum](target/verification/20261128-native-connection-folder-moves/light-initial.jpg) · [Observed size transition](target/verification/20261128-native-connection-folder-moves/light-size-observation.json) · [Excluded larger-size attempts](target/verification/20261128-native-connection-folder-moves/light-size-followup.json) · [Restart geometry setup](target/verification/20261128-native-connection-folder-moves/light-restart-geometry-setup.json)
+
+The restarted Light process showed the exact saved memberships at 940 × 520.
+At a manually selected 41% map scale, a fresh map move put SSH in Beta, a list
+drag moved serial from Beta into Alpha, and another map drag moved SSH out to
+the root. Three successive Undo commits across map, list and map returned to
+the byte-identical reopened connection store. All five forbidden source and
+destination cases also passed at the minimum. Collapsing Alpha revealed the
+Teamwork row without resizing the window. Thirteen independent geometry
+receipts and the minimum-size screenshots bind that entire repeat to 940 × 520;
+the screenshots include a 32-pixel native titlebar. No minimum-size claim relies
+on the earlier larger map sequence.
+[Minimum restart](target/verification/20261128-native-connection-folder-moves/light-reopen-persisted.jpg) · [Minimum map](target/verification/20261128-native-connection-folder-moves/light-min-map-ready.jpg) · [Minimum serial move](target/verification/20261128-native-connection-folder-moves/light-min-list-serial-alpha.jpg) · [Minimum Undo](target/verification/20261128-native-connection-folder-moves/light-min-undo-all.jpg) · [Minimum geometry receipts](target/verification/20261128-native-connection-folder-moves/native-geometries.json)
+
+The bounded acceptance contains 38 checkpoints, 42 native screenshots, thirteen
+successful forward moves and nine successful Undo commits. Ten negative cases
+cover the two designs. The verifier checks every expected membership, unchanged
+non-membership fields and IDs, byte identity through each negative case, exact
+file hashes across both process restarts, the minimum-size receipts and images,
+final saved stores, unchanged source files and owned-process cleanup. All four
+native apps exited 0. Two actual test shells received explicit exit commands;
+their numeric exit status was not painted and is not asserted here. Reopened
+owner windows showed the ordinary restore banner despite the fixture's layout
+seed, so this is not automatic terminal-session restore acceptance.
+[Native results](target/verification/20261128-native-connection-folder-moves/native-results.json) · [Checkpoints](target/verification/20261128-native-connection-folder-moves/native-checkpoints.json) · [Images and dimensions](target/verification/20261128-native-connection-folder-moves/native-images.json) · [Observations and limits](target/verification/20261128-native-connection-folder-moves/native-observations.json)
+
+The native build and missing-profile guard passed. Final workspace and renderer
+formatting and diff checks passed. Cleanup removed 4,051 development files
+(2.5 GiB); release cleanup removed zero. All nine recorded owned PIDs/process
+groups and both private run directories were absent, with no external kortty.*
+scratch directory remaining. The three retained runtime archives, their checksum
+sidecars and both Java reference archives are unchanged. The preceding 136-file
+policy, 89-file AI capability, 149-file Manual zoom, 245-file global race,
+73-file Java restore and 56-file SSH evidence sets verified against their seals.
+Disk usage was 706 MiB for the checkout, including 651 MiB in target. No release
+package was built. The new evidence set has a checksum manifest. Other designs,
+native desktops, live concurrent-store conflicts and the size-transition
+investigation retain separate gates.
+[Cleanup audit](target/verification/20261128-native-connection-folder-moves/cleanup.json) · [Final checks](target/verification/20261128-native-connection-folder-moves/final-checks.json) · [Evidence checksums](target/verification/20261128-native-connection-folder-moves/evidence.sha256)
+
+## November 28 instrumented Connection Manager geometry replay
+
+Three independent private-profile processes replayed the 940 × 520 client-size
+Connection Manager sequence on this Mac: twice in Primer Light and once in
+Normal. Each performed the two list/sidebar moves, switched to Map, zoomed
+out three times, waited at least 15 seconds, used Fit and three more zoom
+steps, switched List/Map, moved the SSH row and undid that move. All 42 selected
+manager messages were captured. Native resize events stayed at 940 × 520
+through these routine sequences, with no explicit Iced window-size action.
+The prior unexplained size transition was not reproduced and its cause remains
+unknown. Read-only tracing can affect timing; this does not close V2.
+
+A deliberate native zoom control produced native resize events up to
+5120 × 2013 and back to 940 × 520 without an Iced size action. A separate
+application-menu Fullscreen control captured both SetMode requests and the
+main-window resize to 5120 × 2160 and back to 1000 × 640. This calibrates the
+two observed paths; a saved normal-size preference alone does not establish
+the current zoomed or fullscreen bounds. All three apps exited zero, the
+shared source stayed byte-identical, and final memberships matched the
+expected moves. All temporary source observers were restored. No production
+change or fresh full-workspace test/Clippy claim is made for this diagnostic.
+Windows remains deferred.
+[Cleanup for both native runs](target/verification/20261128-ssh-concurrent-recheck/cleanup.json) · [Evidence checksums](target/verification/20261128-native-connection-geometry-trace/evidence.sha256) · [Native results](target/verification/20261128-native-connection-geometry-trace/native-results.json) · [Static path audit](target/verification/20261128-native-connection-geometry-trace/static-path-audit.json) · [Trace phases](target/verification/20261128-native-connection-geometry-trace/phase-markers.jsonl) · [Screenshot dimensions](target/verification/20261128-native-connection-geometry-trace/screenshots.json)
+
+## November 28 renewed requested SSH concurrency verification
+
+The requested Run, Ask and Planning workflow passed again on this Mac against
+all 2,873 unchanged source hashes from the installed screenshot-policy basis.
+Three hosted tools were opened from the same authenticated, host-key-pinned
+loopback SSH pane in a 1000 × 640 client window. A private profile and gated
+local model made worker contention deterministic. No production change was
+needed. This does not establish configured external-provider or real remote
+sudo acceptance. Windows remains deferred.
+
+### Independent approvals and renewed approval
+
+The first checkpoint recorded no SSH exec channel and no model request while
+all three independent reviews were open. Run approval held the SSH worker;
+Planning approval returned to its own probe review with the busy notice. After
+Run's probe finished, Planning stayed unsent with exactly one SSH receipt and
+no model request. A fresh approval ran only Planning's probe.
+[Independent Ask review](target/verification/20261128-ssh-concurrent-recheck/ask-independent-review.jpg) · [Planning SSH contention](target/verification/20261128-ssh-concurrent-recheck/planning-shell-busy.jpg) · [Planning still awaiting approval](target/verification/20261128-ssh-concurrent-recheck/planning-still-needs-probe-approval.jpg)
+
+Separately approved Run and Ask requests held both model workers. Planning's
+attempt returned to its model review. Releasing Run completed only Run; Ask
+continued and Planning remained unsent. Renewed Planning approval, including
+the refreshed quota review, sent its one request and returned its own scope
+questions. Answering opened a separately reviewed options request. Cancelling
+that follow-up sent no fourth request and did not stop Ask, which then completed
+with its own answer. Eight checkpoints verified exactly two SSH probes and
+three model requests in Run/Ask/Planning order.
+[Model contention](target/verification/20261128-ssh-concurrent-recheck/planning-model-workers-busy.jpg) · [Planning unsent after Run completion](target/verification/20261128-ssh-concurrent-recheck/planning-unsent-after-run.jpg) · [Renewed quota review](target/verification/20261128-ssh-concurrent-recheck/planning-renewed-model-review.jpg) · [Run answer](target/verification/20261128-ssh-concurrent-recheck/run-answer-expanded.jpg) · [Ask answer](target/verification/20261128-ssh-concurrent-recheck/ask-finished.jpg) · [Native results](target/verification/20261128-ssh-concurrent-recheck/native-results.json)
+
+### Live SSH regression
+
+The separately enabled live-SSH concurrency regression passed: one passed,
+zero failed. It verifies fresh review epochs, rejection of stale probe and
+model approvals after worker release, unchanged other-mode reviews, and exact
+request routing. The 4,909 filtered tests were not run. The preceding full
+workspace basis remains 5,369 passed and 243 ignored; full tests and strict
+Clippy were not repeated for this unchanged-source acceptance run.
+[Regression command and result](target/verification/20261128-ssh-concurrent-recheck/checks.json) · [Regression log](target/verification/20261128-ssh-concurrent-recheck/live-ssh-test.log) · [Unchanged source](target/verification/20261128-ssh-concurrent-recheck/production-source-unchanged.json)
+
+### Cleanup and verification records
+
+Native Quit and the fixture both returned zero. All four private run roots
+for the geometry replay, SSH GUI, regression and cleanup were removed. All
+14 recorded owned process/group identities were absent and both loopback ports
+were closed. No external kortty.* scratch root remained. Development cleanup
+removed 4,127 files and 3.4 GiB; release cleanup removed no files. Formatting,
+renderer formatting and final diff checks passed. Retained runtime packages,
+checksum sidecars and Java references were unchanged. Disk usage was 712 MiB
+for the checkout, including 657 MiB in target. Both native evidence directories
+have checksum manifests. The broader porting goal remains active.
+[Cleanup audit](target/verification/20261128-ssh-concurrent-recheck/cleanup.json) · [Final checks](target/verification/20261128-ssh-concurrent-recheck/final-checks.json) · [Exact checkpoints](target/verification/20261128-ssh-concurrent-recheck/native-checkpoints.json) · [Evidence checksums](target/verification/20261128-ssh-concurrent-recheck/evidence.sha256)
+
+## November 28 native Connection Manager conflict recovery
+
+The remaining D2 concurrent-store acceptance now has a bounded native Mac
+result in Normal at 1240 × 760 and Primer Light at 940 × 520 client size.
+Four private app processes, including a full restart per design, passed
+36 state checkpoints with 33 screenshots. No production change was needed;
+all 2,873 source hashes match the installed screenshot-policy test basis.
+Windows remains deferred.
+
+### Stale forward move and explicit retry
+
+With the manager open, an atomic external write changed an unrelated saved
+SSH tag. Dragging the root SSH row into Alpha produced the explicit
+another-instance/reload conflict notice. The external file stayed byte-identical.
+After Reload, Undo remained empty: the rejected move had created no history
+entry. A fresh drag succeeded while preserving the peer tag, and Map Undo
+restored the original membership. Both designs passed the same sequence.
+[Normal refusal](target/verification/20261128-native-folder-conflicts/normal-stale-tree-refused.jpg) · [Minimum Light refusal](target/verification/20261128-native-folder-conflicts/light-stale-tree-refused-settled.jpg) · [Fresh Light move](target/verification/20261128-native-folder-conflicts/light-fresh-tree-move.jpg)
+
+### Stale Undo and earlier valid history
+
+A Serial move to Alpha preceded an SSH move to Alpha. The external writer
+then moved that SSH entry to Beta and changed the peer tag again. Map Undo
+failed without changing any external bytes. After Reload, Undo skipped the
+now-invalid SSH history entry and restored the earlier Serial entry to root,
+preserving SSH in Beta and the peer tag. No invalid remainder could be undone.
+A new Map move and List Undo both worked. Full process restart retained the
+exact final file and began with empty Undo history in each design.
+[Normal stale Undo](target/verification/20261128-native-folder-conflicts/normal-stale-map-undo-refused.jpg) · [Earlier valid Light Undo](target/verification/20261128-native-folder-conflicts/light-earlier-valid-undo.jpg) · [Normal restart](target/verification/20261128-native-folder-conflicts/normal-reopen.jpg) · [Minimum Light restart](target/verification/20261128-native-folder-conflicts/light-reopen.jpg)
+
+The verifier checks every membership and peer tag, all unrelated document
+fields, byte preservation through each refusal/reload, exact restart hashes,
+shared-source bytes and screenshot sizes. All four app exits were zero.
+The Reload/retry cue is visible at the minimum Light size. These are completed
+external writes against open snapshots, not a mid-write lock-collision or
+crash-recovery test. No SSH or serial transport was opened. Full workspace
+and Clippy were not rerun for this unchanged-source check; the basis remains
+5,369 passed, zero failed and 243 ignored, with strict Clippy passed there.
+[Native results](target/verification/20261128-native-folder-conflicts/native-results.json) · [Exact checkpoints](target/verification/20261128-native-folder-conflicts/native-checkpoints.json) · [External write receipts](target/verification/20261128-native-folder-conflicts/peer-writes.json) · [UI observations](target/verification/20261128-native-folder-conflicts/native-observations.json) · [Test basis](target/verification/20261128-native-folder-conflicts/test-basis.json)
+
+Development cleanup removed 4,051 files and 2.5 GiB; release cleanup removed no
+files. Both private run roots and all nine recorded owned process/group
+identities were absent afterward, with no external kortty.* scratch roots.
+Formatting, renderer formatting and final diff checks passed. The retained
+runtime archives, checksum sidecars and Java references were unchanged. Disk
+usage was 718 MiB for the checkout, including 662 MiB in target. The evidence
+set has a checksum manifest; other D2/V2 variants and release gates remain open.
+[Cleanup audit](target/verification/20261128-native-folder-conflicts/cleanup.json) · [Final checks](target/verification/20261128-native-folder-conflicts/final-checks.json) · [Evidence checksums](target/verification/20261128-native-folder-conflicts/evidence.sha256)
+
+## November 28 native standalone SFTP Editor save and focus
+
+The open standalone SFTP Editor gate now has native macOS coverage in Normal
+at 1050 × 660 and Primer Light at its actual 600 × 320 client minimum. Both
+use an independent 1140 × 710 SFTP browser, a saved host-key-pinned loopback
+connection and a private Lua file. The server forces internal-sftp. This does
+not qualify the browser's minimum size or configured remote systems. Windows
+remains deferred.
+
+### Save, conflict and later window focus
+
+With the Lua list open and the document focused, Command-S performed a real
+SFTP Save. The guarded acceptance build delayed only delivery of its real
+result. After explicit release, typing without another document click reached
+the same draft; a second Save published those exact continued bytes. CRLF was
+explicitly selected after pasting the full drafts. Both designs passed.
+[Normal open Lua list](target/verification/20261128-native-standalone-sftp-editor/normal-editor-ready-crlf-list.jpg) · [Normal continued input](target/verification/20261128-native-standalone-sftp-editor/normal-editor-save-continued.jpg) · [Minimum Light Save](target/verification/20261128-native-standalone-sftp-editor/light-editor-save-held.jpg) · [Minimum Light continued input](target/verification/20261128-native-standalone-sftp-editor/light-editor-save-continued.jpg)
+
+A controlled external writer then changed the server file. The real rejected
+Save preserved those bytes and the editable draft. Typing continued without
+another document click. Command-W opened a separate close review; Escape kept
+the draft, and a fresh close review followed by Discard preserved the other
+writer. The minimum Light review displayed all three decisions and the draft.
+A new remote Editor read the other-writer bytes and successfully saved a new
+CRLF recovery draft.
+[Normal conflict](target/verification/20261128-native-standalone-sftp-editor/normal-editor-conflict-continued.jpg) · [Minimum conflict](target/verification/20261128-native-standalone-sftp-editor/light-editor-conflict-continued.jpg) · [Minimum close review](target/verification/20261128-native-standalone-sftp-editor/light-editor-conflict-close-review.jpg) · [Fresh remote read](target/verification/20261128-native-standalone-sftp-editor/light-editor-fresh-other-writer.jpg)
+
+During that recovery Save, the native window shortcut selected the SFTP browser
+and a path input received FOCUS_BEFORE. After releasing Save completion, further
+typing extended that same field to FOCUS_BEFORE_AFTER. The old Editor stayed
+saved without receiving those characters. Closing and freshly reopening the
+remote file displayed the exact recovered content. Both designs preserved
+server mode 0640 and the unchanged peer file, with empty staging inventories.
+[Normal newer focus](target/verification/20261128-native-standalone-sftp-editor/normal-browser-focus-retained.jpg) · [Light newer focus](target/verification/20261128-native-standalone-sftp-editor/light-browser-focus-retained.jpg) · [Normal fresh reopen](target/verification/20261128-native-standalone-sftp-editor/normal-editor-reopened-recovered.jpg) · [Minimum fresh reopen](target/verification/20261128-native-standalone-sftp-editor/light-editor-reopened-recovered.jpg)
+
+### Evidence and remaining gates
+
+All 34 recorded file states and 35 screenshot dimensions passed verification.
+Six real results were held: four successes and two conflicts, with no timeout.
+Both apps and both SSH servers exited zero. An initial UI transport reset
+occurred before any Save; process liveness, unchanged base bytes and absence
+of a Save gate were checked before rebinding the same running instance. No
+application restart or held-result retry is counted for that interruption.
+
+Both temporary source hooks were restored immediately after building; all
+2,873 source hashes remain unchanged. No fresh full-workspace or Clippy run is
+claimed. The unchanged-source basis remains 5,369 passed, zero failed and 243
+ignored, with strict Clippy passed there. Changed routes/policies, disconnects,
+uncertain remote saves, other completion languages and release qualification
+remain separate gates.
+[Native verification](target/verification/20261128-native-standalone-sftp-editor/native-results.json) · [Exact states](target/verification/20261128-native-standalone-sftp-editor/native-checkpoints.json) · [UI observations and transport recovery](target/verification/20261128-native-standalone-sftp-editor/native-observations.json) · [Temporary build hooks](target/verification/20261128-native-standalone-sftp-editor/build_native.py) · [Test basis](target/verification/20261128-native-standalone-sftp-editor/test-basis.json)
+
+Development cleanup removed 4,051 files and 2.5 GiB; release cleanup removed no
+files. Both private run roots and all 16 recorded owned process/group identities
+were absent, both loopback SSH ports were closed, and no external kortty.* scratch
+root remained. Formatting, renderer formatting and final diff checks passed.
+Retained runtime archives, checksum sidecars and Java references were unchanged.
+Disk usage was 722 MiB for the checkout, including 666 MiB in target. The evidence
+set has a checksum manifest; the broader porting and release goals remain open.
+[Cleanup audit](target/verification/20261128-native-standalone-sftp-editor/cleanup.json) · [Final checks](target/verification/20261128-native-standalone-sftp-editor/final-checks.json) · [Evidence checksums](target/verification/20261128-native-standalone-sftp-editor/evidence.sha256)
+
+
+## November 28 SFTP Editor disconnect and AI access focus
+
+Native macOS testing found and corrected a focus loss when a remote Editor
+loses its original SFTP connection. Windows remains deferred. The production
+change retains the zero-height AI-access child in the Iced Column, keeping
+the Editor at its existing tree index. Column::push omitted that child when
+it became zero-sized. Stable Editor control identities and the same scrollable
+ancestors also preserve Find when that height change crosses the compact
+layout boundary. No focus action is issued; SSH, policy, save and target
+selection logic are unchanged.
+
+### Failing baseline and regression
+
+The native Normal baseline correctly refused Command-S after its private
+SSH server and internal-sftp descendants exited. However, typing _CONTINUED
+without another document click changed neither the draft nor the caret.
+Clicking the document restored editing. The remote file remained unchanged.
+That baseline is sealed separately; its fixture was deliberately stopped
+before the Light case, so no complete baseline matrix is claimed.
+[Baseline finding](target/verification/20261128-native-sftp-editor-disconnect/baseline/baseline-finding.json) · [Lost input](target/verification/20261128-native-sftp-editor-disconnect/baseline/normal-editor-draft-continued.jpg) · [Baseline checksums](target/verification/20261128-native-sftp-editor-disconnect/baseline/evidence.sha256)
+
+A new actual-Workspace/Iced regression failed against the original production
+view: focus became None when AI access was hidden. It covers standalone and
+hosted Editors, two sizes each, Normal and Primer Light, and document or Find
+focus: 16 contexts and 32 hide/show transitions. It checks the same focused
+widget and routes a keyboard event to that original Editor or Find input.
+The unit test changes policy visibility to exercise the same view branch;
+the native replay supplies the real closed-connection trigger.
+[Failing regression](target/verification/20261128-native-sftp-editor-disconnect/first-fix/regression-red.json) · [Task change against the native baseline](target/verification/20261128-native-sftp-editor-disconnect/planned-change.patch)
+
+The first correction passed the native document-focus sequence in both designs,
+but the unchanged full regression matrix then failed for a hosted 1000 × 640
+Find input crossing the compact-height boundary. That full run is retained
+as a failure. The expanded correction preserves controls by identity across
+reordering and uses the same ancestors in both layouts.
+[First correction and failed suite](target/verification/20261128-native-sftp-editor-disconnect/first-fix/evidence.sha256)
+
+The next candidate passed the complete new focus test and the expanded native
+sequence, but a full run caught an extra scrollable controls wrapper during
+close review. The existing review test was retained unchanged. The final view
+limits the common scrollable ancestors to ordinary editing and preserves the
+review's original unscrolled controls.
+[Intermediate native results and review regression](target/verification/20261128-native-sftp-editor-disconnect/second-fix/evidence.sha256)
+
+### Fixed native disconnect and reconnect
+
+Normal at 1050 × 450 and Primer Light at the actual 600 × 320 client minimum
+both passed. Each used a separate 1140 × 710 SFTP browser, a saved pinned
+loopback connection, and a private server restricted to internal-sftp. The
+original server and its owned descendants exited before Save. Command-S
+refused with “The original SFTP connection closed. Reopen the remote file.”
+Typing _CONTINUED immediately afterward, without clicking the document,
+extended the same dirty draft in both designs.
+[Normal continued input](target/verification/20261128-native-sftp-editor-disconnect/normal-editor-draft-continued.jpg) · [Minimum Light continued input](target/verification/20261128-native-sftp-editor-disconnect/light-editor-draft-continued.jpg)
+
+At the chosen Normal height, hiding AI access changes the Editor from compact
+to ordinary layout. Find moved from before the toolbar to after it. Two separate
+input actions, without a new click, extended the focused query from DRAFT to
+DRAFT_CONTINUED_MORE; the document retained its original dirty draft. Closing
+Find restored document focus before the rejected Save and continued editing.
+[Find before disconnect](target/verification/20261128-native-sftp-editor-disconnect/normal-editor-find-before-disconnect.jpg) · [Find after layout change](target/verification/20261128-native-sftp-editor-disconnect/normal-editor-find-after-disconnect.jpg)
+
+Save-and-close also refused and retained the review and draft. Escape returned
+to editing. Explicit browser Reconnect opened a second SSH authentication;
+a freshly opened Editor saved new content with explicitly selected CRLF.
+The old Editor still refused Save through its original closed connection,
+preserving the new remote bytes. Discard closed only that old draft; reopening
+through the new connection displayed the new saved content.
+[Minimum Save-and-close refusal](target/verification/20261128-native-sftp-editor-disconnect/light-editor-save-close-rejected.jpg) · [Fresh Save](target/verification/20261128-native-sftp-editor-disconnect/normal-editor-fresh-saved.jpg) · [Old-worker refusal](target/verification/20261128-native-sftp-editor-disconnect/light-editor-old-save-refused.jpg) · [Fresh reopen](target/verification/20261128-native-sftp-editor-disconnect/light-editor-reopened.jpg)
+
+All 28 file-state checkpoints passed with 26 screenshots. Both cases retained
+mode 0640, unchanged peer bytes and empty staging inventories. Both apps and
+the two fresh SSH server processes exited zero. The two original servers
+returned 255 after deliberate termination, separately recorded as the fault
+injection. This qualifies a disconnect completed before Save, not a mid-write
+interruption, uncertain write outcome or configured remote system.
+[Native verifier](target/verification/20261128-native-sftp-editor-disconnect/native-verification.json) · [Exact checkpoints](target/verification/20261128-native-sftp-editor-disconnect/native-checkpoints.json) · [Process results](target/verification/20261128-native-sftp-editor-disconnect/native-process-results.json)
+
+
+### Final workspace verification
+
+The final locked workspace suite passed 5,370 tests, with zero failures and
+243 ignored, using four threads. The main binary passed 4,698 tests with
+213 ignored. Both the new 16-context focus regression and the existing close
+review regression passed unchanged. Strict locked workspace/all-target Clippy,
+workspace formatting, renderer formatting and diff checks passed.
+
+Totals use the last summary in each Cargo target section: 90 summaries across
+92 sections. Two earlier exact-test helper summaries inside the main target
+are excluded because their tests are already in its final total. Two cfg-gated
+empty harness=false macOS targets contribute no passing tests. The separately
+enabled live-SSH Run/Ask/Planning concurrency regression passed one test; its
+4,910 filtered tests were not rerun. That extra run is outside the workspace
+total and still verifies rejection of stale approvals after worker release.
+[Full checks](target/verification/20261128-native-sftp-editor-disconnect/checks.json) · [Workspace log](target/verification/20261128-native-sftp-editor-disconnect/workspace-tests.log) · [Per-target tally](target/verification/20261128-native-sftp-editor-disconnect/workspace-target-tally.json) · [Both final regressions](target/verification/20261128-native-sftp-editor-disconnect/final-regression.json) · [Strict Clippy](target/verification/20261128-native-sftp-editor-disconnect/clippy.log) · [Live SSH regression](target/verification/20261128-native-sftp-editor-disconnect/ssh-concurrent-modes.log)
+
+The task delta changes three existing source files and adds one Editor control
+state helper. All other baseline source files are preserved. The new regression
+has the same bytes as its failing red run; the existing close-review tests also
+remain unchanged. This is a development worktree result, with release gates,
+other native variants, changed remote routes/policies and uncertain write
+outcomes still open. The broader porting goal remains active.
+[Exact change scope](target/verification/20261128-native-sftp-editor-disconnect/production-fix.json) · [Tested source hashes](target/verification/20261128-native-sftp-editor-disconnect/tested-source-snapshot.json)
+
+
+### Final native source and cleanup
+
+The complete 28-checkpoint native sequence was repeated after the final review
+adjustment and green workspace run. All 26 screenshots and both process exits
+passed verification. The final native build and tested workspace share all
+2,874 audited source hashes after restoring the temporary main.rs private-profile
+guard. No Save, focus, operation result or policy result is injected into the
+application. The original SSH connection is deliberately terminated by the
+private fixture before Save.
+
+The unoptimized native development link reported an oversized __eh_frame
+compact-unwind offset warning. This development GUI check does not qualify
+release-package unwind behavior or performance; release qualification remains
+open. The final strict Clippy run passed.
+[Native build log](target/verification/20261128-native-sftp-editor-disconnect/native-build.log) · [Restored native source](target/verification/20261128-native-sftp-editor-disconnect/source-restored.json) · [Native verification](target/verification/20261128-native-sftp-editor-disconnect/native-verification.json)
+
+Development cleanup removed 7,908 files and 4.9 GiB; release cleanup removed no
+files. All twelve recorded private run roots, all 86 owned process/group identities
+and every owned-path process were absent. All seven SSH fixture ports across the
+baseline and candidate runs were closed. No external kortty.* scratch directory
+remained. Formatting, renderer formatting and final diff checks passed. Retained
+runtime packages, checksum sidecars and Java references were unchanged. Disk
+usage was 737 MiB for the checkout, including 680 MiB in target. The complete
+evidence set and the separately retained failing candidates have checksum
+manifests. Windows remains deferred and the porting goal remains active.
+[Cleanup audit](target/verification/20261128-native-sftp-editor-disconnect/cleanup.json) · [Final checks](target/verification/20261128-native-sftp-editor-disconnect/final-checks.json) · [Evidence checksums](target/verification/20261128-native-sftp-editor-disconnect/evidence.sha256)
+
+
+## November 28 native saved SSH jump reconnect and isolation
+
+Native Apple Silicon testing passed saved SSH launch and two reconnect paths
+through a pinned loopback jump host. Normal used a 1000 × 640 client and
+Primer Light used 640 × 400; their Connection Managers used 1240 × 760 and
+940 × 520. Windows remains deferred. This closes another bounded D2/P1
+desktop check; the broader porting goal remains active.
+
+Each case had separate generated target and jump client keys, server host
+keys and private known_hosts entries written before GUI launch. The jump
+server allowed direct-tcpip only to that case's exact target and allowed no
+shell. The target ran a real private interactive shell. No configured remote
+deployment or personal profile was used. The host-key provisioning is recorded
+in the fixture source; changed-pin acceptance was not exercised.
+[Fixture and scope](target/verification/20261128-native-saved-jump-reconnect/native_fixture.py) · [Native verifier](target/verification/20261128-native-saved-jump-reconnect/native-verification.json)
+
+### Unavailable sandbox and reviewed launch
+
+Selecting the saved Sandbox connection showed “SSH sandbox is unavailable on
+this system.” and disabled Connect in both designs. Neither hop authenticated
+and no worker started. This used a private minimal bundle without the sandbox
+helper and qualifies the unavailable feedback only. Installed or signed App
+Sandbox operation remains a separate gate.
+[Normal refusal](target/verification/20261128-native-saved-jump-reconnect/normal-sandbox-refused.jpg) · [Compact Light refusal](target/verification/20261128-native-saved-jump-reconnect/light-sandbox-refused.jpg)
+
+The separately saved Own process connection displayed its jump endpoint and
+effective isolation for review. Connect opened one SSH tab, one internal SSH
+worker and one authenticated session at each hop. A command typed through the
+native terminal wrote the first exact receipt to the private target file.
+[Reviewed route](target/verification/20261128-native-saved-jump-reconnect/normal-process-reviewed.jpg) · [Compact connected tab](target/verification/20261128-native-saved-jump-reconnect/light-connected.jpg)
+
+### Live and offline reconnect
+
+The tab context menu's Reconnect replaced the live worker and target shell;
+both old processes stopped. The same visible SSH tab retained Own process
+and its earlier terminal history. A second native command appended the live
+reconnect receipt. Exiting the remote shell then displayed its zero exit status
+and offline isolation. Reconnect from that offline tab created a third worker
+and target shell, restored Own process and retained both prior receipts in the
+scrollback. A third command appended the offline reconnect receipt. The final
+remote exit again left no live worker or target shell.
+[Live replacement](target/verification/20261128-native-saved-jump-reconnect/normal-live-reconnected.jpg) · [Offline replacement](target/verification/20261128-native-saved-jump-reconnect/light-offline-reconnected.jpg) · [Normal retained history](target/verification/20261128-native-saved-jump-reconnect/normal-history-after-offline-reconnect.jpg) · [Compact first receipt](target/verification/20261128-native-saved-jump-reconnect/light-history-after-offline-reconnect.jpg) · [Compact second receipt](target/verification/20261128-native-saved-jump-reconnect/light-history-middle-after-offline-reconnect.jpg)
+
+All 20 state checkpoints and 27 screenshots passed verification. Each case
+used three distinct workers, authenticated exactly three times at each hop
+and logged exactly three direct-tcpip requests to its target. The two client
+key fingerprints differed at each hop. Both target files contained exactly
+their three expected receipt lines. The saved final layout retained two tabs,
+one local and one SSH, with saved connection id 1, process isolation and the
+exact jump route. This verifies saved layout bytes, not a process restart.
+[Exact checkpoints](target/verification/20261128-native-saved-jump-reconnect/native-checkpoints.json) · [Verified workers, wire logs and scope](target/verification/20261128-native-saved-jump-reconnect/native-verification.json) · [Normal saved layout](target/verification/20261128-native-saved-jump-reconnect/normal-final-session-last-session.json) · [Light saved layout](target/verification/20261128-native-saved-jump-reconnect/light-final-session-last-session.json)
+
+Both apps exited zero after native remote and local shell exits. All twelve
+SSH server processes exited zero, with no forced server stops; their accept
+threads also stopped. All former workers and target shells were absent.
+[Process results](target/verification/20261128-native-saved-jump-reconnect/native-process-results.json)
+
+### Test basis and cleanup
+
+The existing opt-in production transport test for saved and Teamwork reconnect
+passed one test, with zero failures and 4,910 filtered tests. It independently
+checks resolved Own process isolation and tab identity; the native sequence
+above supplies jump-host UI coverage. The complete suite and strict Clippy
+were not repeated for this unchanged source. Their retained basis is 5,370
+passed, zero failed and 243 ignored, plus passed strict locked workspace and
+all-target Clippy. All 2,874 audited source hashes match that tested basis.
+[Targeted reconnect result](target/verification/20261128-native-saved-jump-reconnect/targeted-check.json) · [Transport log](target/verification/20261128-native-saved-jump-reconnect/saved-isolation-reconnect.log) · [Retained full-test basis](target/verification/20261128-native-saved-jump-reconnect/test-basis.json)
+
+Only a temporary private-profile guard in main.rs was used for the native
+build. It follows internal SSH worker dispatch, allowing the normal worker
+environment to start. It was restored immediately after building. No launch,
+reconnect, isolation or terminal event was injected. There are no permanent
+source changes in this increment. The development link retained the known
+oversized __eh_frame compact-unwind offset warning; release qualification
+remains open.
+[Temporary guard](target/verification/20261128-native-saved-jump-reconnect/native-source.json) · [Build log](target/verification/20261128-native-saved-jump-reconnect/native-build.log) · [Restored source](target/verification/20261128-native-saved-jump-reconnect/source-restored.json)
+
+Development cleanup removed 4,127 files and 3.4 GiB; release cleanup removed
+no files. All three private run roots and all recorded owned process/group
+identities were absent, all four loopback SSH ports were closed, and no
+external kortty.* scratch directory remained. Formatting, renderer formatting
+and diff checks passed. Retained runtime packages, checksum sidecars and Java
+references were unchanged. Disk usage was 740 MiB for the checkout, including
+684 MiB in target. The evidence set has a checksum manifest.
+
+Fresh local launch, installed sandbox operation, inherited or managed changes,
+changed routes or pins, vault/password variants, configured deployments and
+other native desktops remain separate acceptance gates. Windows testing remains
+deferred and the full porting goal remains active.
+[Cleanup audit](target/verification/20261128-native-saved-jump-reconnect/cleanup.json) · [Final checks](target/verification/20261128-native-saved-jump-reconnect/final-checks.json) · [Evidence checksums](target/verification/20261128-native-saved-jump-reconnect/evidence.sha256)
+
+
+## November 28 native saved local shell isolation and restart
+
+Native Apple Silicon testing passed fresh saved local shell launch, live local
+reconnect and automatic session recovery after an actual app restart. Normal
+used a 1000 × 640 client; Primer Light used 640 × 400. Their Connection Managers
+used 1240 × 760 and 940 × 520. The local connection editor captures measured
+860 × 722 and, after native pointer resizing, 750 × 621 including the titlebar.
+The compact editor retained reachable Save and Discard actions. Windows remains
+deferred and the broader porting goal remains active.
+
+Each private profile contained two custom /bin/sh -i connections in the same
+Sandbox folder. The first selected Inherit; the second explicitly selected
+Own process. The editor and manager showed the corresponding effective level
+and source: Folder Local sandbox or Connection. A native name edit followed
+by Discard left the inherited connection unchanged. Saving a separate name edit
+on the process connection retained its command, directory, isolation and group.
+[Normal inheritance](target/verification/20261128-native-saved-local-isolation/normal-inherit-effective.jpg) · [Compact inheritance](target/verification/20261128-native-saved-local-isolation/light-inherit-effective.jpg) · [Compact unsaved draft](target/verification/20261128-native-saved-local-isolation/light-inherit-uncommitted.jpg) · [Explicit process choice](target/verification/20261128-native-saved-local-isolation/light-process-effective.jpg)
+
+### Live launch and local reconnect
+
+Each inherited launch started a real Seatbelt shell in its saved workspace.
+A probe invoked by typing into the native terminal verified the backend marker,
+private HOME/TMPDIR, workspace writes, scratch writes, denied reads of private
+profile and sibling canaries, denied access through a profile symlink, denied
+sibling writes and the descendant's profile-read denial. The ordinary process
+probe instead verified an absent sandbox marker and successful reads and a
+separate write to those same private canaries. These are disposable fixture
+files, not user secrets or a configured deployment.
+[Private probe source](target/verification/20261128-native-saved-local-isolation/native_fixture.py) · [Normal sandbox receipt](target/verification/20261128-native-saved-local-isolation/normal-sandbox-first.jpg) · [Compact process receipt](target/verification/20261128-native-saved-local-isolation/light-process-first.jpg)
+
+The inherited tab's Reconnect replaced the live shell and stopped the old
+process while retaining the same visible tab and terminal history. A second
+native probe verified the replacement's Seatbelt behavior. There was still
+one inherited tab before the explicit process connection opened its own tab.
+In the compact window, dragging the horizontal scrollbar exposed the full
+long process tab title and Own process marker.
+[Normal retained history](target/verification/20261128-native-saved-local-isolation/normal-sandbox-history.jpg) · [Compact retained history](target/verification/20261128-native-saved-local-isolation/light-sandbox-history.jpg) · [Compact title reveal](target/verification/20261128-native-saved-local-isolation/light-process-title-revealed.jpg)
+
+### Actual restart and preserved isolation
+
+Native Quit presented its terminal-session review; Continue closed each first
+app normally. Automatic session recovery then launched a new app process with
+three terminal tabs: the initial shell, saved connection 1 with Sandbox and its
+exact workspace, and saved connection 2 with process isolation. Both saved
+connections retained their folder, and the process connection kept its saved
+name. The discarded name did not appear. Both recovered saved shells had new
+process identities and passed their respective native file-access probes.
+Old shells were absent before either post-restart probe.
+[Normal recovered tabs](target/verification/20261128-native-saved-local-isolation/normal-restored-ready.jpg) · [Compact recovered Sandbox](target/verification/20261128-native-saved-local-isolation/light-sandbox-restored.jpg) · [Compact recovered process](target/verification/20261128-native-saved-local-isolation/light-process-restored.jpg) · [Recovered manager](target/verification/20261128-native-saved-local-isolation/light-manager-after-restart.jpg)
+
+All 18 state checkpoints and 31 captures passed verification. Ten native probe
+receipts identify ten distinct saved-shell processes. Both recovered saved
+shells were exited through the terminal with status zero in each design, then
+the initial shell was exited and the app quit. All four app processes returned
+zero with no forced fixture stop. All six recorded Seatbelt scratch directories
+and their parents were absent. Profile and sibling canaries were unchanged;
+only the two expressly expected process-mode writes existed per case.
+[Native verification](target/verification/20261128-native-saved-local-isolation/native-verification.json) · [Exact states and process identities](target/verification/20261128-native-saved-local-isolation/native-checkpoints.json) · [App exits](target/verification/20261128-native-saved-local-isolation/native-process-results.json) · [Final compact canaries and scratch](target/verification/20261128-native-saved-local-isolation/light-2-canaries.json)
+
+### Targeted tests, source and cleanup
+
+The existing native Seatbelt/descendant containment test passed one test; its
+16 filtered tests were not rerun. The six existing Workspace session-security
+tests passed with four threads; 4,905 tests were filtered. These checks are
+separate from the retained full-suite basis of 5,370 passed, zero failed and
+243 ignored with strict locked workspace/all-target Clippy passed. Full tests
+and Clippy were not repeated for this unchanged source. All 2,874 audited source
+hashes match the prior tested basis. No permanent source change was needed.
+[Targeted commands and results](target/verification/20261128-native-saved-local-isolation/targeted-checks.json) · [Seatbelt log](target/verification/20261128-native-saved-local-isolation/seatbelt.log) · [Session-security log](target/verification/20261128-native-saved-local-isolation/local-security.log) · [Test basis](target/verification/20261128-native-saved-local-isolation/test-basis.json)
+
+The native build used only the restored private-profile guard after internal
+worker dispatch; no UI, launch, reconnect or isolation event was injected.
+The development link retained the known oversized __eh_frame compact-unwind
+offset warning, leaving release qualification open. The capture verifier first
+assumed a compact editor height of 622 pixels; independent image metadata
+showed 621 for all four captures. The corrected verifier uses those measured
+outer dimensions. No screenshot, fixture, test or application was changed.
+[Native build and guard](target/verification/20261128-native-saved-local-isolation/native-source.json) · [Build log](target/verification/20261128-native-saved-local-isolation/native-build.log) · [Dimension correction](target/verification/20261128-native-saved-local-isolation/verifier-dimension-correction.json)
+
+Development cleanup removed 4,255 files and 3.4 GiB; release cleanup removed no
+files. All four private run roots and all 33 recorded owned process/group
+identities were absent. No owned-path process or external kortty.* scratch root
+remained. Formatting, renderer formatting and diff checks passed. Retained
+runtime archives, checksum sidecars and Java references were unchanged. Disk
+usage was 743 MiB for the checkout, including 688 MiB in target. The evidence
+set has a checksum manifest.
+
+The installed SSH App Sandbox helper, remaining local presets, Global Settings
+selection, changing folder or managed policy after review, configured deployments
+and other native desktops remain separate acceptance gates. This run verifies
+an unchanged folder's initial inheritance and an explicit connection override.
+Windows testing remains deferred; the full porting goal remains active.
+[Cleanup audit](target/verification/20261128-native-saved-local-isolation/cleanup.json) · [Final checks](target/verification/20261128-native-saved-local-isolation/final-checks.json) · [Evidence checksums](target/verification/20261128-native-saved-local-isolation/evidence.sha256)
+
+
+## November 28 packaged macOS SSH App Sandbox and native reconnect
+
+The current Apple Silicon worktree passed six opt-in SSH tests against an
+unchanged development package and native saved jump-host acceptance with the
+same signed App Sandbox helper. Native Normal at 1000 × 640 and Primer Light
+at 640 × 400 passed launch, live reconnect and offline reconnect. Windows remains
+deferred. This advances D2/P1; the full porting goal and release gates remain open.
+
+### Unchanged development package and transport tests
+
+The standard compact development profile built the desktop, CLI, helper and
+packager. The unchanged production packager produced the ARM64 ZIP with local
+ad hoc signatures. After extraction into the private run directory, strict deep
+signature verification and CLI startup passed. The helper has the expected
+de.kortty.rust.ssh-worker identifier, Hardened Runtime and exactly one entitlement:
+com.apple.security.app-sandbox = true. Dependency inventories are retained.
+This qualifies a development archive extracted on this Mac; Developer ID,
+notarization, Gatekeeper, system installation and release performance remain
+separate gates.
+[Build and commands](target/verification/20261128-native-packaged-ssh-sandbox/checks.json) · [Package scope](target/verification/20261128-native-packaged-ssh-sandbox/package-verification.json) · [Helper signature](target/verification/20261128-native-packaged-ssh-sandbox/helper-signature-verification.json) · [Signature output](target/verification/20261128-native-packaged-ssh-sandbox/helper-signature.log)
+
+The extracted package's ordinary desktop executable supplied the production
+worker test entry point. All six separately enabled tests passed:
+
+| Existing test group | Result and covered behavior |
+| --- | --- |
+| macOS sandbox worker | Four passed, zero failed, 4,907 filtered: shell and standalone SFTP, host-pin rejection, pinned jump-host authentication, modified-helper refusal before dialing, and cancellation with the peer still open. |
+| Requested startup timeout | One passed, zero failed, 4,910 filtered: the configured handshake timeout is honored without another SSH attempt. |
+| Shared side channels | One passed, zero failed, 4,910 filtered: attached SFTP and shell share the approved authentication, and a stalled forwarded stream preserves shell progress and half-close behavior. |
+
+The first group used one test thread. Filtered tests were not rerun, and these
+six tests are outside the retained workspace total.
+[Transport log](target/verification/20261128-native-packaged-ssh-sandbox/packaged-macos-transport.log) · [Timeout log](target/verification/20261128-native-packaged-ssh-sandbox/packaged-startup-timeout.log) · [Side-channel log](target/verification/20261128-native-packaged-ssh-sandbox/packaged-side-channels.log)
+
+### Native helper and independent connection review
+
+For GUI acceptance, a separate copy of the extracted app received only the
+temporary main.rs private-profile guard after internal worker dispatch. The
+source was restored immediately after that build, and the outer copy was
+signed again. Every file of its embedded helper bundle matches the signed
+helper in the unchanged package, including its executable, Info.plist and
+resource seal. The retained ZIP contains the original production desktop;
+the native profile guard is absent from that archive. No connection, reconnect,
+worker, approval or terminal event was injected into the application.
+[Temporary native guard](target/verification/20261128-native-packaged-ssh-sandbox/native-source.json) · [Native bundle identity](target/verification/20261128-native-packaged-ssh-sandbox/native-bundle.json) · [Complete helper hashes](target/verification/20261128-native-packaged-ssh-sandbox/helper-tree.json)
+
+Each case used a separate pinned loopback target and jump server, with different
+generated client keys for both hops. The jump allowed forwarding only to its
+exact target and offered no shell. Before Connect, the saved form exposed the
+jump route and Own process + sandbox selection, with Connect enabled. Neither
+hop authenticated and no worker started until Connect. Connection Manager used
+1240 × 760 and 940 × 520 client areas; scrolling kept the form's footer reachable
+in both main-window sizes.
+[Normal review](target/verification/20261128-native-packaged-ssh-sandbox/normal-sandbox-reviewed.jpg) · [Compact review](target/verification/20261128-native-packaged-ssh-sandbox/light-sandbox-reviewed.jpg) · [Normal public keys and pins](target/verification/20261128-native-packaged-ssh-sandbox/normal-public-keys.json) · [Light public keys and pins](target/verification/20261128-native-packaged-ssh-sandbox/light-public-keys.json)
+
+### Native live and offline reconnect
+
+Connect started the separately signed helper and displayed the App Sandbox
+backend. At all six connection-start checkpoints, lsof found descriptor 3 as
+the helper's Unix relay and no IPv4 or IPv6 sockets in that process. The
+production startup attestation also passed its protected-file, profile and
+ambient-network denial checks before SSH was released. These observations
+corroborate the actual running helper; the desktop owns the approved network
+transport.
+[Normal backend](target/verification/20261128-native-packaged-ssh-sandbox/normal-backend.jpg) · [Compact backend](target/verification/20261128-native-packaged-ssh-sandbox/light-backend.jpg) · [Normal helper descriptors](target/verification/20261128-native-packaged-ssh-sandbox/normal-connected-worker-lsof.txt) · [Light helper descriptors](target/verification/20261128-native-packaged-ssh-sandbox/light-connected-worker-lsof.txt)
+
+One native command wrote the first exact remote receipt. Reconnect from the
+live SSH tab replaced the helper and target shell, stopped both former
+processes and retained the same visible tab, Sandbox and terminal history.
+A second command wrote the live-reconnect receipt. After remote exit, the
+tab displayed exit status zero and Isolation offline. Reconnect started a
+third helper and target shell and retained both previous receipts in the
+scrollback. A final command wrote the offline-reconnect receipt before another
+regular remote exit. Compact scrolling and thumb dragging exposed the first
+and second historical receipts separately.
+[Normal retained history](target/verification/20261128-native-packaged-ssh-sandbox/normal-history-after-offline-reconnect.jpg) · [Compact first receipt](target/verification/20261128-native-packaged-ssh-sandbox/light-history-after-offline-reconnect.jpg) · [Compact second receipt](target/verification/20261128-native-packaged-ssh-sandbox/light-history-middle-after-offline-reconnect.jpg) · [Compact final command](target/verification/20261128-native-packaged-ssh-sandbox/light-offline-command.jpg)
+
+All 20 state checkpoints and 27 captures passed verification. Six different
+helper processes served six different target shells. Each case authenticated
+exactly three times at each hop and logged exactly three direct-tcpip requests
+to its allowed target. Accepted client fingerprints match the archived public
+keys; both host pins are also retained. Each remote file contains exactly its
+three expected receipt lines. The final saved layout retains one local tab
+and one SSH tab with saved connection id 1, Sandbox and the exact jump route.
+No process-restart or changed-route native acceptance is claimed here.
+[Native verification](target/verification/20261128-native-packaged-ssh-sandbox/native-verification.json) · [Exact states and process identities](target/verification/20261128-native-packaged-ssh-sandbox/native-checkpoints.json) · [Normal saved layout](target/verification/20261128-native-packaged-ssh-sandbox/normal-final-session-last-session.json) · [Light saved layout](target/verification/20261128-native-packaged-ssh-sandbox/light-final-session-last-session.json)
+
+### Final source, package retention and cleanup
+
+Both native apps and all twelve SSH server processes exited zero. No server
+required a forced stop, both accept-thread sets stopped, and all former helpers
+and target shells were absent. All 2,874 audited source hashes match the prior
+full-test basis and the unchanged package's tested source. No permanent source
+change was needed. Full workspace tests and strict Clippy were not repeated;
+their retained basis remains 5,370 passed, zero failed and 243 ignored with
+strict locked workspace/all-target Clippy passed. The development links retain
+the known oversized __eh_frame compact-unwind offset warning, leaving release
+qualification open.
+[Process results](target/verification/20261128-native-packaged-ssh-sandbox/native-process-results.json) · [Production tested source](target/verification/20261128-native-packaged-ssh-sandbox/production-tested-source.json) · [Restored source](target/verification/20261128-native-packaged-ssh-sandbox/source-restored.json) · [Test basis](target/verification/20261128-native-packaged-ssh-sandbox/test-basis.json)
+
+The verified development ZIP and SHA-256 sidecar are retained under
+target/dist/development-macos-aarch64. CRC verification and the archived
+desktop and helper hashes passed. Both private run roots, every recorded
+owned process/group identity and all owned-path processes were absent; the
+monitor inventory includes its own short-lived process-query children. All
+four native fixture ports were closed, and no external kortty.* scratch root
+remained. Development cleanup removed 4,151 files and 3.4 GiB; release cleanup
+removed no files. Formatting, renderer formatting and diff checks passed.
+Runtime archives, their checksums and Java references were unchanged. Disk
+usage was 849 MiB for the checkout, including 793 MiB in target. The evidence
+set has a checksum manifest.
+[Retained development archive](target/verification/20261128-native-packaged-ssh-sandbox/retained-package.json) · [Cleanup audit](target/verification/20261128-native-packaged-ssh-sandbox/cleanup.json) · [Final checks](target/verification/20261128-native-packaged-ssh-sandbox/final-checks.json) · [Evidence checksums](target/verification/20261128-native-packaged-ssh-sandbox/evidence.sha256)
+
+Installed Developer ID release acceptance, changed native routes or pins,
+vault/password variants, configured deployments and other native desktops
+remain separate gates. Windows testing remains deferred and the broader
+porting goal remains active.
+
+
+## November 28 renewed SSH isolation review after policy changes
+
+This Apple Silicon desktop continued D2/P1 on the dirty porting worktree above
+8e7c29fe8c9c. Windows remains deferred. This is a verified functional increment;
+the unavailable-helper selection label remains a native display issue and the
+broader porting and release gates remain open.
+
+### Native baseline and correction
+
+One Normal 1000 × 640 baseline app opened a saved, pinned, key-file SSH route
+through a jump host with an installed Process minimum. While its login form
+remained open, the actual private installation policy was raised to Sandbox.
+Connect nevertheless authenticated both hops and started an Own process worker,
+although that bundle had no Sandbox helper. This reproduced a stale installed
+minimum. The baseline covers one Normal case, not a compact or reconnect matrix.
+[Baseline finding](target/verification/20261128-native-isolation-review-races/baseline/baseline-finding.json) · [Baseline image](target/verification/20261128-native-isolation-review-races/baseline/ssh-started-below-new-minimum.jpg)
+
+Two new regressions failed against the original source: an open SSH/SFTP form
+dispatched without renewing its review, and a queued stale request opened TCP.
+The first compile of the correction then caught a missing stale-event enum
+fallback; that compile failure is retained separately. The final correction
+reloads the installed policy before form dispatch and again before dial opens
+TCP. A stronger selection retains the draft, renews its revision and requires
+another Connect. Invalid policy refuses dispatch without consuming credentials.
+Old Connect and edit messages cannot act on the renewed form. Existing saved,
+reconnect and Teamwork form revisions are renewed as applicable.
+[Red tests](target/verification/20261128-native-isolation-review-races/regression-red.log) · [Compile attempt](target/verification/20261128-native-isolation-review-races/compile-attempt/regression-green.log) · [Final patch](target/verification/20261128-native-isolation-review-races/final-task.patch)
+
+The two original test assertions were preserved; formatting and a third stale
+event regression were added before the final green run. The fixtures discover
+real policy files beside private executable copies and keep HOME unchanged.
+The initial red-run process record was captured after compilation started,
+before the Rust test executable ran; its metadata records that limitation.
+[Three green regressions](target/verification/20261128-native-isolation-review-races/regression-green.log) · [Source scope](target/verification/20261128-native-isolation-review-races/source-change-scope.json)
+
+### Native replay in Normal and compact Primer Light
+
+Four native app runs used Normal 1000 × 640 and Primer Light 640 × 400, with
+Connection Manager at 1240 × 760 and 940 × 520. Only a private-profile guard was
+compiled into the desktop; main.rs was restored immediately afterward. No UI,
+connection, approval, worker or terminal event was injected. Each case used
+private OpenSSH target and jump servers, key-file credentials and pinned hosts.
+The folder bundle reused the identical signed helper from the earlier retained
+development archive; the desktop correction changes no worker protocol or runtime.
+This is not a new packaged release or Developer ID qualification.
+[Fixture scope](target/verification/20261128-native-isolation-review-races/fixed-native/fixture-scope.json) · [Temporary guard](target/verification/20261128-native-isolation-review-races/fixed-native/native-source.json)
+
+In both policy cases, raising Process to Sandbox while the login form was open
+kept the form open with a renewed-review notice, an unavailable-helper reason
+and disabled Connect. Neither hop received TCP or authenticated. A newly opened
+Process draft also refused an installed malformed policy before TCP. Repairing
+the file and clicking Connect again started exactly one Own process connection
+per hop, preserved the login fields and produced one exact remote command receipt.
+The native capture exposes an outstanding display defect: with no supported
+choice left, the selection shrinks and shows a clipped old-looking label. The
+refusal is verified; correct selection rendering in this state remains open.
+[Normal refusal](target/verification/20261128-native-isolation-review-races/fixed-native/normal-policy-raised-refused.jpg) · [Compact malformed-policy refusal](target/verification/20261128-native-isolation-review-races/fixed-native/light-policy-invalid-refused.jpg) · [Recovered compact command](target/verification/20261128-native-isolation-review-races/fixed-native/light-policy-command.jpg)
+
+In both folder cases, changing the inherited folder value from Process to
+Sandbox while the form was open refreshed the visible selection to
+`Own process + sandbox` and required a second Connect. The first click opened no TCP.
+Fresh approval started App Sandbox. After the first exact command receipt, the
+folder was relaxed to None while the helper remained live. Native Reconnect
+replaced the helper and target shell, stopped both old processes, retained
+App Sandbox and kept the same SSH tab and history. A second command produced
+exactly the second receipt. The two persisted layouts match before and after
+reconnect, with saved connection 1 and Sandbox. All four helper descriptor
+checks found Unix relay fd 3 and no IPv4/IPv6 socket in the helper.
+[Normal renewed review](target/verification/20261128-native-isolation-review-races/fixed-native/normal-folder-raised-reviewed.jpg) · [Compact reconnect backend](target/verification/20261128-native-isolation-review-races/fixed-native/light-folder-reconnected.jpg) · [Retained history](target/verification/20261128-native-isolation-review-races/fixed-native/normal-folder-retained-history.jpg)
+
+All 30 checkpoints and 35 images are retained. Six refused phases opened no TCP.
+The successful cases total six authentications at each hop and six exact command
+receipts. All four apps and twelve sshd processes exited zero, with no forced
+server stops; all former workers and remote shells were absent. The verifier
+was corrected once to accept omitted serialized default fields, without a UI
+retry or another connection. Native SFTP, password/vault variants, changed
+routes/pins, policy changes after TCP and other policy classes are separate gates.
+[Verified native states](target/verification/20261128-native-isolation-review-races/native-verification.json) · [Checkpoints](target/verification/20261128-native-isolation-review-races/fixed-native/native-checkpoints.json) · [Process results](target/verification/20261128-native-isolation-review-races/fixed-native/native-process-results.json)
+
+### Run, Ask and Planning regression
+
+The separately enabled live-SSH same-pane regression passed on this corrected
+source. It recorded three modes, two separately approved probes and three
+separately approved model requests, rejecting stale shell and model approvals
+after worker release. It is additional to the full-suite totals below. The
+earlier requested native same-pane replay retains its recorded GUI scope.
+[Current opt-in regression](target/verification/20261128-native-isolation-review-races/ssh-concurrent-modes.log) · [Earlier requested native replay](#november-28-renewed-requested-ssh-concurrency-verification)
+
+### Full verification and cleanup
+
+The full locked workspace suite passed with four threads: **5,373 passed,
+0 failed and 243 ignored**. The main target contributes 4,701 passed and 213
+ignored. Totals use the final summary of each of 90 Cargo target summaries in
+92 sections, excluding two nested helper summaries and two cfg-gated empty
+harness=false targets. The three targeted tests and separate SSH opt-in run
+are not added again. Strict locked workspace/all-target Clippy, formatting,
+renderer formatting and diff checks passed. All 2,875 audited source hashes
+match the tested and restored source; this increment changes three existing
+files and adds one test file, preserving other porting worktree changes.
+[Per-target tally](target/verification/20261128-native-isolation-review-races/workspace-target-tally.json) · [Check results](target/verification/20261128-native-isolation-review-races/checks.json) · [Tested source](target/verification/20261128-native-isolation-review-races/tested-source.json)
+
+All seven recorded private run roots were removed, their recorded process/group
+identities and owned-path processes were absent, and all ten baseline/replay
+SSH ports were closed. No external kortty.* scratch directories remained.
+Development cleanup removed 7,908 files and 4.9 GiB; release cleanup removed none.
+The historical development ZIP, three runtime archives, checksum sidecars and
+Java references remain unchanged. The retained development ZIP predates this
+desktop correction. Disk usage was 857 MiB including 801 MiB in target. The
+baseline and preceding packaged-helper evidence seals were verified, and the
+new evidence has its own recursive checksum manifest. Windows remains deferred.
+[Cleanup audit](target/verification/20261128-native-isolation-review-races/cleanup.json) · [Final checks](target/verification/20261128-native-isolation-review-races/final-checks.json) · [Evidence checksums](target/verification/20261128-native-isolation-review-races/evidence.sha256)
+
+
+## November 28 visible unavailable SSH isolation choice
+
+This Apple Silicon desktop closed the selection-rendering issue recorded in the
+preceding isolation-review increment. The previous turn was progress: its 199
+sealed evidence files and all 2,875 source hashes were verified before this
+change. The unavailable-helper baseline is retained there; no new baseline app
+or folder/reconnect matrix is claimed here. The broader porting goal remains
+active, and Windows remains deferred.
+
+### Correction and native before/after review
+
+The SSH/SFTP presenter removed unsupported levels from the pick-list options.
+After an installed minimum rose to Sandbox without a bundled helper, no option
+remained to size the selected label. The field shrank and clipped its text.
+The presenter now retains every level at or above the minimum and marks
+unsupported choices disabled through the existing pick-list predicate. The
+selected label has its full width, while the existing update and admission
+guards still reject unsupported isolation. This changes only ssh_dialog.rs;
+worker, transport and approval logic are unchanged from the preceding basis.
+[Before image](target/verification/20261128-native-isolation-review-races/fixed-native/light-policy-raised-refused.jpg) · [Increment patch](target/verification/20261128-native-isolation-choice-label/change.patch) · [Source scope](target/verification/20261128-native-isolation-choice-label/source-change-scope.json)
+
+Two native runs used Normal 1000 × 640 and Primer Light 640 × 400 with private
+profiles and pinned key-file OpenSSH target/jump routes. The minimal bundles
+contained no Sandbox helper. A temporary private-profile guard was the only
+acceptance hook; main.rs was restored immediately after compilation. No form,
+approval, worker, connection or terminal state was injected.
+
+With Process as the installed minimum, the menu displayed Own process and a
+disabled Sandbox option. Attempting the disabled option retained Own process.
+While the form remained open, the actual installation policy was raised to
+Sandbox. Connect renewed the review without TCP, kept the complete
+`Own process + sandbox` selection visible, displayed the unavailable-helper
+reason and disabled Connect. The refreshed menu exposed only the disabled
+Sandbox choice. Pointer and keyboard attempts after the stricter minimum left
+the selection and refusal intact in both designs. The SSH selector currently
+uses the unkeyed presenter; the key attempts establish that the refusal cannot
+be bypassed, not complete selector keyboard-navigation acceptance.
+[Normal full selection](target/verification/20261128-native-isolation-choice-label/native/normal-policy-raised-refused.jpg) · [Compact full selection](target/verification/20261128-native-isolation-choice-label/native/light-policy-raised-refused.jpg) · [Compact disabled menu](target/verification/20261128-native-isolation-choice-label/native/light-policy-disabled-menu.jpg)
+
+The existing malformed-policy refusal and repaired-policy flow were also
+replayed. An invalid file opened no TCP. After repair, a fresh Connect retained
+the key-file login draft and started exactly one Own process connection through
+each pinned hop per design. Each remote command produced one exact receipt,
+followed by a regular exit. There were 16 checkpoints, 24 images,
+two app exits and four sshd exits with status zero and no forced server stops.
+All former workers and remote shells were absent. Native SFTP and password/vault
+variants remain separate gates.
+[Native verification](target/verification/20261128-native-isolation-choice-label/native-verification.json) · [Exact states](target/verification/20261128-native-isolation-choice-label/native/native-checkpoints.json) · [Process results](target/verification/20261128-native-isolation-choice-label/native/native-process-results.json)
+
+### Current tests and same-pane SSH approval regression
+
+The three existing isolation-review regressions passed. The full locked
+workspace suite passed again with four threads: **5,373 passed, 0 failed and
+243 ignored**. The final-per-target counting method excludes the same two nested
+helper summaries and two cfg-gated empty harness=false targets; separate targeted
+runs are not added again. Strict locked workspace/all-target Clippy passed.
+The opt-in live-SSH Run/Ask/Planning test also passed again, retaining separate
+probe/model approvals and rejecting stale approvals after worker release.
+This is a regression rerun; the earlier native same-pane GUI evidence retains
+its recorded scope. No new tests were added for this presenter-only correction.
+[Workspace tally](target/verification/20261128-native-isolation-choice-label/workspace-target-tally.json) · [Check results](target/verification/20261128-native-isolation-choice-label/checks.json) · [Same-pane regression](target/verification/20261128-native-isolation-choice-label/ssh-concurrent-modes.log)
+
+### Cleanup and remaining scope
+
+All four recorded run roots were removed, all recorded owned process/group
+identities and owned-path processes were absent, and all four SSH fixture ports
+were closed. No external kortty.* scratch directory remained. Formatting,
+renderer formatting and diff checks passed. All 2,875 source hashes match the
+tested/restored basis; only the presenter differs from the preceding increment.
+Development cleanup: Removed 7908 files, 5.0GiB total. Release cleanup: Removed 0 files.
+The retained historical development ZIP, three runtime archives, checksum
+sidecars and Java references were unchanged. No new package or release
+qualification is claimed. Disk usage: 862 MiB for the checkout, including 806 MiB in target.
+[Cleanup](target/verification/20261128-native-isolation-choice-label/cleanup.json) · [Final checks](target/verification/20261128-native-isolation-choice-label/final-checks.json) · [Evidence checksums](target/verification/20261128-native-isolation-choice-label/evidence.sha256)
+
+Other policy classes, policy changes after TCP admission, remaining local-shell
+presets and Global Settings selection, changed routes/pins, credential variants,
+other native desktops and release qualification remain separate gates in the
+porting plan. Windows testing remains deferred.
+
+
+## November 28 keyboard SSH isolation and explicit connection
+
+This Apple Silicon desktop continued D2/P1 after verifying the preceding 111
+sealed evidence files and all 2,875 then-current source hashes. The previous
+turn was progress. The broader porting goal remains active; Windows remains
+deferred.
+
+### Native baseline and correction
+
+One Normal 1000 × 640 baseline opened the saved pinned jump-host login. Two Tab
+presses left the Host input focused. After opening the isolation menu with the
+pointer, Escape cancelled the entire login and returned to the terminal. No TCP
+or authentication occurred. This baseline covers one Normal case only, with
+four captures and its own 29-file evidence seal.
+[Baseline finding](target/verification/20261128-native-ssh-isolation-keyboard/baseline/finding.json) · [Escape before](target/verification/20261128-native-ssh-isolation-keyboard/baseline/escape-cancels-entire-login.jpg)
+
+The form now owns stable focus/scroll identifiers, registers its isolation
+selector for keyboard navigation and exposes explicit keyboard Connect/Cancel
+actions. Tab and Shift-Tab cycle within the current login form and reveal the
+focused control. Workspace routing covers the SSH and standalone SFTP login
+presenters, excludes non-form stages and respects an owned child dialog. Menu
+Escape is captured by the menu, and menu Enter commits only the isolation
+choice. Disabled choices remain disabled; connecting still requires its own
+explicit action and the current admission review. Other SSH selectors and
+checkboxes are not claimed as fully keyboard accessible by this increment.
+[Exact increment patch](target/verification/20261128-native-ssh-isolation-keyboard/change.patch) · [Verified source scope](target/verification/20261128-native-ssh-isolation-keyboard/source-change-scope.json)
+
+Three new regressions exercise real Iced widget trees and operations: forward
+and reverse focus with viewport visibility at 1000 × 640 and 640 × 400 for SSH
+and SFTP forms; menu-only Escape with target/jump drafts retained; selection
+commit separated from Connect and disabled-choice handling; and Workspace Tab
+routing for shell and standalone SFTP login forms. They passed separately and
+in the full suite. The workspace was compiled once with --no-run before the
+targeted widget/routing checks, so the same compiled target set served the
+subsequent full run.
+[Widget regressions](target/verification/20261128-native-ssh-isolation-keyboard/keyboard-widgets.log) · [Workspace routing regression](target/verification/20261128-native-ssh-isolation-keyboard/keyboard-routing.log)
+
+The first native candidate passed those checks and its 5,376-test workspace run,
+but Normal exposed another defect: a policy-error notice reduced the form
+viewport while Connect retained focus, clipping the button until another Tab
+cycle. Its Normal app and both servers exited zero. The owned fixture group was
+then stopped at the unreleased compact-case gate; exit 130 was intentional,
+and no compact acceptance is claimed for that candidate. Its 77-file evidence
+seal preserves the images, source basis, logs and controlled stop. The final
+correction reveals existing focus after policy errors and focuses the isolation
+selection after a stronger minimum. A fourth new regression mounts the actual
+Workspace view, including the notice bar, and verifies the focused control's
+identity and full viewport visibility at both sizes. Earlier review tests now
+allow only native widget effects while retaining their no-dial and stale-event
+assertions.
+[First-candidate finding](target/verification/20261128-native-ssh-isolation-keyboard/first-candidate/native/candidate-finding.json) · [Clipped focus before](target/verification/20261128-native-ssh-isolation-keyboard/first-candidate/native/normal-policy-notice-clips-focused-connect.jpg) · [Policy/focus regressions](target/verification/20261128-native-ssh-isolation-keyboard/isolation-review-widgets.log)
+
+### Native Normal and compact Primer Light replay
+
+Two native app runs used Normal 1000 × 640 and Primer Light 640 × 400, private
+profiles and pinned key-file OpenSSH target/jump routes. The installed minimum
+and saved connection started at None, and the bundle contained no Sandbox
+helper. The only acceptance hook selected the private profile; main.rs was
+restored immediately after building. No UI, approval or transport event was
+injected. Connection Manager entry selection used the pointer; isolation and
+connection-control navigation then used the native keyboard.
+
+Tab reached the isolation field without manual scrolling. Space opened its
+menu; End and Enter selected Own process while skipping the disabled Sandbox
+entry. Opening the menu, moving its highlight and pressing Escape closed only
+the menu and retained the login fields and selection. Tab reached Connect,
+and Shift-Tab returned to isolation with the focus visible in both designs.
+[Normal menu-only Escape](target/verification/20261128-native-ssh-isolation-keyboard/native/normal-policy-menu-escape-keeps-draft.jpg) · [Compact selection](target/verification/20261128-native-ssh-isolation-keyboard/native/light-policy-keyboard-selected.jpg) · [Compact Connect focus](target/verification/20261128-native-ssh-isolation-keyboard/native/light-policy-connect-focus.jpg)
+
+The actual installation minimum was then raised to Sandbox while the form was
+open. A separate keyboard Connect renewed the review without TCP. The complete
+selection and unavailable-helper reason remained visible. The refreshed menu
+could not commit its disabled choice, and Escape retained the review. Disabled
+Connect was skipped when tabbing to Cancel, whose keyboard activation cancelled
+the form. After policy repair and reopening, the keyboard selected Own process
+again. A malformed policy refused keyboard Connect before TCP; repairing it
+required another explicit Connect to start one Own process worker through both
+pinned hops. Each case wrote one exact remote receipt and exited normally.
+[Refreshed compact refusal](target/verification/20261128-native-ssh-isolation-keyboard/native/light-policy-raised-refused.jpg) · [Compact Cancel focus](target/verification/20261128-native-ssh-isolation-keyboard/native/light-policy-cancel-focus.jpg) · [Successful compact command](target/verification/20261128-native-ssh-isolation-keyboard/native/light-policy-command.jpg)
+
+The replay retained 18 state checkpoints and 30 captures. All six
+pre-TCP refusal checkpoints had zero transports, authentications and workers.
+Each case authenticated once at each hop and wrote exactly one command receipt.
+Both apps and all four sshd processes exited zero with no forced stops; all
+workers and remote shells were absent. Saved isolation remained None while
+the selected per-session launch used Own process. Native SFTP, password/vault
+variants, other selectors/checkboxes, reconnect and changed routes/pins remain
+separate gates.
+[Native verification](target/verification/20261128-native-ssh-isolation-keyboard/native-verification.json) · [Checkpoint identities](target/verification/20261128-native-ssh-isolation-keyboard/native/native-checkpoints.json) · [Process results](target/verification/20261128-native-ssh-isolation-keyboard/native/native-process-results.json)
+
+### Full tests, same-pane approvals and cleanup
+
+The full locked workspace run with four threads passed **5,377 tests, zero
+failed and 243 ignored**. The final-per-target tally excludes two nested helper
+summaries and two cfg-gated empty harness=false targets; targeted tests are not
+added twice. Strict locked workspace/all-target Clippy passed.
+The separate live-SSH same-pane Run/Ask/Planning regression also passed, with
+independent reviews and stale shell/model approvals rejected after worker
+release. The earlier native concurrency replay retains its recorded GUI scope.
+[Workspace tally](target/verification/20261128-native-ssh-isolation-keyboard/workspace-target-tally.json) · [Checks](target/verification/20261128-native-ssh-isolation-keyboard/checks.json) · [Same-pane regression](target/verification/20261128-native-ssh-isolation-keyboard/ssh-concurrent-modes.log)
+
+All 2,876 audited source hashes match the tested/restored basis. This increment
+changes five existing files and adds one test file, preserving the other dirty
+porting changes. All eight recorded run roots were removed, owned identities and
+process groups were absent, and all eight baseline/candidate/replay fixture ports were
+closed. No external kortty.* scratch directory remained. Development cleanup:
+Removed 7894 files, 4.1GiB total. Release cleanup: Removed 0 files. Formatting, renderer formatting
+and post-documentation diff checks passed. The historical development ZIP,
+three runtime archives, checksums and Java references remain unchanged; no new
+release package is claimed. Disk usage: 874 MiB for the checkout, including 817 MiB in target. The baseline and preceding
+evidence seals were reverified, and this evidence has its own recursive seal.
+[Cleanup](target/verification/20261128-native-ssh-isolation-keyboard/cleanup.json) · [Final checks](target/verification/20261128-native-ssh-isolation-keyboard/final-checks.json) · [Evidence checksums](target/verification/20261128-native-ssh-isolation-keyboard/evidence.sha256)
+
+## November 28 keyboard SSH authentication, emulation and key selection
+
+This Apple Silicon desktop continued D2/P1 after verifying the preceding 231
+sealed files and all 2,876 source hashes. This is progress toward the broader
+porting goal, which remains active. Windows remains deferred.
+
+### Selector and switch correction
+
+The SSH login form now registers stable keyboard focus identifiers for target
+and jump authentication, the registered-key selectors and the terminal
+emulation selector. The keyboard-interactive follow-up switches and Use a jump
+host are explicit keyboard actions. A fixed route keeps its jump switch
+disabled and out of the focus cycle. The existing scoped Tab/Shift-Tab and
+viewport reveal operations cover these controls. Menu Escape closes only the
+menu, and Enter commits only its selection; Connect remains a separate action.
+Authentication changes retain the existing credential-clearing rules.
+[Exact two-file delta](target/verification/20261128-native-ssh-auth-keyboard/change.patch) · [Verified source scope](target/verification/20261128-native-ssh-auth-keyboard/change.json)
+
+Three new regressions build real Iced widget trees. They cover authentication
+menu cancellation with both password drafts retained, an explicit primary-method
+change clearing only that login's password, independent registered-key selection
+and menu cancellation, selection separated from Connect, emulation navigation,
+both follow-up switches and the disabled fixed-route jump switch. Tab traversal
+checks visibility at 1000 × 640 and 640 × 400 for SSH and SFTP form presenters.
+All five SSH widget tests, the Workspace Tab-routing test and all four fresh
+isolation-review tests pass. Native SFTP acceptance remains separate.
+[Widget results](target/verification/20261128-native-ssh-auth-keyboard/keyboard-widgets.log) · [Isolation review regressions](target/verification/20261128-native-ssh-auth-keyboard/isolation-review-widgets.log)
+
+### Native Normal and compact Primer Light
+
+Two native runs used Normal 1000 × 640 and Primer Light 640 × 400, private
+profiles, two external registered fixture keys and pinned loopback OpenSSH
+target/jump endpoints. Only the private profile is selected by an acceptance
+hook; main.rs is restored immediately after building. No UI, approval or
+transport event is injected. Connection Manager selection uses the pointer;
+form navigation and confirmation use the native keyboard.
+
+Authentication menu Escape retains the original private-key fields. Target and
+jump each select their own registered key. The emulation menu supports Escape
+without changing Xterm, then a separate selection commits VT100. The follow-up
+switches toggle independently. Removing the jump host removes its fields;
+re-enabling it creates a fresh draft, which is filled with the fixture endpoint
+and its registered key. Tab and Shift-Tab reveal the focused controls in both
+window sizes. None of these edits or menu confirmations opens TCP.
+[Normal registered-key selection](target/verification/20261128-native-ssh-auth-keyboard/native/normal-auth-target-key-selected.jpg) · [Compact recreated jump draft](target/verification/20261128-native-ssh-auth-keyboard/native/light-auth-jump-restored.jpg)
+
+Only explicit keyboard Connect authenticates once at each pinned hop and starts
+one worker. The server records the requested VT100 terminal type; each case
+writes one exact command receipt. The saved connection retains its key-file
+authentication and Xterm emulation. Remote and local shells exit normally;
+both apps and all four sshd processes exit zero without forced stops.
+The replay retains 24 checkpoints, including 18 before Connect with zero TCP,
+authentication and SSH workers, and 40 captures.
+[Native verification](target/verification/20261128-native-ssh-auth-keyboard/native-verification.json) · [Checkpoints](target/verification/20261128-native-ssh-auth-keyboard/native/native-checkpoints.json) · [Process results](target/verification/20261128-native-ssh-auth-keyboard/native/native-process-results.json)
+
+### Full tests, same-pane approvals and cleanup
+
+The full locked workspace run with four test threads passes **5,380 tests,
+zero failed and 243 ignored**. The final-per-target tally excludes two nested
+helper summaries and two cfg-gated empty harness=false targets. Targeted reruns
+are not added to the workspace total. Strict locked workspace/all-target Clippy
+passes. The separate live-SSH same-pane Run/Ask/Planning regression passes again,
+including independent reviews and rejection of stale shell/model approvals
+after worker release. The earlier native concurrency replay retains its scope.
+[Workspace tally](target/verification/20261128-native-ssh-auth-keyboard/workspace-target-tally.json) · [Checks](target/verification/20261128-native-ssh-auth-keyboard/checks.json) · [Same-pane regression](target/verification/20261128-native-ssh-auth-keyboard/ssh-concurrent-modes.log)
+
+All 2,876 source hashes match the tested and restored basis. This increment
+changes only ssh_dialog.rs and its existing keyboard test file, preserving the
+other dirty porting changes. All four recorded private roots were removed,
+owned process identities were absent and all four fixture ports were closed.
+No external kortty.* scratch directory remains. Development cleanup:
+Removed 7894 files, 4.1GiB total. Release cleanup: Removed 0 files.
+Formatting, renderer formatting and diff checks pass. The historical
+development archive, three runtime archives, checksums and Java references
+remain unchanged; no new package qualification is claimed.
+Disk usage: 879M for the checkout, including 823M in target.
+[Cleanup](target/verification/20261128-native-ssh-auth-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261128-native-ssh-auth-keyboard/evidence.sha256)
+
+Native SFTP, password/vault variants, SSH logging controls and temporary-key
+actions, local presets/Global Settings, other policy classes and post-TCP
+changes, changed routes/pins and release qualification remain separate gates.
+The remaining PORTING-PLAN.md acceptance work is still open.
+
+## November 28 keyboard SSH logging and native JSON gzip publication
+
+This Apple Silicon desktop continued D2/P1 after verifying the preceding 133
+sealed artifacts and all 2,876 source hashes. That increment was progress;
+the broader porting goal remains active. Windows remains deferred.
+
+### Inline logging controls and regression coverage
+
+The inline logging form used by SSH now has stable keyboard targets for its
+enable switch, folder input, format selector and compression switch. Scoped
+Tab/Shift-Tab reveal them through the existing SSH viewport. Space and Enter
+toggle the switches, while menu Escape closes only the format menu and menu
+Enter commits only its selection. Connect still requires its own action.
+The full Connection Manager logging editor retains its existing controls.
+[Exact three-file delta](target/verification/20261128-native-ssh-logging-keyboard/change.patch)
+
+Two new real-widget regressions cover dynamic insertion/removal, retained
+folder/format/compression drafts, forward/reverse focus and visibility at
+1000 × 640 and 640 × 400, invalid folder validation and separate Connect.
+They also confirm that ineligible logging and SFTP's omitted logging controls
+stay out of the focus cycle. Existing isolation tests now traverse the newly
+accessible logging switch before Connect. The notice/viewport regression
+continues to focus the actual Connect control before policy-error refresh.
+The first widget attempt used an invalid synthetic multi-character key event;
+Iced inserted its first character. Its six-pass/one-failure logs and source
+basis are retained. The final fixture sends a single character and passes.
+[Initial test-fixture correction](target/verification/20261128-native-ssh-logging-keyboard/first-attempt/outcome.json)
+[Widget results](target/verification/20261128-native-ssh-logging-keyboard/keyboard-widgets.log) · [Logging component results](target/verification/20261128-native-ssh-logging-keyboard/logging-core.log) · [Isolation review results](target/verification/20261128-native-ssh-logging-keyboard/isolation-review-widgets.log)
+
+### Native Normal and compact Primer Light
+
+Normal 1000 × 640 and Primer Light 640 × 400 use private profiles, saved key-file
+authentication and Own process isolation over a pinned loopback OpenSSH
+target/jump route. The sole acceptance hook selects the private profile;
+main.rs is restored immediately after building. No form, approval, logging
+or transport event is injected. Connection Manager entry selection uses the
+pointer; logging setup, cancellation and Connect use native keyboard input.
+
+Reverse Tab reaches the logging switch without pointer scrolling. Enabling it
+reveals the folder, format and compression fields. A relative folder displays
+validation and disables Connect. Format menu Escape preserves the current
+selection; a separate commit selects JSON. Both keyboard toggle keys operate
+compression. Tab skips disabled Connect and reaches Cancel. Cancelling creates
+no logfile and changes no saved logging configuration. Reopening starts with
+the saved disabled configuration; a new explicit setup selects the private
+absolute folder, JSON and gzip before a separate Connect.
+[Compact invalid folder](target/verification/20261128-native-ssh-logging-keyboard/native/light-logging-invalid.jpg) · [Compact final setup](target/verification/20261128-native-ssh-logging-keyboard/native/light-logging-selected.jpg)
+
+All 16 pre-Connect checkpoints record zero TCP, authentication, workers and
+logfiles. Only explicit Connect authenticates once at each pinned hop and
+starts one worker. Each case writes one exact remote receipt. Closing the
+remote shell publishes one complete JSON gzip archive in the selected custom
+folder, with one exact output entry for that receipt. Decompression and JSON
+parsing pass; the default logfile folder remains unused and the saved entry
+remains logging-disabled. Both local and remote shells report exit zero,
+both apps and all four sshd processes exit zero without forced stops, and the
+workers and remote shells are absent. The replay retains 22 checkpoints and
+30 captures. This checks publication for these two
+native SSH cases; other logging formats, policy changes after admission,
+vault/temporary-key actions and native SFTP remain separate acceptance work.
+[Native verification](target/verification/20261128-native-ssh-logging-keyboard/native-verification.json) · [Checkpoints](target/verification/20261128-native-ssh-logging-keyboard/native/native-checkpoints.json)
+
+### Full tests, same-pane approvals and cleanup
+
+The full locked workspace run with four test threads passes **5,382 tests,
+zero failed and 243 ignored**. The final-per-target tally excludes two nested
+helper summaries and two cfg-gated empty harness=false targets. Targeted reruns
+are not counted again. Strict locked workspace/all-target Clippy passes.
+The separate live-SSH same-pane Run/Ask/Planning regression also passes,
+including independent reviews and rejection of stale shell/model approvals
+after worker release. Earlier native concurrency replays retain their scope.
+[Workspace tally](target/verification/20261128-native-ssh-logging-keyboard/workspace-target-tally.json) · [Checks](target/verification/20261128-native-ssh-logging-keyboard/checks.json) · [Same-pane approvals](target/verification/20261128-native-ssh-logging-keyboard/ssh-concurrent-modes.log)
+
+All 2,876 source hashes match the tested/restored basis. This increment changes
+the inline terminal logging form, its SSH keyboard tests and the existing
+policy-notice focus test. Other dirty porting changes are preserved. All five
+recorded private roots were removed, owned identities/groups are absent and
+all four fixture ports are closed. No external kortty.* scratch root remains.
+Development cleanup: Removed 7894 files, 4.1GiB total. Release cleanup:
+Removed 0 files. Formatting, renderer formatting and diff checks
+pass. Historical development/runtime archives, checksums and Java references
+remain unchanged; no new package qualification is claimed.
+Disk usage: 884M for the checkout, including
+828M in target. Remaining porting and release
+gates stay open in PORTING-PLAN.md.
+[Cleanup](target/verification/20261128-native-ssh-logging-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261128-native-ssh-logging-keyboard/evidence.sha256)
+
+## November 28 native temporary SSH keys for target and jump host
+
+This Apple Silicon desktop continued D2/P1 after checking the preceding 137
+sealed artifacts and all 2,876 source hashes. The preceding increment was
+progress. The broader porting goal remains active; Windows remains deferred.
+
+### Per-login actions, clipboard responses and retries
+
+The inline SSH form's target and jump Paste private key actions now have
+distinct messages and stable keyboard targets. The clipboard ticket includes
+the chosen login as well as its request and form revision. A response must
+still match that login's pending request, current authentication, route and
+clipboard mode. Target and jump requests can be pending independently.
+Changing either identity invalidates its old response. Disabling temporary
+keys clears both form slots and both cached retry keys; re-enabling requires
+fresh selection and paste. A cached jump key is restored only for its original
+host, port and account. Paste, Use saved key and Vault actions support scoped
+keyboard focus and explicit Enter/Space. Fixed routes without a credential
+input now initially focus Authentication.
+[Exact four-file delta](target/verification/20261128-native-ssh-temporary-key-actions/change.patch)
+
+Five new regressions cover real SSH/SFTP widget trees at 1000 × 640 and
+640 × 400, separate Paste and saved-key actions, Vault focus and initial focus,
+interleaved clipboard replies, cross-login replay refusal, changed identity,
+preference revocation and endpoint-bound retries. The first controller fixture
+omitted passwords when constructing its saved draft, and existing validation
+rejected it before temporary authentication was assigned. Its nine passing
+widget tests and failed controller log remain recorded. The corrected helper
+provides disposable draft passwords before converting the saved template;
+all final tests pass.
+[Widget results](target/verification/20261128-native-ssh-temporary-key-actions/keyboard-widgets.log) · [Per-login replies](target/verification/20261128-native-ssh-temporary-key-actions/temporary-slots.log) · [Stale/retry results](target/verification/20261128-native-ssh-temporary-key-actions/temporary-stale-and-retry.log) · [Initial fixture correction](target/verification/20261128-native-ssh-temporary-key-actions/first-attempt/outcome.json)
+
+### Native Normal and compact Primer Light
+
+Normal 1000 × 640 and Primer Light 640 × 400 each use one private profile and
+a pinned loopback OpenSSH target/jump route with different Ed25519 identities.
+The acceptance guard selects that profile and creates its initial encrypted
+Vault records through the ordinary Vault API before UI startup, binding their
+IDs in the fixture connection. This prepares fixture data; no UI, clipboard,
+approval, worker or transport event is injected. main.rs is restored
+immediately after building. The private installation selects internal
+clipboard mode; private key material is never copied to the macOS clipboard.
+
+Keyboard Vault opens the locked fixture. Cancelling and reopening retains the
+SSH draft and sends no connection. Unlocking makes both saved-key actions
+available. Each login requires its own explicit saved-key choice. Only a
+separate Connect authenticates once per pinned hop and starts one Own process
+worker; the first exact remote receipt is written and the shell exits zero.
+
+A fresh SSH form then receives the two private keys separately. The native
+Editor opens each fixture file; Select All and Cut route its text through the
+app's internal clipboard. Toolbar Undo restores the document, and the clean
+editor is closed. The jump Editor is prepared before opening the SSH form, and the native
+window switch returns to that existing Editor for its separate Cut. Target
+Paste is activated by keyboard; Jump Paste and the memory Connect are clicked.
+An initial batched Command+Z/Command+W attempt required Keep editing and toolbar
+Undo; keyboard Undo retains separate reproduction scope. A CUA round-trip-limit
+reset was recovered by checking the still-live process and re-reading the UI.
+[Replay observations](target/verification/20261128-native-ssh-temporary-key-actions/native-observations.json)
+
+Each corresponding Paste private key action retains its own material.
+The other login remains unready until its separate paste. These actions
+start no new SSH transport. A separate Connect starts a new worker and a second
+authentication per hop, writes the second exact receipt and exits normally.
+The initial encrypted Vault, saved credential references and original key
+files remain byte-identical. No in-memory private key is saved in the connection.
+[Native verification](target/verification/20261128-native-ssh-temporary-key-actions/native-verification.json) · [Checkpoints](target/verification/20261128-native-ssh-temporary-key-actions/native/native-checkpoints.json)
+
+The replay retains 28 checkpoints and 39 captures.
+All 12 checkpoints before the first Connect have zero TCP/authentication and
+workers. Four subsequent per-login memory-paste checkpoints have no new dial.
+Both apps and eight sshd processes exit zero without forced stops; all workers
+and remote shells are absent. Four exact command receipts remain. Native SFTP,
+other password/vault variants and native expiry, preference and route changes
+retain separate acceptance scope.
+
+### Full tests, same-pane approvals and cleanup
+
+The full locked workspace run with four test threads passes **5,387 tests,
+zero failed and 243 ignored**. The final-per-target tally excludes two nested
+helper summaries and two cfg-gated empty harness=false targets. Targeted reruns
+are not added again. Strict locked workspace/all-target Clippy passes.
+The separate live-SSH same-pane Run/Ask/Planning regression passes again,
+including independent reviews and rejection of stale shell/model approvals
+after worker release. Earlier native concurrency replays retain their scope.
+[Workspace tally](target/verification/20261128-native-ssh-temporary-key-actions/workspace-target-tally.json) · [Checks](target/verification/20261128-native-ssh-temporary-key-actions/checks.json) · [Same-pane approvals](target/verification/20261128-native-ssh-temporary-key-actions/ssh-concurrent-modes.log)
+
+All 2,876 source hashes match the final tested basis. The native replay used
+the immediately preceding build: final diff review removed only a redundant
+second call to restore the same jump key. The first call is unchanged; all
+other 2,875 native source hashes match. Final full tests and Clippy are rerun
+after that removal; native GUI actions are not replayed again on it.
+The first repeat invocation omitted the required --zsh-tests wrapper flag;
+all four installed-policy fixtures rejected their initial profile assertion.
+That invocation is retained, its scratch root removed, and the unchanged source
+is rerun with the private zsh/profile wrapper. This is a verification-invocation
+correction, with no additional product edit.
+[Wrapper invocation correction](target/verification/20261128-native-ssh-temporary-key-actions/dedup-missing-zsh-tests/outcome.json)
+[Exact native-to-final delta](target/verification/20261128-native-ssh-temporary-key-actions/native-basis-delta.patch)
+
+Four source files change in this increment; other dirty porting changes are preserved. All
+12 recorded private roots were removed,
+owned identities/groups are absent and all four fixture ports are closed.
+No external kortty.* scratch root remains. Development cleanup:
+Removed 7795 files, 3.0GiB total. Release cleanup: Removed 0 files.
+Formatting, renderer formatting and diff checks pass. Historical development
+and runtime archives, checksums and Java references remain unchanged; no new
+package qualification is claimed. Disk usage:
+893M for the checkout, including
+837M in target. Remaining porting and release
+gates stay open in PORTING-PLAN.md.
+[Cleanup](target/verification/20261128-native-ssh-temporary-key-actions/cleanup.json) · [Evidence checksums](target/verification/20261128-native-ssh-temporary-key-actions/evidence.sha256)
+
+## November 28 idle temporary-key expiry in SSH and standalone SFTP
+
+This Apple Silicon desktop continued D2/P1 after verifying the previous 201
+sealed artifacts and all 2,876 source hashes. The previous turn was progress.
+The full port remains partial and its goal active. Windows stays deferred.
+
+### Expiry refresh in every pending login
+
+The SSH expiry subscription previously watched available saved Vault keys in
+main-window forms. It now also watches current pasted target or jump keys,
+without requiring a Vault, and pending forms in standalone SFTP windows.
+The same one-second desktop clock refreshes the existing expiry message and
+Connect eligibility. The key's existing deadline check and zeroization remain
+in force; an already authenticated SSH session remains available.
+
+One new controller regression covers target and jump slots with and without a
+main window. It verifies no clock for empty forms, one clock for a pasted key,
+no dispatch from a clock tick, and no clock after clearing the only key by
+changing its lifetime. Existing saved-key expiry and zeroization regressions
+also pass. Three source files change; other dirty porting changes are retained.
+[Exact delta](target/verification/20261128-native-temporary-key-expiry-clock/change.patch) · [Expiry regression](target/verification/20261128-native-temporary-key-expiry-clock/expiry-clock.log)
+
+### Native one-minute expiry and SFTP recovery
+
+Normal has a 1000 × 640 main content area and Primer Light a 640 × 400 main
+content area. Their SFTP windows use the native default 1140 × 710 content
+area. Each case starts with a private profile, no Vault, a pinned two-hop
+OpenSSH route, an empty one-minute target temporary key and a different jump
+key-file identity. The acceptance-only guard selects the private profile;
+main.rs is restored immediately after building. No clipboard, expiry, approval,
+worker or transport state is injected. The native Editor opens the disposable
+target key, Select All/Cut writes the internal clipboard, and toolbar Undo
+restores the clean document before it is closed. No private key is retained in
+the evidence or copied to the macOS clipboard.
+
+Before any connection, the pasted target key makes Connect available. Leaving
+the draft untouched for more than one minute shows expiry and disables
+Connect. Click and Enter do not dial. Repaste makes Connect available without
+dialling. Editing the target port and restoring it clears the key; another
+explicit paste and Connect are required. Only that Connect authenticates once
+per hop, starts one Own process worker and writes the exact SSH receipt.
+
+SFTP-Client first attaches to that authenticated SSH connection and lists the
+private remote folder without another login. Closing only its owned SFTP
+subsystem and pressing Refresh exposes Separate login. The standalone SFTP
+form requires a new paste. Its untouched one-minute key also expires and
+Connect becomes disabled while the original SSH shell remains live. No new
+TCP/authentication or worker is created by expiry, refused Connect or repaste.
+A separate Connect then authenticates once more per hop and creates one new
+worker. The 35-byte fixture file is downloaded through the native action bar;
+its bytes and SHA-256 match exactly. Closing SFTP removes its worker and leaves
+the original SSH shell available. Both SSH and local shells then exit normally.
+[Native checkpoints](target/verification/20261128-native-temporary-key-expiry-clock/native/native-checkpoints.json) · [Native verification](target/verification/20261128-native-temporary-key-expiry-clock/native-verification.json)
+
+The replay retains 40 checkpoints and 51 captures.
+All four measured waits exceed 61 seconds after the ready checkpoint; no UI
+input occurs between each ready capture and expired capture. Across both
+cases, eight sshd processes and both apps exit zero, with no forced server
+stops. Both exact SSH receipts and both matching download proofs are retained.
+The original private key files remain unchanged; no Vault is created.
+
+The first Normal fixture routed the SFTP auxiliary exec request to an
+interactive shell. A checkpoint rejected the extra shell; the dependent
+interruption did not run. That short-lived fixture shell had already exited
+before correction. The private server now preserves nonempty
+SSH_ORIGINAL_COMMAND requests. Raw PID history, the failed checkpoint and
+correction are retained. Primer Light receives the correction before its first
+connection. A later checkpoint initially expected only the browsing SFTP
+subsystem; the actual download opens and closes one additional subsystem
+channel on the same authenticated transport. The corrected verifier records
+that channel and confirms its exit, with no additional TCP login. No product
+edit or restart was needed for either fixture correction.
+[Replay observations](target/verification/20261128-native-temporary-key-expiry-clock/native-observations.json) · [Fixture correction](target/verification/20261128-native-temporary-key-expiry-clock/native/fixture-corrections.json) · [Channel observation](target/verification/20261128-native-temporary-key-expiry-clock/native/sftp-channel-observation.json)
+
+### Full checks, same-pane approvals and cleanup
+
+The full locked workspace suite with four threads passes **5,388 tests,
+zero failed and 243 ignored**. The tally excludes two nested helper summaries
+and does not count two cfg-gated empty harness=false targets as passing tests.
+Strict locked workspace/all-target Clippy passes. The separate live-SSH
+Run/Ask/Planning regression passes again: independent reviews, no dispatch on
+worker release, renewed approval and stale-approval rejection remain intact.
+[Workspace tally](target/verification/20261128-native-temporary-key-expiry-clock/workspace-target-tally.json) · [Checks](target/verification/20261128-native-temporary-key-expiry-clock/checks.json) · [Same-pane reviews](target/verification/20261128-native-temporary-key-expiry-clock/ssh-concurrent-modes.log)
+
+All 2,876 source hashes match the native restored and final tested basis.
+All 6 recorded scratch roots are removed;
+owned PIDs/groups, shells, SFTP subsystems and auxiliary exec PIDs are absent.
+All four fixture ports are closed. No external kortty.* scratch root remains.
+Development cleanup: Removed 7894 files, 4.1GiB total. Release cleanup:
+Removed 0 files. Format, renderer-format and diff checks pass.
+Historical package archives, checksums and Java references are unchanged; this
+is development acceptance, with no new package qualification. Disk usage:
+901M for the checkout, including
+845M in target. Native jump-key expiry,
+preference changes, changed jump routes and remaining SFTP/authentication,
+other-platform and release gates stay open in PORTING-PLAN.md.
+[Cleanup](target/verification/20261128-native-temporary-key-expiry-clock/cleanup.json) · [Evidence checksums](target/verification/20261128-native-temporary-key-expiry-clock/evidence.sha256)
+
+## November 28 jump-key expiry and temporary-key preference recovery
+
+This Apple Silicon desktop continued D2/P1 after verifying the prior 171
+sealed artifacts and all 2,876 source hashes. The prior turn was progress.
+The full port remains partial and its goal active. Windows stays deferred.
+
+### Preference revocation and fresh selection
+
+Disabling temporary SSH keys now revokes both target and jump saved-key
+choices, including automatic choices. Credential references remain available
+for a later explicit selection. Re-enabling also restores the authentication
+method in open saved SSH and SFTP drafts without a retry record, while their
+old material and stale paste replies remain invalid. The final Connect guard
+checks temporary authentication in either login, including jump-only use.
+
+Three new regressions cover three saved-draft contexts (main SSH, main SFTP
+and standalone SFTP), both manual/automatic saved choices, and jump-only
+Connect after preference revocation in SSH/SFTP. Three source files change;
+other dirty porting changes are preserved.
+[Exact delta](target/verification/20261128-native-jump-key-preference/change.patch) · [Draft re-enable](target/verification/20261128-native-jump-key-preference/preference-drafts-corrected.log) · [Saved choice revocation](target/verification/20261128-native-jump-key-preference/saved-choice-revocation.log) · [Final jump guard](target/verification/20261128-native-jump-key-preference/jump-preference-admission.log)
+
+### Native jump expiry and settings changes
+
+Normal uses a 1000 × 640 main content area; Primer Light uses 640 × 400.
+Standalone SFTP uses 1140 × 710. Global Settings uses 1120 × 760 in Normal
+and 700 × 500 in Light. Each case has a disposable private profile, no Vault,
+a pinned two-hop OpenSSH route, a target key file and an empty one-minute
+jump temporary key. The acceptance-only private-profile guard is restored
+immediately after building. Native and final tested source hashes match.
+The native Editor transfers the synthetic jump key through internal Cut;
+toolbar Undo restores the clean document. No private key is retained in the
+evidence or copied to the macOS clipboard.
+
+The untouched pasted jump keys expire after 78.91 and
+72.38 seconds after the ready checkpoints. Connect disables; click and
+Enter start no TCP login or worker. Repaste restores readiness without
+dialling. Changing the jump port and restoring it clears the material again.
+For the subsequent settings checks, the runtime lifetime is set to 15 minutes
+and a fresh paste is explicit. The saved profile remains at one minute.
+
+With the saved SSH draft still open, Cancel in Global Settings preserves its
+ready material and the settings file byte for byte. Saving disabled removes
+the temporary authentication and disables Connect. Saving enabled offers
+the method again, but requires a fresh selection, paste and separate Connect.
+Only that Connect authenticates once per hop and starts one Own process SSH
+worker. The exact command receipt is retained.
+
+SFTP first attaches to that SSH transport without another authentication.
+After only its recorded owned subsystem is stopped and awaited, Refresh and
+Separate login open a standalone SFTP draft. The same Cancel, saved disable,
+re-enable, empty re-selection and fresh paste sequence passes while the
+original SSH worker and shell remain live. Explicit SFTP Connect performs
+one additional authentication per hop and starts one new worker. Each native
+download matches all 35 bytes and SHA-256. Closing SFTP removes its worker
+and preserves the original SSH shell; both remote and local test shells are
+then explicitly exited before app quit.
+[58 checkpoints](target/verification/20261128-native-jump-key-preference/native/native-checkpoints.json) · [Native verification](target/verification/20261128-native-jump-key-preference/native-verification.json) · [Replay observations](target/verification/20261128-native-jump-key-preference/native-observations.json)
+
+The replay retains 76 captures. All 26 checkpoints before SSH Connect
+have zero TCP/authentication and workers. Eighteen standalone SFTP draft
+checkpoints create no new dial. All four Cancel pairs preserve the settings
+file byte for byte. Both apps and eight sshd processes exit zero without
+forced stops; all owned workers, remote shells and auxiliary exec processes
+are absent. The original key files and saved credential-free connection
+references remain unchanged. Native saved-Vault revocation and jump
+host/account/pin changes retain separate acceptance scope.
+
+One native menu parity finding remains open: Configuration > Global Settings
+appears enabled during an inline SSH login form, but its handler blocks the
+action. A second main window owns Settings for this check and applies the
+preference globally while preserving the first owner's form. Align the menu
+enabled state with the dispatch guard and verify that behavior on this Mac.
+[Menu observation](target/verification/20261128-native-jump-key-preference/native/pending-form-menu-observation.json)
+
+### Full checks
+
+The full locked workspace suite with four threads passes **5,391 tests,
+zero failed and 243 ignored**. Per-target counting excludes two nested helper
+summaries and does not count the two cfg-gated empty harness=false targets.
+Strict locked workspace/all-target Clippy passes. The initial targeted draft
+filter matched zero tests; the full suite included the implemented regression,
+and its corrected exact invocation passes separately. No product edit was
+needed for that invocation correction.
+[Workspace tally](target/verification/20261128-native-jump-key-preference/workspace-target-tally.json) · [Checks](target/verification/20261128-native-jump-key-preference/checks.json) · [Corrected filter](target/verification/20261128-native-jump-key-preference/preference-drafts-corrected.json)
+
+### Run, Ask and Planning in one SSH pane
+
+The separate opt-in live-SSH regression passes again on the final source.
+It verifies independent mode reviews, worker contention and rejection of
+stale shell/model approvals after release; renewed approval remains required.
+The prior native same-pane replays retain their recorded scope; this increment
+does not repeat their GUI sequence or qualify external model providers.
+[Current live-SSH approvals](target/verification/20261128-native-jump-key-preference/ssh-concurrent-modes.log) · [Prior native same-pane replay](PORTING-PARITY.md#november-28-renewed-requested-ssh-concurrency-verification)
+
+### Cleanup and remaining gates
+
+All 2,876 source hashes match the restored native and final tested basis.
+All 7 recorded scratch roots are removed; owned process identities/groups
+are absent and all four fixture ports are closed. No external kortty.* root
+remains. Development cleanup: Removed 7894 files, 4.1GiB total. Release cleanup:
+Removed 0 files. Formatting, renderer formatting and diff checks pass.
+Historical development/runtime packages, checksums and Java references are
+unchanged. No current release qualification is claimed. Disk usage is
+911M for the checkout, including 855M in target. Remaining authentication,
+native menu, other-platform and release gates stay open in PORTING-PLAN.md.
+[Cleanup](target/verification/20261128-native-jump-key-preference/cleanup.json) · [Evidence checksums](target/verification/20261128-native-jump-key-preference/evidence.sha256)
+
+## November 28 native menu gates during inline connection review
+
+This Apple Silicon desktop continued D2/P1 after verifying the previous 200
+sealed artifacts and all 2,876 source hashes. The previous turn was progress.
+The full port remains partial and its goal active. Windows remains deferred.
+
+### Menu enabled state follows the existing dispatch guard
+
+The prior native replay found Global Settings enabled while an inline SSH
+form blocked its handler. Ordinary native menu entries now apply the same
+pending-form guard as dispatch. Explicit native exceptions, including New
+Window and Quit, retain their existing paths. This is one condition in one
+source file; other dirty porting changes are preserved.
+[Exact delta](target/verification/20261128-native-inline-menu-gates/change.patch)
+
+### Native Normal and compact Primer Light
+
+The private profiles use Normal at 1000 × 640 and Primer Light at 640 × 400
+main content sizes. Settings uses 1120 × 760 and 700 × 500 respectively.
+Each fixture has a pinned two-hop OpenSSH route with different disposable
+target and jump key-file identities, Own process isolation and no Vault.
+The acceptance-only guard selects the private profile; main.rs is restored
+immediately after build. No menu, focus, approval or transport state is injected.
+
+In each design, the native Configuration menu reports Global Settings disabled
+in a new SSH form, an inline SFTP form and the saved SSH jump review. New Window
+remains enabled while the first SSH form is pending. Its second main owner can
+open Global Settings; cancelling that Settings window and returning preserves
+the first form. Cancelling the inline connection review restores the native
+Global Settings entry, which successfully opens Settings from that owner.
+The raw macOS accessibility trees and captures retain these states.
+
+All 24 checkpoints before explicit Connect record zero TCP/authentication and
+workers. The separately confirmed saved review then authenticates once per hop,
+starts one Own process SSH worker and writes the exact command receipt. Its
+remote shell and both local test shells are explicitly exited before app quit.
+Both apps and four sshd processes exit zero, with no forced server stops.
+Saved route/authentication records remain semantically unchanged; successful
+Connect records the normal recently-used history. Original private key files
+remain byte-identical.
+The replay retains 30 checkpoints and 32 captures. This closes the prior
+inline SSH menu finding for the recorded SSH/SFTP review contexts; other pending
+form classes and native platform cases retain separate acceptance scope.
+[Native checkpoints](target/verification/20261128-native-inline-menu-gates/native/native-checkpoints.json) · [Native verification](target/verification/20261128-native-inline-menu-gates/native-verification.json) · [Replay observations](target/verification/20261128-native-inline-menu-gates/native-observations.json)
+
+The first Normal post-Connect checkpoint rejected that expected history write
+and omission of the default false inherit_isolation field. Its exact seed was
+reconstructed and checked against all twelve pre-Connect raw file hashes. The
+verifier now checks stable connection semantics and key hashes while retaining
+the raw file hashes and the recorded correction. No product change or extra
+connection was needed.
+[Verifier correction](target/verification/20261128-native-inline-menu-gates/native/checkpoint-correction.json)
+
+### Workspace checks
+
+The locked full workspace suite with four threads passes **5,391 tests,
+zero failed and 243 ignored**. The per-target tally excludes two nested helper
+summaries and does not count two cfg-gated empty harness=false targets.
+Existing menu, SSH keyboard, temporary-key and isolation-review regressions
+also pass. Strict locked workspace/all-target Clippy passes.
+[Workspace tally](target/verification/20261128-native-inline-menu-gates/workspace-target-tally.json) · [Checks](target/verification/20261128-native-inline-menu-gates/checks.json)
+
+### Run, Ask and Planning in one SSH pane
+
+The separate opt-in live-SSH regression passes on the final source, including
+independent reviews, shell/model worker contention, renewed approval after
+release and stale-approval rejection. Prior native same-pane GUI replays retain
+their recorded scope; this increment does not replay that GUI sequence.
+[Current same-pane regression](target/verification/20261128-native-inline-menu-gates/ssh-concurrent-modes.log) · [Prior native same-pane acceptance](PORTING-PARITY.md#november-28-renewed-requested-ssh-concurrency-verification)
+
+### Cleanup and remaining acceptance
+
+All 2,876 source hashes match the native restored and final tested basis.
+All 5 recorded private roots are removed; owned PIDs/groups and remote
+shells are absent and all four fixture ports are closed. No external kortty.*
+scratch remains. Development cleanup: Removed 7894 files, 4.1GiB total. Release cleanup:
+Removed 0 files. Format, renderer-format and diff checks pass.
+Historical package archives, checksums and Java references are unchanged; no
+current release package is qualified. Disk usage is 916M for the checkout,
+including 860M in target. Remaining D2/P1, native platform and release gates
+stay open in PORTING-PLAN.md.
+[Cleanup](target/verification/20261128-native-inline-menu-gates/cleanup.json) · [Evidence checksums](target/verification/20261128-native-inline-menu-gates/evidence.sha256)
+
+## November 28 native same-pane Agent concurrency with Own process isolation
+
+The requested GUI workflow passes on this Apple Silicon desktop against the
+current 2,876 unchanged source hashes. The preceding menu-gate turn was
+progress. The full port remains partial and its goal active; Windows remains
+deferred. No production source changes are made in this increment.
+
+### Run, Ask and Planning in one SSH pane
+
+A private Normal-design window uses 1000 × 640 content. A saved, pinned
+loopback SSH entry is explicitly reviewed and connected with Own process
+isolation. Run, Ask and Planning are each opened from that same SSH pane as
+three hosted tools. The native headers show the same connection. The
+acceptance-only startup guard selects the private profile after internal worker
+dispatch; main.rs is restored immediately after build. No review, clipboard,
+worker or menu state is injected. All product interactions use CUA.
+
+The first successful-run checkpoints record one authenticated SSH connection
+and one unchanged SSH worker, with zero exec channels and model requests while
+all three reviews are open. Ask has its own model review. Run and Planning each
+require their own SSH probe approval. The loopback model holds responses only
+after a separately approved request reaches its actual HTTP endpoint.
+[Initial reviews](target/verification/20261128-native-concurrent-current-source/success/native-checkpoints.json) · [Ask review](target/verification/20261128-native-concurrent-current-source/success/ask-independent-review.jpg) · [Run review](target/verification/20261128-native-concurrent-current-source/success/run-probe-review.jpg) · [Planning review](target/verification/20261128-native-concurrent-current-source/success/planning-probe-review.jpg)
+
+### Renewed approvals after SSH and model contention
+
+Run's approved probe occupies the SSH worker. Attempting Planning's separate
+approval returns Planning to its own review with the busy notice and leaves
+Ask's review unchanged. Releasing Run's probe does not dispatch Planning:
+the wire still contains exactly one exec channel and no model request. Only
+renewed Planning approval starts its second probe. Neither probe reconnects
+SSH or creates a second SSH worker.
+[SSH busy](target/verification/20261128-native-concurrent-current-source/success/planning-shell-busy.jpg) · [Still awaiting renewed approval](target/verification/20261128-native-concurrent-current-source/success/planning-renewed-probe-review.jpg)
+
+Separately confirmed Run and Ask model requests occupy both model workers.
+Planning returns to its model review. Releasing Run completes only Run;
+Ask continues, Planning remains unsent and the wire still has two requests.
+The changed quota projection is reviewed again before renewed Planning
+approval sends its single request. Planning receives its own scope questions
+while Ask still waits. Ask is then released and completes with its own answer.
+The native Run and Ask answers remain independently visible.
+[Model busy](target/verification/20261128-native-concurrent-current-source/success/planning-model-workers-busy.jpg) · [Planning still unsent](target/verification/20261128-native-concurrent-current-source/success/planning-unsent-after-run.jpg) · [Refreshed review](target/verification/20261128-native-concurrent-current-source/success/planning-renewed-model-review.jpg) · [Planning questions](target/verification/20261128-native-concurrent-current-source/success/planning-questions-ask-running.jpg) · [Retained Run answer](target/verification/20261128-native-concurrent-current-source/success/run-answer-expanded.jpg) · [Retained Ask answer](target/verification/20261128-native-concurrent-current-source/success/ask-answer-retained.jpg)
+
+Answering Planning's question opens a separately reviewed options request.
+Cancelling that review sends no fourth request and preserves the other results.
+The successful repeat has 11 ordered checkpoints and 33 captures. It records
+exactly one SSH authentication, two approved exec probes and one model request
+per mode in Run/Ask/Planning order. The same SSH worker remains until the
+explicit remote-shell exit. Measured model holds are
+29.05 seconds for Run, 65.40 for Ask and
+4.96 for Planning, all below the existing 120-second Agent deadline.
+[Unsent follow-up review](target/verification/20261128-native-concurrent-current-source/success/planning-followup-needs-approval.jpg) · [Cancelled follow-up](target/verification/20261128-native-concurrent-current-source/success/planning-followup-cancelled.jpg) · [Wire receipts](target/verification/20261128-native-concurrent-current-source/success/model-wire.json) · [Native verification](target/verification/20261128-native-concurrent-current-source/native-results.json)
+
+### Retained incomplete timeout attempt
+
+The first attempt proves both contention paths, renewed Planning approval,
+Planning questions and an unsent cancelled follow-up, but Ask is deliberately
+held beyond the 120-second deadline in src/terminal_agent/usage.rs. Its UI
+reports a timeout, so that attempt is explicitly incomplete and does not prove
+successful Ask completion. The profile's longer timeout does not extend this
+Agent deadline. Its 11 checkpoints, 40 captures, wire history and outcome are
+retained separately from the successful repeat.
+
+The same guarded binary is reused with a fresh disposable profile and pins.
+In the successful repeat, Ask is released immediately after the Planning
+response and the capture of still-running Ask, before reviewing/cancelling the
+Planning follow-up. No product change or deadline override is made. The first
+attempt also captures Ask still running after Planning cancellation; the
+successful repeat separately proves Ask's answer and the preserved Run answer.
+Both attempts explicitly exit remote and local shells, then quit normally;
+both apps and both sshd processes return zero without forced stops.
+[Incomplete attempt outcome](target/verification/20261128-native-concurrent-current-source/attempt-outcome.json) · [Timeout capture](target/verification/20261128-native-concurrent-current-source/ask-finished.jpg) · [Identical binary basis](target/verification/20261128-native-concurrent-current-source/success/binary-basis.json)
+
+### Exact source basis, cleanup and remaining scope
+
+All 2,876 source hashes match the prior full macOS suite: **5,391 passed,
+zero failed and 243 ignored**, with four threads and strict workspace/all-target
+Clippy. Those full checks and the prior same-source opt-in live-SSH regression
+are not rerun for this unchanged-source GUI acceptance. The earlier regression
+retains its stale-approval-epoch checks; this GUI run does not inject stale
+events. The development build succeeds with the default profile. Its retained
+log includes vendor deprecations and a large __eh_frame linker warning; no
+release performance or package qualification is claimed.
+[Unchanged source](target/verification/20261128-native-concurrent-current-source/production-source-unchanged.json) · [Full suite basis](target/verification/20261128-native-inline-menu-gates/workspace-summary.json) · [Strict checks and regression basis](target/verification/20261128-native-inline-menu-gates/checks.json) · [Prior same-source regression](target/verification/20261128-native-inline-menu-gates/ssh-concurrent-modes.log) · [Build observations](target/verification/20261128-native-concurrent-current-source/build-observations.json)
+
+All 4 recorded scratch roots are removed, including the final documentation
+check. Owned PIDs/groups and remote command/shell PIDs are absent; both SSH and
+both HTTP ports are closed. No external kortty.* scratch remains. Development
+cleanup: Removed 4051 files, 2.5GiB total. Release cleanup: Removed 0 files.
+Formatting, renderer formatting and final diff checks pass. Historical package
+archives, checksum sidecars and Java references remain unchanged. Disk usage
+is 925M for the checkout, including 869M in target. Configured external
+providers, real remote sudo, other native designs and the remaining functional,
+platform and release gates retain their recorded scope in PORTING-PLAN.md.
+[Pre-Quit process audit](target/verification/20261128-native-concurrent-current-source/success/prequit-audit.json) · [Cleanup](target/verification/20261128-native-concurrent-current-source/cleanup.json) · [Evidence checksums](target/verification/20261128-native-concurrent-current-source/evidence.sha256)
+
+## November 28 native saved Vault key preference recovery
+
+Native saved-Vault preference revocation passes on this Apple Silicon desktop
+in Normal (1000 × 640 main content) and compact Primer Light (640 × 400).
+The preceding same-pane Agent concurrency turn was progress. The full native
+port remains partial and its goal active; Windows stays deferred. This
+increment changes no production source.
+
+### Independent saved target and jump choices
+
+The private fixture creates two encrypted temporary-key credentials through
+the normal Vault API before UI startup, with distinct saved references and
+60-minute lifetimes. Normal marks only the jump credential automatic; Light
+marks only the target automatic. The guarded development build selects the
+private profile after internal worker dispatch, then main.rs is immediately
+restored. No native selection, review, clock or transport state is injected.
+The existing disposable Vault is unlocked through CUA; no real user Vault or
+credential is used and no replacement credential is entered through the UI.
+[Fixture scope](target/verification/20261128-native-vault-preference-recovery/native/fixture-scope.json) · [Guard scope](target/verification/20261128-native-vault-preference-recovery/native/native-source.json) · [Native observations](target/verification/20261128-native-vault-preference-recovery/native-observations.json)
+
+While the Vault is locked, both saved keys remain blocked and no TCP attempt
+starts. After unlock, only the automatic slot is selected. Selecting the
+manual slot makes Connect available without starting a connection. The
+screenshots separately capture the target and jump controls at compact size.
+[Normal initial choices](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-unlocked-bottom.jpg) · [Light automatic target](target/verification/20261128-native-vault-preference-recovery/native/light-vault-unlocked-target.jpg) · [Light manual jump](target/verification/20261128-native-vault-preference-recovery/native/light-vault-unlocked-jump.jpg)
+
+### Settings Cancel, saved revocation and renewed SSH selection
+
+Global Settings is opened from a separate main owner (Window 10, local
+Terminal 12) while Window 1 retains its inline SSH draft. The New Window
+exception remains available. Turning the option off and choosing Cancel
+preserves both selected keys and Connect readiness in both designs. The
+persisted window-settings bytes are identical across each Cancel pair.
+
+Saving the disabled option switches both login methods to Password and clears
+the selected saved-key choices. Saving the option enabled again leaves those
+methods unready. Explicitly selecting Temporary SSH key for target and jump
+still leaves both Use saved key actions unselected, including the previously
+automatic slot. Native clock ticks do not revive either choice: measured
+post-reselection idle intervals are 5.38 seconds in Normal and 6.49 in Light.
+[Normal revoked SSH](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-ssh-disabled.jpg) · [Normal renewed methods](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-ssh-reselected-top.jpg) · [Light revoked target](target/verification/20261128-native-vault-preference-recovery/native/light-vault-ssh-disabled-top.jpg) · [Light unselected automatic target](target/verification/20261128-native-vault-preference-recovery/native/light-vault-ssh-idle-unselected-target.jpg)
+
+Selecting only the target key leaves the jump unselected and Connect disabled.
+Selecting the jump key separately makes Connect available. Across all 24
+pre-Connect checkpoints there are no TCP accepts, authentications or SSH
+workers. Only explicit Connect establishes one authenticated login per hop
+and one Own process SSH worker. Each design executes its exact SSH receipt.
+[Independent target approval](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-ssh-target-selected.jpg) · [Light independent target approval](target/verification/20261128-native-vault-preference-recovery/native/light-vault-ssh-target-selected.jpg) · [Normal connected](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-ssh-connected.jpg) · [Light connected](target/verification/20261128-native-vault-preference-recovery/native/light-vault-ssh-connected.jpg)
+
+### Standalone SFTP revocation and reversed selection order
+
+Attached SFTP first reuses the original SSH worker without a second
+authentication. Only its recorded disposable SFTP subsystem is then stopped
+to expose Separate login; the original SSH shell remains live. A new SFTP
+draft again selects only its automatic slot. After selecting the manual slot,
+saved disable clears both choices, and saved re-enable plus fresh method
+selection restores neither. Both remain unselected after native idle ticks:
+5.93 seconds in Normal and 7.66 in Light.
+[Normal SFTP defaults](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-sftp-form.jpg) · [Light SFTP defaults](target/verification/20261128-native-vault-preference-recovery/native/light-vault-sftp-form.jpg) · [Normal SFTP revoked](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-sftp-disabled.jpg) · [Light SFTP still unselected](target/verification/20261128-native-vault-preference-recovery/native/light-vault-sftp-idle-unselected.jpg)
+
+This time the jump key is selected first. The target remains unselected and
+Connect stays disabled until its own Use saved key action is confirmed.
+All 18 standalone-draft checkpoints retain the original worker and one
+login per hop, without new TCP admission. Explicit SFTP Connect then creates
+one second worker and a second authenticated login per hop, retaining the
+original SSH worker. Both designs download the same 35-byte proof with SHA-256
+`21fe66e7779ad717153292353f4bf9ffd06eafffd11f0a811688d5f5da1aac67`.
+Closing SFTP removes only its worker; the original SSH shell persists until
+its explicit exit.
+[Jump-only SFTP selection](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-sftp-jump-selected.jpg) · [Light jump-only selection](target/verification/20261128-native-vault-preference-recovery/native/light-vault-sftp-jump-selected.jpg) · [Normal exact download](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-sftp-download.jpg) · [Light exact download](target/verification/20261128-native-vault-preference-recovery/native/light-vault-sftp-download.jpg) · [Independent verification](target/verification/20261128-native-vault-preference-recovery/native-verification.json)
+
+### Source basis, cleanup and remaining acceptance
+
+The 56 ordered checkpoints and 85 screenshots verify four saved preference
+revocations. All checkpoints retain identical encrypted Vault bytes, distinct
+credential references, the saved manual/automatic flags and original fixture
+key bytes. Connect may update ordinary recent/used metadata; no whole-library
+byte-identity claim is made. Both apps and all eight sshd processes exit zero,
+without forced stops, and all listener threads join. All remote auxiliary
+execs, shells and SFTP processes are gone; pre-Quit audits also prove both
+apps have no remaining direct children after the two local shells exit.
+[Checkpoint ledger](target/verification/20261128-native-vault-preference-recovery/native/native-checkpoints.json) · [Process results](target/verification/20261128-native-vault-preference-recovery/native/native-process-results.json) · [Normal pre-Quit audit](target/verification/20261128-native-vault-preference-recovery/native/normal-vault-prequit-audit.json) · [Light pre-Quit audit](target/verification/20261128-native-vault-preference-recovery/native/light-vault-prequit-audit.json)
+
+All 2,876 production-source hashes match the previously passed full macOS
+suite: **5,391 passed, zero failed, 243 ignored**, with four threads and
+strict workspace/all-target Clippy. Those checks are not rerun on unchanged
+source. The default compact development build succeeds; its log retains
+vendor deprecations and the existing large __eh_frame linker warning.
+No release package or performance qualification is claimed.
+[Exact unchanged source basis](target/verification/20261128-native-vault-preference-recovery/production-source-unchanged.json) · [Full suite basis](target/verification/20261128-native-inline-menu-gates/workspace-summary.json) · [Strict checks](target/verification/20261128-native-inline-menu-gates/checks.json) · [Build observations](target/verification/20261128-native-vault-preference-recovery/build-observations.json)
+
+All 3 recorded private roots, including the final documentation check, are
+removed. Owned PIDs and process groups are absent, all four target/jump ports
+are closed, and no external kortty.* scratch remains. Development cleanup:
+Removed 4051 files, 2.5GiB total. Release cleanup: Removed 0 files.
+Format, renderer-format and final diff checks pass. Historical packages,
+checksum sidecars and Java references are unchanged. Disk usage is 933M
+for the checkout, including 877M in target. Native credential replacement,
+changed jump host/account/pin fields, other password/Vault and SFTP variants,
+Linux desktop acceptance and the remaining PORTING-PLAN.md parity and release
+gates stay open. Windows remains deferred.
+[Cleanup](target/verification/20261128-native-vault-preference-recovery/cleanup.json) · [Sealed evidence](target/verification/20261128-native-vault-preference-recovery/evidence.sha256)
+
+## November 28 native jump route edits and host-pin refusal
+
+Native saved SSH and standalone SFTP route/pin checks pass on this Apple
+Silicon desktop in Normal (1000 × 640 main content) and compact Primer Light
+(640 × 400). The preceding Vault-preference turn was progress. The full native
+port remains partial and its goal active; Windows remains deferred. This
+increment makes no production-source change.
+
+### Jump host and account edits invalidate the saved-key choice
+
+A private saved two-hop route uses Own process isolation and two distinct
+manual Vault temporary-key references. The acceptance-only startup guard
+creates their encrypted test records through the normal Vault API, selects
+only the disposable profile after internal worker dispatch, and is removed
+from main.rs immediately after build. No UI, clock or transport events are
+injected. All product interaction uses CUA. No real user profile, credential
+or native replacement-key entry is involved.
+[Fixture scope](target/verification/20261128-native-jump-route-and-pin-review/native/fixture-scope.json) · [Guard scope](target/verification/20261128-native-jump-route-and-pin-review/native/native-source.json) · [Source basis](target/verification/20261128-native-jump-route-and-pin-review/production-source-unchanged.json)
+
+Locked keys initially disable Connect. After unlocking the existing test
+Vault, target and jump each require Use saved key. Editing the jump Host from
+127.0.0.1 to localhost clears its saved-key reference and disables Connect.
+Returning to 127.0.0.1 does not restore that reference or choice. Cancel leaves
+the saved route unchanged. A fresh saved form requires both selections again.
+The same sequence for the jump username, changed to a disposable alternate
+name and then restored, again leaves the draft unready. No altered host or
+account is connected, and no replacement private key is entered.
+
+Both sequences pass in main SSH and the independently owned SFTP login form
+in both designs: eight edit invalidations in the final acceptance pair. SFTP
+captures show the target remains selected while only the jump choice is
+cleared. Across each design's first 12 checkpoints, there are zero TCP accepts,
+authentications and SSH workers. SFTP edit checkpoints retain the existing
+SSH worker and admit no new TCP connection. Saved endpoints, distinct Vault
+references, manual flags, encrypted Vault bytes and original fixture key bytes
+remain unchanged throughout each case. Ordinary successful-connection recent
+metadata may change; whole-library byte identity is not claimed.
+[Normal host correction](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/ssh-host-restored.jpg) · [Normal account correction](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/ssh-account-restored.jpg) · [Light host correction](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-ssh-host-restored.jpg) · [Light account correction](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-ssh-account-restored.jpg) · [Normal independent SFTP choice](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/sftp-account-changed.jpg) · [Light independent SFTP choice](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-sftp-host-changed.jpg)
+
+### Incorrect jump and target pins stop before affected-hop authentication
+
+Only the disposable profile's known_hosts is deliberately changed. A wrong
+pin uses the other fixture hop's distinct public host key; the actual server
+keys and login keys remain unchanged. A fresh explicit connection with the
+wrong jump pin stops at that hop before any userauth request, without opening
+target TCP. A wrong target pin permits the correctly pinned jump login but
+stops before any target userauth request.
+
+Each warning displays the expected endpoint and both fixture fingerprints.
+Opening Review and Replace shows an unchecked verification control and a
+disabled Replace trusted key action. Cancelling that separate review and
+closing the warning changes no pin and performs no authentication. The
+fixture then restores the original correct pins. That restoration performs
+no automatic dial: a fresh saved form, independent key selection and explicit
+Connect are still required.
+[Normal jump warning](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/ssh-jump-pin-refused.jpg) · [Light target warning](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-ssh-target-pin-refused.jpg) · [Normal unverified replacement](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/ssh-target-pin-replacement-unverified.jpg) · [Light unverified replacement](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-ssh-jump-pin-replacement-unverified.jpg) · [Controlled pin mutations](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/pin-mutations.json)
+
+The full sequence is repeated for standalone SFTP while the original SSH
+shell remains live. The final pair records eight before-auth refusals:
+target and jump, SSH and SFTP, Normal and Light. Both checkpoint counters and
+independently bounded raw sshd log segments verify zero new userauth requests
+on the refused hop. The existing SSH worker persists through every SFTP
+review and refusal. Corrected pins and renewed explicit approval restore SSH
+execution and an exact 35-byte SFTP download in each design, with SHA-256
+`21fe66e7779ad717153292353f4bf9ffd06eafffd11f0a811688d5f5da1aac67`.
+Closing SFTP removes only its second worker; the original shell remains until
+its explicit exit.
+[Normal SFTP refusal](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/sftp-target-pin-refused.jpg) · [Light SFTP refusal](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-sftp-jump-pin-refused.jpg) · [Normal recovered download](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/sftp-download.jpg) · [Light recovered download](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-sftp-download.jpg) · [Independent final verification](target/verification/20261128-native-jump-route-and-pin-review/native-verification.json)
+
+### Screenshot integrity correction and complete Normal replay
+
+The first Normal case completed all 41 protocol/process checkpoints, including
+four pin refusals, SSH execution and exact SFTP download. However, a persistent
+CUA screenshot helper retained its earlier Normal filename prefix after the
+case variable was reassigned. Later Light captures overwrote matching Normal
+filenames. That first Normal attempt is explicitly incomplete for full
+screenshot acceptance. Its raw logs, checkpoints and process receipts remain
+separate; its one surviving original image is retained.
+
+The 53 Light images were classified using their recorded write times after
+the new Light state was published, then renamed without changing any image
+bytes. Their pre-rename SHA-256 values are checked. Normal is fully repeated
+with a fresh profile and the identical guarded binary, verified by SHA-256,
+without recompilation or any product change. The repeat uses direct screenshot
+writes into a fixed separate directory and retains 50 complete captures.
+Native frame dimensions are independently checked with sips. The final
+acceptance uses Light plus this complete Normal repeat: **82 ordered
+checkpoints and 103 screenshots**. It excludes the first Normal case from
+full visual acceptance.
+[Capture incident and classification](target/verification/20261128-native-jump-route-and-pin-review/capture-incident.json) · [First attempt protocol-only verification](target/verification/20261128-native-jump-route-and-pin-review/first-attempt-verification.json) · [Identical repeat binary](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/binary-basis.json) · [Frame dimensions](target/verification/20261128-native-jump-route-and-pin-review/native-observations.json)
+
+### Source basis, process outcomes and remaining acceptance
+
+Both final apps exit zero. Their 20 sshd processes comprise 12 regular zero
+exits and eight expected 255 exits for deliberately refused host-key
+handshakes. The retained first Normal case adds one zero app exit, six regular
+zero sshd exits and four expected 255 refusals. No process is forcibly stopped;
+all listener threads join. Remote shells, SFTP subsystems and auxiliary execs
+are absent. Each app's pre-Quit audit proves no direct children remain after
+its local shell exits.
+[Final Normal processes](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/native-process-results.json) · [Original processes](target/verification/20261128-native-jump-route-and-pin-review/native/native-process-results.json) · [Normal pre-Quit audit](target/verification/20261128-native-jump-route-and-pin-review/normal-repeat/normal-route-repeat-prequit-audit.json) · [Light pre-Quit audit](target/verification/20261128-native-jump-route-and-pin-review/native/light-route-prequit-audit.json)
+
+All 2,876 production-source hashes match the existing full macOS basis:
+**5,391 passed, zero failed, 243 ignored**, with four threads and strict
+workspace/all-target Clippy. Those checks are not rerun on unchanged source.
+The default compact development build succeeds, retaining vendor deprecations
+and the existing large __eh_frame linker warning. No current release package
+or performance qualification is claimed.
+[Exact unchanged source](target/verification/20261128-native-jump-route-and-pin-review/production-source-unchanged.json) · [Full suite](target/verification/20261128-native-inline-menu-gates/workspace-summary.json) · [Strict checks](target/verification/20261128-native-inline-menu-gates/checks.json) · [Build observations](target/verification/20261128-native-jump-route-and-pin-review/build-observations.json)
+
+All 4 recorded scratch roots, including the final documentation check, are
+removed. All owned PIDs/groups are absent, all six fixture target/jump ports
+are closed, and no external kortty.* scratch remains. Development cleanup:
+Removed 4051 files, 2.5GiB total. Release cleanup: Removed 0 files.
+Format, renderer-format and final diff checks pass. Historical packages,
+checksum sidecars and Java references are unchanged. Disk usage is 944M
+for the checkout, including 889M in target. Native credential and pin
+replacement, changed-route successful logins, other password/Vault/SFTP
+variants, Linux desktop acceptance, the installed Developer ID helper and
+remaining PORTING-PLAN.md parity/release gates remain open. Windows stays
+deferred.
+[Cleanup](target/verification/20261128-native-jump-route-and-pin-review/cleanup.json) · [Sealed evidence](target/verification/20261128-native-jump-route-and-pin-review/evidence.sha256)
+
+## November 28 completed SSH result isolation review
+
+The native port remains partial and its goal active. Windows remains deferred.
+The preceding route/pin acceptance was progress. This increment fixes installed
+policy revalidation at SSH/SFTP result adoption and verifies it on this Apple
+Silicon desktop. It changes one runtime file and its isolation-review tests.
+[Source delta](target/verification/20261128-ssh-completed-isolation-review/source-delta.json) · [Exact tested source](target/verification/20261128-ssh-completed-isolation-review/tested-source.json)
+
+### Revalidate a completed connection before adopting it
+
+A dial already checked installed policy before TCP, but its completed result
+could reach the desktop after the installed isolation minimum increased or the
+policy became malformed. The new completion check reads installed policy again,
+removes and drops the obsolete result even when another message retains its
+Arc, cancels the attempt and returns to a renewed form. A stronger minimum is
+retained in that form. Old form approvals and late dial messages cannot consume
+the new review. Restoring the policy itself starts no connection.
+
+The new ordinary regression first failed on the missing fresh FormKey. It now
+passes for main SSH and the independently owned SFTP-login map, with both a
+stronger installed minimum and malformed policy. A separate opt-in test opens
+real pinned SSH terminal and SFTP startup channels, waits for remote-process
+readiness, then changes policy before result adoption. All four successful
+connection results are discarded; no desktop session or SFTP window is adopted,
+and each server exits zero.
+[Expected red test](target/verification/20261128-ssh-completed-isolation-review/red.log) · [Review regressions](target/verification/20261128-ssh-completed-isolation-review/isolation-regressions.log) · [Real completed transports](target/verification/20261128-ssh-completed-isolation-review/live-completed-policy.log)
+
+### Native Normal and compact Primer Light
+
+Both designs pass **34 ordered checkpoints and 42 accepted screenshots** across
+the pair, with main content sizes 1000 × 640 and 640 × 400. One initial composite
+Manager image is retained as a diagnostic and excluded from that screenshot
+total; a focused capture replaces it for acceptance. Native frame dimensions
+are independently checked with sips.
+[Independent native verification](target/verification/20261128-ssh-completed-isolation-review/native-verification.json) · [Frame dimensions](target/verification/20261128-ssh-completed-isolation-review/native/frame-dimensions.json)
+
+A private saved key-file route uses Own process isolation and a 60-second
+startup timeout. Its real listener records TCP acceptance and holds the socket
+before starting sshd. Only then does the fixture change the private bundle's
+installed policy and release the handshake. The four changed-policy attempts
+have ordered accept, policy-write and handshake-release timestamps. No UI,
+clock or transport result is injected into the app. The acceptance-only main
+startup guard selects a private profile after internal worker dispatch and is
+removed immediately after compilation; all 2,876 source hashes match the full
+tested basis again. No real user credentials or native key replacement is used.
+[Fixture scope](target/verification/20261128-ssh-completed-isolation-review/native/fixture-scope.json) · [Guard order](target/verification/20261128-ssh-completed-isolation-review/native/guard-order.json) · [Policy events](target/verification/20261128-ssh-completed-isolation-review/native/policy-events.json)
+
+For SSH, the installed minimum changes from None to Sandbox after TCP acceptance.
+The authenticated worker result is discarded. The renewed form shows Own
+process + sandbox, the missing-helper reason and disabled Connect. Compact
+focus reveals the isolation row; scrolling also exposes the refusal and both
+buttons. Restoring the original policy remains idle for over five seconds and
+does not lower the form's reviewed floor. Cancel and a fresh saved form restore
+Own process; a new explicit Connect then opens a real PTY shell and records the
+case-specific execution receipt.
+[Normal stronger review](target/verification/20261128-ssh-completed-isolation-review/native/normal-post-tcp-ssh-refused.jpg) · [Light stronger review](target/verification/20261128-ssh-completed-isolation-review/native/light-post-tcp-ssh-refused.jpg) · [Light automatic focus](target/verification/20261128-ssh-completed-isolation-review/native/light-post-tcp-ssh-refused-auto-focus.jpg) · [Normal renewed execution](target/verification/20261128-ssh-completed-isolation-review/native/normal-post-tcp-ssh-command.jpg) · [Light renewed execution](target/verification/20261128-ssh-completed-isolation-review/native/light-post-tcp-ssh-command.jpg)
+
+The first native peer deliberately denies the non-reply PTY request to avoid
+a macOS test-server PTY-startup race. Raw logs show that it still accepts and
+starts the shell in both cases. These rejected attempts therefore cover an
+authenticated shell result without PTY; the opt-in regression separately
+covers rejection of a fully started PTY result. The later successful native
+shell uses an actual PTY. This is result-adoption enforcement and does not claim
+to prevent authentication after an already approved handshake is in flight.
+
+A separate saved SFTP launch retains the original SSH worker. After SFTP TCP
+acceptance, malformed installed policy causes its authenticated subsystem
+result to be discarded and its new worker to exit. A fresh Connect click while
+the policy is malformed creates no TCP attempt. Restoring policy remains idle
+for over five seconds; renewed explicit Connect is required. Both designs then
+open a separate SFTP worker and download the exact **28-byte** proof, SHA-256
+`381ae49b768abc1d21b21086241f6c4b71f6e04838d483ad1406bcb892cc4920`.
+Closing SFTP removes only its worker; the original SSH worker and receipt remain
+until the explicit shell exit. The old policy-error text remains in the main
+status area after successful SFTP recovery; clearing that resolved status text
+remains open and is not claimed by this functional acceptance.
+[Normal SFTP refusal](target/verification/20261128-ssh-completed-isolation-review/native/normal-post-tcp-sftp-refused.jpg) · [Light repeated refusal](target/verification/20261128-ssh-completed-isolation-review/native/light-post-tcp-sftp-blocked.jpg) · [Normal exact download](target/verification/20261128-ssh-completed-isolation-review/native/normal-post-tcp-sftp-download.jpg) · [Light exact download](target/verification/20261128-ssh-completed-isolation-review/native/light-post-tcp-sftp-download.jpg) · [Ordered counters and worker identities](target/verification/20261128-ssh-completed-isolation-review/native/native-checkpoints.json)
+
+### Tests, fixture recovery and cleanup
+
+The full workspace suite passes **5,392 tests, 0 failures and 244 ignored** with
+four threads. Counts use the final summary per Cargo target and exclude two
+nested helper summaries already counted by the main target. The two opt-in
+OpenSSH tests pass separately: completed-result rejection and the requested
+same-pane Run/Ask/Planning contention and renewed-approval regression. Strict
+workspace/all-target Clippy, formatting and diff checks pass.
+[Workspace counting method](target/verification/20261128-ssh-completed-isolation-review/workspace-summary.json) · [Full checks](target/verification/20261128-ssh-completed-isolation-review/checks.json) · [Same-pane regression](target/verification/20261128-ssh-completed-isolation-review/live-concurrent-run-ask-planning.log)
+
+The first opt-in completed-result attempt is retained as incomplete. Its
+policy assertions reached fixture server join, but a macOS sshd-session was
+blocked opening the PTY after early transport closure. Compact samples and
+owned-process records are retained. Only the recorded test group and exact
+fixture session were stopped with SIGTERM, then confirmed absent. The test now
+waits for its private remote readiness marker before changing policy; its full
+four-case repeat passes. The runtime correction is unchanged by that fixture
+repair. A preliminary manual assumption that the proof had 27 bytes was also
+corrected using actual byte length; both UI and file correctly report 28.
+[Incomplete attempt](target/verification/20261128-ssh-completed-isolation-review/live-first-attempt.json) · [Fixture correction](target/verification/20261128-ssh-completed-isolation-review/fixture-corrections.json) · [First-run cleanup](target/verification/20261128-ssh-completed-isolation-review/first-check-cleanup.json) · [Exact proof bytes](target/verification/20261128-ssh-completed-isolation-review/download-payload.json)
+
+Both accepted native apps exit zero. Seven sshd processes exit zero; the first
+Light peer exits 255 after the discarded worker resets its connection. The
+bounded raw segment shows authentication, shell startup and Connection reset
+by peer. No native server is forcibly stopped, both listener threads join and
+pre-Quit audits show no direct app children after explicit shell exits.
+[Native process outcomes](target/verification/20261128-ssh-completed-isolation-review/native/native-process-results.json) · [Native observations](target/verification/20261128-ssh-completed-isolation-review/native-observations.json)
+
+All recorded private roots and fixture ports are removed or closed, and no
+external kortty scratch directory remains. Development cleanup removes 7,908
+files / 4.9 GiB; release cleanup removes zero files. Historical package archives,
+sidecar checksums, runtime packages and the Java reference remain unchanged.
+The retained ad hoc package is historical and is not qualified against this
+new source. No Developer ID release, other policy-class, post-admission folder
+or route change, native replacement-credential, Linux or Windows acceptance is
+claimed here. Windows remains deferred.
+[Cleanup audit](target/verification/20261128-ssh-completed-isolation-review/cleanup.json) · [Final checks](target/verification/20261128-ssh-completed-isolation-review/final-checks.json) · [Evidence seal](target/verification/20261128-ssh-completed-isolation-review/evidence.sha256)
+
+## November 28 installed server rules and SFTP policy recovery
+
+The port remains partial and the full porting goal active. Windows testing stays
+deferred. This increment follows the completed-result isolation review above;
+it closes fresh installed server-rule enforcement and the resolved SFTP status
+item on this Apple Silicon desktop. Three runtime files and one existing test
+file change; all 2,876 source hashes are recorded.
+[Source delta](target/verification/20261128-ssh-server-policy-recovery/source-delta.json) · [Tested source](target/verification/20261128-ssh-server-policy-recovery/tested-source.json)
+
+### Fresh rules and independent reviews
+
+The shared endpoint check now reads fresh installed target and jump server
+rules before form dispatch, again before the queued dial opens TCP, and before
+a completed connection is adopted. Existing cached restrictions remain in
+force. A newly denied completion is taken out of its shared response, dropped,
+and cancelled without adopting a terminal or SFTP window. Restoring the rule
+starts nothing automatically. If a queued PermissionDenied response arrives
+after policy restoration, the form still receives a new review identity;
+old Connect and edit events remain invalid.
+
+Three ordinary regressions cover main SSH, main SFTP and independently owned
+SFTP forms, target/jump allowlists and denylists, cloned completed responses,
+and queued minimum/server/malformed-policy denials restored before delivery.
+The new form-dispatch regression first fails against the old runtime with
+"a newly denied route must remain in review" (expected exit 101), then passes
+after the correction. It observes the unpolled task without opening TCP.
+The policy module passes eight ordinary tests, with its opt-in test ignored by
+default. The opt-in completed-transport regression now passes six real pinned
+OpenSSH connections: SSH and SFTP for increased minimum, malformed policy and
+server denial. It waits for real remote-process readiness before changing
+policy, discards all six completed results and asserts six zero server exits.
+[Expected red result](target/verification/20261128-ssh-server-policy-recovery/red-result.json) · [Policy regressions](target/verification/20261128-ssh-server-policy-recovery/policy-regressions.log) · [Six completed transports](target/verification/20261128-ssh-server-policy-recovery/live-completed-policy.log)
+
+The requested same-pane Run, Ask and Planning live-SSH regression also passes
+separately on this exact source, including separate reviews, worker contention
+and renewed approval. The earlier native three-mode GUI acceptance retains its
+original recorded source basis; this increment does not relabel those images.
+[Current same-pane regression](target/verification/20261128-ssh-server-policy-recovery/live-concurrent-run-ask-planning.log) · [Native three-mode acceptance](#november-28-native-same-pane-agent-concurrency-with-own-process-isolation)
+
+### Native Normal and compact Primer Light
+
+Both designs pass **34 ordered checkpoints and 38 native screenshots** across
+the pair. Main content is 1000 × 640 and 640 × 400; native frame dimensions are
+checked with sips, including the focused Manager and SFTP windows. The saved
+private key-file route uses Own process isolation and a 60-second timeout.
+The listener records real TCP admission, then holds the socket before starting
+sshd. At the first SSH and first standalone SFTP attempt in each design, the
+fixture installs a direct 127.0.0.1 server denial before releasing the handshake.
+All four accept/write/release sequences have ordered timestamps. No UI, clock,
+policy-loader result or transport result is injected. The temporary main startup
+guard selects only the private profile after internal worker dispatch and is
+removed after compilation; all source hashes again match the full tested basis.
+[Native verification](target/verification/20261128-ssh-server-policy-recovery/native-verification.json) · [Frame dimensions](target/verification/20261128-ssh-server-policy-recovery/native/frame-dimensions.json) · [Guard order](target/verification/20261128-ssh-server-policy-recovery/native/guard-order.json) · [Policy events](target/verification/20261128-ssh-server-policy-recovery/native/policy-events.json)
+
+The authenticated SSH result is discarded and its worker exits without
+creating a new SSH tab. Policy restoration remains idle for over five seconds;
+a fresh saved form and explicit Connect are required to open the real PTY
+shell and record the case-specific command receipt. The first native peer in
+each design refuses the no-reply PTY request but accepts and starts the shell.
+This rejected result covers an authenticated shell without PTY; the separate
+six-transport regression covers fully started PTY result disposal. Enforcement
+at result adoption does not prevent authentication after an approved handshake
+has already been admitted.
+
+The separately reviewed SFTP attempt similarly discards its authenticated
+result and terminates only its own worker after the server-rule change.
+The existing SSH worker and receipt remain intact. Reopening SFTP and clicking
+Connect while denial remains installed makes no additional TCP attempt.
+Restoring policy remains idle for over five seconds and requires explicit
+Connect again. Both designs then open a separate worker and download the exact
+**24-byte** proof, SHA-256
+`5ef2d82c904fbf12f412439ca2501c40336cdaa6f601fa5a01d993d7426237fd`.
+The warning stays visible through failed approval and idle restoration, then
+successful SFTP open clears the obsolete main-window policy notice. Closing
+SFTP visibly returns to the original SSH terminal without that footer in both
+designs. Only explicit shell exit removes the original worker.
+[Normal refusal](target/verification/20261128-ssh-server-policy-recovery/native/normal-server-policy-sftp-refused.jpg) · [Light fresh refusal](target/verification/20261128-ssh-server-policy-recovery/native/light-server-policy-sftp-blocked.jpg) · [Normal resolved status](target/verification/20261128-ssh-server-policy-recovery/native/normal-server-policy-sftp-closed.jpg) · [Light resolved status](target/verification/20261128-ssh-server-policy-recovery/native/light-server-policy-sftp-closed.jpg) · [Counters and worker identities](target/verification/20261128-ssh-server-policy-recovery/native/native-checkpoints.json)
+
+### Tests and cleanup
+
+The full locked workspace suite passes **5,395 tests, 0 failures and 244 ignored**
+with four threads. Counts use the final summary per Cargo target and exclude
+two nested helper summaries already counted in the main target. Two cfg-empty
+macOS harnesses contribute no tests. Both opt-in OpenSSH tests pass separately.
+Strict locked workspace/all-target Clippy with warnings denied, workspace
+formatting, renderer formatting and the final diff check pass.
+[Workspace totals](target/verification/20261128-ssh-server-policy-recovery/workspace-summary.json) · [Checks](target/verification/20261128-ssh-server-policy-recovery/checks.json) · [Final checks](target/verification/20261128-ssh-server-policy-recovery/final-checks.json)
+
+Both native apps and all eight sshd parents exit zero. There are no forced
+server stops; both listener threads join. Pre-Quit checks find no direct app
+children after explicit local and remote shell exits. Private roots are
+removed, both fixture ports closed, all recorded owned PIDs/groups absent and
+no external kortty scratch remains. Development cleanup removes 7,894 files /
+4.1 GiB; release cleanup removes zero files. Historical package archives,
+checksum sidecars, runtime packages and Java references remain unchanged.
+The historical ad hoc package is not rebuilt or qualified against this source.
+[Native process results](target/verification/20261128-ssh-server-policy-recovery/native/native-process-results.json) · [Observed status recovery](target/verification/20261128-ssh-server-policy-recovery/native-observations.json) · [Cleanup audit](target/verification/20261128-ssh-server-policy-recovery/cleanup.json) · [Evidence seal](target/verification/20261128-ssh-server-policy-recovery/evidence.sha256)
+
+Native jump-server-policy changes, other policy classes, folder or route edits
+after TCP admission, remaining credential/pin variants, Linux desktop checks,
+the installed Developer ID helper and the other plan/release gates remain open.
+Target/jump rule combinations have ordinary regression coverage; native
+acceptance here covers a direct target denial. Windows remains deferred.
+
+## November 28 in-flight SSH folder and route review
+
+The full native port remains partial and its goal active. Windows testing stays
+deferred. This increment follows the installed-server-rule correction above.
+It changes one runtime file and its existing macOS isolation-review tests;
+all 2,876 source hashes are recorded. The preceding 175-artifact evidence seal
+and its full source basis were verified before editing.
+[Source delta](target/verification/20261128-ssh-inflight-folder-route-review/source-delta.json) · [Tested source](target/verification/20261128-ssh-inflight-folder-route-review/tested-source.json) · [Continuation](target/verification/20261128-ssh-inflight-folder-route-review/continuation.json)
+
+### Recheck inherited isolation and saved endpoints at completion
+
+The earlier completion guard reloaded installed policy but did not recompute
+an inherited folder requirement once the form had entered Dialing. The new
+ordinary regression first reproduces this defect with expected exit 101:
+"completed dial ignored changed folder isolation". The corrected path retains
+the inheritance choice through reconstructed retry forms and recomputes its
+current requirement before adopting a completed SSH or SFTP result. A stronger
+requirement discards the shared result, cancels its attempt and creates a fresh
+review identity. Relaxing the folder does not lower the reviewed floor or
+resume anything. Two successive escalations, None to Process and then Sandbox,
+require separate reviews; stale Connect, edit and completion messages stay inert.
+[Expected red](target/verification/20261128-ssh-inflight-folder-route-review/red-result.json) · [Regression results](target/verification/20261128-ssh-inflight-folder-route-review/policy-regressions.log)
+
+Completed saved dials also compare the current target and jump endpoints with
+the admitted route. Changed host, port or username, jump removal, saved-entry
+deletion and an unreadable connection file discard the result and require a
+fresh saved selection. Restoring the previous data does not revive an old
+attempt. The ordinary matrix covers main SSH, main SFTP and the independent
+SFTP-login owner, with both inherited and explicit saved isolation. A separate
+regression preserves explicit overrides, unchanged routes and already-strong
+dials after folder relaxation. The policy module passes **11 ordinary tests**;
+two live tests remain opt-in. Refreshing a recently closed saved configuration
+or registered-key review also clears any retained completed-response clone.
+
+A new opt-in test opens six real pinned OpenSSH transports: terminal and SFTP
+for folder escalation, changed direct target port and malformed connection
+storage. It waits for the actual remote startup marker before changing the
+profile, discards all six completed results without adopting a session or SFTP
+window, and asserts zero exit status for every server. The existing six-case
+installed-policy transport test and requested same-pane Run/Ask/Planning test
+also pass separately on this exact source. The native three-mode GUI record
+retains its earlier source basis.
+[Real folder/route transports](target/verification/20261128-ssh-inflight-folder-route-review/live-completed-folder-route.log) · [Installed-policy transports](target/verification/20261128-ssh-inflight-folder-route-review/live-completed-policy.log) · [Current same-pane regression](target/verification/20261128-ssh-inflight-folder-route-review/live-concurrent-run-ask-planning.log)
+
+### Native Normal and compact Primer Light
+
+Both designs pass **34 ordered checkpoints and 39 native screenshots** across
+the pair. Main content sizes are 1000 × 640 and 640 × 400; sips verifies every
+native frame, including focused Manager and SFTP windows. A private saved route
+inherits Own process from its folder. Generated external keys and pinned host
+keys are configured before startup and remain unchanged throughout each case.
+The installed policy also remains unchanged: this run mutates only the private
+connection-store file. The listener records each real TCP accept and holds the
+socket until the configuration write is recorded, then starts real sshd.
+All four changed attempts have ordered accept/write/handshake-release timestamps.
+[Independent native verification](target/verification/20261128-ssh-inflight-folder-route-review/native-verification.json) · [Frame dimensions](target/verification/20261128-ssh-inflight-folder-route-review/native/frame-dimensions.json) · [Configuration events](target/verification/20261128-ssh-inflight-folder-route-review/native/configuration-events.json)
+
+For SSH, changing the inherited folder from Process to Sandbox after TCP
+admission discards the authenticated worker result. Both forms show Own process
++ sandbox, the unavailable-helper explanation and disabled Connect. The compact
+form automatically reveals its isolation row; scrolling exposes the explanation
+and both buttons. Restoring Process remains idle for over five seconds without
+lowering the current review. Cancel, fresh saved selection and explicit Connect
+open the actual PTY shell and record the case-specific execution receipt.
+[Normal stronger review](target/verification/20261128-ssh-inflight-folder-route-review/native/normal-inflight-review-ssh-refused.jpg) · [Compact automatic focus](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-ssh-refused-auto-focus.jpg) · [Compact complete review](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-ssh-refused.jpg) · [Compact retained floor after restoration](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-ssh-restored.jpg)
+
+As in the preceding native fixture, only the first peer in each design denies
+the no-reply PTY request while accepting and starting its shell. That rejected
+native result is authenticated without PTY; the opt-in transport tests separately
+cover fully started PTY disposal. The recovered native shell has a real PTY.
+This enforces result adoption and does not claim to stop authentication once an
+already approved handshake has been admitted, or to revoke adopted sessions.
+
+For standalone SFTP, changing the saved direct target port after TCP admission
+causes only the new worker to exit. The original SSH worker and receipt survive.
+The main window asks for a new saved selection. Restoring the port remains idle
+for over five seconds. A fresh saved SFTP form and explicit Connect are required
+before its replacement worker opens. Both designs download the exact **24-byte**
+proof, SHA-256
+`232e36bac358eeb3c5196484d6a7d741972b7ac85d2394a2c579fa7d3014c5d6`.
+Closing SFTP removes only its worker and returns to the original SSH terminal
+without the old route-error footer. Explicit shell exit finally removes the
+original worker.
+[Normal route refusal](target/verification/20261128-ssh-inflight-folder-route-review/native/normal-inflight-review-sftp-refused.jpg) · [Compact route refusal](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-sftp-refused.jpg) · [Compact renewed form](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-sftp-recovered-ready.jpg) · [Exact compact download](target/verification/20261128-ssh-inflight-folder-route-review/native/light-inflight-review-sftp-download.jpg) · [Ordered counters and worker identities](target/verification/20261128-ssh-inflight-folder-route-review/native/native-checkpoints.json)
+
+The native build uses only the disposable-profile startup guard after internal
+worker dispatch. It injects no UI, clock, policy result or transport result.
+main.rs is restored immediately after compilation; all source hashes match the
+full tested basis again. Both apps and all eight sshd parents exit zero, without
+forced stops. Listener threads join, all recorded remote processes exit and
+pre-Quit audits find no direct app children after explicit shell exits.
+[Fixture scope](target/verification/20261128-ssh-inflight-folder-route-review/native/fixture-scope.json) · [Guard ordering](target/verification/20261128-ssh-inflight-folder-route-review/native/guard-order.json) · [Process results](target/verification/20261128-ssh-inflight-folder-route-review/native/native-process-results.json) · [Native observations](target/verification/20261128-ssh-inflight-folder-route-review/native-observations.json)
+
+### Full checks, cleanup and remaining acceptance
+
+The locked workspace suite passes **5,398 tests, zero failures and 245 ignored**
+with four threads. Counts use the final summary per Cargo target, exclude two
+nested helper summaries already counted in the main target, and count no tests
+for the two cfg-empty macOS harnesses. The three opt-in OpenSSH checks pass
+separately. Strict locked workspace/all-target Clippy with warnings denied,
+workspace formatting, renderer formatting and final diff checks pass.
+[Workspace totals](target/verification/20261128-ssh-inflight-folder-route-review/workspace-summary.json) · [All checks](target/verification/20261128-ssh-inflight-folder-route-review/checks.json) · [Final checks](target/verification/20261128-ssh-inflight-folder-route-review/final-checks.json)
+
+All recorded private roots are removed, both fixture ports closed, owned PIDs
+and groups absent and no external kortty scratch remains. Development cleanup
+removes 7,894 files / 4.1 GiB; release cleanup removes zero files. Historical
+package archives, checksum sidecars, runtime packages and Java references remain
+unchanged; the retained ad hoc package is not rebuilt or qualified against this
+source. Native jump-server-policy changes, remaining folder-move/default and
+route variants, credential/pin variants, other policy classes, Linux desktop
+checks, the installed Developer ID helper and the other porting/release gates
+remain open. Native route acceptance here covers a direct SFTP target-port
+change; target/jump endpoint combinations have ordinary regression coverage.
+Windows remains deferred.
+[Cleanup audit](target/verification/20261128-ssh-inflight-folder-route-review/cleanup.json) · [Evidence seal](target/verification/20261128-ssh-inflight-folder-route-review/evidence.sha256)
+
+## November 29 native jump-policy changes and folder moves
+
+The full port remains partial and its goal active. Windows testing stays
+user-deferred. This native acceptance starts on November 28 and finishes after
+local midnight on November 29; its artifact directory retains the start date.
+It closes the recorded two-hop jump-denial and stronger-folder membership cases
+in Normal and compact Primer Light. No production or test source changes.
+All 2,876 hashes match the preceding full macOS basis: **5,398 passed, zero failed,
+245 ignored**, four test threads and strict workspace/all-target Clippy. Those
+checks are inherited on identical source and are not rerun in this increment.
+[Unchanged source basis](target/verification/20261128-native-jump-policy-folder-move/production-source-unchanged.json) · [Full-suite results](target/verification/20261128-ssh-inflight-folder-route-review/workspace-summary.json) · [Prior strict checks](target/verification/20261128-ssh-inflight-folder-route-review/checks.json)
+
+### Fifty native checkpoints across both designs
+
+Both cases pass **50 ordered checkpoints and 56 accepted screenshots** across
+the pair, with main content 1000 × 640 and 640 × 400. sips verifies every native
+frame, including focused Connection Manager and SFTP windows. Each private saved
+route has separate generated target/jump key files and distinct pinned host
+keys. Six successful authentications per hop per design produce **24 total
+public-key authentications**. Independent verification derives both client
+fingerprints from retained public identities, matches every acceptance line
+in each server log, reconstructs the original host-pin file hash and checks
+unchanged private-key hashes throughout the checkpoints.
+[Native verifier](target/verification/20261128-native-jump-policy-folder-move/native-verification.json) · [Frame dimensions](target/verification/20261128-native-jump-policy-folder-move/native/frame-dimensions.json) · [Identity verification](target/verification/20261128-native-jump-policy-folder-move/native/identity-verification.json)
+
+The real jump server authenticates and permits forwarding only to its fixture
+target port. The target listener records TCP acceptance and holds that socket
+before starting sshd. The fixture then changes only the private installed policy
+or connection membership and releases the target handshake. Six changed attempts
+have ordered jump release, target accept, configuration write and target-release
+timestamps. No UI, clock, policy-loader result or transport result is injected.
+The build uses only the disposable-profile startup guard after internal worker
+dispatch; main.rs is restored immediately after compilation and all source
+hashes again match the tested basis.
+[Fixture scope](target/verification/20261128-native-jump-policy-folder-move/native/fixture-scope.json) · [Guard order](target/verification/20261128-native-jump-policy-folder-move/native/guard-order.json) · [Policy and membership events](target/verification/20261128-native-jump-policy-folder-move/native/review-events.json)
+
+### Jump-port-only policy denial for SSH and SFTP
+
+At the first SSH attempt, the installed rule denies **only the jump endpoint's
+port**, leaving the target port allowed. Once the target handshake completes,
+the desktop discards the authenticated result and its worker exits. No SSH tab
+is adopted. Both designs display the exact jump endpoint in their refusal.
+Restoring policy remains idle for over five seconds with no additional worker,
+authentication or TCP attempt on either hop. Fresh saved selection and explicit
+Connect open a real PTY shell and record the case-specific execution receipt.
+[Normal jump refusal](target/verification/20261128-native-jump-policy-folder-move/native/normal-jump-policy-ssh-refused.jpg) · [Compact jump refusal](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-ssh-refused.jpg) · [Compact renewed execution](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-ssh-command.jpg)
+
+A separately approved standalone SFTP attempt receives the same jump-port-only
+rule change after target TCP admission. Its new authenticated result is discarded
+and only its worker ends; the original SSH worker and command receipt remain.
+Reopening SFTP and clicking Connect while denial remains installed creates no
+TCP attempt on either hop. Restoring policy remains idle for over five seconds.
+Only renewed explicit Connect opens the replacement SFTP worker and downloads
+the exact proof. Closing SFTP removes that worker and returns to the original
+SSH terminal without the old error footer.
+[Normal SFTP refusal](target/verification/20261128-native-jump-policy-folder-move/native/normal-jump-policy-sftp-refused.jpg) · [Compact repeated refusal](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-sftp-blocked.jpg) · [Compact exact download](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-sftp-download.jpg)
+
+Only the first target peer in each design refuses the no-reply PTY request while
+accepting and starting its shell. Those discarded native SSH results are
+therefore authenticated without PTY. The recovered shells use actual PTYs; the
+unchanged-source opt-in transport regression separately covers fully started
+PTY result disposal. This is result-adoption enforcement after admitted target
+TCP and already authenticated jump forwarding. It does not claim to prevent
+credentials being used during an approved handshake or revoke adopted sessions.
+
+### Membership movement to a stronger inherited folder
+
+The saved connection begins in `Review fixtures/Weak`, inheriting Process from
+its parent. `Review fixtures/Strong` specifies Sandbox. During another separately
+approved two-hop SFTP startup, after target TCP acceptance, the fixture changes
+only the saved library membership to Strong. Connection fields, both endpoints,
+keys, host pins and installed policy remain unchanged. Both designs discard the
+new result and worker, then show Own process + sandbox, the missing-helper
+explanation and disabled Connect. The compact form automatically reveals the
+isolation selector; scrolling reveals the full explanation and both buttons.
+[Normal stronger review](target/verification/20261128-native-jump-policy-folder-move/native/normal-jump-policy-move-sftp-refused.jpg) · [Compact automatic focus](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-move-sftp-refused-auto-focus.jpg) · [Compact full review](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-move-sftp-refused.jpg)
+
+Restoring Weak remains idle for over five seconds and does not lower the stronger
+review. Cancel, fresh saved selection and explicit Connect are required to open
+a replacement worker. Both designs then download to a separate private folder,
+close SFTP and preserve the original SSH worker and receipt until explicit shell
+exit. The four downloads are identical **29-byte** files, SHA-256
+`1267bec0ce47f0507bac8d317fd388985e699ae6b3eeec72b403d6dcdea42a31`.
+Membership writes simulate a concurrent external actor; native drag gestures
+and Undo remain covered by their separate acceptance scope.
+[Compact retained review after restoration](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-move-sftp-restored.jpg) · [Compact fresh selection](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-move-sftp-recovered-ready.jpg) · [Second compact download](target/verification/20261128-native-jump-policy-folder-move/native/light-jump-policy-move-sftp-download.jpg) · [All counters and worker identities](target/verification/20261128-native-jump-policy-folder-move/native/native-checkpoints.json)
+
+### Control recovery, process outcomes and cleanup
+
+An overlong batched computer-use call exceeded its input-required rounds during
+the first Normal download setup. The following observation lost its JavaScript
+bindings and took about 297 seconds. Read-only process inspection confirmed that
+the original app and controller were still live. Rebinding selected the same
+app and observed the already selected proof in the private destination. The
+original SSH/SFTP worker identities and four TCP attempts per hop were unchanged;
+the download continued on those same connections. No app or fixture was restarted
+and no process was forcibly stopped. The control incident is retained separately
+from application acceptance.
+[Computer-control incident and verified recovery](target/verification/20261128-native-jump-policy-folder-move/computer-control-incident.json)
+
+Both native apps and **all 24 sshd parents exit zero**. Listener threads join,
+remote shells/subsystems/execs exit and pre-Quit audits show no direct app children
+after explicit local and remote shell exits. No server stop is forced. Both
+recovered SFTP closes in both designs visibly leave no stale main-window error.
+[Process outcomes](target/verification/20261128-native-jump-policy-folder-move/native/native-process-results.json) · [Native observations](target/verification/20261128-native-jump-policy-folder-move/native-observations.json)
+
+All private roots are removed, all four fixture ports closed, recorded owned
+PIDs/groups absent and no external kortty scratch remains. Development cleanup
+removes 4,051 files / 2.5 GiB; release cleanup removes zero files. Formatting,
+renderer formatting and final diff checks pass. Historical package archives,
+checksum sidecars, runtime packages and Java references remain unchanged. The
+retained ad hoc package is historical and is not qualified against this source.
+The installed Developer ID helper, additional server-rule/default-isolation,
+folder-move and route variants, credential/pin variants, other policy classes,
+Linux native checks and remaining porting/release gates stay open. Windows
+remains deferred.
+[Cleanup audit](target/verification/20261128-native-jump-policy-folder-move/cleanup.json) · [Final checks](target/verification/20261128-native-jump-policy-folder-move/final-checks.json) · [Evidence seal](target/verification/20261128-native-jump-policy-folder-move/evidence.sha256)
+
+## November 29 fresh global isolation defaults for SSH and SFTP
+
+The full port remains partial and its goal active. Windows stays user-deferred.
+The preceding native jump-policy/folder-move turn is progress; its 202 sealed
+artifacts are verified before this change. This increment changes only
+`src/workspace/ssh_access.rs` and its isolation-review test module among the
+2,876 recorded source files. Existing unrelated changes are preserved.
+
+### Fresh preferences at the approval and adoption boundaries
+
+A completed saved SSH/SFTP dial previously resolved folder isolation from a fresh
+connection store but used the window's cached global default. A separate owner or
+application instance saving a stronger default could therefore leave that completed
+result eligible. The regression reproduces the old behavior before the fix:
+`completed dial ignored the newly saved global default`.
+[Expected failing regression](target/verification/20261129-ssh-inflight-default-isolation/red.log) · [Reproduction source](target/verification/20261129-ssh-inflight-default-isolation/red-source.json) · [Changed source scope](target/verification/20261129-ssh-inflight-default-isolation/source-delta.json)
+
+Saved launch, Teamwork launch and the current inherited-form/result floor now use
+the existing fresh preferences reader. Explicit saved connection/request and folder
+precedence remain unchanged. Teamwork still cannot lower its stronger global floor.
+Malformed saved defaults cancel inherited forms/results. A stronger result returns
+to its renewed isolation review; restoring preferences neither lowers that review
+nor revives its old Connect event or transport reply. Saved reopen uses the same
+fresh launch resolver. No configuration schema or application text changes.
+
+Four new ordinary regressions cover dispatch, completed results, the three form
+owners, explicit precedence, Teamwork resolution, malformed storage and stale events.
+The opt-in saved-result fixture expands from six to **ten real completed transports**:
+SSH and SFTP each exercise folder escalation, route change, malformed connection
+storage, changed global default and malformed default storage. Each actual PTY or
+subsystem has started before result adoption is delayed and the fixture changes
+the saved input. Disposal drains the retained response clone and ends the transport.
+[Isolation tests](target/verification/20261129-ssh-inflight-default-isolation/policy-regressions.log) · [Completed transports](target/verification/20261129-ssh-inflight-default-isolation/live-completed-folder-route.log) · [Fixture review](target/verification/20261129-ssh-inflight-default-isolation/fixture-review.json)
+
+### Current full suite and requested three-mode regression
+
+On this Apple Silicon macOS desktop, the locked full workspace passes **5,402
+tests, zero failed and 245 ignored**, with four test threads. The tally uses the
+last summary of each Cargo unit/integration/doctest target. Two nested exact-test
+helper summaries are excluded from double counting; two cfg-empty `harness=false`
+targets are recorded without counting passing tests. Strict locked
+workspace/all-target Clippy, formatting and renderer formatting pass.
+[Full results and counting method](target/verification/20261129-ssh-inflight-default-isolation/workspace-summary.json) · [Per-target tally](target/verification/20261129-ssh-inflight-default-isolation/workspace-target-tally.json) · [Commands and results](target/verification/20261129-ssh-inflight-default-isolation/checks.json) · [Tested source hashes](target/verification/20261129-ssh-inflight-default-isolation/tested-source.json)
+
+The separately enabled real-SSH Run/Ask/Planning case passes on this corrected
+source. It preserves independent mode reviews, two separately approved probes,
+three separately approved model requests, renewed approval after worker release
+and rejection of stale shell/model approvals. It is outside the 5,402-pass total.
+Earlier native three-mode GUI acceptance retains its original source basis.
+The separate six-transport installed-policy test also passes.
+[Current same-pane approval regression](target/verification/20261129-ssh-inflight-default-isolation/live-concurrent-run-ask-planning.log) · [Installed-policy transports](target/verification/20261129-ssh-inflight-default-isolation/live-completed-policy.log)
+
+### Native Normal and compact Primer Light
+
+Both native cases pass **34 ordered checkpoints and 43 accepted screenshots**
+across the pair. Main content is 1000 × 640 and 640 × 400; Connection Manager and
+SFTP retain their separately recorded child sizes. Three unraised child captures
+are retained only as raw composite images, excluded from acceptance. Raising or
+focusing the child resolves capture. The inactive control kernel resets before
+its first action; it rebinds to the already live app. Neither app is restarted.
+The default-profile build succeeds; retained warnings include the known vendor
+deprecations and large `__eh_frame` linker warning. Only the private-profile
+startup guard is used after internal worker dispatch; it is removed immediately
+after compilation. All source hashes match the full-test snapshot afterward.
+[Native observations](target/verification/20261129-ssh-inflight-default-isolation/native-observations.json) · [Accepted frames and sizes](target/verification/20261129-ssh-inflight-default-isolation/native/frame-dimensions.json) · [Guard order](target/verification/20261129-ssh-inflight-default-isolation/native/guard-order.json) · [Restored source](target/verification/20261129-ssh-inflight-default-isolation/native/source-restored.json)
+
+A saved two-hop route inherits Process from Global Settings, without a folder or
+connection override. The real jump authenticates and forwards to the target;
+the target listener records TCP acceptance and holds its handshake. A concurrent
+external writer then changes only the saved global default to Sandbox. On target
+completion the desktop discards SSH, ends the new worker and shows the stronger
+review. Sandbox is unavailable in the private bundle, with an explanation and
+disabled Connect. The compact form automatically reveals the isolation selector;
+scrolling reaches the explanation and both buttons. Restoring Process remains
+idle for more than five seconds, retaining Sandbox. Cancel, fresh saved selection
+and explicit Connect are required for a real recovered PTY and execution receipt.
+[Normal stronger SSH review](target/verification/20261129-ssh-inflight-default-isolation/native/normal-default-ssh-refused-footer.jpg) · [Compact automatic focus](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-ssh-refused.jpg) · [Compact retained review](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-ssh-restored.jpg) · [Recovered compact execution](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-ssh-command.jpg)
+
+Standalone SFTP repeats the same global-default change after target TCP acceptance.
+Only its new worker ends; the original SSH worker and receipt survive. Restoration
+again remains idle and retains the stronger review. Cancel, new saved selection
+and explicit Connect start the replacement SFTP worker. Both cases download the
+exact **33-byte** proof, SHA-256
+`e029ecdda5eac4909382d309d1cffee37c0eaf12b291a871300673cece85ab2e`.
+Closing SFTP returns to the original SSH worker without a stale error footer.
+Separate generated identities and host pins remain unchanged throughout; independent
+verification derives client fingerprints and reconstructs the pinned-host file.
+There are eight target and eight jump authentications, **16 total**.
+[Normal SFTP review](target/verification/20261129-ssh-inflight-default-isolation/native/normal-default-sftp-refused-footer.jpg) · [Compact SFTP review](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-sftp-refused-footer.jpg) · [Compact download](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-sftp-download.jpg) · [Preserved compact SSH](target/verification/20261129-ssh-inflight-default-isolation/native/light-default-sftp-closed.jpg) · [Counters and worker identities](target/verification/20261129-ssh-inflight-default-isolation/native/native-checkpoints.json) · [Native verifier and identities](target/verification/20261129-ssh-inflight-default-isolation/native-verification.json)
+
+The first discarded SSH target in each native case accepts its shell without PTY;
+recovered SSH has an actual PTY. The opt-in completed-transport fixture separately
+covers disposal after full PTY startup. This native fixture models a concurrent
+external preferences writer; it does not claim a Settings-save gesture, prevention
+of authentication in an already admitted handshake or revocation of adopted sessions.
+
+### Peer-reset disposition and cleanup
+
+Both apps exit zero, all server processes are waited for and all listener threads
+join. Fifteen peers exit zero. The first discarded compact jump peer, PID 68957,
+exits **255** with an exact `Connection reset by peer` receipt. The initial verifier's
+all-peers-zero assumption is corrected only after tracing that peer and the existing
+worker disposal contract: `Session::close` stops the relay, kills and reaps the
+internal worker before joining its pipe threads. Relay shutdown closes both socket
+directions and does not promise an orderly SSH disconnect. The final verifier binds
+this exception to its exact case, hop, ordinal, PID and log; every other peer must
+exit zero. No rerun hides the reset. The fixture forcibly stops neither app nor
+server. Local/remote shells explicitly exit and pre-Quit audits show no app children.
+[Peer reset and source contract](target/verification/20261129-ssh-inflight-default-isolation/peer-reset-disposition.json) · [All process outcomes](target/verification/20261129-ssh-inflight-default-isolation/native/native-process-results.json)
+
+All recorded private roots are removed, all four fixture ports are closed, owned
+PIDs/groups are absent and no external kortty scratch remains. Development cleanup
+removes **7,894 files / 4.1 GiB**; release cleanup removes zero files. Historical
+package archives, sidecars, runtime packages and Java references are unchanged.
+The installed Developer ID helper, additional default/server/folder/route and
+credential/pin variants, Teamwork native default changes, native Settings-save
+paths, Linux desktop checks and remaining porting/release gates stay open.
+Windows remains deferred.
+[Cleanup audit](target/verification/20261129-ssh-inflight-default-isolation/cleanup.json) · [Final checks](target/verification/20261129-ssh-inflight-default-isolation/final-checks.json) · [Evidence seal](target/verification/20261129-ssh-inflight-default-isolation/evidence.sha256)
+
+## November 29 native knowledge-source byte boundaries
+
+This increment adds native macOS acceptance on the unchanged source from
+the preceding global-isolation checkpoint. All **2,876 source hashes** match
+that checkpoint exactly. Its **5,402 passed / 0 failed / 245 ignored** workspace
+run and strict locked workspace/all-target Clippy remain the inherited basis;
+neither is rerun or counted again. The full porting goal stays active and Windows
+testing remains deferred. The stale D4 sentence about initial inventory focus is
+also corrected to the existing November 27 acceptance, retaining its source scope.
+[Unchanged source and inherited checks](target/verification/20261129-native-knowledge-byte-boundaries/continuation.json) · [Native verifier](target/verification/20261129-native-knowledge-byte-boundaries/native-verification.json)
+
+### Individual file limits and separate adoption
+
+Normal and minimum Primer Light use separate five-file selections: a 41-byte
+valid text, a valid **52,428,801-byte** text, binary control characters, invalid
+UTF-8 and whitespace-only text. The default 50 MiB review accepts only the small
+file and explains all four skips. Zero and 1 GiB plus one byte are rejected as
+configured limits. An explicit **52,428,801-byte** limit and Review again accept
+the two eligible texts, leaving the three invalid inputs skipped.
+[Normal mixed selection](target/verification/20261129-native-knowledge-byte-boundaries/native/normal-mixed-default.jpg) · [Compact mixed selection](target/verification/20261129-native-knowledge-byte-boundaries/native/light-mixed-default.jpg) · [Invalid compact limit](target/verification/20261129-native-knowledge-byte-boundaries/native/light-invalid-zero-visible.jpg) · [Upper-limit refusal](target/verification/20261129-native-knowledge-byte-boundaries/native/light-invalid-over-one-gib.jpg)
+
+After that review, the fixture appends one actual byte to the large text.
+Add ready files refuses the changed selection without partially adopting the
+small file. Fresh review at **52,428,802 bytes** is required. Confirmation changes
+only the manager draft; a separate Save persists both eligible paths with their
+explicit source-byte limits. Normal saves two sources. Compact restart retains
+those two, then separately reviews and saves its two files for four total. No
+binary, invalid, empty or aggregate file enters the saved store. File defaults
+remain Manual; this does not enable Automatic sync or approve indexing.
+[Changed-file refusal](target/verification/20261129-native-knowledge-byte-boundaries/native/normal-grown-file-refused.jpg) · [Compact fresh review](target/verification/20261129-native-knowledge-byte-boundaries/native/light-fresh-size-review.jpg) · [Compact draft before Save](target/verification/20261129-native-knowledge-byte-boundaries/native/light-added-to-draft.jpg) · [Saved four-source profile](target/verification/20261129-native-knowledge-byte-boundaries/native/profile-after-light.json) · [Input changes and order](target/verification/20261129-native-knowledge-byte-boundaries/native/input-events.json)
+
+A third native instance reuses the exact compiled binary and a fresh private
+empty store. With a blank/default limit, a real **52,428,800-byte** UTF-8 file is
+Ready and a **52,428,801-byte** peer is Skipped. The displayed total is exactly
+52,428,800 B. Cancel leaves the profile byte-for-byte unchanged. This closes the
+default equality case separately from explicit larger-limit equality.
+[Exact default review](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/default-exact-ready.jpg) · [Actual inputs](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/native-state.json) · [Regular supplemental exit](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/cleanup.json)
+
+### Aggregate scan, cancellation and explicit recovery
+
+Two real UTF-8 files of **262,144,000 bytes each** are independently read and
+hashed before native selection. At the default per-file cap both are skipped.
+After explicit per-file review at 262,144,000 bytes, the application scans and
+marks both Ready, displaying exactly **524,288,000 B (500 MiB)**. Cancel leaves
+the saved sources unchanged. A newly selected one-byte third file takes the
+eligible total to 500 MiB plus one byte. The whole scan fails with the aggregate
+limit explanation and Choose again; no partial source adoption occurs.
+[Independent 500 MiB inputs](target/verification/20261129-native-knowledge-byte-boundaries/native/aggregate-inputs-verified.json) · [Normal exact aggregate](target/verification/20261129-native-knowledge-byte-boundaries/native/normal-aggregate-exact-ready.jpg) · [Compact exact aggregate](target/verification/20261129-native-knowledge-byte-boundaries/native/light-aggregate-exact-ready.jpg) · [Compact whole-batch refusal](target/verification/20261129-native-knowledge-byte-boundaries/native/light-aggregate-overflow-refused.jpg)
+
+Removing only the one-byte file does not retry or change saved state. The error
+and explicit retry action remain after **13.1 seconds Normal / 5.1 seconds Light**.
+Choose again, new native selection and a fresh explicit per-file limit are needed
+before the exact 500 MiB pair becomes Ready again. Both recovered reviews are
+cancelled. Final hashes of the two large files equal the independent initial
+hashes. The 32 ordered main-run checkpoints preserve profile hashes until each
+separate Save; compact restart starts with the exact prior saved profile.
+[Retained compact failure](target/verification/20261129-native-knowledge-byte-boundaries/native/light-overflow-restored-idle.jpg) · [Fresh compact recovery](target/verification/20261129-native-knowledge-byte-boundaries/native/light-aggregate-recovered-ready.jpg) · [Ordered checkpoints](target/verification/20261129-native-knowledge-byte-boundaries/native/native-checkpoints.json) · [Final aggregate hashes](target/verification/20261129-native-knowledge-byte-boundaries/native/aggregate-inputs-final.json)
+
+### Native geometry and open observations
+
+The main Normal/Light run plus the default-boundary instance retain **57 usable
+screenshots**, including the open observations below. Main content sizes are
+1000 × 640 / 640 × 400, manager sizes 1120 × 800 / 760 × 480 and source review
+sizes 900 × 570 / **630 × 350**. The compact review scrolls to the limit and
+validation text; its footer remains reachable. Some table paths and sizes are
+clipped in their cells. The implementation provides per-cell tooltips; this run
+does not claim a separate tooltip acceptance or a proven clipping defect.
+[Frame inventory and sizes](target/verification/20261129-native-knowledge-byte-boundaries/native/frame-dimensions.json)
+
+One confirmed navigation gap remains open. Without an active knowledge store,
+the AI Manager search offers Add files. Activating that result lands on Sources
+with Select a knowledge store and a disabled Add files button; focus remains in
+search. Selecting the store explicitly makes the same search action usable.
+The offer and disabled destination are independently captured with the correct
+app binding and query. Fix this availability/reveal behavior in a subsequent
+source increment and verify initial versus selected-store contexts.
+[Offered action without selection](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/search-offer-without-selected-store.jpg) · [Disabled destination](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/search-offered-but-disabled-confirmed.jpg)
+
+Command-A in the native file picker leaves one selected item in both designs,
+including after a direct pointer click in the file list. Cause remains unverified:
+automation/event routing and product behavior have not been distinguished. Shift
+range selection selects all five items and is verified before Open. Do not count
+Command-A multi-selection as accepted from this run.
+[Picker observation](target/verification/20261129-native-knowledge-byte-boundaries/native-picker-command-a-observation.json)
+
+### Run disposition and cleanup
+
+An initial fixture setup collides with the wrapper-created profile directory,
+after compilation but before any app or HTTP launch. It is corrected to use
+native-profile; the same binary is reused. The temporary startup guard selects
+only that private profile after internal-worker dispatch and is restored directly
+after compilation. During the supplemental run, a stale control binding refers
+to the already removed first bundle. The current app remains live; a distinct
+binding resumes the same PID without restarting it. One mistyped-query image is
+retained only as a control artifact and excluded from the 57 usable frames.
+[Setup correction](target/verification/20261129-native-knowledge-byte-boundaries/fixture-setup-correction.json) · [Guard and source restoration](target/verification/20261129-native-knowledge-byte-boundaries/native/native-source.json) · [Control rebind](target/verification/20261129-native-knowledge-byte-boundaries/native/default-boundary/control-rebind.json)
+
+All three apps exit zero without forced stops. Explicit local-shell exit and
+pre-Quit checks leave no app children; both HTTP fixture threads stop. Every
+checkpoint and both final HTTP ledgers contain **zero embedding requests**, and
+no index is created. This verifies file scan/review and persisted boundaries,
+not real large-corpus indexing, PDF extraction, model quality or performance.
+Configured-provider, other format, policy/race, Linux desktop and remaining
+full-port/release acceptance stay open. Windows remains deferred.
+
+All private run roots, owned processes/groups and fixture listeners are gone.
+Development cleanup removes **4,051 files / 2.5 GiB**; release cleanup removes
+zero files. Historical verified packages, checksums and Java references remain
+unchanged. Formatting, renderer formatting and diff checks pass.
+[Cleanup audit](target/verification/20261129-native-knowledge-byte-boundaries/cleanup.json) · [Final checks](target/verification/20261129-native-knowledge-byte-boundaries/final-checks.json) · [Evidence seal](target/verification/20261129-native-knowledge-byte-boundaries/evidence.sha256)
+
+## November 29 knowledge inventory search reveals its store
+
+The preceding native byte-boundary run found Add files search landing on a
+disabled action when stores existed but none was selected. The shared search
+classification excluded every inventory action from store reveal. It now uses
+the existing store-reveal rule: choose the first available store only when the
+selection is absent or out of range, and preserve an explicit valid selection.
+Name/Create behavior and explicit source, indexing and Save approvals remain
+unchanged. Only one production expression and two inserted regressions differ
+from the prior 2,876-file source snapshot; reversing those edits reproduces the
+original hashes. The full porting goal remains active; Windows stays deferred.
+[Exact source delta](target/verification/20261129-knowledge-inventory-search/source-change.json)
+
+### Regression and full workspace evidence
+
+Before the production correction, the new first-visit regression fails with
+ConfigureStore leaving selection None instead of Some(0). An earlier test-only
+compile attempt used private helpers; that attempt is retained separately and
+corrected before the real red regression. The passing tests cover absent and
+invalid selection at 760 × 480 and 1120 × 800, focus and explicit activation for
+Configure/Test search/Refresh/Add files/Add folder, and all ten inventory reveals
+preserving a later store and its marked source without starting work or saving.
+All **ten knowledge navigation tests** and **18 search tests** pass.
+[Expected pre-fix failure](target/verification/20261129-knowledge-inventory-search/regression-before.log) · [Test compile disposition](target/verification/20261129-knowledge-inventory-search/test-compile-visibility.json) · [Navigation tests](target/verification/20261129-knowledge-inventory-search/knowledge-navigation.log) · [Search tests](target/verification/20261129-knowledge-inventory-search/search-regressions.log)
+
+The full locked macOS workspace passes **5,404 tests, zero failures and 245
+ignored**, with four threads. Strict locked workspace/all-target Clippy passes.
+Count only the final summary per Cargo target: 90 summaries in 92 target sections.
+Two earlier one-test helpers nested in the main target are already counted in
+its final total; two cfg-gated harness=false targets have no macOS test summary.
+The separately enabled real-SSH same-pane Run/Ask/Planning test also passes,
+preserving two separately approved probes, three separately approved model
+requests, renewed approval after worker release and rejection of old approvals.
+Earlier native SSH and byte-limit GUI checks retain their recorded source scope.
+[Current checks and counting method](target/verification/20261129-knowledge-inventory-search/checks-summary.json) · [Workspace log](target/verification/20261129-knowledge-inventory-search/workspace-tests.log) · [Clippy](target/verification/20261129-knowledge-inventory-search/clippy.log) · [Live same-pane approvals](target/verification/20261129-knowledge-inventory-search/live-concurrent-run-ask-planning.log)
+
+### Native Normal and minimum Primer Light
+
+Two native instances pass **nine ordered checkpoints with 30 screenshots**.
+Normal first searches Add files; compact restart first searches Add folder.
+Each result selects the first existing store and focuses an enabled action.
+Only a separate Space opens the native picker. Both designs cancel file and
+folder pickers. Explicitly choosing the second store and marking its source
+survives renewed Add files search and another picker cancellation. No search
+action silently opens a picker, changes source scope or authorizes indexing.
+[Normal initial action](target/verification/20261129-knowledge-inventory-search/normal-first-add-files-focused.jpg) · [Normal first store](target/verification/20261129-knowledge-inventory-search/normal-first-store-revealed.jpg) · [Compact initial action](target/verification/20261129-knowledge-inventory-search/light-first-add-folder-focused.jpg) · [Compact first store](target/verification/20261129-knowledge-inventory-search/light-first-store-revealed.jpg) · [Preserved compact source](target/verification/20261129-knowledge-inventory-search/light-second-store-and-source-preserved.jpg) · [Preserved compact store](target/verification/20261129-knowledge-inventory-search/light-second-store-preserved.jpg)
+
+Compact explicit Shift range selection chooses two real 43-byte files. Open
+starts a separate **630 × 350** review showing two Ready files and 86 B. Cancel
+leaves the first store empty. Main sizes are 1000 × 640 / 640 × 400 and manager
+sizes 1120 × 800 / 760 × 480. The saved profile remains byte-for-byte identical
+through all nine checkpoints and both app exits: zero sources in the first store,
+one original source in the second, **zero embedding requests and no index**.
+This checks navigation, activation and cancellation; the preceding byte-limit
+and source-adoption acceptance remains separately scoped.
+[Explicit two-file selection](target/verification/20261129-knowledge-inventory-search/light-two-files-selected.jpg) · [Separate compact review](target/verification/20261129-knowledge-inventory-search/light-file-review-after-explicit-selection.jpg) · [Cancelled review](target/verification/20261129-knowledge-inventory-search/light-review-cancelled.jpg) · [Checkpoints](target/verification/20261129-knowledge-inventory-search/native-checkpoints.json) · [Native verifier](target/verification/20261129-knowledge-inventory-search/native-verification.json) · [Frame dimensions](target/verification/20261129-knowledge-inventory-search/frame-dimensions.json)
+
+The control kernel resets before its first action and rebinds the already live
+Normal app. An initial unraised child composite is not saved or accepted; Raise
+produces the manager capture. A compact stale AX index briefly opens Plugins;
+Cancel and fresh indices recover without invoking a plugin or restarting the app.
+These control incidents are recorded separately. The temporary profile-root
+startup guard is restored immediately after compilation; no UI/event injection
+is used. All 2,876 source hashes match the tested snapshot afterward.
+[Control observations](target/verification/20261129-knowledge-inventory-search/control-observations.json) · [Native build guard](target/verification/20261129-knowledge-inventory-search/native-source.json) · [Restored source](target/verification/20261129-knowledge-inventory-search/source-restored.json)
+
+Both apps exit zero without forced stops. The Normal local shell explicitly
+exits; compact restart restores no shell. Pre-Quit checks find no app children.
+The fixture thread stops, all private roots and owned PIDs/groups are removed
+and its listener is closed. Development cleanup removes **7,908 files / 4.9 GiB**;
+release cleanup removes zero. Historical package/checksum and Java references
+remain unchanged. Format, renderer format and diff checks pass. The native
+picker Command-A cause, other conditional UI/provider/policy contexts, Linux
+desktop and remaining full-port/release gates remain open. Windows is deferred.
+[Native exits](target/verification/20261129-knowledge-inventory-search/native-cleanup.json) · [Cleanup](target/verification/20261129-knowledge-inventory-search/cleanup.json) · [Final checks](target/verification/20261129-knowledge-inventory-search/final-checks.json) · [Evidence seal](target/verification/20261129-knowledge-inventory-search/evidence.sha256)
+
+## November 29 native system-dialog Command-A controls
+
+This diagnostic increment calibrates the earlier native picker observation.
+All **2,876 checked source hashes remain unchanged**. The preceding **5,404 passed /
+zero failed / 245 ignored** workspace and strict locked workspace/all-target
+Clippy are inherited on that exact source and are not rerun or recounted. The
+full porting goal remains active and Windows stays deferred. The tested controls
+do not establish passing system-panel Command-A acceptance.
+[Inherited basis](target/verification/20261129-native-picker-standard-edit/inherited-checks.json) · [Control verifier](target/verification/20261129-native-picker-standard-edit/control-verification.json)
+
+### Native AppKit comparison
+
+A private Swift AppKit control presents an owned NSOpenPanel sheet with three
+33-byte text files. Two instances use the same compiled binary; the functional
+difference is a standard native Edit/Select All menu binding. Titles and result
+labels identify the modes. The no-Edit case retains one selected file after
+Command-A and returns that one path through Open. With the standard menu,
+Command-A also leaves one file, including after a direct list click and a held
+150 ms input. The enabled pointer menu action Select All selects all three;
+Open returns those exact three paths. Thus adding the binding alone has not
+proved a keyboard fix. Both completed controls exit zero.
+[No-menu keyboard result](target/verification/20261129-native-picker-standard-edit/control-absent-command-a.jpg) · [Standard-menu keyboard result](target/verification/20261129-native-picker-standard-edit/control-standard-command-a.jpg) · [Native menu selection](target/verification/20261129-native-picker-standard-edit/control-standard-menu-select-all.jpg) · [Actual returned paths](target/verification/20261129-native-picker-standard-edit/owned-control-result.json) · [Same-binary provenance](target/verification/20261129-native-picker-standard-edit/control-provenance.json)
+
+A third owned control adds a local NSEvent observer that returns every event
+unchanged. Its menu configuration confirms the standard Command modifier.
+Raising the sheet still leaves one file after Command-A. Down visibly advances
+selection from one.txt to three.txt, but the host-local observer records no keys
+for either input. That observer therefore cannot diagnose lost input or wrong
+modifiers for this system panel. Cancel exits zero; no input is generated by
+the control program.
+[Raised keyboard result](target/verification/20261129-native-picker-standard-edit/instrumented/raised-command-a.jpg) · [Arrow positive control](target/verification/20261129-native-picker-standard-edit/instrumented/arrow-positive-control.jpg) · [Observer scope](target/verification/20261129-native-picker-standard-edit/instrumented/observer-scope.json) · [Unchanged-event source](target/verification/20261129-native-picker-standard-edit/instrumented/control.swift)
+
+### Independent Apple TextEdit control
+
+The installed, Apple-signed TextEdit binary opens the same private directory.
+After selecting the first file, Command-A again leaves one selected file in
+its native Open panel. Explicit Shift range selection selects all three.
+Cancel returns to the existing document without opening those files. Opening
+only private one.txt in a normal TextEdit document window then proves Command-A
+can select its complete control text. Command-W closes that private document
+without editing or Save; the original document and TextEdit process remain.
+All three private files retain their exact 33-byte contents and hashes.
+[TextEdit panel keyboard result](target/verification/20261129-native-picker-standard-edit/textedit-command-a.jpg) · [TextEdit panel range selection](target/verification/20261129-native-picker-standard-edit/textedit-shift-range.jpg) · [Native text-window positive control](target/verification/20261129-native-picker-standard-edit/textedit-editor-command-a.jpg) · [TextEdit observations and file hashes](target/verification/20261129-native-picker-standard-edit/textedit-control-result.json)
+
+The observation is reproduced outside kortty in an unmodified Apple app and
+is localized to the tested system-panel interactions. Its exact keyboard path
+and physical-keyboard acceptance remain open. These results do not identify a
+kortty-specific dispatch change to implement. Native range selection remains
+the verified multi-file path. Apple's menu validation reference supplies the
+platform model, rather than a diagnosis of this observed keyboard behavior.
+[Apple menu validation](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/MenuList/Articles/EnablingMenuItems.html) · [Platform reference scope](target/verification/20261129-native-picker-standard-edit/platform-references.json)
+
+### Harness disposition, backlog reconciliation and cleanup
+
+The first ownerless control is live during two observation timeouts; it is
+explicitly terminated and waited for when the harness is corrected to use a
+regular application owner and lifecycle. No result from that discarded attempt
+is accepted. A following Swift 6 main-actor compile failure launches no app;
+its corrected entry is used for the successful comparison. Those logs and
+cleanup records are retained. A menu-only capture returns no screenshot and
+contributes no frame. Observations after final Open/Cancel can find the bundle
+already removed; the same process handles confirm regular terminal exits.
+[First launch disposition](target/verification/20261129-native-picker-standard-edit/control-first-launch-disposition.json) · [Actor compile disposition](target/verification/20261129-native-picker-standard-edit/control-actor-build-disposition.json) · [Regular comparison exits](target/verification/20261129-native-picker-standard-edit/control-cleanup.json) · [Observer-control exit](target/verification/20261129-native-picker-standard-edit/instrumented/control-cleanup.json)
+
+Q1 also contained a stale open-bug sentence about the saved-Swarm blank owner
+after Cmd-Q. The later November 27 ordering acceptance already resolved that
+recorded flow. All **56 historical evidence artifacts** verify, including the
+fixed app's zero exit and repeated Quit, Cancel/reopen and fresh Continue.
+The plan now cites that one-owner Normal acceptance with its original source
+and scope; no fresh Swarm quit run is claimed here.
+[Verified historical scope](target/verification/20261129-native-picker-standard-edit/historical-quit-evidence.json) · [Existing quit-ordering acceptance](#november-27-native-quit-review-above-modeless-tools)
+
+The increment retains **11 control screenshots**. All private roots, Swift
+module caches and owned processes/groups are gone. The existing TextEdit process
+is preserved; strict signature verification and its Apple requirement pass.
+Two AppKit preference domains positively created during this run are also
+removed. Clearing a domain leaves an empty plist; the initial verifier catches
+that assumption, then final cleanup removes only those owned empty files.
+TextEdit and unrelated preferences are preserved.
+[External AppKit state cleanup](target/verification/20261129-native-picker-standard-edit/external-appkit-state-cleanup.json)
+Development and release cleanup remove zero Cargo files. Historical packages,
+sidecars and Java references remain unchanged; format, renderer format and diff
+checks pass. Other conditional UI/provider/policy, Linux desktop and remaining
+full-port/release gates remain open. Windows remains deferred.
+[Frames](target/verification/20261129-native-picker-standard-edit/frame-dimensions.json) · [Cleanup audit](target/verification/20261129-native-picker-standard-edit/cleanup.json) · [Final checks](target/verification/20261129-native-picker-standard-edit/final-checks.json) · [Evidence seal](target/verification/20261129-native-picker-standard-edit/evidence.sha256)
+
+## November 29 requested same-pane Run, Ask and Planning verification
+
+The requested workflow passes on this Apple Silicon Mac with a private Normal
+window, 1000 × 640 content, and a saved pinned loopback OpenSSH connection using
+Own process isolation. Run, Ask and Planning open as three hosted tools from
+that same SSH pane. The acceptance build changes only private-profile startup
+selection after internal worker dispatch; main.rs is immediately restored.
+No UI event, approval, worker state or deadline is injected. All application
+interaction uses CUA. The deterministic HTTP model holds only requests already
+received through their separately approved native reviews.
+
+### Independent reviews and responses
+
+The initial checkpoint records zero exec probes and zero model requests with
+all three reviews open. Ask retains its own model review while Run and Planning
+have separate probe approvals. The finished record contains one SSH
+authentication, the same SSH worker through all three modes, two exec probes
+and exactly one model request per mode in Run/Ask/Planning order. Run and Ask
+retain their distinct completed answers; Planning receives its own scope
+question while Ask remains running.
+[Ordered checkpoints](target/verification/20261129-requested-ssh-concurrency/native-checkpoints.json) · [Ask review](target/verification/20261129-requested-ssh-concurrency/ask-independent-review.jpg) · [Run answer](target/verification/20261129-requested-ssh-concurrency/run-answer-retained.jpg) · [Ask answer](target/verification/20261129-requested-ssh-concurrency/ask-answer-retained.jpg)
+
+### Renewed approval after worker contention
+
+An approved Run probe occupies the SSH worker. Planning's attempted approval
+returns to its own probe review with the busy notice. Releasing Run's probe
+leaves the wire at one exec channel and no model request. Only renewed Planning
+approval starts the second probe; Ask's review is preserved.
+[SSH busy](target/verification/20261129-requested-ssh-concurrency/planning-shell-busy.jpg) · [Review retained after release](target/verification/20261129-requested-ssh-concurrency/planning-renewed-probe-review.jpg)
+
+Separately approved Run and Ask requests occupy both model workers. Planning's
+attempted send stays in review. Releasing Run completes Run while Ask continues;
+Planning remains unsent and the wire still contains only Run and Ask. The quota
+projection is refreshed and explicitly reviewed again before renewed approval
+sends Planning's one request. Answering the Planning scope question opens a
+separate options review. Cancelling it sends no fourth request and preserves
+the Run and Ask results.
+[Model busy](target/verification/20261129-requested-ssh-concurrency/planning-model-workers-busy.jpg) · [Unsent after Run](target/verification/20261129-requested-ssh-concurrency/planning-unsent-after-run.jpg) · [Fresh review](target/verification/20261129-requested-ssh-concurrency/planning-renewed-model-review.jpg) · [Cancelled follow-up](target/verification/20261129-requested-ssh-concurrency/planning-followup-cancelled.jpg) · [Wire receipts](target/verification/20261129-requested-ssh-concurrency/model-wire.json)
+
+### Verification basis and scope
+
+The native sequence has 11 ordered checkpoints and 27 screenshots. Model holds
+are 18.06 seconds for Run, 45.51 for Ask and 3.26 for Planning, below the existing
+120-second deadline. A CUA session reset during initial review preparation,
+before any probe or model send, was recovered by binding the same app again;
+the private fixture and application were not restarted. The app and sshd exit
+zero without forced stops after explicit remote and local shell exit.
+
+The current binary compiles with the locked default development profile. The
+separate live-SSH regression passes, including stale shell and model approval
+rejection after worker release. Three existing tests for the in-progress
+Logfile Manager navigation draft also pass; that draft's remaining native GUI
+acceptance is not established by this SSH check. All 2,878 current source hashes
+are unchanged during this increment and match the restored guarded build.
+The preceding full workspace suite and strict Clippy retain their separately
+recorded source basis. Existing vendor deprecations and the large __eh_frame
+linker warning remain in the retained build log; this is not release candidate
+qualification. Configured external providers, real remote sudo and the rest of
+the full port acceptance remain open. Windows stays deferred and the port goal
+remains active.
+[Native result](target/verification/20261129-requested-ssh-concurrency/native-results.json) · [Live regression](target/verification/20261129-requested-ssh-concurrency/live-concurrent-run-ask-planning.log) · [Source basis](target/verification/20261129-requested-ssh-concurrency/source-before.json) · [Cleanup](target/verification/20261129-requested-ssh-concurrency/cleanup.json)
+
+## November 29 Logfile Manager keyboard and native folder discovery
+
+The Logfile Manager now has a scoped Tab/Shift-Tab cycle for its enabled actions,
+search and date fields, type/compression/range selectors, list and footer. Its
+ordinary Add Folder and Delete confirmations have their own cycles. Enter/Space
+activate a focused action without repeating it on a held key. Command-F focuses
+the manager filter. Add Folder accepts a nonblank path through explicit keyboard
+confirmation; Cancel returns focus to its trigger without writing the registry.
+Badges, export and remaining Viewer keyboard controls retain their open scope.
+[Navigation implementation](src/logfile_window/navigation.rs) · [Widget regressions](src/logfile_window/navigation/tests.rs)
+
+### List selection and visible rows
+
+Home/End and arrows move the lead row; Shift extends selection. Primary-modified
+movement changes the lead while preserving other selected rows, Space toggles
+one row, and Command-A selects the filtered entries. Enter opens a Viewer only
+for a single selected lead. Stale paths and busy or prompting managers do not
+accept a new selection. Row revelation preserves the horizontal scroll offset.
+
+The first strict compact visibility test failed because the final row could not
+scroll above the horizontal scrollbar. The content now includes a bottom inset;
+the unchanged assertion passes at 760 × 420 with a nonzero horizontal offset.
+Native Normal and compact Light End checks also show the whole final row above
+the scrollbar. Normal Shift/Home selection retains the rightmost folder column;
+80 selected rows become 79 and then 78 through independent Space toggles.
+Command-A restores 80, and Enter with that multiple selection opens no Viewer.
+[Retained failing test](target/verification/20261129-logfile-manager-keyboard/first-candidate/logfile-keyboard.log) · [Normal last row](target/verification/20261129-logfile-manager-keyboard/normal-horizontal-offset-last-row.jpg) · [Range with preserved horizontal position](target/verification/20261129-logfile-manager-keyboard/normal-range-selection-preserves-horizontal.jpg) · [Disjoint selection](target/verification/20261129-logfile-manager-keyboard/normal-disjoint-78.jpg) · [Compact last row](target/verification/20261129-logfile-manager-keyboard/light-last-row-visible.jpg)
+
+### Native saved, manual and logger folder discovery
+
+The same guarded development binary runs three private-profile cases on this
+Apple Silicon Mac: a Normal detached manager with 1400 × 620 content, a detached
+Primer Light manager at its 760 × 420 minimum, and a hosted Primer Light manager
+and Viewer in a main window with 1000 × 640 content. All product interactions use
+CUA. The startup guard selects only a disposable profile after internal worker
+dispatch and main.rs is restored immediately after build.
+
+A real pinned OpenSSH session with terminal logging enabled writes a 161-byte
+plain logfile containing its fixture receipt. The actual logger writes the
+logger_folders registry entry; the fixture does not seed that origin. Two saved
+connections, both with capture disabled, refer to the same existing folder
+through a direct path and a symbolic alias. A fourth configured folder is absent
+and is never created. The initial catalogue has 82 logs: 80 saved-folder files,
+one default-folder file and the actual captured log. Manually adding a separate
+folder raises the catalogue to 84. Adding the saved alias manually still leaves
+84 and retains the canonical saved path in the registry.
+[Real logging review](target/verification/20261129-logfile-manager-keyboard/normal-logger-review.jpg) · [Initial catalogue](target/verification/20261129-logfile-manager-keyboard/normal-initial-catalog.jpg) · [Canonical alias result](target/verification/20261129-logfile-manager-keyboard/normal-saved-alias-no-duplicates.jpg) · [Registry and byte checkpoints](target/verification/20261129-logfile-manager-keyboard/native-checkpoints.json)
+
+After closing the Normal app, the fixture removes the saved logger connection.
+The completed Light case still discovers that logfile and disables Forget Folder
+for its logger origin. The saved folder is also protected, even after manual
+registration. The exclusively manual folder is restored across restart and has
+an enabled Forget Folder action. Activating it through Shift-Tab/Space removes
+only that registry entry: the catalogue falls to 82 while both manual files stay
+byte-identical. Re-adding the folder through the hosted manager returns to 84.
+All 83 original fixture logs keep their hashes, and the actual captured logfile
+keeps the same hash across the recorded checkpoints.
+[Logger after saved-connection removal](target/verification/20261129-logfile-manager-keyboard/light-refreshed-valid-store.jpg) · [Restored manual folder](target/verification/20261129-logfile-manager-keyboard/light-manual-restored-forget-enabled.jpg) · [Forgotten registration](target/verification/20261129-logfile-manager-keyboard/light-manual-folder-forgotten.jpg) · [Preserved files rediscovered](target/verification/20261129-logfile-manager-keyboard/hosted-manual-readded.jpg)
+
+### Dialog scope, actions and retained test corrections
+
+Normal and compact Light checks verify Add Folder/Cancel reachability and
+separate deletion review cancellation without removing a file. The Normal
+check also verifies keyboard picker opening and cancellation. Single-row Enter
+opens the selected bytes in a Viewer. The
+hosted check also proves Command-F and scoped Tab navigation, an Add Folder
+confirmation, and closing only the active Viewer or Manager tool. A new workspace
+regression preserves inactive tabs and owned dialogs. Hosted keyboard routing is
+placed after inline dialog guards: cancelling an SSH form above the active
+manager preserves its tab and filter.
+[Compact folder prompt](target/verification/20261129-logfile-manager-keyboard/light-add-folder-prompt-at-minimum.jpg) · [Compact deletion review](target/verification/20261129-logfile-manager-keyboard/light-delete-confirmation-visible.jpg) · [Normal picker cancellation](target/verification/20261129-logfile-manager-keyboard/normal-filetype-menu-cancelled.jpg) · [Inline SSH cancellation](target/verification/20261129-logfile-manager-keyboard/hosted-inline-cancel-preserves-logfile-tab.jpg) · [Viewer-only close](target/verification/20261129-logfile-manager-keyboard/hosted-viewer-escape-keeps-manager.jpg)
+
+A focused Add Folder or SSH text input consumes the first Escape to clear its
+focus; a subsequent Escape reaches the enclosing dialog action. This increment
+does not change that text-input behavior. Immediate cancellation through the
+scoped Cancel action passes. The Badges editor, export form, remaining Viewer
+controls, other minimum-size hosted cases and other desktop platforms still
+need their own acceptance.
+
+Two fixture corrections are retained separately. The first startup collided
+with the wrapper-created profile directory before any app, key or listener was
+started. The same binary is reused with a native-profile child. The first Light
+fixture deletion left the removed connection ID in recent/used_at history, so
+that snapshot is incomplete and has an unavailable-entry notice. Correcting only
+that fixture metadata and using native Refresh clears the notice; the final
+Light and hosted snapshots have valid references. No product source is changed
+for either fixture correction. A CUA session reset during a batched navigation
+call is recovered against the same running Normal app with smaller action groups.
+[Startup correction](target/verification/20261129-logfile-manager-keyboard/fixture-start-attempt/outcome.json) · [Fixture metadata correction](target/verification/20261129-logfile-manager-keyboard/light-fixture-correction.json) · [Native result and limits](target/verification/20261129-logfile-manager-keyboard/native-results.json)
+
+### Current workspace verification and cleanup
+
+The full locked Mac workspace suite passes **5,408 tests, zero failures and
+245 ignored**, with four threads. Three new manager widget regressions and one
+workspace routing regression are included. Separate runs pass those three
+widget tests, all four logfile owner/routing tests and the opt-in live-SSH
+same-pane Run/Ask/Planning regression, including stale approval refusal after
+worker contention. Strict locked workspace/all-target Clippy passes with
+-D warnings. Totals use only the final summary per Cargo target: 90 summaries
+in 92 target sections, excluding two already-counted nested helper summaries.
+All 2,878 source hashes match the tested and restored guarded-build source.
+[Full check summary](target/verification/20261129-logfile-manager-keyboard/checks-summary.json) · [Workspace log](target/verification/20261129-logfile-manager-keyboard/workspace-tests.log) · [Current live-SSH regression](target/verification/20261129-logfile-manager-keyboard/live-concurrent-run-ask-planning.log) · [Tested source](target/verification/20261129-logfile-manager-keyboard/tested-source.json)
+
+There are 52 native captures. All three applications and the one sshd process
+exit zero without forced stops; the listener thread stops. The temporary source
+guard is removed, scratch roots and owned processes are audited, and development
+and release cleanup run after all builds finish. Existing verified package and
+Java-reference archives retain their checksums. The full port remains partial
+and active. Windows testing remains deferred.
+[Native exits](target/verification/20261129-logfile-manager-keyboard/native-cleanup.json) · [Cleanup](target/verification/20261129-logfile-manager-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261129-logfile-manager-keyboard/evidence.sha256)
+
+
+## November 29 Logfile Badges, Export and Viewer keyboard controls
+
+The Badges editor now has a scoped Tab/Shift-Tab cycle, keyboard badge toggles,
+style/symbol selection, RGB arrows/Home/End and explicit Create, Cancel and Apply
+actions. Focused controls scroll into view at the 760 × 420 manager minimum.
+Export has its own path/format/compression/range/date/action cycle. Viewer fields,
+page actions, highlighting switches and Close/Cancel have matching keyboard
+bindings. Dirty Badge close decisions remain scoped in detached windows and
+hosted tabs; the hosted close-review guard now routes Tab to the visible prompt.
+[Badge navigation](src/logfile_window/badge_editor/navigation.rs) · [Logfile navigation](src/logfile_window/navigation.rs) · [Five child regressions](src/logfile_window/navigation/tests/children.rs)
+
+### Native drafts, decisions and exports on this Mac
+
+Three initial guarded private-profile applications exercise Normal detached windows,
+compact Primer Light windows and hosted Primer Light tools. Native keyboard
+creation chooses the logfile symbol, Outline style and #FF00AB; the Normal case
+also obtains that color through End/Home/Right on the RGB sliders. Each newly
+created badge remains absent from disk until explicit Apply, then appears in the
+library and both selected log sidecars. Keep Editing retains the created draft.
+A later hosted Hold draft is discarded through Shift-Tab/Return: only the tool
+tab closes, and hashes prove the library and both sidecars are unchanged.
+[Draft and Apply checkpoints](target/verification/20261129-logfile-children-keyboard/native-checkpoints.json) · [Compact focused action](target/verification/20261129-logfile-children-keyboard/light-badge-create-revealed.jpg) · [Hosted retained draft](target/verification/20261129-logfile-children-keyboard/hosted-badge-keep-editing.jpg) · [Discard result](target/verification/20261129-logfile-children-keyboard/hosted-discard-result.json)
+
+Viewer checks exercise separate highlighting switches, a line-17 jump, the end
+of a 3,606-line document and the Unicode search marker at line 2,589. The saved
+highlighting preferences survive restart. Keyboard Export Cancel restores its
+trigger and publishes no file. Merely focusing the final Export action also
+publishes nothing. Explicit confirmation produces a gzip file whose decoded
+91,914 bytes equal the original JSON, including all 600 entries. Compact XML /
+bzip2 conversion with the inclusive minute range 02:03–02:04 yields exactly the
+120 original entries numbered 180–299, from 02:03:00.000 through 02:04:59.000.
+An invalid date disables Export. Both original logfiles remain byte-identical.
+[Viewer line jump](target/verification/20261129-logfile-children-keyboard/normal-viewer-go-line17.jpg) · [Compact search](target/verification/20261129-logfile-children-keyboard/light-viewer-search-persisted-preferences.jpg) · [Invalid date](target/verification/20261129-logfile-children-keyboard/light-export-invalid-disabled.jpg) · [Reviewed range](target/verification/20261129-logfile-children-keyboard/light-compatible-range-review-unsent.jpg) · [Published range](target/verification/20261129-logfile-children-keyboard/light-compatible-range-export-published.jpg)
+
+### Focus correction and retained observations
+
+The first native pass exposed Command-F being consumed as text by an already
+focused line input. The final implementation uses the existing pre-input key
+wrapper, preserves the field contents and sends focus to the manager filter or
+Viewer search. A real-widget regression includes the printable key text and
+checks that the shortcut cannot cross an Export prompt. A second guarded binary
+from the final tested source repeats search-from-input acceptance in all three
+presentations. The earlier Badge/Export native pass retains its separately
+recorded pre-correction source basis; the change between those bases consists of
+the search wrapper/focus helper and its regression.
+[Retained native observations](target/verification/20261129-logfile-children-keyboard/native-observations.json) · [Initial native source](target/verification/20261129-logfile-children-keyboard/before-find-fix/tested-source.json) · [Final native source](target/verification/20261129-logfile-children-keyboard/find-fix/source-restored.json) · [Native result and scope](target/verification/20261129-logfile-children-keyboard/native-results.json)
+
+The first range conversion used arbitrary pretty-printed JSON, whereas the
+native Java conversion format expects each entry to begin with {"timestamp" on
+one line. That attempt published no output. A separate Java-format fixture with
+the same 600 entries supplies the successful bounded conversion; the two
+original files are preserved. An initial next-page sequence also proceeded
+before observing the asynchronous control rebuild and closed the Viewer. It is
+retained as an incomplete roundtrip, not a passing page-roundtrip claim. A later, separately observed Normal roundtrip passes from lines 2,589 to 2,789
+and back on the input-fix source. An early
+widget test had an incorrect lowercase hex expectation; correcting it to the
+canonical uppercase value leaves the product implementation unchanged.
+[Retained first test](target/verification/20261129-logfile-children-keyboard/first-candidate/logfile-keyboard.log)
+
+### Command-F inputs and native menu ownership
+
+The initial native run found Command-F being inserted as text in a focused line
+input. The existing pre-input key wrapper now transfers focus without changing
+the line or query. Three more native applications verify Normal, compact Light
+and hosted Light inputs. Their source basis is retained separately from the
+subsequent native-menu correction. A cleanup-frame interpretation was wrong:
+Find/Typeahead/Strict/Zoom/× is the ordinary pane title bar, not an opened search
+panel; × closes that pane. The actual search panel contains a Find in terminal
+input and Match case/Previous/Next controls. A fresh private-shell receipt
+confirms this distinction. No owner-search leak is claimed from that title bar.
+[Input-fix source](target/verification/20261129-logfile-children-keyboard/before-menu-fix/tested-source.json) · [Input-fix observations](target/verification/20261129-logfile-children-keyboard/find-fix/native-ui-results.json) · [Pane-title-bar interpretation correction](target/verification/20261129-logfile-children-keyboard/pane-toolbar-correction.json)
+
+The native Find handler now selects the focused logfile instance before the
+main-window fallback. Menu availability follows the current logfile's idle and
+prompt state, and inline SSH and owned-modal guards retain priority. The
+pre-input wrapper also consumes Command-F inside prompts without changing their
+text, and the ignored-key route keeps busy and prompting tools from forwarding
+Find to the owner terminal. One new Mac
+regression checks detached and hosted Manager/Viewer targets, an Add Folder
+prompt, a busy Viewer and inline SSH. Two draft compiles were deliberately interrupted before tests to preserve
+these guards. Another intermediate compile rejected an overlapping borrow;
+reusing the existing read-only keyboard task corrects it before the final run.
+Two menu-route applications verify Normal explicit Edit/Find and both layouts
+retain their export path under Command-F and cancel without writing. The hosted
+menu remains disabled after a completed search because the workspace does not
+yet refresh its menu when logfile availability changes. That source basis and
+the disabled native menu snapshots are retained separately. The Normal receipt uses a fresh private shell in the same owner window after
+the operator closed the original pane by mistake; it does not establish
+original-pane continuity. The hosted case runs its receipt in the original
+owner pane after closing the Viewer. Neither has an actual terminal search panel.
+[Final native menu checks](target/verification/20261129-logfile-children-keyboard/menu-fix/native-ui-results.json) · [Normal owner receipt](target/verification/20261129-logfile-children-keyboard/menu-fix/normal-owner-receipt-no-find-bar.jpg) · [Hosted owner receipt](target/verification/20261129-logfile-children-keyboard/menu-fix/hosted-owner-receipt-no-find-bar.jpg) · [Interrupted guard draft](target/verification/20261129-logfile-children-keyboard/menu-guard-draft/outcome.json) · [Interrupted keyboard draft](target/verification/20261129-logfile-children-keyboard/menu-keyboard-draft/outcome.json) · [Compiler correction](target/verification/20261129-logfile-children-keyboard/menu-borrow-failure/outcome.json)
+
+The final correction adds logfile search availability to the existing native
+menu-state snapshot. Idle, busy and prompt transitions now refresh the menu;
+ordinary text edits with unchanged availability do not add a refresh. The final
+hosted Light application verifies Find enabled after read/search, disabled in an
+export prompt and re-enabled after cancellation. Explicit Edit/Find returns to
+the viewer search field, and a receipt executes in the original owner pane after
+the Viewer closes. Its source and full workspace run are the final basis below.
+[Final hosted menu transitions](target/verification/20261129-logfile-children-keyboard/menu-refresh/native-ui-results.json) · [Final owner receipt](target/verification/20261129-logfile-children-keyboard/menu-refresh/hosted-owner-receipt-no-find-bar.jpg)
+
+### Final workspace verification and cleanup
+
+The final locked workspace suite passes **5,414 tests, zero failures and 245
+ignored**, with four threads. Five new child-control tests and one native-menu routing test are included; all
+eight logfile widget tests and all five owner/routing tests also pass separately.
+The opt-in live same-pane SSH Run/Ask/Planning regression passes again, including
+renewed approval after worker contention. Strict locked workspace/all-target
+Clippy passes with -D warnings. Totals use the final summary in each Cargo target:
+90 summaries in 92 sections, excluding two already-counted nested helpers.
+All 2,880 source hashes match the final tests and restored guarded build.
+[Check summary](target/verification/20261129-logfile-children-keyboard/checks-summary.json) · [Full workspace log](target/verification/20261129-logfile-children-keyboard/workspace-tests.log) · [Current live-SSH regression](target/verification/20261129-logfile-children-keyboard/live-concurrent-run-ask-planning.log) · [Tested source](target/verification/20261129-logfile-children-keyboard/tested-source.json)
+
+All nine native applications across the four recorded source bases exit zero
+without forced stops. Startup
+guards are removed immediately after each build; no UI state or worker event is
+injected. Scratch roots, owned processes and external bundle state are audited.
+Development and release cleanup follows all builds and apps; existing verified
+packages and Java reference archives keep their checksums. The whole port
+remains partial and active. Remaining contexts, other native platforms and
+release qualification are separate gates. Windows testing remains deferred.
+[First native cleanup](target/verification/20261129-logfile-children-keyboard/native-cleanup.json) · [Input-fix native cleanup](target/verification/20261129-logfile-children-keyboard/find-fix/native-cleanup.json) · [Menu-route native cleanup](target/verification/20261129-logfile-children-keyboard/menu-fix/native-cleanup.json) · [Final native cleanup](target/verification/20261129-logfile-children-keyboard/menu-refresh/native-cleanup.json) · [Cleanup audit](target/verification/20261129-logfile-children-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261129-logfile-children-keyboard/evidence.sha256)
+
+## November 29 Connection Manager tree and parent keyboard navigation
+
+The Connection Manager now has a scoped parent Tab/Shift-Tab cycle for its
+enabled toolbar, library scopes, List/Map, tree and footer controls. Enter or
+Space activates a focused action without repeating a held-key activation.
+The initial search focus is requested after window creation and passes through
+the current owner, child and draft guards. Command-F and the native Edit/Find
+action target the Manager search. Find is consumed before an inline draft input
+can receive its text; the native item is disabled during the recorded folder
+draft and connection-editor child, then refreshed after explicit Cancel.
+[Navigation](src/connection_window/navigation.rs) · [Native owner routing](src/workspace/profile_tools.rs) · [Widget regressions](src/connection_window/tests/navigation.rs)
+
+### Visible tree and separate activation
+
+Arrows and Home/End follow the same filtered and collapsed projection as pointer
+selection. Shift extends the selection; primary-modified movement changes only
+the lead. Space adds or removes the lead without repeating on a held key. Local
+profiles retain their existing exclusive selection. Left/Right collapse or
+expand local and shared folders, enter a child or return to a visible parent.
+Filtered folders remain expanded. A stale row event is ignored after filtering,
+in Map mode or during a draft. The lead is revealed without opening a connection;
+Enter in the tree leaves connection activation to an explicitly focused action.
+
+The pinned Java TreeView uses MULTIPLE selection and expands filtered results.
+Its source and the Manager dialog are hashed at `b235d91f2035`. This increment
+does not claim a fresh visual comparison with a running Java application.
+[Java source basis](target/verification/20261129-connection-manager-keyboard/java-reference.json)
+
+### Native Normal and minimum Primer Light
+
+Both private Mac profiles pass initial search entry, filtered Home/End, range
+selection, focus-only movement, Space add/remove and Enter without connection
+activation. Local folder collapse/expand and child-to-parent movement pass.
+Serial, exclusive Local and shared Teamwork rows remain selectable. The
+Teamwork scope also passes folder collapse/expand and child selection. End
+reveals the complete final row above the reachable footer in both sizes.
+The content sizes are 1240 × 760 and 940 × 520; the retained Manager frames
+include the 32-pixel title bar.
+[Normal last row](target/verification/20261129-connection-manager-keyboard/normal-full-tree-end-visible.jpg) · [Minimum last row](target/verification/20261129-connection-manager-keyboard/light-full-tree-end-visible.jpg) · [Minimum Teamwork](target/verification/20261129-connection-manager-keyboard/light-teamwork-child-selected.jpg)
+
+Keyboard actions open the folder draft and separate connection editor. Find
+preserves the focused draft text; the native item is disabled while each
+recorded draft or child is open. Explicit Cancel restores the Manager and its
+native Find action. Selecting native Find then typing filters this Manager.
+The minimum Light window additionally passes a keyboard List/Map round trip.
+Shift-Tab from vacant focus reaches Close, Tab wraps to the first toolbar
+action, and Enter on the focused Close returns to the original terminal.
+[Normal draft guard](target/verification/20261129-connection-manager-keyboard/normal-root-draft-find-guard.jpg) · [Minimum draft guard](target/verification/20261129-connection-manager-keyboard/light-draft-find-guard.jpg) · [Normal native Find](target/verification/20261129-connection-manager-keyboard/normal-native-find-restored.jpg) · [Minimum map](target/verification/20261129-connection-manager-keyboard/light-map-opened-keyboard.jpg)
+
+The sequence retains 58 decoded native screenshots and four ordered checkpoints.
+Both connection documents remain byte-identical, and no SSH worker starts.
+The original shell in each app produces its receipt before explicit shell exit;
+both apps then exit zero. CUA could not screenshot an open native tracking menu,
+so its AX text is retained. Escape recovery closed the first Normal Manager; it
+was reopened in the same app and the decisive explicit Cancel sequence was
+repeated using the exposed menu Cancel action. One fast Find/Select-All batch
+appended a filter; replacement passed after observing the focus boundary.
+High-frequency typing across asynchronous focus transfers remains unqualified.
+[Native checkpoints](target/verification/20261129-connection-manager-keyboard/native-checkpoints.json) · [Native result and limitations](target/verification/20261129-connection-manager-keyboard/native-results.json)
+
+### Current checks, source basis and remaining gates
+
+The locked full workspace suite passes **5,420 tests, 0 failures and 245 ignored**
+with four threads. Counting uses the final summary of each Cargo target;
+two nested helper-process summaries are excluded. The two existing platform
+harnesses without Rust test summaries exit successfully. Five new keyboard
+regressions and one native owner/Find regression pass. Strict locked
+workspace/all-target Clippy with `-D warnings` passes. The separate live-SSH
+Run/Ask/Planning regression also passes, including renewed approval after
+worker contention and rejection of stale probe and model approvals.
+[Check totals and counting method](target/verification/20261129-connection-manager-keyboard/checks-summary.json) · [Workspace log](target/verification/20261129-connection-manager-keyboard/workspace-tests.log) · [Clippy](target/verification/20261129-connection-manager-keyboard/clippy.log) · [Live same-pane approvals](target/verification/20261129-connection-manager-keyboard/live-concurrent-run-ask-planning.log)
+
+All 2,882 tested source hashes match the restored native build. The acceptance
+build changes only private-profile startup selection after internal worker
+dispatch, restoring main.rs immediately after compilation. No keyboard event,
+selection, draft result or owner state is injected. A preliminary native build
+was stopped before app launch to complete the toolbar draft guard; its source
+guard and scratch root were restored and removed. Other inspector actions,
+conditional forms, themes and desktop platforms retain their separate open
+acceptance scope. The whole port and release qualification remain incomplete;
+Windows testing stays deferred. Development/release caches and owned scratch
+data are cleaned after the checks, retaining the existing package checksums.
+[Tested source](target/verification/20261129-connection-manager-keyboard/tested-source.json) · [Native source guard](target/verification/20261129-connection-manager-keyboard/native-source.json) · [Cleanup](target/verification/20261129-connection-manager-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-manager-keyboard/evidence.sha256)
+
+## November 29 Connection Manager inline prompt keyboard and confirmation scopes
+
+The Manager's inline folder create/rename/delete, color, isolation, profile
+delete, Teamwork hide, quick edit, Assign Tag and dirty-close prompts now own
+their Tab/Shift-Tab cycles. Enter/Space activates focused actions without held-key
+repeat. Initial focus goes to the relevant input; destructive confirmations
+start on Cancel and dirty close starts on Keep editing. Quick edits retain their
+input focus when the first edit creates a draft. Returning from Keep editing
+restores the name field and the unsaved tag.
+
+Each prompt carries a fresh identity checked again by its owning window.
+Cancelled, replaced or saving prompts retire their action identity; a delayed
+Discard cannot close a renewed review. Imported color/isolation selectors and
+color switches/presets participate in their own cycle. Escape closes a selector
+popup while retaining its focus. Sidebar and Inspector reveal operations use
+separate enclosing scopes so unrelated footer focus cannot scroll either pane.
+The existing editor and child forms retain their separate acceptance scope.
+[Prompt implementation](src/connection_window/navigation/prompts.rs) · [Widget regressions](src/connection_window/tests/navigation/prompts.rs) · [Owner routing regression](src/workspace/profile_tools/connection_manager_tests.rs)
+
+### Native Normal and minimum Primer Light acceptance
+
+This Apple Silicon Mac exercised Normal at 1240 × 760 content and Primer Light
+at the 940 × 520 Manager minimum using private disposable profiles. Both designs
+create and rename a folder through focused input, discard a color draft and an
+isolation draft, then explicitly save imported color `#112233` and Own process
+isolation for Alpha. The seven color presets and Cancel/OK are reachable in the
+scoped keyboard cycle at the minimum size.
+[Normal color Cancel](target/verification/20261129-connection-manager-prompts/normal-05-color-cancel-focus.jpg) · [Light color Cancel](target/verification/20261129-connection-manager-prompts/light-03-color-cancel-focus.jpg) · [Light explicit Save](target/verification/20261129-connection-manager-prompts/light-08-isolation-save-focus.jpg)
+
+Both designs explicitly save a profile name/tag and apply a separate Assign Tag
+review. Profile deletion and Teamwork hiding each first cancel through their
+initial focused action, then require reopening and selecting their own approval.
+Dirty close first keeps the draft and input focus; a renewed review is explicitly
+approved to discard and close. The stored tag retains its saved value. Shared
+source XML remains byte-identical; Teamwork hiding changes only the local library.
+[Normal delete default](target/verification/20261129-connection-manager-prompts/normal-14-delete-cancel-default.jpg) · [Light hide default](target/verification/20261129-connection-manager-prompts/light-14-hide-cancel-default.jpg) · [Normal retained draft](target/verification/20261129-connection-manager-prompts/normal-20-keep-restores-draft.jpg) · [Light retained draft](target/verification/20261129-connection-manager-prompts/light-17-keep-restores-draft.jpg)
+
+Full app restarts preserve the saved names, tags, Alpha color/isolation, deleted
+profile and local Teamwork hide. The saved folder is then deleted only after a
+cancelled first review and fresh explicit approval. Receipts verify every
+remaining profile against the initial fixture, allowing only the intended name,
+tag and deletion changes. All endpoints, other profile fields, serial/local
+profiles and connection approvals remain unchanged. Four ordered checkpoints
+and 53 decoded screenshots are retained. All four apps exit zero. The original
+Normal and Light shells produce receipts and exit zero; the restart generations
+offer Restore in the main window and no new shell receipt is claimed.
+[Normal restart](target/verification/20261129-connection-manager-prompts/normal-reopen-02-alpha.jpg) · [Light restart](target/verification/20261129-connection-manager-prompts/light-reopen-02-alpha.jpg) · [Ordered checkpoints](target/verification/20261129-connection-manager-prompts/native-checkpoints.json) · [Native result](target/verification/20261129-connection-manager-prompts/native-results.json)
+
+Two CUA resets interrupted longer input batches. The same app was rebound and
+its current screenshot inspected before continuing incomplete steps; neither
+fixture nor product was restarted for recovery. This does not qualify rapid
+input across asynchronous focus transfers. The pinned Java source informs color
+enablement and explicit OK/Cancel; a fresh Java visual/default-button comparison
+remains open.
+[Java source provenance](target/verification/20261129-connection-manager-prompts/java-reference.json)
+
+### Current workspace and same-pane SSH checks
+
+The locked full workspace suite passes **5,429 tests, 0 failures and 245 ignored**
+with four threads. Counting takes the final summary per Cargo target and excludes
+two nested helper summaries. Both existing platform harnesses without Rust test
+summaries exit successfully. Eight new prompt widget regressions and one owner
+routing regression pass; the complete focused groups contain 13 and 12 tests.
+Strict locked workspace/all-target Clippy with `-D warnings` passes. The separately
+enabled real-SSH Run/Ask/Planning regression also passes, including rejection of
+stale shell and model approvals after worker contention. Earlier native three-mode
+GUI acceptance retains its separately recorded source basis.
+[Check totals](target/verification/20261129-connection-manager-prompts/checks-summary.json) · [Workspace log](target/verification/20261129-connection-manager-prompts/workspace-tests.log) · [Clippy](target/verification/20261129-connection-manager-prompts/clippy.log) · [Current live same-pane approvals](target/verification/20261129-connection-manager-prompts/live-concurrent-run-ask-planning.log) · [Requested native three-mode acceptance](#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+All 2,884 tested source hashes match the restored native build. Its temporary
+guard selects only a private startup profile after internal worker dispatch and
+restores main.rs immediately after compilation. No keyboard event, draft,
+confirmation or worker state is injected. Preliminary compile/test failures and
+their corrected final results remain in the evidence directory. Existing vendor
+deprecations and the linker unwind warning remain recorded. Other forms,
+designs, platforms, configured providers and full port/release gates stay open.
+Windows remains deferred and the overall port goal remains active. Owned scratch
+data and development/release caches are cleaned after the checks; existing
+packages and checksums are retained.
+[Tested source](target/verification/20261129-connection-manager-prompts/tested-source.json) · [Native source guard](target/verification/20261129-connection-manager-prompts/native-source.json) · [Cleanup](target/verification/20261129-connection-manager-prompts/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-manager-prompts/evidence.sha256)
+
+## November 29 SSH Tunnel Editor focus and native staged saves
+
+The owned SSH Tunnel Editor now requests focus on Enable tunnel after its native
+window opens. Tab and Shift-Tab wrap within that child and reveal the focused
+field. Save and Cancel remain outside the scrolling fields scope, so focusing
+either footer action preserves the current field viewport. Stable control IDs
+cover the switch, endpoint inputs, description and footer. Key routing lives
+with the editor view and preserves selector-overlay Escape precedence. Window
+ownership and the existing connection-draft commit boundary are retained.
+[Editor implementation](src/connection_window/tunnels/editor.rs) · [Owner routing](src/workspace/profile_tools/tunnel_editor.rs) · [Widget regressions](src/connection_window/tunnels/editor/keyboard_tests.rs)
+
+### Native Normal and minimum Primer Light
+
+This Apple Silicon Mac verifies the Normal child at 405 × 530 content and Primer
+Light at its 395 × 410 minimum. The containing connection editor remains 860 ×
+690; the Managers use 1240 × 760 and 940 × 520 respectively. Each private fixture
+starts with an enabled Local and disabled Remote tunnel. Both designs verify the
+mixed aggregate state, a cancelled Add description, backward/forward focus wrap,
+selector Escape and a new Dynamic tunnel. Dynamic skips the disabled remote
+inputs and supports port arrow steps. Local port 0 disables Save; correction
+restores explicit saving. Remote places its listener before the local target.
+[Mixed state](target/verification/20261129-tunnel-editor-keyboard/normal-01-mixed-list.jpg) · [Normal wrap](target/verification/20261129-tunnel-editor-keyboard/normal-06-forward-wrap-enabled.jpg) · [Minimum initial focus](target/verification/20261129-tunnel-editor-keyboard/light-02-initial-focus-minimum.jpg) · [Dynamic disabled fields](target/verification/20261129-tunnel-editor-keyboard/light-06-dynamic-disabled-remote.jpg) · [Invalid port](target/verification/20261129-tunnel-editor-keyboard/light-08-invalid-port-save-disabled.jpg)
+
+In the minimum child, a temporary non-loopback Remote bind draft displays the
+long GatewayPorts warning. Tab reveals Description fully above the fixed footer;
+focusing Save preserves that scroll position. The bind is restored to loopback
+before saving. The warning draft never reaches stored configuration or execution.
+[Revealed description](target/verification/20261129-tunnel-editor-keyboard/light-11-remote-description-revealed.jpg) · [Fixed footer and preserved scroll](target/verification/20261129-tunnel-editor-keyboard/light-12-footer-preserves-scroll.jpg) · [Loopback before Save](target/verification/20261129-tunnel-editor-keyboard/light-13-remote-save-loopback.jpg)
+
+Child Save leaves all three edited tunnels in the connection draft while the
+persistent file remains byte-identical with its original two tunnels. Only the
+parent's explicit Save publishes Local port 18090, Remote port 18091 and Dynamic
+port 18083 with their separate descriptions and enabled states. Full app restarts
+load those exact values in both designs. Reopened Dynamic children retain their
+disabled remote inputs and cancel through Escape. No SSH worker or tunnel session
+starts, and execution approvals remain empty. Other connection values match the
+initial fixture. The verifier normalizes only the documented omission of empty
+optional serial/local profile lists and library on serialization.
+[Normal staged draft](target/verification/20261129-tunnel-editor-keyboard/normal-16-three-tunnels-in-parent-draft.jpg) · [Light staged draft](target/verification/20261129-tunnel-editor-keyboard/light-14-three-tunnels-in-parent-draft.jpg) · [Normal restart](target/verification/20261129-tunnel-editor-keyboard/normal-reopen-01-three-tunnels.jpg) · [Light restart](target/verification/20261129-tunnel-editor-keyboard/light-reopen-01-three-persisted-tunnels.jpg) · [Ordered disk receipts](target/verification/20261129-tunnel-editor-keyboard/native-checkpoints.json)
+
+Eight ordered checkpoints and 40 decoded image captures are retained. The first
+three Normal child captures showed a scaled owner image before the exposed AX
+Raise action. The same child was raised and the decisive focus sequences repeated;
+those three captures remain preliminary, leaving 37 qualified screenshots. All
+four app processes exit zero. Both original shells produce receipts and explicitly
+exit zero; no shell continuity claim is made for the restart generations.
+[Native result and capture qualification](target/verification/20261129-tunnel-editor-keyboard/native-results.json) · [Normal shell](target/verification/20261129-tunnel-editor-keyboard/normal-18-shell-receipt.jpg) · [Light shell](target/verification/20261129-tunnel-editor-keyboard/light-16-shell-receipt.jpg)
+
+### Current workspace and same-pane SSH checks
+
+The locked full Mac workspace suite passes **5,432 tests, 0 failures and 245
+ignored** with four threads. Counts use each Cargo target's final summary,
+excluding two nested helper summaries. The two existing platform harnesses without
+Rust summaries exit successfully. Three new widget regressions verify the child
+cycle/reveal/footer scopes, all three mode orders and disabled fields, selector
+Escape, port steps, invalid Save and held-key suppression. All twelve existing
+Manager owner-routing regressions pass, including the staged tunnel save boundary.
+Strict locked workspace/all-target Clippy with `-D warnings` passes. The separate
+live-SSH Run/Ask/Planning regression also passes, including stale shell and model
+approval refusal after worker contention. Earlier native three-mode GUI acceptance
+retains its recorded source basis.
+[Check totals](target/verification/20261129-tunnel-editor-keyboard/checks-summary.json) · [Workspace log](target/verification/20261129-tunnel-editor-keyboard/workspace-tests.log) · [Clippy](target/verification/20261129-tunnel-editor-keyboard/clippy.log) · [Current live same-pane approvals](target/verification/20261129-tunnel-editor-keyboard/live-concurrent-run-ask-planning.log)
+
+All 2,885 tested source hashes match the restored native build. Its temporary
+guard selects only the private startup profile after internal worker dispatch;
+main.rs is restored immediately after build. No native UI event, draft, approval
+or worker state is injected. Preliminary private-module-path and scroll-test
+assumption failures are retained with their corrected passing run. The native
+development build retains the existing vendor deprecations and unwind linker
+warning; this is not release candidate qualification. The pinned
+Java source supports the mode-specific field order, disabled Dynamic fields and
+explicit Save/Cancel. Fresh Java visual/default-button comparison, other editor
+forms/sizes/designs and desktop platforms remain open. Actual forwarding keeps its
+earlier transport evidence scope; this increment does not reopen network sessions.
+Windows stays deferred, and the full port/release goal remains active. Owned
+scratch data and development/release caches are cleaned, preserving existing
+package checksums.
+[Java provenance](target/verification/20261129-tunnel-editor-keyboard/java-reference.json) · [Tested source](target/verification/20261129-tunnel-editor-keyboard/tested-source.json) · [Native source guard](target/verification/20261129-tunnel-editor-keyboard/native-source.json) · [Cleanup](target/verification/20261129-tunnel-editor-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261129-tunnel-editor-keyboard/evidence.sha256)
+
+
+## November 29 Connection Editor focus and owned quit review
+
+The connection editor now wraps Tab and Shift-Tab within its own scope. Focused
+page controls are revealed without moving the viewport when a footer or overflow
+menu receives focus. The Connection page initially focuses Name; its Find guard
+consumes Command-F before a focused text input can insert a character. The
+existing app-quit review now has fresh confirmation tokens and a separate keyboard
+scope. Keep editing is the default; Enter without an eligible focused action does
+nothing. Escape keeps the draft, and a new review cannot reuse an earlier Discard
+decision. The background Manager inspector no longer duplicates the review's
+widget scope. Explicit editor Cancel/Discard draft retains its existing behavior.
+[Form focus](src/connection_window/form.rs) · [Editor and review view](src/connection_window/view.rs) · [Prompt identity](src/connection_window/navigation/prompts.rs) · [Owner routing](src/workspace/profile_tools.rs)
+
+### Native Normal and minimum Primer Light
+
+This Apple Silicon Mac verifies the Normal editor at 860 × 690 content and Primer
+Light at its 640 × 430 minimum. Name editing, consumed Find, reverse focus through
+Save, explicit keyboard Save and the visible saved result pass. The minimum form
+includes the overflow menu in its cycle. On the Tunnels page, Tab reveals Add
+above the fixed footer. Command-Q while the owned Tunnel Editor is open leaves
+that child active and defers the parent review. After cancelling the child,
+Command-Q opens the parent's review with Keep editing focused. Keeping preserves
+the Tunnels page and the unsaved name; keeping from Connection restores Name focus.
+[Normal Find guard](target/verification/20261129-connection-editor-close-keyboard/normal-initial-find-consumed.jpg) · [Minimum initial focus](target/verification/20261129-connection-editor-close-keyboard/light-initial-name-find-consumed.jpg) · [Minimum Add revealed](target/verification/20261129-connection-editor-close-keyboard/light-tunnel-add-revealed.jpg) · [Child defers quit](target/verification/20261129-connection-editor-close-keyboard/light-child-defers-quit.jpg) · [Restored Name focus](target/verification/20261129-connection-editor-close-keyboard/light-name-restored-after-keep.jpg)
+
+Each design saves an intermediate SSH name and then explicitly saves a final
+name. A later unsaved SSH rename survives Keep editing but is absent after an
+explicit renewed Discard and close and a full application restart. The renewed
+review starts on Keep; Tab must explicitly select Discard. After restart, serial
+and local names are edited only in memory. Escape preserves the serial draft and
+Name focus; explicit Discard draft closes only its editor. Keep preserves the
+local draft, and a fresh review again requires explicit Discard selection before
+app exit. All ten ordered file checkpoints preserve other connection fields,
+original serial/local names, empty tunnel lists and empty execution approvals.
+Final stored documents are byte-identical before and after each restart. Only
+omitted empty library serialization is normalized against the initial fixture.
+No SSH worker or serial device is opened by these editor checks.
+[Normal renewed review](target/verification/20261129-connection-editor-close-keyboard/normal-renewed-safe-default.jpg) · [Explicit Discard](target/verification/20261129-connection-editor-close-keyboard/normal-renewed-discard-focused.jpg) · [Normal restart](target/verification/20261129-connection-editor-close-keyboard/normal-reopen-only-saved-name.jpg) · [Minimum restart](target/verification/20261129-connection-editor-close-keyboard/light-reopen-only-saved-name.jpg) · [Serial Escape](target/verification/20261129-connection-editor-close-keyboard/light-reopen-serial-escape-kept.jpg) · [Local draft kept](target/verification/20261129-connection-editor-close-keyboard/light-reopen-local-kept.jpg) · [Ordered disk receipts](target/verification/20261129-connection-editor-close-keyboard/native-checkpoints.json)
+
+There are 36 decoded native captures and four app generations, all exiting zero.
+Both original test shells print receipts and explicitly exit zero before quit
+review; no shell continuity claim is made for restart generations. One UI-control
+batch exceeded the controller's round limit and reset its bindings. The running
+app was rebound and its actual screenshot inspected before continuing. The partial
+batch had changed the Name field; the subsequent focus and save steps were observed
+again before activation. This does not qualify rapid input across asynchronous
+focus transfers.
+[Native results](target/verification/20261129-connection-editor-close-keyboard/native-results.json) · [Normal shell exit](target/verification/20261129-connection-editor-close-keyboard/normal-shell-exited.jpg) · [Light shell exit](target/verification/20261129-connection-editor-close-keyboard/light-shell-exited.jpg)
+
+### Current workspace and same-pane SSH checks
+
+The locked full Mac workspace suite passes **5,436 tests, 0 failures and 245
+ignored**, with four threads. Totals use each Cargo target's final summary and
+exclude two nested helper summaries. The two existing platform harnesses without
+Rust summaries exit successfully. Four new regressions cover all eight page
+focus cycles, three protocol drafts, review defaults/renewal, stale and foreign
+owner events, and child-close review routing. The focused groups pass two editor,
+thirteen Manager navigation, three Tunnel Editor and fourteen owner-routing tests.
+Strict locked workspace/all-target Clippy with `-D warnings` passes.
+[Check totals](target/verification/20261129-connection-editor-close-keyboard/checks-summary.json) · [Editor widgets](src/connection_window/tests/editor_navigation.rs) · [Owner regressions](src/workspace/profile_tools/connection_manager_tests.rs) · [Workspace log](target/verification/20261129-connection-editor-close-keyboard/workspace-tests.log) · [Clippy](target/verification/20261129-connection-editor-close-keyboard/clippy.log)
+
+The separate real-SSH Run/Ask/Planning regression also passes on this source,
+including rejection of stale shell and model approvals after worker contention.
+The earlier requested native three-mode GUI acceptance retains its separately
+recorded source basis and evidence of independent reviews and renewed approval
+after the worker becomes free.
+[Current live same-pane approvals](target/verification/20261129-connection-editor-close-keyboard/live-concurrent-run-ask-planning.log) · [Requested native same-pane acceptance](#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+All 2,886 tested source hashes match the restored native build. The temporary
+startup guard selects only a private profile after internal worker dispatch;
+main.rs is restored immediately after compilation. No UI, draft, confirmation or
+worker state is injected. Two obsolete compilation runs were interrupted with
+only their recorded process groups stopped; the initial test harness name-input
+assumption and its corrected final result remain recorded. Existing vendor
+warnings and the unwind linker warning remain in the development build log.
+Pinned Java sources inform field and ownership comparisons; fresh native Java
+visual/default-button comparison remains open. Other conditional forms, sizes,
+designs, configured providers, desktop backends and full port/release gates remain
+open. Windows stays deferred; the overall goal remains active. Owned processes
+and scratch data are removed and development/release caches cleaned, preserving
+the four existing package archives and their checksums.
+[Java provenance](target/verification/20261129-connection-editor-close-keyboard/java-reference.json) · [Tested source](target/verification/20261129-connection-editor-close-keyboard/tested-source.json) · [Native source guard](target/verification/20261129-connection-editor-close-keyboard/native-source.json) · [Cleanup](target/verification/20261129-connection-editor-close-keyboard/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-editor-close-keyboard/evidence.sha256)
+
+
+## November 29 tagged Java Connection Editor comparison and inactive labels
+
+The next primary-dialog pass uses the original released Java v2.26.0 JAR at
+`b235d91f20356f8a9b33ad5398550a043cc21ed2`, together with the matching archived
+macOS package libraries. Both archive checksums are verified. Restoring the
+package's signed symlinks permits deep strict signature verification to pass.
+A small retained Java harness initializes only a disposable application/settings
+profile and opens the original public ConnectionEditDialog constructor with
+SSH target, loopback port 9 and operator. The owner is a synthetic Stage, so
+full Java Manager ownership is outside this comparison. Native interaction uses
+CUA throughout; no Java dialog source or runtime controls are patched.
+[Tagged reference and harness provenance](target/verification/20261129-connection-editor-java-comparison/java-reference.json) · [Signature check](target/verification/20261129-connection-editor-java-comparison/java-signature.log) · [Harness](target/verification/20261129-connection-editor-java-comparison/ConnectionReference.java)
+
+### Captured steps and findings
+
+1. **Connection and authentication, Normal:** the eight-page order, endpoint
+   grouping, serial section, terminal selection and footer placement broadly
+   follow Java. Rust retains its explicit Vault and keyboard-interactive controls
+   and mandatory host-key verification. The synthetic existing Rust profile
+   intentionally retains its older 8-second/zero-retry transport defaults;
+   the existing new-profile regression verifies Java's 15 seconds/four attempts
+   without rewriting old profiles. The field-label difference in the inactive
+   serial section is corrected below.
+   [Java Connection](target/verification/20261129-connection-editor-java-comparison/01-java-normal-connection.jpg) · [Java authentication](target/verification/20261129-connection-editor-java-comparison/02-java-normal-authentication.jpg) · [Rust baseline](target/verification/20261129-connection-editor-java-comparison/08-rust-normal-connection.jpg) · [Rust authentication](target/verification/20261129-connection-editor-java-comparison/09-rust-normal-authentication.jpg)
+2. **Inherited Terminal Settings, Normal:** the accepted saved images show the
+   appearance fields already aligned at x=150 in both implementations. No field
+   width correction is needed. Java dims the inactive appearance grid, while
+   Rust previously kept its field labels at active contrast. Rust now dims Theme,
+   Font family, Font size, Text color and Background color labels while global
+   settings apply. Selecting Own settings restores active labels and controls.
+   [Java appearance](target/verification/20261129-connection-editor-java-comparison/03-java-normal-terminal-settings.jpg) · [Before](target/verification/20261129-connection-editor-java-comparison/10-rust-normal-terminal-settings.jpg) · [Corrected inherited labels](target/verification/20261129-connection-editor-java-comparison/17-final-normal-inherited-style.jpg) · [Own settings](target/verification/20261129-connection-editor-java-comparison/18-final-normal-own-style.jpg)
+3. **Compact Primer Light:** Java clamps a 640 × 430 request to 694 × 430 content.
+   The initial Rust captures at its supported 640 × 430 minimum are retained as
+   baseline observations, not equal-viewport comparisons. The final Rust run uses
+   694 × 430, matching the actual Java content size. Tab overflow, scrolling and
+   footer access remain usable. Inactive serial and inherited appearance labels
+   are muted; selecting Serial or Own settings restores normal label contrast.
+   The empty serial device keeps Save disabled. No device or SSH connection opens.
+   [Java compact form](target/verification/20261129-connection-editor-java-comparison/04-java-light-connection.jpg) · [Java compact appearance](target/verification/20261129-connection-editor-java-comparison/06-java-light-terminal-settings.jpg) · [Rust matching width](target/verification/20261129-connection-editor-java-comparison/21-final-light-connection.jpg) · [Inactive serial labels](target/verification/20261129-connection-editor-java-comparison/23-final-light-inactive-serial-labels.jpg) · [Inherited appearance](target/verification/20261129-connection-editor-java-comparison/24-final-light-inherited-style.jpg) · [Own appearance](target/verification/20261129-connection-editor-java-comparison/25-final-light-own-style.jpg) · [Active serial labels](target/verification/20261129-connection-editor-java-comparison/26-final-light-active-serial.jpg)
+
+4. **Shared Quick Connect serial group:** Normal at 940 × 600 and Primer Light at
+   940 × 500 also verify the corrected inactive labels under SSH and normal
+   contrast after selecting Serial. Empty device input keeps Connect disabled.
+   The explicit Cancel action discards each draft, followed by app Quit. The
+   same guarded binary hash is checked before copying into this second private
+   run; no additional build or source hook is introduced.
+   [Normal inactive](target/verification/20261129-connection-editor-java-comparison/quick-connect/02-normal-inactive-serial.jpg) · [Normal active](target/verification/20261129-connection-editor-java-comparison/quick-connect/03-normal-active-serial.jpg) · [Light inactive](target/verification/20261129-connection-editor-java-comparison/quick-connect/06-light-inactive-serial-complete.jpg) · [Light active](target/verification/20261129-connection-editor-java-comparison/quick-connect/07-light-active-serial.jpg)
+
+Only label presentation changes in the serial protocol fields and basic terminal
+appearance section. Eligibility, messages, focus IDs, field widths, values and
+persistence boundaries are retained. Active standalone serial fields keep their
+existing labels. Other inactive checkbox labels, color controls, radio styling,
+font metrics and remaining conditional pages still differ from Java; this does
+not establish complete visual parity.
+[Serial label state](src/serial_dialog.rs) · [Appearance label state](src/connection_window/terminal_overrides/ssh_style.rs) · [Step notes and limits](target/verification/20261129-connection-editor-java-comparison/notes.json)
+
+### Native evidence and limits
+
+All 34 retained images decode successfully. The six Rust runs and two Java runs
+exit zero through native controls. Each Rust test shell explicitly exits zero
+before dialog work; no shell continuity or live transport claim is made. All
+final private connection documents equal their initial fixture values, with only
+the existing omission of empty library normalized. SSH/local/serial names,
+settings and empty execution approvals are preserved. Both Java dialogs are
+cancelled, and every changed Rust draft is explicitly discarded.
+[Native results and actual capture dimensions](target/verification/20261129-connection-editor-java-comparison/native-results.json)
+
+The Java accessibility tree reports disabled footer buttons even when native
+mouse/keyboard use closes the dialog. Its initial focus report therefore does
+not qualify exact default-button parity. A transient edit in Java's editable
+emulation selector is discarded with Escape before Cancel. Rust's custom form
+controls are not enumerated in the captured native AX trees; screen-reader form
+navigation and full accessibility compliance are not established. The complete
+native default-button comparison through a real Java Manager remains open.
+The reference harness's first compile used an incorrect getter name; its log and
+removed scratch root are retained. A duplicate native build request was refused
+by the existing shared acceptance lock; the already running owned build was
+observed and allowed to finish. A screenshot helper initially retained the closed
+baseline bundle binding; rebinding it captured the live final run without
+restarting the application.
+
+
+### Current workspace, same-pane approvals and cleanup
+
+The locked full Mac workspace suite passes **5,436 tests, 0 failures and 245
+ignored** with four threads. Each Cargo target contributes its final summary;
+two nested helper-process summaries are excluded, and the two existing platform
+harnesses without Rust summaries exit successfully. The focused existing groups
+pass one serial-dialog, ten terminal-override, two editor-navigation, thirteen
+Manager navigation, three Tunnel Editor and fourteen owner-routing tests. No
+new implementation-mirroring test is added for this presentation change. Strict
+locked workspace/all-target Clippy with `-D warnings` passes.
+[Check totals](target/verification/20261129-connection-editor-java-comparison/checks-summary.json) · [Workspace](target/verification/20261129-connection-editor-java-comparison/workspace-tests.log) · [Clippy](target/verification/20261129-connection-editor-java-comparison/clippy.log)
+
+The separately enabled real-SSH Run/Ask/Planning regression passes on the same
+source, preserving independent probe/model reviews and rejecting stale approvals
+after worker release. Earlier native three-mode GUI acceptance keeps its recorded
+source basis. All 2,886 current source hashes match both the tested source and the
+restored guarded native build; only the two label implementations change from the
+preceding increment. The startup guard selects a private profile after internal
+worker dispatch and is removed immediately after compilation. No UI, approval or
+worker state is injected. Existing vendor/linker warnings remain in native build
+logs; the Java harness's corrected initial getter-name compile error is retained.
+[Current live same-pane approvals](target/verification/20261129-connection-editor-java-comparison/live-concurrent-run-ask-planning.log) · [Earlier native same-pane acceptance](#november-29-requested-same-pane-run-ask-and-planning-verification) · [Tested source](target/verification/20261129-connection-editor-java-comparison/tested-source.json) · [Native guard](target/verification/20261129-connection-editor-java-comparison/native-source.json)
+
+Owned processes, extracted Java packages, profiles and scratch directories are
+removed after verification. Development and release caches are cleaned; the four
+existing distribution archives and both Java reference archives retain their
+verified checksums. Previous sealed native SSH and editor-close evidence is
+rechecked without alteration. Other dialog forms, exact Java default-button
+behavior, full visual/accessibility parity, configured providers, other native
+platforms and release qualification remain open. Windows stays user-deferred;
+the complete port goal remains active.
+[Cleanup](target/verification/20261129-connection-editor-java-comparison/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-editor-java-comparison/evidence.sha256)
+
+
+## November 29 Connection Editor default Enter and inactive controls
+
+Continued on the designated Apple Silicon macOS desktop with local changes above
+`8e7c29fe8c9c`. The released Java v2.26.0 reference remains
+`b235d91f20356f8a9b33ad5398550a043cc21ed2`. This closes the recorded plain-Enter
+Save difference for the tested Manager-to-editor flow and improves inactive
+checkbox/color presentation. Complete Java visual, accessibility and port parity
+remain open. Windows testing stays user-deferred.
+
+### Reference and implementation
+
+The fresh Java harness opens the original MainWindow and ConnectionManagerDialog;
+the editor opens through the Manager toolbar using CUA. Enter after editing Name
+saves and closes the editor in both Normal and Primer Light. Reopened settings
+are cancelled; disposable XML receipts confirm the saved names. The preceding
+Rust baseline leaves the editor open on Enter in both designs.
+[Java Normal Enter](target/verification/20261129-connection-editor-disabled-controls/04-java-normal-enter-saved-in-manager.jpg) · [Java Light Enter](target/verification/20261129-connection-editor-disabled-controls/14-java-light-enter-saved-in-manager.jpg) · [Rust baseline](target/verification/20261129-connection-editor-disabled-controls/10-baseline-normal-enter-does-not-save.jpg)
+
+Java's natural Manager editor is substantially taller than the matched comparison
+viewport. A second unmodified-UI harness uses the original GlobalSettings
+remembered-geometry API: Normal content is 860 × 690 and Light is 694 × 430.
+Java decorations add 28 pixels; Rust decorations add 32. Both retained reference
+archives pass their checksums, the extracted original package passes deep strict
+signature verification after restoring its 63 signed symlinks, and all Java UI
+interaction uses CUA. No released Java control or event implementation is patched.
+[Natural-flow provenance](target/verification/20261129-connection-editor-disabled-controls/java-provenance.json) · [Matched-geometry provenance](target/verification/20261129-connection-editor-disabled-controls/java-sized/java-provenance.json) · [Reference harness](target/verification/20261129-connection-editor-disabled-controls/ConnectionReference.java) · [Geometry harness](target/verification/20261129-connection-editor-disabled-controls/java-sized/ConnectionReference.java)
+
+The Rust editor now handles unmodified, non-repeated Enter as Save only after
+focused controls and overlays have had their normal opportunity to consume it.
+The fallback uses the same eligibility as the footer. Invalid input, conflicts,
+busy saves and close reviews do not receive this action. Existing early shortcut
+routing remains in place. Inactive form checkbox text/icons and color swatches
+are muted; active styles retain their previous appearance. The shared helper also
+covers local shell integration and Quick Connect's serial options.
+[Default routing](src/workspace/dialog_placement/escape.rs) · [Editor eligibility](src/connection_window/view.rs) · [Checkbox style](src/workspace/dialog_design.rs) · [Color trigger](src/connection_window/color_picker.rs)
+
+### Native steps and observed results
+
+1. **Save from Name:** native Normal and compact Light each save a changed Name
+   with Return, return to the Manager and retain the value after a full app restart.
+   [Normal](target/verification/20261129-connection-editor-disabled-controls/23-normal-enter-saved-in-manager.jpg) · [Light](target/verification/20261129-connection-editor-disabled-controls/37-light-enter-saved-in-manager.jpg) · [Normal restart](target/verification/20261129-connection-editor-disabled-controls/31-normal-restart-manager.jpg) · [Light restart](target/verification/20261129-connection-editor-disabled-controls/46-light-restart-manager.jpg)
+2. **Competing actions:** Return in the open protocol selector selects its current
+   item and leaves the parent editor open. Return in the color popover opens the
+   Custom Colors child. Escape returns to the parent; Discard draft removes the
+   unsaved name and Own-settings edits. Both designs preserve the stored document.
+   [Selector](target/verification/20261129-connection-editor-disabled-controls/24-normal-selector-enter-keeps-editor.jpg) · [Normal color child](target/verification/20261129-connection-editor-disabled-controls/28-normal-enter-opens-custom-color.jpg) · [Light color child](target/verification/20261129-connection-editor-disabled-controls/43-light-enter-opens-custom-color.jpg)
+3. **Invalid input and footer:** after restart, clearing Name and pressing Enter
+   leaves the editor open with Save disabled. Restoring a draft name and moving
+   focus to Discard draft makes Enter discard that draft instead of saving it.
+   [Normal validation](target/verification/20261129-connection-editor-disabled-controls/32-normal-empty-name-refuses-enter.jpg) · [Light validation](target/verification/20261129-connection-editor-disabled-controls/47-light-empty-name-refuses-enter.jpg) · [Focused Light discard](target/verification/20261129-connection-editor-disabled-controls/48-light-footer-discard-focused.jpg) · [Unchanged saved name](target/verification/20261129-connection-editor-disabled-controls/49-light-footer-enter-discards.jpg)
+4. **Inactive/active controls:** global settings mute appearance checkbox text,
+   icons and swatches; clicking the disabled color trigger opens no palette.
+   Selecting Own settings restores existing active contrast. Quick Connect also
+   verifies the shared serial checkbox states in Normal and Light; an empty
+   device keeps Connect disabled, and explicit Cancel opens no connection.
+   [Java inherited Light](target/verification/20261129-connection-editor-disabled-controls/java-sized/04-light-inherited-controls.jpg) · [Rust inherited Light](target/verification/20261129-connection-editor-disabled-controls/40-light-inherited-controls.jpg) · [Rust own Light](target/verification/20261129-connection-editor-disabled-controls/42-light-own-controls.jpg) · [Quick inactive](target/verification/20261129-connection-editor-disabled-controls/quick-connect/04-light-inactive-serial.jpg) · [Quick active](target/verification/20261129-connection-editor-disabled-controls/quick-connect/05-light-active-serial.jpg)
+
+Six live disk checkpoints and final documents verify that only the deliberately
+saved SSH names change. Serial/local profiles, other SSH settings, tunnels and
+empty execution approvals remain unchanged. The eight tracked Rust app runs
+(two baseline, four final/restart and two Quick Connect) and four tracked Java
+runs exit zero. Their private profiles, extracted packages and owned processes
+are removed. All 62 retained screenshots decode successfully.
+[Native results and capture dimensions](target/verification/20261129-connection-editor-disabled-controls/native-results.json) · [Disk checkpoints](target/verification/20261129-connection-editor-disabled-controls/native-checkpoints.json)
+
+### Regression, same-pane SSH and limits
+
+Three new functional widget regressions cover valid SSH/local/serial Enter saves,
+invalid/conflicting/busy/review refusal and footer/selector/color-popover
+precedence. All five editor-navigation tests pass. Existing focused groups also
+pass: one serial, ten terminal-style, thirteen Manager navigation, three Tunnel
+Editor, one color-picker and fourteen owner-routing tests.
+The full locked Mac workspace suite passes **5,439 tests, 0 failures and 245
+ignored** with four threads. Totals use each Cargo target's final summary;
+nested helper-process summaries are excluded. Strict locked workspace/all-target
+Clippy with `-D warnings` passes. All 2,886 source hashes match both the tested
+source and restored native build; eight source entries change in this increment.
+[Check totals](target/verification/20261129-connection-editor-disabled-controls/checks-summary.json) · [Workspace log](target/verification/20261129-connection-editor-disabled-controls/workspace-tests.log) · [Clippy](target/verification/20261129-connection-editor-disabled-controls/clippy.log) · [Functional regressions](src/connection_window/tests/editor_navigation.rs)
+
+The separately enabled real-SSH concurrent Run/Ask/Planning regression also
+passes on this exact source. The earlier native same-pane evidence retains its
+recorded source basis, including independent reviews and renewed approval after
+worker contention; its seal is reverified without alteration.
+[Current live SSH regression](target/verification/20261129-connection-editor-disabled-controls/live-concurrent-run-ask-planning.log) · [Requested native SSH acceptance](#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+The first focused compile detected a duplicate re-export, removed before passing
+checks. A duplicate full-check driver waiting for the Cargo lock was stopped via
+its own cleanup wrapper; the original run continued. A Java AX read after closing
+the Manager briefly relaunched a disposable reference JVM without fixture design
+environment; it was explicitly quit. Final intentional app exits use driver
+process results without a subsequent AX read that could relaunch the application.
+
+Other conditional pages, initial focus, radio/control skins, font metrics, native
+AX form exposure, additional contexts/designs/scaling, configured providers,
+hardware, other platforms and release qualification remain open. This increment
+does not establish full visual or accessibility parity. Development/release caches
+are cleaned after checks; the four retained distribution packages and two Java
+archives keep their verified checksums. The complete port goal remains active.
+[Step health and limitations](target/verification/20261129-connection-editor-disabled-controls/notes.json) · [Cleanup](target/verification/20261129-connection-editor-disabled-controls/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-editor-disabled-controls/evidence.sha256)
+
+
+## November 29 Connection Editor geometry and native window launch
+
+Continued on the designated Apple Silicon macOS desktop above `8e7c29fe8c9c`.
+The preceding turn made concrete progress on default Enter and disabled controls;
+its evidence remains sealed. This increment follows the open Window Geometry
+page and standalone-window launch checks. Windows remains user-deferred.
+
+### Reference and presentation change
+
+The released Java v2.26.0 Manager opens its original Connection Editor through
+native controls. Private synthetic SSH data, the original remembered-geometry
+API and the existing signature-verified reference archives provide Normal
+860 × 690 and compact Primer Light 694 × 430 content. No original Java UI or
+runtime events are patched. Both designs retain edited own values when the
+custom switch is disabled and re-enabled. Save writes 920 × 580 at 140,160;
+a later 930-width draft is cancelled. XML receipts retain the saved values.
+[Reference provenance](target/verification/20261129-connection-window-geometry/java-provenance.json) · [Normal saved receipt](target/verification/20261129-connection-window-geometry/java-normal-profile-receipt.json) · [Light saved receipt](target/verification/20261129-connection-window-geometry/java-light-profile-receipt.json)
+
+The fresh Normal comparison found larger Rust labels, a field group shifted to
+the right and active text contrast on the disabled maximize checkbox. The
+geometry view now uses 13-point labels, 11-point help, the reference's label/grid
+alignment and the shared disabled checkbox style. Numeric values, bounds,
+updates, persistence, focus wrappers and window placement logic do not change.
+No new implementation-mirroring presentation test is added.
+[Java Normal](target/verification/20261129-connection-window-geometry/01-java-normal-global.jpg) · [Rust before](target/verification/20261129-connection-window-geometry/15-rust-normal-global-baseline.jpg) · [Rust after](target/verification/20261129-connection-window-geometry/18-final-normal-global.jpg) · [Java Light](target/verification/20261129-connection-window-geometry/08-java-light-global.jpg) · [Rust Light](target/verification/20261129-connection-window-geometry/41-final-light-global.jpg) · [Geometry view](src/connection_window/form/geometry.rs)
+
+### Captured steps and health
+
+1. **Reference flow — verified:** Java Normal and Light each exercise the four
+   numeric controls, maximize Space activation, own/global switching, Save,
+   reopening and Cancel. Both tracked reference apps exit zero.
+2. **Presentation — improved, partial:** label sizes and group alignment now
+   follow the reference more closely, and inactive maximize text is muted.
+   Exact checkbox/spinner skins, tab metrics and Light vertical spacing still
+   differ; this is not complete visual parity.
+3. **Keyboard and validation — bounded:** both Rust designs traverse width,
+   height, X, Y and maximize with Tab; Space changes maximize. Width 399 refuses
+   Enter and leaves Save disabled. With Custom off, Tab skips the disabled
+   fields to Discard. An additional reverse-Tab/Space re-enable observation is
+   unqualified: the rapid Normal sequence discarded the draft, while the
+   separated Light sequence did not establish re-enabling. Direct switch
+   re-enabling is verified; the reverse-key sequence remains open.
+   [Normal validation](target/verification/20261129-connection-window-geometry/20-final-normal-invalid-width.jpg) · [Light validation](target/verification/20261129-connection-window-geometry/43-final-light-invalid-width.jpg) · [Disabled skip](target/verification/20261129-connection-window-geometry/23-final-normal-global-skips-fields.jpg) · [Reverse-key observation](target/verification/20261129-connection-window-geometry/48-final-light-backward-space-result.jpg)
+4. **Drafts and persistence — verified:** explicit Discard leaves no new geometry.
+   Own/global/own switching preserves the entered values. Explicit Save writes
+   only own geometry; a full app restart reopens it. Discarding a subsequent
+   930-width edit preserves 920. Enabling maximize saves only that flag; saving
+   Custom off removes the connection geometry.
+   [Normal restart](target/verification/20261129-connection-window-geometry/32-final-normal-restart-own-values.jpg) · [Light restart](target/verification/20261129-connection-window-geometry/57-final-light-restart-own-values.jpg) · [Normal restored draft](target/verification/20261129-connection-window-geometry/27-final-normal-own-draft-restored.jpg) · [Light restored draft](target/verification/20261129-connection-window-geometry/53-final-light-own-draft-restored.jpg)
+5. **Native window launch — verified within scope:** in both designs, Connect in
+   New Window opens 920 × 580 content with own geometry. Saving maximize opens a
+   5120 × 2045 native frame on this desktop. After saving Custom off, the next
+   window uses the retained global content size: 1000 × 640 Normal and 760 × 480
+   Light. The compact global SSH form scrolls to its Cancel footer. Each empty
+   password form is explicitly cancelled and the added window closed through
+   File > Close Window. No SSH transport or execution approval starts. The
+   original global bounds remain unchanged after all three launch variants.
+   [Own Normal window](target/verification/20261129-connection-window-geometry/29-final-normal-own-window-login.jpg) · [Own Light window](target/verification/20261129-connection-window-geometry/54-final-light-own-window-login.jpg) · [Maximized Normal](target/verification/20261129-connection-window-geometry/35-final-normal-maximized-window-login.jpg) · [Maximized Light](target/verification/20261129-connection-window-geometry/60-final-light-maximized-window-login.jpg) · [Global Normal](target/verification/20261129-connection-window-geometry/38-final-normal-global-window-login.jpg) · [Global Light footer](target/verification/20261129-connection-window-geometry/64-final-light-global-window-footer.jpg)
+6. **Source, regression and cleanup — verified:** twelve live disk checkpoints
+   preserve other SSH/local/serial fields, empty approvals and global bounds.
+   All 65 saved screenshots decode. The five tracked Rust app runs (one baseline
+   and four final/restart) and two Java runs exit zero. The baseline fixture was
+   intentionally stopped while waiting for its next-generation gate after its
+   app had exited zero; the corrected build completes all four generations.
+   [Native results](target/verification/20261129-connection-window-geometry/native-results.json) · [Disk checkpoints](target/verification/20261129-connection-window-geometry/native-checkpoints.json) · [Baseline stop](target/verification/20261129-connection-window-geometry/baseline-stop.json)
+
+### Current checks and remaining gates
+
+The locked full Mac workspace suite passes **5,439 tests, 0 failures and 245
+ignored** using four threads. Totals use each target's final summary, excluding
+two nested helper-process summaries; the two existing platform harnesses without
+Rust summaries also exit successfully. Existing focused tests pass: one geometry
+editor, six saved-geometry cases, five parent editor and fourteen owner-routing
+cases. Strict locked workspace/all-target Clippy with `-D warnings` passes.
+The separate real-SSH concurrent Run/Ask/Planning regression also passes on this
+exact source, preserving independent reviews and renewed approval after worker
+contention. Earlier native same-pane evidence keeps its recorded source basis.
+[Check totals](target/verification/20261129-connection-window-geometry/checks-summary.json) · [Workspace](target/verification/20261129-connection-window-geometry/workspace-tests.log) · [Clippy](target/verification/20261129-connection-window-geometry/clippy.log) · [Current live SSH](target/verification/20261129-connection-window-geometry/live-concurrent-run-ask-planning.log) · [Requested native SSH](#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+All 2,886 source hashes match the tested source and restored guarded native build;
+only `src/connection_window/form/geometry.rs` changes in this increment. The
+startup guard selects a disposable profile after internal worker dispatch and is
+removed immediately after compilation. No product events or runtime state are
+injected. Native X/Y placement is not observable through the capture API; only
+stored X/Y and the source's placement mapping are verified. The large static SSH
+form capture does not qualify 5K terminal responsiveness or release performance.
+Rust native AX does not enumerate the custom form controls. Full accessibility,
+the reverse-key observation, remaining control styles, other contexts/designs,
+scaling/monitor arrangements, platforms, hardware, configured providers and
+release gates remain open. The full Java/SithTermFX port goal stays active.
+[Source basis](target/verification/20261129-connection-window-geometry/tested-source.json) · [Step notes and limits](target/verification/20261129-connection-window-geometry/notes.json)
+
+Owned processes, private profiles and extracted Java packages are removed.
+Development and release caches are cleaned after checks; the four retained
+distribution packages and two Java reference archives retain their verified
+checksums. Prior native SSH and editor evidence seals are rechecked unchanged.
+[Cleanup](target/verification/20261129-connection-window-geometry/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-window-geometry/evidence.sha256)
+
+
+## November 29 Connection Editor immediate keyboard focus
+
+Continued on the designated Apple Silicon macOS desktop above `8e7c29fe8c9c`.
+The preceding geometry increment left rapid reverse-Tab/Space re-enabling
+unqualified. This increment reproduces an unsafe event-batch ordering and fixes
+it in the Connection Editor. Windows remains user-deferred; the complete
+Java/SithTermFX port goal stays active.
+
+### Reproduction and correction
+
+Two new functional widget tests feed multiple key presses into one Iced
+`UserInterface::update`, before application messages and tasks run. With the
+previous runtime, Shift-Tab then Space from Discard emits
+`[FocusEditor(true), CancelEdit]`; Tab then Enter from the custom-geometry switch
+emits `[FocusEditor(false), Save]`. Both fail deterministically: the second key
+acts on the preceding focus because the requested focus task has not run.
+[Failing baseline](target/verification/20261129-connection-editor-batched-focus/repro.log) · [Baseline result](target/verification/20261129-connection-editor-batched-focus/repro-result.json)
+
+The editor now cycles scoped focus and reveals the focused control immediately
+inside the widget update. A later key in the same event batch therefore reaches
+the newly focused control. Existing overlay forwarding, child-first default
+Enter handling, save eligibility and owner routing remain in place. Legacy focus
+tasks remain available to existing message-driven callers. The two new tests
+pass at 860 × 690, 694 × 430 and the 640 × 430 minimum, checking emitted actions,
+retained dirty names, single focus and unchanged stored documents on discard.
+[Implementation record](target/verification/20261129-connection-editor-batched-focus/implementation.json) · [Widget regressions](src/connection_window/tests/editor_navigation.rs) · [Immediate operations](src/workspace/dialog_placement/escape.rs) · [Scoped cycling](src/workspace/dialog_design/focus.rs)
+
+### Native editor acceptance
+
+Actual native controls exercise four app generations: Normal at 860 × 690 and
+Primer Light at the 640 × 430 minimum, each followed by a full app restart.
+The private startup guard selects only a disposable profile, after internal
+worker dispatch; it is removed immediately after compilation. Product input and
+runtime state are not injected. No SSH or serial connection opens in this editor
+fixture.
+
+- With Custom off and Discard focused, rapid Shift-Tab then Space enables Custom
+  and leaves the dirty name draft open. Disabled numeric fields are skipped.
+  [Normal](target/verification/20261129-connection-editor-batched-focus/normal-03-reverse-space-enabled.jpg) · [Minimum Light](target/verification/20261129-connection-editor-batched-focus/light-04-reverse-enabled.jpg)
+- After numeric and maximize edits, rapid Tab then Enter from maximize activates
+  Discard. The stored name and geometry remain at the initial values. A separate
+  edit uses Tab, Tab, Enter to select Save and writes the intended name plus
+  920 × 580 at 140,160 with maximize enabled.
+  [Normal discarded](target/verification/20261129-connection-editor-batched-focus/normal-08-batch-discard.jpg) · [Light discarded](target/verification/20261129-connection-editor-batched-focus/light-07-batch-discard.jpg) · [Normal saved](target/verification/20261129-connection-editor-batched-focus/normal-12-save-geometry.jpg) · [Light saved](target/verification/20261129-connection-editor-batched-focus/light-10-save-geometry.jpg)
+- Each full restart retains the saved values. Turning Custom off and returning
+  with Tab, Shift-Tab, Space restores all values and maximize. A subsequent
+  maximize-off draft is discarded with rapid Tab then Enter, preserving the
+  saved maximize flag.
+  [Normal restart](target/verification/20261129-connection-editor-batched-focus/normal-reopen-01-persisted.jpg) · [Normal restored](target/verification/20261129-connection-editor-batched-focus/normal-reopen-04-reenabled.jpg) · [Light restart](target/verification/20261129-connection-editor-batched-focus/light-reopen-01-persisted.jpg) · [Light restored](target/verification/20261129-connection-editor-batched-focus/light-reopen-04-reenabled.jpg)
+
+Eight live disk checkpoints verify these save/discard boundaries. Other profile
+fields, empty execution approvals and shared XML remain unchanged. All four
+tracked app runs exit zero; all 37 retained captures decode successfully. The
+original successful Light discard checkpoint is retained; an accidental duplicate
+request after Save correctly rejects the stale initial-value expectation and
+writes no replacement receipt. This is a verification-driver mistake, not an
+application failure.
+[Native results](target/verification/20261129-connection-editor-batched-focus/native-results.json) · [Disk checkpoints](target/verification/20261129-connection-editor-batched-focus/native-checkpoints.json) · [Duplicate-check explanation](target/verification/20261129-connection-editor-batched-focus/duplicate-checkpoint-note.json)
+
+Native rapid sequences verify the observed behavior but do not establish that
+the operating system coalesced their events into one batch. The deterministic
+widget tests establish that case. This resolves the recorded reverse-key case
+for these accepted editor sizes/designs; historical captures and their narrower
+claims remain unchanged. Exact skins, Light vertical metrics, native AX form
+exposure and absolute-position claims remain open.
+
+### Workspace and same-pane SSH checks
+
+The full locked Mac workspace suite passes **5,441 tests, 0 failures and 245
+ignored** using four threads. Each Cargo target's final summary is counted;
+nested helper-process summaries are excluded. Seven parent editor tests, one
+geometry editor, six saved-geometry cases, three existing SSH editor cases and
+fourteen owner-routing cases pass.
+Strict locked workspace/all-target Clippy with `-D warnings` passes on the exact
+same source. The first full run exposes two older tests that expect deferred
+FocusEditor messages and manually apply the old focus task. Those tests now
+exercise immediate Tab handling directly while preserving skill assignment,
+disabled-control skipping, footer and persistence assertions. The full suite and
+Clippy are rerun on this final test basis.
+[First full run](target/verification/20261129-connection-editor-batched-focus/first-workspace-tests.log) · [Test adaptation](target/verification/20261129-connection-editor-batched-focus/test-routing-update.json)
+
+All 2,886 source hashes match the final tested and Clippy source; seven source
+entries change in this increment. The native build retains the preceding exact
+source snapshot. Only two older tests in `src/connection_window/tests.rs` change
+after native acceptance; production sources remain identical.
+[Check totals](target/verification/20261129-connection-editor-batched-focus/checks-summary.json) · [Workspace](target/verification/20261129-connection-editor-batched-focus/workspace-tests.log) · [Clippy](target/verification/20261129-connection-editor-batched-focus/clippy.log) · [Source basis](target/verification/20261129-connection-editor-batched-focus/tested-source.json)
+
+The separately enabled real-SSH concurrent Run/Ask/Planning regression passes
+again on this source. The earlier requested native same-pane acceptance retains
+its recorded source basis: independent reviews, no automatic Planning send when
+the SSH/model worker becomes free, renewed quota review and fresh approval before
+continuation, and Ask continuing while Run completes. Its evidence seal is
+reverified unchanged.
+[Current live SSH](target/verification/20261129-connection-editor-batched-focus/live-concurrent-run-ask-planning.log) · [Requested native SSH acceptance](#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+Owned processes and private profiles are removed; development/release caches are
+cleaned after all checks. Four retained distribution packages and two Java
+reference archives keep their verified checksums. Other contexts, designs,
+platforms, hardware, configured providers, emulation acceptance and release gates
+remain open. This is incremental progress, not complete port or release
+qualification.
+[Step health and limits](target/verification/20261129-connection-editor-batched-focus/notes.json) · [Cleanup](target/verification/20261129-connection-editor-batched-focus/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-editor-batched-focus/evidence.sha256)

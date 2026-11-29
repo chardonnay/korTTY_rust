@@ -30,6 +30,10 @@ use crate::terminal_theme::Rgb;
 
 mod assistant;
 pub(crate) mod caret;
+mod close_review;
+#[cfg(test)]
+mod compact_find_tests;
+mod controls;
 pub(crate) use assistant::AiOrigin;
 mod line_endings;
 pub(crate) mod lua;
@@ -77,6 +81,7 @@ pub enum Message {
     Opened(Result<Document, String>),
     Saved(Result<Document, String>),
     DecideDiscard(bool),
+    ReviewChoice(u64, ReviewChoice),
     RefreshOutline,
     OutlineReady(u64, Outline),
     Jump { revision: u64, item: usize },
@@ -101,6 +106,13 @@ pub enum Message {
     ZoomIn(u8),
     ZoomOut(u8),
     ResetZoom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewChoice {
+    KeepEditing,
+    Discard,
+    Save,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -164,7 +176,7 @@ impl Document {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Discard {
     Open(PathBuf),
     Close,
@@ -191,7 +203,9 @@ pub struct EditorWindow {
     endings: line_endings::State,
     font_override: Option<u8>,
     editor_id: widget::Id,
+    path_id: widget::Id,
     find_id: widget::Id,
+    find_controls_id: widget::Id,
     find_visible: bool,
     search: search::Search,
     undo: Snapshots,
@@ -203,6 +217,7 @@ pub struct EditorWindow {
     dirty: bool,
     busy: bool,
     discard: Option<Discard>,
+    discard_request: u64,
     close_ready: bool,
     revision: u64,
     revision_token: Arc<()>,
@@ -319,7 +334,9 @@ impl EditorWindow {
             endings: line_endings::State::default(),
             font_override: None,
             editor_id: widget::Id::unique(),
+            path_id: widget::Id::unique(),
             find_id: widget::Id::unique(),
+            find_controls_id: widget::Id::unique(),
             find_visible: false,
             search: search::Search::default(),
             undo: Snapshots::default(),
@@ -331,6 +348,7 @@ impl EditorWindow {
             dirty: false,
             busy: false,
             discard: None,
+            discard_request: 0,
             close_ready: false,
             revision: 0,
             revision_token: Arc::new(()),
@@ -356,7 +374,7 @@ impl EditorWindow {
             return false;
         }
         if self.dirty {
-            self.discard = Some(Discard::Close);
+            self.request_discard(Discard::Close);
             return false;
         }
         true
@@ -447,6 +465,9 @@ impl EditorWindow {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let Some(message) = self.resolve_review_choice(message) else {
+            return Task::none();
+        };
         let task = self.update_inner(message);
         if self.tools.active() {
             let context = self.tool_context();
@@ -474,7 +495,7 @@ impl EditorWindow {
             Message::Open if self.available() && !self.is_remote() && self.writable() => {
                 if let Some(path) = self.typed_path() {
                     if self.dirty {
-                        self.discard = Some(Discard::Open(path));
+                        self.request_discard(Discard::Open(path));
                     } else {
                         return self.open(path);
                     }
@@ -516,7 +537,12 @@ impl EditorWindow {
                         }
                         return self.refresh_outline();
                     }
-                    Err(error) => self.status = Some(error),
+                    Err(error) => {
+                        self.status = Some(error);
+                        if self.discard.is_some() {
+                            self.discard_request += 1;
+                        }
+                    }
                 }
             }
             Message::DecideDiscard(accept) if !self.busy => {
@@ -544,7 +570,11 @@ impl EditorWindow {
                     return widget::operation::focus(self.editor_id.clone());
                 }
             }
-            Message::DismissLua => self.lua_completion = None,
+            Message::DismissLua if self.available() => {
+                if self.lua_completion.take().is_some() {
+                    return widget::operation::focus(self.editor_id.clone());
+                }
+            }
             Message::Tools(message) => return self.update_tools(message),
             Message::AiToolFallback(..) => {}
             Message::OutlineReady(revision, outline) if revision == self.revision => {
@@ -569,11 +599,19 @@ impl EditorWindow {
             }
             Message::ShowFind if self.available() => {
                 self.find_visible = true;
-                return widget::operation::focus(self.find_id.clone());
+                return widget::operation::snap_to(
+                    self.find_controls_id.clone(),
+                    widget::operation::RelativeOffset::START,
+                )
+                .chain(widget::operation::focus(self.find_id.clone()));
             }
             Message::HideFind if self.available() => {
                 self.find_visible = false;
-                return widget::operation::focus(self.editor_id.clone());
+                return widget::operation::snap_to(
+                    self.find_controls_id.clone(),
+                    widget::operation::RelativeOffset::START,
+                )
+                .chain(widget::operation::focus(self.editor_id.clone()));
             }
             Message::SetFind(query) if self.available() => {
                 if let Err(error) = self.search.set_query(query) {
@@ -1110,6 +1148,27 @@ impl EditorWindow {
         appearance: Appearance,
         caret_preferences: caret::Preferences,
     ) -> Element<'_, Message> {
+        if self.discard.is_none() {
+            return widget::responsive(move |size| {
+                self.view_with_find_space(
+                    content_theme.clone(),
+                    appearance,
+                    caret_preferences,
+                    (size.height < 420.0).then_some((size.height - 136.0).max(32.0)),
+                )
+            })
+            .into();
+        }
+        self.view_with_find_space(content_theme, appearance, caret_preferences, None)
+    }
+
+    fn view_with_find_space(
+        &self,
+        content_theme: Theme,
+        appearance: Appearance,
+        caret_preferences: caret::Preferences,
+        compact_controls_height: Option<f32>,
+    ) -> Element<'_, Message> {
         let available = self.available();
         let inherited = appearance.size;
         let font_size = self.font_size(inherited);
@@ -1122,14 +1181,12 @@ impl EditorWindow {
                 .clip(true)
                 .into()
         } else {
-            let path = text_input("Local file path", &self.path).width(Length::Fill);
+            let path = text_input("Local file path", &self.path)
+                .id(self.path_id.clone())
+                .width(Length::Fill);
             if self.can_set_path() {
                 path.on_input(Message::SetPath)
-                    .on_submit(if available {
-                        Message::Open
-                    } else {
-                        Message::SaveAndClose
-                    })
+                    .on_submit_maybe(available.then_some(Message::Open))
                     .into()
             } else {
                 path.into()
@@ -1213,52 +1270,12 @@ impl EditorWindow {
             .align_y(Alignment::Center)
             .wrap();
 
-        let mut content = column![path, toolbar].spacing(10);
-        if available
-            && is_lua
-            && let Some(completion) = &self.lua_completion
-        {
-            content = content.push(completion.view(Message::ChooseLua, Message::DismissLua));
+        let mut heading = column![path].spacing(10);
+        if let Some(review) = self.close_review_view() {
+            heading = heading.push(review);
+        } else {
+            heading = heading.push(toolbar);
         }
-        if let Some(tools) = self.tools.view() {
-            content = content.push(tools.map(Message::Tools));
-        }
-        if self.find_visible {
-            content = content.push(self.find_view());
-        }
-        if let Some(discard) = &self.discard {
-            let (question, action) = match discard {
-                Discard::Open(_) => (
-                    "Discard unsaved changes and open the selected file?",
-                    "Discard and open",
-                ),
-                Discard::Close => (
-                    "Save changes before closing the editor?",
-                    "Discard and close",
-                ),
-            };
-            let save = (matches!(discard, Discard::Close) && writable).then(|| {
-                button("Save and close").on_press_maybe(
-                    (!self.busy && (self.document.is_some() || !self.path.is_empty()))
-                        .then_some(Message::SaveAndClose),
-                )
-            });
-            let mut choices = row![
-                text(question).width(Length::Fill),
-                button("Keep editing")
-                    .on_press_maybe((!self.busy).then_some(Message::DecideDiscard(false))),
-                button(action).on_press_maybe((!self.busy).then_some(Message::DecideDiscard(true))),
-            ];
-            if let Some(save) = save {
-                choices = choices.push(save);
-            }
-            content = content.push(choices.spacing(8).align_y(Alignment::Center));
-        }
-        content = content.push(
-            row![editor, self.outline_view()]
-                .height(Length::Fill)
-                .spacing(12),
-        );
         let cursor = self.content.cursor().position;
         let column = self
             .content
@@ -1286,20 +1303,88 @@ impl EditorWindow {
         } else {
             text(ending_label).size(13).into()
         };
-        content = content.push(
-            row![
-                text(self.status.as_deref().unwrap_or("UTF-8"))
-                    .size(13)
-                    .width(Length::Fill),
-                text("Line endings").size(13),
-                ending,
-                text(state).size(13),
-            ]
+        let metadata = row![text("Line endings").size(13), ending, text(state).size(13)]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center);
+        // Keep control state when responsive layout moves Find before the toolbar.
+        let mut controls = controls::Controls::new();
+        if compact_controls_height.is_some() && self.find_visible {
+            controls = controls.push("find", self.find_view());
+        }
+        controls = controls.push("heading", container(heading).id(self.close_review_scope()));
+        if available
+            && is_lua
+            && let Some(completion) = &self.lua_completion
+        {
+            controls = controls.push(
+                "completion",
+                completion.view(Message::ChooseLua, Message::DismissLua),
+            );
+        }
+        if self.discard.is_none()
+            && let Some(tools) = self.tools.view()
+        {
+            controls = controls.push("tools", tools.map(Message::Tools));
+        }
+        if self.find_visible && self.discard.is_none() && compact_controls_height.is_none() {
+            controls = controls.push("find", self.find_view());
+        }
+        let metadata = if compact_controls_height.is_some() {
+            controls = controls.push("metadata", metadata);
+            None
+        } else {
+            Some(metadata)
+        };
+        // Retain the same ancestors across the compact-height boundary, too.
+        let content = if self.discard.is_some() {
+            column![controls.spacing(10.0).view()]
+        } else {
+            column![
+                container(
+                    scrollable(controls.spacing(10.0).view())
+                        .id(self.find_controls_id.clone())
+                        .height(Length::Shrink)
+                )
+                .max_height(compact_controls_height.unwrap_or(f32::INFINITY))
+            ]
+            .spacing(if compact_controls_height.is_some() {
+                6
+            } else {
+                10
+            })
+        };
+        let content = if self.discard.is_some() {
+            content.spacing(8)
+        } else {
+            content
+        };
+        let content = content.push(
+            row![editor, self.outline_view()]
+                .height(Length::Fill)
+                .spacing(12),
         );
+        let status = text(self.status.as_deref().unwrap_or("UTF-8"))
+            .size(13)
+            .width(Length::Fill);
+        let content = if self.discard.is_some() {
+            content.push(status)
+        } else if compact_controls_height.is_some() {
+            content.push(container(scrollable(status).height(Length::Shrink)).max_height(32))
+        } else {
+            content.push(
+                row![status, metadata.expect("ordinary footer metadata")]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+        };
         container(content)
-            .padding(12)
+            .padding(if self.discard.is_some() {
+                10
+            } else if compact_controls_height.is_some() {
+                8
+            } else {
+                12
+            })
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
@@ -1417,6 +1502,7 @@ fn editor_key_binding(
     {
         let shifted = event.modifiers.shift();
         let message = match event.key.to_latin(event.physical_key) {
+            Some('s') if !shifted && writable => Some(Message::Save),
             Some('w') if !shifted => Some(Message::RequestClose),
             Some('q') if !shifted => Some(Message::RequestQuit),
             Some('f') if !shifted => Some(Message::ShowFind),
@@ -2478,6 +2564,139 @@ mod tests {
     }
 
     #[test]
+    fn editor_save_key_requires_primary_modifier_focus_and_write_access() {
+        use iced::keyboard::{
+            Key, Modifiers,
+            key::{Code, Physical},
+        };
+
+        let event = text_editor::KeyPress {
+            key: Key::Character("s".into()),
+            modified_key: Key::Character("s".into()),
+            physical_key: Physical::Code(Code::KeyS),
+            modifiers: Modifiers::COMMAND,
+            text: None,
+            status: text_editor::Status::Focused { is_hovered: false },
+        };
+        assert!(matches!(
+            editor_key_binding(event.clone(), 16, true),
+            Some(text_editor::Binding::Custom(Message::Save))
+        ));
+        assert!(editor_key_binding(event.clone(), 16, false).is_none());
+        for modifiers in [
+            Modifiers::empty(),
+            Modifiers::COMMAND | Modifiers::ALT,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+        ] {
+            let mut other = event.clone();
+            other.modifiers = modifiers;
+            assert!(!matches!(
+                editor_key_binding(other, 16, true),
+                Some(text_editor::Binding::Custom(Message::Save))
+            ));
+        }
+        let mut unfocused = event;
+        unfocused.status = text_editor::Status::Hovered;
+        assert!(editor_key_binding(unfocused, 16, true).is_none());
+    }
+
+    #[test]
+    fn editor_primary_save_uses_the_regular_save_and_preserves_conflicting_files() {
+        use iced::futures::{StreamExt, executor::block_on};
+        use iced::keyboard::{
+            self, Key, Location, Modifiers,
+            key::{Code, Physical},
+        };
+        use iced::{Event, Renderer, Size, mouse};
+        use iced_runtime::{Action, UserInterface, user_interface::Cache};
+
+        let directory = TestDirectory::new();
+        let file = directory.0.join("shortcut.txt");
+        for conflict in [false, true] {
+            fs::write(&file, "saved\r\n").unwrap();
+            let (mut editor, _) = EditorWindow::with_file(file.clone());
+            let _ = editor.update(Message::Opened(
+                open_document(&file).map_err(|error| error.to_string()),
+            ));
+            let _ = editor.update(Message::Edit(text_editor::Action::Move(
+                text_editor::Motion::DocumentStart,
+            )));
+            let _ = editor.update(Message::Edit(text_editor::Action::Edit(
+                text_editor::Edit::Insert('!'),
+            )));
+            let draft = editor.content.text();
+            let cursor = editor.content.cursor();
+            if conflict {
+                fs::write(&file, "other writer\n").unwrap();
+            }
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                editor.view(
+                    Theme::Dark,
+                    Appearance {
+                        font: Font::MONOSPACE,
+                        size: 14,
+                        foreground: Rgb::from_hex(0xffffff),
+                        background: Rgb::from_hex(0x000000),
+                    },
+                    caret::Preferences::default(),
+                ),
+                Size::new(520.0, 180.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            let mut focus =
+                iced::advanced::widget::operation::focusable::focus::<()>(editor.editor_id.clone());
+            ui.operate(&renderer, &mut focus);
+            let mut messages = Vec::new();
+            let (_, statuses) = ui.update(
+                &[Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Character("s".into()),
+                    modified_key: Key::Character("s".into()),
+                    physical_key: Physical::Code(Code::KeyS),
+                    location: Location::Standard,
+                    modifiers: Modifiers::COMMAND,
+                    text: Some("s".into()),
+                    repeat: false,
+                })],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            assert_eq!(statuses, [iced::event::Status::Captured]);
+            assert!(matches!(messages.as_slice(), [Message::Save]));
+            drop(ui);
+            let task = editor.update(messages.pop().unwrap());
+            assert!(editor.busy && !editor.may_close());
+            let mut stream = iced_runtime::task::into_stream(task).unwrap();
+            let mut saved = false;
+            while let Some(action) = block_on(stream.next()) {
+                if let Action::Output(message @ Message::Saved(_)) = action {
+                    let _ = editor.update(message);
+                    saved = true;
+                }
+            }
+            assert!(saved && !editor.busy && !editor.may_close());
+            assert_eq!(editor.content.text(), draft);
+            assert_eq!(editor.content.cursor(), cursor);
+            assert_eq!(editor.dirty, conflict);
+            if conflict {
+                assert_eq!(fs::read_to_string(&file).unwrap(), "other writer\n");
+                assert!(
+                    editor
+                        .status
+                        .as_deref()
+                        .unwrap()
+                        .starts_with("Could not save file:")
+                );
+            } else {
+                assert_eq!(fs::read_to_string(&file).unwrap(), "!saved\r\n");
+            }
+        }
+    }
+
+    #[test]
     fn editor_cut_key_requires_focus_and_a_writable_document() {
         use iced::keyboard::{
             Key, Modifiers,
@@ -2503,11 +2722,38 @@ mod tests {
 
     #[test]
     fn editor_zoom_controls_fit_the_minimum_window() {
-        use iced::advanced::{Layout, layout, widget::Tree};
-        use iced::{Renderer, Size, Theme};
+        use iced::advanced::{widget::Operation, widget::operation};
+        use iced::{Rectangle, Renderer, Size, Theme};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        struct Probe {
+            editor: widget::Id,
+            document: Option<Rectangle>,
+            zoom: Vec<(String, Rectangle)>,
+        }
+        impl Operation for Probe {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+            fn focusable(
+                &mut self,
+                id: Option<&widget::Id>,
+                bounds: Rectangle,
+                _: &mut dyn operation::Focusable,
+            ) {
+                if id == Some(&self.editor) {
+                    self.document = Some(bounds);
+                }
+            }
+            fn text(&mut self, _: Option<&widget::Id>, bounds: Rectangle, value: &str) {
+                if ["−", "+", "Reset zoom"].contains(&value) {
+                    self.zoom.push((value.into(), bounds));
+                }
+            }
+        }
 
         let editor = EditorWindow::new();
-        let mut view = editor.view(
+        let view = editor.view(
             Theme::Dark,
             Appearance {
                 font: Font::MONOSPACE,
@@ -2517,23 +2763,22 @@ mod tests {
             },
             caret::Preferences::default(),
         );
-        let mut tree = Tree::new(view.as_widget());
-        let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
-        let limits = layout::Limits::new(Size::ZERO, Size::new(600.0, 320.0));
-        let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
-        let content = Layout::new(&node).children().next().unwrap();
-        let toolbar = content.children().nth(1).unwrap();
-        let controls: Vec<_> = toolbar.children().collect();
-        assert_eq!(controls.len(), 7);
-        assert_eq!(controls[5].children().count(), 4);
-        for control in controls {
-            let bounds = control.bounds();
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let size = Size::new(600.0, 320.0);
+        let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+        let mut probe = Probe {
+            editor: editor.editor_id.clone(),
+            document: None,
+            zoom: Vec::new(),
+        };
+        ui.operate(&renderer, &mut probe);
+        assert_eq!(probe.zoom.len(), 3);
+        for (_, bounds) in probe.zoom {
             assert!(bounds.width > 0.0 && bounds.height > 0.0);
-            assert!(bounds.x >= content.bounds().x);
-            assert!(bounds.x + bounds.width <= content.bounds().x + content.bounds().width);
-            assert!(bounds.y + bounds.height <= toolbar.bounds().y + toolbar.bounds().height);
+            assert!(bounds.x >= 0.0 && bounds.x + bounds.width <= size.width);
+            assert!(bounds.y >= 0.0 && bounds.y + bounds.height <= size.height);
         }
-        assert!(content.children().nth(2).unwrap().bounds().height >= 100.0);
+        assert!(probe.document.unwrap().height >= 100.0);
     }
 
     struct TestDirectory(PathBuf);

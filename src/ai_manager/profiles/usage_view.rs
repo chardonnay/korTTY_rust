@@ -211,15 +211,15 @@ impl Editor {
             loaded.reference == reference && loaded.reset_days == budget.reset_days
         });
         column![
-            reveal.action(
+            reveal.button(
                 Setting::Profile(ProfileSetting::RecordedUsage),
                 button(if self.loading {
                     "Reading recorded usage…"
                 } else {
                     "Refresh recorded usage"
                 })
-                .style(button::secondary)
-                .on_press_maybe((can_load && !self.loading).then_some(Message::LoadUsage))
+                .style(button::secondary),
+                (can_load && !self.loading).then_some(Message::LoadUsage),
             ),
             snapshot.map(|loaded| match &loaded.result {
                 Ok(snapshot) => summary(budget, *snapshot),

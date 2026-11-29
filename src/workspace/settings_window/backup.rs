@@ -345,7 +345,7 @@ impl Workspace {
         .align_y(Alignment::Center)
         .into();
 
-        let (protection, credential_available) = self.backup_protection(draft, id);
+        let (protection, credential_available) = self.backup_protection(draft, dialog);
 
         let interval = policy.interval.unwrap_or(draft.interval);
         let directory = editor.directory_text(draft, policy.directory.as_deref());
@@ -355,6 +355,9 @@ impl Workspace {
             pick_list(Interval::ALL, Some(interval), move |interval| {
                 wrap(id, Edit::Interval(interval))
             })
+            .keyboard_navigation(
+                dialog.control_id(Setting::AutomaticBackup, policy.directory.is_some()),
+            )
             .into()
         };
         let schedule = row![
@@ -433,8 +436,9 @@ impl Workspace {
     fn backup_protection(
         &self,
         draft: &Preferences,
-        id: window::Id,
+        dialog: &Dialog,
     ) -> (Element<'static, Desktop>, bool) {
+        let id = dialog.id;
         let (options, selected, label, manager, open, select, help) = match draft.encryption {
             EncryptionMode::Password => {
                 let (options, selected) = credential_options(
@@ -470,7 +474,8 @@ impl Workspace {
             text("Backup Encryption").width(225),
             pick_list(EncryptionMode::ALL, Some(draft.encryption), move |mode| {
                 wrap(id, Edit::Encryption(mode))
-            }),
+            })
+            .keyboard_navigation(dialog.control_id(Setting::BackupCredential, true)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -479,7 +484,8 @@ impl Workspace {
             pick_list(options, Some(selected), move |choice| wrap(
                 id,
                 select(choice.id)
-            )),
+            ))
+            .keyboard_navigation(iced::widget::Id::new("settings-backup-credential")),
             button(manager)
                 .style(button::secondary)
                 .on_press(wrap(id, open)),

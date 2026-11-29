@@ -46,6 +46,11 @@ pub(crate) struct Pause {
 }
 
 impl Pause {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self::new(Agent::new_with_defaults()).0
+    }
+
     pub(super) fn new(agent: Agent) -> (Self, Arc<AtomicBool>) {
         let requested = Arc::new(AtomicBool::new(false));
         (

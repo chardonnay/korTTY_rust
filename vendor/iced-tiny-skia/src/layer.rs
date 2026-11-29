@@ -1,8 +1,6 @@
 use crate::Primitive;
 use crate::core::renderer::Quad;
-use crate::core::{
-    self, Background, Color, Point, Rectangle, Svg, Transformation,
-};
+use crate::core::{self, Background, Color, Point, Rectangle, Svg, Transformation};
 use crate::graphics::damage;
 use crate::graphics::layer;
 use crate::graphics::text::{Editor, Paragraph, Text};
@@ -34,9 +32,7 @@ fn text_visible_bounds(text: &Text) -> Option<Rectangle> {
                 _ => bounds.x,
             };
             let y = match align_y {
-                core::alignment::Vertical::Center => {
-                    bounds.y - bounds.height / 2.0
-                }
+                core::alignment::Vertical::Center => bounds.y - bounds.height / 2.0,
                 core::alignment::Vertical::Bottom => bounds.y - bounds.height,
                 core::alignment::Vertical::Top => bounds.y,
             };
@@ -125,8 +121,7 @@ impl Layer {
             bounds: Rectangle::new(position, text.bounds) * transformation,
             color,
             size: text.size * transformation.scale_factor(),
-            line_height: text.line_height.to_absolute(text.size)
-                * transformation.scale_factor(),
+            line_height: text.line_height.to_absolute(text.size) * transformation.scale_factor(),
             font: text.font,
             align_x: text.align_x,
             align_y: text.align_y,
@@ -137,11 +132,7 @@ impl Layer {
         self.text.push(Item::Live(text));
     }
 
-    pub fn draw_text_raw(
-        &mut self,
-        raw: graphics::text::Raw,
-        transformation: Transformation,
-    ) {
+    pub fn draw_text_raw(&mut self, raw: graphics::text::Raw, transformation: Transformation) {
         let raw = Text::Raw {
             raw,
             transformation,
@@ -198,8 +189,7 @@ impl Layer {
     ) {
         let image = Image::Raster {
             image: core::Image {
-                border_radius: image.border_radius
-                    * transformation.scale_factor(),
+                border_radius: image.border_radius * transformation.scale_factor(),
                 ..image
             },
             bounds: bounds * transformation,
@@ -274,17 +264,26 @@ impl Layer {
             },
         );
 
+        let text_bounds = |item: &Item<Text>| {
+            item.as_slice()
+                .iter()
+                .filter_map(text_visible_bounds)
+                .map(|bounds| bounds * item.transformation())
+                .collect::<Vec<_>>()
+        };
         let text = damage::diff(
             &previous.text,
             &current.text,
-            |item| {
-                item.as_slice()
-                    .iter()
-                    .filter_map(text_visible_bounds)
-                    .map(|bounds| bounds * item.transformation())
-                    .collect()
-            },
+            &text_bounds,
             |text_a, text_b| {
+                // Inserting a live label can shift a scaled terminal text group.
+                // Each item's damage must use its own coordinate transformation.
+                if text_a.transformation() != text_b.transformation() {
+                    return text_bounds(text_a)
+                        .into_iter()
+                        .chain(text_bounds(text_b))
+                        .collect();
+                }
                 damage::list(
                     text_a.as_slice(),
                     text_b.as_slice(),
@@ -307,13 +306,8 @@ impl Layer {
                             // Editor equality only compares font and dimensions. Parked
                             // tabs keep both buffers alive, so their identities must also
                             // match before retaining the previous frame's pixels.
-                            let same_buffer = match (
-                                editor_a.upgrade(),
-                                editor_b.upgrade(),
-                            ) {
-                                (Some(a), Some(b)) => {
-                                    std::ptr::eq(a.buffer(), b.buffer())
-                                }
+                            let same_buffer = match (editor_a.upgrade(), editor_b.upgrade()) {
+                                (Some(a), Some(b)) => std::ptr::eq(a.buffer(), b.buffer()),
                                 _ => false,
                             };
                             if !same_buffer {
@@ -331,15 +325,13 @@ impl Layer {
             &current.primitives,
             |item| match item {
                 Item::Live(primitive) => vec![primitive.visible_bounds()],
-                Item::Group(primitives, group_bounds, transformation) => {
-                    primitives
-                        .as_slice()
-                        .iter()
-                        .map(Primitive::visible_bounds)
-                        .map(|bounds| bounds * *transformation)
-                        .filter_map(|bounds| bounds.intersection(group_bounds))
-                        .collect()
-                }
+                Item::Group(primitives, group_bounds, transformation) => primitives
+                    .as_slice()
+                    .iter()
+                    .map(Primitive::visible_bounds)
+                    .map(|bounds| bounds * *transformation)
+                    .filter_map(|bounds| bounds.intersection(group_bounds))
+                    .collect(),
                 Item::Cached(_primitives, bounds, _transformation) => {
                     vec![*bounds]
                 }
@@ -477,16 +469,16 @@ impl<T> Item<T> {
     pub fn transformation(&self) -> Transformation {
         match self {
             Item::Live(_) => Transformation::IDENTITY,
-            Item::Group(_, _, transformation)
-            | Item::Cached(_, _, transformation) => *transformation,
+            Item::Group(_, _, transformation) | Item::Cached(_, _, transformation) => {
+                *transformation
+            }
         }
     }
 
     pub fn clip_bounds(&self) -> Rectangle {
         match self {
             Item::Live(_) => Rectangle::INFINITE,
-            Item::Group(_, clip_bounds, _)
-            | Item::Cached(_, clip_bounds, _) => *clip_bounds,
+            Item::Group(_, clip_bounds, _) | Item::Cached(_, clip_bounds, _) => *clip_bounds,
         }
     }
 
@@ -537,8 +529,7 @@ mod tests {
     fn cached_text_respects_its_local_clip() {
         let viewport = Viewport::with_physical_size(Size::new(300, 180), 1.0);
         let full = Rectangle::with_size(viewport.logical_size());
-        let clip =
-            Rectangle::new(Point::new(20.0, 20.0), Size::new(260.0, 60.0));
+        let clip = Rectangle::new(Point::new(20.0, 20.0), Size::new(260.0, 60.0));
         let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
         renderer.reset(full);
         cached_label(
@@ -584,28 +575,14 @@ mod tests {
                 ] {
                     let width = (300.0 * scale) as u32;
                     let height = (220.0 * scale) as u32;
-                    let viewport = Viewport::with_physical_size(
-                        Size::new(width, height),
-                        scale,
-                    );
+                    let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
                     let full = Rectangle::with_size(viewport.logical_size());
-                    let clip = Rectangle::new(
-                        Point::new(20.0, 20.0),
-                        Size::new(260.0, 90.0),
-                    );
-                    let mut renderer =
-                        Renderer::new(Font::DEFAULT, 16.0.into());
+                    let clip = Rectangle::new(Point::new(20.0, 20.0), Size::new(260.0, 90.0));
+                    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
                     renderer.reset(full);
-                    cached_label(
-                        &mut renderer,
-                        Point::new(x, y),
-                        horizontal,
-                        vertical,
-                        clip,
-                    );
+                    cached_label(&mut renderer, Point::new(x, y), horizontal, vertical, clip);
                     let previous = renderer.layers().to_vec();
-                    let mut actual =
-                        tiny_skia::Pixmap::new(width, height).unwrap();
+                    let mut actual = tiny_skia::Pixmap::new(width, height).unwrap();
                     let mut mask = tiny_skia::Mask::new(width, height).unwrap();
                     renderer.draw(
                         &mut actual.as_mut(),
@@ -644,8 +621,7 @@ mod tests {
                         &damage,
                         Color::WHITE,
                     );
-                    let mut expected =
-                        tiny_skia::Pixmap::new(width, height).unwrap();
+                    let mut expected = tiny_skia::Pixmap::new(width, height).unwrap();
                     renderer.draw(
                         &mut expected.as_mut(),
                         &mut mask,
@@ -664,6 +640,92 @@ mod tests {
                         "stale pixels after {horizontal:?}/{vertical:?} scroll at scale {scale}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn text_group_transform_changes_match_a_full_repaint() {
+        use crate::core::text::Paragraph as _;
+
+        let paragraph = Paragraph::with_text(core::Text {
+            content: "Analyze screenshots in this recording",
+            bounds: Size::new(380.0, 30.0),
+            size: 16.0.into(),
+            line_height: core::text::LineHeight::Absolute(20.0.into()),
+            font: Font::DEFAULT,
+            align_x: core::text::Alignment::Left,
+            align_y: alignment::Vertical::Top,
+            shaping: core::text::Shaping::Advanced,
+            wrapping: core::text::Wrapping::None,
+        });
+        for scale in [1.0, 2.0] {
+            let width = (500.0 * scale) as u32;
+            let height = (250.0 * scale) as u32;
+            let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
+            let full = Rectangle::with_size(viewport.logical_size());
+            let frame = |group_scale: Option<f32>| {
+                let text = Text::Paragraph {
+                    paragraph: paragraph.downgrade(),
+                    position: Point::new(36.0, 80.0),
+                    color: Color::BLACK,
+                    clip_bounds: full,
+                    transformation: Transformation::IDENTITY,
+                };
+                let item = match group_scale {
+                    Some(scale) => Item::Group(vec![text], full, Transformation::scale(scale)),
+                    None => Item::Live(text),
+                };
+                Layer {
+                    bounds: full,
+                    text: vec![item],
+                    ..Layer::default()
+                }
+            };
+            for (from, to) in [(Some(0.7), None), (None, Some(1.4))] {
+                let previous = frame(from);
+                let current = frame(to);
+                let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+                let mut actual = tiny_skia::Pixmap::new(width, height).unwrap();
+                let mut mask = tiny_skia::Mask::new(width, height).unwrap();
+                renderer.reset(full);
+                *renderer.layers.current_mut().0 = previous.clone();
+                renderer.draw(
+                    &mut actual.as_mut(),
+                    &mut mask,
+                    &viewport,
+                    &[full],
+                    Color::WHITE,
+                );
+                let damage = damage::group(Layer::damage(&previous, &current), full);
+                renderer.reset(full);
+                *renderer.layers.current_mut().0 = current;
+                renderer.draw(
+                    &mut actual.as_mut(),
+                    &mut mask,
+                    &viewport,
+                    &damage,
+                    Color::WHITE,
+                );
+                let mut expected = tiny_skia::Pixmap::new(width, height).unwrap();
+                renderer.draw(
+                    &mut expected.as_mut(),
+                    &mut mask,
+                    &viewport,
+                    &[full],
+                    Color::WHITE,
+                );
+                assert!(expected.pixels().iter().any(|p| p.red() < 128));
+                assert_eq!(
+                    actual
+                        .pixels()
+                        .iter()
+                        .zip(expected.pixels())
+                        .filter(|(a, b)| a != b)
+                        .count(),
+                    0,
+                    "incremental text differs for {from:?} -> {to:?} at scale {scale}"
+                );
             }
         }
     }

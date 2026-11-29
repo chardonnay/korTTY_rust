@@ -134,6 +134,7 @@ impl Editor {
         &'a self,
         bindings: &'a Bindings,
         id: window::Id,
+        target: Option<&widget::Id>,
     ) -> Element<'a, Desktop> {
         let edit =
             move |message| Desktop::Settings(settings_window::Message::KeyBinding(id, message));
@@ -225,8 +226,11 @@ impl Editor {
         column![
             text("Keyboard Shortcuts").size(18),
             row![
-                text_input("Filter by action, menu or shortcut", &self.filter)
-                    .on_input(move |value| edit(Edit::Filter(value))),
+                crate::settings_search::mark_input(
+                    text_input("Filter by action, menu or shortcut", &self.filter)
+                        .on_input(move |value| edit(Edit::Filter(value))),
+                    target,
+                ),
                 checkbox(self.only_changed)
                     .label("Only changed")
                     .on_toggle(move |value| edit(Edit::OnlyChanged(value))),

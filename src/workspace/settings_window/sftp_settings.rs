@@ -272,6 +272,7 @@ impl Workspace {
                 Some(effective_conflict_default),
                 move |value| Desktop::Settings(Message::SftpConflictDefault(id, value)),
             )
+            .keyboard_navigation(dialog.control_id(Setting::SftpConflictDefault, true))
             .text_size(13)
             .into()
         } else {
@@ -297,9 +298,7 @@ impl Workspace {
         column![
             heading("SFTP Manager Settings"),
             highlighted(dialog, Setting::SftpIdle,
-                checkbox(preferences.sftp_idle_minutes.is_some()).label(Setting::SftpIdle.label())
-                    .text_size(13)
-                    .on_toggle(move |enabled| Desktop::Settings(Message::SftpIdleEnabled(id, enabled)))),
+                dialog.toggle_with(Setting::SftpIdle, preferences.sftp_idle_minutes.is_some(), Some(move |enabled| Desktop::Settings(Message::SftpIdleEnabled(id, enabled))), true, Some(13))),
             dialog.sftp_numbers.view(dialog, Number::Idle, conflict_policy),
             help("Applies to detached windows and tabs. A project timeout takes precedence. Active transfers, reviews and remote editors keep the connection open."),
             rule::horizontal(1),
@@ -310,13 +309,9 @@ impl Workspace {
                 conflict_lock_reason.map(help),
             ].spacing(5)),
             highlighted(dialog, Setting::SftpResume,
-                checkbox(preferences.sftp_resume_partial_transfers).label(Setting::SftpResume.label())
-                    .text_size(13)
-                    .on_toggle_maybe(allowed.then_some(move |enabled| Desktop::Settings(Message::SftpResume(id, enabled))))),
+                dialog.toggle_with(Setting::SftpResume, preferences.sftp_resume_partial_transfers, allowed.then_some(move |enabled| Desktop::Settings(Message::SftpResume(id, enabled))), true, Some(13))),
             highlighted(dialog, Setting::SftpKeepPartial,
-                checkbox(preferences.sftp_keep_partial_on_cancel).label(Setting::SftpKeepPartial.label())
-                    .text_size(13)
-                    .on_toggle_maybe((allowed && preferences.sftp_resume_partial_transfers).then_some(move |enabled| Desktop::Settings(Message::SftpKeepPartial(id, enabled))))),
+                dialog.toggle_with(Setting::SftpKeepPartial, preferences.sftp_keep_partial_on_cancel, (allowed && preferences.sftp_resume_partial_transfers).then_some(move |enabled| Desktop::Settings(Message::SftpKeepPartial(id, enabled))), true, Some(13))),
             (!allowed).then(|| help("File transfers are disabled by policy.")),
             (allowed && cap < crate::sftp_window::parallel::MAX_PARALLEL).then(|| help(format!("Organization limit · {cap} parallel {}", if cap == 1 { "transfer" } else { "transfers" }))),
             help("Attached SSH sessions use at most two transfer lanes. Transfers to the same destination stay ordered. Turning off resume releases retained partial transfers."),

@@ -7,7 +7,7 @@ use kortty_vault::Secret;
 
 use crate::clipboard_policy::{ClipboardPolicy, ServerAccess};
 use crate::connection_store::{ActiveAuth, Auth, Connection, SavedLogin, Store};
-use crate::scheduler_window::{ConnectionRef, SharedAuth, SshCommand};
+use crate::scheduler_window::{ConnectionRef, SshCommand};
 use crate::ssh_connection;
 use crate::ssh_dialog::{LoginTarget, Password, TemporaryKey};
 use crate::ssh_key_catalog::Catalog;
@@ -113,6 +113,24 @@ impl TemporaryKeys<'_> {
 }
 
 impl Credentials {
+    pub(crate) fn resolve_agent(
+        reference: &ConnectionRef,
+        store: &Store,
+        server_access: &ServerAccess,
+        secret: impl FnMut(&str, Kind, &LoginTarget) -> Result<Secret, &'static str>,
+    ) -> Result<Self, &'static str> {
+        let connection = reference.saved_connection(store)?;
+        Self::resolve_current(
+            reference.clone(),
+            &connection,
+            false,
+            &mut None,
+            server_access,
+            secret,
+            None,
+        )
+    }
+
     pub(super) fn shared_reference(&self) -> Option<&ConnectionRef> {
         self.reference.shared_identity().map(|_| &self.reference)
     }
@@ -329,23 +347,7 @@ impl Credentials {
         server_access: &ServerAccess,
         secret: impl FnMut(&str, Kind, &LoginTarget) -> Result<Secret, &'static str>,
     ) -> Result<Self, &'static str> {
-        reference.require_shared_route(entry)?;
-        if store.teamwork_requires_isolation(entry) {
-            return Err("This Teamwork connection requires isolation unavailable to jobs.");
-        }
-        let mut current = entry.connection.clone();
-        // This temporary login carries the resolved level of the reviewed shared route.
-        current.inherit_isolation = false;
-        current.login.endpoint = reference.target.clone();
-        current.jump = reference.shared_jump_login(entry, store)?.cloned();
-        current.login.auth = match reference.shared_auth() {
-            Some(SharedAuth::Password { credential }) => Auth::VaultPassword(credential.clone()),
-            Some(SharedAuth::Key { id, .. }) => Auth::StoredKey(*id),
-            None => {
-                return Err("Local authentication for this Teamwork connection is unavailable.");
-            }
-        };
-        current.login.keyboard_interactive = false;
+        let current = reference.shared_connection(entry, store)?;
         Self::resolve_current(
             reference.clone(),
             &current,

@@ -4,6 +4,235 @@ use iced::futures::{StreamExt, executor::block_on};
 
 use super::*;
 
+fn editor_review_focus(task: Task<Message>, expected: window::Id) -> Profile {
+    let mut stream = iced_runtime::task::into_stream(task).expect("review must request focus");
+    while let Some(action) = block_on(stream.next()) {
+        if let iced_runtime::Action::Output(Message::ConnectionEditor(
+            id,
+            message @ Profile::FocusPrompt(_),
+        )) = action
+        {
+            assert_eq!(id, expected);
+            return message;
+        }
+    }
+    panic!("expected focus for the editor's own review");
+}
+
+#[test]
+fn editor_quit_review_uses_its_current_owner_and_rejects_old_discard_actions() {
+    use crate::connection_window::PromptAction;
+    let profile = crate::snippets::tests::Profile::new();
+    let path = profile.0.join("connections.json");
+    let mut workspace = Workspace::default();
+    let (first, _) = workspace.open_window(false);
+    let (second, _) = workspace.open_window(false);
+    let (a, _) =
+        workspace.install_connection_manager(first, ConnectionWindow::open(path.clone()).unwrap());
+    let (b, _) =
+        workspace.install_connection_manager(second, ConnectionWindow::open(path.clone()).unwrap());
+    let _ = workspace.update_connections(a, Profile::New);
+    let _ = workspace.update_connections(b, Profile::New);
+    let editor_a = workspace.connection_managers[&a].editor.unwrap();
+    let editor_b = workspace.connection_managers[&b].editor.unwrap();
+    let _ =
+        workspace.update_connection_editor(editor_a, Profile::Edit(Edit::Name("Unsaved A".into())));
+    let Profile::FocusPrompt(old) =
+        editor_review_focus(workspace.request_profile_quit().unwrap(), editor_a)
+    else {
+        unreachable!()
+    };
+    assert_eq!(workspace.quit_waiting_profile, Some(a));
+    let _ = workspace.update_connection_editor(
+        editor_b,
+        Profile::PromptAction(old.clone(), PromptAction::DiscardAndClose),
+    );
+    assert!(!workspace.connection_managers[&a].closing);
+    assert!(!workspace.connection_managers[&b].closing);
+    assert_eq!(workspace.quit_waiting_profile, Some(a));
+    let _ = workspace.update_connection_editor(
+        editor_a,
+        Profile::PromptAction(old.clone(), PromptAction::KeepEditing),
+    );
+    assert!(workspace.quit_waiting_profile.is_none());
+    let Profile::FocusPrompt(fresh) =
+        editor_review_focus(workspace.request_profile_quit().unwrap(), editor_a)
+    else {
+        unreachable!()
+    };
+    assert_ne!(old, fresh);
+    let _ = workspace.update_connection_editor(
+        editor_a,
+        Profile::PromptAction(old, PromptAction::DiscardAndClose),
+    );
+    assert!(!workspace.connection_managers[&a].closing);
+    let _ = workspace.update_connection_editor(
+        editor_a,
+        Profile::PromptAction(fresh, PromptAction::DiscardAndClose),
+    );
+    assert!(workspace.connection_managers[&a].closing);
+    assert!(!workspace.connection_managers[&b].closing);
+    assert!(workspace.connection_editor_title(editor_b).is_some());
+    assert!(Store::open(path).unwrap().connections().is_empty());
+}
+
+#[test]
+fn tunnel_child_defers_editor_quit_review_and_preserves_the_parent_draft() {
+    use crate::connection_window::{
+        PromptAction,
+        tunnels::{Event, Request},
+    };
+    let profile = crate::snippets::tests::Profile::new();
+    let path = profile.0.join("connections.json");
+    let mut store = Store::open(path.clone()).unwrap();
+    let target = seed(&mut store, "Stored target");
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let (manager, _) =
+        workspace.install_connection_manager(owner, ConnectionWindow::open(path.clone()).unwrap());
+    let _ = workspace.update_connections(manager, Profile::EditSelected);
+    let editor = workspace.connection_managers[&manager].editor.unwrap();
+    let _ = workspace
+        .update_connection_editor(editor, Profile::Edit(Edit::Name("Unsaved target".into())));
+    let _ = workspace.update_connection_editor(
+        editor,
+        Profile::Edit(Edit::Page(crate::connection_window::Page::Tunnels)),
+    );
+    let _ = workspace.update_connection_editor(editor, Profile::OpenTunnelEditor(Request::Add));
+    let child = workspace.tunnel_for_connection_editor(editor).unwrap();
+    assert!(workspace.request_profile_quit().is_some());
+    assert!(workspace.quit_waiting_profile.is_none());
+    assert!(
+        iced_runtime::task::into_stream(
+            workspace.connection_managers[&manager]
+                .window
+                .queue_prompt_focus()
+        )
+        .is_none()
+    );
+    let _ = workspace.update_tunnel_editor(child, Event::Cancel);
+    let _ = workspace.finish_placed_dialog_closed(child);
+    let _ = workspace.connection_window_closed(child);
+    let Profile::FocusPrompt(token) =
+        editor_review_focus(workspace.request_profile_quit().unwrap(), editor)
+    else {
+        unreachable!()
+    };
+    let _ = workspace.update_connection_editor(
+        editor,
+        Profile::PromptAction(token, PromptAction::KeepEditing),
+    );
+    assert!(workspace.connection_editor_title(editor).is_some());
+    assert!(!workspace.connection_managers[&manager].editor_closing);
+    assert!(workspace.request_profile_quit().is_some());
+    let stored = Store::open(path).unwrap();
+    assert_eq!(stored.get(target).unwrap().name, "Stored target");
+    assert!(stored.get(target).unwrap().tunnels.is_empty());
+}
+
+#[test]
+fn stale_manager_discard_does_not_close_a_renewed_review() {
+    use crate::connection_window::PromptAction;
+    let profile = crate::snippets::tests::Profile::new();
+    let path = profile.0.join("connections.json");
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let (manager, _) =
+        workspace.install_connection_manager(owner, ConnectionWindow::open(path.clone()).unwrap());
+    let _ = workspace.update_connections(manager, Profile::NewGroup);
+    let _ = workspace.update_connections(manager, Profile::GroupName("Unsaved folder".into()));
+    let mut first =
+        iced_runtime::task::into_stream(workspace.close_profile_tool(manager, false)).unwrap();
+    let Some(iced_runtime::Action::Output(Message::Connections(_, Profile::FocusPrompt(old)))) =
+        block_on(first.next())
+    else {
+        panic!("close review must request its own focus");
+    };
+    let _ = workspace.update_connections(
+        manager,
+        Profile::PromptAction(old.clone(), PromptAction::KeepEditing),
+    );
+    let mut second =
+        iced_runtime::task::into_stream(workspace.close_profile_tool(manager, false)).unwrap();
+    let Some(iced_runtime::Action::Output(Message::Connections(_, Profile::FocusPrompt(fresh)))) =
+        block_on(second.next())
+    else {
+        panic!("renewed close review must request fresh focus");
+    };
+    assert_ne!(old, fresh);
+    assert!(
+        iced_runtime::task::into_stream(workspace.update_connections(
+            manager,
+            Profile::PromptAction(old, PromptAction::DiscardAndClose)
+        ))
+        .is_none()
+    );
+    assert!(!workspace.connection_managers[&manager].closing);
+    let _ = workspace.update_connections(
+        manager,
+        Profile::PromptAction(fresh, PromptAction::DiscardAndClose),
+    );
+    assert!(workspace.connection_managers[&manager].closing);
+    assert!(!Store::open(path).unwrap().has_group("Unsaved folder"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn manager_native_find_stays_with_its_window_and_respects_drafts_and_children() {
+    let profile = crate::snippets::tests::Profile::new();
+    let path = profile.0.join("connections.json");
+    let mut store = Store::open(path.clone()).unwrap();
+    seed(&mut store, "Find target");
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let (manager, _) =
+        workspace.install_connection_manager(owner, ConnectionWindow::open(path).unwrap());
+    assert_eq!(workspace.native_connection_find_enabled(owner), None);
+    assert_eq!(
+        workspace.native_connection_find_enabled(manager),
+        Some(true)
+    );
+    workspace.native_focused_window = Some(manager);
+    let find = workspace.native_menu(super::super::chrome::Action::Find as u16);
+    let mut stream = iced_runtime::task::into_stream(find).unwrap();
+    let mut count = 0;
+    while let Some(action) = block_on(stream.next()) {
+        assert!(matches!(action, iced_runtime::Action::Widget(_)));
+        count += 1;
+    }
+    assert_eq!(count, 1);
+    let _ = workspace.update_connections(manager, Profile::NewGroup);
+    assert_eq!(
+        workspace.native_connection_find_enabled(manager),
+        Some(false)
+    );
+    assert!(
+        iced_runtime::task::into_stream(
+            workspace.native_menu(super::super::chrome::Action::Find as u16)
+        )
+        .is_none()
+    );
+    let _ = workspace.update_connections(manager, Profile::CancelGroup);
+    assert_eq!(
+        workspace.native_connection_find_enabled(manager),
+        Some(true)
+    );
+    let _ = workspace.update_connections(manager, Profile::EditSelected);
+    let editor = workspace.connection_managers[&manager].editor.unwrap();
+    assert_eq!(
+        workspace.native_connection_find_enabled(manager),
+        Some(false)
+    );
+    assert_eq!(workspace.native_connection_find_enabled(editor), None);
+    workspace.native_focused_window = Some(editor);
+    assert!(
+        iced_runtime::task::into_stream(
+            workspace.native_menu(super::super::chrome::Action::Find as u16)
+        )
+        .is_none()
+    );
+}
+
 impl Workspace {
     pub(in crate::workspace) fn replace_saved_temporary_key_for_test(
         &mut self,

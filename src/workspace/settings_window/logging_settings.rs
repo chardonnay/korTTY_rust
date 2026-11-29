@@ -2,9 +2,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{
-    Row, button, checkbox, column, pick_list, row, rule, scrollable, text, text_input,
-};
+use iced::widget::{Row, button, column, pick_list, row, rule, scrollable, text, text_input};
 use iced::{Alignment, Element, Length, Task, window};
 
 use crate::app_logging;
@@ -642,12 +640,11 @@ impl Workspace {
             .journal_clickable_links
             .unwrap_or(settings.clickable_links);
         let links: Row<'_, Desktop> = row![
-            checkbox(links_editable && links)
-                .label(Setting::JournalClickableLinks.label())
-                .on_toggle_maybe(
-                    links_editable
-                        .then_some(move |value| wrap(id, Edit::JournalClickableLinks(value)))
-                ),
+            dialog.toggle_maybe(
+                Setting::JournalClickableLinks,
+                links_editable && links,
+                links_editable.then_some(move |value| wrap(id, Edit::JournalClickableLinks(value)))
+            ),
             (!links_allowed).then(|| text("Managed by policy").size(13)),
         ]
         .spacing(8)
@@ -684,15 +681,13 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::JournalAiSummaries,
-                checkbox(
+                dialog.toggle_maybe(
+                    Setting::JournalAiSummaries,
                     dialog
                         .logging
                         .journal_ai_summaries
                         .or(dialog.draft.preferences.journal_ai.summaries_enabled)
-                        .unwrap_or(true)
-                )
-                .label(Setting::JournalAiSummaries.label())
-                .on_toggle_maybe(
+                        .unwrap_or(true),
                     topic_ai_settings::allowed(&self.clipboard.policy)
                         .then_some(move |enabled| wrap(id, Edit::JournalAiSummaries(enabled)))
                 ),
@@ -716,9 +711,7 @@ impl Workspace {
             dialog,
             Setting::JournalAiProfile,
             column![
-                checkbox(editable && editor.journal_ai_enabled.unwrap_or(saved.enabled))
-                    .label(Setting::JournalAiProfile.label())
-                    .on_toggle_maybe(editable.then_some(move |value| wrap(id, Edit::JournalAiEnabled(value)))),
+                dialog.toggle_with(Setting::JournalAiProfile, editable && editor.journal_ai_enabled.unwrap_or(saved.enabled), editable.then_some(move |value| wrap(id, Edit::JournalAiEnabled(value))), !local_fields_editable, None),
                 row![
                     text("Local model server").width(190),
                     dialog.reveal_input(
@@ -765,22 +758,22 @@ impl Workspace {
             .or(saved.screenshot_analysis_enabled)
             .unwrap_or(true);
         let image: Row<'_, Desktop> = row![
-            checkbox(allowed && vision)
-                .label(Setting::JournalVision.label())
-                .on_toggle_maybe(
-                    edit_vision.then_some(move |value| wrap(id, Edit::JournalVisionEnabled(value)))
-                ),
+            dialog.toggle_maybe(
+                Setting::JournalVision,
+                allowed && vision,
+                edit_vision.then_some(move |value| wrap(id, Edit::JournalVisionEnabled(value)))
+            ),
             (!allowed).then(|| text("Unavailable under the current policy").size(13)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         let automatic: Row<'_, Desktop> = row![
-            checkbox(allowed && automatic)
-                .label(Setting::JournalAutomaticVision.label())
-                .on_toggle_maybe(
-                    edit_automatic
-                        .then_some(move |value| wrap(id, Edit::JournalAutomaticVision(value)))
-                ),
+            dialog.toggle_maybe(
+                Setting::JournalAutomaticVision,
+                allowed && automatic,
+                edit_automatic
+                    .then_some(move |value| wrap(id, Edit::JournalAutomaticVision(value)))
+            ),
             managed
                 .is_some()
                 .then(|| text("Managed by policy").size(13)),
@@ -792,9 +785,7 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::JournalScreenshotAnalysis,
-                checkbox(allowed && screenshot_analysis)
-                    .label(Setting::JournalScreenshotAnalysis.label())
-                    .on_toggle_maybe(allowed.then_some(move |enabled| wrap(id, Edit::JournalScreenshotAnalysis(enabled)))),
+                dialog.toggle_maybe(Setting::JournalScreenshotAnalysis, allowed && screenshot_analysis, allowed.then_some(move |enabled| wrap(id, Edit::JournalScreenshotAnalysis(enabled)))),
             ),
             highlighted(dialog, Setting::JournalAutomaticVision, automatic),
             text("Automatic analysis is on by default. With image input enabled for a local profile, it adds a description and tags to new screenshots. You can turn it off here or for the current recording.").size(13),

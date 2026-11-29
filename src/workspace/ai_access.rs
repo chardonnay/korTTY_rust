@@ -648,6 +648,20 @@ impl Workspace {
         key: &Key,
         modifiers: Modifiers,
     ) -> Option<Task<Desktop>> {
+        if self.ai_manager.child == Some(id) {
+            let dialog = &self.ai_manager.surface.as_ref()?.1;
+            return if *key == Key::Named(Named::Tab)
+                && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
+            {
+                dialog.focus_child_next(modifiers.shift()).map(|task| {
+                    task.map(move |event| {
+                        Desktop::AiManager(Message::ChildDialog(id, Box::new(event)))
+                    })
+                })
+            } else {
+                None
+            };
+        }
         let target = self.ai_manager_id()?;
         if target != id && self.active_ai_manager_tab(id) != Some(target) {
             return None;
@@ -661,7 +675,7 @@ impl Workspace {
         if *key == Key::Named(Named::Tab) && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
         {
             return dialog
-                .focus_general_next(modifiers.shift())
+                .focus_next(modifiers.shift())
                 .map(|task| task.map(move |event| wrap(target, event)));
         }
         let event = if *key == Key::Named(Named::Escape) {
@@ -1288,11 +1302,265 @@ mod tests {
     }
 
     #[test]
+    fn local_models_tab_navigation_is_scoped_to_the_active_window_or_hosted_tab() {
+        use crate::settings_search::test_input;
+        use iced::{Font, Renderer};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+        for hosted in [false, true] {
+            let profile = crate::snippets::tests::Profile::new();
+            let mut workspace = Workspace::default();
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let (owner, _) = workspace.open_window(false);
+            let (other, _) = workspace.open_window(false);
+            let mut dialog = Dialog::new(
+                Arc::clone(&workspace.ai_manager.config),
+                profile.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            let _ = dialog.update(ai_manager::Message::Search("Recommended model role".into()));
+            let reveal = dialog.update(ai_manager::Message::SearchChoose);
+            let _ = workspace.open_ai_manager_surface(owner, dialog);
+            let id = workspace.ai_manager_id().unwrap();
+            let tab = Key::Named(Named::Tab);
+            assert!(
+                workspace
+                    .ai_manager_shortcut(other, &tab, Modifiers::empty())
+                    .is_none()
+            );
+            let focus = workspace
+                .ai_manager_shortcut(if hosted { owner } else { id }, &tab, Modifiers::empty())
+                .unwrap();
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                workspace.ai_manager_view(id).unwrap(),
+                Size::new(800.0, 550.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut ui, &renderer, reveal.map(move |event| wrap(id, event)));
+            test_input::apply(&mut ui, &renderer, focus);
+            let messages =
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+            assert!(messages.is_empty());
+            let messages =
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+            assert!(
+                matches!(messages.as_slice(), [Desktop::AiManager(Message::Dialog(target,event))] if *target==id && matches!(event.as_ref(), ai_manager::Message::Local(_)))
+            );
+        }
+    }
+
+    #[test]
+    fn native_ai_child_tab_targets_only_its_review_and_keeps_the_child_message_route() {
+        use crate::settings_search::test_input;
+        use iced::{Font, Renderer};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+        for (hosted, knowledge) in [(false, false), (true, false), (false, true), (true, true)] {
+            let profile = crate::snippets::tests::Profile::new();
+            let mut workspace = Workspace::default();
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let (owner, _) = workspace.open_window(false);
+            let (other, _) = workspace.open_window(false);
+            let mut dialog = Dialog::new(
+                Arc::clone(&workspace.ai_manager.config),
+                profile.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            if knowledge {
+                dialog.open_knowledge_form_for_test();
+            } else {
+                dialog.open_runtime_review_for_test();
+            }
+            let _ = workspace.open_ai_manager_surface(owner, dialog);
+            let manager = workspace.ai_manager_id().unwrap();
+            let _ = workspace.open_ai_manager_child(manager);
+            let child = workspace.ai_manager.child.unwrap();
+            let tab = Key::Named(Named::Tab);
+            assert!(
+                workspace
+                    .ai_manager_shortcut(other, &tab, Modifiers::empty())
+                    .is_none()
+            );
+            assert!(
+                workspace
+                    .ai_manager_shortcut(
+                        if hosted { owner } else { manager },
+                        &tab,
+                        Modifiers::empty()
+                    )
+                    .is_none()
+            );
+            let focus = workspace
+                .ai_manager_shortcut(child, &tab, Modifiers::SHIFT)
+                .unwrap();
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                workspace.ai_manager_view(child).unwrap(),
+                Size::new(490.0, 212.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut ui, &renderer, focus);
+            let messages =
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+            assert!(
+                matches!(messages.as_slice(),[Desktop::AiManager(Message::ChildDialog(target,event))] if *target==child && matches!(event.as_ref(),ai_manager::Message::Local(_)))
+            );
+            drop(ui);
+            let Desktop::AiManager(event) = messages.into_iter().next().unwrap() else {
+                unreachable!()
+            };
+            let _ = workspace.update_ai_manager(event);
+            assert!(workspace.ai_manager.child.is_none());
+            assert!(
+                workspace
+                    .ai_manager
+                    .surface
+                    .as_ref()
+                    .unwrap()
+                    .1
+                    .runtime_review_title()
+                    .is_none()
+            );
+            assert!(
+                workspace
+                    .ai_manager
+                    .surface
+                    .as_ref()
+                    .unwrap()
+                    .1
+                    .knowledge_settings_title()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn repair_tab_navigation_keeps_the_manager_route_and_can_cancel_its_worker() {
+        use crate::settings_search::test_input;
+        use iced::{Font, Renderer};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+        for hosted in [false, true] {
+            let profile = crate::snippets::tests::Profile::new();
+            let mut workspace = Workspace::default();
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let (owner, _) = workspace.open_window(false);
+            let (other, _) = workspace.open_window(false);
+            let mut dialog = Dialog::new(
+                Arc::clone(&workspace.ai_manager.config),
+                profile.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            let requested = dialog.open_backend_repair_for_test();
+            let _ = workspace.open_ai_manager_surface(owner, dialog);
+            let manager = workspace.ai_manager_id().unwrap();
+            let tab = Key::Named(Named::Tab);
+            assert!(
+                workspace
+                    .ai_manager_shortcut(other, &tab, Modifiers::empty())
+                    .is_none()
+            );
+            let focus = workspace
+                .ai_manager_shortcut(if hosted { owner } else { manager }, &tab, Modifiers::SHIFT)
+                .unwrap();
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                workspace.ai_manager_view(manager).unwrap(),
+                Size::new(760.0, 480.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut ui, &renderer, focus);
+            let messages =
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+            assert!(
+                matches!(messages.as_slice(),[Desktop::AiManager(Message::Dialog(id,event))] if *id==manager && matches!(event.as_ref(),ai_manager::Message::Local(_)))
+            );
+            drop(ui);
+            let Desktop::AiManager(event) = messages.into_iter().next().unwrap() else {
+                unreachable!()
+            };
+            let _ = workspace.update_ai_manager(event);
+            assert!(requested.load(std::sync::atomic::Ordering::Acquire));
+            assert!(workspace.ai_manager.surface.is_some());
+        }
+    }
+
+    #[test]
+    fn wizard_tab_cycles_in_its_manager_and_preserves_the_window_or_hosted_message_route() {
+        use crate::settings_search::test_input;
+        use iced::{Font, Renderer};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+        for hosted in [false, true] {
+            let profile = crate::snippets::tests::Profile::new();
+            let mut workspace = Workspace::default();
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let (owner, _) = workspace.open_window(false);
+            let (other, _) = workspace.open_window(false);
+            let mut dialog = Dialog::new(
+                Arc::clone(&workspace.ai_manager.config),
+                profile.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            dialog.open_profile_wizard_for_test();
+            let _ = workspace.open_ai_manager_surface(owner, dialog);
+            let manager = workspace.ai_manager_id().unwrap();
+            let tab = Key::Named(Named::Tab);
+            assert!(
+                workspace
+                    .ai_manager_shortcut(other, &tab, Modifiers::empty())
+                    .is_none()
+            );
+            let target = if hosted { owner } else { manager };
+            let next = workspace
+                .ai_manager_shortcut(target, &tab, Modifiers::SHIFT)
+                .unwrap();
+            let cancel = workspace
+                .ai_manager_shortcut(target, &tab, Modifiers::SHIFT)
+                .unwrap();
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                workspace.ai_manager_view(manager).unwrap(),
+                Size::new(800.0, 550.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut ui, &renderer, next);
+            test_input::apply(&mut ui, &renderer, cancel);
+            let messages =
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+            assert!(
+                matches!(messages.as_slice(),[Desktop::AiManager(Message::Dialog(id,event))] if *id==manager && matches!(event.as_ref(), ai_manager::Message::Profiles(_)))
+            );
+            drop(ui);
+            let Desktop::AiManager(event) = messages.into_iter().next().unwrap() else {
+                unreachable!()
+            };
+            let _ = workspace.update_ai_manager(event);
+            assert!(workspace.ai_manager.surface.is_some());
+            assert!(
+                !workspace
+                    .ai_manager
+                    .surface
+                    .as_ref()
+                    .unwrap()
+                    .1
+                    .profile_wizard_open()
+            );
+        }
+    }
+
+    #[test]
     fn ai_manager_wizard_escape_cancels_from_focused_input_in_window_and_tab() {
-        use iced::advanced::{
-            clipboard,
-            widget::operation::{self, Operation, focusable},
-        };
+        use iced::advanced::clipboard;
         use iced::keyboard::{self, Location, key};
         use iced::{Event, Font, Renderer, event, mouse};
         use iced_runtime::{UserInterface, user_interface::Cache};
@@ -1322,6 +1590,8 @@ mod tests {
             );
             let _ = dialog.update(ai_manager::Message::Timeout("12".into()));
             dialog.open_profile_wizard_for_test();
+            let _ = dialog.update(ai_manager::Message::Search("API endpoint".into()));
+            let focus = dialog.update(ai_manager::Message::SearchChoose);
             let _ = workspace.open_ai_manager_surface(owner, dialog);
             let id = workspace.ai_manager_id().unwrap();
             let escape = Key::Named(Named::Escape);
@@ -1338,15 +1608,11 @@ mod tests {
                     Cache::default(),
                     &mut renderer,
                 );
-                // The wizard search precedes the first form input in tab order.
-                for _ in 0..2 {
-                    let mut focus = focusable::focus_next();
-                    interface.operate(&renderer, &mut focus);
-                    let operation::Outcome::Chain(mut focus) = focus.finish() else {
-                        panic!("expected the focus-next operation to select an input");
-                    };
-                    interface.operate(&renderer, focus.as_mut());
-                }
+                crate::settings_search::test_input::apply(
+                    &mut interface,
+                    &renderer,
+                    focus.map(move |event| wrap(id, event)),
+                );
                 let mut messages = Vec::new();
                 let (_, statuses) = interface.update(
                     &[

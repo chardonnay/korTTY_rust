@@ -289,6 +289,8 @@ impl Editor {
                 reveal,
                 ProfileSetting::Tokenizer,
                 choice(
+                    reveal,
+                    ProfileSetting::Tokenizer,
                     local_ai::Tokenizer::ALL,
                     profile.tokenizer,
                     editable,
@@ -447,7 +449,16 @@ impl Editor {
             profile
                 .policy_auto_problem()
                 .map(|problem| text(problem).size(13).wrapping(text::Wrapping::WordOrGlyph)),
-            reveal.wrap(Setting::Profile(ProfileSetting::Default), is_default),
+            reveal.wrap(
+                Setting::Profile(ProfileSetting::Default),
+                reveal.keyboard_action(
+                    Setting::Profile(ProfileSetting::Default),
+                    is_default,
+                    (actions_allowed && self.can_set_default(id))
+                        .then_some(Message::SetDefault(id)),
+                    false
+                )
+            ),
             self.usage.recorded(profile, can_read_usage, reveal),
             form_lock.map(|notice| text(notice).size(13)),
             self.status.as_deref().map(|status| text(status).size(13)),
@@ -458,14 +469,16 @@ impl Editor {
         } else {
             ("Test connection", Message::Test)
         };
-        let action = button(label)
-            .style(button::secondary)
-            .on_press_maybe((actions_allowed && action_enabled).then_some(message));
+        let action = reveal.button(
+            Setting::ProfileAction(target),
+            button(label).style(button::secondary),
+            (actions_allowed && action_enabled).then_some(message),
+        );
         column![
             scrollable(details)
                 .id(reveal.viewport.clone())
                 .height(Length::Fill),
-            reveal.action(Setting::ProfileAction(target), action),
+            action,
         ]
         .spacing(10)
     }
@@ -506,8 +519,18 @@ impl Editor {
                 Setting::Profile(ProfileSetting::Name),
                 reveal.input(Setting::Profile(ProfileSetting::Name), editable, name),
             ),
-            (!profile.is_cli())
-                .then(|| reveal.action(Setting::Profile(ProfileSetting::Default), is_default)),
+            (!profile.is_cli()).then(|| {
+                reveal.action(
+                    Setting::Profile(ProfileSetting::Default),
+                    reveal.keyboard_action(
+                        Setting::Profile(ProfileSetting::Default),
+                        is_default,
+                        (editable && self.can_set_default(profile.id))
+                            .then_some(Message::SetDefault(profile.id)),
+                        false,
+                    ),
+                )
+            }),
         );
         let form = match self.section {
             Section::Connection => self.connection(profile, editable, reveal),
@@ -527,17 +550,15 @@ impl Editor {
         let actions = if self.deleting {
             row![
                 text("Remove this profile from the draft?").width(Length::Fill),
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(ProfileAction::CancelDelete),
-                    button("Cancel")
-                        .style(button::secondary)
-                        .on_press(Message::CancelDelete)
+                    button("Cancel").style(button::secondary),
+                    Some(Message::CancelDelete),
                 ),
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(ProfileAction::ConfirmDelete),
-                    button("Remove profile")
-                        .style(button::danger)
-                        .on_press_maybe(editable.then_some(Message::ConfirmDelete))
+                    button("Remove profile").style(button::danger),
+                    editable.then_some(Message::ConfirmDelete),
                 ),
             ]
         } else {
@@ -547,18 +568,17 @@ impl Editor {
                 (ProfileAction::TestConnection, "Test connection")
             };
             row![
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(target),
-                    dialog_design::secondary_action(label).on_press_maybe(
-                        self.can_reveal_profile_action(target, editable)
-                            .then_some(Message::Test)
-                    )
+                    dialog_design::secondary_action(label),
+                    self.can_reveal_profile_action(target, editable)
+                        .then_some(Message::Test),
                 ),
                 space::horizontal(),
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(ProfileAction::Delete),
-                    dialog_design::secondary_action("Delete")
-                        .on_press_maybe(editable.then_some(Message::Delete))
+                    dialog_design::secondary_action("Delete"),
+                    editable.then_some(Message::Delete),
                 ),
                 dialog_design::secondary_action("Save")
                     .on_press_maybe(editable.then_some(Message::Save)),
@@ -591,11 +611,10 @@ impl Editor {
                     text(profile.connection_mode.to_string())
                 ),
                 self.imported_model_notice(profile, source.as_str()),
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(ProfileAction::ChooseImportedModel),
-                    button("Choose local model…")
-                        .style(button::secondary)
-                        .on_press(Message::Section(Section::Model))
+                    button("Choose local model…").style(button::secondary),
+                    Some(Message::Section(Section::Model)),
                 ),
             ]
             .spacing(10)
@@ -603,6 +622,8 @@ impl Editor {
         }
         let mode = if mlx_runtime::supported() || profile.is_mlx() {
             choice(
+                reveal,
+                ProfileSetting::Connection,
                 ConnectionMode::WITH_MLX,
                 profile.connection_mode,
                 editable,
@@ -610,6 +631,8 @@ impl Editor {
             )
         } else {
             choice(
+                reveal,
+                ProfileSetting::Connection,
                 ConnectionMode::ALL,
                 profile.connection_mode,
                 editable,
@@ -642,7 +665,7 @@ impl Editor {
             let provider_picker = (editable && profile.has_cloud_provider_presets()).then(|| {
                 reveal.wrap(
                     Setting::Profile(ProfileSetting::CloudProvider),
-                    cloud_provider_picker(profile),
+                    cloud_provider_picker(profile, reveal),
                 )
             });
             let placeholder = match profile.connection_mode {
@@ -671,10 +694,11 @@ impl Editor {
                 destination.as_ref().map(|url| text(format!("Request destination · {url}")).size(13)),
                 text_field(reveal, ProfileSetting::Credential, credential_editable, text_input(if lm_studio || loopback_messages { "Environment variable name (optional)" } else { "API key environment variable name" }, &profile.credential_env)
                     .on_input_maybe(credential_editable.then_some(|value| Message::Edit(Field::Credential, value)))),
-                field(reveal, ProfileSetting::Trust, checkbox(profile.trusted_remote_endpoint)
+                field(reveal, ProfileSetting::Trust, reveal.keyboard_action(Setting::Profile(ProfileSetting::Trust), checkbox(profile.trusted_remote_endpoint)
                     .label("Trust this HTTPS destination to receive reviewed AI requests")
                     .text_size(13)
-                    .on_toggle_maybe((editable && destination.is_some()).then_some(Message::TrustRemote))),
+                    .on_toggle_maybe((editable && destination.is_some()).then_some(Message::TrustRemote)),
+                    (editable && destination.is_some()).then_some(Message::TrustRemote(!profile.trusted_remote_endpoint)), false)),
                 text(if lm_studio || loopback_messages {
                     "Certificate verification uses the system trust store. The profile stores only the credential variable name."
                 } else {
@@ -709,7 +733,7 @@ impl Editor {
             profile.restore_review.then(|| text("Check that the restored endpoint runs on this computer before enabling the profile.").size(13)),
             text_field(reveal, ProfileSetting::Credential, credential_editable, text_input("Environment variable name (optional)", &profile.credential_env)
                 .on_input_maybe(credential_editable.then_some(|value| Message::Edit(Field::Credential, value)))),
-            field(reveal, ProfileSetting::Trust, trusted),
+            field(reveal, ProfileSetting::Trust, reveal.keyboard_action(Setting::Profile(ProfileSetting::Trust), trusted, (editable && profile.local_endpoint_is_valid()).then_some(Message::TrustLocal(!profile.trusted_local_endpoint)), false)),
             text("Store only the name of the environment variable here. A loopback address can also point to a tunnel or proxy. Enable trust only if this endpoint runs on this computer.").size(13),
             (profile.connection_mode == ConnectionMode::LmStudio).then(|| text("Uses /api/v1/chat with server-side conversation storage disabled. Reviewed conversation history is included as an ordered transcript.").size(13)),
             (profile.connection_mode == ConnectionMode::LmStudioCompatible).then(|| text("Sends chat requests to /v1/chat/completions. Model discovery uses /api/v1/models.").size(13)),
@@ -738,6 +762,8 @@ impl Editor {
                 reveal,
                 ProfileSetting::PromptPreset,
                 choice(
+                    reveal,
+                    ProfileSetting::PromptPreset,
                     local_ai::PromptPreset::ALL,
                     preset,
                     editable,
@@ -772,6 +798,8 @@ impl Editor {
             text(ModelMode::Manual.to_string()).into()
         } else if profile.server_default_available() && !can_auto_select {
             choice(
+                reveal,
+                ProfileSetting::ModelMode,
                 [ModelMode::Manual, ModelMode::ServerDefault],
                 profile.model_mode,
                 editable,
@@ -779,6 +807,8 @@ impl Editor {
             )
         } else if profile.server_default_available() {
             choice(
+                reveal,
+                ProfileSetting::ModelMode,
                 ModelMode::ALL,
                 profile.model_mode,
                 editable,
@@ -786,6 +816,8 @@ impl Editor {
             )
         } else {
             choice(
+                reveal,
+                ProfileSetting::ModelMode,
                 [ModelMode::Manual, ModelMode::Auto],
                 profile.model_mode,
                 editable,
@@ -798,7 +830,10 @@ impl Editor {
             pick_list(choices, None::<String>, |model| {
                 Message::Edit(Field::Model, model)
             })
-            .placeholder("Choose a model"),
+            .placeholder("Choose a model")
+            .keyboard_navigation(
+                reveal.control_id(Setting::Profile(ProfileSetting::AvailableModels)),
+            ),
         );
         let automatic_lm_studio = profile.ordinary_lm_studio_auto();
         let model_input = text_input(
@@ -852,11 +887,10 @@ impl Editor {
                             && has_choices
                             && (profile.model_mode == ModelMode::Manual || automatic_lm_studio))
                             .then_some(discovered),
-                        reveal.action(
+                        reveal.button(
                             Setting::ProfileAction(ProfileAction::LoadModels),
-                            button("Load models")
-                                .style(button::secondary)
-                                .on_press_maybe(editable.then_some(Message::Discover))
+                            button("Load models").style(button::secondary),
+                            editable.then_some(Message::Discover),
                         ),
                     ]
                     .spacing(6)
@@ -871,7 +905,14 @@ impl Editor {
                 reveal,
                 ProfileSetting::Vision,
                 column![
-                    choice(Vision::ALL, profile.vision, editable, Message::Vision),
+                    choice(
+                        reveal,
+                        ProfileSetting::Vision,
+                        Vision::ALL,
+                        profile.vision,
+                        editable,
+                        Message::Vision
+                    ),
                     vision_status.map(|status| text(status).size(13)),
                 ]
                 .spacing(4),
@@ -901,7 +942,10 @@ impl Editor {
                 pick_list(models.choices.as_slice(), selected, |choice| {
                     Message::ManagedModel(choice.id)
                 })
-                .placeholder("Choose a managed model"),
+                .placeholder("Choose a managed model")
+                .keyboard_navigation(
+                    reveal.control_id(Setting::Profile(ProfileSetting::ManagedModel)),
+                ),
             )
         } else {
             text(selected.map_or_else(|| profile.model.clone(), ToString::to_string)).into()
@@ -932,11 +976,10 @@ impl Editor {
                 ProfileSetting::ManagedModel,
                 row![
                     model,
-                    reveal.action(
+                    reveal.button(
                         Setting::ProfileAction(ProfileAction::RefreshManagedModels),
-                        button("Refresh models")
-                            .style(button::secondary)
-                            .on_press_maybe(can_select.then_some(Message::RefreshManagedModels))
+                        button("Refresh models").style(button::secondary),
+                        can_select.then_some(Message::RefreshManagedModels),
                     ),
                 ]
                 .spacing(6)
@@ -944,26 +987,28 @@ impl Editor {
             ),
             text(status).size(13),
             imported.filter(|_| backend_supported).map(|_| {
-                reveal.action(
+                reveal.button(
                     Setting::ProfileAction(ProfileAction::ConfirmImportedModel),
-                    button("Confirm model and review profile").on_press_maybe(
-                        selected
-                            .filter(|_| can_select && self.imported_model_review.is_none())
-                            .map(|choice| {
-                                Message::ConfirmImportedModel(profile.id, choice.id.clone())
-                            }),
-                    ),
+                    button("Confirm model and review profile"),
+                    selected
+                        .filter(|_| can_select && self.imported_model_review.is_none())
+                        .map(|choice| Message::ConfirmImportedModel(profile.id, choice.id.clone())),
                 )
             }),
             selected.filter(|choice| choice.vision).map(|_| field(
                 reveal,
                 ProfileSetting::Vision,
                 if editable {
-                    super::picker::escape_dismissible(pick_list(
-                        [Vision::Disabled, Vision::Enabled],
-                        Some(profile.vision),
-                        Message::Vision,
-                    ))
+                    super::picker::escape_dismissible(
+                        pick_list(
+                            [Vision::Disabled, Vision::Enabled],
+                            Some(profile.vision),
+                            Message::Vision,
+                        )
+                        .keyboard_navigation(
+                            reveal.control_id(Setting::Profile(ProfileSetting::Vision)),
+                        ),
+                    )
                 } else {
                     text(profile.vision.to_string()).into()
                 },
@@ -1012,6 +1057,17 @@ impl Editor {
             if editable {
                 toggle = toggle.on_toggle(move |enabled| Message::Override(number, enabled));
             }
+            let toggle_id = if value.is_none() {
+                reveal.control_id(Setting::Profile(setting))
+            } else {
+                iced::widget::Id::from(format!("ai-profile-override-{setting:?}"))
+            };
+            let toggle = dialog_design::keyboard_table::action_with_id(
+                toggle.into(),
+                editable.then_some(Message::Override(number, value.is_none())),
+                false,
+                Some(toggle_id),
+            );
             let input_editable = editable && value.is_some();
             let input = self.number(profile.id, number, value.unwrap_or(default), input_editable);
             let input = reveal.input(Setting::Profile(setting), input_editable, input);
@@ -1026,18 +1082,18 @@ impl Editor {
             override_row(ProfileSetting::Timeout, Number::Timeout, profile.timeout_minutes, 1),
             (!profile.is_cli()).then(|| override_row(ProfileSetting::OutputLimit, Number::OutputTokens, profile.max_output_tokens, 16_000)),
             (profile.remote_protocol().is_some() && profile.policy_definition().is_none()).then(||
-                reveal.wrap(Setting::Profile(ProfileSetting::ReviewedAgentHttps), checkbox(profile.permits_reviewed_agent_https())
+                reveal.wrap(Setting::Profile(ProfileSetting::ReviewedAgentHttps), reveal.keyboard_action(Setting::Profile(ProfileSetting::ReviewedAgentHttps), checkbox(profile.permits_reviewed_agent_https())
                     .label(if profile.uses_server_default_model() {
                         "Allow reviewed Terminal Agent Ask and Run requests over HTTPS"
                     } else {
                         "Allow reviewed Agent, Swarm, and Scheduler requests over HTTPS"
                     })
-                    .on_toggle_maybe((editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedAgentHttps)))
+                    .on_toggle_maybe((editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedAgentHttps)), (editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedAgentHttps(!profile.permits_reviewed_agent_https())), false))
             ),
             profile.supports_reviewed_planning_https().then(||
-                reveal.wrap(Setting::Profile(ProfileSetting::ReviewedPlanningHttps), checkbox(profile.permits_reviewed_planning_https())
+                reveal.wrap(Setting::Profile(ProfileSetting::ReviewedPlanningHttps), reveal.keyboard_action(Setting::Profile(ProfileSetting::ReviewedPlanningHttps), checkbox(profile.permits_reviewed_planning_https())
                     .label("Allow reviewed AI Planning requests over HTTPS")
-                    .on_toggle_maybe((editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedPlanningHttps)))
+                    .on_toggle_maybe((editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedPlanningHttps)), (editable && profile.trusted_remote_endpoint).then_some(Message::ReviewedPlanningHttps(!profile.permits_reviewed_planning_https())), false))
             ),
             text(if profile.is_cli() {
                 "CLI requests inherit the timeout set in General and have a 30-minute maximum. The fixed CLI test uses 30 seconds."
@@ -1083,7 +1139,10 @@ impl Editor {
                         supported.then_some(profile.reasoning),
                         Message::Reasoning,
                     )
-                    .placeholder("Choose an available reasoning setting"),
+                    .placeholder("Choose an available reasoning setting")
+                    .keyboard_navigation(
+                        reveal.control_id(Setting::Profile(ProfileSetting::Reasoning)),
+                    ),
                 )
             } else {
                 text(profile.reasoning.to_string()).into()
@@ -1123,7 +1182,10 @@ impl Editor {
             let current = if editable {
                 super::picker::escape_dismissible(
                     pick_list(options, selected, Message::Reasoning)
-                        .placeholder("Choose an available reasoning setting"),
+                        .placeholder("Choose an available reasoning setting")
+                        .keyboard_navigation(
+                            reveal.control_id(Setting::Profile(ProfileSetting::Reasoning)),
+                        ),
                 )
             } else {
                 text(profile.reasoning.to_string()).into()
@@ -1157,13 +1219,16 @@ impl Editor {
             {
                 let mut options = Reasoning::ALL.to_vec();
                 options.push(Reasoning::On);
-                super::picker::escape_dismissible(pick_list(
-                    options,
-                    Some(profile.reasoning),
-                    Message::Reasoning,
-                ))
+                super::picker::escape_dismissible(
+                    pick_list(options, Some(profile.reasoning), Message::Reasoning)
+                        .keyboard_navigation(
+                            reveal.control_id(Setting::Profile(ProfileSetting::Reasoning)),
+                        ),
+                )
             } else {
                 choice(
+                    reveal,
+                    ProfileSetting::Reasoning,
                     Reasoning::ALL,
                     profile.reasoning,
                     editable,
@@ -1314,7 +1379,10 @@ fn text_field<'a>(
     )
 }
 
-pub(super) fn cloud_provider_picker(profile: &Profile) -> Element<'static, Message> {
+pub(super) fn cloud_provider_picker(
+    profile: &Profile,
+    reveal: &Reveal,
+) -> Element<'static, Message> {
     let selected = cloud::Provider::ALL
         .into_iter()
         .find(|provider| provider.matches_endpoint(profile));
@@ -1323,6 +1391,9 @@ pub(super) fn cloud_provider_picker(profile: &Profile) -> Element<'static, Messa
         super::picker::escape_dismissible(
             pick_list(cloud::Provider::ALL, selected, Message::CloudProvider)
                 .placeholder("Choose a provider preset")
+                .keyboard_navigation(
+                    reveal.control_id(Setting::Profile(ProfileSetting::CloudProvider))
+                )
         ),
     ]
     .spacing(8)
@@ -1330,13 +1401,19 @@ pub(super) fn cloud_provider_picker(profile: &Profile) -> Element<'static, Messa
 }
 
 pub(super) fn choice<T: ToString + PartialEq + Clone + 'static, const N: usize>(
+    reveal: &Reveal,
+    setting: ProfileSetting,
     options: [T; N],
     current: T,
     editable: bool,
     select: impl Fn(T) -> Message + 'static,
 ) -> Element<'static, Message> {
     if editable {
-        super::picker::escape_dismissible(pick_list(options, Some(current), select).text_size(13))
+        super::picker::escape_dismissible(
+            pick_list(options, Some(current), select)
+                .text_size(13)
+                .keyboard_navigation(reveal.control_id(Setting::Profile(setting))),
+        )
     } else {
         text(current.to_string()).into()
     }

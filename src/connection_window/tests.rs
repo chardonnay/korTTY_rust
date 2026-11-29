@@ -7,6 +7,8 @@ use crate::ssh_dialog::LoginTarget;
 
 use super::*;
 
+mod editor_navigation;
+mod navigation;
 mod protocol;
 mod serial_selection;
 
@@ -1448,9 +1450,7 @@ fn ssh_editor_ai_tab_moves_focus_and_assigns_skills_with_the_keyboard() {
             &mut renderer,
         );
         let events = test_input::press(&mut interface, &mut renderer, Key::Named(Named::Tab), None);
-        assert!(matches!(events.as_slice(), [Message::FocusEditor(false)]));
-        let focus = window.draft.as_ref().unwrap().focus_editor(false);
-        test_input::apply(&mut interface, &renderer, focus);
+        assert!(events.is_empty());
         cache = interface.into_cache();
     }
     let mut interface = UserInterface::build(
@@ -1470,12 +1470,7 @@ fn ssh_editor_ai_tab_moves_focus_and_assigns_skills_with_the_keyboard() {
         [Message::Edit(Edit::Terminal(Terminal::AiAgentDesign(Some(design))))] if design == "standard"
     ));
     for _ in 0..2 {
-        assert!(matches!(
-            named(&mut interface, &mut renderer, Named::Tab).as_slice(),
-            [Message::FocusEditor(false)]
-        ));
-        let focus = window.draft.as_ref().unwrap().focus_editor(false);
-        test_input::apply(&mut interface, &renderer, focus);
+        assert!(named(&mut interface, &mut renderer, Named::Tab).is_empty());
     }
     let mut navigate = named(&mut interface, &mut renderer, Named::End);
     assert!(matches!(
@@ -1510,19 +1505,12 @@ fn ssh_editor_ai_tab_moves_focus_and_assigns_skills_with_the_keyboard() {
         cache,
         &mut renderer,
     );
-    assert!(matches!(
-        named(&mut interface, &mut renderer, Named::Tab).as_slice(),
-        [Message::FocusEditor(false)]
-    ));
-    let focus = window.draft.as_ref().unwrap().focus_editor(false);
-    test_input::apply(&mut interface, &renderer, focus);
+    assert!(named(&mut interface, &mut renderer, Named::Tab).is_empty());
     assert!(matches!(
         named(&mut interface, &mut renderer, Named::Enter).as_slice(),
         [Message::CancelEdit]
     ));
-    let _ = named(&mut interface, &mut renderer, Named::Tab);
-    let focus = window.draft.as_ref().unwrap().focus_editor(false);
-    test_input::apply(&mut interface, &renderer, focus);
+    assert!(named(&mut interface, &mut renderer, Named::Tab).is_empty());
     assert!(matches!(
         named(&mut interface, &mut renderer, Named::Enter).as_slice(),
         [Message::Save]
@@ -1601,9 +1589,7 @@ fn ssh_editor_skips_disabled_controls_and_reaches_cancel_then_save() {
         let tab = |interface: &mut UserInterface<'_, Message, Theme, Renderer>,
                    renderer: &mut Renderer| {
             let messages = test_input::press(interface, renderer, Key::Named(Named::Tab), None);
-            assert!(matches!(messages.as_slice(), [Message::FocusEditor(false)]));
-            let focus = window.draft.as_ref().unwrap().focus_editor(false);
-            test_input::apply(interface, renderer, focus);
+            assert!(messages.is_empty());
         };
         tab(&mut interface, &mut renderer);
         let toggle = test_input::press(
@@ -1868,7 +1854,8 @@ fn connection_manager_pointer_drags_accept_local_folders_and_refuse_teamwork_sou
         &layout::Limits::new(Size::ZERO, Size::new(1240.0, 760.0)),
     );
     let layout = Layout::new(&node);
-    let workbench = layout.children().nth(2).unwrap();
+    let content = layout.children().next().unwrap();
+    let workbench = content.children().nth(2).unwrap();
     let results = workbench
         .children()
         .nth(2)
@@ -2011,7 +1998,8 @@ fn native_workbench_keeps_reference_side_widths_at_default_and_minimum_size() {
             &layout::Limits::new(Size::ZERO, Size::new(width, height)),
         );
         let layout = Layout::new(&layout);
-        let workbench = layout.children().nth(2).unwrap();
+        let content = layout.children().next().unwrap();
+        let workbench = content.children().nth(2).unwrap();
         let widths: Vec<_> = workbench
             .children()
             .map(|pane| pane.bounds().width)
@@ -2084,7 +2072,9 @@ fn long_scope_titles_keep_list_and_map_visible_at_minimum_width() {
             &renderer,
             &layout::Limits::new(Size::ZERO, Size::new(940.0, 760.0)),
         );
-        let workbench = Layout::new(&node).children().nth(2).unwrap();
+        let root = Layout::new(&node);
+        let content = root.children().next().unwrap();
+        let workbench = content.children().nth(2).unwrap();
         let center = workbench.children().nth(2).unwrap();
         let results = center.children().next().unwrap();
         let header = results.children().next().unwrap();

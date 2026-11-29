@@ -1,8 +1,7 @@
-use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::{Element, Size, Task, window};
 
 use crate::connection_window::tunnels::{Editor, Event, Request};
-use crate::workspace::dialog_placement::{Kind, escape::on_key_press};
+use crate::workspace::dialog_placement::Kind;
 
 use super::{Message, Workspace};
 
@@ -79,22 +78,21 @@ impl Workspace {
             editor,
             closing: false,
         });
-        open
+        open.chain(Task::done(Message::ConnectionTunnelEditor(
+            id,
+            Event::FocusFirst,
+        )))
     }
 
     pub(super) fn tunnel_editor_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
         let manager = self.tunnel_editor_manager(id)?;
         let tunnel = self.connection_managers[&manager].tunnel.as_ref()?;
-        let content = on_key_press(tunnel.editor.view(), |key, modifiers| {
-            if (modifiers - Modifiers::SHIFT).is_empty() && *key == Key::Named(Named::Tab) {
-                Some(Event::Traverse(modifiers.shift()))
-            } else if *key == Key::Named(Named::Escape) && modifiers.is_empty() {
-                Some(Event::Cancel)
-            } else {
-                None
-            }
-        });
-        Some(content.map(move |event| Message::ConnectionTunnelEditor(id, event)))
+        Some(
+            tunnel
+                .editor
+                .view()
+                .map(move |event| Message::ConnectionTunnelEditor(id, event)),
+        )
     }
 
     pub(in crate::workspace) fn update_tunnel_editor(
@@ -114,6 +112,12 @@ impl Workspace {
         };
         match event {
             Event::Focus => return window::gain_focus(id),
+            Event::FocusFirst => {
+                return tunnel
+                    .editor
+                    .focus_first()
+                    .map(move |event| Message::ConnectionTunnelEditor(id, event));
+            }
             Event::Traverse(backwards) => {
                 return tunnel
                     .editor

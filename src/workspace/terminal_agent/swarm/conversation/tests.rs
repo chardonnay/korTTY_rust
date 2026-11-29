@@ -161,10 +161,7 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
     workspace.set_test_ai_configuration(projected("policy-savedswarm"));
     let _ = workspace.open_saved_swarm(owner, root.clone(), named_record);
     let named_group = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(
-        &mut workspace,
-        headless::catalog(named_group, Some(vec![target, missing])),
-    );
+    load_catalog(&mut workspace, named_group, Some(vec![target, missing]));
     let group = &workspace.terminal_agents.swarms[&named_group];
     assert!(group.profile.is_none());
     assert!(group.modes.contains(&SwarmMode::Advisory));
@@ -214,10 +211,7 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
     workspace.set_test_ai_configuration(low);
     let _ = workspace.open_saved_swarm(owner, root.clone(), legacy_record);
     let group = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(
-        &mut workspace,
-        headless::catalog(group, Some(vec![target, missing])),
-    );
+    load_catalog(&mut workspace, group, Some(vec![target, missing]));
     workspace.set_test_ai_configuration(high);
     let refreshed = workspace.swarm_action(group, Message::RefreshSavedTargets);
     settle(&mut workspace, refreshed);
@@ -239,7 +233,7 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
 
     let _ = workspace.open_agent_swarm(owner);
     let fresh = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(&mut workspace, headless::catalog(fresh, None));
+    load_catalog(&mut workspace, fresh, None);
     let _ = workspace.swarm_action(fresh, Message::Mode(SwarmMode::Advisory));
     let _ = workspace.swarm_action(fresh, Message::ConnectionGroup(folder.clone()));
     let _ = workspace.swarm_action(fresh, Message::AddConnectionGroup);
@@ -307,10 +301,7 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
 
     let _ = workspace.open_saved_swarm(owner, root.clone(), initial.clone());
     let restored = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(
-        &mut workspace,
-        headless::catalog(restored, Some(vec![target])),
-    );
+    load_catalog(&mut workspace, restored, Some(vec![target]));
     let _ = workspace.swarm_action(restored, Message::SearchHistory("ADVISORY ANSWER".into()));
     let group = &workspace.terminal_agents.swarms[&restored];
     assert_eq!(group.selected, HashSet::from([Key::Saved(target)]));
@@ -362,10 +353,7 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
     let id = *workspace.terminal_agents.swarms.keys().next().unwrap();
     let _ = workspace.open_saved_swarm(owner, root.clone(), record.clone());
     assert_eq!(workspace.terminal_agents.swarms.len(), 1);
-    settle(
-        &mut workspace,
-        headless::catalog(id, Some(vec![target, missing])),
-    );
+    load_catalog(&mut workspace, id, Some(vec![target, missing]));
     let group = &workspace.terminal_agents.swarms[&id];
     assert!(group.goal.is_empty());
     assert!(
@@ -571,7 +559,7 @@ fn verify_named_draft(
 ) {
     let _ = workspace.open_agent_swarm(owner);
     let id = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(workspace, headless::catalog(id, None));
+    load_catalog(workspace, id, None);
     let baseline = store::list(root).unwrap().chats.len();
     let key = Key::Saved(target);
     let _ = workspace.swarm_action(id, Message::Toggle(key, true));
@@ -618,7 +606,7 @@ fn verify_named_draft(
 
     let _ = workspace.open_saved_swarm(owner, root.to_owned(), draft.clone());
     let id = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(workspace, headless::catalog(id, Some(vec![target])));
+    load_catalog(workspace, id, Some(vec![target]));
     let group = &workspace.terminal_agents.swarms[&id];
     assert!(group.goal.is_empty());
     assert_eq!(group.selected, HashSet::from([key]));
@@ -744,4 +732,9 @@ fn settle(workspace: &mut Workspace, task: Task<Desktop>) {
             }
         }
     }
+}
+
+fn load_catalog(workspace: &mut Workspace, id: window::Id, prior: Option<Vec<u64>>) {
+    let task = headless::catalog(workspace, id, prior);
+    settle(workspace, task);
 }

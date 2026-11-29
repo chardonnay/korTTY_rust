@@ -1,0 +1,406 @@
+use iced::advanced::widget::{Operation, operation::Focusable};
+use iced::{Font, Rectangle, Renderer};
+use iced_runtime::{UserInterface, user_interface::Cache};
+
+use super::*;
+use crate::settings_search::test_input;
+
+fn workspace() -> (Workspace, window::Id) {
+    let mut workspace = Workspace::default();
+    workspace.clipboard.policy = ClipboardPolicy::default();
+    workspace.window_settings = WindowSettings::default();
+    workspace.window_settings.application_updates.enabled = true;
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_settings(owner, Some(Section::Font));
+    let id = workspace.settings.for_owner(owner).unwrap();
+    (workspace, id)
+}
+
+fn reveal(workspace: &mut Workspace, id: window::Id, setting: Setting) -> Task<Desktop> {
+    let _ = workspace.update_settings(Message::Search(id, setting.label().into()));
+    workspace.update_settings(Message::Reveal(id, SearchTarget::Setting(setting)))
+}
+
+fn activate(
+    workspace: &mut Workspace,
+    id: window::Id,
+    setting: Setting,
+    keys: &[Named],
+) -> Vec<Desktop> {
+    let task = reveal(workspace, id, setting);
+    assert_eq!(
+        workspace.settings.0.as_ref().unwrap().revealed,
+        Some(setting)
+    );
+    let search = workspace.settings.0.as_ref().unwrap().search_input.clone();
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        Size::new(900.0, 600.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    ui.operate(
+        &renderer,
+        &mut iced::advanced::widget::operation::focusable::focus(search),
+    );
+    test_input::apply(&mut ui, &renderer, task);
+    keys.iter()
+        .flat_map(|key| {
+            test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Named(*key),
+                (*key == Named::Space).then_some(" "),
+            )
+        })
+        .collect()
+}
+
+fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
+    match setting {
+        Setting::LargePasteWarning => preferences.paste_large_warning_kib.into(),
+        Setting::PasteLineDelay => preferences.paste_line_delay_ms.into(),
+        Setting::ScrollbackLines => preferences.scrollback_lines,
+        Setting::ScrollbackMemory => preferences.scrollback_memory_mib.into(),
+        Setting::SshKeepAliveInterval => preferences.ssh_keepalive_interval.into(),
+        _ => panic!("not a slider"),
+    }
+}
+
+#[test]
+fn searched_sliders_accept_arrows_home_and_end_and_keep_changes_in_the_draft() {
+    for (setting, min, max) in [
+        (Setting::LargePasteWarning, 0, u32::from(MAX_PASTE_KIB)),
+        (
+            Setting::PasteLineDelay,
+            0,
+            u32::from(crate::connection_store::MAX_PASTE_LINE_DELAY_MS),
+        ),
+        (
+            Setting::ScrollbackLines,
+            ScrollbackConfig::MIN_LINES,
+            ScrollbackConfig::MAX_LINES,
+        ),
+        (
+            Setting::ScrollbackMemory,
+            u32::from(ScrollbackConfig::MIN_MEMORY_MIB),
+            u32::from(ScrollbackConfig::MAX_MEMORY_MIB),
+        ),
+        (
+            Setting::SshKeepAliveInterval,
+            u32::from(KeepAlive::MIN_SECONDS),
+            u32::from(KeepAlive::MAX_SECONDS),
+        ),
+    ] {
+        for key in [Named::Home, Named::End, Named::ArrowLeft, Named::ArrowRight] {
+            let (mut workspace, id) = workspace();
+            let before = slider_value(setting, &workspace.window_settings);
+            let expected = match key {
+                Named::Home => min,
+                Named::End => max,
+                Named::ArrowLeft => before.saturating_sub(1).max(min),
+                _ => before.saturating_add(1).min(max),
+            };
+            let messages = activate(&mut workspace, id, setting, &[key]);
+            assert!(
+                matches!(messages.as_slice(), [Desktop::Settings(_)]),
+                "{setting:?}: {messages:?}"
+            );
+            let _ = workspace.update(messages.into_iter().next().unwrap());
+            assert_eq!(
+                slider_value(
+                    setting,
+                    &workspace.settings.0.as_ref().unwrap().draft.preferences
+                ),
+                expected,
+                "{setting:?}: {key:?}"
+            );
+            assert_eq!(slider_value(setting, &workspace.window_settings), before);
+        }
+    }
+}
+
+#[test]
+fn searched_selectors_open_and_commit_the_corresponding_setting() {
+    for setting in [
+        Setting::FontFamily,
+        Setting::AppDesign,
+        Setting::ChatColorProfile,
+        Setting::PasteWarning,
+        Setting::SshDefaultEncoding,
+        Setting::SerialDefaultEncoding,
+        Setting::BoldTextMode,
+        Setting::RemoteSidebar,
+        Setting::SftpConflictDefault,
+        Setting::EditorCursorStyle,
+        Setting::SnippetFontFamily,
+        Setting::SnippetCursorStyle,
+        Setting::SnippetAnalysisHistory,
+        Setting::SnippetVersionHistory,
+        Setting::SnippetAlternativeCount,
+        Setting::ApplicationUpdateInterval,
+        Setting::BackupCredential,
+    ] {
+        let (mut workspace, id) = workspace();
+        let messages = activate(
+            &mut workspace,
+            id,
+            setting,
+            &[Named::Space, Named::Home, Named::ArrowDown, Named::Enter],
+        );
+        let [Desktop::Settings(action)] = messages.as_slice() else {
+            panic!("{setting:?}: {messages:?}")
+        };
+        assert!(
+            matches!(
+                (setting, action),
+                (Setting::FontFamily, Message::FontFamily(..))
+                    | (Setting::AppDesign, Message::Design(..))
+                    | (Setting::ChatColorProfile, Message::ChatColorProfile(..))
+                    | (Setting::PasteWarning, Message::PasteWarning(..))
+                    | (Setting::SshDefaultEncoding, Message::SshDefaultEncoding(..))
+                    | (
+                        Setting::SerialDefaultEncoding,
+                        Message::SerialDefaultEncoding(..)
+                    )
+                    | (Setting::BoldTextMode, Message::BoldTextMode(..))
+                    | (Setting::RemoteSidebar, Message::RemoteSidebar(..))
+                    | (
+                        Setting::SftpConflictDefault,
+                        Message::SftpConflictDefault(..)
+                    )
+                    | (
+                        Setting::EditorCursorStyle,
+                        Message::EditorCaret(_, editor_settings::Edit::Shape(_))
+                    )
+                    | (
+                        Setting::SnippetFontFamily,
+                        Message::SnippetAppearance(_, snippet_editor_settings::Edit::Family(_))
+                    )
+                    | (
+                        Setting::SnippetCursorStyle,
+                        Message::SnippetAppearance(
+                            _,
+                            snippet_editor_settings::Edit::CursorStyle(_)
+                        )
+                    )
+                    | (
+                        Setting::SnippetAnalysisHistory,
+                        Message::SnippetAnalysisHistory(..)
+                    )
+                    | (
+                        Setting::SnippetVersionHistory,
+                        Message::SnippetVersionHistory(..)
+                    )
+                    | (
+                        Setting::SnippetAlternativeCount,
+                        Message::SnippetAlternativeCount(..)
+                    )
+                    | (
+                        Setting::ApplicationUpdateInterval,
+                        Message::ApplicationUpdateInterval(..)
+                    )
+                    | (
+                        Setting::BackupCredential,
+                        Message::Backup(_, backup::Edit::Encryption(_))
+                    )
+            ),
+            "{setting:?}: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn unavailable_selectors_and_sliders_keep_search_focus() {
+    for setting in [
+        Setting::SftpConflictDefault,
+        Setting::ApplicationUpdateInterval,
+        Setting::SshKeepAliveInterval,
+    ] {
+        let (mut workspace, id) = workspace();
+        workspace.clipboard.policy.file_transfer_allowed = false;
+        workspace.clipboard.policy.updates_allowed = false;
+        workspace
+            .settings
+            .0
+            .as_mut()
+            .unwrap()
+            .draft
+            .preferences
+            .ssh_keepalive_enabled = false;
+        let messages = activate(&mut workspace, id, setting, &[Named::Space]);
+        assert!(
+            matches!(messages.as_slice(), [Desktop::Settings(Message::Search(target, value))] if *target == id && value == " "),
+            "{setting:?}: {messages:?}"
+        );
+    }
+}
+
+#[derive(Default)]
+struct FocusReport(Vec<String>);
+impl Operation for FocusReport {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(&mut self, id: Option<&widget::Id>, _: Rectangle, state: &mut dyn Focusable) {
+        if state.is_focused() {
+            self.0.push(format!("{id:?}"));
+        }
+    }
+}
+
+#[test]
+fn all_searchable_settings_reveal_their_section_without_editing_preferences() {
+    let mut report = Vec::new();
+    for &setting in Setting::ALL {
+        let (mut workspace, id) = workspace();
+        let before =
+            serde_json::to_value(&workspace.settings.0.as_ref().unwrap().draft.preferences)
+                .unwrap();
+        let task = reveal(&mut workspace, id, setting);
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        if dialog.revealed != Some(setting) {
+            report.push(serde_json::json!({"setting":format!("{setting:?}"),"indexed":false}));
+            continue;
+        }
+        assert_eq!(dialog.section, setting.section());
+        assert_eq!(
+            serde_json::to_value(&dialog.draft.preferences).unwrap(),
+            before
+        );
+        let search = dialog.search_input.clone();
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let mut ui = UserInterface::build(
+            workspace.settings_view(id).unwrap(),
+            Size::new(900.0, 600.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        ui.operate(
+            &renderer,
+            &mut iced::advanced::widget::operation::focusable::focus(search.clone()),
+        );
+        test_input::apply(&mut ui, &renderer, task);
+        let mut focus = FocusReport::default();
+        ui.operate(&renderer, &mut focus);
+        let target_focused =
+            !focus.0.is_empty() && !focus.0.contains(&format!("{:?}", Some(&search)));
+        report.push(serde_json::json!({"setting":format!("{setting:?}"),"label":setting.label(),"section":setting.section().label(),"indexed":true,"control_focused":target_focused}));
+    }
+    let conditional_or_readonly = [
+        "SftpIdleMinutes",
+        "JournalVision",
+        "AutomaticVaultUnlock",
+        "SandboxAvailability",
+        "RestoreOutputLines",
+        "FixedWidth",
+        "FixedHeight",
+        "FixedX",
+        "FixedY",
+        "FixedMaximized",
+    ];
+    let unexpected: Vec<_> = report
+        .iter()
+        .filter(|row| row["indexed"] == true && row["control_focused"] == false)
+        .filter(|row| !conditional_or_readonly.contains(&row["setting"].as_str().unwrap()))
+        .map(|row| row["setting"].as_str().unwrap())
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "available settings need a control focus target: {unexpected:?}"
+    );
+    if let Some(path) = std::env::var_os("KORTTY_SETTINGS_SEARCH_INVENTORY") {
+        std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    }
+    println!(
+        "Settings search inventory: {} indexed, {} focused, {} total",
+        report.iter().filter(|r| r["indexed"] == true).count(),
+        report
+            .iter()
+            .filter(|r| r["control_focused"] == true)
+            .count(),
+        report.len()
+    );
+}
+
+#[test]
+fn slider_keys_follow_focus_instead_of_pointer_position_and_pointer_still_works() {
+    use iced::advanced::clipboard;
+    use iced::keyboard::{self, Location, key};
+    use iced::{Event, Point, event, mouse};
+
+    struct Bounds(widget::Id, Option<Rectangle>);
+    impl Operation for Bounds {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn focusable(&mut self, id: Option<&widget::Id>, bounds: Rectangle, _: &mut dyn Focusable) {
+            if id == Some(&self.0) {
+                self.1 = Some(bounds);
+            }
+        }
+    }
+    let (workspace, id) = workspace();
+    let dialog = workspace.settings.0.as_ref().unwrap();
+    let first = dialog.control_id(Setting::ScrollbackLines, true);
+    let second = dialog.control_id(Setting::ScrollbackMemory, true);
+    let content = iced::widget::column![
+        dialog.slider(Setting::ScrollbackLines, 0_u32..=10, 5, 180, move |v| {
+            Desktop::Settings(Message::ScrollbackLines(id, v))
+        }),
+        dialog.slider(Setting::ScrollbackMemory, 0_u8..=10, 5, 180, move |v| {
+            Desktop::Settings(Message::ScrollbackMemory(id, v))
+        }),
+    ]
+    .spacing(8);
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        content,
+        Size::new(240.0, 100.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut bounds = Bounds(first, None);
+    ui.operate(&renderer, &mut bounds);
+    let rect = bounds.1.expect("first slider exists");
+    let point = Point::new(rect.x + rect.width * 0.8, rect.center().y);
+    test_input::apply(&mut ui, &renderer, widget::operation::focus(second));
+    let cursor = mouse::Cursor::Available(point);
+    let mut messages = Vec::new();
+    let (_, statuses) = ui.update(
+        &[Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(Named::ArrowUp),
+            modified_key: Key::Named(Named::ArrowUp),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::empty(),
+            text: None,
+            repeat: false,
+        })],
+        cursor,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(statuses, [event::Status::Captured]);
+    assert!(
+        matches!(messages.as_slice(), [Desktop::Settings(Message::ScrollbackMemory(target, 6))] if *target == id),
+        "{messages:?}"
+    );
+    messages.clear();
+    let (_, statuses) = ui.update(
+        &[Event::Mouse(mouse::Event::ButtonPressed(
+            mouse::Button::Left,
+        ))],
+        cursor,
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(statuses, [event::Status::Captured]);
+    assert!(
+        matches!(messages.as_slice(), [Desktop::Settings(Message::ScrollbackLines(target, _))] if *target == id),
+        "{messages:?}"
+    );
+}

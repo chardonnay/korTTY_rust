@@ -1,12 +1,12 @@
 use std::ops::RangeInclusive;
 
-use iced::widget::{checkbox, column, row, rule, space, text, text_input};
+use iced::widget::{checkbox, column, container, row, rule, space, text, text_input};
 use iced::{Alignment, Element};
 
 use crate::connection_store::WindowGeometry;
-use crate::workspace::dialog_design::{keyboard_table, number_input};
+use crate::workspace::dialog_design::{self, keyboard_table, number_input};
 
-const LABEL_WIDTH: f32 = 128.0;
+const LABEL_WIDTH: f32 = 94.0;
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -109,31 +109,35 @@ impl Draft {
     pub(super) fn view(&self) -> Element<'_, Edit> {
         let custom = checkbox(self.custom)
             .label("Use specific window geometry for this connection")
+            .text_size(13)
             .on_toggle(Edit::Custom);
         let maximize = self.custom.then_some(Edit::Maximized(!self.maximized));
         let maximized = checkbox(self.maximized)
             .label("Open window maximized")
+            .text_size(13)
+            .style(dialog_design::form_checkbox)
             .on_toggle_maybe(self.custom.then_some(Edit::Maximized));
         column![
             keyboard_table::action(custom.into(), Some(Edit::Custom(!self.custom)), false),
             text(
                 "These settings apply when the connection opens in a separate terminal window.\nGlobal window settings apply when this option is off."
             )
-            .size(13)
+            .size(11)
             .style(text::secondary),
             rule::horizontal(1),
+            container(column![
             row![
-                text("Window size").width(LABEL_WIDTH),
-                self.stepper(Field::Width, "Width", ""),
-                self.stepper(Field::Height, "Height", "px"),
+                text("Window size:").size(13).width(LABEL_WIDTH),
+                self.stepper(Field::Width, "Width:", ""),
+                self.stepper(Field::Height, "Height:", "px"),
             ]
             .spacing(10)
             .align_y(Alignment::Center)
             .wrap(),
             row![
-                text("Window position").width(LABEL_WIDTH),
-                self.stepper(Field::X, "X", ""),
-                self.stepper(Field::Y, "Y", "px"),
+                text("Window position:").size(13).width(LABEL_WIDTH),
+                self.stepper(Field::X, "X:", ""),
+                self.stepper(Field::Y, "Y:", "px"),
             ]
             .spacing(10)
             .align_y(Alignment::Center)
@@ -145,8 +149,9 @@ impl Draft {
             .spacing(10)
             .align_y(Alignment::Center)
             .wrap(),
+            ].spacing(10)).padding(10),
         ]
-        .spacing(12)
+        .spacing(15)
         .into()
     }
 
@@ -168,7 +173,7 @@ impl Draft {
             ),
             (!unit.is_empty()).then(|| text(unit).size(13)),
         ]
-        .spacing(5)
+        .spacing(10)
         .align_y(Alignment::Center)
         .into()
     }

@@ -23,6 +23,7 @@ use crate::terminal_theme::Themes;
 
 use super::color::ColorDraft;
 use super::folder_moves::{DragZone, Profile as MovableProfile};
+use super::navigation::{Navigation, PromptAction};
 use super::selection::{RowKey, VisualRow};
 use super::{
     ConnectionWindow, CredentialChoice, FolderDialog, JavaTeamworkAuth, Message, Scope,
@@ -326,20 +327,6 @@ fn ordered_teamwork_controls<'a>(
     controls.into()
 }
 
-fn discard_confirmation() -> Element<'static, Message> {
-    column![
-        text("Discard unsaved changes?").size(21),
-        button("Keep editing")
-            .style(button::secondary)
-            .on_press(Message::KeepEditing),
-        button("Discard and close")
-            .style(button::danger)
-            .on_press(Message::DiscardAndClose),
-    ]
-    .spacing(10)
-    .into()
-}
-
 impl ConnectionWindow {
     pub(crate) fn editor_title(&self) -> Option<&'static str> {
         if let Some(draft) = &self.local_draft {
@@ -367,9 +354,45 @@ impl ConnectionWindow {
 
     pub(crate) fn editor_view(&self, choices: ViewChoices<'_>) -> Option<Element<'_, Message>> {
         let title = self.editor_title()?;
-        let contents = if self.confirming_close {
-            discard_confirmation()
-        } else if self.busy {
+        if self.confirming_close {
+            use iced::keyboard::{Key, Modifiers, key::Named};
+            let review = self.navigation.prompt_root(
+                column![
+                    text("Discard unsaved changes?").size(21),
+                    self.navigation.prompt_button(
+                        "Keep editing",
+                        PromptAction::KeepEditing,
+                        !self.busy()
+                    ),
+                    self.navigation.prompt_button(
+                        "Discard and close",
+                        PromptAction::DiscardAndClose,
+                        !self.busy()
+                    ),
+                ]
+                .spacing(10)
+                .into(),
+            );
+            return Some(crate::workspace::dialog_design::on_key_press(
+                container(review)
+                    .padding(16)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                |key, modifiers| {
+                    if *key == Key::Named(Named::Tab) && (modifiers - Modifiers::SHIFT).is_empty() {
+                        Some(Message::FocusNext(modifiers.shift()))
+                    } else if *key == Key::Named(Named::Escape) && modifiers.is_empty() {
+                        self.navigation.prompt_message(PromptAction::KeepEditing)
+                    } else if crate::settings_search::find_shortcut(key, modifiers) {
+                        Some(Message::FocusSearch)
+                    } else {
+                        None
+                    }
+                },
+            ));
+        }
+        let contents = if self.busy {
             text("Updating connection profiles…").into()
         } else if let Some(draft) = &self.local_draft {
             let inherited = self
@@ -461,6 +484,7 @@ impl ConnectionWindow {
                     .into()
             };
         let mut body = column![form].height(Length::Fill);
+        let mut default_save = None;
         let focus_scope = self.draft.as_ref().and_then(|draft| draft.focus_scope());
         if !self.confirming_close && !self.busy {
             let valid = if let Some(draft) = &self.local_draft {
@@ -473,6 +497,7 @@ impl ConnectionWindow {
                     .is_some_and(|draft| draft.prepared().is_ok())
             };
             let save_action = (!self.draft_conflict && valid).then_some(Message::Save);
+            default_save = save_action.clone();
             let save = button("Save").on_press_maybe(save_action.clone());
             let cancel = button(if self.draft.as_ref().is_some_and(|draft| draft.changed) {
                 "Discard draft"
@@ -482,10 +507,21 @@ impl ConnectionWindow {
             .style(button::secondary)
             .on_press(Message::CancelEdit);
             let (save, cancel) = if focus_scope.is_some() {
-                use crate::workspace::dialog_design::keyboard_table::action;
+                use crate::workspace::dialog_design::keyboard_table::action_with_id;
+                let draft = self.draft.as_ref().expect("connection editor focus scope");
                 (
-                    action(save.into(), save_action, true),
-                    action(cancel.into(), Some(Message::CancelEdit), true),
+                    action_with_id(
+                        save.into(),
+                        save_action,
+                        true,
+                        Some(draft.action_id("Save")),
+                    ),
+                    action_with_id(
+                        cancel.into(),
+                        Some(Message::CancelEdit),
+                        true,
+                        Some(draft.action_id("Cancel")),
+                    ),
                 )
             } else {
                 (save.into(), cancel.into())
@@ -512,15 +548,27 @@ impl ConnectionWindow {
         } else {
             body.into()
         };
+        let body =
+            crate::workspace::dialog_design::on_unhandled_key_press(body, move |key, modifiers| {
+                (key == &iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+                    && modifiers.is_empty())
+                .then(|| default_save.clone())
+                .flatten()
+            });
         Some(
             if let Some(draft) = self
                 .draft
                 .as_ref()
                 .filter(|_| !self.confirming_close && !self.busy)
             {
-                crate::workspace::dialog_design::on_key_press(body, |key, modifiers| {
-                    draft.tab_shortcut(key, modifiers)
-                })
+                let body = crate::workspace::dialog_design::on_key_press(body, |key, modifiers| {
+                    if crate::settings_search::find_shortcut(key, modifiers) {
+                        Some(Message::FocusSearch)
+                    } else {
+                        draft.tab_shortcut(key, modifiers)
+                    }
+                });
+                draft.immediate_tab_navigation(body)
             } else {
                 body
             },
@@ -538,25 +586,45 @@ impl ConnectionWindow {
             .collect::<Vec<_>>()
             .join(" · ");
         let footer = row![
-            button("Reload")
-                .style(button::text)
-                .on_press_maybe(self.can_browse().then_some(Message::Reload)),
-            button("Vault…")
-                .style(button::text)
-                .on_press(Message::OpenVault),
+            self.navigation.action(
+                "Reload",
+                button("Reload")
+                    .style(button::text)
+                    .on_press_maybe(self.can_browse().then_some(Message::Reload))
+                    .into(),
+                self.can_browse().then_some(Message::Reload)
+            ),
+            self.navigation.action(
+                "Vault",
+                button("Vault…")
+                    .style(button::text)
+                    .on_press(Message::OpenVault)
+                    .into(),
+                self.can_browse().then_some(Message::OpenVault)
+            ),
             text(status)
                 .size(13)
                 .width(Length::Fill)
                 .wrapping(text::Wrapping::WordOrGlyph),
-            button(container(text("Connect").size(13)).center_x(Length::Fill))
-                .width(82)
-                .padding([7, 5])
-                .on_press_maybe(selected.then_some(Message::Connect(false))),
-            button(container(text("Close").size(13)).center_x(Length::Fill))
-                .width(76)
-                .padding([7, 5])
-                .style(button::secondary)
-                .on_press(Message::Close),
+            self.navigation.action(
+                "Connect",
+                button(container(text("Connect").size(13)).center_x(Length::Fill))
+                    .width(82)
+                    .padding([7, 5])
+                    .on_press_maybe(selected.then_some(Message::Connect(false)))
+                    .into(),
+                (selected && self.can_browse()).then_some(Message::Connect(false))
+            ),
+            self.navigation.action(
+                "Close",
+                button(container(text("Close").size(13)).center_x(Length::Fill))
+                    .width(76)
+                    .padding([7, 5])
+                    .style(button::secondary)
+                    .on_press(Message::Close)
+                    .into(),
+                self.can_browse().then_some(Message::Close)
+            ),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -565,6 +633,7 @@ impl ConnectionWindow {
             |zone| {
                 row![
                     container(self.sidebar(&zone))
+                        .id(self.navigation.sidebar_scope.clone())
                         .width(SIDEBAR_WIDTH)
                         .height(Length::Fill)
                         .style(crate::workspace::dialog_design::sidebar),
@@ -574,17 +643,22 @@ impl ConnectionWindow {
                         .height(Length::Fill)
                         .style(crate::workspace::dialog_design::page),
                     rule::vertical(4),
-                    container(scrollable(self.inspector(&choices)).height(Length::Fill))
-                        .width(INSPECTOR_WIDTH)
-                        .height(Length::Fill)
-                        .style(crate::workspace::dialog_design::page),
+                    container(
+                        scrollable(self.inspector(&choices))
+                            .id(self.navigation.inspector.clone())
+                            .height(Length::Fill)
+                    )
+                    .id(self.navigation.inspector_scope.clone())
+                    .width(INSPECTOR_WIDTH)
+                    .height(Length::Fill)
+                    .style(crate::workspace::dialog_design::page),
                 ]
                 .height(Length::Fill)
                 .into()
             },
             |profile, folder: &str| Message::TreeMove(profile, folder.to_owned()),
         );
-        column![
+        let content = column![
             self.toolbar(choices.serial_allowed),
             rule::horizontal(1),
             panes,
@@ -593,7 +667,9 @@ impl ConnectionWindow {
         ]
         .padding([0, 12])
         .height(Length::Fill)
-        .into()
+        .into();
+        self.navigation
+            .root(content, self.can_browse() || self.prompt_tab_available())
     }
 
     fn teamwork_auth_bar<'a>(
@@ -693,6 +769,17 @@ impl ConnectionWindow {
             .into()
     }
 
+    fn keyboard_tool<'a>(
+        &self,
+        icon: Icon,
+        label: &'a str,
+        message: Option<Message>,
+    ) -> Element<'a, Message> {
+        let message = message.filter(|_| self.can_browse());
+        self.navigation
+            .action(label, tool(icon, label, message.clone()), message)
+    }
+
     fn toolbar(&self, serial_allowed: bool) -> Element<'_, Message> {
         let browsing = self.can_browse();
         let local = browsing && self.scope != Scope::Teamwork;
@@ -710,38 +797,40 @@ impl ConnectionWindow {
             "Search by name, host, IP address or tag… (* as wildcard)",
             &self.query,
         )
+        .id(self.navigation.search.clone())
+        .on_submit(Message::FocusTree)
         .on_input_maybe(browsing.then_some(Message::Search))
         .width(Length::Fill);
         row![
             tool_group(
                 "Connection",
                 [
-                    tool(
+                    self.keyboard_tool(
                         Icon::AddServer,
                         "New connection",
                         local.then_some(Message::New)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Edit,
                         "Edit connection",
                         selected.then_some(Message::EditSelected)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Duplicate,
                         "Duplicate connection",
                         selected.then_some(Message::Duplicate)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Delete,
                         delete_label,
                         (hide_shared || delete_local).then_some(Message::Delete)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Serial,
                         "New serial connection",
                         (local && serial_allowed).then_some(Message::NewSerial)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Tab,
                         "New local shell profile",
                         local.then_some(Message::NewLocal)
@@ -752,28 +841,28 @@ impl ConnectionWindow {
             tool_group(
                 "Folder",
                 [
-                    tool(
+                    self.keyboard_tool(
                         Icon::FolderAdd,
                         "New folder",
                         local.then_some(Message::NewGroup)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Rename,
                         "Rename folder",
                         group.then_some(Message::RenameGroup)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Undo,
                         "Undo folder move",
                         self.can_undo_folder_move()
                             .then_some(Message::UndoFolderMove)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Colors,
                         "Tab Color…",
                         group.then_some(Message::EditGroupColor)
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Delete,
                         "Delete folder",
                         group.then_some(Message::DeleteGroup)
@@ -784,19 +873,19 @@ impl ConnectionWindow {
             tool_group(
                 "Import & export",
                 [
-                    tool(
+                    self.keyboard_tool(
                         Icon::ImportConnections,
                         "Import connections…",
                         self.can_import_connections()
                             .then_some(Message::ImportConnections),
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::ExportConnections,
                         "Export connections…",
                         self.can_export_connections()
                             .then_some(Message::ExportConnections),
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::ExportOverview,
                         "Export overview…",
                         self.can_export_overview()
@@ -808,13 +897,13 @@ impl ConnectionWindow {
             tool_group(
                 "Teamwork",
                 [
-                    tool(
+                    self.keyboard_tool(
                         Icon::Sync,
                         "Refresh Teamwork connections",
                         self.can_restore_teamwork()
                             .then_some(Message::RefreshTeamwork),
                     ),
-                    tool(
+                    self.keyboard_tool(
                         Icon::Restore,
                         "Restore hidden Teamwork connections…",
                         self.can_restore_teamwork()
@@ -931,17 +1020,24 @@ impl ConnectionWindow {
                 .into_iter()
                 .fold(row![].spacing(6), |chips, (key, label)| {
                     let scope = Scope::Tag(key);
+                    let id = format!("tag-{scope:?}");
+                    let message = self.can_browse().then(|| {
+                        Message::Scope(if self.scope == scope {
+                            Scope::All
+                        } else {
+                            scope.clone()
+                        })
+                    });
                     chips.push(
-                        button(chip(Icon::Tag, label))
-                            .style(selectable(self.scope == scope))
-                            .padding([3, 6])
-                            .on_press_maybe(self.can_browse().then(|| {
-                                Message::Scope(if self.scope == scope {
-                                    Scope::All
-                                } else {
-                                    scope
-                                })
-                            })),
+                        self.navigation.action(
+                            &id,
+                            button(chip(Icon::Tag, label))
+                                .style(selectable(self.scope == scope))
+                                .padding([3, 6])
+                                .on_press_maybe(message.clone())
+                                .into(),
+                            message,
+                        ),
                     )
                 });
             items = items.push(sidebar_heading("Tags")).push(chips.wrap());
@@ -961,6 +1057,7 @@ impl ConnectionWindow {
             left: 6.0,
             right: 6.0,
         }))
+        .id(self.navigation.sidebar.clone())
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -974,7 +1071,9 @@ impl ConnectionWindow {
         count: usize,
         indent: usize,
     ) -> Element<'a, Message> {
-        button(
+        let message = self.can_browse().then_some(Message::Scope(scope.clone()));
+        let key = format!("scope-{scope:?}");
+        let content = button(
             row![
                 icon.widget(17, true),
                 text(label)
@@ -995,8 +1094,9 @@ impl ConnectionWindow {
             right: 8.0,
         })
         .clip(true)
-        .on_press_maybe(self.can_browse().then_some(Message::Scope(scope)))
-        .into()
+        .on_press_maybe(message.clone())
+        .into();
+        self.navigation.action(&key, content, message)
     }
 
     fn results<'a>(
@@ -1038,12 +1138,22 @@ impl ConnectionWindow {
         let header = row![
             container(summary).width(Length::Fill),
             row![
-                button("List")
-                    .style(selectable(!self.network_map.visible))
-                    .on_press_maybe(self.can_browse().then_some(Message::MapView(false))),
-                button("Map")
-                    .style(selectable(self.network_map.visible))
-                    .on_press_maybe(self.can_browse().then_some(Message::MapView(true))),
+                self.navigation.action(
+                    "List",
+                    button("List")
+                        .style(selectable(!self.network_map.visible))
+                        .on_press_maybe(self.can_browse().then_some(Message::MapView(false)))
+                        .into(),
+                    self.can_browse().then_some(Message::MapView(false))
+                ),
+                self.navigation.action(
+                    "Map",
+                    button("Map")
+                        .style(selectable(self.network_map.visible))
+                        .on_press_maybe(self.can_browse().then_some(Message::MapView(true)))
+                        .into(),
+                    self.can_browse().then_some(Message::MapView(true))
+                ),
             ]
             .spacing(3),
         ]
@@ -1068,6 +1178,7 @@ impl ConnectionWindow {
         let has_rows = !rows.is_empty();
         let mut list = column![].spacing(1);
         for entry in rows {
+            let key = entry.key();
             let (source, folder) = match &entry {
                 VisualRow::Connection(connection, _) => {
                     (Some(MovableProfile::Ssh(connection.id)), None)
@@ -1096,6 +1207,7 @@ impl ConnectionWindow {
                     collapsed,
                 } => self.shared_group_row(path, indent, count, collapsed),
             };
+            let row = self.navigation.row(&key, row);
             list = list.push(
                 if self.can_move_folders() && (source.is_some() || folder.is_some()) {
                     zone.item(row, source, folder)
@@ -1118,16 +1230,20 @@ impl ConnectionWindow {
                 .padding(12),
             );
         }
-        let list = scrollable(list)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
+        let list = scrollable(list.padding(iced::Padding {
+            bottom: 12.0,
+            ..Default::default()
+        }))
+        .id(self.navigation.viewport.clone())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
         let list = if self.scope == Scope::Teamwork {
             list
         } else {
             self.tree_context_view(&RowKey::Empty, list)
         };
-        body.push(list).into()
+        body.push(self.keyboard_tree(list)).into()
     }
 
     fn group_row<'a>(
@@ -1233,12 +1349,25 @@ impl ConnectionWindow {
     }
 
     fn inspector(&self, choices: &ViewChoices<'_>) -> Element<'_, Message> {
-        let contents = if self.editor_title().is_some() {
-            text("Connection editor is open.")
-                .style(text::secondary)
-                .into()
-        } else if self.confirming_close {
-            discard_confirmation()
+        if self.editor_title().is_some() {
+            return container(text("Connection editor is open.").style(text::secondary))
+                .padding(16)
+                .width(Length::Fill)
+                .into();
+        }
+        let contents = if self.confirming_close {
+            column![
+                text("Discard unsaved changes?").size(21),
+                self.navigation
+                    .prompt_button("Keep editing", PromptAction::KeepEditing, true),
+                self.navigation.prompt_button(
+                    "Discard and close",
+                    PromptAction::DiscardAndClose,
+                    true
+                ),
+            ]
+            .spacing(10)
+            .into()
         } else if self.busy {
             text("Updating connection profiles…").into()
         } else if !self.confirming_teamwork_hide.is_empty() {
@@ -1252,10 +1381,10 @@ impl ConnectionWindow {
                 text(title).size(21),
                 text("You can restore hidden connections from the Teamwork toolbar.").size(14),
                 row![
-                    button("Cancel")
-                        .style(button::secondary)
-                        .on_press(Message::ConfirmTeamworkHide(false)),
-                    button("Hide locally").on_press(Message::ConfirmTeamworkHide(true)),
+                    self.navigation
+                        .prompt_button("Cancel", PromptAction::Hide(false), true),
+                    self.navigation
+                        .prompt_button("Hide locally", PromptAction::Hide(true), true),
                 ]
                 .spacing(8),
             ]
@@ -1269,12 +1398,13 @@ impl ConnectionWindow {
                 ))
                 .size(21),
                 row![
-                    button("Cancel")
-                        .style(button::secondary)
-                        .on_press(Message::ConfirmDelete(false)),
-                    button("Delete profile")
-                        .style(button::danger)
-                        .on_press(Message::ConfirmDelete(true)),
+                    self.navigation
+                        .prompt_button("Cancel", PromptAction::Delete(false), true),
+                    self.navigation.prompt_button(
+                        "Delete profile",
+                        PromptAction::Delete(true),
+                        true
+                    ),
                 ]
                 .spacing(8),
             ]
@@ -1283,7 +1413,7 @@ impl ConnectionWindow {
         } else if let Some(prompt) = self.tree_context_prompt() {
             prompt
         } else if let Some(dialog) = &self.folder {
-            folder_dialog(dialog, &self.store, choices.isolation)
+            folder_dialog(dialog, &self.store, choices.isolation, &self.navigation)
         } else if let Some(path) = self.selection.single_group() {
             self.group_inspector(path)
         } else if let Some(connection) = self.single_connection() {
@@ -1408,7 +1538,10 @@ impl ConnectionWindow {
             .spacing(10)
             .into()
         };
-        container(contents).padding(16).width(Length::Fill).into()
+        container(self.navigation.prompt_root(contents))
+            .padding(16)
+            .width(Length::Fill)
+            .into()
     }
 
     fn native_launch_actions(&self) -> Element<'_, Message> {
@@ -1857,22 +1990,28 @@ impl ConnectionWindow {
             .quick
             .as_ref()
             .map_or(entry.tag.as_str(), |quick| &quick.tag);
-        let mut name_field = text_input("Connection name", name).on_input(Message::QuickName);
-        let mut tag_field = text_input("Optional tag", tag).on_input(Message::QuickTag);
+        let mut name_field = text_input("Connection name", name)
+            .id(self.navigation.field_id("quick-name"))
+            .on_input(Message::QuickName);
+        let mut tag_field = text_input("Optional tag", tag)
+            .id(self.navigation.field_id("quick-tag"))
+            .on_input(Message::QuickTag);
         if !self.draft_conflict {
-            name_field = name_field.on_submit(Message::SaveQuick);
-            tag_field = tag_field.on_submit(Message::SaveQuick);
+            name_field =
+                name_field.on_submit_maybe(self.navigation.prompt_message(PromptAction::SaveQuick));
+            tag_field =
+                tag_field.on_submit_maybe(self.navigation.prompt_message(PromptAction::SaveQuick));
         }
         body = body
             .push(heading("QUICK EDIT (ENTER APPLIES)"))
             .push(row![text("Name").size(13).width(72), name_field].align_y(Alignment::Center))
             .push(row![text("Tag").size(13).width(72), tag_field].align_y(Alignment::Center));
         if self.quick.is_some() {
-            body = body.push(
-                button("Discard quick edits")
-                    .style(button::secondary)
-                    .on_press(Message::CancelQuick),
-            );
+            body = body.push(self.navigation.prompt_button(
+                "Discard quick edits",
+                PromptAction::CancelQuick,
+                true,
+            ));
         }
         body.into()
     }
@@ -1921,6 +2060,7 @@ fn folder_dialog<'a>(
     dialog: &'a FolderDialog,
     store: &'a Store,
     isolation: (IsolationLevel, IsolationLevel),
+    navigation: &Navigation,
 ) -> Element<'a, Message> {
     let (title, hint, name, action) = match dialog {
         FolderDialog::Create { parent, name } => (
@@ -1949,7 +2089,7 @@ fn folder_dialog<'a>(
             imported,
             ..
         } => {
-            return folder_color_dialog(path, draft, imported.as_ref(), store);
+            return folder_color_dialog(path, draft, imported.as_ref(), store, navigation);
         }
         FolderDialog::Isolation {
             path,
@@ -1969,7 +2109,8 @@ fn folder_dialog<'a>(
             return column![
                 text("Folder session isolation").size(22),
                 text(path),
-                pick_list(IsolationChoice::ALL, Some(*draft), Message::GroupIsolation),
+                pick_list(IsolationChoice::ALL, Some(*draft), Message::GroupIsolation)
+                    .keyboard_navigation(navigation.field_id("isolation")),
                 text(format!("Effective isolation · {level} · {source}")).size(13),
                 (!store.java_group_isolation().is_empty()).then(|| column![
                     text("Isolation from a Java backup").size(14),
@@ -1982,15 +2123,14 @@ fn folder_dialog<'a>(
                         imported.clone(),
                         Message::PickJavaGroupIsolation
                     )
-                    .placeholder("Choose an imported folder setting"),
+                    .placeholder("Choose an imported folder setting")
+                    .keyboard_navigation(navigation.field_id("imported-isolation")),
                     text("Save applies the selected level to this folder.").size(13),
                 ]
                 .spacing(5)),
                 row![
-                    button("Cancel")
-                        .style(button::secondary)
-                        .on_press(Message::CancelGroup),
-                    button("Save").on_press(Message::CommitGroup),
+                    navigation.prompt_button("Cancel", PromptAction::CancelFolder, true),
+                    navigation.prompt_button("Save", PromptAction::CommitFolder, true),
                 ]
                 .spacing(8),
             ]
@@ -2005,26 +2145,20 @@ fn folder_dialog<'a>(
     if let Some(name) = name {
         contents = contents.push(
             text_input("Folder name", name)
+                .id(navigation.field_id("folder-name"))
                 .on_input(Message::GroupName)
-                .on_submit(Message::CommitGroup),
+                .on_submit_maybe(navigation.prompt_message(PromptAction::CommitFolder)),
         );
     }
     contents
         .push(
             row![
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(Message::CancelGroup),
-                button(action)
-                    .style(if name.is_some() {
-                        button::primary
-                    } else {
-                        button::danger
-                    })
-                    .on_press_maybe(
-                        name.is_none_or(|name| !name.trim().is_empty())
-                            .then_some(Message::CommitGroup)
-                    ),
+                navigation.prompt_button("Cancel", PromptAction::CancelFolder, true),
+                navigation.prompt_button(
+                    action,
+                    PromptAction::CommitFolder,
+                    name.is_none_or(|name| !name.trim().is_empty())
+                ),
             ]
             .spacing(8),
         )
@@ -2036,6 +2170,7 @@ fn folder_color_dialog<'a>(
     draft: &'a ColorDraft,
     imported: Option<&JavaGroupColor>,
     store: &Store,
+    navigation: &Navigation,
 ) -> Element<'a, Message> {
     let inherited = store.ancestor_group_color(path);
     let suggestions = store.java_group_colors();
@@ -2049,20 +2184,22 @@ fn folder_color_dialog<'a>(
                 Message::PickJavaGroupColor,
             )
             .placeholder("Choose an imported Java folder color…")
+            .keyboard_navigation(navigation.field_id("imported-color"))
             .width(Length::Fill)
         }),
         draft.view(
             "Mark the tabs of this folder's connections with a color",
             Message::GroupColorEnabled,
             Message::GroupColorInput,
+            [navigation.field_id("color-enabled"), navigation.field_id("color-input")],
         ),
         inherited.map(|(source, color)| text(format!(
             "Without a color of its own, this folder inherits {color} from \"{source}\"."
         )).size(13)),
         text("Applies to connections in this folder and its subfolders. A connection's own color takes precedence, followed by the nearest folder color and the credential environment.").size(13),
         row![
-            button("Cancel").style(button::secondary).on_press(Message::CancelGroup),
-            button("OK").on_press_maybe(draft.value().is_ok().then_some(Message::CommitGroup)),
+            navigation.prompt_button("Cancel", PromptAction::CancelFolder, true),
+            navigation.prompt_button("OK", PromptAction::CommitFolder, draft.value().is_ok()),
         ].spacing(8),
     ].spacing(10).into()
 }

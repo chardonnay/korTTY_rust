@@ -65,6 +65,14 @@ impl From<&Connection> for SecurityRevision {
 }
 
 impl Source {
+    pub(super) fn local_group(&self) -> Option<&str> {
+        self.reference
+            .shared_identity()
+            .is_none()
+            .then_some(self.group.as_deref())
+            .flatten()
+    }
+
     pub(in crate::workspace::terminal_agent) fn route_allowed(
         &self,
         policy: &ClipboardPolicy,
@@ -72,6 +80,7 @@ impl Source {
         !self.security.incognito
             && self.security.isolation.is_none()
             && policy.minimum_isolation.is_none()
+            && self.reference.require_shared_policy(policy).is_ok()
             && self.follow_up.as_ref().is_none_or(|scope| {
                 policy.ai_chat_allowed
                     && scope
@@ -125,7 +134,9 @@ impl Source {
     }
 
     fn check_revision(&self, connection: &Connection) -> Result<(), &'static str> {
-        if ConnectionRef::from(connection) != self.reference {
+        if self.reference.shared_identity().is_none()
+            && ConnectionRef::from(connection) != self.reference
+        {
             return Err("The saved SSH login or jump route changed. Reopen AI Swarm to review it.");
         }
         if SecurityRevision::from(connection) != self.security {
@@ -135,10 +146,9 @@ impl Source {
     }
 
     fn current_connection(&self) -> Result<Connection, &'static str> {
-        let connection = Store::open(self.store_path.clone())
-            .ok()
-            .and_then(|store| store.get(self.reference.id).cloned())
-            .ok_or("The reviewed saved SSH connection is no longer available.")?;
+        let store = Store::open(self.store_path.clone())
+            .map_err(|_| "The saved SSH connections are unavailable.")?;
+        let connection = self.reference.saved_connection(&store)?.into_owned();
         self.check_revision(&connection)?;
         if !eligible(&connection) {
             return Err(
@@ -171,8 +181,13 @@ impl Source {
     }
 }
 
-pub(super) fn catalog(id: window::Id, prior: Option<Vec<u64>>) -> Task<Desktop> {
+pub(super) fn catalog(
+    workspace: &Workspace,
+    id: window::Id,
+    prior: Option<Vec<u64>>,
+) -> Task<Desktop> {
     const MAX_SAVED_TARGETS: usize = 1024;
+    let shared = shared_sources(workspace);
     snippet::work(
         "kortty-swarm-saved-targets",
         move || {
@@ -181,27 +196,66 @@ pub(super) fn catalog(id: window::Id, prior: Option<Vec<u64>>) -> Task<Desktop> 
             let store = Store::open(path.clone())
                 .map_err(|_| "The saved SSH connections are unavailable.")?;
             let prior = prior.as_deref().unwrap_or_default();
-            Ok(prior
+            let mut sources = store
+                .connections()
                 .iter()
-                .filter_map(|&id| store.get(id))
                 .filter(|connection| eligible(connection))
-                .chain(
-                    store.connections().iter().filter(|connection| {
-                        !prior.contains(&connection.id) && eligible(connection)
-                    }),
-                )
-                .take(MAX_SAVED_TARGETS)
                 .map(|connection| {
                     let mut source = Source::new(connection, &path);
                     source.group = store.group_of(connection.id).map(str::to_owned);
                     source
                 })
-                .collect())
+                .chain(shared?)
+                .collect::<Vec<_>>();
+            let mut ids = std::collections::HashSet::new();
+            if sources
+                .iter()
+                .any(|source| !ids.insert(source.reference.id))
+            {
+                return Err("Saved SSH target IDs are ambiguous. Refresh the connections.");
+            }
+            sources.sort_by_key(|source| {
+                prior
+                    .iter()
+                    .position(|id| *id == source.reference.id)
+                    .unwrap_or(usize::MAX)
+            });
+            sources.truncate(MAX_SAVED_TARGETS);
+            Ok(sources)
         },
         move |result| {
             Desktop::TerminalAgent(id, RunMessage::Swarm(GroupMessage::SavedTargets(result)))
         },
     )
+}
+
+fn shared_sources(workspace: &Workspace) -> Result<Vec<Source>, &'static str> {
+    let path = crate::profile::connections_path()
+        .map_err(|_| "The saved SSH connections are unavailable.")?;
+    let store =
+        Store::open(path.clone()).map_err(|_| "The saved SSH connections are unavailable.")?;
+    let (catalog, targets) = workspace.scheduler_shared_targets(&store)?;
+    Ok(catalog
+        .entries()
+        .filter_map(|entry| {
+            let reference = targets.java_target(
+                entry.source(),
+                entry.identity().external_id(),
+                &entry.group,
+                &entry.connection.login.endpoint,
+                entry.connection.jump.as_ref().map(|login| &login.endpoint),
+            )?;
+            let current = reference.shared_connection(entry, &store).ok()?;
+            if !eligible(&current) {
+                return None;
+            }
+            let mut source = Source::new(&current, &path);
+            source.reference = reference.clone();
+            source.label = format!("{} [Teamwork: {}]", source.label, entry.source());
+            source.group = Some(entry.group.clone());
+            Some(source)
+        })
+        .collect())
 }
 
 pub(in crate::workspace::terminal_agent) fn preflight(
@@ -317,25 +371,41 @@ impl Workspace {
         source.check_revision(current)?;
         let secrets = Secrets::default();
         let mut vault_revision = None;
-        let credentials = Credentials::resolve_directory_browser(
-            &source.reference,
-            current,
-            self.clipboard.policy.server_access(),
-            |id, kind, endpoint| {
-                let vault = self
-                    .vault
-                    .as_ref()
-                    .ok_or(crate::vault_window::VAULT_LOCKED)?;
-                let value = vault.resolve(id, kind, endpoint)?;
-                vault_revision = Some(
-                    vault
-                        .credential_revision()
-                        .ok_or(crate::vault_window::VAULT_LOCKED)?,
-                );
-                secrets.add(value.as_str());
-                Ok(value)
-            },
-        )?;
+        let mut secret = |id: &str, kind, endpoint: &crate::ssh_dialog::LoginTarget| {
+            let vault = self
+                .vault
+                .as_ref()
+                .ok_or(crate::vault_window::VAULT_LOCKED)?;
+            let value = vault.resolve(id, kind, endpoint)?;
+            vault_revision = Some(
+                vault
+                    .credential_revision()
+                    .ok_or(crate::vault_window::VAULT_LOCKED)?,
+            );
+            secrets.add(value.as_str());
+            Ok(value)
+        };
+        let mut credentials = if source.reference.shared_identity().is_some() {
+            let store = Store::open(source.store_path.clone())
+                .map_err(|_| "The saved SSH connections are unavailable.")?;
+            Credentials::resolve_agent(
+                &source.reference,
+                &store,
+                self.clipboard.policy.server_access(),
+                &mut secret,
+            )
+        } else {
+            Credentials::resolve_directory_browser(
+                &source.reference,
+                current,
+                self.clipboard.policy.server_access(),
+                &mut secret,
+            )
+        }?;
+        credentials.add_journal_secrets(&secrets);
+        if let Some(revision) = &vault_revision {
+            credentials.bind_shared_vault_revision(revision.clone());
+        }
         let secrets = secrets
             .seal()
             .map_err(|_| "Could not verify the SSH credential mask.")?;
@@ -365,7 +435,7 @@ impl Workspace {
         Ok((
             Execution {
                 review,
-                current: ConnectionRef::from(&current),
+                current: source.reference.clone(),
                 credentials,
                 startup: current.startup,
             },

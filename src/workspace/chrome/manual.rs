@@ -53,6 +53,7 @@ struct Reader {
     asking: bool,
     ask: ask::State,
     ask_input: Id,
+    ask_navigation: ask::Navigation,
     question_history: History,
     history_loaded: bool,
     history_unavailable: bool,
@@ -134,6 +135,7 @@ impl Workspace {
             asking: false,
             ask: ask::State::default(),
             ask_input: Id::unique(),
+            ask_navigation: ask::Navigation::default(),
             history_loaded: history.is_ok(),
             history_unavailable: history.is_err(),
             question_history: history.unwrap_or_default(),
@@ -269,7 +271,10 @@ impl Workspace {
                         .is_err();
                 }
             }
-            Event::OpenAsk if configuration.is_some() => reader.asking = true,
+            Event::OpenAsk if configuration.is_some() => {
+                reader.asking = true;
+                return operation::focus(reader.ask_input.clone());
+            }
             Event::OpenAsk => {}
             Event::Ask(ask::Event::Back) if reader.asking => {
                 reader.asking = false;
@@ -353,20 +358,28 @@ impl Workspace {
             .window
             .as_ref()
             .is_some_and(|reader| reader.asking);
-        let event = match key {
-            Key::Named(Named::Escape) if asking => Event::Ask(ask::Event::Back),
-            Key::Named(Named::Escape) => Event::Close,
-            Key::Character(value) if modifiers.command() && !modifiers.alt() => {
-                match value.to_ascii_lowercase().as_str() {
-                    "f" => Event::Find,
-                    "+" | "=" => Event::Larger,
-                    "-" => Event::Smaller,
-                    "0" => Event::Reset,
-                    "w" => Event::Close,
-                    _ => return Some(Task::none()),
+        if asking
+            && *key == Key::Named(Named::Tab)
+            && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
+            && let Some(reader) = &self.chrome.manual.window
+        {
+            return Some(reader.ask_navigation.focus_next(modifiers.shift()));
+        }
+        let event = if let Some(zoom) = zoom_shortcut(key, modifiers) {
+            zoom
+        } else {
+            match key {
+                Key::Named(Named::Escape) if asking => Event::Ask(ask::Event::Back),
+                Key::Named(Named::Escape) => Event::Close,
+                Key::Character(value) if modifiers.command() && !modifiers.alt() => {
+                    match value.to_ascii_lowercase().as_str() {
+                        "f" => Event::Find,
+                        "w" => Event::Close,
+                        _ => return Some(Task::none()),
+                    }
                 }
+                _ => return Some(Task::none()),
             }
-            _ => return Some(Task::none()),
         };
         Some(self.update_manual(id, event))
     }
@@ -386,6 +399,7 @@ impl Workspace {
                     .view(
                         ai_enabled,
                         &reader.ask_input,
+                        &reader.ask_navigation,
                         reader.question_history.entries(),
                         reader.history_unavailable,
                     )
@@ -472,7 +486,25 @@ impl Workspace {
         if reader.zoom_save_failed {
             layout = layout.push(text("Could not save manual zoom.").size(13));
         }
-        Some(layout.padding(12).spacing(12).height(Length::Fill).into())
+        Some(crate::workspace::dialog_design::on_key_press(
+            layout.padding(12).spacing(12).height(Length::Fill).into(),
+            move |key, modifiers| zoom_shortcut(key, modifiers).map(send),
+        ))
+    }
+}
+
+fn zoom_shortcut(key: &Key, modifiers: Modifiers) -> Option<Event> {
+    if !modifiers.command() || modifiers.alt() {
+        return None;
+    }
+    let Key::Character(value) = key else {
+        return None;
+    };
+    match value.as_str() {
+        "+" | "=" => Some(Event::Larger),
+        "-" => Some(Event::Smaller),
+        "0" => Some(Event::Reset),
+        _ => None,
     }
 }
 

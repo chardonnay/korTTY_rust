@@ -65,9 +65,7 @@ impl IterativeTarget {
             && reference_allowed(reference, policy.server_access())
             && Store::open(self.connection_store.clone())
                 .ok()
-                .and_then(|store| {
-                    Target::capture(reference, store.get(reference.id)?, &self.trust).ok()
-                })
+                .and_then(|store| Target::capture_saved(reference, &store, &self.trust).ok())
                 .as_ref()
                 == Some(&self.approved)
     }

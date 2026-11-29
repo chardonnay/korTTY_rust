@@ -224,6 +224,9 @@ struct Live {
     native_opened: bool,
     #[cfg(target_os = "macos")]
     pending_native_show: Option<Arc<AtomicBool>>,
+    #[cfg(target_os = "macos")]
+    // Queued native callbacks must observe a newer quit decision before showing the child.
+    native_above_owner: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     opening: Option<desktop::Opening>,
 }
@@ -319,6 +322,8 @@ impl State {
                 native_opened: false,
                 #[cfg(target_os = "macos")]
                 pending_native_show: None,
+                #[cfg(target_os = "macos")]
+                native_above_owner: Arc::new(AtomicBool::new(true)),
                 #[cfg(target_os = "linux")]
                 opening: None,
             },
@@ -583,6 +588,49 @@ fn save_pending(pending: &mut HashMap<Kind, WindowPlacement>) {
 }
 
 impl Workspace {
+    pub(super) fn order_modeless_dialogs(
+        &self,
+        owner: window::Id,
+        above_owner: bool,
+    ) -> Task<Message> {
+        #[cfg(target_os = "macos")]
+        {
+            Task::batch(
+                self.dialog_placement
+                    .open
+                    .iter()
+                    .filter(|(_, live)| {
+                        !live.closing
+                            && live.owner.is_some_and(|association| {
+                                association.window == owner && !association.modal
+                            })
+                    })
+                    .map(|(&id, live)| {
+                        live.native_above_owner
+                            .store(above_owner, Ordering::Relaxed);
+                        if !live.native_opened {
+                            return Task::none();
+                        }
+                        let above = Arc::clone(&live.native_above_owner);
+                        window::run(id, move |native| {
+                            if let Ok(handle) = native.window_handle() {
+                                kortty_macos::order_owned_dialog(
+                                    handle,
+                                    above.load(Ordering::Relaxed),
+                                );
+                            }
+                        })
+                        .discard()
+                    }),
+            )
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (owner, above_owner);
+            Task::none()
+        }
+    }
+
     pub(in crate::workspace) fn open_placed_dialog(
         &mut self,
         kind: Kind,
@@ -706,6 +754,11 @@ impl Workspace {
         focus: Option<Message>,
     ) -> Task<Message> {
         let owner_is_live = self.native_dialog_owner_is_live(id, owner);
+        #[cfg(target_os = "macos")]
+        let quit_review = self
+            .quit_terminal_review
+            .as_ref()
+            .is_some_and(|review| review.owner == owner);
         let Some(placement) = self.dialog_placement.open.get_mut(&id) else {
             return window::close(id);
         };
@@ -715,7 +768,7 @@ impl Workspace {
         else {
             return Task::none();
         };
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let _ = association;
         if placement.closing || placement.native_opened {
             return Task::none();
@@ -746,22 +799,32 @@ impl Workspace {
         }
         #[cfg(target_os = "macos")]
         {
+            placement
+                .native_above_owner
+                .store(association.modal || !quit_review, Ordering::Relaxed);
             let show = Arc::new(AtomicBool::new(true));
+            let above = Arc::clone(&placement.native_above_owner);
             placement.pending_native_show = Some(Arc::clone(&show));
             native_dialog_owner(owner)
                 .then(move |owner| {
                     let show = Arc::clone(&show);
+                    let above = Arc::clone(&above);
                     window::run(id, move |native| {
                         // Close can be requested while the owner lookup is queued.
                         if show.swap(false, Ordering::Relaxed)
                             && let Ok(dialog) = native.window_handle()
                         {
-                            kortty_windowing::show_appkit_owned_dialog(dialog, owner);
+                            kortty_windowing::show_appkit_owned_dialog(
+                                dialog,
+                                owner,
+                                above.load(Ordering::Relaxed),
+                            );
                         }
                     })
                     .discard()
                 })
                 .chain(focus.map_or_else(Task::none, Task::done))
+                .chain(Task::done(Message::OwnedDialogShown(id)))
         }
         #[cfg(target_os = "linux")]
         {
@@ -777,6 +840,19 @@ impl Workspace {
         }
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         focus.map_or_else(Task::none, Task::done)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn finish_owned_dialog_show(&self, id: window::Id) -> Task<Message> {
+        if !self
+            .dialog_placement
+            .open
+            .get(&id)
+            .is_some_and(|live| live.native_opened && !live.closing)
+        {
+            return Task::none();
+        }
+        self.focus_quit_terminal_review().unwrap_or_else(Task::none)
     }
 
     #[cfg(target_os = "linux")]
@@ -827,7 +903,8 @@ impl Workspace {
             })
         });
         if let Some(saved) = saved {
-            settings.size.width = saved.width;
+            let minimum = settings.min_size.unwrap_or(Size::ZERO);
+            settings.size.width = saved.width.max(minimum.width);
             // These dialogs size their content independently of their remembered position.
             if !matches!(
                 kind,
@@ -836,7 +913,7 @@ impl Workspace {
                     | Kind::KnowledgeSourceRemoval
                     | Kind::KnowledgeSourceAdvanced
             ) {
-                settings.size.height = saved.height;
+                settings.size.height = saved.height.max(minimum.height);
             }
         }
         let position = saved.and_then(|saved| saved.position);
@@ -1076,6 +1153,54 @@ fn close_native_owned_dialog(id: window::Id) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembered_dialog_sizes_are_clamped_to_their_declared_native_minimum() {
+        for (width, height) in [(420.0, 188.0), (200.0, 100.0)] {
+            let mut workspace = Workspace::default();
+            workspace.dialog_placement.remembered.insert(
+                Kind::LocalRuntimeInstall,
+                Some(WindowPlacement {
+                    width,
+                    height,
+                    position: None,
+                }),
+            );
+            let (id, _) = workspace.open_placed_dialog(
+                Kind::LocalRuntimeInstall,
+                window::Settings {
+                    size: Size::new(490.0, 212.0),
+                    min_size: Some(Size::new(420.0, 188.0)),
+                    ..window::Settings::default()
+                },
+            );
+            let preferred = workspace.dialog_placement.open[&id].preferred;
+            assert_eq!((preferred.width, preferred.height), (420.0, 188.0));
+        }
+    }
+
+    #[test]
+    fn dialogs_without_a_declared_minimum_preserve_small_saved_bounds() {
+        let mut workspace = Workspace::default();
+        let saved = WindowPlacement {
+            width: 240.0,
+            height: 112.0,
+            position: None,
+        };
+        workspace
+            .dialog_placement
+            .remembered
+            .insert(Kind::LocalRuntimeInstall, Some(saved));
+        let (id, _) = workspace.open_placed_dialog(
+            Kind::LocalRuntimeInstall,
+            window::Settings {
+                size: Size::new(490.0, 212.0),
+                min_size: None,
+                ..window::Settings::default()
+            },
+        );
+        assert_eq!(workspace.dialog_placement.open[&id].preferred, saved);
+    }
 
     #[test]
     fn placed_dialog_close_follows_bounds_capture_before_continuing() {

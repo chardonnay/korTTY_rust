@@ -723,7 +723,7 @@ fn module_list_id(id: window::Id) -> Id {
     Id::from(format!("agent-design-modules/{id:?}"))
 }
 
-fn combination_picker_id(id: window::Id) -> Id {
+pub(super) fn combination_picker_id(id: window::Id) -> Id {
     Id::from(format!("agent-design-combination/{id:?}"))
 }
 

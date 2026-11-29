@@ -2,12 +2,67 @@
 
 use std::cmp::Ordering;
 
-use iced::Element;
-use iced::widget::{button, column, scrollable, table, text};
+use crate::ai_manager::search::{HubSetting, Reveal, Setting};
+use crate::workspace::dialog_design::keyboard_table::{self, TableKey};
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::{Id, button, column, container, scrollable, table, text};
+use iced::{Element, Task};
 
 use super::{Action, Format, GIB, Message, ModelListing, State};
 
 const CELL_PADDING: u32 = 4;
+
+#[cfg(test)]
+mod scroll_tests;
+
+pub(super) struct Ids {
+    pub(super) viewport: Id,
+    pub(super) selected_row: Id,
+    scope: Id,
+}
+
+impl Default for Ids {
+    fn default() -> Self {
+        Self {
+            viewport: Id::unique(),
+            selected_row: Id::unique(),
+            scope: Id::unique(),
+        }
+    }
+}
+
+fn repository_key(
+    choices: &[super::Repository],
+    selected: Option<&super::Repository>,
+    key: &Key,
+    modifiers: Modifiers,
+    repeat: bool,
+) -> TableKey<Message> {
+    if !modifiers.is_empty() || choices.is_empty() {
+        return TableKey::Ignored;
+    }
+    let selected =
+        selected.and_then(|selected| choices.iter().position(|choice| choice == selected));
+    let last = choices.len() - 1;
+    let index = match key {
+        Key::Named(Named::ArrowDown) => {
+            selected.map_or(0, |index| index.saturating_add(1).min(last))
+        }
+        Key::Named(Named::ArrowUp) => selected.map_or(last, |index| index.saturating_sub(1)),
+        Key::Named(Named::Home) => 0,
+        Key::Named(Named::End) => last,
+        Key::Named(Named::PageDown) => {
+            selected.map_or(0, |index| index.saturating_add(8).min(last))
+        }
+        Key::Named(Named::PageUp) => selected.map_or(last, |index| index.saturating_sub(8)),
+        Key::Named(Named::Enter | Named::Space) if repeat => return TableKey::Handled(None),
+        Key::Named(Named::Enter | Named::Space) => selected.unwrap_or(0),
+        _ => return TableKey::Ignored,
+    };
+    TableKey::Handled(Some(Message::HuggingFace(Action::Repository(
+        choices[index].clone(),
+    ))))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FormatFilter {
@@ -62,7 +117,7 @@ pub(crate) enum SortColumn {
 }
 
 impl SortColumn {
-    const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 9] = [
         Self::Model,
         Self::Format,
         Self::Architecture,
@@ -73,6 +128,10 @@ impl SortColumn {
         Self::Age,
         Self::Memory,
     ];
+
+    pub(super) fn keyboard_id(self) -> Id {
+        Id::from(format!("ai-manager-hub-sort-{}", self as usize))
+    }
 
     fn layout(self) -> (&'static str, u32) {
         match self {
@@ -198,6 +257,12 @@ struct ModelRow<'a> {
 }
 
 impl State {
+    pub(in crate::ai_manager::local) fn reveal_header_focus(&self) -> Task<Message> {
+        crate::workspace::dialog_design::scroll::reveal_focused_in_table(
+            self.browser_ids.scope.clone(),
+            self.browser_ids.viewport.clone(),
+        )
+    }
     fn shows_model(&self, model: &ModelListing) -> bool {
         self.show_all_models
             || model.bytes.is_some_and(|bytes| {
@@ -207,7 +272,30 @@ impl State {
             })
     }
 
-    pub(super) fn browser_view(&self, enabled: bool) -> Element<'_, Message> {
+    pub(super) fn reveal_repository(&self) -> Task<Message> {
+        let selected_visible = self.repository.as_ref().is_some_and(|selected| {
+            self.repositories
+                .iter()
+                .any(|model| &model.repository == selected && self.shows_model(model))
+        });
+        if selected_visible {
+            crate::settings_search::reveal_tab(
+                self.browser_ids.viewport.clone(),
+                self.browser_ids.selected_row.clone(),
+            )
+            .chain(crate::settings_search::scroll_to_row(
+                self.browser_ids.viewport.clone(),
+                self.browser_ids.selected_row.clone(),
+            ))
+        } else {
+            iced::widget::operation::snap_to(
+                self.browser_ids.viewport.clone(),
+                iced::widget::operation::RelativeOffset::START,
+            )
+        }
+    }
+
+    pub(super) fn browser_view(&self, enabled: bool, reveal: &Reveal) -> Element<'_, Message> {
         let now = jiff::Timestamp::now();
         let reviewed_file = self.review.as_ref().zip(self.file.as_ref());
         let mut rows: Vec<_> = self
@@ -245,6 +333,11 @@ impl State {
             .as_ref()
             .filter(|selected| !rows.iter().any(|row| &row.model.repository == *selected));
         self.sort.order(&mut rows);
+        let choices = rows
+            .iter()
+            .map(|row| row.model.repository.clone())
+            .collect::<Vec<_>>();
+        let selected = self.repository.clone();
         let mlx_supported = crate::local_ai::mlx_runtime::supported();
         let displayed = SortColumn::ALL
             .into_iter()
@@ -257,13 +350,21 @@ impl State {
                 _ => "",
             };
             table::column(
-                button(text(format!("{label}{indicator}")).size(13))
-                    .style(button::secondary)
-                    .on_press_maybe(enabled.then_some(Message::HuggingFace(Action::Sort(column)))),
+                keyboard_table::action_with_id(
+                    button(text(format!("{label}{indicator}")).size(13))
+                        .style(button::secondary)
+                        .on_press_maybe(
+                            enabled.then_some(Message::HuggingFace(Action::Sort(column))),
+                        )
+                        .into(),
+                    enabled.then_some(Message::HuggingFace(Action::Sort(column))),
+                    true,
+                    Some(column.keyboard_id()),
+                ),
                 move |row: ModelRow<'_>| -> Element<'_, Message> {
                     if column == SortColumn::Model {
                         let chosen = self.repository.as_ref() == Some(&row.model.repository);
-                        return button(
+                        let button = button(
                             text(row.model.repository.id())
                                 .size(13)
                                 .wrapping(text::Wrapping::WordOrGlyph),
@@ -275,8 +376,14 @@ impl State {
                         })
                         .on_press_maybe(enabled.then(|| {
                             Message::HuggingFace(Action::Repository(row.model.repository.clone()))
-                        }))
-                        .into();
+                        }));
+                        return if chosen {
+                            container(button)
+                                .id(self.browser_ids.selected_row.clone())
+                                .into()
+                        } else {
+                            button.into()
+                        };
                     }
                     let value = match column {
                         SortColumn::Model => unreachable!("model name is a button"),
@@ -315,16 +422,29 @@ impl State {
             .map(|column| column.layout().1 + 2 * CELL_PADDING + 1)
             .sum::<u32>();
         let grid = (count > 0).then(|| {
-            scrollable(
-                table(columns, rows)
-                    .width(width)
-                    .padding(CELL_PADDING as f32),
+            let content: Element<'_, Message> = container(
+                scrollable(
+                    table(columns, rows)
+                        .width(width)
+                        .padding(CELL_PADDING as f32),
+                )
+                .direction(scrollable::Direction::Both {
+                    vertical: scrollable::Scrollbar::new(),
+                    horizontal: scrollable::Scrollbar::new(),
+                })
+                .height(236)
+                .id(self.browser_ids.viewport.clone()),
             )
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::new(),
-                horizontal: scrollable::Scrollbar::new(),
-            })
-            .height(236)
+            .id(self.browser_ids.scope.clone())
+            .into();
+            keyboard_table::control_with_id_enabled(
+                content,
+                reveal.control_id(Setting::Hub(HubSetting::Repository)),
+                enabled,
+                move |key, modifiers, repeat| {
+                    repository_key(&choices, selected.as_ref(), key, modifiers, repeat)
+                },
+            )
         });
         column![
             text(notice).size(13),

@@ -5,11 +5,14 @@ use iced::advanced::text::{self as layout_text, Paragraph as _};
 use iced::theme::Base as _;
 use iced::{
     Alignment, Color, Element, Font, Length, Pixels, Size, Theme, border,
-    widget::{button, column, container, row, rule, stack, text, text_input},
+    widget::{button, checkbox, column, container, row, rule, stack, text, text_input},
 };
 use iced_tiny_skia::font_scale::Paragraph;
 
-pub(crate) use super::dialog_placement::escape::on_key_press;
+pub(crate) use super::dialog_placement::escape::{
+    on_key_operations, on_key_press, on_unhandled_key_press,
+};
+pub(crate) mod focus;
 pub(crate) mod keyboard_table;
 pub(crate) mod scroll;
 
@@ -129,6 +132,15 @@ pub(crate) fn form_input(theme: &Theme, status: text_input::Status) -> text_inpu
         if !matches!(status, text_input::Status::Focused { .. }) {
             style.border.color = Color::from_rgb8(72, 72, 72);
         }
+    }
+    style
+}
+
+pub(crate) fn form_checkbox(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
+    let mut style = checkbox::primary(theme, status);
+    if matches!(status, checkbox::Status::Disabled { .. }) {
+        style.text_color = Some(theme.palette().text.scale_alpha(0.4));
+        style.icon_color = style.icon_color.scale_alpha(0.4);
     }
     style
 }

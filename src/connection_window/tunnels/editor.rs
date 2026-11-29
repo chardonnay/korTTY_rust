@@ -1,6 +1,7 @@
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
 
+use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{
     Id, button, checkbox, column, container, pick_list, row, rule, scrollable, space, text,
     text_input,
@@ -9,11 +10,12 @@ use iced::{Alignment, Element, Length, Task};
 
 use crate::connection_store::{TunnelConfig, TunnelRule, TunnelTarget};
 use crate::ssh_dialog::normalize_host;
-use crate::workspace::dialog_design::{self, keyboard_table, number_input};
+use crate::workspace::dialog_design::{self, focus, keyboard_table, number_input, scroll};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Focus,
+    FocusFirst,
     Traverse(bool),
     Change(Edit),
     Save,
@@ -101,6 +103,8 @@ pub(crate) struct Editor {
     pub(super) source: Id,
     pub(super) original: Option<(usize, TunnelConfig)>,
     focus: Id,
+    fields_scope: Id,
+    viewport: Id,
     mode_picker: Id,
     enabled: bool,
     mode: Mode,
@@ -115,6 +119,8 @@ impl Editor {
             source,
             original,
             focus: Id::unique(),
+            fields_scope: Id::unique(),
+            viewport: Id::unique(),
             mode_picker: Id::unique(),
             enabled: true,
             mode: Mode::Local,
@@ -214,22 +220,25 @@ impl Editor {
     }
 
     pub(crate) fn traverse(&self, backwards: bool) -> Task<Event> {
-        use iced::advanced::widget::operation::{focusable, scope};
-        use iced_runtime::{Action, task};
+        focus::cycle(self.focus.clone(), backwards).chain(scroll::reveal_focused(
+            self.fields_scope.clone(),
+            self.viewport.clone(),
+        ))
+    }
 
-        let root = self.focus.clone();
-        let operation = if backwards {
-            Action::widget(scope(root, focusable::focus_previous()))
-        } else {
-            Action::widget(scope(root, focusable::focus_next()))
-        };
-        task::effect(operation)
+    pub(crate) fn focus_first(&self) -> Task<Event> {
+        crate::settings_search::focus_if_present(self.control_id("enabled"))
+    }
+
+    fn control_id(&self, name: &str) -> Id {
+        Id::from(format!("connection-tunnel-{:?}-{name}", self.focus))
     }
 
     pub(crate) fn view(&self) -> Element<'_, Event> {
         let remote_first = self.mode == Mode::Remote;
         let dynamic = self.mode == Mode::Dynamic;
         let local = self.endpoint_fields(
+            "local",
             if remote_first {
                 "Local host"
             } else {
@@ -241,6 +250,7 @@ impl Editor {
             Some(|value| Event::Change(Edit::LocalPort(value))),
         );
         let remote = self.endpoint_fields(
+            "remote",
             if remote_first {
                 "Remote bind address"
             } else {
@@ -263,10 +273,11 @@ impl Editor {
         let validation = self.config();
         let save = validation.is_ok().then_some(Event::Save);
         let fields = column![
-            keyboard_table::action(
+            keyboard_table::action_with_id(
                 switch.into(),
                 Some(Event::Change(Edit::Enabled(!self.enabled))),
-                false
+                false,
+                Some(self.control_id("enabled"))
             ),
             field(
                 "Type",
@@ -284,6 +295,7 @@ impl Editor {
             field(
                 "Description",
                 text_input("Optional description", &self.description)
+                    .id(self.control_id("description"))
                     .width(200)
                     .style(dialog_design::form_input)
                     .on_input(|value| Event::Change(Edit::Description(value)))
@@ -305,34 +317,54 @@ impl Editor {
         .style(dialog_design::header);
         let footer = row![
             space::horizontal(),
-            keyboard_table::action(
+            keyboard_table::action_with_id(
                 button("Save").on_press_maybe(save.clone()).into(),
                 save,
-                true
+                true,
+                Some(self.control_id("save"))
             ),
-            keyboard_table::action(
+            keyboard_table::action_with_id(
                 button("Cancel")
                     .style(dialog_design::secondary_button)
                     .on_press(Event::Cancel)
                     .into(),
                 Some(Event::Cancel),
-                true
+                true,
+                Some(self.control_id("cancel"))
             ),
         ]
         .spacing(8)
         .padding([10, 16]);
         let body = column![
             header,
-            scrollable(container(fields).padding(20).width(Length::Fill)).height(Length::Fill),
+            container(
+                scrollable(container(fields).padding(20).width(Length::Fill))
+                    .id(self.viewport.clone())
+                    .height(Length::Fill)
+            )
+            .id(self.fields_scope.clone())
+            .height(Length::Fill),
             rule::horizontal(1),
             footer,
         ]
         .height(Length::Fill);
-        container(body).id(self.focus.clone()).into()
+        dialog_design::on_key_press(
+            container(body).id(self.focus.clone()).into(),
+            |key, modifiers| {
+                if (modifiers - Modifiers::SHIFT).is_empty() && *key == Key::Named(Named::Tab) {
+                    Some(Event::Traverse(modifiers.shift()))
+                } else if *key == Key::Named(Named::Escape) && modifiers.is_empty() {
+                    Some(Event::Cancel)
+                } else {
+                    None
+                }
+            },
+        )
     }
 
     fn endpoint_fields<'a>(
         &self,
+        name: &str,
         host_label: &'static str,
         port_label: &'static str,
         endpoint: &'a Endpoint,
@@ -343,6 +375,7 @@ impl Editor {
             field(
                 host_label,
                 text_input("localhost", &endpoint.host)
+                    .id(self.control_id(&format!("{name}-host")))
                     .width(200)
                     .style(dialog_design::form_input)
                     .on_input_maybe(host_edit)
@@ -350,7 +383,9 @@ impl Editor {
             field(
                 port_label,
                 number_input(
-                    text_input("", &endpoint.port).on_input_maybe(port_edit),
+                    text_input("", &endpoint.port)
+                        .id(self.control_id(&format!("{name}-port")))
+                        .on_input_maybe(port_edit),
                     &endpoint.port,
                     1..=65535,
                     1,
@@ -374,6 +409,9 @@ fn field<'a>(label: &'static str, input: impl Into<Element<'a, Event>>) -> Eleme
         .spacing(10)
         .into()
 }
+
+#[cfg(test)]
+mod keyboard_tests;
 
 #[cfg(test)]
 mod tests {

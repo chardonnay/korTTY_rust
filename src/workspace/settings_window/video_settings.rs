@@ -1,5 +1,5 @@
 use iced::Element;
-use iced::widget::{checkbox, column, text, tooltip};
+use iced::widget::{column, text, tooltip};
 
 use crate::recording_window::preferences::Preferences;
 
@@ -61,9 +61,7 @@ pub(super) fn view(dialog: &Dialog, allowed: bool) -> Element<'_, Desktop> {
             dialog,
             Setting::RecordingAfterRestart,
             tooltip(
-                checkbox(allowed && editor.enabled_edit.unwrap_or(editor.enabled_after_restart))
-                    .label(Setting::RecordingAfterRestart.label())
-                    .on_toggle_maybe(allowed.then_some(move |value| Desktop::Settings(Message::Video(id, Edit::EnableAfterRestart(value))))),
+                dialog.toggle_maybe(Setting::RecordingAfterRestart, allowed && editor.enabled_edit.unwrap_or(editor.enabled_after_restart), allowed.then_some(move |value| Desktop::Settings(Message::Video(id, Edit::EnableAfterRestart(value))))),
                 text("Makes recording available on startup. Start a recording from the terminal when you need it."),
                 tooltip::Position::Bottom,
             ),
@@ -72,9 +70,7 @@ pub(super) fn view(dialog: &Dialog, allowed: bool) -> Element<'_, Desktop> {
         highlighted(
             dialog,
             Setting::RecordingColors,
-            checkbox(editor.color_edit.unwrap_or(editor.include_color))
-                .label(Setting::RecordingColors.label())
-                .on_toggle(move |value| Desktop::Settings(Message::Video(id, Edit::CaptureColors(value)))),
+            dialog.toggle(Setting::RecordingColors, editor.color_edit.unwrap_or(editor.include_color), move |value| Desktop::Settings(Message::Video(id, Edit::CaptureColors(value)))),
         ),
         text("Color capture applies to new recordings.").size(13),
     ].spacing(10).into()

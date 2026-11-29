@@ -360,10 +360,15 @@ impl SerialDialog {
         .wrap();
         let status = enabled.then(|| self.scan_error.clone()).flatten();
         column![
-            labeled_width("Serial port", port, label_width),
-            labeled_width("Speed (baud)", rate, label_width),
-            labeled_width("Data bits / parity / stop bits", frame, label_width),
-            labeled_width(
+            labeled_width_enabled("Serial port", port, label_width, enabled),
+            labeled_width_enabled("Speed (baud)", rate, label_width, enabled),
+            labeled_width_enabled(
+                "Data bits / parity / stop bits",
+                frame,
+                label_width,
+                enabled
+            ),
+            labeled_width_enabled(
                 "Flow control",
                 protocol_choice(
                     enabled,
@@ -373,9 +378,10 @@ impl SerialDialog {
                     170,
                     self.protocol_ids[5].clone()
                 ),
-                label_width
+                label_width,
+                enabled
             ),
-            labeled_width(
+            labeled_width_enabled(
                 "Enter sends",
                 protocol_choice(
                     enabled,
@@ -385,10 +391,16 @@ impl SerialDialog {
                     100,
                     self.protocol_ids[6].clone()
                 ),
-                label_width
+                label_width,
+                enabled
             ),
-            labeled_width("Line options", lines, label_width),
-            status.map(|status| labeled_width("", text(status).size(12), label_width)),
+            labeled_width_enabled("Line options", lines, label_width, enabled),
+            status.map(|status| labeled_width_enabled(
+                "",
+                text(status).size(12),
+                label_width,
+                enabled
+            )),
         ]
         .spacing(10)
         .into()
@@ -584,6 +596,7 @@ fn protocol_checkbox(
         checkbox(checked)
             .label(label)
             .text_size(13)
+            .style(crate::workspace::dialog_design::form_checkbox)
             .on_toggle_maybe(enabled.then_some(on_toggle))
             .into(),
         enabled.then(|| on_toggle(!checked)),
@@ -624,8 +637,22 @@ fn labeled_width<'a>(
     field: impl Into<Element<'a, Message>>,
     width: u16,
 ) -> Element<'a, Message> {
+    labeled_width_enabled(label, field, width, true)
+}
+
+fn labeled_width_enabled<'a>(
+    label: &'a str,
+    field: impl Into<Element<'a, Message>>,
+    width: u16,
+    enabled: bool,
+) -> Element<'a, Message> {
     row![
         text(label)
+            .style(move |theme| if enabled {
+                text::default(theme)
+            } else {
+                text::secondary(theme)
+            })
             .size(if width == 148 { 13 } else { 16 })
             .width(f32::from(width)),
         field.into()

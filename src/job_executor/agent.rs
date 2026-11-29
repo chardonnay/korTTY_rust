@@ -1141,9 +1141,7 @@ fn require_current_route(
     approved: &Target,
     trust: &TrustStore,
 ) -> Result<(), Failure> {
-    let current = store
-        .get(reference.id)
-        .and_then(|connection| Target::capture(reference, connection, trust).ok());
+    let current = Target::capture_saved(reference, store, trust).ok();
     if current.as_ref() != Some(approved) {
         return Err(Failure::blocked("Saved SSH route or host key changed"));
     }

@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use iced::widget::{button, column, pick_list, row, text};
 use iced::{Element, Task};
 
+use super::keyboard_action;
+use crate::ai_manager::search::{ProfileSetting, Reveal, Setting};
+
 use crate::local_ai::cli::{
     self,
     catalog::{Provider, Suggestions, search},
@@ -241,14 +244,17 @@ impl Editor {
         &'a self,
         profile: &'a Profile,
         editable: bool,
+        reveal: &Reveal,
     ) -> Element<'a, Message> {
         let settings = profile.cli.as_ref().expect("CLI settings");
         let provider = settings.catalog_provider();
         let enabled = editable && !self.cli_discovery_busy();
-        let provider_picker =
-            picker::escape_dismissible(pick_list(Provider::ALL, Some(provider), |provider| {
+        let provider_picker = picker::escape_dismissible(
+            pick_list(Provider::ALL, Some(provider), |provider| {
                 message(Action::Provider(provider))
-            }));
+            })
+            .keyboard_navigation(reveal.control_id(Setting::Profile(ProfileSetting::CliProvider))),
+        );
         let field: Element<'a, Message> = if enabled {
             provider_picker
         } else {
@@ -270,20 +276,22 @@ impl Editor {
             let searching = state.is_some_and(|state| state.suggestions.is_none());
             content = content.push(
                 row![
-                    button(if searching {
-                        "Searching for an installation…"
-                    } else {
-                        "Find installation"
-                    })
-                    .style(button::secondary)
-                    .on_press_maybe((enabled && !searching).then_some(message(Action::Search))),
-                    state.map(|state| button(if searching {
-                        "Cancel search"
-                    } else {
-                        "Clear suggestions"
-                    })
-                    .style(button::secondary)
-                    .on_press_maybe(
+                    keyboard_action(
+                        button(if searching {
+                            "Searching for an installation…"
+                        } else {
+                            "Find installation"
+                        })
+                        .style(button::secondary),
+                        (enabled && !searching).then_some(message(Action::Search))
+                    ),
+                    state.map(|state| keyboard_action(
+                        button(if searching {
+                            "Cancel search"
+                        } else {
+                            "Clear suggestions"
+                        })
+                        .style(button::secondary),
                         enabled.then(|| message(Action::Cancel(state.ticket.clone())))
                     )),
                 ]
@@ -317,13 +325,10 @@ impl Editor {
                         text("Review the executable and arguments after applying these paths.")
                             .size(13),
                     )
-                    .push(
-                        button("Use suggested paths")
-                            .style(button::secondary)
-                            .on_press_maybe(
-                                enabled.then(|| message(Action::Use(state.ticket.clone()))),
-                            ),
-                    );
+                    .push(keyboard_action(
+                        button("Use suggested paths").style(button::secondary),
+                        enabled.then(|| message(Action::Use(state.ticket.clone()))),
+                    ));
             }
         }
         content.into()
@@ -336,6 +341,7 @@ mod tests {
 
     use crate::ai_manager::profiles::{Catalog, WizardAction};
 
+    use super::super::preset_arguments;
     use super::*;
 
     #[test]
@@ -413,5 +419,139 @@ mod tests {
         assert!(settings.path.is_empty());
         assert!(settings.arguments.is_empty());
         assert!(settings.fingerprint.is_none());
+    }
+
+    #[test]
+    fn reapplying_codex_preset_removes_legacy_api_override_and_requires_new_approval() {
+        #[cfg(unix)]
+        let path = "/fixture/codex";
+        #[cfg(windows)]
+        let path = r"C:\fixture\codex.exe";
+        let mut legacy = preset_arguments(cli::CODEX_STDIN);
+        legacy.insert(
+            7,
+            "--config=openai_base_url=\"https://api.openai.com/v1\"".into(),
+        );
+        let fingerprint = [3; 32];
+        let catalog: Catalog = serde_json::from_value(json!({
+            "profiles":[{"id":1,"name":"Saved Codex","connection_mode":"cli",
+                "endpoint":"","vision":"disabled","cli":{"path":path,
+                    "provider":"codex-cli","arguments":legacy,"fingerprint":fingerprint}}],
+            "default":1,"last_id":1
+        }))
+        .unwrap();
+        let mut editor = Editor::new(catalog);
+        let restored = editor.selected().unwrap();
+        let settings = restored.cli.as_ref().unwrap();
+        assert_eq!(settings.arguments, legacy);
+        assert!(
+            settings
+                .program(&restored.model, restored.reasoning)
+                .is_ok()
+        );
+
+        let _ = editor.update_cli(CliAction::CodexPreset, true, None);
+        let profile = editor.selected().unwrap();
+        let settings = profile.cli.as_ref().unwrap();
+        assert_eq!(settings.path, path);
+        assert_eq!(settings.arguments, preset_arguments(cli::CODEX_STDIN));
+        assert_eq!(settings.catalog_provider(), Provider::CodexCli);
+        assert!(settings.fingerprint.is_none());
+        assert_eq!(
+            settings
+                .program(&profile.model, profile.reasoning)
+                .err()
+                .as_deref(),
+            Some("Review and approve the CLI executable first.")
+        );
+    }
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    use crate::ai_manager::local::navigation_tests::Ui;
+    use crate::ai_manager::profiles::{ConnectionMode, wizard};
+    use crate::ai_manager::{Configuration, Dialog as Manager, Message as M};
+    use iced::{Size, keyboard::key::Named};
+
+    fn action(manager: &Manager, ui: &mut Ui, matches: impl Fn(&Action) -> bool) -> M {
+        for _ in 0..=ui.probe(manager).len() {
+            ui.tab(manager, false);
+            let messages = ui.press(manager, Named::Enter, false).0;
+            if let [M::Profiles(Message::Cli(CliAction::Catalog(action)))] = messages.as_slice()
+                && matches(action)
+            {
+                assert!(
+                    ui.press_event(manager, Named::Enter, false, true)
+                        .0
+                        .is_empty()
+                );
+                return messages.into_iter().next().unwrap();
+            }
+        }
+        panic!("installation suggestion action was not reachable");
+    }
+
+    #[test]
+    fn installation_suggestions_require_a_distinct_keyboard_adoption_and_program_review() {
+        let root = crate::snippets::tests::Profile::new();
+        for size in [Size::new(760.0, 480.0), Size::new(1120.0, 800.0)] {
+            let mut manager = Manager::new(
+                Arc::new(Configuration::default()),
+                root.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            manager.open_profile_wizard_for_test();
+            manager.profiles.select_connection_mode(ConnectionMode::Cli);
+            let _ = manager.profiles.update_cli(
+                CliAction::LmStudioPreset { loaded_model: true },
+                true,
+                None,
+            );
+            let mut ui = Ui::new(size);
+            assert!(matches!(
+                action(&manager, &mut ui, |a| matches!(a, Action::Search)),
+                M::Profiles(Message::Cli(CliAction::Catalog(Action::Search)))
+            ));
+            for pending in [true, false] {
+                let profile = manager.profiles.selected().unwrap();
+                let ticket = Arc::new(Ticket {
+                    profile: profile.id,
+                    settings: profile.cli.clone().unwrap(),
+                    model: profile.model.clone(),
+                    cancelled: AtomicBool::new(false),
+                });
+                manager.profiles.cli_catalog = Some(State {
+                    ticket: ticket.clone(),
+                    suggestions: (!pending).then(|| Suggestions {
+                        executable: Some(root.0.join("native-lms").to_str().unwrap().into()),
+                        module: None,
+                    }),
+                });
+                for backwards in [false, true] {
+                    ui.tab(&manager, false);
+                    ui.cycle(&manager, backwards);
+                }
+                let message = if pending {
+                    action(&manager, &mut ui, |a| matches!(a, Action::Cancel(_)))
+                } else {
+                    action(&manager, &mut ui, |a| matches!(a, Action::Use(_)))
+                };
+                let task = manager.update(message);
+                assert!(ui.collect(&manager, task).is_empty());
+                assert!(
+                    manager.profiles.cli_catalog.is_none()
+                        && ticket.cancelled.load(Ordering::Acquire)
+                );
+                assert!(manager.profiles.selected().unwrap().cli_program().is_err());
+                assert!(
+                    manager.request.is_none()
+                        && manager.profiles.wizard_step() == Some(wizard::Step::Connection)
+                );
+            }
+        }
     }
 }

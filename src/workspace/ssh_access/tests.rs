@@ -5,6 +5,100 @@ use crate::ssh_dialog::LoginMessage;
 #[cfg(unix)]
 use crate::workspace::initial_grid;
 
+#[cfg(target_os = "macos")]
+mod isolation_review;
+
+#[test]
+fn ssh_tab_focus_routes_to_shell_and_standalone_sftp_login_forms() {
+    use iced::advanced::widget::{Operation, operation};
+    use iced::keyboard::{Key, Location, Modifiers, key::Named};
+    use iced::{Font, Rectangle, Renderer, Size};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[derive(Default)]
+    struct Focus(Vec<Option<iced::widget::Id>>);
+    impl Operation for Focus {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn focusable(
+            &mut self,
+            id: Option<&iced::widget::Id>,
+            _: Rectangle,
+            state: &mut dyn operation::Focusable,
+        ) {
+            if state.is_focused() {
+                self.0.push(id.cloned());
+            }
+        }
+    }
+
+    for standalone_sftp in [false, true] {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let initial = workspace.show_shell_ssh(owner, None, false);
+        let id = if standalone_sftp {
+            let mut pending = workspace
+                .windows
+                .get_mut(&owner)
+                .unwrap()
+                .pending_ssh
+                .take()
+                .unwrap();
+            pending.sftp = true;
+            let id = window::Id::unique();
+            workspace.sftp_logins.insert(id, pending);
+            id
+        } else {
+            owner
+        };
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let mut ui = UserInterface::build(
+            workspace.ssh_dialog_view(id, workspace.pending_ssh(id).unwrap()),
+            Size::new(640.0, 400.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        crate::settings_search::test_input::apply(&mut ui, &renderer, initial);
+        let mut initial_focus = Focus::default();
+        ui.operate(&renderer, &mut initial_focus);
+        assert_eq!(initial_focus.0.len(), 1);
+        let mut cache = ui.into_cache();
+        for backwards in [false, true] {
+            let task = workspace.update(WorkspaceMessage::Key(
+                id,
+                Key::Named(Named::Tab),
+                Location::Standard,
+                if backwards {
+                    Modifiers::SHIFT
+                } else {
+                    Modifiers::empty()
+                },
+                Some("\t".into()),
+            ));
+            let mut ui = UserInterface::build(
+                workspace.ssh_dialog_view(id, workspace.pending_ssh(id).unwrap()),
+                Size::new(640.0, 400.0),
+                cache,
+                &mut renderer,
+            );
+            crate::settings_search::test_input::apply(&mut ui, &renderer, task);
+            let mut focus = Focus::default();
+            ui.operate(&renderer, &mut focus);
+            assert_eq!(focus.0.len(), 1);
+            if backwards {
+                assert_eq!(focus.0, initial_focus.0);
+            } else {
+                assert_ne!(focus.0, initial_focus.0);
+            }
+            cache = ui.into_cache();
+        }
+        assert!(matches!(
+            workspace.pending_ssh(id).unwrap().stage,
+            Stage::Form(_)
+        ));
+    }
+}
 #[cfg(unix)]
 mod native_isolation_reconnect;
 #[cfg(unix)]
@@ -993,6 +1087,313 @@ fn request_temporary_key_paste(
         key,
         ssh_dialog::Message::PasteTemporaryKey,
     ))
+}
+
+fn temporary_key_slots_fixture() -> (Workspace, window::Id, LoginTarget, LoginTarget) {
+    use crate::connection_store::Auth;
+    let target = LoginTarget {
+        host: "target.fixture.invalid".into(),
+        port: 2222,
+        username: "target".into(),
+    };
+    let jump = LoginTarget {
+        host: "jump.fixture.invalid".into(),
+        port: 2223,
+        username: "jump".into(),
+    };
+    let mut draft = SshDialog::with_target(PROFILE, &target, Some(&jump));
+    for wrap in [ssh_dialog::Message::Target, ssh_dialog::Message::Jump] {
+        draft.update(wrap(LoginMessage::Password(ssh_dialog::Password::new(
+            "fixture-draft".into(),
+        ))));
+    }
+    let mut connection = draft.saved_draft("Temporary slots").unwrap();
+    connection.login.auth = Auth::TemporaryKey {
+        credential: None,
+        minutes: 15,
+        automatic: false,
+    };
+    connection.jump.as_mut().unwrap().auth = Auth::TemporaryKey {
+        credential: None,
+        minutes: 15,
+        automatic: false,
+    };
+    let mut workspace = Workspace::default();
+    workspace.window_settings.temporary_ssh_key_enabled = true;
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.show_shell_ssh(owner, None, false);
+    let pending = workspace.pending_ssh_mut(owner).unwrap();
+    pending.saved = Some(444);
+    pending.stage = Stage::Form(Box::new(SshDialog::from_saved(PROFILE, &connection)));
+    (workspace, owner, target, jump)
+}
+
+fn slot_paste(workspace: &mut Workspace, owner: window::Id, jump: bool, key: &str) -> Message {
+    let action = if jump {
+        ssh_dialog::Message::PasteJumpTemporaryKey
+    } else {
+        ssh_dialog::Message::PasteTemporaryKey
+    };
+    let key_revision = workspace.guarded_ssh_form_key(owner);
+    let task = workspace.update_ssh(form_message(owner, key_revision, action));
+    system_temporary_key_paste(task, key)
+}
+
+#[test]
+fn temporary_key_clipboard_replies_are_bound_to_target_or_jump() {
+    let (mut workspace, owner, _, _) = temporary_key_slots_fixture();
+    let target_key = TEAMWORK_TEST_KEY.replace("fixture-only", "target-fixture");
+    let jump_key = TEAMWORK_TEST_KEY.replace("fixture-only", "jump-fixture");
+    let target = slot_paste(&mut workspace, owner, false, &target_key);
+    let jump = slot_paste(&mut workspace, owner, true, &jump_key);
+    let Message::TemporaryKeyPasted(_, mut wrong_ticket, value) = target.clone() else {
+        panic!("paste result")
+    };
+    wrong_ticket.jump = true;
+    let _ = workspace.update_ssh(Message::TemporaryKeyPasted(owner, wrong_ticket, value));
+    let _ = workspace.update_ssh(jump);
+    let Stage::Form(form) = &workspace.pending_ssh(owner).unwrap().stage else {
+        panic!("form")
+    };
+    assert!(!form.can_connect());
+    let _ = workspace.update_ssh(target);
+    let Stage::Form(form) = &mut workspace.pending_ssh_mut(owner).unwrap().stage else {
+        panic!("form")
+    };
+    let request = form.take_request().unwrap();
+    let ssh_dialog::Authentication::TemporaryKey(key) = request.target.auth else {
+        panic!("target key")
+    };
+    assert_eq!(
+        &*key.copy_for_attempt().unwrap(),
+        format!("{target_key}\n").as_bytes()
+    );
+    let ssh_dialog::Authentication::TemporaryKey(key) = request.jump.unwrap().auth else {
+        panic!("jump key")
+    };
+    assert_eq!(
+        &*key.copy_for_attempt().unwrap(),
+        format!("{jump_key}\n").as_bytes()
+    );
+}
+
+#[test]
+fn jump_temporary_key_rejects_stale_identity_and_preference_replies() {
+    let (mut workspace, owner, _, _) = temporary_key_slots_fixture();
+    let target = slot_paste(&mut workspace, owner, false, TEAMWORK_TEST_KEY);
+    let _ = workspace.update_ssh(target);
+    let stale = slot_paste(&mut workspace, owner, true, TEAMWORK_TEST_KEY);
+    let _ = workspace.update_ssh(form_message(
+        owner,
+        None,
+        ssh_dialog::Message::Jump(LoginMessage::Username("changed".into())),
+    ));
+    let fresh = slot_paste(&mut workspace, owner, true, TEAMWORK_TEST_KEY);
+    let _ = workspace.update_ssh(stale);
+    let Stage::Form(form) = &workspace.pending_ssh(owner).unwrap().stage else {
+        panic!("form")
+    };
+    assert!(!form.can_connect());
+    let _ = workspace.update_ssh(fresh);
+    let Stage::Form(form) = &mut workspace.pending_ssh_mut(owner).unwrap().stage else {
+        panic!("form")
+    };
+    let request = form.take_request().unwrap();
+    let retry = RetryLogin::new(&request, None, Default::default());
+    retry.restore(form, &request.target.endpoint);
+    workspace.pending_ssh_mut(owner).unwrap().retry = Some(retry);
+    let pending = slot_paste(&mut workspace, owner, true, TEAMWORK_TEST_KEY);
+    workspace.window_settings.temporary_ssh_key_enabled = false;
+    workspace.sync_quick_temporary_key_preference();
+    let _ = workspace.update_ssh(pending);
+    let retry = workspace
+        .pending_ssh(owner)
+        .unwrap()
+        .retry
+        .as_ref()
+        .unwrap();
+    assert!(retry.temporary_key.is_none() && retry.jump_temporary_key.is_none());
+    workspace.window_settings.temporary_ssh_key_enabled = true;
+    workspace.sync_quick_temporary_key_preference();
+    for wrap in [ssh_dialog::Message::Target, ssh_dialog::Message::Jump] {
+        let _ = workspace.update_ssh(form_message(
+            owner,
+            None,
+            wrap(LoginMessage::Authentication(
+                ssh_dialog::Method::TemporaryKey,
+            )),
+        ));
+    }
+    let Stage::Form(form) = &workspace.pending_ssh(owner).unwrap().stage else {
+        panic!("form")
+    };
+    assert!(!form.can_connect());
+}
+
+#[test]
+fn jump_temporary_key_retry_rechecks_its_endpoint() {
+    let (mut workspace, owner, target, jump) = temporary_key_slots_fixture();
+    for slot in [false, true] {
+        let result = slot_paste(&mut workspace, owner, slot, TEAMWORK_TEST_KEY);
+        let _ = workspace.update_ssh(result);
+    }
+    let Stage::Form(form) = &mut workspace.pending_ssh_mut(owner).unwrap().stage else {
+        panic!("form")
+    };
+    let request = form.take_request().unwrap();
+    let retry = RetryLogin::new(&request, None, Default::default());
+    let mut same = SshDialog::with_target(PROFILE, &target, Some(&jump));
+    same.set_quick_temporary_key_enabled(true);
+    retry.restore(&mut same, &target);
+    assert!(same.can_connect());
+    let mut other_jump = jump;
+    other_jump.port += 1;
+    let mut changed = SshDialog::with_target(PROFILE, &target, Some(&other_jump));
+    changed.set_quick_temporary_key_enabled(true);
+    retry.restore(&mut changed, &target);
+    assert!(!changed.can_connect());
+}
+
+#[test]
+fn pasted_temporary_keys_refresh_idle_ssh_and_standalone_sftp_drafts_without_a_vault() {
+    use iced::advanced::subscription::into_recipes;
+
+    for standalone_sftp in [false, true] {
+        for jump in [false, true] {
+            let (mut workspace, owner, _, _) = temporary_key_slots_fixture();
+            assert!(workspace.vault.is_none());
+            let owner = if standalone_sftp {
+                let mut pending = workspace
+                    .windows
+                    .remove(&owner)
+                    .unwrap()
+                    .pending_ssh
+                    .unwrap();
+                pending.sftp = true;
+                let owner = window::Id::unique();
+                workspace.sftp_logins.insert(owner, pending);
+                owner
+            } else {
+                owner
+            };
+            assert!(into_recipes(workspace.ssh_temporary_key_subscription()).is_empty());
+            let pasted = slot_paste(&mut workspace, owner, jump, TEAMWORK_TEST_KEY);
+            let _ = workspace.update_ssh(pasted);
+            assert_eq!(
+                into_recipes(workspace.ssh_temporary_key_subscription()).len(),
+                1,
+                "an idle pasted key needs expiry ticks: standalone SFTP={standalone_sftp}, jump={jump}"
+            );
+            assert!(
+                iced_runtime::task::into_stream(workspace.update_ssh(Message::TemporaryKeyClock))
+                    .is_none()
+            );
+            let wrap = if jump {
+                ssh_dialog::Message::Jump
+            } else {
+                ssh_dialog::Message::Target
+            };
+            let _ = workspace.update_ssh(form_message(
+                owner,
+                None,
+                wrap(LoginMessage::TemporaryLifetime("16".into())),
+            ));
+            assert!(into_recipes(workspace.ssh_temporary_key_subscription()).is_empty());
+        }
+    }
+}
+
+#[test]
+fn saved_ssh_and_sftp_drafts_reenable_keys_with_fresh_paste_without_a_retry() {
+    for context in 0..3 {
+        let (mut workspace, owner, _, _) = temporary_key_slots_fixture();
+        let owner = if context == 2 {
+            let mut pending = workspace
+                .windows
+                .remove(&owner)
+                .unwrap()
+                .pending_ssh
+                .unwrap();
+            pending.sftp = true;
+            let id = window::Id::unique();
+            workspace.sftp_logins.insert(id, pending);
+            id
+        } else {
+            workspace.pending_ssh_mut(owner).unwrap().sftp = context == 1;
+            owner
+        };
+        assert!(workspace.pending_ssh(owner).unwrap().retry.is_none());
+        for jump in [false, true] {
+            let pasted = slot_paste(&mut workspace, owner, jump, TEAMWORK_TEST_KEY);
+            let _ = workspace.update_ssh(pasted);
+        }
+        assert!(
+            matches!(&workspace.pending_ssh(owner).unwrap().stage, Stage::Form(form) if form.can_connect())
+        );
+        let stale = slot_paste(&mut workspace, owner, true, TEAMWORK_TEST_KEY);
+        workspace.window_settings.temporary_ssh_key_enabled = false;
+        workspace.sync_quick_temporary_key_preference();
+        assert!(!workspace.can_paste_pending_temporary_key(owner, None));
+        workspace.window_settings.temporary_ssh_key_enabled = true;
+        workspace.sync_quick_temporary_key_preference();
+        for wrap in [ssh_dialog::Message::Target, ssh_dialog::Message::Jump] {
+            let _ = workspace.update_ssh(form_message(
+                owner,
+                None,
+                wrap(LoginMessage::Authentication(
+                    ssh_dialog::Method::TemporaryKey,
+                )),
+            ));
+        }
+        let _ = workspace.update_ssh(stale);
+        let Stage::Form(form) = &workspace.pending_ssh(owner).unwrap().stage else {
+            panic!("form");
+        };
+        assert!(
+            form.temporary_key_selected(),
+            "saved drafts must offer temporary authentication again"
+        );
+        assert!(form.uses_temporary_key());
+        assert!(!form.can_connect());
+        for jump in [false, true] {
+            let pasted = slot_paste(&mut workspace, owner, jump, TEAMWORK_TEST_KEY);
+            let _ = workspace.update_ssh(pasted);
+        }
+        assert!(
+            matches!(&workspace.pending_ssh(owner).unwrap().stage, Stage::Form(form) if form.can_connect())
+        );
+    }
+}
+
+#[test]
+fn jump_only_temporary_key_is_rechecked_before_connect_after_preference_revocation() {
+    for sftp in [false, true] {
+        let (mut workspace, owner, _, _) = temporary_key_slots_fixture();
+        let _ = workspace.update_ssh(form_message(
+            owner,
+            None,
+            ssh_dialog::Message::Target(LoginMessage::Authentication(
+                ssh_dialog::Method::KeyboardInteractive,
+            )),
+        ));
+        let pasted = slot_paste(&mut workspace, owner, true, TEAMWORK_TEST_KEY);
+        let _ = workspace.update_ssh(pasted);
+        let pending = workspace.pending_ssh_mut(owner).unwrap();
+        pending.saved = None;
+        pending.sftp = sftp;
+        assert!(
+            matches!(&pending.stage, Stage::Form(form) if !form.temporary_key_selected() && form.uses_temporary_key() && form.can_connect())
+        );
+        workspace.window_settings.temporary_ssh_key_enabled = false;
+        assert_eq!(workspace.prepare_ssh_dial(owner).units(), 0);
+        assert_eq!(
+            workspace.windows[&owner].notice.as_deref(),
+            Some("The temporary SSH key option is disabled.")
+        );
+        assert!(
+            matches!(&workspace.pending_ssh(owner).unwrap().stage, Stage::Form(form) if !form.uses_temporary_key() && !form.can_connect())
+        );
+    }
 }
 
 fn system_temporary_key_paste(task: Task<WorkspaceMessage>, contents: &str) -> Message {

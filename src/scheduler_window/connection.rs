@@ -215,6 +215,7 @@ pub(crate) struct SharedTargets {
 
 struct SharedTarget {
     reference: ConnectionRef,
+    connection: Result<Connection, &'static str>,
     name: String,
     group: String,
 }
@@ -261,10 +262,13 @@ impl SharedTargets {
             } else {
                 binding(entry)
             };
+            let reference = ConnectionRef::shared(entry, auth, pin, jump);
+            let connection = reference.shared_connection(entry, store);
             targets.entries.insert(
                 entry.identity().clone(),
                 SharedTarget {
-                    reference: ConnectionRef::shared(entry, auth, pin, jump),
+                    reference,
+                    connection,
                     name: entry.connection.name.clone(),
                     group: entry.group.clone(),
                 },
@@ -530,6 +534,53 @@ impl From<&Connection> for ConnectionRef {
 }
 
 impl ConnectionRef {
+    /// Reload shared membership, authentication and pins before returning a login.
+    pub(crate) fn saved_connection<'a>(
+        &self,
+        store: &'a Store,
+    ) -> Result<std::borrow::Cow<'a, Connection>, &'static str> {
+        let Some(identity) = self.shared_identity() else {
+            let connection = store
+                .get(self.id)
+                .ok_or("The saved SSH connection is unavailable.")?;
+            if Self::from(connection) != *self {
+                return Err("The saved SSH route changed.");
+            }
+            return Ok(std::borrow::Cow::Borrowed(connection));
+        };
+        let mut shared = SharedTargets::load_reviewed(store, [self.clone()])?;
+        shared.require(self)?;
+        let target = shared
+            .entries
+            .remove(identity)
+            .ok_or("The Teamwork connection is unavailable.")?;
+        Ok(std::borrow::Cow::Owned(target.connection?))
+    }
+
+    pub(crate) fn shared_connection(
+        &self,
+        entry: &Entry,
+        store: &Store,
+    ) -> Result<Connection, &'static str> {
+        self.require_shared_route(entry)?;
+        if store.teamwork_requires_isolation(entry) {
+            return Err("This Teamwork connection requires isolation unavailable to jobs.");
+        }
+        let mut connection = entry.connection.clone();
+        connection.inherit_isolation = false;
+        connection.login.endpoint = self.target.clone();
+        connection.jump = self.shared_jump_login(entry, store)?.cloned();
+        connection.login.auth = match self.shared_auth() {
+            Some(SharedAuth::Password { credential }) => Auth::VaultPassword(credential.clone()),
+            Some(SharedAuth::Key { id, .. }) => Auth::StoredKey(*id),
+            None => {
+                return Err("Local authentication for this Teamwork connection is unavailable.");
+            }
+        };
+        connection.login.keyboard_interactive = false;
+        Ok(connection)
+    }
+
     pub(super) fn require_current_selection(
         &self,
         store: &Store,

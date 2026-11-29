@@ -716,12 +716,13 @@ pub(crate) enum HubSetting {
     FindPaused,
     DiscardPaused,
     KeepPaused,
+    KeepPausedMlx,
     Resume,
     Pause,
 }
 
 impl HubSetting {
-    const ALL: [Self; 25] = [
+    const ALL: [Self; 26] = [
         Self::Access,
         Self::RecommendationRole,
         Self::RecommendedModel,
@@ -745,6 +746,7 @@ impl HubSetting {
         Self::FindPaused,
         Self::DiscardPaused,
         Self::KeepPaused,
+        Self::KeepPausedMlx,
         Self::Resume,
         Self::Pause,
     ];
@@ -774,6 +776,7 @@ impl HubSetting {
             Self::FindPaused => "Find paused download",
             Self::DiscardPaused => "Discard paused download",
             Self::KeepPaused => "Keep download",
+            Self::KeepPausedMlx => "Keep MLX download",
             Self::Resume => "Resume reviewed download",
             Self::Pause => "Pause download",
         }
@@ -1357,7 +1360,7 @@ impl KnowledgeSetting {
     }
 
     pub(super) fn needs_store(self) -> bool {
-        !matches!(self, Self::Name | Self::Create | Self::Inventory(_))
+        !matches!(self, Self::Name | Self::Create)
     }
 
     pub(super) fn store_settings(self) -> bool {
@@ -1728,12 +1731,10 @@ impl ProfileSetting {
             ) || profile.searchable_cli_setting(self);
         }
         match self {
-            Self::Endpoint
-            | Self::Trust
-            | Self::Credential
-            | Self::ModelMode
-            | Self::AvailableModels
-            | Self::Vision => !profile.is_managed(),
+            Self::Endpoint | Self::Trust | Self::Credential | Self::ModelMode | Self::Vision => {
+                !profile.is_managed()
+            }
+            Self::AvailableModels => !profile.is_managed() && profile.supports_model_discovery(),
             Self::Model => {
                 !profile.is_managed() && profile.model_mode == profiles::ModelMode::Manual
             }
@@ -1900,6 +1901,7 @@ pub(super) fn results(
 pub(super) struct Reveal {
     pub(super) setting: Option<Setting>,
     pub(super) viewport: Id,
+    pub(super) content_scope: Id,
     row: Id,
     input: Id,
 }
@@ -1909,6 +1911,7 @@ impl Default for Reveal {
         Self {
             setting: None,
             viewport: Id::unique(),
+            content_scope: Id::unique(),
             row: Id::unique(),
             input: Id::unique(),
         }
@@ -1916,17 +1919,6 @@ impl Default for Reveal {
 }
 
 impl Reveal {
-    pub(super) fn inventory_action<'a, Message: 'a>(
-        &self,
-        action: InventoryAction,
-        content: impl Into<Element<'a, Message>>,
-    ) -> Element<'a, Message> {
-        self.action(
-            Setting::Knowledge(KnowledgeSetting::Inventory(action)),
-            content,
-        )
-    }
-
     pub(super) fn knowledge_input<'a, Message: Clone + 'a>(
         &self,
         setting: KnowledgeSetting,
@@ -1934,7 +1926,10 @@ impl Reveal {
         input: iced::widget::TextInput<'a, Message>,
     ) -> Element<'a, Message> {
         let setting = Setting::Knowledge(setting);
-        self.wrap(setting, self.input(setting, editable, input))
+        self.wrap(
+            setting,
+            self.input(setting, editable, input.id(self.control_id(setting))),
+        )
     }
 
     pub(super) fn wrap<'a, Message: 'a>(
@@ -1951,6 +1946,23 @@ impl Reveal {
         content: impl Into<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         self.wrap_width(setting, content, Length::Shrink)
+    }
+
+    pub(super) fn button<'a, Message: Clone + 'a>(
+        &self,
+        setting: Setting,
+        button: iced::widget::Button<'a, Message>,
+        message: Option<Message>,
+    ) -> Element<'a, Message> {
+        self.action(
+            setting,
+            self.keyboard_action(
+                setting,
+                button.on_press_maybe(message.clone()),
+                message,
+                true,
+            ),
+        )
     }
 
     fn wrap_width<'a, Message: 'a>(
@@ -2004,10 +2016,17 @@ impl Reveal {
     }
 
     pub(super) fn apply<Message: 'static>(&self) -> Task<Message> {
-        crate::settings_search::scroll_to_row(self.viewport.clone(), self.row.clone())
+        self.apply_in(self.viewport.clone())
+    }
+
+    pub(super) fn apply_in<Message: 'static>(&self, viewport: Id) -> Task<Message> {
+        crate::settings_search::scroll_to_row(viewport, self.row.clone())
             .chain(crate::settings_search::focus_if_present(self.input.clone()))
     }
 }
+
+#[cfg(test)]
+mod inventory_tests;
 
 #[cfg(test)]
 mod tests {

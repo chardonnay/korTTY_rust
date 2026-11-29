@@ -1,4 +1,4 @@
-use iced::widget::{button, checkbox, column, container, pick_list, row, space, text, tooltip};
+use iced::widget::{button, column, container, pick_list, row, space, text, tooltip};
 use iced::{Alignment, Border, Element, Font, Length, Size};
 
 use crate::terminal_theme::Scheme;
@@ -20,9 +20,14 @@ pub(super) fn view(dialog: &Dialog, display: Option<Size>, ui_scale: f32) -> Ele
             dialog,
             setting,
             container(tooltip(
-                button(arrow)
-                    .style(button::secondary)
-                    .on_press(select(design.step(forward))),
+                dialog.action(
+                    setting,
+                    button(arrow)
+                        .style(button::secondary)
+                        .on_press(select(design.step(forward))),
+                    Some(select(design.step(forward))),
+                    true,
+                ),
                 text(setting.label()),
                 tooltip::Position::Bottom,
             ))
@@ -36,7 +41,9 @@ pub(super) fn view(dialog: &Dialog, display: Option<Size>, ui_scale: f32) -> Ele
             container(
                 row![
                     text(Setting::AppDesign.label()),
-                    pick_list(Design::ALL, Some(design), select).width(220.0 * ui_scale),
+                    pick_list(Design::ALL, Some(design), select)
+                        .keyboard_navigation(dialog.control_id(Setting::AppDesign, true))
+                        .width(220.0 * ui_scale),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
@@ -48,36 +55,56 @@ pub(super) fn view(dialog: &Dialog, display: Option<Size>, ui_scale: f32) -> Ele
     ]
     .align_y(Alignment::Center)
     .wrap();
+    let scale: Element<'_, Desktop> = row![
+        text(Setting::UiFontScale.label()),
+        button("−").style(button::secondary).on_press_maybe(
+            (!automatic_font_scale && font_percent > ui_font_scale::MIN_PERCENT)
+                .then_some(Desktop::Settings(Message::UiFontScaleStep(id, false))),
+        ),
+        text(format!("{font_percent}%")),
+        button("+").style(button::secondary).on_press_maybe(
+            (!automatic_font_scale && font_percent < ui_font_scale::MAX_PERCENT)
+                .then_some(Desktop::Settings(Message::UiFontScaleStep(id, true))),
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into();
+    let scale = if automatic_font_scale {
+        scale
+    } else {
+        super::super::dialog_design::keyboard_table::control_with_id(
+            scale,
+            dialog.control_id(Setting::UiFontScale, true),
+            move |key, modifiers, _| {
+                use super::super::dialog_design::keyboard_table::TableKey;
+                use iced::keyboard::{Key, key::Named};
+                if !modifiers.is_empty() {
+                    return TableKey::Ignored;
+                }
+                let larger = match key {
+                    Key::Named(Named::ArrowLeft | Named::ArrowDown) => false,
+                    Key::Named(Named::ArrowRight | Named::ArrowUp) => true,
+                    _ => return TableKey::Ignored,
+                };
+                TableKey::Handled(Some(Desktop::Settings(Message::UiFontScaleStep(
+                    id, larger,
+                ))))
+            },
+        )
+    };
     column![
         controls,
         highlighted(
             dialog,
             Setting::DesignAnimations,
-            checkbox(preferences.animations())
-                .label(Setting::DesignAnimations.label())
-                .on_toggle(move |enabled| Desktop::Settings(Message::DesignAnimations(id, enabled))),
+            dialog.toggle(Setting::DesignAnimations, preferences.animations(), move |enabled| Desktop::Settings(Message::DesignAnimations(id, enabled))),
         ),
-        highlighted(
-            dialog,
-            Setting::UiFontScale,
-            row![
-                text(Setting::UiFontScale.label()),
-                button("−").style(button::secondary).on_press_maybe(
-                    (!automatic_font_scale && font_percent > ui_font_scale::MIN_PERCENT)
-                        .then_some(Desktop::Settings(Message::UiFontScaleStep(id, false))),
-                ),
-                text(format!("{font_percent}%")),
-                button("+").style(button::secondary).on_press_maybe(
-                    (!automatic_font_scale && font_percent < ui_font_scale::MAX_PERCENT)
-                        .then_some(Desktop::Settings(Message::UiFontScaleStep(id, true))),
-                ),
-            ].spacing(8).align_y(Alignment::Center),
-        ),
+        highlighted(dialog, Setting::UiFontScale, scale),
         highlighted(
             dialog,
             Setting::UiFontScaleAuto,
-            checkbox(automatic_font_scale).label(Setting::UiFontScaleAuto.label())
-                .on_toggle(move |enabled| Desktop::Settings(Message::UiFontScaleAuto(id, enabled))),
+            dialog.toggle(Setting::UiFontScaleAuto, automatic_font_scale, move |enabled| Desktop::Settings(Message::UiFontScaleAuto(id, enabled))),
         ),
         container(text("Scales menus, dialogs and labels. Terminal, editor and AI chat keep their own font sizes.")
             .size(13).width(460)).padding([0, 4]),
@@ -88,7 +115,7 @@ pub(super) fn view(dialog: &Dialog, display: Option<Size>, ui_scale: f32) -> Ele
                 text(Setting::ChatColorProfile.label()),
                 pick_list(Profile::ALL, Some(preferences.chat_color_profile.unwrap_or_default()), move |profile| {
                     Desktop::Settings(Message::ChatColorProfile(id, profile))
-                }).width(220.0 * ui_scale),
+                }).keyboard_navigation(dialog.control_id(Setting::ChatColorProfile, true)).width(220.0 * ui_scale),
             ].spacing(8).align_y(Alignment::Center).wrap(),
         ),
         container(column![

@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::{Arc, Weak};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{button, checkbox, column, container, pick_list, row, text, text_input};
+use iced::widget::{button, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Task, window};
 
 use crate::editor_window::caret::Shape;
@@ -355,7 +355,7 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
         text("These settings apply to snippet editors and previews. Inherited fonts and text colors follow the terminal. Inherited cursor settings follow the file editor.").size(13),
         highlighted(dialog, Setting::SnippetFontFamily, row![
             text(Setting::SnippetFontFamily.label()).width(150),
-            pick_list(families, Some(Family(preferences.font_family.clone())), move |family| edit(Edit::Family(family.0)))
+            pick_list(families, Some(Family(preferences.font_family.clone())), move |family| edit(Edit::Family(family.0))).keyboard_navigation(dialog.control_id(Setting::SnippetFontFamily, true))
                 .width(240),
         ].align_y(Alignment::Center).spacing(8)),
         highlighted(dialog, Setting::SnippetFontSize, column![
@@ -374,19 +374,15 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
         color_row(Color::Background, preferences.background, editor.background.as_deref()),
         highlighted(dialog, Setting::SnippetCursorStyle, row![
             text(Setting::SnippetCursorStyle.label()).width(150),
-            pick_list(cursor_styles, Some(CursorStyle(preferences.cursor_style)), move |style| edit(Edit::CursorStyle(style.0)))
+            pick_list(cursor_styles, Some(CursorStyle(preferences.cursor_style)), move |style| edit(Edit::CursorStyle(style.0))).keyboard_navigation(dialog.control_id(Setting::SnippetCursorStyle, true))
                 .width(160),
         ].align_y(Alignment::Center).spacing(8)),
         color_row(Color::Cursor, preferences.cursor_color, editor.cursor.as_deref()),
         highlighted(dialog, Setting::SnippetLineNumbers,
-            checkbox(preferences.line_numbers.unwrap_or_default())
-                .label(Setting::SnippetLineNumbers.label())
-                .on_toggle(move |enabled| edit(Edit::LineNumbers(enabled))),
+            dialog.toggle(Setting::SnippetLineNumbers, preferences.line_numbers.unwrap_or_default(), move |enabled| edit(Edit::LineNumbers(enabled))),
         ),
         highlighted(dialog, Setting::SnippetWordWrap,
-            checkbox(preferences.word_wrap.unwrap_or(true))
-                .label(Setting::SnippetWordWrap.label())
-                .on_toggle(move |enabled| edit(Edit::WordWrap(enabled))),
+            dialog.toggle(Setting::SnippetWordWrap, preferences.word_wrap.unwrap_or(true), move |enabled| edit(Edit::WordWrap(enabled))),
         ),
         text("Preview").size(16),
         container(text("AaBbCcDdEe 0123456789")
@@ -402,7 +398,7 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
                     HISTORY_LIMITS.collect::<Vec<_>>(),
                     Some(dialog.draft.preferences.snippet_analysis_history_limit.unwrap_or(DEFAULT_HISTORY_LIMIT)),
                     move |limit| Desktop::Settings(Message::SnippetAnalysisHistory(id, limit)),
-                ),
+                ).keyboard_navigation(dialog.control_id(Setting::SnippetAnalysisHistory, true)),
             ].align_y(Alignment::Center).spacing(8),
             text("The limit applies when a new report is saved. Pinned reports and records needed for recovery are kept.").size(13),
             editor.history_preview_text().map(|preview| text(preview).size(13)),
@@ -413,7 +409,7 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
                 crate::snippets::history::LIMITS.collect::<Vec<_>>(),
                 Some(dialog.draft.preferences.snippet_history_limit.unwrap_or(crate::snippets::history::DEFAULT_LIMIT)),
                 move |limit| Desktop::Settings(Message::SnippetVersionHistory(id, limit)),
-            ),
+            ).keyboard_navigation(dialog.control_id(Setting::SnippetVersionHistory, true)),
         ].align_y(Alignment::Center).spacing(8)),
         highlighted(dialog, Setting::SnippetAlternativeCount, row![
             text(Setting::SnippetAlternativeCount.label()),
@@ -421,22 +417,25 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
                 ALTERNATIVE_COUNTS.collect::<Vec<_>>(),
                 Some(dialog.draft.preferences.snippet_alternative_count.unwrap_or(DEFAULT_ALTERNATIVE_COUNT)),
                 move |count| Desktop::Settings(Message::SnippetAlternativeCount(id, count)),
-            ),
+            ).keyboard_navigation(dialog.control_id(Setting::SnippetAlternativeCount, true)),
         ].align_y(Alignment::Center).spacing(8)),
         highlighted(dialog, Setting::SnippetCompletionShortcut, column![
             row![
                 text(Setting::SnippetCompletionShortcut.label()),
                 text(dialog.draft.preferences.snippet_completion_shortcut.unwrap_or_default().to_string()),
-                button(if editor.recording_shortcut { "Press a shortcut…" } else { "Record…" })
-                    .on_press(Desktop::Settings(Message::RecordSnippetCompletionShortcut(id))),
+                dialog.action(
+                    Setting::SnippetCompletionShortcut,
+                    button(if editor.recording_shortcut { "Press a shortcut…" } else { "Record…" })
+                        .on_press(Desktop::Settings(Message::RecordSnippetCompletionShortcut(id))),
+                    Some(Desktop::Settings(Message::RecordSnippetCompletionShortcut(id))),
+                    true,
+                ),
                 button("Reset").on_press(Desktop::Settings(Message::ResetSnippetCompletionShortcut(id))),
             ].align_y(Alignment::Center).spacing(8).wrap(),
             editor.shortcut_problem.map(|problem| text(problem).size(13).style(text::danger)),
         ].spacing(4)),
         highlighted(dialog, Setting::SnippetAiAdditionalInstructions,
-            checkbox(dialog.draft.preferences.snippet_ai_additional_instructions())
-                .label(Setting::SnippetAiAdditionalInstructions.label())
-                .on_toggle(move |enabled| Desktop::Settings(Message::SnippetAiAdditionalInstructions(id, enabled)))
+            dialog.toggle(Setting::SnippetAiAdditionalInstructions, dialog.draft.preferences.snippet_ai_additional_instructions(), move |enabled| Desktop::Settings(Message::SnippetAiAdditionalInstructions(id, enabled)))
         ),
         highlighted(dialog, Setting::SnippetAnalysisContentLimit, column![
             row![

@@ -341,11 +341,13 @@ impl TeamworkLaunch {
 }
 
 struct RetryLogin {
+    inherits_isolation: bool,
     keyboard: (KeyboardOptions, Option<KeyboardOptions>),
     target_key: Option<PathBuf>,
     jump_key: Option<PathBuf>,
     allows_temporary_key: bool,
     temporary_key: Option<ssh_dialog::TemporaryKey>,
+    jump_temporary_key: Option<(LoginTarget, ssh_dialog::TemporaryKey)>,
     explicit_vault: Option<(LoginTarget, String)>,
     explicit_key: Option<(LoginTarget, u64)>,
     explicit_jump_key: Option<(LoginTarget, u64)>,
@@ -380,15 +382,23 @@ impl RetryLogin {
             ssh_dialog::Authentication::TemporaryKey(key) => Some(key.clone()),
             _ => None,
         };
+        let jump_temporary_key = request.jump.as_ref().and_then(|login| match &login.auth {
+            ssh_dialog::Authentication::TemporaryKey(key) => {
+                Some((login.endpoint.clone(), key.clone()))
+            }
+            _ => None,
+        });
         Self {
+            inherits_isolation: false,
             keyboard: (
                 request.target.keyboard_options(),
                 request.jump.as_ref().map(LoginRequest::keyboard_options),
             ),
             target_key: key_path(&request.target),
             jump_key: request.jump.as_ref().and_then(key_path),
-            allows_temporary_key: temporary_key.is_some(),
+            allows_temporary_key: temporary_key.is_some() || jump_temporary_key.is_some(),
             temporary_key,
+            jump_temporary_key,
             explicit_vault,
             explicit_key: explicit_key(&request.target),
             explicit_jump_key: request.jump.as_ref().and_then(explicit_key),
@@ -416,6 +426,9 @@ impl RetryLogin {
         form.set_logging(self.logging.clone());
         if let Some(key) = &self.temporary_key {
             form.restore_temporary_key(key.clone());
+        }
+        if let Some((endpoint, key)) = &self.jump_temporary_key {
+            form.restore_jump_temporary_key(endpoint, key.clone());
         }
         restore_key(form, self.target_key.as_deref(), Message::Target);
         restore_key(form, self.jump_key.as_deref(), Message::Jump);
@@ -494,6 +507,10 @@ impl PendingSsh {
                     .as_ref()
                     .map(|shared| FormKey::Teamwork(shared.form_revision))
             })
+            .or_else(|| match &self.stage {
+                Stage::Form(form) => form.isolation_review_revision().map(FormKey::Isolation),
+                _ => None,
+            })
     }
 
     pub(super) fn depends_on(&self, session: SessionId) -> bool {
@@ -571,6 +588,7 @@ pub enum Message {
     ShowIncognito(window::Id),
     ShowSftp(window::Id),
     Form(window::Id, ssh_dialog::Message),
+    IsolationForm(window::Id, u64, ssh_dialog::Message),
     ReopenForm(window::Id, ReopenToken, u64, ssh_dialog::Message),
     ReconnectForm(window::Id, u64, ssh_dialog::Message),
     TeamworkForm(window::Id, u64, ssh_dialog::Message),
@@ -595,10 +613,22 @@ pub struct TemporaryKeyPaste {
     form_key: Option<FormKey>,
     request: u64,
     internal_clipboard: bool,
+    jump: bool,
 }
 
 #[derive(Clone)]
 pub struct DialResponse(Arc<Mutex<Option<Result<Connected, ConnectError>>>>);
+
+impl DialResponse {
+    fn discard(&self) {
+        drop(
+            self.0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .take(),
+        );
+    }
+}
 
 impl fmt::Debug for DialResponse {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -610,12 +640,16 @@ impl fmt::Debug for DialResponse {
 
 impl Workspace {
     pub(super) fn ssh_temporary_key_subscription(&self) -> Subscription<WorkspaceMessage> {
-        if self.windows.values().any(|window| {
-            window.pending_ssh.as_ref().is_some_and(|pending| {
+        if self
+            .windows
+            .values()
+            .filter_map(|window| window.pending_ssh.as_ref())
+            .chain(self.sftp_logins.values())
+            .any(|pending| {
                 matches!(&pending.stage, Stage::Form(form)
-                    if form.watches_saved_temporary_key_expiry(self.vault.as_ref()))
+                    if form.watches_temporary_key_expiry(self.vault.as_ref()))
             })
-        }) {
+        {
             super::scheduler_access::desktop_clock(std::time::Duration::from_secs(1))
                 .map(|()| wrap(Message::TemporaryKeyClock))
         } else {
@@ -646,9 +680,7 @@ impl Workspace {
         Ok(store
             .connection_isolation(
                 connection,
-                self.window_settings
-                    .default_session_isolation
-                    .unwrap_or_default(),
+                super::installed_default_isolation()?,
                 request,
                 minimum,
             )
@@ -663,9 +695,7 @@ impl Workspace {
         let store = Store::open(selection.store_path.clone())?;
         let folder = store.inherited_group_isolation(selection.route.group());
         Ok(crate::session_security::resolve_isolation(
-            self.window_settings
-                .default_session_isolation
-                .unwrap_or_default(),
+            super::installed_default_isolation()?,
             folder,
             selection.connection.isolation_override(),
             request,
@@ -701,6 +731,11 @@ impl Workspace {
             Message::Form(window, message) if self.guarded_ssh_form_key(window).is_none() => {
                 self.update_ssh_form(window, message)
             }
+            Message::IsolationForm(window, revision, message)
+                if self.guarded_ssh_form_key(window) == Some(FormKey::Isolation(revision)) =>
+            {
+                self.update_ssh_form(window, message)
+            }
             Message::ReopenForm(window, token, revision, message)
                 if self.reopen_ssh_form_key(window) == Some((token, revision)) =>
             {
@@ -727,7 +762,7 @@ impl Workspace {
                 if !self.can_paste_pending_temporary_key(window, paste.form_key)
                     || !self.pending_ssh_mut(window).is_some_and(|pending| {
                         matches!(&pending.stage, Stage::Form(form)
-                            if form.expects_temporary_key_paste(paste.request))
+                            if form.expects_temporary_key_paste_for(paste.jump, paste.request))
                     })
                 {
                     return Task::none();
@@ -745,11 +780,12 @@ impl Workspace {
                     ..
                 }) = self.pending_ssh_mut(window)
                 {
-                    form.finish_temporary_key_paste(paste.request, value);
+                    form.finish_temporary_key_paste_for(paste.jump, paste.request, value);
                 }
                 Task::none()
             }
             Message::Form(..)
+            | Message::IsolationForm(..)
             | Message::ReopenForm(..)
             | Message::ReconnectForm(..)
             | Message::TeamworkForm(..) => Task::none(),
@@ -863,7 +899,12 @@ impl Workspace {
         match message {
             ssh_dialog::Message::Connect => self.connect_ssh(owner),
             ssh_dialog::Message::OpenVault => self.show_vault(owner),
-            ssh_dialog::Message::PasteTemporaryKey => self.paste_pending_temporary_key(owner),
+            ssh_dialog::Message::PasteTemporaryKey => {
+                self.paste_pending_temporary_key(owner, false)
+            }
+            ssh_dialog::Message::PasteJumpTemporaryKey => {
+                self.paste_pending_temporary_key(owner, true)
+            }
             ssh_dialog::Message::Cancel => self.cancel_ssh_login(owner),
             message => {
                 if let Some(PendingSsh {
@@ -893,7 +934,11 @@ impl Workspace {
                         .is_some_and(|retry| retry.allows_temporary_key)))
     }
 
-    fn paste_pending_temporary_key(&mut self, owner: window::Id) -> Task<WorkspaceMessage> {
+    fn paste_pending_temporary_key(
+        &mut self,
+        owner: window::Id,
+        jump: bool,
+    ) -> Task<WorkspaceMessage> {
         let form_key = self.guarded_ssh_form_key(owner);
         if !self.can_paste_pending_temporary_key(owner, form_key) {
             return Task::none();
@@ -905,6 +950,7 @@ impl Workspace {
             form_key,
             request: self.allocate(),
             internal_clipboard: self.clipboard.policy.internal,
+            jump,
         };
         let Some(PendingSsh {
             stage: Stage::Form(form),
@@ -913,7 +959,7 @@ impl Workspace {
         else {
             return Task::none();
         };
-        if !form.begin_temporary_key_paste(paste.request) {
+        if !form.begin_temporary_key_paste_for(jump, paste.request) {
             return Task::none();
         }
         // This button reads on behalf of the user. OSC 5522 permissions apply to terminal programs.
@@ -936,9 +982,11 @@ impl Workspace {
         {
             if !enabled && let Some(retry) = &mut pending.retry {
                 retry.temporary_key = None;
+                retry.jump_temporary_key = None;
             }
             if let Stage::Form(form) = &mut pending.stage
                 && (!enabled
+                    || pending.saved.is_some()
                     || pending
                         .retry
                         .as_ref()
@@ -1094,6 +1142,45 @@ impl Workspace {
         } else {
             self.sftp_logins.get_mut(&id)
         }
+    }
+
+    pub(super) fn focus_ssh_next(
+        &self,
+        id: window::Id,
+        backwards: bool,
+    ) -> Option<Task<WorkspaceMessage>> {
+        if self.owner_dialog(id).is_some() {
+            return None;
+        }
+        let pending = self.pending_ssh(id)?;
+        let Stage::Form(form) = &pending.stage else {
+            return None;
+        };
+        let key = pending.form_key();
+        Some(
+            form.focus_next(backwards)
+                .map(move |message| wrap(form_message(id, key, message))),
+        )
+    }
+
+    fn refresh_ssh_review_focus(
+        &self,
+        id: window::Id,
+        selection_changed: bool,
+    ) -> Task<WorkspaceMessage> {
+        let Some(pending) = self.pending_ssh(id) else {
+            return Task::none();
+        };
+        let Stage::Form(form) = &pending.stage else {
+            return Task::none();
+        };
+        let key = pending.form_key();
+        let task = if selection_changed {
+            form.focus_isolation()
+        } else {
+            form.reveal_focus()
+        };
+        task.map(move |message| wrap(form_message(id, key, message)))
     }
 
     fn project_sized_ssh_pane(&self, window: window::Id) -> Option<&super::PaneSession> {
@@ -1811,6 +1898,33 @@ impl Workspace {
     }
 
     fn prepare_ssh_dial(&mut self, window: window::Id) -> Task<WorkspaceMessage> {
+        let installed = crate::clipboard_policy::ClipboardPolicy::load();
+        if installed.problem.is_some() {
+            if self
+                .pending_ssh(window)
+                .is_some_and(|pending| matches!(pending.stage, Stage::Form(_)))
+            {
+                self.renew_ssh_isolation_review(window);
+            }
+            self.notice(
+                window,
+                "Managed policy could not be applied. Connections are locked.".into(),
+            );
+            return self.refresh_ssh_review_focus(window, false);
+        }
+        let blocked = self
+            .pending_ssh(window)
+            .and_then(|pending| match &pending.stage {
+                Stage::Form(form) => super::server_access::blocked_form(&installed, form),
+                _ => None,
+            });
+        if let Some(notice) = blocked {
+            self.defer_project_ssh_dial(window, super::project_access::WaitReason::Policy);
+            self.renew_ssh_isolation_review(window);
+            self.notice(window, notice);
+            let failed = self.fail_pending_reopen_ssh(window);
+            return Task::batch([failed, self.refresh_ssh_review_focus(window, false)]);
+        }
         if !self.allow_ssh_transport(window, "SSH") {
             return self.fail_pending_reopen_ssh(window);
         }
@@ -1838,7 +1952,7 @@ impl Workspace {
             return Task::none();
         }
         let minimum = match self.current_ssh_isolation_floor(window) {
-            Ok(level) => level,
+            Ok(level) => level.max(installed.minimum_isolation),
             Err(error) => {
                 let canceled = self.cancel_ssh_login(window);
                 self.notice(
@@ -1848,10 +1962,22 @@ impl Workspace {
                 return canceled;
             }
         };
+        let isolation_changed = match self.pending_ssh_mut(window) {
+            Some(PendingSsh {
+                stage: Stage::Form(form),
+                ..
+            }) => form.require_minimum_isolation(minimum),
+            _ => false,
+        };
+        if isolation_changed {
+            self.renew_ssh_isolation_review(window);
+            self.notice(window, "Session isolation requirements changed. Review the isolation setting before connecting.".into());
+            return self.refresh_ssh_review_focus(window, true);
+        }
         if !self.quick_temporary_key_enabled()
             && self.pending_ssh(window).is_some_and(|pending| {
                 pending.teamwork.is_none()
-                    && matches!(&pending.stage, Stage::Form(form) if form.temporary_key_selected())
+                    && matches!(&pending.stage, Stage::Form(form) if form.uses_temporary_key())
             })
         {
             self.sync_quick_temporary_ssh_retries(false);
@@ -1877,6 +2003,8 @@ impl Workspace {
             return Task::none();
         };
         let chosen_vault = form.explicit_vault();
+        let inherits_isolation = form.inherits_isolation()
+            || retry.as_ref().is_some_and(|retry| retry.inherits_isolation);
         let Ok(log_config) = form.logging_config() else {
             return Task::none();
         };
@@ -1915,6 +2043,7 @@ impl Workspace {
             chosen_vault.clone(),
             log_config.clone(),
         ));
+        retry.as_mut().expect("prepared retry").inherits_isolation = inherits_isolation;
         let saved = if teamwork.is_some() { None } else { *saved };
         let (sftp, replace, incognito) = (*sftp, *replace, *incognito);
         let mut target = SshTarget {
@@ -2081,6 +2210,24 @@ impl Workspace {
         )
     }
 
+    fn renew_ssh_isolation_review(&mut self, window: window::Id) {
+        let revision = self.allocate();
+        if let Some(pending) = self.pending_ssh_mut(window) {
+            if let Some(reopen) = &mut pending.reopen {
+                reopen.form_revision = revision;
+            }
+            if let Some(reconnect) = &mut pending.reconnect {
+                reconnect.form_revision = revision;
+            }
+            if let Some(shared) = &mut pending.teamwork {
+                shared.form_revision = revision;
+            }
+            if let Stage::Form(form) = &mut pending.stage {
+                form.renew_isolation_review(revision);
+            }
+        }
+    }
+
     fn current_ssh_isolation_floor(&self, window: window::Id) -> io::Result<IsolationLevel> {
         let minimum = self.clipboard.policy.minimum_isolation;
         let Some(pending) = self.pending_ssh(window) else {
@@ -2093,10 +2240,16 @@ impl Workspace {
         if let Some(teamwork) = &pending.teamwork {
             return self.teamwork_launch_isolation(&teamwork.selection, request);
         }
-        let Some(id) = pending
-            .saved
-            .filter(|_| matches!(&pending.stage, Stage::Form(form) if form.inherits_isolation()))
-        else {
+        let inherits = matches!(&pending.stage, Stage::Form(form) if form.inherits_isolation())
+            || pending
+                .retry
+                .as_ref()
+                .is_some_and(|retry| retry.inherits_isolation);
+        let saved_target = pending
+            .stage
+            .target()
+            .filter(|target| target.saved.is_some());
+        let Some(id) = pending.saved.filter(|_| inherits || saved_target.is_some()) else {
             return Ok(minimum);
         };
         if let Some(level) = request {
@@ -2113,18 +2266,36 @@ impl Workspace {
                     .and_then(|launch| launch.saved.as_deref())
             });
         if let Some(saved) = saved {
-            return saved.isolation(self);
+            let current = saved.current().ok_or_else(|| {
+                io::Error::other("The saved connection is unavailable. Select it again.")
+            })?;
+            if saved_target.is_some_and(|target| !target.matches(&current)) {
+                return Err(io::Error::other(
+                    "The saved SSH route changed. Select it again.",
+                ));
+            }
+            return if inherits {
+                saved.isolation(self)
+            } else {
+                Ok(minimum)
+            };
         }
         let store = Store::open(crate::profile::connections_path()?)?;
         let connection = store.get(id).ok_or_else(|| {
             io::Error::other("The saved connection is unavailable. Select it again.")
         })?;
+        if saved_target.is_some_and(|target| !target.matches(connection)) {
+            return Err(io::Error::other(
+                "The saved SSH route changed. Select it again.",
+            ));
+        }
+        if !inherits {
+            return Ok(minimum);
+        }
         Ok(store
             .connection_isolation(
                 connection,
-                self.window_settings
-                    .default_session_isolation
-                    .unwrap_or_default(),
+                super::installed_default_isolation()?,
                 None,
                 minimum,
             )
@@ -2440,14 +2611,62 @@ impl Workspace {
         let connection_group = connection_group.clone();
         let duplicate_tab = *duplicate_tab;
         if let Some(cancel) = self.cancel_stale_routed_ssh_login(window) {
+            response.discard();
+            return cancel;
+        }
+        let installed = crate::clipboard_policy::ClipboardPolicy::load();
+        let minimum = match self.current_ssh_isolation_floor(window) {
+            Ok(level) => level.max(installed.minimum_isolation),
+            Err(error) => {
+                response.discard();
+                let cancel = self.cancel_ssh_login(window);
+                self.notice(
+                    window,
+                    format!("Could not resolve session isolation ({error})"),
+                );
+                return cancel;
+            }
+        };
+        if installed.problem.is_some() || target.isolation < minimum {
+            // The transport may already have authenticated. Close its result
+            // before returning to review, including results retained by a clone.
+            response.discard();
+            let notice = if installed.problem.is_some() {
+                "Managed policy could not be applied. Connections are locked."
+            } else {
+                "Session isolation requirements changed. Review the isolation setting before connecting."
+            };
+            let focus = self.reopen_ssh_form(window, target, profile, notice.into());
+            let Some(PendingSsh {
+                stage: Stage::Form(form),
+                ..
+            }) = self.pending_ssh_mut(window)
+            else {
+                return focus;
+            };
+            form.require_minimum_isolation(minimum);
+            self.renew_ssh_isolation_review(window);
+            return self.refresh_ssh_review_focus(window, installed.problem.is_none());
+        }
+        if let Some((host, port)) = installed
+            .server_access()
+            .first_blocked(target.login.servers(target.jump.as_ref()))
+        {
+            let notice = super::server_access::blocked_notice(host, port);
+            response.discard();
+            self.defer_project_ssh_dial(window, super::project_access::WaitReason::Policy);
+            let cancel = self.cancel_ssh_login(window);
+            self.notice(window, notice);
             return cancel;
         }
         if reopen.is_some()
             && let Some(refresh) = self.refresh_reopen_ssh_config(window)
         {
+            response.discard();
             return refresh;
         }
         if let Some(refresh) = self.refresh_registered_key_attempt(window, &target, profile) {
+            response.discard();
             return refresh;
         }
         let result = response
@@ -2749,7 +2968,17 @@ impl Workspace {
                 }
             }
             Some(Err(error)) => {
-                return self.reopen_ssh_form(window, target, profile, error.to_string());
+                let denied = matches!(&error, ConnectError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied);
+                let focus = self.reopen_ssh_form(window, target, profile, error.to_string());
+                if denied
+                    && self
+                        .pending_ssh(window)
+                        .is_some_and(|pending| matches!(pending.stage, Stage::Form(_)))
+                {
+                    self.renew_ssh_isolation_review(window);
+                    return self.refresh_ssh_review_focus(window, false);
+                }
+                return focus;
             }
             None => {}
         }
@@ -3226,6 +3455,26 @@ fn dial(
     size: kortty_ssh::WindowSize,
     trust: Option<TrustStore>,
 ) -> Result<Connected, ConnectError> {
+    let installed = crate::clipboard_policy::ClipboardPolicy::load();
+    if installed.problem.is_some() || request.isolation < installed.minimum_isolation {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Session isolation requirements changed. Review the login before connecting.",
+        )
+        .into());
+    }
+    if let Some((host, port)) = installed.server_access().first_blocked(
+        request
+            .target
+            .endpoint
+            .servers(request.jump.as_ref().map(|login| &login.endpoint)),
+    ) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            super::server_access::blocked_notice(host, port),
+        )
+        .into());
+    }
     if request.isolation >= IsolationLevel::Process {
         let mut prompts = |round: &kortty_ssh::KeyboardChallenge| prompt.request(round);
         let result = match trust {
@@ -3377,6 +3626,7 @@ fn saved_credentials_match(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FormKey {
+    Isolation(u64),
     Reopen((ReopenToken, u64)),
     Reconnect(u64),
     Teamwork(u64),
@@ -3388,6 +3638,7 @@ fn form_message(
     message: ssh_dialog::Message,
 ) -> Message {
     match form_key {
+        Some(FormKey::Isolation(revision)) => Message::IsolationForm(owner, revision, message),
         Some(FormKey::Reopen((token, revision))) => {
             Message::ReopenForm(owner, token, revision, message)
         }

@@ -174,6 +174,15 @@ pub(crate) struct Review {
 }
 
 impl Review {
+    #[cfg(test)]
+    pub(crate) fn from_test_metadata(repository: Repository, metadata: serde_json::Value) -> Self {
+        parse_review(
+            repository,
+            serde_json::from_value(metadata).expect("fixture metadata"),
+        )
+        .expect("fixture review")
+    }
+
     pub(crate) fn license(&self) -> Option<&str> {
         self.license.as_deref()
     }

@@ -80,6 +80,7 @@ mod journal_image_menu;
 mod journal_note_translation;
 mod journal_thumbnail;
 mod key_bindings;
+mod terminal_close_review;
 pub(crate) use key_bindings::SnippetCompletionChord;
 mod connection_memory;
 mod known_hosts;
@@ -174,6 +175,8 @@ pub enum Message {
     DialogOpeningRedraw(window::Id),
     DialogPlacementClosing(window::Id, Option<WindowPlacement>, Option<window::Id>),
     OwnedDialogOpened(window::Id, window::Id, Option<Box<Message>>),
+    #[cfg(target_os = "macos")]
+    OwnedDialogShown(window::Id),
     #[cfg(target_os = "linux")]
     X11OwnedDialogReady(window::Id, window::Id, Option<Box<Message>>),
     MainPlacementClosing(
@@ -1330,12 +1333,42 @@ impl Workspace {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // Resolve the current editor decision before the central policy and close guards.
+        let message = match message {
+            Message::Editor(id, choice @ editor_window::Message::ReviewChoice(..)) => {
+                let Some(message) = self
+                    .editors
+                    .get(&id)
+                    .and_then(|editor| editor.resolve_review_choice(choice))
+                else {
+                    return Task::none();
+                };
+                Message::Editor(id, message)
+            }
+            Message::ProjectFile(
+                id,
+                project_access::local_files::Message::Editor(
+                    choice @ editor_window::Message::ReviewChoice(..),
+                ),
+            ) => {
+                let Some(message) = self
+                    .project_files
+                    .get(&id)
+                    .and_then(|tab| tab.resolve_review_choice(choice))
+                else {
+                    return Task::none();
+                };
+                Message::ProjectFile(id, project_access::local_files::Message::Editor(message))
+            }
+            message => message,
+        };
         if matches!(message, Message::SwarmStatusTick) {
             return Task::none();
         }
         let message = match message {
             Message::RepeatedKey(id, key, location, modifiers, text) => {
-                if self.suppressed_quick_select_repeat(id, &key)
+                if (self.close_all_dialog_title(id).is_some() && key == Key::Named(Named::Enter))
+                    || self.suppressed_quick_select_repeat(id, &key)
                     || self.agent_cursor_repeated(&key)
                     || self.agent_inline_repeated(&key, modifiers)
                 {
@@ -1356,6 +1389,10 @@ impl Workspace {
         let previous_tool_focus = (
             self.native_focused_openpgp(),
             self.native_focused_tool_tab(),
+            self.native_focused_window.and_then(|id| {
+                self.native_logfile_find_enabled(id)
+                    .or_else(|| self.native_connection_find_enabled(id))
+            }),
         );
         let changes_layout = session_restore::changes_layout(&message)
             || matches!(
@@ -1678,6 +1715,10 @@ impl Workspace {
                 != (
                     self.native_focused_openpgp(),
                     self.native_focused_tool_tab(),
+                    self.native_focused_window.and_then(|id| {
+                        self.native_logfile_find_enabled(id)
+                            .or_else(|| self.native_connection_find_enabled(id))
+                    }),
                 )
         {
             self.sync_native_menus();
@@ -1906,6 +1947,8 @@ impl Workspace {
             Message::OwnedDialogOpened(id, owner, focus) => {
                 return self.finish_owned_dialog_open(id, owner, focus.map(|focus| *focus));
             }
+            #[cfg(target_os = "macos")]
+            Message::OwnedDialogShown(id) => return self.finish_owned_dialog_show(id),
             #[cfg(target_os = "linux")]
             Message::X11OwnedDialogReady(id, owner, focus) => {
                 return self.show_x11_owned_dialog(id, owner, focus.map(|focus| *focus));
@@ -2339,19 +2382,16 @@ impl Workspace {
             Message::ConfirmSerialClose(id, request, confirmed) => {
                 let pending = self
                     .windows
-                    .get_mut(&id)
-                    .filter(|window| {
-                        window
-                            .pending_serial_close
-                            .is_some_and(|(pending, _)| pending == request)
-                    })
-                    .and_then(|window| window.pending_serial_close.take());
+                    .get(&id)
+                    .and_then(|window| window.pending_serial_close)
+                    .filter(|(pending, _)| *pending == request);
                 let Some((_, action)) = pending else {
                     return Task::none();
                 };
                 if matches!(action, SerialClose::Quit) {
                     return self.answer_quit_terminal_review(id, request, confirmed);
                 }
+                self.windows.get_mut(&id).unwrap().pending_serial_close = None;
                 let close = self.finish_close_all_confirmation(id, request);
                 if confirmed {
                     return Task::batch([close, self.apply_close(id, action)]);
@@ -5148,16 +5188,29 @@ impl Workspace {
         self.pending_shutdown.push(done);
     }
 
-    fn quit(&mut self) -> Task<Message> {
-        if let Some(review) = &self.quit_terminal_review {
-            if self.windows.get(&review.owner).is_some_and(|window| {
-                matches!(window.pending_serial_close, Some((request, SerialClose::Quit))
-                    if request == review.request)
-            }) {
-                return window::gain_focus(review.owner);
-            }
-            self.quit_terminal_review = None;
+    fn focus_quit_terminal_review(&self) -> Option<Task<Message>> {
+        let review = self.quit_terminal_review.as_ref()?;
+        if !self.windows.get(&review.owner).is_some_and(|window| {
+            matches!(window.pending_serial_close, Some((request, SerialClose::Quit))
+                if request == review.request)
+        }) {
+            return None;
         }
+        if let Some((dialog, _)) = self.owner_dialog(review.owner) {
+            window_lifecycle::reply_to_native_quit(false);
+            return Some(window::gain_focus(dialog));
+        }
+        Some(
+            self.order_modeless_dialogs(review.owner, false)
+                .chain(window::gain_focus(review.owner)),
+        )
+    }
+
+    fn quit(&mut self) -> Task<Message> {
+        if let Some(task) = self.focus_quit_terminal_review() {
+            return task;
+        }
+        self.quit_terminal_review = None;
         if let Some(task) = self.focus_pending_hosted_quit() {
             return task;
         }
@@ -5177,16 +5230,24 @@ impl Workspace {
         {
             return Task::none();
         }
+        if confirmed && let Some((dialog, _)) = self.owner_dialog(owner) {
+            window_lifecycle::reply_to_native_quit(false);
+            return window::gain_focus(dialog);
+        }
+        if let Some(window) = self.windows.get_mut(&owner) {
+            window.pending_serial_close = None;
+        }
         let mut review = self
             .quit_terminal_review
             .take()
             .expect("validated quit review");
+        let restore_dialogs = self.order_modeless_dialogs(owner, true);
         if !confirmed {
             window_lifecycle::reply_to_native_quit(false);
-            return Task::none();
+            return restore_dialogs;
         }
         review.approved.insert(owner, review.streams);
-        self.continue_quit(review.approved)
+        restore_dialogs.chain(self.continue_quit(review.approved))
     }
 
     fn next_quit_terminal_review(
@@ -5295,6 +5356,10 @@ impl Workspace {
         }
         self.quit_sftp_waiting = None;
         if let Some((owner, streams)) = self.next_quit_terminal_review(&approved) {
+            if let Some((dialog, _)) = self.owner_dialog(owner) {
+                window_lifecycle::reply_to_native_quit(false);
+                return window::gain_focus(dialog);
+            }
             let request = self.allocate();
             if let Some(window) = self.windows.get_mut(&owner) {
                 window.cancel_paste();
@@ -5306,7 +5371,9 @@ impl Workspace {
                 streams,
                 approved,
             });
-            return window::gain_focus(owner);
+            return self
+                .order_modeless_dialogs(owner, false)
+                .chain(window::gain_focus(owner));
         }
         if let Some(task) = self.guard_hosted_quit(approved) {
             return task;
@@ -5860,7 +5927,8 @@ impl Workspace {
                 .or_else(|| self.close_connection_export(id))
                 .unwrap_or_else(Task::none);
         }
-        if key == Key::Named(Named::Escape)
+        if self.logfiles.contains(id)
+            && key == Key::Named(Named::Escape)
             && let Some(task) = self.escape_logfile_window(id)
         {
             return task;
@@ -5902,6 +5970,12 @@ impl Workspace {
             return task;
         }
         if let Some(task) = self.tab_context_key(id, &key) {
+            return task;
+        }
+        if key == Key::Named(Named::Tab)
+            && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
+            && let Some(task) = self.focus_close_all_next(id, modifiers.shift())
+        {
             return task;
         }
         if self.close_all_dialog_title(id).is_some()
@@ -5949,10 +6023,16 @@ impl Workspace {
         if let Some(task) = self.ai_manager_shortcut(id, &key, modifiers) {
             return task;
         }
+        if self.logfiles.contains(id)
+            && let Some(task) = self.logfile_key(id, &key, modifiers)
+        {
+            return task;
+        }
         if key == Key::Named(Named::Tab)
             && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
             && let Some(task) = self
                 .focus_settings_next(id, modifiers.shift())
+                .or_else(|| self.focus_ssh_next(id, modifiers.shift()))
                 .or_else(|| self.swarm_focus_next(id, modifiers.shift()))
         {
             return task;
@@ -5961,6 +6041,9 @@ impl Workspace {
             return task;
         }
         if let Some(task) = self.agent_plan_zoom_shortcut(id, &key, modifiers) {
+            return task;
+        }
+        if let Some(task) = self.file_editor_review_key(id, &key, modifiers) {
             return task;
         }
         let app_shortcut = modifiers.command()
@@ -6056,6 +6139,14 @@ impl Workspace {
             if key == Key::Named(Named::Escape) {
                 return self.update(Message::ConfirmSerialClose(id, request, false));
             }
+            if key == Key::Named(Named::Tab)
+                && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
+            {
+                return dialog_design::focus::cycle(
+                    terminal_close_review::scope(id, request),
+                    modifiers.shift(),
+                );
+            }
             return Task::none();
         }
         if self.windows[&id].pending_serial.is_some() {
@@ -6133,6 +6224,12 @@ impl Workspace {
         if let Some(tool) = self.hosted_close_prompt(id) {
             return if key == Key::Named(Named::Escape) {
                 self.dismiss_hosted_tool(tool)
+            } else if matches!(
+                tool.kind,
+                tool_tabs::Kind::LogfileManager | tool_tabs::Kind::LogfileViewer
+            ) {
+                self.logfile_key(id, &key, modifiers)
+                    .unwrap_or_else(Task::none)
             } else {
                 Task::none()
             };
@@ -6156,6 +6253,14 @@ impl Workspace {
             return Task::none();
         }
         if let Some(task) = self.agent_spotlight_key(id, &key, modifiers) {
+            return task;
+        }
+        if key == Key::Named(Named::Escape)
+            && let Some(task) = self.escape_logfile_window(id)
+        {
+            return task;
+        }
+        if let Some(task) = self.logfile_key(id, &key, modifiers) {
             return task;
         }
         let focused_ibm_kind = self
@@ -6557,6 +6662,21 @@ impl Workspace {
     }
 
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if self.hosted_close_prompt(id).is_none()
+            && !self.toolbar_customization_open(id)
+            && self
+                .active_hosted_tab(id)
+                .is_some_and(|tool| self.project_file_is_editor(tool.instance))
+        {
+            return iced::widget::responsive(move |size| {
+                self.view_window_sized(id, size.height < 560.0)
+            })
+            .into();
+        }
+        self.view_window_sized(id, false)
+    }
+
+    fn view_window_sized(&self, id: window::Id, compact_editor: bool) -> Element<'_, Message> {
         if let Some(view) = self.scheduler_target_view(id) {
             return view;
         }
@@ -6651,29 +6771,7 @@ impl Workspace {
         if let Some((request, action)) = window.pending_serial_close
             && !matches!(action, SerialClose::TabBatch(batch) if self.tab_batch_all_count(id, batch).is_some())
         {
-            let prompt = match action {
-                SerialClose::Quit => "Close this window's terminal sessions before quitting?",
-                SerialClose::Window => "Close this window and its terminal sessions?",
-                SerialClose::Tab(_) => "Close this tab and its terminal sessions?",
-                SerialClose::TabBatch(_) => "Close these tabs and their terminal sessions?",
-                SerialClose::Pane { .. } => "Close this terminal session?",
-            };
-            return column![
-                text(prompt).size(18),
-                row![
-                    button("Cancel").on_press(Message::ConfirmSerialClose(id, request, false)),
-                    button(if matches!(action, SerialClose::Quit) {
-                        "Continue"
-                    } else {
-                        "Close"
-                    })
-                    .on_press(Message::ConfirmSerialClose(id, request, true)),
-                ]
-                .spacing(8),
-            ]
-            .padding(16)
-            .spacing(12)
-            .into();
+            return terminal_close_review::view(id, request, action);
         }
         if let Some(pending) = &window.pending_serial {
             let mut content = column![
@@ -6724,15 +6822,18 @@ impl Workspace {
         {
             return view;
         }
+        let editor_close_review = self
+            .hosted_close_prompt(id)
+            .is_some_and(|tool| self.project_file_is_editor(tool.instance));
         let transparency = self.terminal_transparency(id, window);
         let mut content = column![]
             .padding(7)
             .width(Length::Fill)
             .height(Length::Fill);
-        if let Some(offer) = self.session_restore_offer(id) {
+        if !editor_close_review && let Some(offer) = self.session_restore_offer(id) {
             content = content.push(transparency::chrome(offer).padding(iced::padding::bottom(5)));
         }
-        if let Some(banner) = self.project_reconnect_banner(id) {
+        if !editor_close_review && let Some(banner) = self.project_reconnect_banner(id) {
             content = content.push(transparency::chrome(banner).padding(iced::padding::bottom(5)));
         }
         if let Some(dialog) = &window.pending_ibm {
@@ -7005,10 +7106,10 @@ impl Workspace {
                 .spacing(5),
             );
         }
-        if let Some(attention) = self.project_attention_bar(id) {
+        if !editor_close_review && let Some(attention) = self.project_attention_bar(id) {
             content = content.push(transparency::chrome(attention).padding(iced::padding::top(5)));
         }
-        if let Some(notice) = &window.notice {
+        if !editor_close_review && let Some(notice) = &window.notice {
             content = content
                 .push(transparency::chrome(text(notice).size(13)).padding(iced::padding::top(5)));
         }
@@ -7018,10 +7119,11 @@ impl Workspace {
             .status_cursor(window.focused);
         let multi_exec = self.multi_exec_status();
         let coding_agents = self.coding_agent_status_strip(id, window);
-        if cursor.is_some()
-            || multi_exec.is_some()
-            || coding_agents.is_some()
-            || self.menu_bar_hidden(id)
+        if !editor_close_review
+            && (cursor.is_some()
+                || multi_exec.is_some()
+                || coding_agents.is_some()
+                || self.menu_bar_hidden(id))
         {
             let mut status = row![space::horizontal()]
                 .spacing(12)
@@ -7040,34 +7142,48 @@ impl Workspace {
             );
         }
         let drop_target = self.tab_drag.hover() == Some(id);
-        container(
-            Column::from_vec(vec![
-                self.icon_toolbar(id),
-                self.menu_bar(id, window),
-                content.into(),
-            ])
-            .width(Length::Fill)
-            .height(Length::Fill),
-        )
-        .style(move |theme: &iced::Theme| {
-            let style = container::Style::default();
-            if drop_target {
-                style.border(iced::Border {
-                    color: theme.extended_palette().primary.strong.color,
-                    width: if transparency > 0 { 7.0 } else { 2.0 },
-                    ..iced::Border::default()
-                })
-            } else if transparency > 0 {
-                style.border(iced::Border {
-                    color: iced::theme::default(theme).background_color,
-                    width: 7.0,
-                    ..iced::Border::default()
-                })
-            } else {
-                style
-            }
-        })
-        .into()
+        let mut frame = Column::new();
+        if compact_editor {
+            frame = frame.push(
+                container(
+                    button(text("Commands…").size(13))
+                        .padding([2, 6])
+                        .on_press_maybe(
+                            self.chrome_enabled(id, chrome::Action::CommandPalette)
+                                .then_some(Message::Chrome(chrome::Message::Invoke(
+                                    id,
+                                    chrome::Action::CommandPalette,
+                                ))),
+                        ),
+                )
+                .padding([2, 7]),
+            );
+        } else if !editor_close_review {
+            frame = frame
+                .push(self.icon_toolbar(id))
+                .push(self.menu_bar(id, window));
+        }
+        frame = frame.push(content);
+        container(frame.width(Length::Fill).height(Length::Fill))
+            .style(move |theme: &iced::Theme| {
+                let style = container::Style::default();
+                if drop_target {
+                    style.border(iced::Border {
+                        color: theme.extended_palette().primary.strong.color,
+                        width: if transparency > 0 { 7.0 } else { 2.0 },
+                        ..iced::Border::default()
+                    })
+                } else if transparency > 0 {
+                    style.border(iced::Border {
+                        color: iced::theme::default(theme).background_color,
+                        width: 7.0,
+                        ..iced::Border::default()
+                    })
+                } else {
+                    style
+                }
+            })
+            .into()
     }
 
     fn terminal_tab_color(&self, tab: &Tab) -> Option<environment_access::Mark<'_>> {
@@ -7701,6 +7817,180 @@ mod tests {
         }
         for pending in shutdown {
             let _ = pending.recv_blocking();
+        }
+    }
+
+    #[cfg(unix)]
+    fn quit_focus_target(task: Task<Message>) -> window::Id {
+        use iced::futures::{StreamExt, executor::block_on};
+        use iced_runtime::{Action, task, window::Action as WindowAction};
+
+        let mut actions = task::into_stream(task).expect("quit focus task");
+        match block_on(actions.next()) {
+            Some(Action::Window(WindowAction::GainFocus(id))) => id,
+            _ => panic!("expected quit to focus one review or modal window"),
+        }
+    }
+
+    #[cfg(unix)]
+    fn stop_quit_test_terminal(workspace: &mut Workspace, session: SessionId) {
+        let done = workspace.sessions[&session].session.shutdown_handle();
+        workspace.stop_session(session);
+        let _ = done.recv_blocking();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_waits_for_an_owned_modal_before_preparing_terminal_review() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let session = add_idle_terminal(&mut workspace, owner);
+        let _ = workspace.open_quick_connect(owner, None);
+        let dialog = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ =
+            workspace.update_quick_connect(dialog, quick_connect::Message::Query("draft".into()));
+
+        for _ in 0..2 {
+            assert_eq!(quit_focus_target(workspace.quit()), dialog);
+            assert!(workspace.quit_terminal_review.is_none());
+            assert!(workspace.windows[&owner].pending_serial_close.is_none());
+            assert!(workspace.sessions.contains_key(&session));
+            assert_eq!(workspace.quick_connect_for_owner(owner), Some(dialog));
+        }
+        let _ = workspace.update_quick_connect(dialog, quick_connect::Message::Cancel);
+        let _ = workspace.quit();
+        let (request, SerialClose::Quit) = workspace.windows[&owner].pending_serial_close.unwrap()
+        else {
+            panic!("closing the modal must allow a fresh terminal review");
+        };
+        let _ = workspace.update(Message::ConfirmSerialClose(owner, request, false));
+        stop_quit_test_terminal(&mut workspace, session);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_keeps_pending_terminal_review_while_a_later_modal_is_open() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let session = add_idle_terminal(&mut workspace, owner);
+        let _ = workspace.quit();
+        let pending = workspace.windows[&owner].pending_serial_close.unwrap().0;
+        let _ = workspace.open_quick_connect(owner, None);
+        let dialog = workspace.quick_connect_for_owner(owner).unwrap();
+
+        assert_eq!(quit_focus_target(workspace.quit()), dialog);
+        assert_eq!(
+            workspace.windows[&owner].pending_serial_close.unwrap().0,
+            pending
+        );
+        assert!(workspace.sessions.contains_key(&session));
+        let approval = workspace.update(Message::ConfirmSerialClose(owner, pending, true));
+        assert_eq!(quit_focus_target(approval), dialog);
+        assert_eq!(
+            workspace.windows[&owner].pending_serial_close.unwrap().0,
+            pending
+        );
+        assert!(workspace.sessions.contains_key(&session));
+        let _ = workspace.update_quick_connect(dialog, quick_connect::Message::Cancel);
+        assert_eq!(quit_focus_target(workspace.quit()), owner);
+        assert_eq!(
+            workspace.windows[&owner].pending_serial_close.unwrap().0,
+            pending
+        );
+        let _ = workspace.update(Message::ConfirmSerialClose(owner, pending, false));
+        stop_quit_test_terminal(&mut workspace, session);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_defers_to_a_second_owner_modal_and_requires_fresh_reviews_afterward() {
+        let mut workspace = Workspace::default();
+        let (first, _) = workspace.open_window(false);
+        let (second, _) = workspace.open_window(false);
+        let original = add_idle_terminal(&mut workspace, first);
+        let sibling = add_idle_terminal(&mut workspace, second);
+        let _ = workspace.open_quick_connect(second, None);
+        let dialog = workspace.quick_connect_for_owner(second).unwrap();
+
+        assert_eq!(quit_focus_target(workspace.quit()), first);
+        let (request, _) = workspace.windows[&first].pending_serial_close.unwrap();
+        let next = workspace.update(Message::ConfirmSerialClose(first, request, true));
+        assert_eq!(quit_focus_target(next), dialog);
+        assert!(workspace.quit_terminal_review.is_none());
+        assert!(workspace.windows[&second].pending_serial_close.is_none());
+        assert_eq!(workspace.sessions.len(), 2);
+        let _ = workspace.update_quick_connect(dialog, quick_connect::Message::Cancel);
+
+        assert_eq!(quit_focus_target(workspace.quit()), first);
+        let (fresh, _) = workspace.windows[&first].pending_serial_close.unwrap();
+        assert_ne!(request, fresh);
+        let _ = workspace.update(Message::ConfirmSerialClose(first, request, true));
+        assert_eq!(
+            workspace.windows[&first].pending_serial_close.unwrap().0,
+            fresh
+        );
+        let _ = workspace.update(Message::ConfirmSerialClose(first, fresh, false));
+        for session in [original, sibling] {
+            stop_quit_test_terminal(&mut workspace, session);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quit_respects_an_application_modal_owned_by_another_window() {
+        let mut workspace = Workspace::default();
+        let (first, _) = workspace.open_window(false);
+        let (second, _) = workspace.open_window(false);
+        let session = add_idle_terminal(&mut workspace, first);
+        let _ = workspace.update_chrome(chrome::Message::Invoke(second, chrome::Action::About));
+        let dialog = workspace.owner_dialog(first).unwrap().0;
+
+        assert_eq!(quit_focus_target(workspace.quit()), dialog);
+        assert!(workspace.quit_terminal_review.is_none());
+        assert!(workspace.windows[&first].pending_serial_close.is_none());
+        assert!(workspace.sessions.contains_key(&session));
+        let _ = workspace.close_about(dialog).unwrap();
+        assert_eq!(quit_focus_target(workspace.quit()), first);
+        let (request, _) = workspace.windows[&first].pending_serial_close.unwrap();
+        let _ = workspace.update(Message::ConfirmSerialClose(first, request, false));
+        stop_quit_test_terminal(&mut workspace, session);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn quit_late_child_completion_follows_the_current_review_and_cannot_restart_cancelled_quit() {
+        let mut workspace = Workspace::default();
+        let (first, _) = workspace.open_window(false);
+        let (second, _) = workspace.open_window(false);
+        let original = add_idle_terminal(&mut workspace, first);
+        let sibling = add_idle_terminal(&mut workspace, second);
+        let (child, _) = workspace.open_modeless_placed_dialog(
+            first,
+            dialog_placement::Kind::SavedChats,
+            window::Settings::default(),
+        );
+        let _ = workspace.finish_owned_dialog_open(child, first, None);
+        let _ = workspace.quit();
+        let (request, _) = workspace.windows[&first].pending_serial_close.unwrap();
+        let _ = workspace.update(Message::ConfirmSerialClose(first, request, true));
+        let (second_request, _) = workspace.windows[&second].pending_serial_close.unwrap();
+
+        let completion = workspace.update(Message::OwnedDialogShown(child));
+        assert_eq!(quit_focus_target(completion), second);
+        assert_eq!(workspace.sessions.len(), 2);
+        let _ = workspace.update(Message::ConfirmSerialClose(second, second_request, false));
+        let completion = workspace.update(Message::OwnedDialogShown(child));
+        assert!(iced_runtime::task::into_stream(completion).is_none());
+        assert!(workspace.quit_terminal_review.is_none());
+        assert!(
+            workspace
+                .windows
+                .values()
+                .all(|window| window.pending_serial_close.is_none())
+        );
+        assert!(!workspace.exiting);
+        for session in [original, sibling] {
+            stop_quit_test_terminal(&mut workspace, session);
         }
     }
 
@@ -8355,7 +8645,7 @@ mod tests {
 
         let _ = workspace.update(Message::Editor(
             editor,
-            editor_window::Message::DecideDiscard(false),
+            editor_window::Message::ReviewChoice(1, editor_window::ReviewChoice::KeepEditing),
         ));
         assert!(workspace.editors.contains_key(&editor));
         assert!(workspace.quit_waiting_for.is_none());
@@ -8364,7 +8654,13 @@ mod tests {
         let _ = workspace.quit();
         let _ = workspace.update(Message::Editor(
             editor,
-            editor_window::Message::DecideDiscard(true),
+            editor_window::Message::ReviewChoice(1, editor_window::ReviewChoice::Discard),
+        ));
+        assert!(workspace.editors.contains_key(&editor));
+        assert!(!workspace.exiting);
+        let _ = workspace.update(Message::Editor(
+            editor,
+            editor_window::Message::ReviewChoice(2, editor_window::ReviewChoice::Discard),
         ));
         assert!(!workspace.editors.contains_key(&editor));
         assert!(workspace.exiting);

@@ -863,6 +863,19 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    pub(crate) fn capture_saved(
+        reference: &ConnectionRef,
+        store: &crate::connection_store::Store,
+        trust: &TrustStore,
+    ) -> Result<Self, &'static str> {
+        let connection = reference.saved_connection(store)?;
+        if reference.shared_identity().is_some() {
+            Self::capture_connection(reference, &connection, trust)
+        } else {
+            Self::capture(reference, &connection, trust)
+        }
+    }
+
     pub(crate) fn capture(
         reference: &ConnectionRef,
         connection: &Connection,
@@ -871,6 +884,14 @@ impl Target {
         if &ConnectionRef::from(connection) != reference {
             return Err("The saved SSH route changed.");
         }
+        Self::capture_connection(reference, connection, trust)
+    }
+
+    fn capture_connection(
+        reference: &ConnectionRef,
+        connection: &Connection,
+        trust: &TrustStore,
+    ) -> Result<Self, &'static str> {
         if connection.incognito
             || connection.requires_isolated_launch()
             || connection.terminal.ai_agent_disabled

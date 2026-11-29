@@ -44,7 +44,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         text("File editors use the terminal font and colors. Choose a cursor style and color for their text area.").size(13),
         highlighted(dialog, Setting::EditorCursorStyle, row![
             text(Setting::EditorCursorStyle.label()).width(120),
-            pick_list(Shape::ALL, Some(preferences.shape), move |shape| edit(Edit::Shape(shape))).width(160),
+            pick_list(Shape::ALL, Some(preferences.shape), move |shape| edit(Edit::Shape(shape))).keyboard_navigation(dialog.control_id(Setting::EditorCursorStyle, true)).width(160),
         ].spacing(8).align_y(Alignment::Center)),
         highlighted(dialog, Setting::EditorCursorColor, column![
             row![

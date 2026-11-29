@@ -78,7 +78,7 @@ pub(super) fn transparency_control(
 ) -> Element<'static, Desktop> {
     let percent = dialog.draft.preferences.terminal_transparency;
     let id = dialog.id;
-    let slider = keyboard_table::view_with_id(
+    let slider = keyboard_table::control_with_id(
         slider(0..=100, percent, move |percent| {
             Desktop::Settings(Message::Transparency(id, percent))
         })
@@ -405,7 +405,7 @@ fn toolbar_size_scale(dialog: &Dialog, size: u16) -> Element<'static, Desktop> {
             }
             labels.push(text(mark.to_string()).size(11).font(iced::Font::MONOSPACE))
         });
-    keyboard_table::view_with_id(
+    keyboard_table::control_with_id(
         column![
             slider(TOOLBAR_ICON_SIZE, size, move |size| Desktop::Settings(
                 Message::ToolbarIconSize(id, size)

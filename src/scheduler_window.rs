@@ -509,7 +509,7 @@ impl SshCommand {
                 return Err("Choose each saved SSH connection only once");
             }
         }
-        if self.has_teamwork_targets() && (self.agent.is_some() || self.imported_ai.is_some()) {
+        if self.has_teamwork_targets() && self.imported_ai.is_some() {
             return Err("This action requires approvals tied to a local saved SSH connection.");
         }
         let rsync = self.remote.as_ref().and_then(RemoteAction::rsync_transfer);

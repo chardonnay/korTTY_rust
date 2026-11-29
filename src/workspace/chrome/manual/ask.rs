@@ -3,7 +3,7 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use iced::widget::{Id, button, column, pick_list, row, scrollable, text, text_input};
+use iced::widget::{Id, button, column, container, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Length, Task};
 use zeroize::Zeroizing;
 
@@ -20,6 +20,51 @@ use super::{Event as ManualEvent, Location, MANUAL, evidence};
 
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(90);
 const ANSWER_OUTPUT_TOKENS: u32 = 1_024;
+
+#[cfg(test)]
+mod keyboard_tests;
+
+pub(super) struct Navigation {
+    scope: Id,
+    history: Id,
+    viewport: Id,
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            scope: Id::unique(),
+            history: Id::unique(),
+            viewport: Id::unique(),
+        }
+    }
+}
+
+impl Navigation {
+    pub(super) fn focus_next<Message: 'static>(&self, backwards: bool) -> Task<Message> {
+        crate::workspace::dialog_design::focus::cycle(self.scope.clone(), backwards).chain(
+            crate::workspace::dialog_design::scroll::reveal_focused(
+                self.scope.clone(),
+                self.viewport.clone(),
+            ),
+        )
+    }
+
+    fn action<'a>(
+        &self,
+        key: impl std::fmt::Display,
+        button: iced::widget::Button<'a, ManualEvent>,
+        event: Option<Event>,
+    ) -> Element<'a, ManualEvent> {
+        let message = event.map(ManualEvent::Ask);
+        crate::workspace::dialog_design::keyboard_table::action_with_id(
+            button.on_press_maybe(message.clone()).into(),
+            message,
+            true,
+            Some(Id::from(format!("manual-ask-{:?}-{key}", self.scope))),
+        )
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -368,6 +413,7 @@ impl State {
         &'a self,
         enabled: bool,
         input_id: &Id,
+        navigation: &Navigation,
         history: &'a [String],
         history_unavailable: bool,
     ) -> Element<'a, ManualEvent> {
@@ -387,13 +433,17 @@ impl State {
         }
         let actions = row![
             input,
-            button("Clear").on_press_maybe(
-                (!busy && !self.question.is_empty())
-                    .then(|| ManualEvent::Ask(Event::Question(String::new()))),
+            navigation.action(
+                "clear",
+                button("Clear"),
+                (!busy && !self.question.is_empty()).then(|| Event::Question(String::new())),
             ),
-            button("Review question")
-                .on_press_maybe(can_review.then_some(ManualEvent::Ask(Event::Review))),
-            button("Back to manual").on_press(ManualEvent::Ask(Event::Back)),
+            navigation.action(
+                "review",
+                button("Review question"),
+                can_review.then_some(Event::Review)
+            ),
+            navigation.action("back", button("Back to manual"), Some(Event::Back)),
         ]
         .spacing(8);
         panel = panel.push(actions);
@@ -402,6 +452,7 @@ impl State {
                 pick_list(history, None::<String>, |question| {
                     ManualEvent::Ask(Event::Recall(question))
                 })
+                .keyboard_navigation(navigation.history.clone())
                 .placeholder("Question history")
                 .width(Length::Fill),
             );
@@ -429,10 +480,11 @@ impl State {
                                 .collect::<String>()
                         })
                         .unwrap_or_default();
-                    panel = panel.push(
-                        button(text(format!("[{}] {title} · {excerpt}", source.reference)))
-                            .on_press(ManualEvent::Ask(Event::Source(self.epoch, index))),
-                    );
+                    panel = panel.push(navigation.action(
+                        format!("source-{}-{index}", self.epoch),
+                        button(text(format!("[{}] {title} · {excerpt}", source.reference))),
+                        Some(Event::Source(self.epoch, index)),
+                    ));
                 }
             } else {
                 if let Some(forecast) = review.quota.label() {
@@ -471,16 +523,20 @@ impl State {
                         .push(text(review.evidence.payload.as_str()));
                 }
                 panel = panel.push(if busy {
-                    button("Cancel request").on_press(ManualEvent::Ask(Event::Stop))
+                    navigation.action(
+                        format!("stop-{}", self.epoch),
+                        button("Cancel request"),
+                        Some(Event::Stop),
+                    )
                 } else {
-                    button(if review.cli.is_some() {
-                        "Run reviewed CLI question"
-                    } else {
-                        "Send reviewed question"
-                    })
-                    .on_press_maybe(
-                        (enabled && !review.quota.loading())
-                            .then_some(ManualEvent::Ask(Event::Send(self.epoch))),
+                    navigation.action(
+                        format!("send-{}", self.epoch),
+                        button(if review.cli.is_some() {
+                            "Run reviewed CLI question"
+                        } else {
+                            "Send reviewed question"
+                        }),
+                        (enabled && !review.quota.loading()).then_some(Event::Send(self.epoch)),
                     )
                 });
             }
@@ -488,9 +544,15 @@ impl State {
         if !self.status.is_empty() {
             panel = panel.push(text(&self.status));
         }
-        scrollable(panel.padding(12).width(Length::Fill))
-            .height(Length::Fill)
-            .into()
+        container(
+            scrollable(panel.padding(12).width(Length::Fill))
+                .id(navigation.viewport.clone())
+                .height(Length::Fill),
+        )
+        .id(navigation.scope.clone())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 }
 

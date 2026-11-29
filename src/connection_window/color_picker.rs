@@ -132,7 +132,7 @@ impl Picker {
         let trigger = keyboard_table::action_with_id(
             button(
                 row![
-                    color.map(swatch),
+                    color.map(|color| swatch_with_state(color, enabled)),
                     text(current).size(13).width(Length::Fill),
                     text("▾").size(13),
                 ]
@@ -243,12 +243,16 @@ fn choice(color: Rgb, selected: bool) -> Element<'static, Edit> {
 }
 
 fn swatch<'a>(color: Rgb) -> container::Container<'a, Edit> {
+    swatch_with_state(color, true)
+}
+
+fn swatch_with_state<'a>(color: Rgb, enabled: bool) -> container::Container<'a, Edit> {
     container(space::horizontal())
         .width(15)
         .height(15)
         .style(move |_| {
             container::Style::default()
-                .background(color.color())
+                .background(color.color().scale_alpha(if enabled { 1.0 } else { 0.4 }))
                 .border(
                     border::rounded(1)
                         .width(1)

@@ -897,6 +897,35 @@ fn network_error(cancelled: &AtomicBool) -> String {
 }
 
 #[cfg(test)]
+impl Catalog {
+    pub(crate) fn navigation_fixture(count: usize) -> Arc<Self> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use ed25519_dalek::{Signer as _, SigningKey};
+        let packages: Vec<_> = (0..count).map(|index| serde_json::json!({
+            "runtimeId": format!("llama-b{}-kortty1", 12040 + index), "llamaTag":"b12040",
+            "commit":"00ef136649bd9955bfe11fb9c5a6028aee1a1185", "apiContractVersion":API_CONTRACT_VERSION,
+            "minimumKorttyVersion":COMPATIBILITY_VERSION, "platform": std::env::consts::OS,
+            "architecture":std::env::consts::ARCH,"backend":"cpu","size":1024,"sha256":"a".repeat(64),
+            "downloadUrl":"https://github.com/chardonnay/kortty-llama-runtimes/releases/download/fixture/runtime.zip",
+            "entrypoint":"bin/llama-server"
+        })).collect();
+        let bytes=serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"generatedAt":"2026-01-01T00:00:00Z","revokedRuntimeIds":[],"packages":packages})).unwrap();
+        let key = SigningKey::from_bytes(&[0x29; 32]);
+        let signature = STANDARD.encode(key.sign(&bytes).to_bytes());
+        let index =
+            VerifiedIndex::verify_with_key(&bytes, &signature, &key.verifying_key()).unwrap();
+        let choices: Vec<_> = index.packages().iter().map(Choice::from_package).collect();
+        Arc::new(Self {
+            pinned_installation: choices.first().map(|choice| choice.id.clone()),
+            index,
+            bytes,
+            signature,
+            choices,
+        })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use base64::{Engine as _, engine::general_purpose::STANDARD};

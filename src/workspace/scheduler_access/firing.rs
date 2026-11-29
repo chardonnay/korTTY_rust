@@ -177,12 +177,9 @@ impl Workspace {
         let local_mask_access = crate::clipboard_policy::ServerAccess::default();
         for target in targets {
             let reference = &target.reference;
-            let connection = store
-                .get(reference.id)
-                .ok_or("A reviewed SSH connection is unavailable for masking.")?;
-            let credentials = job_executor::Credentials::resolve_directory_browser(
+            let credentials = job_executor::Credentials::resolve_agent(
                 reference,
-                connection,
+                store,
                 &local_mask_access,
                 |id, kind, endpoint| {
                     let vault = self

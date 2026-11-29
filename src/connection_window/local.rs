@@ -239,6 +239,7 @@ impl Draft {
                     checkbox(self.integration)
                         .label("Add shell integration automatically")
                         .text_size(13)
+                        .style(crate::workspace::dialog_design::form_checkbox)
                         .on_toggle_maybe(
                             (enabled && (self.integration || self.integration_support().is_ok()))
                                 .then_some(Edit::Integration),
