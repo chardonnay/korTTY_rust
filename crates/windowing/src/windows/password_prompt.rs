@@ -28,9 +28,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_CLEAR, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_COPY,
     WM_CUT, WM_DPICHANGED, WM_IME_CHAR, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
     WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_KEYDOWN, WM_NCDESTROY, WM_PASTE, WM_SETFONT,
-    WM_SETTEXT, WM_SYSCHAR, WM_TIMER, WM_UNDO, WM_UNICHAR, WNDCLASSW, WS_CAPTION, WS_CHILD,
-    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE,
+    WM_SETTEXT, WM_SYSCHAR, WM_TIMER, WM_UNDO, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE,
+    WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows_sys::w;
 use zeroize::{Zeroize, Zeroizing};
@@ -581,8 +580,10 @@ unsafe extern "system" fn control_event(
         // Reject plaintext edits even during creation or reentrant destruction,
         // when the prompt may have no entry in the thread-local state.
         match message {
-            WM_CHAR | WM_UNICHAR => {
-                if message == WM_UNICHAR && wparam == UNICODE_NOCHAR {
+            WM_CHAR | ::windows_sys::Win32::UI::WindowsAndMessaging::WM_UNICHAR => {
+                if message == ::windows_sys::Win32::UI::WindowsAndMessaging::WM_UNICHAR
+                    && wparam == UNICODE_NOCHAR
+                {
                     return 1;
                 }
                 if let Some(controls) = controls {
