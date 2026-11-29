@@ -4747,10 +4747,12 @@ mod tests {
         let close = workspace.update_settings(Message::Cancel(dialog));
         let mut actions = task::into_stream(close).unwrap();
         #[cfg(target_os = "windows")]
-        assert!(matches!(
-            block_on(actions.next()),
-            Some(RuntimeAction::Window(WindowAction::Run(id, _))) if id == dialog
-        ));
+        {
+            assert!(matches!(
+                block_on(actions.next()),
+                Some(RuntimeAction::Window(WindowAction::Run(id, _))) if id == dialog
+            ));
+        }
         assert!(matches!(
             block_on(actions.next()),
             Some(RuntimeAction::Window(WindowAction::Close(id))) if id == dialog

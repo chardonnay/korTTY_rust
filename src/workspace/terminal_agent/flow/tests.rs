@@ -48,7 +48,9 @@ fn custom_interactive_shell_uses_a_reviewable_runner_and_preserves_isolation() {
         assert_eq!(outcome.stdout.text().as_str(), "/bin/sh");
     }
     #[cfg(windows)]
-    assert!(matches!(shell, Shell::CommandPrompt(path) if path.is_absolute()));
+    {
+        assert!(matches!(shell, Shell::CommandPrompt(path) if path.is_absolute()));
+    }
     let pane = &fixture.workspace.sessions[&fixture.session];
     assert!(fixture.workspace.agent_execution_target(pane).is_ok());
     fixture.workspace.clipboard.policy.minimum_isolation = IsolationLevel::Process;

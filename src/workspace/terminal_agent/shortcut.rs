@@ -1231,7 +1231,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         #[cfg(unix)]
         assert!(run.phase == Phase::Directory);
         #[cfg(windows)]
-        assert!(run.phase == Phase::DirectoryConfirmation);
+        {
+            assert!(run.phase == Phase::DirectoryConfirmation);
+        }
         assert!(run.target.is_none() && run.activity.is_empty());
         assert!(run.started_order > 0);
         assert!(

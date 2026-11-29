@@ -1123,7 +1123,9 @@ mod tests {
         }
         assert!(pending_stage.join("prompt.txt").is_file());
         #[cfg(windows)]
-        assert!(std::fs::rename(&pending_stage, root.join("moved-active-stage")).is_err());
+        {
+            assert!(std::fs::rename(&pending_stage, root.join("moved-active-stage")).is_err());
+        }
         let crate::local_ai::Pending { cancel, reply } = pending;
         drop(cancel);
         assert!(

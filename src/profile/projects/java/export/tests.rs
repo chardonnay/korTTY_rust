@@ -97,7 +97,9 @@ fn exports_exact_catalogue_links_and_round_trips() {
         ["Window 1, tab 3 includes local file path /tmp/fixture-editor.txt"]
     );
     #[cfg(windows)]
-    assert!(export.notes.is_empty(), "{:?}", export.notes);
+    {
+        assert!(export.notes.is_empty(), "{:?}", export.notes);
+    }
     assert!(!output.exists());
     export.publish().unwrap();
 
