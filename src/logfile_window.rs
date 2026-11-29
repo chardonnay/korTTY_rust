@@ -22,6 +22,7 @@ pub(crate) use badge_editor::Message as BadgeMessage;
 pub(crate) mod catalog;
 mod deletion;
 pub(crate) mod document;
+mod navigation;
 mod range;
 pub(crate) mod style;
 pub(crate) mod zstandard;
@@ -103,6 +104,8 @@ pub enum Message {
     Refresh,
     Scanned(Result<Report, String>),
     Select(PathBuf),
+    NavigateSelection(PathBuf, Modifiers, bool),
+    SelectAll,
     ToggleSelection(PathBuf, bool),
     ClearSelection,
     Filter(String),
@@ -146,6 +149,7 @@ pub enum Message {
     Changed(Result<&'static str, String>),
     Opened(Result<Box<Opened>, String>),
     Page(Result<Page, String>, bool),
+    FocusSearch,
     FindText(String),
     Find(bool),
     Found(Result<Option<(usize, Page)>, String>),
@@ -170,6 +174,7 @@ struct Manager {
     entries: Vec<Entry>,
     selected: BTreeSet<PathBuf>,
     selection_anchor: Option<PathBuf>,
+    lead: Option<PathBuf>,
     modifiers: Modifiers,
     filter: String,
     file_type: FileType,
@@ -185,6 +190,7 @@ impl Default for Manager {
             entries: Vec::new(),
             selected: BTreeSet::new(),
             selection_anchor: None,
+            lead: None,
             modifiers: Modifiers::empty(),
             filter: String::new(),
             file_type: FileType::Any,
@@ -245,6 +251,7 @@ impl Manager {
         if !self.page_entries().any(|entry| entry.path == path) {
             return;
         }
+        self.lead = Some(path.clone());
         let extend = self.modifiers.command();
         if toggle.is_none()
             && self.modifiers.shift()
@@ -292,6 +299,13 @@ impl Manager {
         {
             self.selection_anchor = None;
         }
+        if self
+            .lead
+            .as_ref()
+            .is_some_and(|path| !self.selected.contains(path))
+        {
+            self.lead = None;
+        }
     }
 
     fn receive_entries(&mut self, entries: Vec<Entry>) {
@@ -314,6 +328,13 @@ impl Manager {
             .is_some_and(|path| !self.selected.contains(path))
         {
             self.selection_anchor = None;
+        }
+        if self
+            .lead
+            .as_ref()
+            .is_some_and(|path| !self.selected.contains(path))
+        {
+            self.lead = None;
         }
         self.page = self
             .page
@@ -393,6 +414,7 @@ pub struct Window {
     badge_close: Option<u64>,
     pending: Option<Arc<AtomicBool>>,
     notice: String,
+    navigation: navigation::Navigation,
 }
 
 impl Window {
@@ -403,6 +425,7 @@ impl Window {
             badge_close: None,
             pending: None,
             notice: String::new(),
+            navigation: navigation::Navigation::default(),
         }
     }
 
@@ -430,6 +453,7 @@ impl Window {
             badge_close: None,
             pending: None,
             notice: String::new(),
+            navigation: navigation::Navigation::default(),
         })
     }
 
@@ -581,6 +605,11 @@ impl Window {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::FocusSearch => {
+                if self.search_available() {
+                    return self.focus_search();
+                }
+            }
             Message::WorkFailed(error) => {
                 self.pending = None;
                 if let Some(Prompt::Badges(editor)) = &mut self.prompt {
@@ -735,7 +764,34 @@ impl Window {
             }
             _ if self.pending.is_some() => {}
             _ if self.badge_close.is_some() => {}
-            Message::Dismiss => self.prompt = None,
+            Message::Dismiss => {
+                let origin = match self.prompt.take() {
+                    Some(Prompt::AddFolder(_)) => Some("Add Folder…"),
+                    Some(Prompt::Delete(_)) => Some("Delete…"),
+                    Some(Prompt::Export(_)) => Some("Export…"),
+                    Some(Prompt::Badges(_)) => Some("Badges…"),
+                    _ => None,
+                };
+                if let Some(label) = origin {
+                    return crate::settings_search::focus_if_present(
+                        self.navigation.action_id(label),
+                    );
+                }
+            }
+            Message::NavigateSelection(path, modifiers, toggle) => {
+                return self.navigate_selection(path, modifiers, toggle);
+            }
+            Message::SelectAll if self.pending.is_none() && self.prompt.is_none() => {
+                if let Mode::Manager(manager) = &mut self.mode {
+                    let paths: Vec<_> =
+                        manager.filtered().map(|entry| entry.path.clone()).collect();
+                    if manager.lead.is_none() {
+                        manager.lead = paths.first().cloned();
+                    }
+                    manager.selected.extend(paths);
+                    return self.navigation.reveal_lead();
+                }
+            }
             Message::Confirm => return self.confirm(),
             Message::Badge(message) => {
                 if let Some(Prompt::Badges(editor)) = &mut self.prompt {
@@ -1060,19 +1116,45 @@ impl Window {
         foreground: Rgb,
         styling: style::Context<'a>,
     ) -> Element<'a, Message> {
+        crate::workspace::dialog_design::on_key_press(
+            self.view_content(foreground, styling),
+            |key, modifiers| {
+                crate::settings_search::find_shortcut(key, modifiers)
+                    .then_some(Message::FocusSearch)
+            },
+        )
+    }
+
+    fn view_content<'a>(
+        &'a self,
+        foreground: Rgb,
+        styling: style::Context<'a>,
+    ) -> Element<'a, Message> {
         if let Some(token) = self.badge_close {
             let prompt = column![
                 text("Discard unsaved logfile badge changes?").size(18),
                 row![
-                    button("Keep Editing").on_press(Message::BadgeClose(token, false)),
-                    button("Discard and Close").on_press(Message::BadgeClose(token, true)),
+                    self.navigation
+                        .action("Keep Editing", Message::BadgeClose(token, false), true),
+                    self.navigation.action(
+                        "Discard and Close",
+                        Message::BadgeClose(token, true),
+                        true
+                    ),
                 ]
                 .spacing(8),
             ]
             .spacing(12);
-            return container(container(prompt).padding(16).style(container::bordered_box))
-                .center(Length::Fill)
-                .into();
+            return container(
+                self.navigation.prompt(
+                    container(prompt)
+                        .padding(16)
+                        .style(container::bordered_box)
+                        .into(),
+                ),
+            )
+            .center(Length::Fill)
+            .into();
         }
         let idle = self.pending.is_none();
         if idle && let Some(Prompt::Badges(editor)) = &self.prompt {
@@ -1082,34 +1164,44 @@ impl Window {
                 .into();
         }
         if idle && let Some(prompt @ Prompt::Export(_)) = &self.prompt {
-            return container(container(prompt_view(prompt, foreground)).max_width(640))
-                .padding(12)
-                .center(Length::Fill)
-                .into();
+            return container(
+                self.navigation.prompt(
+                    container(prompt_view(prompt, foreground, &self.navigation))
+                        .max_width(640)
+                        .into(),
+                ),
+            )
+            .padding(12)
+            .center(Length::Fill)
+            .into();
         }
         let usable = idle && self.prompt.is_none();
         let body = match &self.mode {
-            Mode::Manager(manager) => manager_view(manager, usable, foreground),
-            Mode::Viewer(viewer) => viewer_view(viewer, usable, styling),
+            Mode::Manager(manager) => manager_view(manager, usable, foreground, &self.navigation),
+            Mode::Viewer(viewer) => viewer_view(viewer, usable, styling, &self.navigation),
         };
         let mut footer = row![
             text(&self.notice).width(Length::Fill),
-            action("Close", Message::Close, true)
+            self.navigation.action("Close", Message::Close, true)
         ]
         .align_y(iced::Alignment::Center)
         .spacing(10);
         if !idle {
-            footer = footer.push(action("Cancel", Message::CancelWork, true));
+            footer = footer.push(self.navigation.action("Cancel", Message::CancelWork, true));
         }
         let content = column![body, footer].spacing(12).padding(14);
-        container(if idle && let Some(prompt) = &self.prompt {
-            content.push(prompt_view(prompt, foreground))
+        let view = container(if idle && let Some(prompt) = &self.prompt {
+            content.push(
+                self.navigation
+                    .prompt(prompt_view(prompt, foreground, &self.navigation)),
+            )
         } else {
             content
         })
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+        self.navigation.root(view)
     }
 }
 
@@ -1148,10 +1240,6 @@ fn export_prompt(entry: Entry, preset: range::Range) -> Prompt {
     Prompt::Export(Box::new(draft))
 }
 
-fn action(label: &str, message: Message, enabled: bool) -> iced::widget::Button<'_, Message> {
-    button(label).on_press_maybe(enabled.then_some(message))
-}
-
 fn date_bound<'a>(
     fields: &'a range::Fields,
     evaluation: &range::Evaluation,
@@ -1186,7 +1274,13 @@ fn date_bound<'a>(
     .align_y(iced::Alignment::Center)
 }
 
-fn manager_view(manager: &Manager, usable: bool, foreground: Rgb) -> Element<'_, Message> {
+fn manager_view<'a>(
+    manager: &'a Manager,
+    usable: bool,
+    foreground: Rgb,
+    navigation: &navigation::Navigation,
+) -> Element<'a, Message> {
+    let action = |label: &'static str, message, enabled| navigation.action(label, message, enabled);
     let selected = manager.selected();
     let first = manager.first_selected();
     let selected_count = manager.selected.len();
@@ -1231,44 +1325,63 @@ fn manager_view(manager: &Manager, usable: bool, foreground: Rgb) -> Element<'_,
     .wrap();
 
     let dates = manager.range.evaluate();
+    let file_type = pick_list(
+        [
+            FileType::Any,
+            FileType::Format(Format::Text),
+            FileType::Format(Format::Xml),
+            FileType::Format(Format::Json),
+        ],
+        Some(manager.file_type),
+        Message::FileType,
+    );
+    let file_type = if usable {
+        file_type.keyboard_navigation(navigation.selectors[0].clone())
+    } else {
+        file_type.option_enabled(|_| false)
+    };
+    let packing = pick_list(
+        [
+            Packing::Any,
+            Packing::Compression(Compression::None),
+            Packing::Compression(Compression::Gzip),
+            Packing::Compression(Compression::Bzip2),
+            Packing::Compression(Compression::Zstd),
+        ],
+        Some(manager.packing),
+        Message::Packing,
+    );
+    let packing = if usable {
+        packing.keyboard_navigation(navigation.selectors[1].clone())
+    } else {
+        packing.option_enabled(|_| false)
+    };
+    let date = pick_list(
+        [
+            DateRange::Any,
+            DateRange::Today,
+            DateRange::Week,
+            DateRange::Month,
+        ],
+        manager.date,
+        Message::Date,
+    )
+    .placeholder("Quick range");
+    let date = if usable {
+        date.keyboard_navigation(navigation.selectors[2].clone())
+    } else {
+        date.option_enabled(|_| false)
+    };
     let filters = row![
         text_input("Search file, connection, badge, or folder", &manager.filter)
-            .on_input(Message::Filter)
+            .id(navigation.filter.clone())
+            .on_input_maybe(usable.then_some(Message::Filter))
             .width(235),
         date_bound(&manager.range, &dates, true, usable, Message::DateField),
         date_bound(&manager.range, &dates, false, usable, Message::DateField),
-        pick_list(
-            [
-                FileType::Any,
-                FileType::Format(Format::Text),
-                FileType::Format(Format::Xml),
-                FileType::Format(Format::Json)
-            ],
-            Some(manager.file_type),
-            Message::FileType
-        ),
-        pick_list(
-            [
-                Packing::Any,
-                Packing::Compression(Compression::None),
-                Packing::Compression(Compression::Gzip),
-                Packing::Compression(Compression::Bzip2),
-                Packing::Compression(Compression::Zstd)
-            ],
-            Some(manager.packing),
-            Message::Packing
-        ),
-        pick_list(
-            [
-                DateRange::Any,
-                DateRange::Today,
-                DateRange::Week,
-                DateRange::Month
-            ],
-            manager.date,
-            Message::Date
-        )
-        .placeholder("Quick range"),
+        file_type,
+        packing,
+        date,
         action("Clear Filters", Message::ClearFilters, usable),
     ]
     .align_y(iced::Alignment::Center)
@@ -1292,7 +1405,11 @@ fn manager_view(manager: &Manager, usable: bool, foreground: Rgb) -> Element<'_,
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center);
-    let mut rows = column![header].spacing(2);
+    let mut rows = column![header].spacing(2).padding(iced::Padding {
+        // The horizontal scrollbar overlays the last row unless the content can scroll past it.
+        bottom: 12.0,
+        ..iced::Padding::default()
+    });
     let total = manager.filtered().count();
     for entry in manager.page_entries() {
         let selected = manager.selected.contains(&entry.path);
@@ -1322,16 +1439,23 @@ fn manager_view(manager: &Manager, usable: bool, foreground: Rgb) -> Element<'_,
         let check = checkbox(selected).on_toggle_maybe(
             usable.then_some(move |selected| Message::ToggleSelection(path.clone(), selected)),
         );
-        rows = rows.push(
+        let row = container(
             row![container(check).width(22), item]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
         );
+        rows = rows.push(if manager.lead.as_ref() == Some(&entry.path) {
+            row.id(navigation.lead.clone())
+                .style(container::bordered_box)
+        } else {
+            row
+        });
     }
     if total == 0 {
         rows = rows.push(text("No matching terminal logfiles.").size(14));
     }
     let table = scrollable(rows)
+        .id(navigation.table.clone())
         .direction(scrollable::Direction::Both {
             vertical: scrollable::Scrollbar::default(),
             horizontal: scrollable::Scrollbar::default(),
@@ -1373,9 +1497,11 @@ fn manager_view(manager: &Manager, usable: bool, foreground: Rgb) -> Element<'_,
     if let Some(problem) = dates.problem() {
         body = body.push(text(problem).size(13));
     }
-    body.push(container(table).style(container::bordered_box))
-        .push(paging)
-        .into()
+    body.push(
+        container(navigation.table(table.into(), manager, usable)).style(container::bordered_box),
+    )
+    .push(paging)
+    .into()
 }
 
 fn table_row(
@@ -1443,7 +1569,9 @@ fn viewer_view<'a>(
     viewer: &'a Viewer,
     usable: bool,
     styling: style::Context<'a>,
+    navigation: &navigation::Navigation,
 ) -> Element<'a, Message> {
+    let action = |label: &'static str, message, enabled| navigation.action(label, message, enabled);
     let current = viewer.page.as_ref().map_or(0, |page| page.first);
     let total = viewer
         .document
@@ -1451,7 +1579,8 @@ fn viewer_view<'a>(
         .map_or(0, |document| document.lines());
     let find = row![
         text_input("Find text", &viewer.query)
-            .on_input(Message::FindText)
+            .id(navigation.viewer_find.clone())
+            .on_input_maybe(usable.then_some(Message::FindText))
             .on_submit_maybe((usable && total > 0).then_some(Message::Find(false)))
             .width(Length::Fill),
         action(
@@ -1465,7 +1594,8 @@ fn viewer_view<'a>(
             usable && total > 0 && !viewer.query.trim().is_empty()
         ),
         text_input("Line number", &viewer.go_line)
-            .on_input(Message::GoLine)
+            .id(navigation.viewer_line.clone())
+            .on_input_maybe(usable.then_some(Message::GoLine))
             .on_submit_maybe((usable && total > 0).then_some(Message::Jump))
             .width(100),
         action("Go", Message::Jump, usable && total > 0),
@@ -1565,17 +1695,29 @@ fn viewer_view<'a>(
         })
         .cloned();
     let keyword_set: Element<'_, Message> = if usable && styling.preferences.keywords {
-        pick_list(choices, selected, Message::KeywordSet).into()
+        pick_list(choices, selected, Message::KeywordSet)
+            .keyboard_navigation(navigation.viewer_style.clone())
+            .into()
     } else {
         text(selected.map(|choice| choice.name).unwrap_or_default()).into()
     };
     let presentation = row![
-        checkbox(styling.preferences.links)
-            .label("Highlight links")
-            .on_toggle_maybe(usable.then_some(Message::HighlightLinks)),
-        checkbox(styling.preferences.keywords)
-            .label("Highlight keywords")
-            .on_toggle_maybe(usable.then_some(Message::HighlightKeywords)),
+        navigation.toggle(
+            "Highlight links",
+            checkbox(styling.preferences.links)
+                .label("Highlight links")
+                .on_toggle_maybe(usable.then_some(Message::HighlightLinks))
+                .into(),
+            usable.then_some(Message::HighlightLinks(!styling.preferences.links))
+        ),
+        navigation.toggle(
+            "Highlight keywords",
+            checkbox(styling.preferences.keywords)
+                .label("Highlight keywords")
+                .on_toggle_maybe(usable.then_some(Message::HighlightKeywords))
+                .into(),
+            usable.then_some(Message::HighlightKeywords(!styling.preferences.keywords))
+        ),
         keyword_set,
     ]
     .spacing(12)
@@ -1595,13 +1737,21 @@ fn viewer_view<'a>(
     .into()
 }
 
-fn prompt_view(prompt: &Prompt, foreground: Rgb) -> Element<'_, Message> {
+fn prompt_view<'a>(
+    prompt: &'a Prompt,
+    foreground: Rgb,
+    navigation: &navigation::Navigation,
+) -> Element<'a, Message> {
     let mut fields = column![].spacing(8);
     let (label, can_confirm) = match prompt {
         Prompt::Badges(editor) => return editor.view(foreground),
         Prompt::AddFolder(path) => {
-            fields = fields
-                .push(text_input("Absolute logfile folder", path).on_input(Message::PromptPath));
+            let input = text_input("Absolute logfile folder", path).on_input(Message::PromptPath);
+            fields = fields.push(
+                input
+                    .id(navigation.prompt_input.clone())
+                    .on_submit_maybe((!path.trim().is_empty()).then_some(Message::Confirm)),
+            );
             ("Add Folder", !path.trim().is_empty())
         }
         Prompt::Delete(batch) => {
@@ -1628,11 +1778,13 @@ fn prompt_view(prompt: &Prompt, foreground: Rgb) -> Element<'_, Message> {
             fields = fields.push(text("Export Logfile").size(20));
             fields = fields.push(
                 text_input("Absolute path for a new file", &draft.path)
+                    .id(navigation.prompt_input.clone())
                     .on_input(Message::PromptPath),
             );
             fields = fields.push(
                 row![
-                    pick_list(ExportFormat::ALL, Some(draft.format), Message::ExportFormat),
+                    pick_list(ExportFormat::ALL, Some(draft.format), Message::ExportFormat)
+                        .keyboard_navigation(navigation.export_format.clone()),
                     pick_list(
                         [
                             Packing::Compression(Compression::None),
@@ -1642,15 +1794,21 @@ fn prompt_view(prompt: &Prompt, foreground: Rgb) -> Element<'_, Message> {
                         ],
                         Some(Packing::Compression(draft.packing)),
                         Message::ExportPacking
-                    ),
+                    )
+                    .keyboard_navigation(navigation.export_packing.clone()),
                 ]
                 .spacing(8),
             );
             fields = fields
                 .push(
-                    checkbox(draft.use_range)
-                        .label("Limit to a time range")
-                        .on_toggle(Message::ExportUseRange),
+                    navigation.toggle(
+                        "Limit to a time range",
+                        checkbox(draft.use_range)
+                            .label("Limit to a time range")
+                            .on_toggle(Message::ExportUseRange)
+                            .into(),
+                        Some(Message::ExportUseRange(!draft.use_range)),
+                    ),
                 )
                 .push(
                     row![
@@ -1683,9 +1841,11 @@ fn prompt_view(prompt: &Prompt, foreground: Rgb) -> Element<'_, Message> {
             )
         }
     };
+    let prompt_action =
+        |label: &'static str, message, enabled| navigation.action(label, message, enabled);
     let choices = row![
-        action("Cancel", Message::Dismiss, true),
-        action(label, Message::Confirm, can_confirm),
+        prompt_action("Cancel", Message::Dismiss, true),
+        prompt_action(label, Message::Confirm, can_confirm),
     ]
     .spacing(8);
     container(fields.push(choices))

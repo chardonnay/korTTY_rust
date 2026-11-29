@@ -215,6 +215,7 @@ pub(super) struct Draft {
 }
 
 struct EditorIds {
+    name: Id,
     protocol: Id,
     menu: Id,
     focus_scope: Id,
@@ -234,6 +235,7 @@ struct EditorIds {
 impl EditorIds {
     fn new() -> Self {
         Self {
+            name: Id::unique(),
             protocol: Id::unique(),
             menu: Id::unique(),
             focus_scope: Id::unique(),
@@ -741,6 +743,22 @@ impl Draft {
             .then(|| self.ids.focus_scope.clone())
     }
 
+    pub(super) fn immediate_tab_navigation<'a>(
+        &self,
+        content: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        if let Some(root) = self.focus_scope() {
+            dialog_design::focus::on_tab_cycle(
+                content,
+                root,
+                self.ids.page_scope.clone(),
+                self.ids.page_scroll.clone(),
+            )
+        } else {
+            content
+        }
+    }
+
     pub(super) fn folder_picker_id(&self) -> Id {
         self.ids.folder.clone()
     }
@@ -793,20 +811,34 @@ impl Draft {
     }
 
     pub(super) fn focus_editor(&self, backwards: bool) -> iced::Task<Message> {
-        use iced::advanced::widget::operation::{focusable, scope};
-        use iced_runtime::{Action, task};
-
         let Some(root) = self.focus_scope() else {
             return iced::Task::none();
         };
-        let move_focus = if backwards {
-            Action::widget(scope(root, focusable::focus_previous()))
+        dialog_design::focus::cycle(root, backwards).chain(
+            crate::workspace::dialog_design::scroll::reveal_focused(
+                self.ids.page_scope.clone(),
+                self.ids.page_scroll.clone(),
+            ),
+        )
+    }
+
+    pub(super) fn focus_initial(&self) -> iced::Task<Message> {
+        if self.page == Page::Connection {
+            crate::settings_search::focus_if_present(self.ids.name.clone()).chain(
+                dialog_design::scroll::reveal_focused(
+                    self.ids.page_scope.clone(),
+                    self.ids.page_scroll.clone(),
+                ),
+            )
         } else {
-            Action::widget(scope(root, focusable::focus_next()))
-        };
-        task::effect(move_focus).chain(crate::workspace::dialog_design::scroll::reveal_focused(
-            self.ids.page_scope.clone(),
-            self.ids.page_scroll.clone(),
+            self.focus_editor(false)
+        }
+    }
+
+    pub(super) fn action_id(&self, label: &str) -> Id {
+        Id::from(format!(
+            "connection-editor-{:?}-{label}",
+            self.ids.focus_scope
         ))
     }
 
@@ -904,6 +936,7 @@ impl Draft {
             login_row(
                 "Name",
                 text_input("Connection name", &self.name)
+                    .id(self.ids.name.clone())
                     .size(13)
                     .on_input(|value| Message::Edit(Edit::Name(value)))
                     .width(430),

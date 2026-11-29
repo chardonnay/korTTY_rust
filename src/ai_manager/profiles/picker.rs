@@ -219,21 +219,24 @@ impl<Message> Overlay<Message, Theme, Renderer> for Menu<'_, Message> {
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
-        if matches!(
-            event,
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: Key::Named(Named::Escape),
-                ..
-            })
-        ) {
+        self.menu
+            .as_overlay_mut()
+            .update(event, layout, cursor, renderer, clipboard, shell);
+        if !shell.is_event_captured()
+            && matches!(
+                event,
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                })
+            )
+        {
+            // Keyboard-aware menus close themselves while retaining focus and callbacks.
+            // Older pick lists still need their local state rebuilt to dismiss the popup.
             self.state.dismiss.set(true);
             shell.invalidate_layout();
             shell.request_redraw();
             shell.capture_event();
-        } else {
-            self.menu
-                .as_overlay_mut()
-                .update(event, layout, cursor, renderer, clipboard, shell);
         }
     }
 
@@ -345,5 +348,182 @@ mod tests {
             messages.as_slice(),
             [Message::ConnectionMode(ConnectionMode::Managed)]
         ));
+    }
+
+    #[test]
+    fn keyboard_picker_escape_keeps_focus_and_emits_one_close_callback() {
+        use iced::advanced::widget::operation::focusable;
+        use iced::widget::Id;
+
+        let press = |key: Named| {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(key),
+                modified_key: Key::Named(key),
+                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                location: Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })
+        };
+        for open_with_pointer in [false, true] {
+            let id = Id::unique();
+            let view = escape_dismissible(
+                iced::widget::pick_list(
+                    ConnectionMode::ALL,
+                    Some(ConnectionMode::External),
+                    Message::ConnectionMode,
+                )
+                .width(230)
+                .keyboard_navigation(id.clone())
+                .on_close(Message::CancelDelete),
+            );
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                view,
+                Size::new(320.0, 240.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            if !open_with_pointer {
+                ui.operate(&renderer, &mut focusable::focus(id));
+            }
+            let mut send = |event: Event, cursor| {
+                let mut messages = Vec::new();
+                let (_, status) = ui.update(
+                    &[event],
+                    cursor,
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                (status, messages)
+            };
+            let (event, cursor) = if open_with_pointer {
+                (
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    mouse::Cursor::Available(Point::new(10.0, 10.0)),
+                )
+            } else {
+                (press(Named::Space), mouse::Cursor::Unavailable)
+            };
+            assert_eq!(send(event, cursor).0, [event::Status::Captured]);
+            assert_eq!(
+                send(press(Named::End), mouse::Cursor::Unavailable).0,
+                [event::Status::Captured]
+            );
+            let (status, messages) = send(press(Named::Escape), mouse::Cursor::Unavailable);
+            assert_eq!(status, [event::Status::Captured]);
+            assert!(matches!(messages.as_slice(), [Message::CancelDelete]));
+            let (status, messages) = send(press(Named::Escape), mouse::Cursor::Unavailable);
+            assert_eq!(status, [event::Status::Ignored]);
+            assert!(messages.is_empty());
+            // Reopening must work without another focus operation or pointer click.
+            assert_eq!(
+                send(press(Named::Space), mouse::Cursor::Unavailable).0,
+                [event::Status::Captured]
+            );
+            assert_eq!(
+                send(press(Named::End), mouse::Cursor::Unavailable).0,
+                [event::Status::Captured]
+            );
+            let (status, messages) = send(press(Named::Enter), mouse::Cursor::Unavailable);
+            assert_eq!(status, [event::Status::Captured]);
+            assert!(matches!(
+                messages.as_slice(),
+                [Message::ConnectionMode(ConnectionMode::Cli)]
+            ));
+        }
+    }
+
+    #[test]
+    fn pointer_focus_moves_between_pickers_and_clears_on_an_outside_click() {
+        use iced::widget::{Id, row};
+
+        let view = row![
+            escape_dismissible(
+                iced::widget::pick_list(
+                    ConnectionMode::ALL,
+                    Some(ConnectionMode::External),
+                    |choice| (0, choice),
+                )
+                .width(140)
+                .keyboard_navigation(Id::unique()),
+            ),
+            escape_dismissible(
+                iced::widget::pick_list(
+                    ConnectionMode::ALL,
+                    Some(ConnectionMode::External),
+                    |choice| (1, choice),
+                )
+                .width(140)
+                .keyboard_navigation(Id::unique()),
+            ),
+        ]
+        .spacing(20);
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let mut ui = UserInterface::build(
+            view,
+            Size::new(360.0, 240.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut send = |event: Event, cursor| {
+            let mut messages = Vec::new();
+            let (_, statuses) = ui.update(
+                &[event],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            (statuses, messages)
+        };
+        let press = |key: Named| {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(key),
+                modified_key: Key::Named(key),
+                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                location: Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })
+        };
+        for target in [0, 1, 0] {
+            assert_eq!(
+                send(
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    mouse::Cursor::Available(Point::new(20.0 + 160.0 * target as f32, 10.0)),
+                )
+                .0,
+                [event::Status::Captured]
+            );
+            assert!(
+                send(press(Named::End), mouse::Cursor::Unavailable)
+                    .1
+                    .is_empty()
+            );
+            assert!(
+                send(press(Named::Escape), mouse::Cursor::Unavailable)
+                    .1
+                    .is_empty()
+            );
+            assert_eq!(
+                send(press(Named::Space), mouse::Cursor::Unavailable).0,
+                [event::Status::Captured]
+            );
+            send(press(Named::End), mouse::Cursor::Unavailable);
+            let (statuses, messages) = send(press(Named::Enter), mouse::Cursor::Unavailable);
+            assert_eq!(statuses, [event::Status::Captured]);
+            assert!(matches!(messages.as_slice(), [(id, ConnectionMode::Cli)] if *id == target));
+        }
+        send(
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            mouse::Cursor::Available(Point::new(330.0, 200.0)),
+        );
+        let (statuses, messages) = send(press(Named::Space), mouse::Cursor::Unavailable);
+        assert_eq!(statuses, [event::Status::Ignored]);
+        assert!(messages.is_empty());
     }
 }

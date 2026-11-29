@@ -230,9 +230,13 @@ pub fn release_modal_dialog_owner(dialog: WindowHandle<'_>) {
 
 /// Associates the dialog with its AppKit owner and orders it in on the main thread.
 #[cfg(target_os = "macos")]
-pub fn show_appkit_owned_dialog(dialog: WindowHandle<'_>, owner: Option<NativeWindow>) {
+pub fn show_appkit_owned_dialog(
+    dialog: WindowHandle<'_>,
+    owner: Option<NativeWindow>,
+    above_owner: bool,
+) {
     let owner = owner.map(|NativeWindow(WindowId::Mac(number))| number);
-    kortty_macos::show_owned_dialog(dialog, owner);
+    kortty_macos::show_owned_dialog(dialog, owner, above_owner);
 }
 
 /// Releases the AppKit owner relationship on the main thread before closing.

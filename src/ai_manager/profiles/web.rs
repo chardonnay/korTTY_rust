@@ -250,9 +250,23 @@ impl Editor {
         let mode = profile.web_choice();
         let select = |mode| Message::Web(Action::Select(mode));
         let picker = if profile.allows_lm_studio_mcp() {
-            choice(Choice::LM_STUDIO, mode, editable, select)
+            choice(
+                reveal,
+                ProfileSetting::Web(WebSetting::Provider),
+                Choice::LM_STUDIO,
+                mode,
+                editable,
+                select,
+            )
         } else {
-            choice(Choice::STANDARD, mode, editable, select)
+            choice(
+                reveal,
+                ProfileSetting::Web(WebSetting::Provider),
+                Choice::STANDARD,
+                mode,
+                editable,
+                select,
+            )
         };
         let mut fields = column![reveal.wrap(
             target(WebSetting::Provider),

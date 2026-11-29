@@ -2,6 +2,7 @@ use iced::window;
 use kortty_control::{ErrorCode, Fault};
 use serde_json::json;
 
+use crate::clipboard_policy::ClipboardPolicy;
 use crate::connection_store::Connection;
 use crate::ssh_dialog::{LoginTarget, SshDialog};
 
@@ -9,6 +10,18 @@ use super::Workspace;
 
 pub(super) fn blocked_notice(host: &str, port: u16) -> String {
     format!("Your organization's server policy blocks {host}:{port}.")
+}
+
+pub(super) fn blocked_form(policy: &ClipboardPolicy, form: &SshDialog) -> Option<String> {
+    let (target, jump) = form.server_addresses()?;
+    policy
+        .server_access()
+        .first_blocked(
+            jump.iter()
+                .chain(std::iter::once(&target))
+                .map(|(host, port)| (host.as_str(), *port)),
+        )
+        .map(|(host, port)| blocked_notice(host, port))
 }
 
 impl Workspace {
@@ -24,16 +37,7 @@ impl Workspace {
     }
 
     pub(super) fn blocked_ssh_form(&self, form: &SshDialog) -> Option<String> {
-        let (target, jump) = form.server_addresses()?;
-        self.clipboard
-            .policy
-            .server_access()
-            .first_blocked(
-                jump.iter()
-                    .chain(std::iter::once(&target))
-                    .map(|(host, port)| (host.as_str(), *port)),
-            )
-            .map(|(host, port)| blocked_notice(host, port))
+        blocked_form(&self.clipboard.policy, form)
     }
 
     pub(super) fn blocked_saved_server(&self, connection: &Connection) -> Option<String> {

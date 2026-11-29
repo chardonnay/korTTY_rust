@@ -6,6 +6,7 @@ use iced::widget::{button, column, row, text, text_input};
 use iced::{Element, Task};
 use serde::{Deserialize, Serialize};
 
+use crate::ai_manager::child_navigation::action as keyboard_action;
 use crate::ai_manager::search::{ProfileSetting, Reveal, Setting};
 use crate::local_ai::{self, cli};
 use crate::ssh_dialog::unsafe_text;
@@ -324,7 +325,12 @@ impl Editor {
                     let (_, _, model, reasoning) =
                         self.cli_review.draft.as_ref().expect("reviewed draft");
                     match candidate.program(model, *reasoning) {
-                        Ok(_) => self.cli_review.candidate = Some(*candidate),
+                        Ok(_) => {
+                            self.cli_review.candidate = Some(*candidate);
+                            self.set_status(
+                                "Review the executable and arguments, then approve or go back.",
+                            );
+                        }
                         Err(error) => self.set_status(error),
                     }
                 }
@@ -553,7 +559,8 @@ impl Editor {
                         enabled && index == 0,
                         argument
                     ),
-                    button("Remove").style(button::secondary).on_press_maybe(
+                    keyboard_action(
+                        button("Remove").style(button::secondary),
                         enabled.then_some(Message::Cli(Action::RemoveArgument(index)))
                     ),
                 ]
@@ -569,7 +576,7 @@ impl Editor {
         let mut content = column![
             wrap(
                 ProfileSetting::CliProvider,
-                self.cli_catalog_view(profile, enabled && review.is_none())
+                self.cli_catalog_view(profile, enabled && review.is_none(), reveal)
             ),
             input(
                 ProfileSetting::CliExecutable,
@@ -591,22 +598,27 @@ impl Editor {
             wrap(
                 ProfileSetting::CliPresets,
                 row![
-                    button("LM Studio with model ID")
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Message::Cli(Action::LmStudioPreset {
+                    reveal.keyboard_action(
+                        Setting::Profile(ProfileSetting::CliPresets),
+                        button("LM Studio with model ID").style(button::secondary),
+                        enabled.then_some(Message::Cli(Action::LmStudioPreset {
                             loaded_model: false
-                        }))),
-                    button("LM Studio with loaded model")
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Message::Cli(Action::LmStudioPreset {
-                            loaded_model: true
-                        }))),
-                    button("Codex read-only stdin")
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Message::Cli(Action::CodexPreset))),
-                    button("MiniMax CLI")
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Message::Cli(Action::MiniMaxPreset))),
+                        })),
+                        true
+                    ),
+                    keyboard_action(
+                        button("LM Studio with loaded model").style(button::secondary),
+                        enabled
+                            .then_some(Message::Cli(Action::LmStudioPreset { loaded_model: true }))
+                    ),
+                    keyboard_action(
+                        button("Codex read-only stdin").style(button::secondary),
+                        enabled.then_some(Message::Cli(Action::CodexPreset))
+                    ),
+                    keyboard_action(
+                        button("MiniMax CLI").style(button::secondary),
+                        enabled.then_some(Message::Cli(Action::MiniMaxPreset))
+                    ),
                 ]
                 .spacing(8)
                 .wrap()
@@ -622,26 +634,26 @@ impl Editor {
                 input(ProfileSetting::MiniMaxConfig, text_input("Absolute path to the MiniMax config.json", &minimax.config)
                     .on_input_maybe(enabled.then_some(|path| Message::Cli(Action::MiniMaxConfig(path))))),
                 wrap(ProfileSetting::MiniMaxRegion, row(cli::MiniMaxRegion::ALL.map(|region| {
-                    button(text(region.to_string())).style(if !minimax.require_region_selection && minimax.region == region { button::primary } else { button::secondary })
-                    .on_press_maybe((enabled && (minimax.require_region_selection || minimax.region != region)).then_some(Message::Cli(Action::MiniMaxRegion(region))))
-                        .into()
-                })).push(button("Use literal arguments").style(button::secondary)
-                    .on_press_maybe(enabled.then_some(Message::Cli(Action::LiteralArguments)))).spacing(8).wrap().into()),
+                    keyboard_action(button(text(region.to_string())).style(if !minimax.require_region_selection && minimax.region == region { button::primary } else { button::secondary }), (enabled && (minimax.require_region_selection || minimax.region != region)).then_some(Message::Cli(Action::MiniMaxRegion(region))))
+                })).push(keyboard_action(button("Use literal arguments").style(button::secondary), enabled.then_some(Message::Cli(Action::LiteralArguments)))).spacing(8).wrap().into()),
                 minimax.require_region_selection.then(|| text("Select the region used by your MiniMax login.").size(13)),
                 text("The reviewed text command sends JSON over stdin to the selected MiniMax HTTPS endpoint. Proxy settings, redirects, and automatic OAuth refresh are disabled.").size(13),
             ].spacing(8));
         } else {
             content = content.push(column![
-                text("Both LM Studio presets replace the arguments and require an approved native lms executable. The loaded-model preset clears the model identifier. Load a model in LM Studio before testing. LM Studio selects a loaded model each time the CLI runs.").size(13),
-                text("The Codex preset replaces the arguments and clears the model identifier. It requires an approved native Codex executable and an existing Codex sign-in. Review the OpenAI destination before sending each request.").size(13),
-                self.cli_discovery_view(profile, enabled && review.is_none()),
+                // Keep argument controls stable when an edit stops matching a discovery preset.
+                column![
+                    text("Both LM Studio presets replace the arguments and require an approved native lms executable. The loaded-model preset clears the model identifier. Load a model in LM Studio before testing. LM Studio selects a loaded model each time the CLI runs.").size(13),
+                    text("The Codex preset replaces the arguments and clears the model identifier. It requires an approved native Codex executable and an existing Codex sign-in. Review the OpenAI destination before sending each request.").size(13),
+                    self.cli_discovery_view(profile, enabled && review.is_none()),
+                ].spacing(8),
                 wrap(ProfileSetting::CliArguments, arguments.into()),
-                reveal.action(Setting::Profile(ProfileSetting::CliAddArgument), button("Add argument").style(button::secondary).on_press_maybe(
+                reveal.button(Setting::Profile(ProfileSetting::CliAddArgument), button("Add argument").style(button::secondary),
                     (enabled && settings.arguments.len() < cli::MAX_ARGS).then_some(Message::Cli(Action::AddArgument))
-                )),
+                ),
                 settings.uses_reasoning().then(|| wrap(ProfileSetting::CliReasoning, row![
                     text("Reasoning effort"),
-                    super::view::choice(Reasoning::ALL, profile.reasoning, enabled, Message::Reasoning),
+                    super::view::choice(reveal, ProfileSetting::CliReasoning, Reasoning::ALL, profile.reasoning, enabled, Message::Reasoning),
                 ].spacing(8).into())),
                 text("Use {model} and {reasoning} alone or inside an argument. Model default substitutes empty text for {reasoning}. Keep secrets out of arguments.").size(13),
                 text("Input uses UTF-8 stdin by default. Use {promptFile} for a combined private file, or include both {systemPromptFile} and {userPromptFile} for separate roles. File placeholders can appear inside an argument.").size(13),
@@ -656,11 +668,16 @@ impl Editor {
                 .push(wrap(
                     ProfileSetting::CliReview,
                     row![
-                        button("Back")
-                            .style(button::secondary)
-                            .on_press(Message::Cli(Action::Back)),
-                        button("Approve CLI executable and arguments")
-                            .on_press_maybe(enabled.then_some(Message::Cli(Action::Approve))),
+                        reveal.keyboard_action(
+                            Setting::Profile(ProfileSetting::CliReview),
+                            button("Back").style(button::secondary),
+                            Some(Message::Cli(Action::Back)),
+                            true
+                        ),
+                        keyboard_action(
+                            button("Approve CLI executable and arguments"),
+                            enabled.then_some(Message::Cli(Action::Approve))
+                        ),
                     ]
                     .spacing(6)
                     .into(),
@@ -669,20 +686,15 @@ impl Editor {
             if let Ok(program) = settings.program(&profile.model, profile.reasoning) {
                 content = content.push(text(program.command_review()).size(13));
             }
-            content = content.push(
-                reveal.action(
-                    Setting::Profile(ProfileSetting::CliReview),
-                    button(if self.cli_review.checking {
-                        "Checking executable…"
-                    } else {
-                        "Review CLI executable…"
-                    })
-                    .on_press_maybe(
-                        (enabled && !self.cli_discovery_busy())
-                            .then_some(Message::Cli(Action::Inspect)),
-                    ),
-                ),
-            );
+            content = content.push(reveal.button(
+                Setting::Profile(ProfileSetting::CliReview),
+                button(if self.cli_review.checking {
+                    "Checking executable…"
+                } else {
+                    "Review CLI executable…"
+                }),
+                (enabled && !self.cli_discovery_busy()).then_some(Message::Cli(Action::Inspect)),
+            ));
         }
         content.into()
     }

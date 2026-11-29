@@ -43,7 +43,12 @@ impl AiOrigin {
 
 impl EditorWindow {
     pub(crate) fn file_ai_available(&self) -> bool {
-        self.available()
+        !self.busy && self.file_ai_access_visible()
+    }
+
+    pub(crate) fn file_ai_access_visible(&self) -> bool {
+        self.discard.is_none()
+            && !self.close_ready
             && self.document.is_some()
             && self
                 .remote_editor()

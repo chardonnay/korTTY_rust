@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use iced::widget::{button, column, container, row, space, text};
+use iced::widget::{Id, button, column, container, row, space, text};
 use iced::{Alignment, Element, Length, Size, Task, window};
 
 use crate::workspace::dialog_placement::Kind as DialogKind;
 
-use super::{Message as Desktop, SerialClose, Workspace};
+use super::{Message as Desktop, SerialClose, Workspace, dialog_design};
 
 const TITLE: &str = "Close All Tabs";
 
@@ -25,6 +25,19 @@ struct Dialog {
     batch: u64,
     count: usize,
     includes_terminals: bool,
+}
+
+impl Dialog {
+    fn scope(self, id: window::Id) -> Id {
+        Id::from(format!("close-all-dialog-{id:?}-{}", self.request))
+    }
+
+    fn action_id(self, id: window::Id, approved: bool) -> Id {
+        Id::from(format!(
+            "close-all-action-{id:?}-{}-{approved}",
+            self.request
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -115,6 +128,15 @@ impl Workspace {
         self.close_all_dialogs.0.contains_key(&id).then_some(TITLE)
     }
 
+    pub(super) fn focus_close_all_next(
+        &self,
+        id: window::Id,
+        backwards: bool,
+    ) -> Option<Task<Desktop>> {
+        let dialog = self.close_all_dialogs.0.get(&id)?;
+        Some(dialog_design::focus::cycle(dialog.scope(id), backwards))
+    }
+
     pub(super) fn finish_close_all_confirmation(
         &mut self,
         owner: window::Id,
@@ -156,6 +178,15 @@ impl Workspace {
             format!("{} tabs will close in this window.", dialog.count)
         };
         let send = move |approved| Desktop::CloseAllDialog(id, Message::Decide(approved));
+        let control = |label, approved| {
+            let message = send(approved);
+            dialog_design::keyboard_table::action_with_id(
+                button(label).on_press(message.clone()).into(),
+                Some(message),
+                true,
+                Some(dialog.action_id(id, approved)),
+            )
+        };
         let consequences = if dialog.includes_terminals {
             "Active connections will disconnect. File › Reopen Closed Tab starts a new session. The previous output will be discarded."
         } else {
@@ -170,8 +201,8 @@ impl Workspace {
                     space::vertical(),
                     row![
                         space::horizontal(),
-                        button("Cancel").on_press(send(false)),
-                        button("OK").on_press(send(true)),
+                        control("Cancel", false),
+                        control("OK", true),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -181,6 +212,7 @@ impl Workspace {
             .padding(18)
             .width(Length::Fill)
             .height(Length::Fill)
+            .id(dialog.scope(id))
             .into(),
         )
     }

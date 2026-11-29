@@ -53,10 +53,20 @@ mod backup;
 mod color_settings;
 mod editor_settings;
 mod export_settings;
+#[cfg(test)]
+mod focus_tests;
 mod highlight_settings;
 mod logging_settings;
 mod quick_select_settings;
+#[cfg(test)]
+mod remaining_focus_tests;
+mod search_controls;
+#[cfg(test)]
+mod search_controls_tests;
 mod search_input;
+mod search_toggle;
+#[cfg(test)]
+mod search_toggle_tests;
 mod section_tabs;
 mod security_settings;
 pub(super) mod sftp_settings;
@@ -865,6 +875,7 @@ pub enum Message {
     SearchStep(window::Id, isize),
     SearchChoose(window::Id),
     SearchClear(window::Id),
+    SearchFocus(window::Id),
     Escape(window::Id),
     Reveal(window::Id, SearchTarget),
     FontFamily(window::Id, String),
@@ -1307,6 +1318,7 @@ struct Dialog {
     search_input: widget::Id,
     search_scroll: widget::Id,
     focus_scope: widget::Id,
+    page_focus_scope: widget::Id,
     tab_scroll: widget::Id,
     tab_menu: widget::Id,
     selected_tab: widget::Id,
@@ -1370,6 +1382,15 @@ impl Dialog {
         })
     }
 
+    fn focus_next(&self, backwards: bool) -> Task<Desktop> {
+        dialog_design::focus::cycle(self.focus_scope.clone(), backwards).chain(
+            dialog_design::scroll::reveal_focused(
+                self.page_focus_scope.clone(),
+                self.page_scroll.clone(),
+            ),
+        )
+    }
+
     fn select_section(&mut self, section: Section) {
         self.section = section;
         if section == Section::Sftp {
@@ -1401,6 +1422,9 @@ impl Dialog {
             Setting::QuickSelectAlphabet | Setting::QuickSelectPatterns => {
                 self.quick_select.focus(setting)
             }
+            Setting::AgentDesign => {
+                widget::operation::focus(agent_design_settings::combination_picker_id(self.id))
+            }
             _ => Task::none(),
         };
         let scroll =
@@ -1412,6 +1436,14 @@ impl Dialog {
         self.reveal(setting)
             .chain(crate::settings_search::focus_if_present(
                 self.revealed_input.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_row(
+                self.page_scroll.clone(),
+                if setting == Setting::AgentDesign {
+                    agent_design_settings::combination_picker_id(self.id)
+                } else {
+                    self.revealed_input.clone()
+                },
             ))
     }
 
@@ -1658,15 +1690,8 @@ impl Workspace {
         id: window::Id,
         backwards: bool,
     ) -> Option<Task<Desktop>> {
-        use iced::advanced::widget::operation::{focusable, scope};
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
-        let root = dialog.focus_scope.clone();
-        let action = if backwards {
-            iced_runtime::Action::widget(scope(root, focusable::focus_previous()))
-        } else {
-            iced_runtime::Action::widget(scope(root, focusable::focus_next()))
-        };
-        Some(iced_runtime::task::effect(action))
+        Some(dialog.focus_next(backwards))
     }
 
     pub(super) fn update_settings(&mut self, message: Message) -> Task<Desktop> {
@@ -1712,6 +1737,9 @@ impl Workspace {
                             .unwrap_or(id),
                     )
                 });
+            }
+            Message::SearchFocus(id) => {
+                return self.focus_settings_search(id).unwrap_or_else(Task::none);
             }
             Message::Guide(id) => {
                 return self
@@ -2003,6 +2031,7 @@ impl Workspace {
             }
             Message::Theme(_, edit) if dialog.section == Section::Themes => {
                 let selected = dialog.draft.preferences.themes.selected();
+                let had_form = dialog.themes.form_open();
                 let task = dialog
                     .themes
                     .update(&mut dialog.draft.preferences.themes, edit);
@@ -2010,7 +2039,19 @@ impl Workspace {
                     dialog.colors.profile_changed();
                 }
                 dialog.problem = None;
-                return task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
+                let task = task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
+                if !had_form && dialog.themes.form_open() {
+                    let name =
+                        theme_settings::form_name_id(dialog.input_target(Setting::Themes, true));
+                    return task
+                        .chain(widget::operation::snap_to(
+                            dialog.page_scroll.clone(),
+                            widget::operation::RelativeOffset::START,
+                        ))
+                        .chain(widget::operation::focus(name.clone()))
+                        .chain(widget::operation::select_all(name));
+                }
+                return task;
             }
             Message::Export(_, edit) if dialog.section == Section::Export => {
                 dialog.export.update(&mut dialog.draft.preferences, edit);
@@ -2457,11 +2498,15 @@ impl Workspace {
                         dialog.agent_design.replay(preferences);
                     }
                     Edit::FocusPreview(backwards) => {
-                        return agent_design_settings::focus_preview(
-                            id,
-                            dialog.page_scroll.clone(),
-                            backwards,
-                        );
+                        return if standalone {
+                            agent_design_settings::focus_preview(
+                                id,
+                                dialog.page_scroll.clone(),
+                                backwards,
+                            )
+                        } else {
+                            dialog.focus_next(backwards)
+                        };
                     }
                     Edit::NavigateModule(module) => {
                         dialog.agent_design.update(
@@ -2710,6 +2755,7 @@ impl Workspace {
             search_input: widget::Id::unique(),
             search_scroll: widget::Id::unique(),
             focus_scope: widget::Id::unique(),
+            page_focus_scope: widget::Id::unique(),
             tab_scroll: widget::Id::unique(),
             tab_menu: widget::Id::unique(),
             selected_tab: widget::Id::unique(),
@@ -3706,9 +3752,11 @@ impl Workspace {
             Section::Keyboard => highlighted(
                 dialog,
                 Setting::Shortcuts,
-                dialog
-                    .keyboard
-                    .view(&dialog.draft.preferences.key_bindings, id),
+                dialog.keyboard.view(
+                    &dialog.draft.preferences.key_bindings,
+                    id,
+                    dialog.input_target(Setting::Shortcuts, true),
+                ),
             ),
             Section::Editor => editor_settings::view(dialog),
             Section::SnippetEditor => snippet_editor_settings::view(
@@ -3736,6 +3784,9 @@ impl Workspace {
                         Some(preferences.interval_days),
                         move |days| msg(Message::ApplicationUpdateInterval(id, days)),
                     )
+                    .keyboard_navigation(
+                        dialog.control_id(Setting::ApplicationUpdateInterval, true),
+                    )
                     .into()
                 } else {
                     text(preferences.interval_days.to_string()).into()
@@ -3744,9 +3795,7 @@ impl Workspace {
                     highlighted(
                         dialog,
                         Setting::ApplicationUpdates,
-                        checkbox(preferences.enabled)
-                            .label(Setting::ApplicationUpdates.label())
-                            .on_toggle_maybe(allowed.then_some(move |enabled| {
+                        dialog.toggle_maybe(Setting::ApplicationUpdates, preferences.enabled, allowed.then_some(move |enabled| {
                                 msg(Message::ApplicationUpdates(id, enabled))
                             })),
                     ),
@@ -3826,6 +3875,7 @@ impl Workspace {
                         .height(Length::Fill)
                         .width(Length::Fill)
                 )
+                .id(dialog.page_focus_scope.clone())
                 .style(dialog_design::page),
             ],
         ]
@@ -3861,7 +3911,13 @@ impl Workspace {
                 )))
             })
         } else {
-            on_escape(content, msg(Message::Escape(id)))
+            super::dialog_placement::escape::on_key_press(content, move |key, modifiers| {
+                if crate::settings_search::find_shortcut(key, modifiers) {
+                    Some(msg(Message::SearchFocus(id)))
+                } else {
+                    (*key == Key::Named(Named::Escape)).then(|| msg(Message::Escape(id)))
+                }
+            })
         };
         let content = if dialog.section == Section::AgentDesign {
             dialog
@@ -3942,7 +3998,8 @@ impl Workspace {
                         paste_modes,
                         Some(settings.paste_warning.max(paste_floor)),
                         move |mode| { Desktop::Settings(Message::PasteWarning(id, mode)) }
-                    ),
+                    )
+                    .keyboard_navigation(dialog.control_id(Setting::PasteWarning, true)),
                 ]
                 .spacing(5),
             ),
@@ -3951,10 +4008,13 @@ impl Workspace {
                 Setting::LargePasteWarning,
                 row![
                     text(Setting::LargePasteWarning.label()),
-                    slider(0..=MAX_PASTE_KIB, threshold, move |value| {
-                        Desktop::Settings(Message::LargePasteWarning(id, value))
-                    })
-                    .width(180),
+                    dialog.slider(
+                        Setting::LargePasteWarning,
+                        0..=MAX_PASTE_KIB,
+                        threshold,
+                        180,
+                        move |value| { Desktop::Settings(Message::LargePasteWarning(id, value)) }
+                    ),
                     text(if threshold == 0 {
                         "Off".to_owned()
                     } else {
@@ -3974,12 +4034,13 @@ impl Workspace {
                 column![
                     row![
                         text(Setting::PasteLineDelay.label()),
-                        slider(
+                        dialog.slider(
+                            Setting::PasteLineDelay,
                             0..=crate::connection_store::MAX_PASTE_LINE_DELAY_MS,
                             delay,
+                            180,
                             move |value| { Desktop::Settings(Message::PasteLineDelay(id, value)) }
-                        )
-                        .width(180),
+                        ),
                         text(if delay == 0 {
                             "Off".to_owned()
                         } else {
@@ -4000,20 +4061,24 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::ClipboardWrite,
-                checkbox(settings.clipboard_write_enabled && policy.write_allowed)
-                    .label(Setting::ClipboardWrite.label())
-                    .on_toggle_maybe(policy.write_allowed.then_some(move |enabled| {
+                dialog.toggle_maybe(
+                    Setting::ClipboardWrite,
+                    settings.clipboard_write_enabled && policy.write_allowed,
+                    policy.write_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardWrite(id, enabled))
-                    })),
+                    })
+                ),
             ),
             highlighted(
                 dialog,
                 Setting::ClipboardRead,
-                checkbox(settings.clipboard_read_enabled && policy.read_allowed)
-                    .label(Setting::ClipboardRead.label())
-                    .on_toggle_maybe(policy.read_allowed.then_some(move |enabled| {
+                dialog.toggle_maybe(
+                    Setting::ClipboardRead,
+                    settings.clipboard_read_enabled && policy.read_allowed,
+                    policy.read_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardRead(id, enabled))
-                    })),
+                    })
+                ),
             ),
         ]
         .spacing(7);
@@ -4024,16 +4089,12 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::ConfirmBusyTerminalClose,
-                checkbox(settings.confirm_busy_terminal_close)
-                    .label(Setting::ConfirmBusyTerminalClose.label())
-                    .on_toggle(move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))),
+                dialog.toggle(Setting::ConfirmBusyTerminalClose, settings.confirm_busy_terminal_close, move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))),
             ),
             highlighted(
                 dialog,
                 Setting::SkipTerminalGroupCloseConfirmation,
-                checkbox(settings.skip_terminal_group_close_confirmation.unwrap_or_default())
-                    .label(Setting::SkipTerminalGroupCloseConfirmation.label())
-                    .on_toggle(move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))),
+                dialog.toggle(Setting::SkipTerminalGroupCloseConfirmation, settings.skip_terminal_group_close_confirmation.unwrap_or_default(), move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))),
             ),
             highlighted(
                 dialog,
@@ -4042,7 +4103,7 @@ impl Workspace {
                     text(Setting::SshDefaultEncoding.label()),
                     pick_list(DefaultEncoding::ALL, Some(settings.ssh_default_encoding.unwrap_or_default()), move |encoding| {
                         Desktop::Settings(Message::SshDefaultEncoding(id, encoding))
-                    }),
+                    }).keyboard_navigation(dialog.control_id(Setting::SshDefaultEncoding, true)),
                     text("Applies to SSH connections that use the default. Reconnect to apply changes.").size(13),
                     settings.java_ssh_encoding_hint.filter(|_| settings.ssh_default_encoding.is_none()).map(|encoding| {
                         button(text(format!("Use Java encoding ({encoding})"))).on_press(
@@ -4058,7 +4119,7 @@ impl Workspace {
                     text(Setting::SerialDefaultEncoding.label()),
                     pick_list(TextEncoding::ALL, Some(settings.serial_default_encoding), move |encoding| {
                         Desktop::Settings(Message::SerialDefaultEncoding(id, encoding))
-                    }),
+                    }).keyboard_navigation(dialog.control_id(Setting::SerialDefaultEncoding, true)),
                     text("Applies when a serial connection uses the default. Reconnect to apply changes.").size(13),
                 ].spacing(5),
             ),
@@ -4066,9 +4127,7 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::TerminalLinkDetection,
-                checkbox(settings.terminal_link_detection_enabled)
-                    .label(Setting::TerminalLinkDetection.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, move |enabled| {
                         Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
                     }),
             ),
@@ -4077,9 +4136,7 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::TerminalScrollbar,
-                checkbox(settings.show_terminal_scrollbar)
-                    .label(Setting::TerminalScrollbar.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::TerminalScrollbar, settings.show_terminal_scrollbar, move |enabled| {
                         Desktop::Settings(Message::TerminalScrollbar(id, enabled))
                     }),
             ),
@@ -4088,7 +4145,7 @@ impl Workspace {
                 Setting::ScrollbackLines,
                 column![
                     text(format!("{} · {}", Setting::ScrollbackLines.label(), settings.scrollback_lines)),
-                    slider(ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES, settings.scrollback_lines, move |lines| {
+                    dialog.slider(Setting::ScrollbackLines, ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES, settings.scrollback_lines, Length::Fill, move |lines| {
                         Desktop::Settings(Message::ScrollbackLines(id, lines))
                     }),
                 ].spacing(3),
@@ -4098,7 +4155,7 @@ impl Workspace {
                 Setting::ScrollbackMemory,
                 column![
                     text(format!("{} · {} MiB", Setting::ScrollbackMemory.label(), settings.scrollback_memory_mib)),
-                    slider(ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB, settings.scrollback_memory_mib, move |memory| {
+                    dialog.slider(Setting::ScrollbackMemory, ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB, settings.scrollback_memory_mib, Length::Fill, move |memory| {
                         Desktop::Settings(Message::ScrollbackMemory(id, memory))
                     }),
                     text("The first limit reached removes the oldest lines. Applies to open panes when saved.").size(12),
@@ -4108,9 +4165,7 @@ impl Workspace {
                 dialog,
                 Setting::ScrollbackCompression,
                 column![
-                    checkbox(settings.scrollback_compression_enabled)
-                        .label(Setting::ScrollbackCompression.label())
-                        .on_toggle(move |enabled| {
+                    dialog.toggle(Setting::ScrollbackCompression, settings.scrollback_compression_enabled, move |enabled| {
                             Desktop::Settings(Message::ScrollbackCompression(id, enabled))
                         }),
                     text("Packs older scrollback lines while the terminal is idle. Applies to open panes when saved.").size(12),
@@ -4120,9 +4175,7 @@ impl Workspace {
                 dialog,
                 Setting::SshKeepAlive,
                 column![
-                    checkbox(settings.ssh_keepalive_enabled)
-                        .label(Setting::SshKeepAlive.label())
-                        .on_toggle(move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
+                    dialog.toggle(Setting::SshKeepAlive, settings.ssh_keepalive_enabled, move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
                     text("Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.").size(12),
                 ].spacing(3),
             ),
@@ -4131,10 +4184,7 @@ impl Workspace {
                 Setting::SshKeepAliveInterval,
                 column![
                     text(format!("{} · {} seconds", Setting::SshKeepAliveInterval.label(), settings.ssh_keepalive_interval)),
-                    settings.ssh_keepalive_enabled.then(|| slider(
-                        KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval,
-                        move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)),
-                    )),
+                    settings.ssh_keepalive_enabled.then(|| dialog.slider(Setting::SshKeepAliveInterval, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval, Length::Fill, move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)))),
                 ].spacing(3),
             ),
             highlighted(
@@ -4145,7 +4195,7 @@ impl Workspace {
                         text(Setting::BoldTextMode.label()),
                         pick_list(BoldTextMode::ALL, Some(settings.terminal_bold_text_mode), move |mode| {
                             Desktop::Settings(Message::BoldTextMode(id, mode))
-                        }),
+                        }).keyboard_navigation(dialog.control_id(Setting::BoldTextMode, true)),
                     ].spacing(8).align_y(Alignment::Center),
                     text("Bright colors uses the bright ANSI palette for bold text in the eight basic colors. Applies to open terminals and styled recordings when saved.").size(12),
                 ].spacing(4),
@@ -4154,9 +4204,7 @@ impl Workspace {
                 dialog,
                 Setting::CommandTimestamps,
                 column![
-                    checkbox(settings.command_timestamps_enabled)
-                        .label(Setting::CommandTimestamps.label())
-                        .on_toggle(move |enabled| {
+                    dialog.toggle(Setting::CommandTimestamps, settings.command_timestamps_enabled, move |enabled| {
                             Desktop::Settings(Message::CommandTimestamps(id, enabled))
                         }),
                     text("Default for new terminal tabs.").size(12),
@@ -4173,9 +4221,7 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::TerminalCopyOnSelect,
-                checkbox(settings.terminal_copy_on_select_enabled)
-                    .label(Setting::TerminalCopyOnSelect.label())
-                    .on_toggle(move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))),
+                dialog.toggle(Setting::TerminalCopyOnSelect, settings.terminal_copy_on_select_enabled, move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))),
             ),
             clipboard,
         ];
@@ -4193,29 +4239,25 @@ impl Workspace {
         let page = page.push(highlighted(
             dialog,
             Setting::TerminalDragDrop,
-            checkbox(settings.terminal_drag_drop.unwrap_or(true))
-                .label(Setting::TerminalDragDrop.label())
-                .on_toggle(move |enabled| {
-                    Desktop::Settings(Message::TerminalDragDrop(id, enabled))
-                }),
+            dialog.toggle(
+                Setting::TerminalDragDrop,
+                settings.terminal_drag_drop.unwrap_or(true),
+                move |enabled| Desktop::Settings(Message::TerminalDragDrop(id, enabled)),
+            ),
         ));
         page.push(rule::horizontal(1))
             .push(text("Shell Integration").size(16))
             .push(highlighted(
                 dialog,
                 Setting::AutomaticLocalShellIntegration,
-                checkbox(settings.automatic_local_shell_integration())
-                    .label(Setting::AutomaticLocalShellIntegration.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::AutomaticLocalShellIntegration, settings.automatic_local_shell_integration(), move |enabled| {
                         Desktop::Settings(Message::AutomaticLocalShellIntegration(id, enabled))
                     }),
             ))
             .push(highlighted(
                 dialog,
                 Setting::CommandMarks,
-                checkbox(settings.prompt_navigation_enabled)
-                    .label(Setting::CommandMarks.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::CommandMarks, settings.prompt_navigation_enabled, move |enabled| {
                         Desktop::Settings(Message::CommandMarks(id, enabled))
                     }),
             ))
@@ -4234,7 +4276,7 @@ impl Workspace {
                         RemoteSidebarPosition::ALL,
                         Some(settings.remote_sidebar_position),
                         move |position| Desktop::Settings(Message::RemoteSidebar(id, position)),
-                    ),
+                    ).keyboard_navigation(dialog.control_id(Setting::RemoteSidebar, true)),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -4245,9 +4287,7 @@ impl Workspace {
                 dialog,
                 Setting::CodingAgentDetection,
                 column![
-                    checkbox(settings.coding_agent_detection_enabled)
-                        .label(Setting::CodingAgentDetection.label())
-                        .on_toggle(move |enabled| {
+                    dialog.toggle(Setting::CodingAgentDetection, settings.coding_agent_detection_enabled, move |enabled| {
                             Desktop::Settings(Message::CodingAgentDetection(id, enabled))
                         }),
                     text("Shows the state of supported coding agents in local terminal tabs. Applies to open panes when saved.").size(12),
@@ -4257,18 +4297,14 @@ impl Workspace {
             .push(highlighted(
                 dialog,
                 Setting::CodingAgentAppBadge,
-                checkbox(settings.coding_agent_app_badge_enabled)
-                    .label(Setting::CodingAgentAppBadge.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::CodingAgentAppBadge, settings.coding_agent_app_badge_enabled, move |enabled| {
                         Desktop::Settings(Message::CodingAgentAppBadge(id, enabled))
                     }),
             ))
             .push(highlighted(
                 dialog,
                 Setting::CodingAgentDockAutomatic,
-                checkbox(settings.coding_agent_dock_automatic)
-                    .label(Setting::CodingAgentDockAutomatic.label())
-                    .on_toggle(move |enabled| {
+                dialog.toggle(Setting::CodingAgentDockAutomatic, settings.coding_agent_dock_automatic, move |enabled| {
                         Desktop::Settings(Message::CodingAgentDockAutomatic(id, enabled))
                     }),
             ))
@@ -4360,18 +4396,15 @@ fn messaging_settings_page(
                 id,
                 desktop_notifications_allowed,
                 dialog.draft.preferences.prompt_navigation_enabled,
+                dialog.input_target(Setting::TerminalNotifications, desktop_notifications_allowed),
             ),
         ),
         highlighted(
             dialog,
             Setting::CodingAgentNotifications,
             column![
-                checkbox(
-                    desktop_notifications_allowed
-                        && dialog.draft.preferences.coding_agent_notifications_enabled,
-                )
-                .label(Setting::CodingAgentNotifications.label())
-                .on_toggle_maybe(desktop_notifications_allowed.then_some(move |enabled| {
+                dialog.toggle_maybe(Setting::CodingAgentNotifications, desktop_notifications_allowed
+                        && dialog.draft.preferences.coding_agent_notifications_enabled, desktop_notifications_allowed.then_some(move |enabled| {
                     Desktop::Settings(Message::CodingAgentNotifications(id, enabled))
                 })),
                 text(if desktop_notifications_allowed {
@@ -4456,6 +4489,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
                     Some(family.to_owned()),
                     move |value| { Desktop::Settings(Message::FontFamily(id, value)) }
                 )
+                .keyboard_navigation(dialog.control_id(Setting::FontFamily, true))
                 .width(200.0 * ui_scale)
                 .text_size(13),
             ]
@@ -5840,10 +5874,7 @@ mod tests {
 
     #[test]
     fn settings_escape_cancels_focused_theme_and_parent_fields_separately() {
-        use iced::advanced::{
-            clipboard,
-            widget::operation::{self, Operation, focusable},
-        };
+        use iced::advanced::{clipboard, widget::operation::focusable};
         use iced::keyboard::{self, Location, key};
         use iced::{Event, Font, Renderer, event, mouse};
         use iced_runtime::{UserInterface, user_interface::Cache};
@@ -5858,7 +5889,14 @@ mod tests {
         let _ = workspace.update_settings(Message::Section(id, Section::Themes));
         let _ = workspace.update_settings(Message::Theme(id, theme_settings::Edit::New));
 
-        let type_and_escape = |workspace: &Workspace| {
+        let type_and_escape = |workspace: &mut Workspace| {
+            let dialog = workspace.settings.0.as_mut().unwrap();
+            dialog.revealed = Some(if dialog.section == Section::Themes {
+                Setting::Themes
+            } else {
+                Setting::FontSize
+            });
+            let target = dialog.revealed_input.clone();
             let key_press = |key: Key, text: Option<&str>| {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     modified_key: key.clone(),
@@ -5877,14 +5915,7 @@ mod tests {
                 Cache::default(),
                 &mut renderer,
             );
-            for _ in 0..3 {
-                let mut focus = focusable::focus_next();
-                interface.operate(&renderer, &mut focus);
-                let operation::Outcome::Chain(mut focus) = focus.finish() else {
-                    panic!("expected a focusable Settings field");
-                };
-                interface.operate(&renderer, focus.as_mut());
-            }
+            interface.operate(&renderer, &mut focusable::focus(target));
             let mut messages = Vec::new();
             let (_, statuses) = interface.update(
                 &[
@@ -5900,7 +5931,7 @@ mod tests {
             messages
         };
 
-        let messages = type_and_escape(&workspace);
+        let messages = type_and_escape(&mut workspace);
         assert!(matches!(messages.as_slice(),
                 [Desktop::Settings(Message::Theme(theme, theme_settings::Edit::Name(name))),
                     Desktop::Settings(Message::Escape(escape))]
@@ -5913,7 +5944,7 @@ mod tests {
         assert_eq!(dialog.draft.preferences.terminal_font, edited_font_size);
 
         let _ = workspace.update_settings(Message::Section(id, Section::Font));
-        let messages = type_and_escape(&workspace);
+        let messages = type_and_escape(&mut workspace);
         assert!(matches!(messages.as_slice(),
                 [Desktop::Settings(Message::FontSizeInput(font, _)),
                     Desktop::Settings(Message::Escape(escape))]
@@ -5923,6 +5954,82 @@ mod tests {
         }
         assert!(workspace.settings.for_owner(owner).is_none());
         assert_eq!(workspace.window_settings.terminal_font, original_font_size);
+    }
+
+    #[test]
+    fn settings_find_shortcut_replaces_query_from_search_and_setting_fields() {
+        use iced::advanced::{clipboard, widget::operation::focusable};
+        use iced::keyboard::{self, Location, key};
+        use iced::{Event, Font, Renderer, event, mouse};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        use crate::settings_search::test_input;
+
+        for from_setting in [false, true] {
+            let mut workspace = Workspace::default();
+            let (owner, _) = workspace.open_window(false);
+            let _ = workspace.open_settings(owner, Some(Section::Font));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            let _ = workspace.update_settings(Message::Search(id, "terminal font size".into()));
+            let focus = if from_setting {
+                workspace.update_settings(Message::SearchChoose(id))
+            } else {
+                workspace.focus_settings_search(id).unwrap()
+            };
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let bounds = Size::new(800.0, 600.0);
+            let mut interface = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                bounds,
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut interface, &renderer, focus);
+            if !from_setting {
+                interface.operate(
+                    &renderer,
+                    &mut focusable::focus(
+                        workspace.settings.0.as_ref().unwrap().search_input.clone(),
+                    ),
+                );
+            }
+            let mut messages = Vec::new();
+            let (_, statuses) = interface.update(
+                &[Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Character("f".into()),
+                    modified_key: Key::Character("f".into()),
+                    physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                    location: Location::Standard,
+                    modifiers: Modifiers::COMMAND,
+                    text: Some("f".into()),
+                    repeat: false,
+                })],
+                mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert_eq!(statuses, [event::Status::Captured]);
+            assert!(matches!(messages.as_slice(),
+                [Desktop::Settings(Message::SearchFocus(target))] if *target == id));
+            let cache = interface.into_cache();
+            let focus = workspace.update(messages.pop().unwrap());
+            let mut interface = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                bounds,
+                cache,
+                &mut renderer,
+            );
+            test_input::apply(&mut interface, &renderer, focus);
+            let messages = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Character("b".into()),
+                Some("b"),
+            );
+            assert!(matches!(messages.as_slice(),
+                [Desktop::Settings(Message::Search(target, query))] if *target == id && query == "b"));
+        }
     }
 
     #[test]

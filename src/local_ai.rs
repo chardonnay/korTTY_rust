@@ -890,6 +890,15 @@ pub(crate) struct Cancel {
     activity: Arc<Activity>,
 }
 
+#[cfg(test)]
+impl Cancel {
+    pub(crate) fn test_handle() -> Self {
+        Self {
+            activity: Arc::new(Activity::default()),
+        }
+    }
+}
+
 impl Drop for Cancel {
     fn drop(&mut self) {
         let mut current = self

@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, pick_list, row, scrollable, space, text};
+use iced::widget::{button, column, container, pick_list, row, space, text};
 use iced::{Element, Length};
 
 use crate::local_ai::runtime_index::PackageBackend;
 use crate::local_ai::runtime_package::online::{Catalog, Choice, Pause, Progress};
 
 use super::{Message, managed::ReviewedModel};
+use crate::ai_manager::child_navigation::{Navigation, action};
 use crate::ai_manager::profiles::picker::DismissOnEscape as _;
 use crate::ai_manager::search::{Control, Reveal, Setting};
 use crate::workspace::dialog_design;
@@ -59,10 +60,10 @@ pub(super) struct State {
 }
 
 pub(super) fn check_button<'a>(enabled: bool, reveal: &Reveal) -> Element<'a, Message> {
-    reveal.action(
+    reveal.button(
         Setting::Control(Control::CheckRuntimeOnline),
-        crate::workspace::dialog_design::secondary_action("Check signed runtime updates…")
-            .on_press_maybe(enabled.then_some(Message::CheckRuntimeOnline)),
+        crate::workspace::dialog_design::secondary_action("Check signed runtime updates…"),
+        enabled.then_some(Message::CheckRuntimeOnline),
     )
 }
 
@@ -91,6 +92,7 @@ impl State {
         downloads_allowed: bool,
         busy: bool,
         active: Option<&'a str>,
+        navigation: &Navigation,
     ) -> Option<Element<'a, Message>> {
         let review = self.review.as_ref()?;
         let status = status
@@ -104,7 +106,10 @@ impl State {
             ))
             .size(13)
         });
-        let close = dialog_design::secondary_action("Cancel").on_press(Message::CloseRuntimeReview);
+        let close = action(
+            dialog_design::secondary_action("Cancel"),
+            Some(Message::CloseRuntimeReview),
+        );
         let permission = (!downloads_allowed).then(|| {
             text(crate::clipboard_policy::AI_RUNTIME_DOWNLOADS_DISABLED)
                 .size(13)
@@ -157,14 +162,17 @@ impl State {
                     progress,
                     space::vertical().height(Length::Fill),
                     row![
-                        dialog_design::secondary_action("Use signed files…").on_press_maybe(
+                        action(
+                            dialog_design::secondary_action("Use signed files…"),
                             (!busy && can_request).then_some(Message::OpenOfflineRuntimeFromReview)
                         ),
                         space::horizontal().width(Length::Fill),
-                        self.can_pause()
-                            .then(|| dialog_design::secondary_action("Pause")
-                                .on_press(Message::PauseRuntimeDownload)),
-                        button(label).on_press_maybe(
+                        self.can_pause().then(|| action(
+                            dialog_design::secondary_action("Pause"),
+                            Some(Message::PauseRuntimeDownload)
+                        )),
+                        action(
+                            button(label),
                             (!busy && can_request && downloads_allowed).then_some(event)
                         ),
                         close,
@@ -184,14 +192,13 @@ impl State {
                         choice.to_string()
                     };
                     let selected = self.selected.as_ref() == Some(choice);
-                    button(text(label).size(13))
-                        .style(move |theme, state| dialog_design::tab(theme, state, selected))
-                        .width(Length::Fill)
-                        .on_press_maybe(
-                            (!busy && can_request && downloads_allowed)
-                                .then(|| Message::ChooseRuntimeOnline(choice.clone())),
-                        )
-                        .into()
+                    action(
+                        button(text(label).size(13))
+                            .style(move |theme, state| dialog_design::tab(theme, state, selected))
+                            .width(Length::Fill),
+                        (!busy && can_request && downloads_allowed)
+                            .then(|| Message::ChooseRuntimeOnline(choice.clone())),
+                    )
                 });
                 column![
                     text("Choose a compatible version from the signed release channel. An older version stays pinned while it remains available.")
@@ -199,16 +206,15 @@ impl State {
                     permission,
                     status,
                     progress,
-                    container(scrollable(column(rows)).height(Length::Fill))
+                    container(navigation.scroll(column(rows)))
                         .style(dialog_design::sidebar).height(Length::Fill),
                     row![
-                        dialog_design::secondary_action("Follow stable updates")
-                            .on_press_maybe((!busy && can_request && downloads_allowed && self.has_pin()).then_some(Message::UnpinRuntime)),
+                        action(dialog_design::secondary_action("Follow stable updates"),
+                            (!busy && can_request && downloads_allowed && self.has_pin()).then_some(Message::UnpinRuntime)),
                         space::horizontal().width(Length::Fill),
-                        dialog_design::secondary_action("Pause")
-                            .on_press_maybe(self.can_pause().then_some(Message::PauseRuntimeDownload)),
-                        button("Install selected version")
-                            .on_press_maybe((!busy && can_request && downloads_allowed && self.selected.is_some()).then_some(Message::InstallRuntimeOnline)),
+                        action(dialog_design::secondary_action("Pause"), self.can_pause().then_some(Message::PauseRuntimeDownload)),
+                        action(button("Install selected version"),
+                            (!busy && can_request && downloads_allowed && self.selected.is_some()).then_some(Message::InstallRuntimeOnline)),
                         close,
                     ].spacing(8).wrap(),
                 ].spacing(10).into()
@@ -279,11 +285,15 @@ impl State {
     ) -> Element<'_, Message> {
         let selected = self.selection(required);
         let choices: Vec<_> = self.choices(required).cloned().collect();
-        let action = |control, button| reveal.action(Setting::Control(control), button);
+        let action =
+            |control, button, message| reveal.button(Setting::Control(control), button, message);
         let picker: Option<Element<'_, Message>> = if enabled && !choices.is_empty() {
             Some(
                 pick_list(choices, selected, Message::ChooseRuntimeOnline)
                     .placeholder("Choose a verified package")
+                    .keyboard_navigation(
+                        reveal.control_id(Setting::Control(Control::RuntimeOnlineChoice)),
+                    )
                     .dismiss_on_escape(),
             )
         } else {
@@ -300,15 +310,15 @@ impl State {
                 self.catalog.as_ref().filter(|catalog| catalog.pins(choice)).map(|_| {
                     text("Installing this older signed version pins it while the channel offers a compatible package. Installing the newest version follows stable updates again.").size(13).wrapping(text::Wrapping::WordOrGlyph)
                 }),
-                action(Control::DownloadRuntimeOnline, button("Download or resume selected runtime").on_press_maybe(enabled.then_some(Message::InstallRuntimeOnline))),
+                action(Control::DownloadRuntimeOnline, button("Download or resume selected runtime"), enabled.then_some(Message::InstallRuntimeOnline)),
             ].spacing(6)),
             if self.discard_confirmed {
                 row![
-                    action(Control::DiscardRuntimeDownload, button("Discard saved ZIP").on_press_maybe(can_discard.then_some(Message::DiscardRuntimeDownload))),
-                    action(Control::KeepRuntimeDownload, button("Keep saved ZIP").on_press(Message::ReviewRuntimeDownloadDiscard(false))),
+                    action(Control::DiscardRuntimeDownload, button("Discard saved ZIP"), can_discard.then_some(Message::DiscardRuntimeDownload)),
+                    action(Control::KeepRuntimeDownload, button("Keep saved ZIP"), Some(Message::ReviewRuntimeDownloadDiscard(false))),
                 ].spacing(8)
             } else {
-                row![action(Control::DiscardRuntimeDownload, button("Discard saved runtime download…").on_press_maybe(can_discard.then_some(Message::ReviewRuntimeDownloadDiscard(true))))].spacing(8)
+                row![action(Control::DiscardRuntimeDownload, button("Discard saved runtime download…"), can_discard.then_some(Message::ReviewRuntimeDownloadDiscard(true)))].spacing(8)
             },
         ].spacing(8).into()
     }

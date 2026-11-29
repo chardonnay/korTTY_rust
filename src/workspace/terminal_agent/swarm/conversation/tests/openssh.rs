@@ -6,15 +6,28 @@ use crate::ssh_worker::OpenSshFixture;
 use crate::workspace::terminal_agent::{Phase, RunTarget};
 
 const TEST_NAME: &str = "workspace::terminal_agent::swarm::conversation::tests::openssh::saved_swarm_reviews_each_command_over_pinned_openssh";
+const TEAMWORK_TEST: &str = "workspace::terminal_agent::swarm::conversation::tests::openssh::saved_teamwork_swarm_reopens_and_rechecks_both_hops_before_follow_up";
+
+mod teamwork;
 
 #[test]
 #[ignore = "requires OpenSSH sshd and ssh-keygen and a local account"]
 fn saved_swarm_reviews_each_command_over_pinned_openssh() {
+    run_saved_swarm(TEST_NAME, false);
+}
+
+#[test]
+#[ignore = "requires private OpenSSH endpoints, ssh-keygen and a local account"]
+fn saved_teamwork_swarm_reopens_and_rechecks_both_hops_before_follow_up() {
+    run_saved_swarm(TEAMWORK_TEST, true);
+}
+
+fn run_saved_swarm(test_name: &str, shared: bool) {
     let Some(home) = std::env::var_os(FIXTURE).map(PathBuf::from) else {
         let scratch = Profile::new();
         let home = scratch.0.canonicalize().unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", TEST_NAME, "--ignored", "--nocapture"])
+            .args(["--exact", test_name, "--ignored", "--nocapture"])
             .env(FIXTURE, &home)
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", &home)
@@ -35,6 +48,7 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
     crate::profile::set_runtime_root(root.clone());
     let (model, _) = test_support::listener();
     let ssh = OpenSshFixture::new();
+    let jump = shared.then(OpenSshFixture::new);
     let observer = TcpListener::bind("127.0.0.1:0").unwrap();
     observer.set_nonblocking(true).unwrap();
     let directory = ssh.directory().canonicalize().unwrap();
@@ -69,6 +83,14 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
     config
         .save_fixture_at(&root, &Configuration::default())
         .unwrap();
+    let mut workspace = Workspace::default();
+    workspace.window_settings.terminal_notifications.ai_runs = false;
+    workspace.set_test_ai_configuration(Configuration::load_fixture_from(&root).unwrap());
+    let local_target = target;
+    let reference = jump
+        .as_ref()
+        .map(|jump| teamwork::share(&workspace, &root, target, jump));
+    let target = reference.as_ref().map_or(target, |reference| reference.id);
     let origin = store::Origin::from_id(&crate::private_files::nonce().unwrap()).unwrap();
     let record = store::seed(
         &root,
@@ -89,14 +111,28 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
     )
     .unwrap()
     .unwrap();
-    let mut workspace = Workspace::default();
-    workspace.window_settings.terminal_notifications.ai_runs = false;
-    workspace.set_test_ai_configuration(Configuration::load_fixture_from(&root).unwrap());
     let (owner, _) = workspace.open_window(false);
     let _ = workspace.open_saved_swarm(owner, root.clone(), record.clone());
     let group = *workspace.terminal_agents.swarms.keys().next().unwrap();
-    settle(&mut workspace, headless::catalog(group, Some(vec![target])));
+    load_catalog(&mut workspace, group, Some(vec![target]));
     let act = |workspace: &mut Workspace, message| workspace.swarm_action(group, message);
+    if reference.is_some() {
+        let _ = act(&mut workspace, Message::Toggle(Key::Saved(target), false));
+        let _ = act(
+            &mut workspace,
+            Message::ConnectionGroup("Fleet/Swarm".into()),
+        );
+        let _ = act(&mut workspace, Message::AddConnectionGroup);
+        assert_eq!(
+            workspace.terminal_agents.swarms[&group].selected,
+            HashSet::from([Key::Saved(local_target)])
+        );
+        let _ = act(
+            &mut workspace,
+            Message::Toggle(Key::Saved(local_target), false),
+        );
+        let _ = act(&mut workspace, Message::Toggle(Key::Saved(target), true));
+    }
     let idle = || {
         for listener in [&observer, &model] {
             assert_eq!(
@@ -116,7 +152,7 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
         Message::Directory(Key::Saved(target), directory.into()),
     );
     assert_eq!(act(&mut workspace, Message::ReviewFollowUp).units(), 0);
-    let epoch = workspace.terminal_agents.swarms[&group]
+    let mut epoch = workspace.terminal_agents.swarms[&group]
         .conversation
         .as_ref()
         .unwrap()
@@ -125,6 +161,10 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
         .unwrap()
         .epoch;
     idle();
+    if let Some(reference) = &reference {
+        epoch = teamwork::reject_changed_review(&mut workspace, group, epoch, &root, reference);
+        idle();
+    }
     assert_eq!(
         act(&mut workspace, Message::StartFollowUp(epoch)).units(),
         0
@@ -140,10 +180,15 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
         panic!("expected the pinned saved route")
     };
     assert_eq!(route.directory(), directory);
-    assert_eq!(
-        route.fingerprints().collect::<Vec<_>>(),
-        [(&endpoint, pin.fingerprint())]
-    );
+    if let Some(reference) = &reference {
+        assert_eq!(route.reference(), reference);
+        assert_eq!(route.fingerprints().count(), 2);
+    } else {
+        assert_eq!(
+            route.fingerprints().collect::<Vec<_>>(),
+            [(&endpoint, pin.fingerprint())]
+        );
+    }
     let (_, probe) = run.reviewed_command().unwrap();
     let expected_probe = crate::terminal_agent::wrap_ssh_command(directory, probe).unwrap();
     let probe_epoch = run.epoch;
@@ -161,6 +206,9 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
         )
     };
     let run_ssh = |workspace: &mut Workspace, epoch, expected: &str| {
+        let bastion = jump
+            .as_ref()
+            .map(|jump| jump.serve_with_extra("host", "LogLevel DEBUG2\n"));
         let daemon = ssh.serve_with_extra("host", &extra);
         let relay = relay(&observer, upstream);
         let task = approve(workspace, epoch);
@@ -173,6 +221,13 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
             1
         );
         relay.join().unwrap();
+        if let Some(bastion) = bastion {
+            let output = bastion.join().unwrap();
+            assert!(output.status.success());
+            let log = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(log.matches("Accepted publickey for ").count(), 1);
+            assert!(log.contains("direct-tcpip"));
+        }
         assert_eq!(
             std::fs::read_to_string(&receipt).unwrap(),
             format!("{expected}\n")
@@ -224,6 +279,20 @@ fn saved_swarm_reviews_each_command_over_pinned_openssh() {
             .detail
             .contains("continuation-command-marker")
     );
+    if reference.is_some() {
+        let _ = workspace.swarm_action(group, Message::Close);
+        let _ = workspace.open_saved_swarm(owner, root.clone(), saved.clone());
+        let restored = *workspace.terminal_agents.swarms.keys().next().unwrap();
+        load_catalog(&mut workspace, restored, Some(vec![target]));
+        let choice = workspace.terminal_agents.swarms[&restored]
+            .choices
+            .iter()
+            .find(|choice| choice.target.key == Key::Saved(target))
+            .unwrap();
+        assert!(choice.saved.is_some());
+        assert_eq!(choice.directory.as_deref(), Some(directory));
+        assert_eq!(store::load(&root, &saved.id).unwrap().turns.len(), 2);
+    }
     idle();
 }
 

@@ -2103,6 +2103,11 @@ already accepted by the service can continue there.
 native executable. Its review shows the configured OpenAI destinations and
 masked standard input. The preset requests read-only operation and disables
 shell, web search and plugin tools.
+Codex selects its API or ChatGPT endpoint from the existing sign-in. An older
+saved preset may still force the API endpoint, which fails with a ChatGPT
+sign-in. Select **Codex read-only stdin** again, review and approve the updated
+arguments, then save the profile. Saved arguments and approvals are not changed
+automatically.
 
 **MiniMax CLI** uses Node.js 22.15 or later and the unmodified `dist/mmx.mjs`
 from the supported `mmx-cli` releases 1.0.15 and 1.0.29. Sign in with

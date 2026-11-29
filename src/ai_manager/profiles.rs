@@ -2269,8 +2269,8 @@ impl Editor {
             return;
         }
         match message {
-            Message::Wizard(WizardAction::Cancel) => {
-                self.update_wizard(WizardAction::Cancel);
+            Message::Wizard(action @ (WizardAction::Cancel | WizardAction::CancelScan)) => {
+                self.update_wizard(action);
                 return;
             }
             Message::Select(id) if self.catalog.profile(id).is_some() => {
@@ -2579,6 +2579,7 @@ impl Editor {
             .into();
             profile.vision = Vision::Auto;
         }
+        self.cancel_wizard_scan();
         self.clear_selection_feedback();
     }
 

@@ -18,6 +18,7 @@ use crate::workspace::dialog_design;
 
 use super::Message::Managed;
 use super::{BackendRepair, Dialog, Message as LocalMessage, Output, field, limited};
+use crate::ai_manager::child_navigation::{Navigation, action};
 use crate::ai_manager::java_models::{self, Hint, Metadata};
 use crate::ai_manager::profiles::picker::DismissOnEscape as _;
 use crate::ai_manager::search::{ManagedSetting, Reveal, Setting};
@@ -293,7 +294,14 @@ impl Configuration {
             field("GGUF file", super::model_configuration::gguf_path(location)),
             reveal.wrap(
                 Setting::Managed(Backend),
-                field("Backend", backend_picker(self.backend, enabled)),
+                field(
+                    "Backend",
+                    backend_picker(
+                        self.backend,
+                        enabled,
+                        reveal.control_id(Setting::Managed(Backend))
+                    )
+                ),
             ),
             unavailable_backend(self.backend, active_backend).map(|reason| field(
                 "",
@@ -303,7 +311,12 @@ impl Configuration {
                 Setting::Managed(Purpose),
                 field(
                     "Purpose",
-                    purpose_picker(self.purpose, enabled, Message::ConfigurePurpose)
+                    purpose_picker(
+                        self.purpose,
+                        enabled,
+                        Message::ConfigurePurpose,
+                        reveal.control_id(Setting::Managed(Purpose))
+                    )
                 ),
             ),
             reveal.wrap(
@@ -365,8 +378,13 @@ impl Configuration {
                     text("minutes").size(13),
                     reveal.action(
                         Setting::Managed(NeverUnload),
-                        checkbox(self.never_unload).label("Never").on_toggle_maybe(
-                            enabled.then_some(|value| Managed(Message::NeverUnload(value)))
+                        reveal.keyboard_action(
+                            Setting::Managed(NeverUnload),
+                            checkbox(self.never_unload).label("Never").on_toggle_maybe(
+                                enabled.then_some(|value| Managed(Message::NeverUnload(value)))
+                            ),
+                            enabled.then_some(Managed(Message::NeverUnload(!self.never_unload))),
+                            false
                         ),
                     ),
                 ]
@@ -381,6 +399,12 @@ impl Configuration {
 }
 
 impl Models {
+    pub(super) fn load_default_marker(&mut self, root: &Path) {
+        // Search needs the small marker before the full inventory is opened.
+        // The ordinary inventory refresh still reports detailed read errors.
+        self.default = preference::load(root).ok();
+    }
+
     pub(super) fn java_target(&self, purpose: Purpose) -> Option<&Model> {
         self.configurable_model()
             .filter(|model| model.purpose == purpose)
@@ -557,7 +581,7 @@ impl Models {
         Ok(())
     }
 
-    fn import_review(&self, enabled: bool) -> Element<'_, LocalMessage> {
+    fn import_review(&self, enabled: bool, navigation: &Navigation) -> Element<'_, LocalMessage> {
         let count = self.picked_files.len();
         let paired = !self.projector_path.trim().is_empty();
         let can_copy = enabled
@@ -578,7 +602,12 @@ impl Models {
             self.picked_file_rows(),
             field(
                 "Import purpose",
-                purpose_picker(self.import_purpose, enabled, Message::ImportPurpose)
+                purpose_picker(
+                    self.import_purpose,
+                    enabled,
+                    Message::ImportPurpose,
+                    iced::widget::Id::from("ai-manager-import-review-purpose")
+                )
             ),
             (count == 1).then(|| field(
                 "Vision projector path (optional)",
@@ -590,22 +619,30 @@ impl Models {
             )),
             paired.then(|| text("Vision pairs use the Chat purpose and a private copy.").size(13)),
             (count == 1 && self.can_reattach).then(|| {
-                dialog_design::secondary_action("Reattach to selected model…")
-                    .on_press_maybe(can_reattach.then_some(Managed(Message::AskReattachment)))
+                action(
+                    dialog_design::secondary_action("Reattach to selected model…"),
+                    can_reattach.then_some(Managed(Message::AskReattachment)),
+                )
             }),
         ]
         .spacing(10);
         iced::widget::container(
             column![
-                iced::widget::scrollable(form).height(Length::Fill),
+                navigation.scroll(form),
                 row![
                     iced::widget::space::horizontal().width(Length::Fill),
-                    button("Import private copy")
-                        .on_press_maybe(can_copy.then_some(Managed(Message::Import))),
-                    dialog_design::secondary_action("Register external GGUF")
-                        .on_press_maybe(can_reference.then_some(Managed(Message::Reference))),
-                    dialog_design::secondary_action("Cancel")
-                        .on_press(Managed(Message::CancelAction)),
+                    action(
+                        button("Import private copy"),
+                        can_copy.then_some(Managed(Message::Import))
+                    ),
+                    action(
+                        dialog_design::secondary_action("Register external GGUF"),
+                        can_reference.then_some(Managed(Message::Reference))
+                    ),
+                    action(
+                        dialog_design::secondary_action("Cancel"),
+                        Some(Managed(Message::CancelAction))
+                    ),
                 ]
                 .spacing(8)
                 .wrap(),
@@ -765,7 +802,7 @@ impl Models {
     }
 
     #[cfg(test)]
-    fn has_selection(&self) -> bool {
+    pub(super) fn has_selection(&self) -> bool {
         self.selected.is_some()
     }
 
@@ -943,7 +980,8 @@ impl Dialog {
         use ManagedSetting as Target;
         let models = &self.managed;
         let mlx = &self.mlx;
-        let reveal_action = |setting, button| reveal.action(Setting::Managed(setting), button);
+        let reveal_action =
+            |setting, button, message| reveal.button(Setting::Managed(setting), button, message);
         let enabled =
             ai_allowed && !models.has_action() && !mlx.has_review() && models.file_picker.is_none();
         let configure = if ai_allowed && mlx.has_selection() && !mlx.has_review() {
@@ -993,12 +1031,8 @@ impl Dialog {
                         text("Choose files you trust. The backup records component sizes and shard layout. The application validates the selected GGUF files.")
                             .size(13),
                         row![
-                            reveal_action(Target::Cancel, button("Cancel").on_press_maybe(
-                                ai_allowed.then_some(Managed(Message::CancelAction))
-                            )),
-                            reveal_action(Target::ConfirmReattachment, button("Reattach model").on_press_maybe(
-                                ai_allowed.then_some(Managed(Message::ConfirmReattachment))
-                            )),
+                            reveal_action(Target::Cancel, button("Cancel"), ai_allowed.then_some(Managed(Message::CancelAction))),
+                            reveal_action(Target::ConfirmReattachment, button("Reattach model"), ai_allowed.then_some(Managed(Message::ConfirmReattachment))),
                         ]
                         .spacing(8)
                         .wrap(),
@@ -1013,34 +1047,20 @@ impl Dialog {
             text("Installed local models").size(17),
             table,
             row![
-                reveal.action(
-                    Setting::Control(crate::ai_manager::search::Control::LocalSetup),
-                    dialog_design::secondary_action("Setup assistant…").on_press_maybe(setup_available.then_some(LocalMessage::OpenModelSetup)),
-                ),
-                reveal_action(import_target, dialog_design::secondary_action(import_label)
-                    .on_press_maybe(enabled.then_some(Managed(import_action))),
-                ),
-                reveal_action(Target::Configure, dialog_design::secondary_action("Configure…")
-                    .on_press_maybe(configure)),
-                reveal_action(Target::SetDefault, dialog_design::secondary_action("Set as default").on_press_maybe(
-                    can_set_default
-                        .then_some(Managed(Message::SetDefault)),
-                )),
-                reveal_action(Target::Start, dialog_design::secondary_action("Start selected").on_press_maybe(
-                    (enabled && start).then_some(Managed(Message::Start)),
-                )),
-                reveal_action(Target::Stop, dialog_design::secondary_action("Stop selected").on_press_maybe(
-                    (editable && !models.has_action() && !mlx.has_review() && (models.can_stop_selected() || mlx.can_stop_inventory_models()))
-                        .then_some(Managed(Message::Stop)),
-                )),
-                reveal_action(Target::ReviewRemoval, dialog_design::secondary_action("Remove…").on_press_maybe(
-                    (enabled && remove).then_some(Managed(Message::AskRemoval)),
-                )),
-                reveal_action(Target::Refresh, dialog_design::secondary_action("Refresh").on_press_maybe(
-                    (editable && !models.has_action()).then_some(Managed(Message::Refresh)),
-                )),
-                (!models.import_open).then(|| button("Enter path…").style(button::text)
-                    .on_press_maybe(enabled.then_some(LocalMessage::RevealManagedSetting(Target::Source)))),
+                reveal.button(Setting::Control(crate::ai_manager::search::Control::LocalSetup), dialog_design::secondary_action("Setup assistant…"), setup_available.then_some(LocalMessage::OpenModelSetup)),
+                reveal_action(import_target, dialog_design::secondary_action(import_label), enabled.then_some(Managed(import_action))),
+                reveal_action(Target::Configure, dialog_design::secondary_action("Configure…"), configure),
+                reveal_action(Target::SetDefault, dialog_design::secondary_action("Set as default"), can_set_default
+                        .then_some(Managed(Message::SetDefault))),
+                reveal_action(Target::Start, dialog_design::secondary_action("Start selected"), (enabled && start).then_some(Managed(Message::Start))),
+                reveal_action(Target::Stop, dialog_design::secondary_action("Stop selected"), (editable && !models.has_action() && !mlx.has_review() && (models.can_stop_selected() || mlx.can_stop_inventory_models()))
+                        .then_some(Managed(Message::Stop))),
+                reveal_action(Target::ReviewRemoval, dialog_design::secondary_action("Remove…"), (enabled && remove).then_some(Managed(Message::AskRemoval))),
+                reveal_action(Target::Refresh, dialog_design::secondary_action("Refresh"), (editable && !models.has_action()).then_some(Managed(Message::Refresh))),
+                (!models.import_open).then(|| dialog_design::keyboard_table::action(
+                    button("Enter path…").style(button::text)
+                        .on_press_maybe(enabled.then_some(LocalMessage::RevealManagedSetting(Target::Source))).into(),
+                    enabled.then_some(LocalMessage::RevealManagedSetting(Target::Source)), true)),
             ]
             .spacing(8)
             .wrap(),
@@ -1065,22 +1085,20 @@ impl Dialog {
             )),
             reveal.wrap(Setting::Managed(Target::ImportPurpose), field(
                 "Import purpose",
-                purpose_picker(models.import_purpose, enabled, Message::ImportPurpose)
+                if enabled {
+                    pick_list(Purpose::ALL, Some(models.import_purpose), |purpose| Managed(Message::ImportPurpose(purpose)))
+                        .keyboard_navigation(reveal.control_id(Setting::Managed(Target::ImportPurpose)))
+                        .dismiss_on_escape()
+                } else { text(models.import_purpose.to_string()).into() }
             )),
             row![
-                reveal_action(Target::ChooseFiles, dialog_design::secondary_action("Choose GGUF files…")
-                    .on_press_maybe(enabled.then_some(Managed(Message::Browse))),
-                ),
-                reveal_action(Target::Import, button("Import private copy").on_press_maybe(
-                    (enabled && has_source
+                reveal_action(Target::ChooseFiles, dialog_design::secondary_action("Choose GGUF files…"), enabled.then_some(Managed(Message::Browse))),
+                reveal_action(Target::Import, button("Import private copy"), (enabled && has_source
                         && (models.projector_path.trim().is_empty() || (models.single_source().is_some()
                             && models.import_purpose == Purpose::Chat)))
-                        .then_some(Managed(Message::Import)),
-                )),
-                reveal_action(Target::Reference, button("Register external GGUF").on_press_maybe(
-                    (enabled && has_source && models.projector_path.trim().is_empty())
-                        .then_some(Managed(Message::Reference)),
-                )),
+                        .then_some(Managed(Message::Import))),
+                reveal_action(Target::Reference, button("Register external GGUF"), (enabled && has_source && models.projector_path.trim().is_empty())
+                        .then_some(Managed(Message::Reference))),
             ]
             .spacing(8)
             .wrap(),
@@ -1088,8 +1106,7 @@ impl Dialog {
                 "Vision pairs use the Chat purpose. Import both components as a private copy."
             ).size(13)),
             ].spacing(8)),
-            has_default.then(|| reveal_action(Target::ClearDefault, dialog_design::secondary_action("Clear default")
-                .on_press_maybe(can_mark.then_some(Managed(Message::ClearDefault))))),
+            has_default.then(|| reveal_action(Target::ClearDefault, dialog_design::secondary_action("Clear default"), can_mark.then_some(Managed(Message::ClearDefault)))),
             (editable && has_default && !default_available)
                 .then(|| text("The default managed model is unavailable. Select another model or clear the default.").size(13)),
             models.selected.as_ref().map(|Choice { model, .. }| {
@@ -1113,18 +1130,13 @@ impl Dialog {
                     )).size(13),
                     unavailable_backend(model.backend, models.active_backend).map(|reason| text(reason).size(13)),
                     models.backend_repair().map(|_| reveal_action(Target::RepairBackend, button("Install matching runtime…")
-                        .style(button::secondary)
-                        .on_press_maybe(enabled.then_some(Managed(Message::RepairBackend))))),
+                        .style(button::secondary), enabled.then_some(Managed(Message::RepairBackend)))),
                     row![
-                        models.can_reattach.then(|| reveal_action(Target::Reattach, button("Reattach local GGUF…")
-                            .on_press_maybe(
-                                (enabled && idle && models.single_source().is_some()
+                        models.can_reattach.then(|| reveal_action(Target::Reattach, button("Reattach local GGUF…"), (enabled && idle && models.single_source().is_some()
                                     && model.projector_bytes.is_some() != models.projector_path.trim().is_empty())
-                                    .then_some(Managed(Message::AskReattachment)),
-                            ))),
-                        reveal_action(Target::Test, button("Test model")
-                            .on_press_maybe((enabled && idle && !models.can_reattach && model.backend.available(models.active_backend))
-                                .then_some(Managed(Message::Test)))),
+                                    .then_some(Managed(Message::AskReattachment)))),
+                        reveal_action(Target::Test, button("Test model"), (enabled && idle && !models.can_reattach && model.backend.available(models.active_backend))
+                                .then_some(Managed(Message::Test))),
                     ]
                     .spacing(8)
                     .wrap(),
@@ -1299,6 +1311,7 @@ impl Dialog {
         &self,
         enabled: bool,
         reveal: &Reveal,
+        navigation: &Navigation,
     ) -> Option<Element<'_, LocalMessage>> {
         use super::ModelConfigurationKind;
         match self.model_configuration_kind()? {
@@ -1312,24 +1325,24 @@ impl Dialog {
                     self.managed.active_backend,
                     reveal,
                 );
-                let save = reveal.action(
+                let save = reveal.button(
                     Setting::Managed(ManagedSetting::Save),
                     button(text("Save").size(13).center().width(Length::Fill))
                         .padding([6, 10])
-                        .width(94)
-                        .on_press_maybe(enabled.then_some(Managed(Message::SaveConfiguration))),
+                        .width(94),
+                    enabled.then_some(Managed(Message::SaveConfiguration)),
                 );
-                let cancel = reveal.action(
+                let cancel = reveal.button(
                     Setting::Managed(ManagedSetting::Cancel),
                     button(text("Cancel").size(13).center().width(Length::Fill))
                         .padding([6, 10])
                         .width(94)
-                        .style(dialog_design::secondary_button)
-                        .on_press_maybe((!self.busy()).then_some(Managed(Message::CancelAction))),
+                        .style(dialog_design::secondary_button),
+                    (!self.busy()).then_some(Managed(Message::CancelAction)),
                 );
                 Some(super::model_configuration::window(
                     fields,
-                    reveal.viewport.clone(),
+                    navigation,
                     self.status.as_deref(),
                     save,
                     cancel,
@@ -1341,6 +1354,7 @@ impl Dialog {
                 !self.busy(),
                 self.status.as_deref(),
                 reveal,
+                navigation,
             ),
         }
     }
@@ -1364,9 +1378,10 @@ impl Dialog {
     pub(in crate::ai_manager) fn model_review_view(
         &self,
         enabled: bool,
+        navigation: &Navigation,
     ) -> Option<Element<'_, LocalMessage>> {
-        let (description, models, action) = match self.managed.action.as_ref()? {
-            Action::ConfirmImport => return Some(self.managed.import_review(enabled)),
+        let (description, models, confirm) = match self.managed.action.as_ref()? {
+            Action::ConfirmImport => return Some(self.managed.import_review(enabled, navigation)),
             Action::ConfirmBackend {
                 model_name,
                 active,
@@ -1378,8 +1393,8 @@ impl Dialog {
                     iced::widget::space::vertical().height(Length::Fill),
                     row![
                         iced::widget::space::horizontal().width(Length::Fill),
-                        button("Review matching runtime").on_press_maybe(enabled.then_some(Managed(Message::AcceptBackendOffer))),
-                        dialog_design::secondary_action("Keep current runtime").on_press(Managed(Message::CancelAction)),
+                        action(button("Review matching runtime"), enabled.then_some(Managed(Message::AcceptBackendOffer))),
+                        action(dialog_design::secondary_action("Keep current runtime"), Some(Managed(Message::CancelAction))),
                     ].spacing(8).wrap(),
                 ].spacing(12))
                 .padding(16)
@@ -1396,15 +1411,18 @@ impl Dialog {
                     models.len()
                 ),
                 models,
-                button("Start selected")
-                    .on_press_maybe(enabled.then_some(Managed(Message::ConfirmStart))),
+                action(
+                    button("Start selected"),
+                    enabled.then_some(Managed(Message::ConfirmStart)),
+                ),
             ),
             Action::ConfirmRemoval(models) => (
                 format!("Remove {} selected model registration(s)?", models.len()),
                 models,
-                button("Remove")
-                    .style(button::danger)
-                    .on_press_maybe(enabled.then_some(Managed(Message::Remove))),
+                action(
+                    button("Remove").style(button::danger),
+                    enabled.then_some(Managed(Message::Remove)),
+                ),
             ),
             _ => return None,
         };
@@ -1418,9 +1436,8 @@ impl Dialog {
             iced::widget::space::vertical().height(Length::Fill),
             row![
                 iced::widget::space::horizontal().width(Length::Fill),
-                action,
-                dialog_design::secondary_action("Cancel")
-                    .on_press(Managed(Message::CancelAction)),
+                confirm,
+                action(dialog_design::secondary_action("Cancel"), Some(Managed(Message::CancelAction))),
             ].spacing(8),
         ].spacing(12))
         .padding(16)
@@ -1465,12 +1482,15 @@ impl Dialog {
                 return self.select_installed(None, None);
             }
             Message::Refresh if !self.managed.has_action() => {
-                return self.read_models(
+                let previous = self.active_request_generation();
+                let task = self.read_models(
                     "Reading managed models…",
                     false,
                     crate::local_ai::mlx_runtime::supported(),
                     |_, _, _| Ok(None),
                 );
+                self.mark_inventory_request(previous);
+                return task;
             }
             Message::Import | Message::Reference
                 if !self.managed.has_action()
@@ -1878,7 +1898,6 @@ impl Dialog {
                     .list()
                     .map_err(|error| format!("Could not list managed models ({error})"))?;
                 let default = preference::load(&profile).map_err(|error| error.to_string());
-                let notice = notice.unwrap_or_else(|| format!("{} managed models", models.len()));
                 let active_package = runtime_package::active_package_summary(&profile)
                     .ok()
                     .flatten();
@@ -1898,7 +1917,11 @@ impl Dialog {
     }
 }
 
-fn backend_picker(selected: ModelBackend, enabled: bool) -> Element<'static, LocalMessage> {
+fn backend_picker(
+    selected: ModelBackend,
+    enabled: bool,
+    id: iced::widget::Id,
+) -> Element<'static, LocalMessage> {
     if !enabled {
         return text(selected.to_string()).into();
     }
@@ -1912,6 +1935,7 @@ fn backend_picker(selected: ModelBackend, enabled: bool) -> Element<'static, Loc
     .text_size(13)
     .padding([5, 8])
     .width(96)
+    .keyboard_navigation(id)
     .dismiss_on_escape()
 }
 
@@ -1932,11 +1956,13 @@ fn purpose_picker(
     purpose: Purpose,
     editable: bool,
     change: fn(Purpose) -> Message,
+    id: iced::widget::Id,
 ) -> Element<'static, LocalMessage> {
     if editable {
         pick_list(Purpose::ALL, Some(purpose), move |value| {
             Managed(change(value))
         })
+        .keyboard_navigation(id)
         .dismiss_on_escape()
     } else {
         text(purpose.to_string()).into()
@@ -1951,6 +1977,43 @@ fn check_cancelled(cancelled: &AtomicBool) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(in crate::ai_manager) fn install_child_navigation_fixture(
+    manager: &mut super::super::Dialog,
+    kind: &str,
+) {
+    let model = tests::model(
+        "0123456789abcdef0123456789abcdef",
+        "GGUF fixture",
+        Purpose::Chat,
+    );
+    let models = &mut manager.local.managed;
+    let choice = Choice {
+        model: model.clone(),
+        is_default: false,
+    };
+    models.choices = vec![choice.clone()];
+    models.selected = Some(choice);
+    models.action = Some(match kind {
+        "gguf" => Action::Configure(Configuration::new(&model)),
+        "import" => {
+            models.picked_files = vec![PathBuf::from("/fixture/model.gguf")];
+            Action::ConfirmImport
+        }
+        "backend" => Action::ConfirmBackend {
+            model_name: model.name.clone(),
+            active: PackageBackend::Cpu,
+            required: PackageBackend::Metal,
+        },
+        "remove" => Action::ConfirmRemoval(vec![ReviewedModel::Gguf(model)]),
+        "start" => Action::ConfirmStart {
+            models: vec![ReviewedModel::Gguf(model)],
+            memory_percent: 90,
+        },
+        _ => unreachable!(),
+    });
 }
 
 #[cfg(test)]
@@ -2060,7 +2123,7 @@ mod tests {
                 }),
                 default: preference::load(root).map_err(|error| error.to_string()),
                 active_package: None,
-                notice: "Models loaded.".into(),
+                notice: Some("Models loaded.".into()),
             }),
         ))
     }
@@ -2335,8 +2398,26 @@ mod tests {
             }
         }
         assert_eq!(manager.local.managed.picked_files, [first, missing]);
-        let task = manager.update(ManagerMessage::Local(Managed(Message::Import)));
-        let mut results = iced_runtime::task::into_stream(task).unwrap();
+        // A parallel test may own the process-wide worker; retry the explicit approval.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut results = loop {
+            let task = manager.update(ManagerMessage::Local(Managed(Message::Import)));
+            if let Some(results) = iced_runtime::task::into_stream(task) {
+                break results;
+            }
+            assert_eq!(
+                manager.local.status.as_deref(),
+                Some("A managed local model operation is already running")
+            );
+            assert_eq!(manager.model_review_title(), Some("Import GGUF"));
+            assert_eq!(manager.local.managed.picked_files.len(), 2);
+            assert!(Registry::new(root.clone()).list().unwrap().is_empty());
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the global model operation did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
         let Some(iced_runtime::Action::Output(result)) = block_on(results.next()) else {
             panic!("expected the import completion");
         };
@@ -2815,7 +2896,7 @@ mod tests {
                     default: Ok(SavedDefault::Missing),
                     active_package: Some(("fixture-cpu".into(), PackageBackend::Cpu)),
                     mlx: None,
-                    notice: "Saved settings.".into(),
+                    notice: Some("Saved settings.".into()),
                 }),
             )));
             assert_eq!(manager.model_review_title(), Some("Matching runtime"));

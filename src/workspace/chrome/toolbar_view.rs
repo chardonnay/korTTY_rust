@@ -30,6 +30,10 @@ impl fmt::Display for AssignmentChoice {
 }
 
 impl Workspace {
+    pub(in crate::workspace) fn toolbar_customization_open(&self, id: window::Id) -> bool {
+        self.chrome.toolbar.draft(id).is_some()
+    }
+
     pub(in crate::workspace) fn icon_toolbar(
         &self,
         id: window::Id,

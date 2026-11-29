@@ -229,10 +229,10 @@ fn target_pins(store: &Store, targets: &[Target]) -> Result<Vec<(u64, Vec<u64>)>
         .iter()
         .map(|target| {
             let id = target.reference.id;
-            store
-                .get(id)
+            target
+                .reference
+                .saved_connection(store)
                 .map(|connection| (id, connection.terminal.ai_skills.clone()))
-                .ok_or("The saved SSH connection is unavailable.")
         })
         .collect()
 }
@@ -436,9 +436,7 @@ fn require_saved_target(
     {
         return Err("Managed policy blocks this SSH route.");
     }
-    let current = store
-        .get(reference.id)
-        .and_then(|connection| Target::capture(reference, connection, trust).ok());
+    let current = Target::capture_saved(reference, store, trust).ok();
     if current.as_ref() != Some(target) {
         return Err("The reviewed SSH route or host keys changed. Review again.");
     }

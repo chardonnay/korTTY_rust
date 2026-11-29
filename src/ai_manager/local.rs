@@ -4,14 +4,31 @@ pub(super) mod huggingface;
 mod knowledge;
 mod knowledge_backend;
 mod knowledge_inventory;
+mod knowledge_navigation;
+#[cfg(test)]
+mod knowledge_navigation_tests;
 mod knowledge_options;
 pub(super) mod knowledge_settings;
 mod managed;
 pub(super) use managed::ModelId;
 mod model_configuration;
 pub(crate) use model_configuration::Kind as ModelConfigurationKind;
+#[cfg(test)]
+mod child_navigation_tests;
+#[cfg(test)]
+mod embedding_focus_tests;
+#[cfg(test)]
+mod inventory_focus_tests;
 mod mlx;
+#[cfg(test)]
+pub(in crate::ai_manager) mod navigation_tests;
 mod online;
+#[cfg(test)]
+mod preference_action_tests;
+#[cfg(test)]
+mod refresh_focus_tests;
+#[cfg(test)]
+mod repair_navigation_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -549,18 +566,21 @@ pub(super) struct Dialog {
     installed_selection: managed::InventorySelection,
     policy_embeddings: Option<PolicyEmbeddings>,
     policy_embedding_load: Option<ModelInventory>,
+    managed_embedding_inventory_loaded: bool,
     mlx: mlx::State,
     models: Vec<String>,
     model: Option<String>,
     status: Option<String>,
     request: Option<Request>,
     generation: u64,
+    inventory_generation: Option<u64>,
     selected: Option<usize>,
     selected_sources: BTreeSet<knowledge::SourceKey>,
     source_sync_editor: Option<knowledge_inventory::SyncEdit>,
     source_results: knowledge_inventory::Results,
     source_work: Option<SourceWork>,
     source_anchor: Option<knowledge::SourceKey>,
+    source_lead: Option<knowledge::SourceKey>,
     selection_modifiers: iced::keyboard::Modifiers,
     source_removal: Option<SourceRemoval>,
     source_picker: Option<KnowledgeSourcePicker>,
@@ -741,7 +761,14 @@ pub(crate) enum Message {
         value: Option<usize>,
     },
     SelectStore(usize),
+    NavigateKnowledgeStore(usize),
+    NavigateKnowledgeSource(
+        usize,
+        Option<(SourceKind, PathBuf)>,
+        iced::keyboard::Modifiers,
+    ),
     RefreshKnowledgeInventory,
+    RefreshEmbeddingModels,
     SelectKnowledgeSource(usize, SourceKind, PathBuf),
     RevealKnowledgeSetting(super::search::KnowledgeSetting),
     ConfigureStore(EmbeddingField, String),
@@ -847,7 +874,7 @@ pub(crate) enum Output {
         default: Result<managed::SavedDefault, String>,
         active_package: Option<(String, PackageBackend)>,
         mlx: Option<Result<mlx::ResultValue, String>>,
-        notice: String,
+        notice: Option<String>,
     },
     ManagedNotice(String),
     Mlx(mlx::ResultValue),
@@ -872,14 +899,22 @@ pub(crate) enum Output {
 }
 
 impl Dialog {
+    pub(in crate::ai_manager) fn reveal_hub_header_focus(&self) -> Task<Message> {
+        self.hf.reveal_header_focus()
+    }
     pub(super) fn can_reveal_knowledge_setting(
         &self,
         state: &State,
         profiles: &Catalog,
         setting: super::search::KnowledgeSetting,
+        editable: bool,
     ) -> bool {
         use super::search::KnowledgeSetting::*;
 
+        let visible_import_name = setting == Name && self.java_store_origin.is_some();
+        if setting.store_settings() && !visible_import_name && (!editable || self.busy()) {
+            return false;
+        }
         match setting {
             Name | Create => return true,
             Inventory(_) => {
@@ -936,7 +971,7 @@ impl Dialog {
                 .as_ref()
                 .is_some_and(|settings| settings.vault_key.is_none()),
             EmbeddingEndpoint | EmbeddingModel => state.embedding_fields(store).2.is_none(),
-            FolderSync => self.request.is_none(),
+            FolderSync => editable && self.request.is_none(),
             TerminalChatProfile | CodeAnalysisProfile => {
                 let role = if setting == TerminalChatProfile {
                     Role::Text
@@ -984,7 +1019,10 @@ impl Dialog {
         self.manual_source = true;
     }
     pub(super) fn new(profile: PathBuf) -> Self {
+        let mut managed = managed::Models::default();
+        managed.load_default_marker(&profile);
         Self {
+            managed,
             cache: Cache::new(profile.clone()),
             profile_dir: profile,
             runtime_downloads_allowed: true,
@@ -1004,11 +1042,22 @@ impl Dialog {
         self.hf.install_model_catalog(catalog);
     }
 
+    pub(super) fn embedding_inventory_loading(&self) -> bool {
+        self.request.is_some() || self.policy_embedding_load.is_some()
+    }
+
+    pub(super) fn embedding_inventory_ready(&self) -> bool {
+        !self.embedding_inventory_loading()
+            && self.managed_embedding_inventory_loaded
+            && self.policy_embeddings.is_some()
+    }
+
     pub(super) fn open_managed_models(&mut self) -> Task<Message> {
         if self.request.is_some() || self.backend_repair.is_some() {
             return Task::none();
         }
         self.close_default_menu();
+        self.managed_embedding_inventory_loaded = false;
         let managed = self.update_managed(managed::Message::Refresh);
         if self.policy_embedding_load.is_some() {
             return managed;
@@ -1067,13 +1116,18 @@ impl Dialog {
         matches!(self.online.review, Some(online::Review::Versions))
     }
 
-    pub(super) fn runtime_review_view(&self, can_request: bool) -> Option<Element<'_, Message>> {
+    pub(super) fn runtime_review_view(
+        &self,
+        can_request: bool,
+        navigation: &super::child_navigation::Navigation,
+    ) -> Option<Element<'_, Message>> {
         self.online.review_view(
             self.status.as_deref(),
             can_request,
             self.runtime_downloads_allowed,
             self.request.is_some(),
             self.managed.runtime_summary().0,
+            navigation,
         )
     }
 
@@ -1115,8 +1169,16 @@ impl Dialog {
         setting: super::search::ManagedSetting,
         editable: bool,
         ai_enabled: bool,
+        state: &State,
     ) -> bool {
-        use super::search::ManagedSetting::{ChooseFiles, CloseImport, OpenImport};
+        use super::search::ManagedSetting::{ChooseFiles, ClearDefault, CloseImport, OpenImport};
+        if setting == ClearDefault
+            && self
+                .installed_default(state.default_managed_model.as_deref())
+                .is_none()
+        {
+            return false;
+        }
         if matches!(setting, OpenImport | CloseImport | ChooseFiles)
             && !self.model_toolbar_visible()
         {
@@ -1176,7 +1238,10 @@ impl Dialog {
         {
             self.status = None;
         }
-        if setting == super::search::MlxSetting::Select && self.mlx.picker_needs_models() {
+        if setting == super::search::MlxSetting::Select
+            && self.request.is_none()
+            && self.mlx.picker_needs_models()
+        {
             self.update_mlx(mlx::Action::Refresh)
         } else {
             Task::none()
@@ -1845,6 +1910,9 @@ impl Dialog {
                 self.discard_stale_drafts(state);
                 self.clear_consent();
             }
+            Message::RefreshEmbeddingModels if self.can_refresh_embedding_inventory(true) => {
+                return self.open_managed_models();
+            }
             Message::PolicyEmbeddingsLoaded(models) => {
                 self.policy_embedding_load = None;
                 self.policy_embeddings = Some(models);
@@ -1896,6 +1964,19 @@ impl Dialog {
                         Some("Enter a unique store name. Up to 32 stores are supported.".into());
                 }
             }
+            Message::NavigateKnowledgeStore(index)
+                if index < state.stores.len() && self.knowledge_navigation_open() =>
+            {
+                if self.selected != Some(index) {
+                    self.select_store(Some(index));
+                    return self.load_source_results(state);
+                }
+            }
+            Message::NavigateKnowledgeSource(index, row, modifiers)
+                if self.selected == Some(index) && self.knowledge_navigation_open() =>
+            {
+                self.select_knowledge_source(state, index, row, modifiers);
+            }
             Message::SelectStore(index) if index < state.stores.len() => {
                 self.select_store(Some(index));
                 return self.load_source_results(state);
@@ -1905,21 +1986,12 @@ impl Dialog {
                 return self.load_source_results(state);
             }
             Message::SelectKnowledgeSource(index, kind, path) if self.selected == Some(index) => {
-                let row = (kind, path);
-                if let Some(store) = state.stores.get(index) {
-                    let visible: Vec<_> = store.source_keys().collect();
-                    if visible.contains(&row) {
-                        self.source_removal = None;
-                        self.source_sync_editor = None;
-                        crate::input::select_row(
-                            &mut self.selected_sources,
-                            &mut self.source_anchor,
-                            row,
-                            &visible,
-                            self.selection_modifiers,
-                        );
-                    }
-                }
+                self.select_knowledge_source(
+                    state,
+                    index,
+                    Some((kind, path)),
+                    self.selection_modifiers,
+                );
             }
             Message::ConfigureStore(field, value) => {
                 let defaults = state.default_embedding();
@@ -1987,8 +2059,10 @@ impl Dialog {
                     store.autonomous_enabled = enabled;
                 }
             }
-            Message::ConfirmRemove(value) => self.confirm_remove = value,
-            Message::RemoveStore if self.confirm_remove => {
+            Message::ConfirmRemove(value) if !value || self.knowledge_navigation_open() => {
+                self.confirm_remove = value
+            }
+            Message::RemoveStore if self.confirm_remove && self.knowledge_navigation_open() => {
                 if let Some(index) = self.selected.filter(|&index| index < state.stores.len()) {
                     state.stores.remove(index);
                     self.discard_stale_drafts(state);
@@ -2456,7 +2530,7 @@ impl Dialog {
                 if matches!(
                     self.source_picker,
                     Some(KnowledgeSourcePicker::InitialFolder)
-                ) =>
+                ) && !self.busy() =>
             {
                 if let Some(review) = &self.folder_review
                     && can_approve_folder_review(review)
@@ -2470,7 +2544,7 @@ impl Dialog {
                     }
                 }
             }
-            Message::ApproveFolder if !self.knowledge_source_picker_open() => {
+            Message::ApproveFolder if self.knowledge_navigation_open() => {
                 if let Some(review) = &self.folder_review
                     && let Some(store) = self.selected.and_then(|index| state.stores.get_mut(index))
                 {
@@ -3008,14 +3082,12 @@ impl Dialog {
                         mlx,
                         notice,
                     }) => {
+                        self.managed_embedding_inventory_loaded = true;
                         let offer_backend = self.managed.configuring();
                         self.managed.set_active_package(active_package);
-                        let (default, status) = match default {
-                            Ok(default) => (Some(default), notice),
-                            Err(error) => (
-                                None,
-                                format!("{notice}. Could not read the default model ({error})."),
-                            ),
+                        let (default, default_error) = match default {
+                            Ok(default) => (Some(default), None),
+                            Err(error) => (None, Some(error)),
                         };
                         self.managed.set_models(
                             models,
@@ -3023,16 +3095,23 @@ impl Dialog {
                             state.default_managed_model.as_deref(),
                             &self.profile_dir,
                         );
-                        let status = match mlx {
+                        let mlx_error = match mlx {
                             Some(Ok(output)) => {
                                 self.mlx.finish(output, &self.profile_dir);
-                                status
+                                None
                             }
-                            Some(Err(error)) => {
-                                format!("{status}. Could not read the MLX inventory ({error}).")
-                            }
-                            None => status,
+                            Some(Err(error)) => Some(error),
+                            None => None,
                         };
+                        let mut status = notice.unwrap_or_else(|| self.installed_model_summary());
+                        if let Some(error) = default_error {
+                            status =
+                                format!("{status}. Could not read the default model ({error}).");
+                        }
+                        if let Some(error) = mlx_error {
+                            status =
+                                format!("{status}. Could not read the MLX inventory ({error}).");
+                        }
                         self.preselect_installed_default(state.default_managed_model.as_deref());
                         if offer_backend {
                             self.managed.offer_matching_backend();
@@ -3454,6 +3533,39 @@ impl Dialog {
         }
     }
 
+    pub(super) fn active_request_generation(&self) -> Option<u64> {
+        self.request.as_ref().map(|_| self.generation)
+    }
+
+    pub(super) fn inventory_request_generation(&self) -> Option<u64> {
+        self.active_request_generation()
+            .filter(|generation| self.inventory_generation == Some(*generation))
+    }
+
+    pub(super) fn inventory_completion(&self, message: &Message) -> Option<(u64, bool)> {
+        match message {
+            Message::Finished(generation, result)
+                if self.inventory_request_generation() == Some(*generation) =>
+            {
+                Some((
+                    *generation,
+                    matches!(
+                        result,
+                        Ok(Output::ManagedModels { .. }
+                            | Output::Mlx(mlx::ResultValue::Snapshot(..)))
+                    ),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn mark_inventory_request(&mut self, previous: Option<u64>) {
+        if self.active_request_generation() != previous {
+            self.inventory_generation = self.active_request_generation();
+        }
+    }
+
     fn receive<T: Send + 'static>(
         &mut self,
         reply: async_channel::Receiver<Result<T, String>>,
@@ -3462,6 +3574,7 @@ impl Dialog {
         output: impl FnOnce(T) -> Output + Send + 'static,
     ) -> Task<Message> {
         self.generation = self.generation.wrapping_add(1);
+        self.inventory_generation = None;
         self.request = Some(request);
         self.status = Some(status.into());
         let generation = self.generation;
@@ -3478,6 +3591,7 @@ impl Dialog {
     }
 
     fn cancel(&mut self) {
+        self.inventory_generation = None;
         if let Some(Request::Runtime { cancel, .. }) = &self.request {
             cancel.request();
             self.status = Some("Managed model operation cancellation requested.".into());
@@ -3687,6 +3801,7 @@ impl Dialog {
         self.selected_sources.clear();
         self.source_sync_editor = None;
         self.source_anchor = None;
+        self.source_lead = None;
         self.source_removal = None;
         self.close_knowledge_source_picker();
         self.close_knowledge_settings();
@@ -3736,6 +3851,7 @@ impl Dialog {
         }
         self.selected_sources.clear();
         self.source_anchor = None;
+        self.source_lead = None;
         self.source_sync_editor = None;
         self.file_size = None;
         self.folder_advanced = None;
@@ -3897,17 +4013,25 @@ impl Dialog {
         }
         let models_page = matches!(page, Page::Models { .. });
         let preferences_page = matches!(page, Page::Preferences(..));
-        let mark_progress = |control, content: Element<'a, Message>| {
+        let knowledge_page = matches!(page, Page::Knowledge(..));
+        let mark_progress = |control, label, message: Message| {
+            let content = button(label).on_press(message.clone());
             if models_page && self.runtime_request_active() {
-                reveal.action(Setting::Control(control), content)
+                reveal.button(Setting::Control(control), content, Some(message))
+            } else if models_page || preferences_page || knowledge_page {
+                dialog_design::keyboard_table::action(content.into(), Some(message), true)
             } else {
-                content
+                content.into()
             }
         };
         let progress = row![
             self.status
                 .as_ref()
-                .filter(|_| !preferences_page || self.request.is_some())
+                .filter(|_| !preferences_page
+                    || self.request.is_some()
+                    || reveal.setting
+                        == Some(Setting::LocalPreference(LocalPreference::EmbeddingSource))
+                        && !self.managed_embedding_inventory_loaded)
                 .map(|status| {
                     container(scrollable(
                         text(status.as_str()).wrapping(text::Wrapping::WordOrGlyph),
@@ -3919,13 +4043,13 @@ impl Dialog {
                 && !(matches!(page, Page::Knowledge(..)) && self.source_request()))
             .then(|| mark_progress(
                 Control::CancelRuntimeRequest,
-                button("Cancel request").on_press(Message::Cancel).into()
+                "Cancel request",
+                Message::Cancel
             )),
             self.online.can_pause().then(|| mark_progress(
                 Control::PauseRuntimeDownload,
-                button("Pause download")
-                    .on_press(Message::PauseRuntimeDownload)
-                    .into(),
+                "Pause download",
+                Message::PauseRuntimeDownload,
             )),
             self.online.progress.map(|progress| text(format!(
                 "{} / {} MiB",
@@ -3939,7 +4063,8 @@ impl Dialog {
         if models_page && let Some(repair) = &self.backend_repair {
             return column![
                 self.backend_repair_view(repair, can_edit, can_request, reveal),
-                progress
+                // Keep the repair viewport stable while status and cancellation controls change.
+                container(progress).height(48),
             ]
             .spacing(10)
             .into();
@@ -3957,19 +4082,18 @@ impl Dialog {
             .as_ref()
             .is_some_and(|models| models.unavailable)
         {
-            let refresh = button("Refresh embedding models")
-                .style(button::secondary)
-                .on_press_maybe(
-                    self.can_refresh_embedding_inventory(editable)
-                        .then_some(Message::Managed(managed::Message::Refresh)),
-                );
+            let message = self
+                .can_refresh_embedding_inventory(editable)
+                .then_some(Message::RefreshEmbeddingModels);
+            let refresh = button("Refresh embedding models").style(button::secondary);
             let refresh = if preferences_page {
-                reveal.action(
+                reveal.button(
                     Setting::LocalPreference(LocalPreference::RefreshEmbeddingModels),
                     refresh,
+                    message,
                 )
             } else {
-                refresh.into()
+                refresh.on_press_maybe(message).into()
             };
             Some(
                 row![
@@ -3989,31 +4113,40 @@ impl Dialog {
                 tokens,
                 hints,
                 setup_available,
-            } => scrollable(self.models_view(
-                state,
-                can_edit,
-                can_request,
-                tokens,
-                (hints, setup_available),
-                reveal,
-            ))
-            .id(reveal.viewport.clone())
-            .spacing(6)
+            } => container(
+                scrollable(self.models_view(
+                    state,
+                    can_edit,
+                    can_request,
+                    tokens,
+                    (hints, setup_available),
+                    reveal,
+                ))
+                .id(reveal.viewport.clone())
+                .spacing(6)
+                .height(Length::Fill),
+            )
+            .id(reveal.content_scope.clone())
             .height(Length::Fill)
             .into(),
-            Page::Knowledge(hints, models) => responsive(move |size| {
-                scrollable(self.knowledge_view(
-                    state,
-                    (can_edit, can_request),
-                    (hints, models),
-                    reveal,
-                    size.height,
-                ))
+            Page::Knowledge(hints, models) => container(responsive(move |size| {
+                scrollable(
+                    container(self.knowledge_view(
+                        state,
+                        (can_edit, can_request),
+                        (hints, models),
+                        reveal,
+                        size.height,
+                    ))
+                    .padding([2, 0]),
+                )
                 .id(reveal.viewport.clone())
                 .spacing(6)
                 .height(Length::Fill)
                 .into()
-            })
+            }))
+            .id(reveal.content_scope.clone())
+            .height(Length::Fill)
             .into(),
             Page::Preferences(section, tokens) => match section {
                 LocalSection::Roles => profile_roles(state, profiles, can_edit, reveal),
@@ -4025,14 +4158,22 @@ impl Dialog {
                         self.runtime_update_status.as_deref(),
                         reveal,
                     ),
-                    embedding_preference(state, reveal, self.embedding_options(), can_edit),
+                    embedding_preference(
+                        state,
+                        reveal,
+                        self.embedding_options(),
+                        can_edit,
+                        self.embedding_inventory_ready()
+                    ),
                 ]
                 .spacing(14)
                 .into(),
                 LocalSection::HuggingFace if self.model_downloads_allowed => {
-                    let (access, _) = self
-                        .hf
-                        .access_picker(can_request && self.runtime_removal.is_none(), tokens);
+                    let (access, _) = self.hf.access_picker(
+                        can_request && self.runtime_removal.is_none(),
+                        tokens,
+                        reveal.control_id(Setting::LocalPreference(LocalPreference::HubAccess)),
+                    );
                     column![
                         reveal.action(
                             Setting::LocalPreference(LocalPreference::HubAccess),
@@ -4063,23 +4204,27 @@ impl Dialog {
         reveal: &Reveal,
     ) -> Element<'a, Message> {
         use super::search::{Control::*, Setting};
-        let action = |control, button| reveal.action(Setting::Control(control), button);
+        let action =
+            |control, button, message| reveal.button(Setting::Control(control), button, message);
         let endpoint = Setting::Control(LocalEndpoint);
-        let models = pick_list(self.models.as_slice(), self.model.as_ref(), Message::Model)
-            .placeholder("Select an installed model")
-            .width(Length::Fill)
-            .dismiss_on_escape();
+        let models: Element<'_, Message> = if can_edit && !self.models.is_empty() {
+            pick_list(self.models.as_slice(), self.model.as_ref(), Message::Model)
+                .placeholder("Select an installed model")
+                .width(Length::Fill)
+                .keyboard_navigation(reveal.control_id(Setting::Control(InstalledModel)))
+                .dismiss_on_escape()
+        } else {
+            text(self.model.as_deref().unwrap_or("Select an installed model")).into()
+        };
         let local_service = column![
             text("Local model service").size(17),
             text("Discover models from an explicitly configured service already running on this computer.").size(13),
             reveal.wrap(endpoint, field("Local endpoint", reveal.input(endpoint, can_edit,
                 text_input("Numeric loopback address and port", &state.endpoint).on_input(Message::Endpoint)))),
             row![
-                action(RefreshModels, button("Refresh").on_press_maybe(can_request.then_some(Message::Discover))),
+                action(RefreshModels, button("Refresh"), can_request.then_some(Message::Discover)),
                 reveal.wrap(Setting::Control(InstalledModel), models),
-                action(TestModel, button("Test model").on_press_maybe(
-                    (can_request && self.model.is_some()).then_some(Message::TestModel)
-                )),
+                action(TestModel, button("Test model"), (can_request && self.model.is_some()).then_some(Message::TestModel)),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -4102,21 +4247,12 @@ impl Dialog {
             text("Local runtimes").size(17),
             self.runtime_table(),
             row![
-                action(runtime_action, dialog_design::secondary_action(runtime_label)
-                    .on_press_maybe((can_request && self.runtime_removal.is_none()).then_some(Message::OpenStableRuntimeReview)),
-                ),
-                action(RuntimeVersionsEntry, dialog_design::secondary_action("Other versions…")
-                    .on_press_maybe((can_request && self.runtime_downloads_allowed && self.runtime_removal.is_none())
+                action(runtime_action, dialog_design::secondary_action(runtime_label), (can_request && self.runtime_removal.is_none()).then_some(Message::OpenStableRuntimeReview)),
+                action(RuntimeVersionsEntry, dialog_design::secondary_action("Other versions…"), (can_request && self.runtime_downloads_allowed && self.runtime_removal.is_none())
                         .then_some(Message::OpenRuntimeVersions)),
-                ),
-                action(package_action, dialog_design::secondary_action(package_label)
-                    .on_press_maybe(can_edit.then_some(Message::ToggleOfflineRuntime)),
-                ),
-                action(RemoveRuntime, dialog_design::secondary_action("Remove installed runtime…")
-                    .on_press_maybe(
-                        (can_edit && installed && self.runtime_removal.is_none() && !self.mlx.runtime_removal_open())
-                            .then_some(Message::ReviewRuntimeRemoval),
-                    )),
+                action(package_action, dialog_design::secondary_action(package_label), can_edit.then_some(Message::ToggleOfflineRuntime)),
+                action(RemoveRuntime, dialog_design::secondary_action("Remove installed runtime…"), (can_edit && installed && self.runtime_removal.is_none() && !self.mlx.runtime_removal_open())
+                            .then_some(Message::ReviewRuntimeRemoval)),
             ]
             .spacing(8)
             .wrap(),
@@ -4124,10 +4260,8 @@ impl Dialog {
                 text("Offline llama.cpp runtime package").size(17),
                 text("Enter the absolute paths to the stable runtime index, its detached signature and the package ZIP.").size(13),
                 self.runtime_fields(can_edit, reveal),
-                action(InstallRuntime, button("Install signed runtime").on_press_maybe(
-                    (can_request && self.runtime_removal.is_none() && self.runtime_paths_ready())
-                        .then_some(Message::ImportRuntime),
-                )),
+                action(InstallRuntime, button("Install signed runtime"), (can_request && self.runtime_removal.is_none() && self.runtime_paths_ready())
+                        .then_some(Message::ImportRuntime)),
             ].spacing(8)),
             (!self.runtime_downloads_allowed)
                 .then(|| text(crate::clipboard_policy::AI_RUNTIME_DOWNLOADS_DISABLED).size(13)),
@@ -4137,11 +4271,9 @@ impl Dialog {
                     .wrapping(text::Wrapping::WordOrGlyph),
                 row![
                     action(CancelRuntimeRemoval, button("Cancel")
-                        .style(button::secondary)
-                        .on_press_maybe(can_edit.then_some(Message::CancelRuntimeRemoval))),
+                        .style(button::secondary), can_edit.then_some(Message::CancelRuntimeRemoval)),
                     action(ConfirmRuntimeRemoval, button("Remove runtime")
-                        .style(button::danger)
-                        .on_press_maybe(can_edit.then_some(Message::ConfirmRuntimeRemoval))),
+                        .style(button::danger), can_edit.then_some(Message::ConfirmRuntimeRemoval)),
                 ]
                 .spacing(8),
             ]
@@ -4258,14 +4390,22 @@ impl Dialog {
                         text(hint.details())
                             .size(13)
                             .wrapping(text::Wrapping::WordOrGlyph),
-                        target.map(|target| button(
-                            text(format!("Review for {target}…"))
-                                .wrapping(text::Wrapping::WordOrGlyph)
-                        )
-                        .on_press_maybe(
-                            can_request
-                                .then(|| Message::ReviewJavaModel(hint.kind(), hint.id.clone()))
-                        )),
+                        target.map(|target| {
+                            let setting =
+                                super::search::Setting::ImportedJavaModel(hint.search_key(index));
+                            let message = can_request
+                                .then(|| Message::ReviewJavaModel(hint.kind(), hint.id.clone()));
+                            reveal.keyboard_action(
+                                setting,
+                                button(
+                                    text(format!("Review for {target}…"))
+                                        .wrapping(text::Wrapping::WordOrGlyph),
+                                )
+                                .on_press_maybe(message.clone()),
+                                message,
+                                true,
+                            )
+                        }),
                     ]
                     .spacing(4),
                 ),
@@ -4303,21 +4443,20 @@ impl Dialog {
             .into()
         };
         let actions = row![
-            reveal.action(
+            reveal.button(
                 Setting::Control(Control::CloseRuntimeRepair),
                 button(if repair.installed {
                     "Return to model"
                 } else {
                     "Cancel repair"
                 })
-                .style(button::secondary)
-                .on_press_maybe(can_edit.then_some(Message::CloseBackendRepair))
+                .style(button::secondary),
+                Some(Message::CloseBackendRepair),
             ),
-            (!repair.installed).then(|| reveal.action(
+            (!repair.installed).then(|| reveal.button(
                 Setting::Control(Control::InstallRuntime),
-                button("Install matching signed runtime").on_press_maybe(
-                    (can_request && self.runtime_paths_ready()).then_some(Message::ImportRuntime),
-                )
+                button("Install matching signed runtime"),
+                (can_request && self.runtime_paths_ready()).then_some(Message::ImportRuntime),
             )),
         ]
         .spacing(8);
@@ -4329,9 +4468,13 @@ impl Dialog {
                 repair.required
             )),
             actions,
-            scrollable(body)
-                .id(reveal.viewport.clone())
-                .height(Length::Fill),
+            container(
+                scrollable(body)
+                    .id(reveal.viewport.clone())
+                    .height(Length::Fill)
+            )
+            .id(reveal.content_scope.clone())
+            .height(Length::Fill),
         ]
         .spacing(10)
         .height(Length::Fill)
@@ -4417,46 +4560,42 @@ impl Dialog {
                 )
             )
             .width(300)),
-            reveal.action(
+            reveal.button(
                 Setting::Knowledge(Create),
-                dialog_design::secondary_action("Create knowledge store").on_press_maybe(
-                    can_review.then_some(if importing_store {
-                        Message::CreateStore
-                    } else {
-                        Message::KnowledgeSettings(knowledge_settings::Action::Open {
-                            create: true,
-                        })
-                    })
-                )
+                dialog_design::secondary_action("Create knowledge store"),
+                can_review.then_some(if importing_store {
+                    Message::CreateStore
+                } else {
+                    Message::KnowledgeSettings(knowledge_settings::Action::Open { create: true })
+                })
             ),
             self.java_store_origin.as_ref().map(|_| {
-                dialog_design::secondary_action("Cancel Java store review")
-                    .on_press(Message::CancelJavaKnowledgeStore)
+                super::child_navigation::action(
+                    dialog_design::secondary_action("Cancel Java store review"),
+                    Some(Message::CancelJavaKnowledgeStore),
+                )
             }),
-            reveal.inventory_action(
-                InventoryAction::ConfigureStore,
-                dialog_design::secondary_action("Configure").on_press_maybe(
-                    can_configure.then_some(Message::KnowledgeSettings(
-                        knowledge_settings::Action::Open { create: false }
-                    ))
-                ),
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::ConfigureStore)),
+                dialog_design::secondary_action("Configure"),
+                can_configure.then_some(Message::KnowledgeSettings(
+                    knowledge_settings::Action::Open { create: false }
+                ))
             ),
-            reveal.action(
+            reveal.button(
                 Setting::Knowledge(ReviewStoreRemoval),
-                dialog_design::secondary_action("Remove store…").on_press_maybe(
-                    (can_configure && !self.confirm_remove).then_some(Message::ConfirmRemove(true))
-                )
+                dialog_design::secondary_action("Remove store…"),
+                (can_configure && !self.confirm_remove).then_some(Message::ConfirmRemove(true))
             ),
-            reveal.inventory_action(
-                InventoryAction::OpenTestSearch,
-                dialog_design::secondary_action("Test search").on_press_maybe(
-                    can_configure.then_some(Message::RevealKnowledgeSetting(TestQuery))
-                )
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::OpenTestSearch)),
+                dialog_design::secondary_action("Test search"),
+                can_configure.then_some(Message::RevealKnowledgeSetting(TestQuery))
             ),
-            reveal.inventory_action(
-                InventoryAction::Refresh,
-                dialog_design::secondary_action("Refresh")
-                    .on_press_maybe(can_configure.then_some(Message::RefreshKnowledgeInventory)),
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::Refresh)),
+                dialog_design::secondary_action("Refresh"),
+                can_configure.then_some(Message::RefreshKnowledgeInventory)
             ),
         ]
         .spacing(8)
@@ -4465,16 +4604,15 @@ impl Dialog {
         let removal = (selected.is_some() && self.confirm_remove).then(|| {
             row![
                 text("Remove this store from the profile? The source files stay on disk.").size(13),
-                reveal.action(
+                reveal.button(
                     Setting::Knowledge(ConfirmStoreRemoval),
-                    button("Remove store")
-                        .style(button::danger)
-                        .on_press(Message::RemoveStore),
+                    button("Remove store").style(button::danger),
+                    can_configure.then_some(Message::RemoveStore)
                 ),
-                reveal.action(
+                reveal.button(
                     Setting::Knowledge(CancelStoreRemoval),
-                    dialog_design::secondary_action("Cancel")
-                        .on_press(Message::ConfirmRemove(false)),
+                    dialog_design::secondary_action("Cancel"),
+                    Some(Message::ConfirmRemove(false))
                 ),
             ]
             .spacing(8)
@@ -4494,19 +4632,17 @@ impl Dialog {
                 )
             )
             .width(445),
-            reveal.action(
+            reveal.button(
                 Setting::Knowledge(AddFile),
-                dialog_design::secondary_action("Add file").on_press_maybe(
-                    (can_configure && backend_valid && !self.source.trim().is_empty())
-                        .then_some(Message::AddSource)
-                )
+                dialog_design::secondary_action("Add file"),
+                (can_configure && backend_valid && !self.source.trim().is_empty())
+                    .then_some(Message::AddSource)
             ),
-            reveal.action(
+            reveal.button(
                 Setting::Knowledge(ReviewFolder),
-                dialog_design::secondary_action("Review folder…").on_press_maybe(
-                    (can_configure && backend_valid && !self.source.trim().is_empty())
-                        .then_some(Message::ReviewFolder)
-                )
+                dialog_design::secondary_action("Review folder…"),
+                (can_configure && backend_valid && !self.source.trim().is_empty())
+                    .then_some(Message::ReviewFolder)
             ),
         ]
         .spacing(8)
@@ -4514,59 +4650,57 @@ impl Dialog {
         .wrap();
         let enter_path = self.manual_source;
         let mut source_actions = row![
-            reveal.inventory_action(
-                InventoryAction::AddFiles,
-                dialog_design::secondary_action("Add files…").on_press_maybe(
-                    (can_configure && backend_valid)
-                        .then_some(Message::PickNativeKnowledgeSources(SourceKind::File)),
-                )
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::AddFiles)),
+                dialog_design::secondary_action("Add files…"),
+                (can_configure && backend_valid)
+                    .then_some(Message::PickNativeKnowledgeSources(SourceKind::File)),
             ),
-            reveal.inventory_action(
-                InventoryAction::AddFolder,
-                dialog_design::secondary_action("Add folder…").on_press_maybe(
-                    (can_configure && backend_valid)
-                        .then_some(Message::PickNativeKnowledgeSources(SourceKind::Folder)),
-                )
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::AddFolder)),
+                dialog_design::secondary_action("Add folder…"),
+                (can_configure && backend_valid)
+                    .then_some(Message::PickNativeKnowledgeSources(SourceKind::Folder)),
             ),
-            reveal.action(
+            reveal.button(
                 Setting::Knowledge(Update),
-                dialog_design::secondary_action("Update now…").on_press_maybe(selected.and_then(
-                    |(index, store)| {
-                        (can_review
-                            && backend_valid
-                            && self.folder_review.is_none()
-                            && store.has_sources_for_update(&self.selected_sources))
-                        .then_some(Message::ReviewSourceUpdates(index))
-                    }
-                ))
+                dialog_design::secondary_action("Update now…"),
+                selected.and_then(|(index, store)| {
+                    (can_review
+                        && backend_valid
+                        && self.folder_review.is_none()
+                        && store.has_sources_for_update(&self.selected_sources))
+                    .then_some(Message::ReviewSourceUpdates(index))
+                })
             ),
-            reveal.inventory_action(
-                InventoryAction::CancelIndexing,
-                dialog_design::secondary_action("Cancel").on_press_maybe(
-                    (self.source_request()
-                        && self
-                            .source_work
-                            .as_ref()
-                            .is_some_and(|work| work.phase != SourcePhase::Cancelling))
-                    .then_some(Message::Cancel),
-                )
+            reveal.button(
+                Setting::Knowledge(Inventory(InventoryAction::CancelIndexing)),
+                dialog_design::secondary_action("Cancel"),
+                (self.source_request()
+                    && self
+                        .source_work
+                        .as_ref()
+                        .is_some_and(|work| work.phase != SourcePhase::Cancelling))
+                .then_some(Message::Cancel),
             ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         source_actions = source_actions.extend(self.source_actions(selected, can_review, reveal));
         let mut maintenance = row![
-            button(if enter_path {
-                "Hide path field"
-            } else {
-                "Enter path…"
-            })
-            .style(button::text)
-            .on_press_maybe(can_configure.then_some(Message::ToggleManualSource)),
-            reveal.action(
+            super::child_navigation::action(
+                button(if enter_path {
+                    "Hide path field"
+                } else {
+                    "Enter path…"
+                })
+                .style(button::text),
+                can_configure.then_some(Message::ToggleManualSource)
+            ),
+            reveal.button(
                 Setting::Knowledge(Rebuild),
-                dialog_design::secondary_action("Rebuild index")
-                    .on_press_maybe(can_index.then_some(Message::Index { rebuild: true }))
+                dialog_design::secondary_action("Rebuild index"),
+                can_index.then_some(Message::Index { rebuild: true })
             ),
         ]
         .spacing(8)
@@ -4574,10 +4708,10 @@ impl Dialog {
         let mut details = column![].spacing(10).width(Length::Fill);
         if let Some((store_index, store)) = selected {
             if self.approved_source_update(store).is_some() {
-                maintenance = maintenance.push(
-                    dialog_design::secondary_action("Index reviewed sources")
-                        .on_press_maybe(can_index.then_some(Message::IndexReviewed)),
-                );
+                maintenance = maintenance.push(super::child_navigation::action(
+                    dialog_design::secondary_action("Index reviewed sources"),
+                    can_index.then_some(Message::IndexReviewed),
+                ));
             }
             let (endpoint, model, managed) = state.embedding_fields(store);
             let qdrant_destination = store
@@ -4588,19 +4722,20 @@ impl Dialog {
             details = details
                 .push(text("Update uses the selected sources, or all enabled sources when the selection is empty. Rebuild replaces all enabled vectors.").size(13))
                 .push(self.folder_options.view(can_review, reveal).map(Message::FolderOptions))
-                .push(self.folder_review.as_deref().map(|review| folder_review_view(review, self.folder_review_page, reveal)))
+                .push(self.folder_review.as_deref().map(|review| folder_review_view(review, self.folder_review_page, reveal, can_review)))
                 .push(qdrant_destination.as_ref().map(|destination| {
                     text(format!("Source and query embeddings and opaque identifiers will be sent to {destination}."))
                         .wrapping(text::Wrapping::WordOrGlyph).size(13)
                 }))
-                .push(reveal.action(Setting::Knowledge(EmbeddingConsent), checkbox(self.consent_current())
+                .push(reveal.action(Setting::Knowledge(EmbeddingConsent), reveal.keyboard_action(Setting::Knowledge(EmbeddingConsent), checkbox(self.consent_current())
                     .label(match (managed.is_some(), store.qdrant.is_some()) {
                         (true, false) => "Allow this managed model to process these source excerpts and searches",
                         (false, false) => "Allow these source excerpts and searches to be sent to this local service",
                         (true, true) => "Allow this managed model to embed source excerpts and searches and send vectors to Qdrant",
                         (false, true) => "Allow this local service to embed source excerpts and searches and send vectors to Qdrant",
                     })
-                    .on_toggle_maybe(backend_valid.then_some(Message::Consent))))
+                    .on_toggle_maybe((can_review && backend_valid).then_some(Message::Consent)),
+                    (can_review && backend_valid).then_some(Message::Consent(!self.consent_current())), false)))
                 .push(managed.is_none().then(|| text("Use a local embedding model you trust. The selected service can forward requests.").size(13)))
                 .push(store.has_automatic_sources().then(|| {
                     let destination = managed.map_or_else(
@@ -4620,17 +4755,15 @@ impl Dialog {
                             text(format!("Automatic indexing will send source embeddings and opaque identifiers to {destination}."))
                                 .wrapping(text::Wrapping::WordOrGlyph).size(13)
                         }),
-                        (!approved || store.qdrant.is_some() && !store.automatic_qdrant_expanded).then(|| reveal.action(
-                            Setting::Knowledge(if approved { AutomaticQdrantCapacity } else { AutomaticEmbeddingApproval }),
-                            button(if approved {
+                        (!approved || store.qdrant.is_some() && !store.automatic_qdrant_expanded).then(|| reveal.button(Setting::Knowledge(if approved { AutomaticQdrantCapacity } else { AutomaticEmbeddingApproval }), button(if approved {
                                 "Review automatic Qdrant capacity…"
                             } else if store.qdrant.is_some() {
                                 "Approve automatic embedding and Qdrant destinations"
                             } else {
                                 "Approve automatic embedding destination"
                             })
-                            .on_press_maybe((can_request && model_available)
-                                .then_some(Message::ApproveAutomaticEmbedding(store_index))))),
+                            , (can_request && model_available)
+                                .then_some(Message::ApproveAutomaticEmbedding(store_index)))),
                         approved.then(|| text(self.automatic_status.get(&store.name)
                             .map_or("Automatic sync checks each store in turn and pauses during edits.", |status| status.summary.as_str()))
                             .wrapping(text::Wrapping::WordOrGlyph).size(13)),
@@ -4639,10 +4772,8 @@ impl Dialog {
                 .push(text("Terminal AI chat and code analysis ask separately before embedding a query and show retrieved excerpts before sending the request.").size(13))
                 .push(text("Saved indexes can be searched again after reopening. Updating changed settings takes effect after Save.").size(13))
                 .push(row![
-                    reveal.knowledge_input(TestQuery, can_review, text_input("Test search", &self.query).on_input(Message::Query)),
-                    reveal.action(Setting::Knowledge(TestSearch), button("Search").on_press_maybe(
-                        (can_index && !self.query.trim().is_empty()).then_some(Message::Search),
-                    ))
+                    reveal.knowledge_input(TestQuery, can_review, text_input("Test search", &self.query).on_input_maybe(can_review.then_some(Message::Query))),
+                    reveal.button(Setting::Knowledge(TestSearch), button("Search"), (can_index && !self.query.trim().is_empty()).then_some(Message::Search),)
                 ].spacing(8));
             for hit in &self.hits {
                 details = details.push(text(hit.as_str()).wrapping(text::Wrapping::WordOrGlyph));
@@ -4652,11 +4783,11 @@ impl Dialog {
         column![
             text("Build and search knowledge stores from reviewed files and folders.").size(13),
             text("Knowledge stores").size(15),
-            self.store_inventory(state, stores_height),
+            self.store_inventory(state, stores_height, can_review),
             create,
             removal,
             text("Sources").size(15),
-            self.source_inventory(state, selected, sources_height),
+            self.source_inventory(state, selected, sources_height, can_review),
             source_actions.wrap(),
             maintenance.wrap(),
             enter_path.then_some(source_path),
@@ -4696,7 +4827,8 @@ impl Dialog {
                     store.sources.len()
                 ))
                 .wrapping(text::Wrapping::WordOrGlyph),
-                button("Review store…").on_press_maybe(
+                super::child_navigation::action(
+                    button("Review store…"),
                     can_review.then(|| Message::ReviewJavaKnowledgeStore(store.id.clone()))
                 ),
             ]
@@ -4802,12 +4934,15 @@ impl Dialog {
                             .size(13)
                             .wrapping(text::Wrapping::WordOrGlyph)),
                             (review_origin == native_origin && native_origin.is_some()).then(
-                                || button("Review source…").on_press_maybe(can_review.then(|| {
-                                    Message::ReviewJavaKnowledgeSource(
-                                        store.id.clone(),
-                                        source.id.clone(),
-                                    )
-                                }))
+                                || super::child_navigation::action(
+                                    button("Review source…"),
+                                    can_review.then(|| {
+                                        Message::ReviewJavaKnowledgeSource(
+                                            store.id.clone(),
+                                            source.id.clone(),
+                                        )
+                                    })
+                                )
                             ),
                         ]
                         .spacing(4),
@@ -4834,9 +4969,11 @@ fn folder_review_view<'a>(
     review: &'a folder::Review,
     page: usize,
     reveal: &Reveal,
+    editable: bool,
 ) -> Element<'a, Message> {
     use super::search::{KnowledgeSetting::*, Setting};
-    let action = |setting, button| reveal.action(Setting::Knowledge(setting), button);
+    let action =
+        |setting, button, message| reveal.button(Setting::Knowledge(setting), button, message);
     let pages = folder_review_pages(review);
     let rows = review
         .rows
@@ -4892,9 +5029,9 @@ fn folder_review_view<'a>(
             .size(13)),
         reveal.wrap(Setting::Knowledge(FolderReviewSummary), text(summary).wrapping(text::Wrapping::WordOrGlyph)),
         (pages > 1).then(|| row![
-            action(FolderReviewPrevious, button("Previous page").on_press_maybe((page > 0).then(|| Message::FolderReviewPage(page - 1)))),
+            action(FolderReviewPrevious, button("Previous page"), (page > 0).then(|| Message::FolderReviewPage(page - 1))),
             text(format!("{} of {pages}", page + 1)),
-            action(FolderReviewNext, button("Next page").on_press_maybe((page + 1 < pages).then_some(Message::FolderReviewPage(page + 1)))),
+            action(FolderReviewNext, button("Next page"), (page + 1 < pages).then_some(Message::FolderReviewPage(page + 1))),
         ].spacing(8).align_y(Alignment::Center)),
         (!review.rows.is_empty()).then(|| scrollable(rows).height(150)),
         text(
@@ -4902,9 +5039,9 @@ fn folder_review_view<'a>(
         )
         .size(13),
         row![
-            action(FolderReviewApprove, button("Approve folder files")
-                .on_press_maybe(can_approve_folder_review(review).then_some(Message::ApproveFolder))),
-            action(FolderReviewDiscard, button("Discard review").on_press(Message::DiscardFolderReview)),
+            action(FolderReviewApprove, button("Approve folder files"),
+                (editable && can_approve_folder_review(review)).then_some(Message::ApproveFolder)),
+            action(FolderReviewDiscard, button("Discard review"), Some(Message::DiscardFolderReview)),
         ]
         .spacing(8)
         .wrap(),
@@ -5173,6 +5310,7 @@ fn embedding_preference(
     reveal: &Reveal,
     models: Vec<EmbeddingChoice>,
     editable: bool,
+    inventory_loaded: bool,
 ) -> Element<'static, Message> {
     use super::search::LocalPreference;
     preference_field(
@@ -5184,7 +5322,8 @@ fn embedding_preference(
                     models,
                     state.managed_embedding.as_deref(),
                     EmbeddingScope::Default,
-                    editable
+                    editable && inventory_loaded,
+                    reveal.control_id(Setting::LocalPreference(LocalPreference::EmbeddingSource)),
                 ),
             ),
             state.uses_manual_embedding().then(|| {
@@ -5223,6 +5362,9 @@ fn runtime_preferences(
             Message::RuntimeUpdateMode,
         )
         .width(Length::Fill)
+        .keyboard_navigation(reveal.control_id(Setting::LocalPreference(
+            LocalPreference::RuntimeUpdatePolicy,
+        )))
         .dismiss_on_escape()
     } else {
         text(settings.mode.to_string()).into()
@@ -5234,6 +5376,9 @@ fn runtime_preferences(
             Message::RuntimeUpdateBackend,
         )
         .width(Length::Fill)
+        .keyboard_navigation(
+            reveal.control_id(Setting::LocalPreference(LocalPreference::RuntimeBackend)),
+        )
         .dismiss_on_escape()
     } else {
         text(settings.backend.to_string()).into()
@@ -5301,6 +5446,14 @@ struct PolicyEmbedding {
 }
 
 impl PolicyEmbeddings {
+    #[cfg(test)]
+    pub(in crate::ai_manager) fn unavailable_fixture() -> Self {
+        Self {
+            unavailable: true,
+            ..Self::default()
+        }
+    }
+
     fn load(root: &Path, cancelled: &AtomicBool) -> Self {
         let policy = ClipboardPolicy::load();
         let mut inventory = Self {
@@ -5343,6 +5496,7 @@ fn embedding_picker(
     selected_id: Option<&str>,
     scope: EmbeddingScope,
     editable: bool,
+    control_id: iced::widget::Id,
 ) -> Element<'static, Message> {
     let selected = options
         .iter()
@@ -5361,6 +5515,7 @@ fn embedding_picker(
         pick_list(options, Some(selected), move |choice| {
             Message::EmbeddingSource(scope, choice.id)
         })
+        .keyboard_navigation(control_id)
         .width(Length::Fill)
         .dismiss_on_escape()
     } else {
@@ -6500,7 +6655,16 @@ mod tests {
                     [Target::Setting(setting)]
                 );
                 let reveal = manager.update(ManagerMessage::SearchChoose);
-                assert!(iced_runtime::task::into_stream(reveal).is_none());
+                // Revealing a progress action may move focus but must not start work.
+                use iced::futures::{StreamExt, executor::block_on};
+                let effects = iced_runtime::task::into_stream(reveal)
+                    .map(|stream| block_on(stream.collect::<Vec<_>>()))
+                    .unwrap_or_default();
+                assert!(
+                    effects
+                        .iter()
+                        .all(|effect| matches!(effect, iced_runtime::Action::Widget(_)))
+                );
                 assert_eq!(manager.page, ManagerPage::LocalModels);
                 assert_eq!(manager.revealed.setting, Some(setting));
                 assert_eq!(manager.local.backend_repair_open(), repair);

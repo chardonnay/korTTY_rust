@@ -10,6 +10,8 @@ use iced::{Alignment, Border, Element, Length};
 use crate::terminal_theme::Rgb;
 use crate::workspace::ToolIcon;
 
+mod navigation;
+
 use super::Message as Parent;
 use super::catalog::badges::{Badge, MAX_BADGES, Prepared, Style};
 
@@ -70,6 +72,7 @@ pub enum Message {
 }
 
 pub(super) struct Editor {
+    pub(super) controls: navigation::Controls,
     pub(super) source: Arc<Prepared>,
     library: Vec<Badge>,
     original_library_len: usize,
@@ -96,6 +99,7 @@ impl Editor {
         }
         let checked: BTreeSet<_> = source.first.iter().map(|badge| badge.id.clone()).collect();
         Self {
+            controls: navigation::Controls::default(),
             source,
             original_library_len: library.len(),
             library,
@@ -206,6 +210,14 @@ impl Editor {
         }
     }
 
+    pub(super) fn keyboard(
+        &self,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<iced::Task<Parent>> {
+        self.controls.keyboard(key, modifiers)
+    }
+
     pub(super) fn view(&self, foreground: Rgb) -> Element<'_, Parent> {
         let mut library = row![].spacing(8);
         for (index, badge) in self.library.iter().enumerate() {
@@ -220,7 +232,12 @@ impl Editor {
             ]
             .spacing(4)
             .align_y(Alignment::Center);
-            library = library.push(toggle);
+            library = library.push(self.controls.action(
+                &format!("badge:{}", badge.id),
+                toggle.into(),
+                Some(Parent::Badge(Message::Toggle(index, !checked))),
+                false,
+            ));
         }
         let mut symbols = row![].spacing(4);
         for (index, symbol) in SYMBOLS.iter().enumerate() {
@@ -232,7 +249,12 @@ impl Editor {
                 })
                 .padding(5)
                 .on_press(Parent::Badge(Message::Symbol(index)));
-            symbols = symbols.push(tooltip(button, symbol.title, tooltip::Position::Top));
+            symbols = symbols.push(self.controls.action(
+                &format!("symbol:{}", symbol.id),
+                tooltip(button, symbol.title, tooltip::Position::Top).into(),
+                Some(Parent::Badge(Message::Symbol(index))),
+                true,
+            ));
         }
         let mut components = row![].spacing(8);
         for (index, (title, value)) in ["Red", "Green", "Blue"]
@@ -243,9 +265,14 @@ impl Editor {
             components = components.push(
                 column![
                     text(title).size(12),
-                    slider(0..=255, value, move |value| Parent::Badge(
-                        Message::Component(index, value)
-                    )),
+                    self.controls.component(
+                        index,
+                        value,
+                        slider(0..=255, value, move |value| Parent::Badge(
+                            Message::Component(index, value)
+                        ))
+                        .into()
+                    ),
                 ]
                 .width(Length::Fill)
                 .spacing(3),
@@ -263,12 +290,15 @@ impl Editor {
             rule::horizontal(1),
             text("Custom badge · 30 symbols"),
             text_input("Badge name (up to 40 characters)", &self.name)
+                .id(self.controls.name.clone())
                 .on_input(|name| Parent::Badge(Message::Name(name))),
             row![
                 pick_list(Style::ALL, Some(self.style), |style| Parent::Badge(
                     Message::Style(style)
-                )),
+                ))
+                .keyboard_navigation(self.controls.style.clone()),
                 text_input("#RRGGBB", &self.color)
+                    .id(self.controls.color.clone())
                     .on_input(|color| Parent::Badge(Message::Color(color)))
                     .width(110),
                 swatch(self.rgb),
@@ -278,8 +308,14 @@ impl Editor {
             components,
             symbols.wrap(),
             preview,
-            button("Create and pin")
-                .on_press_maybe(self.can_create().then_some(Parent::Badge(Message::Create))),
+            self.controls.action(
+                "Create and pin",
+                button("Create and pin")
+                    .on_press_maybe(self.can_create().then_some(Parent::Badge(Message::Create)))
+                    .into(),
+                self.can_create().then_some(Parent::Badge(Message::Create)),
+                true
+            ),
         ]
         .spacing(10);
         if let Some(problem) = &self.problem {
@@ -304,29 +340,44 @@ impl Editor {
         footer = footer.push(
             row![
                 space::horizontal(),
-                button("Cancel").on_press(Parent::Dismiss),
-                button("Apply").on_press_maybe(self.can_apply().then_some(Parent::Confirm)),
+                self.controls.action(
+                    "Cancel",
+                    button("Cancel").on_press(Parent::Dismiss).into(),
+                    Some(Parent::Dismiss),
+                    true
+                ),
+                self.controls.action(
+                    "Apply",
+                    button("Apply")
+                        .on_press_maybe(self.can_apply().then_some(Parent::Confirm))
+                        .into(),
+                    self.can_apply().then_some(Parent::Confirm),
+                    true
+                ),
             ]
             .spacing(8),
         );
-        container(
-            column![
-                text("Badges").size(22),
-                text(format!(
-                    "Apply these badges to all {} selected logs",
-                    self.source.selected_count
-                )),
-                scrollable(body).height(Length::Fill),
-                footer,
-            ]
-            .spacing(12)
-            .padding(16)
-            .height(Length::Fill),
+        self.controls.root(
+            container(
+                column![
+                    text("Badges").size(22),
+                    text(format!(
+                        "Apply these badges to all {} selected logs",
+                        self.source.selected_count
+                    )),
+                    scrollable(body)
+                        .id(self.controls.scroll.clone())
+                        .height(Length::Fill),
+                    footer,
+                ]
+                .spacing(12)
+                .padding(16)
+                .height(Length::Fill),
+            )
+            .width(Length::Fill)
+            .max_width(560)
+            .style(container::bordered_box),
         )
-        .width(Length::Fill)
-        .max_width(560)
-        .style(container::bordered_box)
-        .into()
     }
 }
 

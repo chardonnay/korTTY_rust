@@ -22,10 +22,25 @@ pub(crate) fn reveal_nested_row<Message>(list: Id, inner: Id, row: Id) -> Task<M
 }
 
 pub(crate) fn reveal_focused<Message>(scope: Id, list: Id) -> Task<Message> {
+    iced_runtime::task::effect(iced_runtime::Action::widget(focused_operation(scope, list)))
+}
+
+/// Reveal a focused control in a table that can scroll along both axes.
+pub(crate) fn reveal_focused_in_table<Message>(scope: Id, list: Id) -> Task<Message> {
+    let mut reveal = Reveal::new(list, None);
+    reveal.focus_margin = 2.0;
+    reveal.both_axes = true;
+    reveal.horizontal_scrollbar_height = 12.0;
     iced_runtime::task::effect(iced_runtime::Action::widget(operation::scope(
-        scope,
-        Reveal::new(list, None),
+        scope, reveal,
     )))
+}
+
+pub(super) fn focused_operation(scope: Id, list: Id) -> Box<dyn Operation> {
+    let mut reveal = Reveal::new(list, None);
+    // Scroll offsets are rounded to pixels; keep the focused outline inside the clip.
+    reveal.focus_margin = 2.0;
+    Box::new(operation::scope(scope, reveal))
 }
 
 struct Reveal {
@@ -36,6 +51,8 @@ struct Reveal {
     inner: Option<Id>,
     inner_translation: Vector,
     horizontal_scrollbar_height: f32,
+    focus_margin: f32,
+    both_axes: bool,
 }
 
 impl Reveal {
@@ -48,6 +65,8 @@ impl Reveal {
             inner: None,
             inner_translation: Vector::ZERO,
             horizontal_scrollbar_height: 0.0,
+            focus_margin: 0.0,
+            both_axes: false,
         }
     }
 }
@@ -65,11 +84,14 @@ impl Operation for Reveal {
 
     fn focusable(
         &mut self,
-        _: Option<&Id>,
+        id: Option<&Id>,
         bounds: Rectangle,
         state: &mut dyn operation::Focusable,
     ) {
-        if self.row.is_none() && state.is_focused() {
+        // Search targets may identify a control inside a larger highlighted row.
+        if (self.row.is_none() && state.is_focused())
+            || (self.row.is_some() && id == self.row.as_ref())
+        {
             self.row_bounds = Some(bounds);
         }
     }
@@ -104,19 +126,46 @@ impl Operation for Reveal {
         } else {
             viewport.height
         };
+        let margin = self
+            .focus_margin
+            .min(((visible_height - row.height) / 2.0).max(0.0));
         let top = viewport.y + translation.y;
-        let offset = if row.y < top || row.height > visible_height {
-            row.y
-        } else if row.y + row.height > top + visible_height {
-            row.y + row.height - visible_height
+        let offset = if row.y < top + margin || row.height > visible_height {
+            Some(row.y - margin)
+        } else if row.y + row.height > top + visible_height - margin {
+            Some(row.y + row.height + margin - visible_height)
         } else {
-            return operation::Outcome::None;
+            None
         };
+        let horizontal = self
+            .both_axes
+            .then(|| {
+                let width = (viewport.width
+                    - if content.height > viewport.height {
+                        12.0
+                    } else {
+                        0.0
+                    })
+                .max(0.0);
+                let margin = self.focus_margin.min(((width - row.width) / 2.0).max(0.0));
+                let left = viewport.x + translation.x;
+                if row.x < left + margin || row.width > width {
+                    Some((row.x - margin - content.x).max(0.0))
+                } else if row.x + row.width > left + width - margin {
+                    Some((row.x + row.width + margin - width - content.x).max(0.0))
+                } else {
+                    None
+                }
+            })
+            .flatten();
+        if offset.is_none() && horizontal.is_none() {
+            return operation::Outcome::None;
+        }
         operation::Outcome::Chain(Box::new(operation::scrollable::scroll_to(
             self.list.clone(),
             operation::scrollable::AbsoluteOffset {
-                x: None,
-                y: Some((offset - content.y).max(0.0)),
+                x: horizontal,
+                y: offset.map(|offset| (offset - content.y).max(0.0)),
             },
         )))
     }

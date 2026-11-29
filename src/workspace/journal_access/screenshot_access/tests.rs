@@ -69,6 +69,88 @@ impl Drop for Fixture {
     }
 }
 
+#[test]
+fn selected_screenshot_keeps_a_timeline_and_scrollable_actions_after_wrapped_tools() {
+    use iced::advanced::widget::{Operation, operation};
+    use iced::{Font, Rectangle, Renderer, Size, Vector};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    struct Geometry {
+        target: iced::widget::Id,
+        timeline: Option<Rectangle>,
+        page_scrolls: bool,
+        width: f32,
+    }
+    impl Operation for Geometry {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&iced::widget::Id>,
+            bounds: Rectangle,
+            content: Rectangle,
+            _: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&self.target) {
+                self.timeline = Some(bounds);
+            } else if id.is_none()
+                && bounds.width > self.width - 70.0
+                && bounds.height > 100.0
+                && content.height > bounds.height + 20.0
+            {
+                self.page_scrolls = true;
+            }
+        }
+    }
+
+    let fixture = Fixture::new();
+    let file = fixture.0.join("journal.xml");
+    let xml = fs::read_to_string(&file).unwrap().replace(
+        "</screenshotFile>",
+        "</screenshotFile><logPart>1</logPart><logStartSeq>1</logStartSeq><logEndSeq>1</logEndSeq>\
+         <aiDescription>Reviewed screenshot with a saved analysis</aiDescription>\
+         <aiTags><tag>build</tag></aiTags><aiAnalysisModel>Local vision fixture</aiAnalysisModel>",
+    );
+    fs::write(file, xml).unwrap();
+    for size in [
+        Size::new(620.0, 400.0),
+        Size::new(760.0, 480.0),
+        Size::new(1120.0, 800.0),
+    ] {
+        let (mut workspace, _, id) = fixture.open(false);
+        send(&mut workspace, id, Message::SelectEntry(0, "screen".into()));
+        assert_eq!(viewer(&workspace, id).selected_entry, Some(0));
+        let target = viewer(&workspace, id).navigation.scroll_id();
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let mut ui = UserInterface::build(
+            workspace.journal_view(id).unwrap(),
+            size,
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut geometry = Geometry {
+            target,
+            timeline: None,
+            page_scrolls: false,
+            width: size.width,
+        };
+        ui.operate(&renderer, &mut geometry);
+        let timeline = geometry.timeline.expect("mounted timeline viewport");
+        assert!(
+            timeline.height >= 112.0,
+            "selected details must leave space for a screenshot row at {size:?}: {timeline:?}"
+        );
+        if size.height <= 480.0 {
+            assert!(
+                geometry.page_scrolls,
+                "selected details and screenshot actions must scroll below the wrapped tools"
+            );
+        }
+    }
+}
+
 fn viewer(workspace: &Workspace, id: window::Id) -> &Viewer {
     let Mode::Viewer(viewer) = &workspace.journals[&id].mode else {
         panic!("expected journal viewer");

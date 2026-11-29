@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use iced::advanced::graphics::text::Paragraph;
 use iced::advanced::text::{self as layout_text, Paragraph as _};
-use iced::widget::{Id, column, container, row, scrollable, space, text, text_input};
+use iced::widget::{column, container, row, space, text, text_input};
 use iced::{Alignment, Element, Font, Length, Pixels, Size};
 
 use crate::workspace::dialog_design::{header, number_input};
@@ -67,7 +67,7 @@ pub(crate) enum Kind {
 
 pub(super) fn window<'a>(
     fields: Element<'a, Message>,
-    viewport: Id,
+    navigation: &crate::ai_manager::child_navigation::Navigation,
     status: Option<&'a str>,
     save: Element<'a, Message>,
     cancel: Element<'a, Message>,
@@ -77,7 +77,7 @@ pub(super) fn window<'a>(
             .padding([12, 12])
             .width(Length::Fill)
             .style(header),
-        container(scrollable(fields).id(viewport).height(Length::Fill))
+        container(navigation.scroll(fields))
             .padding(FORM_PADDING)
             .width(Length::Fill)
             .height(Length::Fill),

@@ -606,16 +606,14 @@ impl Destination {
             }
             Self::Saved(review) => {
                 let source = run.binding.saved().ok_or(CHANGED)?;
-                let current = workspace.saved_swarm_connection(source, run.mode, true)?;
-                if key != Key::Saved(current.id) || source.directory != review.directory() {
+                workspace.saved_swarm_connection(source, run.mode, true)?;
+                if key != Key::Saved(source.reference.id) || source.directory != review.directory()
+                {
                     return Err(CHANGED.into());
                 }
                 let trust = crate::ssh_connection::trust_store().map_err(|_| CHANGED)?;
                 review
-                    .trust_snapshot(
-                        &crate::scheduler_window::ConnectionRef::from(&current),
-                        &trust,
-                    )
+                    .trust_snapshot(&source.reference, &trust)
                     .map_err(|error| error.to_string())?;
             }
         }

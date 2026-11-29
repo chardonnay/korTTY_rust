@@ -180,6 +180,56 @@ impl Workspace {
         })
     }
 
+    fn focused_logfile_instance(&self, id: window::Id) -> Option<window::Id> {
+        if self.logfiles.0.contains_key(&id) {
+            return Some(id);
+        }
+        let super::TabEntry::Tool(tool) = self.windows.get(&id)?.active_entry()? else {
+            return None;
+        };
+        matches!(tool.kind, Kind::LogfileManager | Kind::LogfileViewer).then_some(tool.instance)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn native_logfile_find_enabled(&self, id: window::Id) -> Option<bool> {
+        let instance = self.focused_logfile_instance(id)?;
+        self.logfiles.0.get(&instance).map(Window::search_available)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn native_logfile_find(&self, id: window::Id) -> Option<Task<Desktop>> {
+        self.focused_logfile_instance(id)?;
+        Some(
+            self.logfile_key(
+                id,
+                &iced::keyboard::Key::Character("f".into()),
+                Modifiers::LOGO,
+            )
+            .unwrap_or_else(Task::none),
+        )
+    }
+
+    pub(super) fn logfile_key(
+        &self,
+        id: window::Id,
+        key: &iced::keyboard::Key,
+        modifiers: Modifiers,
+    ) -> Option<Task<Desktop>> {
+        if self.owner_dialog(id).is_some()
+            || self.quick_connect_title(id).is_some()
+            || self.settings.title(id).is_some()
+            || self.ai_manager_title(id).is_some()
+        {
+            return None;
+        }
+        let instance = self.focused_logfile_instance(id)?;
+        self.logfiles
+            .0
+            .get(&instance)?
+            .keyboard(key, modifiers)
+            .map(|task| task.map(move |message| Desktop::Logfile(instance, message)))
+    }
+
     pub(super) fn logfile_modifiers(&mut self, window: window::Id, modifiers: Modifiers) {
         if let Some(tool) = self.logfiles.0.get_mut(&window) {
             tool.modifiers(modifiers);
@@ -192,8 +242,12 @@ impl Workspace {
     }
 
     pub(super) fn escape_logfile_window(&mut self, id: window::Id) -> Option<Task<Desktop>> {
-        let action = self.logfiles.0.get(&id)?.escape_action();
-        Some(self.update_logfile(id, action))
+        if self.owner_dialog(id).is_some() {
+            return None;
+        }
+        let instance = self.focused_logfile_instance(id)?;
+        let action = self.logfiles.0.get(&instance)?.escape_action();
+        Some(self.update_logfile(instance, action))
     }
 
     pub(super) fn update_logfile(&mut self, id: window::Id, message: Message) -> Task<Desktop> {
@@ -415,6 +469,175 @@ mod tests {
     }
 
     #[test]
+    fn logfile_keyboard_routing_preserves_other_tabs_and_inline_and_owned_dialogs() {
+        use iced::keyboard::{Key, Location, key::Named};
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let manager = window::Id::unique();
+        let _ = workspace.host_tool(owner, Kind::LogfileManager, manager);
+        let manager_tab = workspace.windows[&owner].active_tab_id().unwrap();
+        workspace.logfiles.0.insert(manager, Window::manager());
+        assert!(
+            workspace
+                .logfile_key(owner, &Key::Named(Named::Tab), Modifiers::empty())
+                .is_some()
+        );
+        let other = window::Id::unique();
+        let _ = workspace.host_tool(owner, Kind::SavedChats, other);
+        assert!(
+            workspace
+                .logfile_key(owner, &Key::Named(Named::Tab), Modifiers::empty())
+                .is_none()
+        );
+        assert!(workspace.escape_logfile_window(owner).is_none());
+        assert!(workspace.logfiles.contains(manager));
+        let _ = workspace.update(Desktop::SelectTab(owner, manager_tab));
+
+        // An inline SSH form owns Escape while the Logfile tab remains active beneath it.
+        let _ = workspace.update(Desktop::Ssh(crate::workspace::ssh_access::Message::Show(
+            owner, None,
+        )));
+        assert!(workspace.windows[&owner].pending_ssh.is_some());
+        let _ = workspace.key(
+            owner,
+            Key::Named(Named::Escape),
+            Location::Standard,
+            Modifiers::empty(),
+            None,
+        );
+        assert!(workspace.windows[&owner].pending_ssh.is_none());
+        assert!(workspace.logfiles.contains(manager));
+
+        // An owned Quick Connect dialog also prevents owner-window navigation and close.
+        let _ = workspace.open_quick_connect(owner, None);
+        assert!(workspace.owner_dialog(owner).is_some());
+        assert!(
+            workspace
+                .logfile_key(owner, &Key::Named(Named::Tab), Modifiers::empty())
+                .is_none()
+        );
+        let _ = workspace.key(
+            owner,
+            Key::Named(Named::Escape),
+            Location::Standard,
+            Modifiers::empty(),
+            None,
+        );
+        assert!(workspace.logfiles.contains(manager));
+        let quick = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.close_quick_connect(quick);
+
+        let _ = workspace.key(
+            owner,
+            Key::Named(Named::Escape),
+            Location::Standard,
+            Modifiers::empty(),
+            None,
+        );
+        assert!(!workspace.logfiles.contains(manager));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_find_targets_the_current_logfile_without_falling_back_through_prompts() {
+        use iced::futures::{StreamExt, executor::block_on};
+        use iced_runtime::{Action, task};
+
+        fn widget_effects(task: Task<Desktop>) -> usize {
+            let Some(stream) = task::into_stream(task) else {
+                return 0;
+            };
+            let actions = block_on(stream.collect::<Vec<_>>());
+            assert!(
+                actions
+                    .iter()
+                    .all(|action| matches!(action, Action::Widget(_)))
+            );
+            actions.len()
+        }
+
+        let fixture = Fixture::new();
+        let paths = fixture.two_logs();
+        let report = catalog::scan(&fixture.0, || false).unwrap();
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        workspace.add_tab(owner, crate::session::SessionId(987));
+        for hosted in [false, true] {
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let manager = window::Id::unique();
+            workspace.logfiles.0.insert(manager, Window::manager());
+            if hosted {
+                let _ = workspace.host_tool(owner, Kind::LogfileManager, manager);
+            }
+            let _ = workspace.update_logfile(manager, Message::Scanned(Ok(report.clone())));
+            let focused = if hosted { owner } else { manager };
+            let _ = workspace.update(Desktop::Window(focused, window::Event::Focused));
+            assert_eq!(
+                widget_effects(workspace.native_menu(super::super::chrome::Action::Find as u16)),
+                1
+            );
+            assert_eq!(workspace.native_logfile_find_enabled(focused), Some(true));
+            let _ = workspace.update_logfile(manager, Message::AddFolder);
+            assert_eq!(
+                widget_effects(workspace.native_menu(super::super::chrome::Action::Find as u16)),
+                0
+            );
+            assert!(matches!(
+                workspace.logfiles.0[&manager].escape_action(),
+                Message::Dismiss
+            ));
+            assert_eq!(workspace.native_logfile_find_enabled(focused), Some(false));
+            let _ = workspace.update_logfile(manager, Message::Dismiss);
+            if hosted {
+                let _ = workspace.update(Desktop::Ssh(
+                    crate::workspace::ssh_access::Message::Show(owner, None),
+                ));
+                assert!(workspace.windows[&owner].pending_ssh.is_some());
+                assert_eq!(
+                    widget_effects(
+                        workspace.native_menu(super::super::chrome::Action::Find as u16)
+                    ),
+                    0
+                );
+                assert!(workspace.windows[&owner].pending_ssh.is_some());
+                let _ = workspace.key(
+                    owner,
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    iced::keyboard::Location::Standard,
+                    Modifiers::empty(),
+                    None,
+                );
+                assert!(workspace.windows[&owner].pending_ssh.is_none());
+            }
+            let _ = workspace.update_logfile(manager, Message::Select(paths[0].clone()));
+            let viewer = window::Id::unique();
+            let tool = workspace.logfiles.0[&manager]
+                .viewer_for_selection()
+                .unwrap();
+            workspace.logfiles.0.insert(viewer, tool);
+            if hosted {
+                let _ = workspace.host_tool(owner, Kind::LogfileViewer, viewer);
+            }
+            let focused = if hosted { owner } else { viewer };
+            let _ = workspace.update(Desktop::Window(focused, window::Event::Focused));
+            assert_eq!(
+                widget_effects(workspace.native_menu(super::super::chrome::Action::Find as u16)),
+                1
+            );
+            let _ = workspace.logfiles.0.get_mut(&viewer).unwrap().initialize();
+            assert_eq!(workspace.native_logfile_find_enabled(focused), Some(false));
+            assert_eq!(
+                widget_effects(workspace.native_menu(super::super::chrome::Action::Find as u16)),
+                0
+            );
+            assert!(workspace.logfiles.0[&viewer].busy());
+        }
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"first logfile\n");
+        assert_eq!(std::fs::read(&paths[1]).unwrap(), b"second logfile\n");
+    }
+
+    #[test]
     fn hosted_logfile_viewers_follow_the_manager_and_dedupe_by_path() {
         let fixture = Fixture::new();
         let [first, second] = fixture.two_logs();
@@ -601,6 +824,22 @@ mod tests {
                 _ => workspace.quit(),
             };
             let token = workspace.logfiles.0[&id].badge_close_token().expect(scope);
+            if scope == "tab" {
+                use iced::futures::{StreamExt, executor::block_on};
+                use iced::keyboard::{Key, Location, key::Named};
+                use iced_runtime::{Action, task};
+                let focus = workspace.key(
+                    owner,
+                    Key::Named(Named::Tab),
+                    Location::Standard,
+                    Modifiers::empty(),
+                    None,
+                );
+                let mut effects =
+                    task::into_stream(focus).expect("hosted close review receives Tab");
+                assert!(matches!(block_on(effects.next()), Some(Action::Widget(_))));
+                assert_eq!(workspace.logfiles.0[&id].badge_close_token(), Some(token));
+            }
             let _ = workspace.update_logfile(id, Message::BadgeClose(token.wrapping_add(1), true));
             assert_eq!(workspace.logfiles.0[&id].badge_close_token(), Some(token));
             let _ = if hosted {

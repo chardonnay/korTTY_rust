@@ -1,4 +1,4 @@
-use iced::widget::{checkbox, column, container, row, rule, space, text, text_input};
+use iced::widget::{column, container, row, rule, space, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::session_journal::export_branding::{
@@ -100,26 +100,20 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         text("Exported documents").size(18),
         text("Applies to supported session journal and snippet analysis exports.").size(13),
         highlighted(dialog, Setting::ExportWatermark, column![
-            checkbox(preferences.watermark_enabled)
-                .label(Setting::ExportWatermark.label())
-                .on_toggle(move |enabled| send(Edit::Watermark(enabled))),
+            dialog.toggle_with(Setting::ExportWatermark, preferences.watermark_enabled, Some(move |enabled| send(Edit::Watermark(enabled))), !preferences.watermark_enabled, None),
             row![text("Watermark text").width(Length::Fixed(140.0)), watermark_text].spacing(8).align_y(Alignment::Center),
             row![text("Watermark colour").width(Length::Fixed(140.0)), watermark_color, swatch].spacing(8).align_y(Alignment::Center),
             text("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark.").size(13),
         ].spacing(8)),
         rule::horizontal(1),
         highlighted(dialog, Setting::ExportFooter, column![
-            checkbox(preferences.footer_enabled)
-                .label(Setting::ExportFooter.label())
-                .on_toggle(move |enabled| send(Edit::Footer(enabled))),
+            dialog.toggle_with(Setting::ExportFooter, preferences.footer_enabled, Some(move |enabled| send(Edit::Footer(enabled))), !preferences.footer_enabled, None),
             row![text("Footer text").width(Length::Fixed(140.0)), footer_text].spacing(8).align_y(Alignment::Center),
             text("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link.").size(13),
         ].spacing(8)),
         rule::horizontal(1),
         highlighted(dialog, Setting::ExportSnippetCode, column![
-            checkbox(dialog.draft.preferences.snippet_analysis_export_include_code)
-                .label(Setting::ExportSnippetCode.label())
-                .on_toggle(move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
+            dialog.toggle(Setting::ExportSnippetCode, dialog.draft.preferences.snippet_analysis_export_include_code, move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
             text("Selects the full script for new PDF, HTML and Markdown analysis exports. The report dialog lets you change the choice.").size(13),
         ].spacing(8)),
     ].spacing(12).into()

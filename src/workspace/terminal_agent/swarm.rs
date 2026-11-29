@@ -644,7 +644,7 @@ impl Group {
         for path in self
             .choices
             .iter()
-            .filter_map(|choice| self.catalog_source(choice)?.group.as_deref())
+            .filter_map(|choice| self.catalog_source(choice)?.local_group())
         {
             let mut path = path;
             loop {
@@ -664,7 +664,7 @@ impl Group {
         };
         let mut selected = self.selected.clone();
         selected.extend(self.choices.iter().filter_map(|choice| {
-            let path = self.catalog_source(choice)?.group.as_deref()?;
+            let path = self.catalog_source(choice)?.local_group()?;
             crate::connection_store::group_suffix(path, group).map(|_| choice.target.key)
         }));
         if selected.len() > engine::MAX_TARGETS {
@@ -1253,7 +1253,7 @@ impl Workspace {
         let (id, opened) = self.install_swarm_group(owner, group);
         opened.chain(Task::batch([
             snippet::catalog(id),
-            headless::catalog(id, None),
+            headless::catalog(self, id, None),
         ]))
     }
 
@@ -1354,7 +1354,7 @@ impl Workspace {
             group.profile.as_ref(),
         ));
         let (id, opened) = self.install_swarm_group(owner, group);
-        opened.chain(headless::catalog(id, Some(prior)))
+        opened.chain(headless::catalog(self, id, Some(prior)))
     }
 
     pub(in crate::workspace) fn revoke_saved_swarm(
@@ -1619,7 +1619,7 @@ impl Workspace {
                         })
                         .collect();
                     self.terminal_agents.swarms.insert(id, group);
-                    return headless::catalog(id, Some(prior));
+                    return headless::catalog(self, id, Some(prior));
                 }
             }
             Message::SavedTargets(result) if group.conversation.is_some() => {
@@ -1869,7 +1869,7 @@ impl Workspace {
                                     group.profile.as_ref(),
                                 ));
                                 self.terminal_agents.swarms.insert(id, group);
-                                return headless::catalog(id, Some(prior));
+                                return headless::catalog(self, id, Some(prior));
                             }
                         } else {
                             group.saved_round = Some(group.round);

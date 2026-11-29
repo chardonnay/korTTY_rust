@@ -199,6 +199,25 @@ pub(crate) struct Form {
     size: String,
     retention: String,
     editor: editor::Controls,
+    inline: InlineControls,
+}
+
+struct InlineControls {
+    enabled: iced::widget::Id,
+    folder: iced::widget::Id,
+    format: iced::widget::Id,
+    compress: iced::widget::Id,
+}
+
+impl Default for InlineControls {
+    fn default() -> Self {
+        Self {
+            enabled: iced::widget::Id::unique(),
+            folder: iced::widget::Id::unique(),
+            format: iced::widget::Id::unique(),
+            compress: iced::widget::Id::unique(),
+        }
+    }
 }
 
 impl Form {
@@ -208,6 +227,7 @@ impl Form {
             retention: config.retention_days.to_string(),
             config,
             editor: editor::Controls::default(),
+            inline: InlineControls::default(),
         }
     }
 
@@ -256,11 +276,19 @@ impl Form {
     }
 
     pub(crate) fn view(&self, eligible: bool) -> Element<'_, Edit> {
+        use crate::workspace::dialog_design::keyboard_table;
+
         let mut fields = column![
             text("Terminal Logging").size(17),
-            checkbox(self.config.enabled && eligible)
-                .label("Log terminal output")
-                .on_toggle_maybe(eligible.then_some(Edit::Enabled))
+            keyboard_table::action_with_id(
+                checkbox(self.config.enabled && eligible)
+                    .label("Log terminal output")
+                    .on_toggle_maybe(eligible.then_some(Edit::Enabled))
+                    .into(),
+                eligible.then_some(Edit::Enabled(!self.config.enabled)),
+                true,
+                Some(self.inline.enabled.clone()),
+            )
         ]
         .spacing(6);
         if !eligible {
@@ -276,6 +304,7 @@ impl Form {
                 "Default logfile folder or an absolute path",
                 &self.config.folder,
             )
+            .id(self.inline.folder.clone())
             .on_input(Edit::Folder),
         );
         fields = fields.push(
@@ -284,10 +313,17 @@ impl Form {
                     [Format::Text, Format::Xml, Format::Json],
                     Some(self.config.format),
                     Edit::Format
+                )
+                .keyboard_navigation(self.inline.format.clone()),
+                keyboard_table::action_with_id(
+                    checkbox(self.config.compress)
+                        .label("Compress closed logs (gzip)")
+                        .on_toggle(Edit::Compress)
+                        .into(),
+                    Some(Edit::Compress(!self.config.compress)),
+                    true,
+                    Some(self.inline.compress.clone()),
                 ),
-                checkbox(self.config.compress)
-                    .label("Compress closed logs (gzip)")
-                    .on_toggle(Edit::Compress),
             ]
             .spacing(8),
         );

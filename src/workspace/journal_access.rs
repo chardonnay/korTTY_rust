@@ -2061,14 +2061,45 @@ impl Viewer {
             viewport.height,
         );
         let page = |size| {
-            self.document_page(
-                size,
-                compact,
-                links_allowed,
-                rename_allowed,
-                screenshot_analysis,
-                appearance,
-            )
+            if compact {
+                self.document_page(
+                    size,
+                    true,
+                    links_allowed,
+                    rename_allowed,
+                    screenshot_analysis,
+                    appearance,
+                )
+            } else {
+                let appearance = AppearancePage {
+                    content: appearance.content,
+                    preferences: appearance.preferences,
+                    open: appearance.open,
+                    schemes_open: appearance.schemes_open,
+                    enabled: appearance.enabled,
+                };
+                // Wrapped tools and notices consume space before the page is laid out.
+                responsive(move |remaining| {
+                    let compact = remaining.height < COMPACT_HEIGHT * content.scale.max(1.0);
+                    let page = self.document_page(
+                        Size::new(
+                            (remaining.width - if compact { 14.0 } else { 0.0 }).max(1.0),
+                            remaining.height,
+                        ),
+                        compact,
+                        links_allowed,
+                        rename_allowed,
+                        screenshot_analysis,
+                        &appearance,
+                    );
+                    if compact {
+                        compact_scroll(column![page])
+                    } else {
+                        page
+                    }
+                })
+                .into()
+            }
         };
         let center = match &self.document {
             Some(document) if self.entry_editor.is_open() => {

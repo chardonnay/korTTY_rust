@@ -1,6 +1,6 @@
 # Remaining Java-to-Rust porting plan
 
-Reviewed against the porting worktree on 2026-11-26. The agreed scope is in
+Reviewed against the porting worktree on 2026-11-29. The agreed scope is in
 [HANDOFF.md](HANDOFF.md). The [parity record](PORTING-PARITY.md) identifies the
 revisions, environments and results of completed checks. Raw logs and images
 under `target/verification/` are local to the producing checkout. Older artifact
@@ -8,12 +8,161 @@ paths shown as code identify files to retrieve onto this desktop when needed.
 
 ## Current result and actionable backlog
 
-**Parity with Java v2.26.0 is partial.** The Java reference is `b235d91f2035`.
-On November 26, this Apple Silicon desktop ran the full workspace suite with
-the local porting changes on top of `a84f26f5e44f` (PR #38). The per-target
-totals were **5,169 passed, 0 failed and 237 ignored**. The most recent
-revision with complete macOS, Windows and Fedora workspace results is
-`ab5b101e` (PR #35). [macOS worktree results and counting method](PORTING-PARITY.md#november-26-native-metro-rail-on-macos) · [Three-platform workspace results](PORTING-PARITY.md#november-23-full-native-workspace-tests)
+**Parity is partial.** The references are Java v2.26.0 (`b235d91f2035`) and
+the independent SithTermFX v1.2.7 (`8b02de38b7c6`). On November 29 this
+Apple Silicon worktree, based on `8e7c29fe8c9c`, recorded **5,441 passed,
+0 failed and 245 ignored** across 90 Cargo targets with test summaries,
+using four test threads. Strict workspace Clippy passed. This plan review
+matched all 2,886 files in the tested-source manifest to the working tree.
+[macOS results and source manifest](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
+
+<a id="confirmed-implementation-work"></a>
+
+### Remaining implementation
+
+These differences can be traced to specific controls, inputs or tagged Java
+fixtures. The field and workflow audits below can reveal further gaps.
+
+| Priority | Confirmed difference | Completion check |
+| --- | --- | --- |
+| 1. SSH Tunnel Editor | Java treats `[::1]` as loopback. The Rust bind field accepts bare `::1` and rejects the bracketed spelling. For a supported non-loopback address Java emphasizes the warning in orange and wraps it at 320 logical pixels. Rust renders ordinary label text with no warning-specific width. | Accept both IPv6 loopback spellings as the same endpoint. Compare the warning on Local, Remote and Dynamic drafts in Normal and minimum Primer Light. Keep the listener review and the separate child and parent saves. [Java bind rules](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/core/SshTunnelManager.java#L233-L248) · [Java warning](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TunnelEditDialog.java#L117-L122) · [Rust editor](src/connection_window/tunnels/editor.rs) |
+| 1. Connection Editor and remaining primary dialogs | Paired macOS captures still show differences in checkbox, radio and spinner appearance and compact Primer Light spacing. The native accessibility tree does not expose the tested Rust form controls individually. | Correct the observed control styles and spacing. Expose names, roles, values and focus for the tested controls and verify them with VoiceOver. Compare the remaining Settings, AI Manager, Connection Manager, Quick Connect and Scheduler pages at matching sizes before assigning further fixes. [Paired geometry checks](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch) · [Dialog inventory](#gui-dialog-design-parity) |
+| 2. Scheduler and Java import | Java runs an ordinary recorded command once per selected SSH connection, with a recorder per target. Rust limits virtual-terminal recording to one target. Its importer omits a PTY-enabled command with two explicit targets or a group resolving to two. | Support separate recordings and journals per target. Restore a tagged two-target job disabled, review its routes, run it and replay both recordings independently. Repeat with a group and a second restore. [Java runner](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L166-L185) · [Rust validation](src/scheduler_window.rs) · [Importer and omission tests](src/profile_backup/java_scheduler.rs) |
+| 3. AI Chat diagrams | The tagged Java renderer test uses a simple Mermaid architecture diagram with one group and a database service inside it. The Rust parser rejects the group declaration and group membership, so Chat falls back to source for this fixture. | Add single-level grouping to the native diagram scene for this reference case. Render the chat block and check that the exported SVG retains both labels and places the service inside its group. [Java fixture](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/test/java/de/kortty/core/MermaidRenderServiceSmoke.java#L237-L254) · [Rust parser](crates/diagram/src/mermaid/structured.rs) · [Chat preview](src/workspace/terminal_ai/visual_blocks.rs) |
+
+**First unverified keyboard case.** The parent Connection Editor already handles
+rapid Tab followed by activation. The tunnel child schedules focus movement
+after Tab, and its widget tests wait for that movement before sending the next
+key. A stale-focus failure in the child has yet to be observed. The next Mac
+check exercises both footer directions and verifies which action reaches disk.
+[Tunnel child test procedure](#tunnel-editor-rapid-keyboard-input)
+
+### Implemented workflows with open acceptance
+
+| Area | What remains to establish |
+| --- | --- |
+| AI, knowledge stores and the editor | Exercise configured providers and signed local runtimes through setup, inference, cancellation and restart. Check knowledge recovery with larger corpora. In the native editor, verify class, function, variable and placeholder jumps after edits, and verify diagram source jumps and whole-scene export after zoom. The editor's agreed scope permits a reduced feature set. [AI Manager cases](#remaining-ai-manager-native-cases) · [Editor and diagrams](#editor-snippets-and-diagrams) |
+| Migration, SFTP and Scheduler | Mixed Java backups already restore and replay on fresh and colliding profiles. Classify remaining fields and action combinations against tagged examples. Exercise deployed recurring transfers into protected folders, application interruption and restart, and renewed approval after a receiver changes. [Field and identity audit](#remaining-field-and-identity-audit) · [Transfer contracts](#file-operation-contracts-to-preserve) |
+| Terminal and desktop integration | All 21 emulations exist. Complete the per-profile software comparison with SithTermFX for keys, replies, character sets, modes and resize/reflow. Desktop gates include notification activation of the intended pane, moving panes between windows, journal and recording playback, and native Wayland and X11 separately. [Native acceptance gates V1–V5](#native-acceptance-and-release-gates) |
+| Release | Resolve the recorded dependency findings, complete independent SSH review and packaged isolation, then qualify one revision across the target desktops. Installation, upgrade, removal, macOS signing/notarization and startup, memory and input-latency measurements remain open. [Release gates V6–V7](#native-acceptance-and-release-gates) |
+
+Remaining UI comparisons also cover main menus and toolbars, window ownership,
+hosted and detached tools, and focus after reopening. Full Monaco editing
+features, third-party terminal effects and optional telemetry still require a
+product decision. [GUI comparison criteria](#gui-dialog-design-parity) · [Scope decisions](#scope-and-recorded-decisions)
+
+**Verified on this Mac.** Run, Ask and Planning shared one authenticated SSH pane.
+Two probes and three model requests had separate approvals. Planning stayed
+pending when either worker became free and continued only after fresh approval.
+The latest live SSH regression also rejected stale approvals. The native GUI run
+used a loopback model. Configured-provider qualification remains open.
+[Native same-pane evidence](PORTING-PARITY.md#november-29-requested-same-pane-run-ask-and-planning-verification) · [Latest live regression](target/verification/20261129-connection-editor-batched-focus/live-concurrent-run-ask-planning.log)
+
+The user deferred all Windows tests until the desktop is available again,
+along with tests on real IBM/HP systems and physical serial equipment.
+Both Mosh modes remain outside scope. [Scope and recorded decisions](#scope-and-recorded-decisions)
+
+<details>
+<summary>Recent macOS implementation and test history</summary>
+
+Knowledge inventory search now reveals an existing store before focusing its
+action. Two new regressions and native Normal/compact Primer Light acceptance
+verify first visit, preserved store/source selection and separate activation.
+The separate live same-pane Run/Ask/Planning approval regression also passes.
+The Logfile Manager now has scoped keyboard navigation and a bottom inset that
+keeps the final row clear of the horizontal scrollbar. Four new regressions,
+native Normal/compact Primer Light windows and a hosted Light tab verify the
+recorded controls and saved/manual/logger folder discovery. Forgetting a manual
+folder preserves its files. Badges, export and Viewer controls now have scoped
+keyboard actions, including RGB sliders and dirty-close decisions. Six new
+regressions cover those controls and Command-F from focused inputs. Native
+Normal, compact Primer Light and hosted Light checks verify the recorded
+drafts, approvals, exports and search focus. The Connection Manager now has
+keyboard tree navigation, scoped parent actions and initial search focus. Six
+new regressions and native Normal/minimum Primer Light checks verify selection,
+folder navigation, draft/child Find guards, explicit Cancel and footer wraparound.
+The preceding navigation check left both private connection documents byte-identical.
+Inline folder, color, isolation, tag, deletion, Teamwork hide and dirty-close
+prompts now have separate keyboard scopes and fresh confirmation identities.
+Nine further regressions and native Normal/minimum Primer Light checks verify
+explicit Save/Cancel, retained input focus, safe confirmation defaults and saved
+values after full app restarts. Other stored profile fields and shared XML remain
+unchanged in those disposable fixtures.
+The owned SSH Tunnel Editor now wraps keyboard focus and reveals focused fields
+without moving the viewport for footer actions. Three new widget regressions and
+native Normal/minimum Primer Light checks cover Local, Remote and Dynamic,
+invalid ports, Cancel, separate child/parent saves and full app restarts.
+The connection editor now wraps and reveals keyboard focus, consumes Find while
+editing and routes its existing app-quit review through fresh, owner-scoped
+decisions. Four new regressions and native Normal/minimum Primer Light checks
+verify retained SSH/local/serial drafts, child-dialog quit deferral, safe renewed
+reviews, explicit saves and unchanged discarded values after full restarts.
+Fresh native comparisons with the original released Java v2.26.0 dialog now
+cover Connection/authentication and Terminal Settings in Normal and compact
+Primer Light. Inactive serial and inherited appearance field labels now use
+muted text; selecting Serial or Own settings restores active contrast. Quick
+Connect verifies the shared serial labels in both designs as well. A further
+comparison through the real released Java Manager confirms Enter-to-Save from
+Name. Rust now matches that action while yielding to focused controls and
+popovers; invalid/conflicting/busy/review states keep Save ineligible. Three new
+widget regressions and native Normal/compact Light checks verify Save, selector
+and color-child precedence, footer Discard, invalid Name and persisted values
+after full app restarts. Inactive checkbox text/icons and color swatches are muted,
+including shared serial options in Quick Connect. Other control skins, initial
+focus, conditional forms, native AX and dialog contexts/sizes/platforms remain open.
+The Window Geometry page now uses the reference label sizes and grid alignment
+and mutes its disabled maximize checkbox. Fresh Java and Rust Normal/compact
+Light checks cover source switching, forward keyboard traversal, invalid width,
+Save/Discard/restart and own/maximized/global new-window launches. Twelve disk
+checkpoints preserve unrelated profile fields, empty approvals and global bounds.
+Two new deterministic event-batch regressions reproduce stale focus causing an
+unintended Discard or Save. Connection Editor Tab now moves focus immediately
+before another key in the same batch. Native Normal and minimum Light checks
+verify reverse-Tab/Space, separate Discard/Save and retained values after full
+restarts; eight disk checkpoints preserve unrelated fields and empty approvals.
+Exact control skins, Light vertical metrics and native absolute-position/
+accessibility claims remain open.
+[Latest immediate keyboard focus and workspace checks](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
+[Latest geometry and window-launch checks](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch)
+[Latest default Enter, inactive controls and workspace checks](PORTING-PARITY.md#november-29-connection-editor-default-enter-and-inactive-controls)
+[Latest tagged Java comparison and label checks](PORTING-PARITY.md#november-29-tagged-java-connection-editor-comparison-and-inactive-labels)
+[Latest Connection Editor and workspace checks](PORTING-PARITY.md#november-29-connection-editor-focus-and-owned-quit-review)
+[Latest Tunnel Editor and workspace checks](PORTING-PARITY.md#november-29-ssh-tunnel-editor-focus-and-native-staged-saves)
+[Latest inline Manager prompts and workspace checks](PORTING-PARITY.md#november-29-connection-manager-inline-prompt-keyboard-and-confirmation-scopes)
+[Latest Connection Manager and workspace checks](PORTING-PARITY.md#november-29-connection-manager-tree-and-parent-keyboard-navigation)
+[Latest Logfile child controls and workspace checks](PORTING-PARITY.md#november-29-logfile-badges-export-and-viewer-keyboard-controls)
+[Latest Logfile Manager and workspace checks](PORTING-PARITY.md#november-29-logfile-manager-keyboard-and-native-folder-discovery)
+[Latest search navigation and workspace checks](PORTING-PARITY.md#november-29-knowledge-inventory-search-reveals-its-store)
+Native SSH/SFTP global-default and knowledge byte-boundary acceptance retain
+their preceding, separately recorded source basis.
+[Knowledge byte-boundary acceptance](PORTING-PARITY.md#november-29-native-knowledge-source-byte-boundaries)
+[Latest default-isolation acceptance](PORTING-PARITY.md#november-29-fresh-global-isolation-defaults-for-ssh-and-sftp)
+The preceding two-hop jump-policy and folder-membership acceptance retains its
+recorded source basis.
+[Earlier native two-hop acceptance](PORTING-PARITY.md#november-29-native-jump-policy-changes-and-folder-moves)
+This verifies the recorded worktree,
+not a release candidate. The most recent revision with complete macOS, Windows
+and Fedora workspace results is `ab5b101e` (PR #35).
+[Latest full macOS workspace results and counting method](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus) · [November 28 workspace basis](PORTING-PARITY.md#november-28-in-flight-ssh-folder-and-route-review) · [Earlier November 26 macOS results](PORTING-PARITY.md#november-26-native-metro-rail-on-macos) · [Three-platform workspace results](PORTING-PARITY.md#november-23-full-native-workspace-tests)
+This full run includes the compact Editor Find/Replace, hosted minimum-size
+review, Save shortcut/focus, Lua completion, Hub viewport, combined model-count,
+Codex sign-in routing, saved CLI fixed-test, new-store source-dialog and runtime
+shutdown, pointer-to-keyboard selector-focus, compact Journal viewport and Manual
+Ask keyboard navigation, transformed text damage and focused Manual search zoom
+and installed screenshot-policy admission and Editor AI-access focus increments.
+It also includes the three new SSH/SFTP isolation-review regressions: fresh installed minimums, queued pre-TCP admission and stale review events.
+The latest run also includes four new SSH isolation keyboard/focus regressions, including visibility after a policy notice.
+It now also includes three SSH authentication/emulation/key-selector and switch regressions.
+The inline SSH logging controls now also have two dynamic-focus and eligibility regressions.
+Five new temporary-key action, per-login paste, stale-response, preference and retry regressions are also included.
+An additional idle-expiry regression covers pasted target/jump keys without Vault in main and standalone SFTP drafts.
+Three further regressions cover saved SSH/SFTP draft re-enablement, saved target/jump choice revocation and the final jump-only preference check before Connect.
+An additional completed-result SSH/SFTP regression covers changed installed minimums, malformed-policy recovery and stale approvals. Its separate opt-in OpenSSH test and the live same-pane Agent concurrency test also pass.
+Three further ordinary regressions cover fresh installed target/jump server rules at form dispatch and result adoption, plus renewed review when a queued policy denial arrives after policy restoration. The completed-transport opt-in test now covers six SSH/SFTP connections. Both native designs also verify direct server-deny changes after TCP acceptance and cleared status after successful SFTP recovery. Three additional ordinary regressions cover completed saved dials after inherited folder escalation, changed target/jump endpoint identity, deletion or unreadable storage, plus unchanged routes and explicit isolation overrides. A new opt-in test discards six real completed SSH/SFTP connections after folder, target-port or malformed-profile changes. Both native designs verify inherited folder escalation and a changed direct SFTP target port after TCP acceptance, followed by renewed selection and explicit Connect. Their separate native coverage retains its recorded scope. Four further ordinary regressions now cover freshly saved global defaults before dispatch and result adoption, malformed-default refusal, explicit connection/folder precedence and the stronger Teamwork floor. The completed saved-transport opt-in case now covers ten real SSH/SFTP connections. Both native designs discard results after a concurrent global Process-to-Sandbox change following target TCP admission; restoration stays idle and requires Cancel, fresh selection and explicit Connect.
+[Compact Find/Replace verification](PORTING-PARITY.md#november-27-compact-editor-find-and-replace)
+· [Hosted review at the main minimum](PORTING-PARITY.md#november-27-hosted-editor-close-review-at-the-main-window-minimum)
+
+</details>
 
 ### Current test availability
 
@@ -21,6 +170,10 @@ Run every macOS check, including new GUI designs, on this Apple Silicon desktop.
 The user deferred all Windows testing while the test desktop is reinstalled.
 Resume Windows ARM64 checks once the user makes the test desktop available.
 Earlier Windows comparisons retain their original scope and revision.
+The November 27 quit-ordering verification also recorded a default-thread
+serial-journal reconnect failure and three passing unchanged isolated retries.
+The possible masking-deadline intermittency remains open; use the recorded
+thread count when comparing the final workspace results.
 Track native Wayland and X11 separately. Real IBM/HP systems and physical serial
 equipment remain user-deferred.
 
@@ -29,31 +182,611 @@ equipment remain user-deferred.
 | Order and status | Deliverable | Completion check |
 | --- | --- | --- |
 | **1 — complete** | **SFTP external editor and rsync executable (D4/V2).** A direct Windows ARM64 comparison with Java v2.26.0 covered both Settings fields, Browse, Cancel, Save/restart and disabled controls. | On this Mac, after TextEdit saved the local copy, the app wrote the 84 edited bytes back to the original SFTP path with mode `0644`. An explicitly reviewed rsync upload matched all 262,318 bytes at the receiver. Changing either configured executable required fresh review. [macOS live transfer evidence](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance) · [Windows ARM64 dialog comparison](PORTING-PARITY.md#windows-arm64-comparison-continuation) |
-| **2 — in progress** | **Finish the primary dialogs (D2/D4/A2/B4/Q1).** Compact Agent Setup and Pause/Resume passed on this Mac. Next, verify overlapping Run, Ask and Planning reviews on one SSH pane. Configured web providers and the remaining AI Manager, Settings, Connection Manager, Quick Connect and Scheduler cases follow. | Verify that each SSH run keeps its own review and output, including when two runs need the same worker. Compare the remaining dialogs with Java at normal and compact sizes, including keyboard focus, draft retention and Save/Cancel/restart where applicable. [Next verification on this Mac](#next-verification-on-this-mac) · [Dialog inventory](#gui-dialog-design-parity) |
-| **3 — in progress** | **Make Java data migration predictable (M1/P1).** The signed Java v2.26.0 producer generated a mixed backup with connections and folders, credential references and Scheduler jobs. Restore and replay passed for fresh and colliding profiles on this Mac. A second tagged backup verified additive import of protected global web credentials. | Continue the field and action audit. The mixed fixture verified stable identities after replay, preserved local choices, reported Scheduler conflicts and omitted prerequisites, and imported disabled jobs. Continue native review of the remaining settings and actions. [Tagged backup results](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore) · [Web credential migration](PORTING-PARITY.md#november-26-java-global-web-credential-migration) · [Field and identity audit](#remaining-field-and-identity-audit) |
-| **4 — in progress** | **Finish file transfers and Scheduler execution (T2–T4/Q1/Q2).** This Mac verified ordinary SFTP Calendar and Chain runs and approved recurring rsync downloads against private OpenSSH. Continue deployed recurring transfers, recovery, sudo and route changes. Then implement the requested Agent/Swarm scheduling extension for live Teamwork connections and groups using the existing shared-route checks. | The macOS Calendar rsync download verified creation, repeat replacement, rejection after substitution and publication after renewed approval. A forced sender interruption preserved the receiver and cleaned both transfer stages. The next approved Calendar firing published the full 2 MiB and retained the prior file. Continue application crash recovery and protected receiver cases. For the extension, run an approved shared target and group, then change membership or a pin and verify the old approval is refused. Java's Scheduler uses locally configured connections. [Native transfer evidence](PORTING-PARITY.md#november-26-native-macos-recurring-file-transfers) · [Native interruption evidence](PORTING-PARITY.md#november-26-native-rsync-backpressure-and-interrupted-download) · [Transfer contracts](#file-operation-contracts-to-preserve) · [Teamwork scope](#implemented-workflows-awaiting-acceptance-and-requested-extensions) |
+| **2 — in progress** | **Finish the primary dialogs (D2/D4/A2/B4/Q1).** Start with the tunnel bind field and warning, the child keyboard case and the outstanding Connection Editor control differences. Compact Agent Setup and Pause/Resume passed on this Mac. Overlapping Run, Ask and Planning reviews, worker contention and renewed approval passed on this Mac. Configured web providers and the remaining AI Manager, Settings, Connection Manager, Quick Connect and Scheduler cases follow. | The native SSH checks preserve each run's review and output when probes, ordinary commands and sudo approval contend for the same worker. Compare the remaining dialogs with Java at normal and compact sizes, including keyboard focus, draft retention and Save/Cancel/restart where applicable. [Next verification on this Mac](#next-verification-on-this-mac) · [Dialog inventory](#gui-dialog-design-parity) |
+| **3 — in progress** | **Make Java data migration predictable (M1/P1).** The signed Java v2.26.0 producer generated a mixed backup with connections and folders, credential references and Scheduler jobs. Restore and replay passed for fresh and colliding profiles on this Mac. A second tagged backup verified additive import of protected global web credentials. | Implement multi-target PTY recording for ordinary commands and its Java restore, then continue the field and action audit. The mixed fixture verified stable identities after replay, preserved local choices, reported Scheduler conflicts and omitted prerequisites, and imported disabled jobs. Continue native review of the remaining settings and actions. [Tagged backup results](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore) · [Web credential migration](PORTING-PARITY.md#november-26-java-global-web-credential-migration) · [Field and identity audit](#remaining-field-and-identity-audit) |
+| **4 — in progress** | **Finish file transfers and Scheduler execution (T2–T4/Q1/Q2).** This Mac verified ordinary SFTP Calendar and Chain runs and approved recurring rsync downloads against private OpenSSH. Continue deployed recurring transfers, recovery, sudo and route changes. The requested Agent/Swarm scheduling extension now uses the live Teamwork catalog and shared-route checks for review, execution and target journals. This Mac also verified an Agent group through a pinned OpenSSH jump host, including refusal after local jump-login and pin changes. A native two-target iterative Swarm now also passes through a pinned jump route with separate round approvals and completed journals. A saved Teamwork follow-up now also passes native review, two-hop execution and reopen. Continue vault-password authentication and configured providers. The saved-tool quit review now remains visible above its modeless children on this Mac. | The macOS Calendar rsync download verified creation, repeat replacement, rejection after substitution and publication after renewed approval. A forced sender interruption preserved the receiver and cleaned both transfer stages. The next approved Calendar firing published the full 2 MiB and retained the prior file. Continue application crash recovery and protected receiver cases. The Teamwork Agent group passed native model/command review, membership/pin rejection and renewed successful execution on this Mac. The native Agent jump-host case also passed with both pins and local login bound to the review. The native two-target Swarm jump-host case also passed with independent round approvals, isolated evidence and two complete journals. A saved shared target now survives follow-up selection and reopening after native two-hop execution. Continue vault-password cases, other modal classes and native stream-replacement exit cases. Two-owner, newly added third-owner and controlled delayed-child quit acceptance now pass on this Mac. Java's Scheduler uses locally configured connections. [Native transfer evidence](PORTING-PARITY.md#november-26-native-macos-recurring-file-transfers) · [Native interruption evidence](PORTING-PARITY.md#november-26-native-rsync-backpressure-and-interrupted-download) · [Transfer contracts](#file-operation-contracts-to-preserve) · [Teamwork scope](#implemented-workflows-awaiting-acceptance-and-requested-extensions) |
 | **5 — open** | **Close the remaining functional and native desktop cases (V1–V5).** Start with configured AI providers, signed GGUF/MLX runtimes and knowledge-store recovery. Finish remaining dialog comparisons, editor and diagram workflows, notification activation, window and pane movement, journal viewing, recording playback and terminal checks. | Record each workflow on the applicable native desktop. Identify the pane activated by a coding-agent notification, reopen persisted data, check exports, and complete the software comparisons for all 21 emulations. Track Wayland and X11 separately. [Native acceptance matrix](#native-acceptance-and-release-gates) |
 | **6 — open** | **Qualify one release candidate (U4/V6/V7).** After fixes and security findings have a disposition, use one source revision for the local native suites and distributable packages. | Record formatting, strict Clippy, full tests and release builds by target. Verify checksums, installation, upgrade, removal, packaged sandboxing, signatures, macOS notarization, stapling and Gatekeeper. Record same-host startup, idle memory and p95 input latency. [Release gates](#native-acceptance-and-release-gates) |
 
 ### Next verification on this Mac
 
+#### Tunnel Editor rapid keyboard input
+
+Use a disposable saved connection in Normal and minimum Primer Light. Add or
+edit a valid tunnel and distinguish the child draft, the parent draft and the
+on-disk profile at each step.
+
+1. Start on child Save. Send Tab then Enter in one event batch. Cancel should
+   close the child and leave the parent draft unchanged.
+2. Start on child Cancel with a valid edit. Send Shift+Tab then Enter in one
+   batch. Save should stage exactly that edit in the parent draft. Also check
+   that an invalid port removes Save from traversal.
+3. Start on child Cancel. Tab then Space should wrap to Enabled and toggle
+   it with the child still open. Verify parent Discard and explicit parent
+   Save after restart. Only the latter should change the stored connection.
+
+The existing child tests apply the traversal task between key events.
+The earlier native run verifies ordinary traversal and staged saves in both
+designs. A batched-input test draft was reverted before execution. If the case
+reproduces, apply the parent editor's immediate focus handling to the child's
+own scope and preserve open-selector precedence.
+[Child keyboard tests](src/connection_window/tunnels/editor/keyboard_tests.rs) · [Previous child acceptance](PORTING-PARITY.md#november-29-ssh-tunnel-editor-focus-and-native-staged-saves) · [Parent focus fix](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus) · [Paused test record](target/verification/20261129-tunnel-editor-batched-focus/paused.json)
+
 #### Run, Ask and Planning on one SSH pane
 
-Resume here on this Mac. The November 26 attempt stopped during the build,
-before the GUI opened. The Fedora Wayland and X11 runs provide the reference
-for the pending desktop check. [Interrupted macOS build](target/verification/20261126-native-mixed-ssh-agent/build.log) · [Fedora mixed SSH workflow](PORTING-PARITY.md#november-21-overlapping-terminal-agent-runs)
+**Separate approvals passed.** The November 29 native Normal window opened all
+three tools from one pinned OpenSSH pane. With all three reviews open, the
+fixture recorded zero probes and zero model requests. Explicit approvals
+produced two SSH probes and one model request per mode. Run and Ask retained
+their own answers. [Native approval checkpoints](PORTING-PARITY.md#independent-reviews-and-responses)
 
-1. Start Run, Ask and Planning from their aliases on one terminal pane connected
-   to the pinned OpenSSH test server. Approve Ask while the Planning questions
-   are pending. Verify that Ask receives its answer and Planning stays unsent.
-2. Keep the pane's worker busy with an ordinary command from a second Run.
-   Attempt the pending sudo approval. Check that the app reports the busy
-   pane, retains the review and waits for fresh approval before requesting
-   a password or executing the sudo command.
-3. After the worker is free, approve the command again. Verify the masked
-   password prompt and the execution receipt on the test server. Match the
-   model requests to their individual approvals and the output to its owning
-   Run. Record the desktop, SSH and model evidence in the parity record.
+**Renewed approval passed.** Planning returned to review while the SSH worker
+was busy and again when both model workers were occupied. Releasing either
+resource left the request pending. Fresh approval dispatched it once.
+Cancelling a follow-up produced no fourth model request. The separate live
+SSH regression on the latest full-suite source also rejected stale shell and
+model approvals. [Native worker-release checkpoints](PORTING-PARITY.md#renewed-approval-after-worker-contention) · [Latest live regression](target/verification/20261129-connection-editor-batched-focus/live-concurrent-run-ask-planning.log)
+
+Keep these as regression checks. The native run used a deterministic loopback
+model. An earlier check also covered contention with a simulated sudo endpoint.
+Configured providers and real remote sudo have separate acceptance cases.
+[Earlier command and sudo check](PORTING-PARITY.md#november-26-concurrent-ssh-agent-modes-and-renewed-approvals-on-macos)
+
+<details>
+<summary>Earlier same-pane regression runs and their source revisions</summary>
+
+The targeted live-SSH regression passed again on November 27 after the current
+Swarm follow-up, modal/delayed-child quit, Quick Connect contrast, close-dialog
+keyboard, native submenu routing, compact Find and hosted Editor review layout changes.
+The native same-pane check was repeated on November 27 with the current
+source. It again recorded exactly two approved SSH probes and three model
+requests, one per mode. Planning stayed unsent after each worker release until
+renewed approval; cancelling its follow-up sent no fourth request.
+[Current native recheck](PORTING-PARITY.md#november-27-concurrent-ssh-agent-modes-recheck).
+
+The same-pane regression also passed after the compact hosted Editor,
+focused-document Save shortcut, asynchronous Save focus, Lua dismissal and Hub
+viewport and combined model-count changes.
+[Current regression log](target/verification/20261128-real-managed-embeddings-exit/ssh-concurrent-modes.log)
+
+The native same-pane acceptance was repeated on November 28 after those changes.
+Run, Ask and Planning kept independent reviews. Releasing either the SSH worker
+or a model worker did not dispatch Planning; renewed approval was required.
+Run completed while Ask continued, Planning then received its own questions,
+and cancelling its separately reviewed follow-up sent no fourth model request.
+[November 28 native acceptance](PORTING-PARITY.md#november-28-concurrent-ssh-agent-modes-and-renewed-approvals)
+
+A further native check against the current source again passed both worker
+contention paths, independent completion, and cancellation of the separately
+reviewed Planning follow-up. The wire recorded exactly two SSH probes and one
+model request per mode.
+[Earlier requested recheck](PORTING-PARITY.md#november-28-latest-requested-same-pane-ssh-recheck)
+
+An additional requested native replay after the installed screenshot-policy
+changes again passed both contention paths, independent responses, renewed
+approvals and an unsent cancelled follow-up. Eight checkpoints recorded two
+SSH probes and three model requests. The separately enabled live-SSH regression
+also passed, including rejection of stale approvals after worker release.
+[Earlier requested native verification](PORTING-PARITY.md#november-28-renewed-requested-ssh-concurrency-verification)
+The opt-in live-SSH regression passed again after the compact Journal viewport
+change, with separate reviews and renewed shell/model approvals after worker
+release. It passed again after the Manual Ask keyboard navigation change and
+the renderer correction for reinserted recording-consent labels, and the Manual
+zoom fix for a focused search field, and installed screenshot-policy admission
+checks. It passed again after the Editor AI-access visibility and responsive
+Find-focus correction, with unchanged SSH and approval logic.
+[Current regression log](target/verification/20261128-native-sftp-editor-disconnect/ssh-concurrent-modes.log)
+
+The opt-in live-SSH regression passed again after the fresh SSH isolation-review
+correction, with separate mode approvals and rejection of stale shell/model
+approvals after worker release.
+[Earlier regression log](target/verification/20261128-native-ssh-isolation-keyboard/ssh-concurrent-modes.log)
+It passed again after the SSH authentication/emulation/key-selector and switch
+keyboard changes.
+[Earlier regression log](target/verification/20261128-native-ssh-auth-keyboard/ssh-concurrent-modes.log)
+It passed again after the inline SSH logging keyboard change.
+[Earlier regression log](target/verification/20261128-native-ssh-logging-keyboard/ssh-concurrent-modes.log)
+It passed again after the temporary-key per-login actions and retry correction.
+[Earlier regression log](target/verification/20261128-native-ssh-temporary-key-actions/ssh-concurrent-modes.log)
+It passed again after the idle temporary-key expiry clock correction.
+[Earlier regression log](target/verification/20261128-native-temporary-key-expiry-clock/ssh-concurrent-modes.log)
+It passed again after the saved-draft and jump-key preference-revocation correction.
+[Earlier regression log](target/verification/20261128-native-jump-key-preference/ssh-concurrent-modes.log)
+It passed again after aligning native menu enabled state with the inline connection-form guard.
+[Latest regression log](target/verification/20261128-native-inline-menu-gates/ssh-concurrent-modes.log)
+
+The native GUI sequence also passed on the November 28 menu-gate source basis with
+Own process SSH isolation. Run, Ask and Planning retain independent reviews
+and responses through SSH and model contention. Releasing a worker sends
+nothing automatically; renewed Planning approval is required. Its separately
+reviewed follow-up is cancelled without a fourth request. The successful repeat
+records one authentication, one unchanged SSH worker, two probes and one model
+request per mode. An earlier over-held Ask request is retained as an incomplete
+timeout attempt; the identical binary passes after earlier fixture release.
+[Native Own process acceptance](PORTING-PARITY.md#november-28-native-same-pane-agent-concurrency-with-own-process-isolation)
+
+The opt-in live-SSH same-pane regression passes again after the in-flight inherited-folder
+and saved-route corrections, including independent reviews and stale-approval
+refusal after worker contention. The native same-pane record above retains its
+original source basis.
+[Preceding regression log](target/verification/20261128-ssh-inflight-folder-route-review/live-concurrent-run-ask-planning.log) · [Preceding tested source](target/verification/20261128-ssh-inflight-folder-route-review/tested-source.json)
+
+The same-pane live-SSH regression passes again after the fresh saved global-default
+correction. Independent reviews, renewed shell/model approval and stale-approval
+rejection remain verified. Earlier native three-mode GUI replays retain their
+recorded source scope.
+[Latest regression log](target/verification/20261129-ssh-inflight-default-isolation/live-concurrent-run-ask-planning.log) · [Current tested source](target/verification/20261129-ssh-inflight-default-isolation/tested-source.json)
+
+The requested native three-mode workflow also passed on November 29 on its
+recorded source basis, including the then in-progress Logfile navigation draft.
+All three hosted tools share one Own process SSH pane. One unchanged SSH worker
+handles two separately approved probes; Run, Ask and Planning send exactly one
+model request each. Planning remains unsent after either SSH or model worker
+release until a renewed review and explicit approval. Run and Ask retain their
+own answers, and cancelling the Planning follow-up sends no fourth request.
+The separate live-SSH regression also rejects stale shell and model approvals.
+This focused run does not replace the earlier full workspace source basis or
+qualify the unfinished Logfile Manager GUI work. Windows remains deferred.
+[November 29 requested native verification](PORTING-PARITY.md#november-29-requested-same-pane-run-ask-and-planning-verification)
+
+The live-SSH same-pane approval regression passes again on the completed Logfile
+navigation source basis together with the latest full Mac workspace suite and
+strict Clippy. The earlier native three-mode GUI replay keeps its recorded source
+scope. [Current regression and source basis](PORTING-PARITY.md#november-29-logfile-badges-export-and-viewer-keyboard-controls)
+
+It also passes after the Connection Manager inline-prompt changes, including
+rejection of stale shell and model approvals after worker release. The current
+full workspace and strict Clippy results cover that source basis; the native
+three-mode GUI replay above retains its own recorded source and environment.
+[Preceding same-pane regression](target/verification/20261129-connection-manager-prompts/live-concurrent-run-ask-planning.log) · [Preceding tested source](target/verification/20261129-connection-manager-prompts/tested-source.json)
+It passes again on the Tunnel Editor focus source basis, together with the full
+workspace suite and strict Clippy. The earlier native GUI replay retains its own
+scope. [Tunnel Editor regression](target/verification/20261129-tunnel-editor-keyboard/live-concurrent-run-ask-planning.log) · [Tunnel Editor tested source](target/verification/20261129-tunnel-editor-keyboard/tested-source.json)
+
+</details>
+
+#### Saved Teamwork Swarm follow-ups and app exit
+
+This Mac reopened a saved Teamwork Swarm conversation, reviewed its current
+target and bastion pins, blocked Start after the entry moved to another group,
+and completed a freshly reviewed follow-up through pinned OpenSSH. The probe,
+both model requests and generated command kept separate approvals. The appended
+turn and shared route survived closing and reopening. Local group selection
+excludes identically named shared groups.
+[Saved follow-up acceptance](PORTING-PARITY.md#november-27-saved-teamwork-swarm-follow-ups)
+
+The quit review was rendered but covered by maximized modeless Saved Chats.
+The native owner now temporarily places its modeless children below the terminal
+review and restores their order after an answer. On this Mac, Cmd-Q from a saved
+Swarm showed the review; repeated Cmd-Q kept it visible, Cancel retained the
+tools and conversation, and a fresh review followed by Continue exited normally
+and reaped the private shell. A subsequent native check passed two independent
+owner reviews, cancellation in the second owner and fresh approvals for both.
+At 640 × 400 with AtlantaFX Primer Light, a third window opened during review
+also required its own approval; all three shells stayed live until the last
+approval. Subsequent native checks now cover Quick Connect and application-wide
+About precedence, delayed Saved Chats mapping under the current review, and
+mapping after Cancel without restarting quit. The current review also takes
+priority when the late child belongs to an already approved owner. Native saved
+SSH replacement after an owner's approval now also passes Normal and compact
+Primer Light: the second owner's review stays intact, then the replaced first
+owner requires a renewed review. Other transport and modal variants remain open.
+[Reconnect during native quit review](PORTING-PARITY.md#november-27-native-ssh-reconnect-during-quit-review)
+The Quick Connect label-contrast gap is corrected, with a 17-design numerical
+regression and five native design checks, including compact light layouts.
+[Quick Connect contrast acceptance](PORTING-PARITY.md#november-27-quick-connect-theme-contrast)
+[Modal and delayed-child quit acceptance](PORTING-PARITY.md#november-27-modal-and-delayed-child-quit-ordering)
+[Two- and three-owner native quit acceptance](PORTING-PARITY.md#november-27-native-multiwindow-quit-approvals)
+[Native quit ordering and clean exit](PORTING-PARITY.md#november-27-native-quit-review-above-modeless-tools)
+
+The terminal quit review now has scoped Tab/Shift-Tab navigation and explicit
+Enter/Space actions. Renewed requests and other owners do not inherit approval
+focus. Native Normal and compact Primer Light checks passed keyboard Cancel,
+fresh approvals, two independent owner reviews and clean exit with all private
+shells stopped.
+[Terminal-close keyboard acceptance](PORTING-PARITY.md#november-27-terminal-close-review-keyboard-navigation)
+
+Normal now also passes native Window, busy local Tab, busy local Pane and Close
+Other Tabs cancellation followed by fresh keyboard approval. Process checks
+confirm that only the approved sessions and their controlled jobs stop. Close
+All Tabs passes Normal and compact Primer Light checks at its 410 × 205 minimum,
+with scoped Cancel/OK navigation, retained default Enter, fresh reviews and
+reopening the closed group as new sessions. Native submenus now select their
+contents by branch identity; the Pane menu previously showed File Browser
+actions. A macOS regression covers all eleven submenu branches independently of
+catalog order.
+[Native close workflows and submenu fix](PORTING-PARITY.md#november-27-close-workflows-and-native-submenu-routing)
+
+The next unchanged-source native run now also passes Normal Close Tabs to the
+Right with a busy right tab, preserving the anchor and left SSH/local tabs.
+Pinned loopback OpenSSH passes idle Tab, split Pane and Window close cancellation
+and fresh approval. A dirty local Editor cancels Quit without losing its draft;
+explicit discard is followed by a separate terminal review. Compact Primer Light
+passes SSH window cancellation, Quit cancellation and renewed explicit approval.
+Hosted/remote editor guards, serial sessions, compact right-tab/editor variants
+and other designs/platforms remain separate gates.
+[Native OpenSSH close and Editor safeguards](PORTING-PARITY.md#november-27-native-openssh-close-and-editor-safeguards)
+
+A real saved SSH reconnect now also passes the approval-replacement case in
+Normal and compact Primer Light. The new connection is prepared before Quit;
+its actual history-completion callback is held until the first owner has
+approved and a second owner is under review. Releasing it replaces only the
+SSH session. Approval of the second owner then returns to a fresh first-owner
+review. Unfocused Enter does not approve; Cancel retains both sessions, and a
+later Quit requires fresh approvals for both owners before clean exit. The
+temporary timing gate and read-only observer are removed from production source.
+[Native reconnect and renewed owner approval](PORTING-PARITY.md#november-27-native-ssh-reconnect-during-quit-review)
+
+Local Editor close reviews now have scoped keyboard navigation, current-request
+actions and Escape cancellation. Normal and minimum-size Primer Light native
+checks pass loaded-file and untitled Save/Cancel, separate path entry and Save,
+and global Quit cancellation. A controlled file conflict preserved the other
+writer and the draft, reset approval focus and required a fresh Save choice.
+Compact Discard skips disabled Save and leaves existing files unchanged.
+The minimum-size close review now hides inactive tools and Find controls while
+retaining their state. Native checks show the complete stale-outline hint and
+draft, including after a real save conflict; Keep editing restores the Find query.
+Compact Find/Replace now reserves room for the document and places the Find form
+first in a scrollable controls area. Native minimum-size checks cover search,
+replacement, scrolling and restoring the query with Command-F. Local project-hosted
+Editor tabs now pass independent Save/Cancel/close, global Quit cancellation,
+conflict recovery with a fresh Save choice and peer-preserving Discard in Normal
+and Primer Light at the restored 800 × 600 project size. Hosted close reviews
+also pass at the actual 520 × 280 main-window minimum: inactive owner chrome
+and metadata are hidden, all decisions/draft/hint/error remain visible, and
+Cancel restores the prior controls. Ordinary hosted editing and Find/Replace now
+also pass at 520 × 280 in both designs: compact main commands and scrollable
+Editor controls retain the draft, query, replacement, Save, line endings and
+caret metadata. Native saves changed only the intended file; the peer tab stayed
+unchanged. Larger owners retain full main chrome. Primary Save from the focused
+document now also passes locally and over pinned SFTP in Normal and minimum-size
+Primer Light. The separate close review ignores the shortcut. Normal additionally
+passes changed-remote-file rejection, draft retention after Cancel, explicit
+Discard and fresh reopening/editing before a successful Save. Remote mode and
+CRLF bytes are preserved. Hosted Editor focus now survives asynchronous local and
+SFTP Save completion in Normal and minimum-size Primer Light, including a rejected
+remote conflict. Choosing another Editor tab during Save retains that newer focus.
+Native Lua completion selection and Dismiss now return to the document in both
+designs, including the minimum hosted layout. Dismiss previously lost focus.
+Saving with an open Lua list now passes locally and over SFTP, including remote
+conflicts. Standalone local Editors also pass Save success/conflict at 1050 × 660
+Normal and 600 × 320 Primer Light; a newer focus in the main window is preserved.
+Real-widget regressions cover eight dismissal and 32 Save combinations. Standalone
+SFTP Editors now also pass Save with an open Lua list, focus continuation after
+real Save success and conflict, peer-preserving close cancellation/discard,
+newer native SFTP-browser focus and fresh remote reopening in Normal and
+600 × 320 Primer Light. CRLF is explicitly selected; mode 0640 and peer bytes
+are preserved. The browser remains at 1140 × 710.
+[Standalone SFTP Save and focus](PORTING-PARITY.md#november-28-native-standalone-sftp-editor-save-and-focus)
+Standalone SFTP Editors now also pass a disconnect completed before Save,
+draft continuation, rejected Save-and-close, explicit reconnect, fresh Save
+and old-worker refusal in both sizes. Hiding AI access previously dropped
+document focus; retaining the zero-height child fixes that widget-tree change.
+A real-widget regression also covers the current Find focus when AI access
+is hidden and restored, in standalone and hosted Editors.
+[Disconnect and focus correction](PORTING-PARITY.md#november-28-sftp-editor-disconnect-and-ai-access-focus)
+Other tool/completion layouts, changed routes/policies, and mid-write or
+uncertain remote saves stay open.
+Native logical Command-Z and Shift-Command-Z after Replace All now pass in
+Normal and minimum Primer Light. Event traces resolved the earlier observation:
+the automation's named Z delivered logical Y on this desktop. Logical Z retained
+Editor focus and performed Undo; shifted logical Z performed Redo. Production
+bindings are unchanged. Other keyboard layouts remain separate native coverage.
+[Editor close-review keyboard acceptance](PORTING-PARITY.md#november-27-editor-close-review-keyboard-actions)
+· [Minimum review layout](PORTING-PARITY.md#november-27-editor-review-layout-at-minimum-size)
+· [Compact Find/Replace](PORTING-PARITY.md#november-27-compact-editor-find-and-replace)
+· [Native Undo/Redo key mapping](PORTING-PARITY.md#november-27-native-editor-undo-and-redo-key-mapping)
+· [Project-hosted local Editor acceptance](PORTING-PARITY.md#november-27-project-hosted-local-editor-save-cancel-and-close)
+· [Hosted minimum review acceptance](PORTING-PARITY.md#november-27-hosted-editor-close-review-at-the-main-window-minimum)
+· [Hosted minimum editing and Find](PORTING-PARITY.md#november-27-hosted-editor-editing-and-find-at-the-main-window-minimum)
+· [Focused Save shortcut and native SFTP Editor](PORTING-PARITY.md#november-27-editor-save-shortcut-and-native-sftp-conflict-recovery)
+· [Focus across asynchronous saves](PORTING-PARITY.md#november-27-editor-focus-across-asynchronous-saves)
+· [Native Lua completion and standalone Save focus](PORTING-PARITY.md#november-27-native-lua-completion-and-standalone-editor-save-focus)
+
+#### Remaining AI Manager native cases
+
+The first GGUF and MLX inventory search now transfers focus after its matching
+read completes, without selecting a model. Newer focus, page or request intent,
+cancellation and worker contention prevent stale transfers. Native compact and
+normal checks passed, including registry contention and explicit retry after
+release. The stable runtime review also passed at **420 × 188** after fixing
+dialog geometry validation; its saved size survived restart.
+[Inventory focus and runtime minimum](PORTING-PARITY.md#november-27-initial-model-inventory-focus-and-native-dialog-minimum)
+
+Local Models Refresh and parent Local Models/Local AI Tab cycles have passed.
+Selected native child forms have scoped Tab/Shift-Tab navigation, keyboard
+actions and scrolling. Compact/normal GGUF/MLX Save, Cancel and restart passed.
+[Child navigation and first-open search fix](PORTING-PARITY.md#november-27-native-ai-manager-child-navigation)
+
+Knowledge-store configuration and the initial source-type step now have
+scoped keyboard cycles. Native compact/normal checks verified role toggles,
+backend menus, scrolling, Cancel and explicit Save/restart. Store Save changes
+only the manager draft until its separate Save is approved.
+[Knowledge-store keyboard acceptance](PORTING-PARITY.md#november-27-native-knowledge-store-keyboard-navigation)
+
+The local OpenAI-compatible profile wizard passed native compact/normal
+keyboard navigation, scan-result adoption, Back/Next/Cancel, explicit test and
+request cancellation, Finish, separate Save and restart. A scan-state layout
+change now preserves the current focus without overriding a newer focus.
+[Profile wizard keyboard acceptance](PORTING-PARITY.md#november-27-native-profile-wizard-keyboard-navigation)
+
+Runtime repair passed native compact/normal keyboard navigation, failed-import
+recovery, signed Metal package selection/install and separate return to the
+model. The runtime passed its version probe and restart detection. A subsequent
+native check imported the same signed package and a pinned real GGUF, confirmed first
+launch, performed managed-model inference and stopped both model processes. This
+is a small technical fixture; model quality and performance remain unqualified.
+[Runtime repair and signed Metal installation](PORTING-PARITY.md#november-27-native-runtime-repair-and-signed-metal-installation)
+
+The configured-CLI wizard passed compact/normal native checks with a private
+native test executable and the loaded-model template: separate program/list/test
+approvals, renewed approval after a path change, Cancel, Finish, separate Save
+and restart. Status/discovery layout changes now retain argument focus. This
+fixture does not establish real CLI-vendor or provider acceptance.
+[CLI wizard keyboard and approval acceptance](PORTING-PARITY.md#november-27-native-cli-profile-wizard-and-separate-approvals)
+
+Codex CLI 0.172.0 now also passes native tests with an existing ChatGPT sign-in:
+separate program approval and fixed Test, Finish, separate Save, restart, and
+an explicit second Test in compact Primer Light. The preset no longer forces
+the API endpoint for a ChatGPT login. The saved-profile retest now compares
+matching transport identities. Older saved arguments require explicit preset
+reselection and renewed program approval. This run used a signature- and
+hash-verified private copy because the installed Homebrew Caskroom ancestor is
+group-writable and remains refused by the existing path policy. API-key sign-in,
+other CLI vendors, coding tools, quality and performance remain separate gates.
+[Real Codex CLI and saved-profile retests](PORTING-PARITY.md#november-28-real-codex-cli-and-saved-profile-retests)
+
+The managed GGUF wizard passed compact/normal native model selection, Back,
+Cancel, an explicit real-model test, Finish, separate Save and restart. The
+signed Metal runtime now has a successful native first-launch receipt. A
+synthetic 270% RAM warning first passed explicit Cancel without starting a model.
+[Managed wizard and real Metal acceptance](PORTING-PARITY.md#november-27-managed-gguf-wizard-and-real-metal-first-launch)
+
+The managed MLX wizard now also has native acceptance on this Mac with the signed
+MLX 0.31.3 runtime and a pinned Qwen3-0.6B-4bit model. Compact selection, Back and
+Cancel start nothing. Normal Test performs real inference; Finish changes only
+the draft until separate Save. Compact restart retains the MLX binding and None
+reasoning setting; an explicitly requested second test and Stop pass. The shared
+inventory footer now counts the combined GGUF and MLX rows after refresh, including
+cached MLX rows retained through a reported read failure. Native Normal and
+minimum-size Light checks cover counts 0, 1, 4, 5 with a warning, 6 after recovery,
+and 0 after removal. Managed vision now has the bounded GGUF wizard continuation
+below. Native image-analysis workflows, other reasoning modes, quality and
+performance remain separate.
+[Combined inventory count](PORTING-PARITY.md#november-28-combined-local-model-inventory-count)
+[Native managed MLX lifecycle](PORTING-PARITY.md#november-28-native-managed-mlx-wizard-and-inference)
+
+The RAM-warning approval path now also passes compact/normal native checks:
+keyboard Cancel starts nothing, a changed registration rejects the old Start
+approval, and fresh review/approval starts the verified small GGUF to READY.
+Explicit Stop and two restarts preserve the registration without automatic
+model startup. Only the warning's RAM input is simulated; actual large-model
+loading and resource/performance qualification remain open.
+[RAM-warning Start approval](PORTING-PARITY.md#november-27-native-ram-warning-start-approval)
+
+Knowledge-source child windows now have scoped keyboard cycles. Native compact
+and normal checks covered file-limit editing, file sync, removal, file selection,
+source-update pages and folder-option inspection. Cancel, separate source
+approval, separate parent Save and restart preserved their boundaries; no
+embedding request was sent without consent.
+[Knowledge-source child acceptance](PORTING-PARITY.md#november-27-native-knowledge-source-child-navigation-and-separate-approvals)
+
+Knowledge-store and source tables now have single Tab stops, arrow/Home/End
+selection and explicit Enter actions. Source ranges and Command-A preserve
+separate review and approval. Native compact/normal checks covered 32 stores,
+130 sources, cancelled removal, single-source draft changes, separate Save and
+two restarts. Focused actions and the compact PDF option scroll fully into view;
+no embedding request was sent.
+[Knowledge parent tables and full workspace results](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation)
+
+Native compact/normal folder checks now cover changed recursive rules,
+Automatic folder review, separate destination approval and Save, and restart.
+A deterministic local embedding fixture verified permitted discovery, a pause
+after `.gitignore` changed, renewed folder approval, retained indexes through
+HTTP failure and a missing folder, recovery and independently approved search.
+This establishes the local lifecycle. The real managed-model continuation below
+now covers permitted discovery, renewed folder approval, unavailable weights and
+an unavailable/restored folder. Configured external-provider and actual HTTP
+failure recovery remain open.
+[Folder approval and recovery acceptance](PORTING-PARITY.md#november-27-native-folder-approvals-automatic-sync-and-recovery)
+
+Replacing the approved folder with a different directory at the same path now
+also passes native Normal and minimum-size Primer Light acceptance. With the
+same `.gitignore` bytes, the changed directory identity pauses Automatic sync
+and retains the saved manifest and index without sending new text. Restoring
+the original directory resumes checking without another embedding request.
+Fresh folder approval stays in the draft until separate Save. Compact restart,
+discarding a later replacement approval, fresh review/Save and independently
+consented search preserve those boundaries. This uses synthetic loopback
+embeddings; this replacement sequence with real embeddings and configured
+external-provider acceptance remain open.
+[Native folder-root replacement](PORTING-PARITY.md#november-28-native-knowledge-folder-root-replacement)
+
+The folder file-count boundary now also passes native acceptance. An older
+Automatic approval remains limited to its original scope after discovery grows.
+Review rejects 5,001 files and accepts exactly 5,000 across 40 pages. Discard
+retains the saved approval and index; fresh approval followed by separate Save
+publishes exactly 5,000 files/passages. Compact Primer Light restart, paginated
+review cancellation, a later 5,001st-file pause, independently consented search
+of the retained index and recovery without re-embedding also pass. This is a
+195,000-byte synthetic corpus with loopback vectors; indexed corpus byte limits,
+formats, model quality and performance remain separate.
+[Native 5,000-file reviews and recovery](PORTING-PARITY.md#november-28-native-knowledge-folder-file-capacity)
+
+Native file review now passes the exact default 50 MiB boundary and refusal one
+byte above it. Normal and minimum Primer Light also verify explicit larger file
+limits, mixed invalid inputs, file growth after review, fresh review, separate
+Save and restart. Two real 250 MiB UTF-8 files pass the exact 500 MiB aggregate
+scan; adding one byte rejects the batch. Removing that file remains idle until
+explicit selection and a new review. Both aggregate reviews are cancelled.
+No embedding request or index is created. The subsequently observed search gap
+is now fixed: inventory actions reveal the first existing store when selection
+is absent or invalid, preserving an explicit store and source selection. Normal
+and compact Primer Light verify separate file/folder picker activation, Cancel
+and compact two-file review without adoption or Save. Both profiles remain
+byte-for-byte unchanged and send no embedding request. Native picker Command-A
+now has independent controls: the same single-selection result occurs in
+unmodified Apple TextEdit's Open panel, while Command-A selects all text in its
+normal document window. Native menu Select All and Shift range selection work.
+The exact system-panel keyboard path and physical-keyboard acceptance remain
+open; a kortty-specific dispatch defect is not established.
+[Independent system-dialog controls](PORTING-PARITY.md#november-29-native-system-dialog-command-a-controls)
+[Native byte scans](PORTING-PARITY.md#november-29-native-knowledge-source-byte-boundaries)
+· [Search navigation correction](PORTING-PARITY.md#november-29-knowledge-inventory-search-reveals-its-store)
+
+Actual managed embeddings now pass a bounded native check with the signed Metal
+runtime and pinned Nomic Embed Text v1.5 Q8 model. Normal creates a store through
+the corrected source-review child, keeps source approval, model consent and Save
+separate, and publishes three real 768-dimensional vectors. Compact Primer Light
+reopens that exact index without inference, cancels new folder/file drafts and
+searches saved passages after fresh consent. Explicit Stop, an explicitly started
+new query and native Quit all reap their resident model processes. The shutdown
+fix waits for runtime cleanup before acknowledging native Quit. The fixture
+explicitly supplies Nomic task prefixes; this does not close automatic prefixing,
+other models/providers, installation-wizard, quality or performance gates.
+[Real managed embeddings and native cleanup](PORTING-PARITY.md#november-28-native-managed-embeddings-and-new-store-source-flow)
+
+The same signed Metal runtime and pinned Nomic model now also pass native
+Automatic source recovery. Separate folder/model approvals and Save gate the
+initial index. Permitted changes update it; changed ignore rules pause until
+renewed review and Save. Temporarily unavailable private model weights retain the
+published index, and restoration embeds only the changed text. A missing folder
+retains its index and Unavailable outcome across compact restart. Search still
+requires verifiable current source bytes and correctly sends nothing while the
+folder is missing. Restoring that same directory returns Checked without
+re-embedding; an explicit query then succeeds with unchanged index bytes. This
+is bounded recovery coverage, with no production source change or offline-search
+claim. Windows remains deferred.
+[Real managed source and model recovery](PORTING-PARITY.md#november-28-real-managed-embedding-source-and-model-recovery)
+
+Native PDF source review now also passes with that real model. Mixed selection
+accepts one text PDF and one UTF-8 file, rejects protected, image-only, malformed
+and over-128-page PDFs, and requires a fresh scan after a PDF changes before
+approval. Separate consent, indexing and Save publish three real passages with
+line/page locations. Normal and compact Primer Light searches rank the SSH
+passage with its page 2 citation first. Compact rejected-file review has reachable
+keyboard Cancel and disabled adoption. A later PDF edit blocks search before
+inference; restoring the exact saved bytes permits only a newly explicit query.
+All 20 observed native PDF workers and both model processes are reaped. This
+bounded fixture does not qualify OCR, arbitrary encodings or large-PDF memory.
+[Real-model PDF review and source integrity](PORTING-PARITY.md#november-28-native-pdf-source-review-and-real-managed-page-citations)
+
+The managed GGUF wizard now also has bounded native vision coverage with a real
+SmolVLM Q8 weight/projector pair and signed Metal runtime. Its conditional Vision
+selector, Back/Next retention, explicit text Test, Finish, separate Save, compact
+restart, new-wizard cancellation, saved-profile retest and native Stop pass.
+Separate production API calls in a fresh private registration of the same pinned
+assets refuse Disabled image input and identify generated red/blue PNGs with
+Enabled. These API probes do not establish native screenshot-analysis acceptance.
+The subsequent focus fix now passes immediate keyboard reopening after a
+pointer-open Vision menu and Escape, transfer to Search and another selector,
+Back/Next retention and Cancel in native Normal and compact Primer Light.
+That focused acceptance uses synthetic registration metadata without model
+assets or inference; the preceding real-model coverage retains its own scope.
+[Pointer focus follow-up](PORTING-PARITY.md#november-28-pointer-focus-and-immediate-keyboard-reopening)
+[Managed-vision wizard and separate image transport](PORTING-PARITY.md#november-28-native-managed-vision-wizard-and-separate-image-transport)
+
+Manual native Session Journal screenshot analysis now also passes with that
+real model/projector pair. Recording, saved-image preview and dismissed menus
+send nothing. Explicit mouse and compact keyboard Analyze actions each send
+the exact captured PNG once, publish the description/tags/model to the reviewed
+entry, and retain the analysis across restart without starting a model. Native
+Quit reaps both observed model processes. This is bounded manual capture and
+analysis coverage; the following increment also verifies automatic recording
+consent and edited images.
+[Native journal screenshot analysis](PORTING-PARITY.md#november-28-native-journal-screenshot-analysis-with-a-managed-vision-model)
+
+Automatic recording consent now also passes in Normal: opt-out sends nothing,
+re-enabling does not analyze prior images, a new authorized capture sends once,
+and a second recording has its own opt-out. Compact Primer Light reopens the
+saved analysis without starting a model. Native Box annotation Cancel preserves
+the image; Save keeps an original backup and the existing analysis as Java does.
+Explicit reanalysis sends the visible annotated PNG, not its backup. A discovered
+compact Journal layout defect is fixed: the page uses the height remaining after
+wrapped tools/notices, retains the timeline and scrolls to screenshot actions.
+Native checks cover both Save and the subsequent result notice. Other capture
+origins and annotation tools remain open.
+[Automatic consent, edited-image and layout acceptance](PORTING-PARITY.md#november-28-native-automatic-screenshot-consent-and-edited-images)
+
+Per-recording consent revocation during a held image request now also passes
+native Normal and compact Primer Light acceptance. Disabling cancels the old
+ticket; re-enabling does not replay it. A fresh capture publishes only its own
+result. Replacing the recording before a held response returns also rejects the
+old result and usage, while the new recording publishes its own image. Eight
+controlled requests produced four saved analyses and four usage calls. A ninth
+request interrupted by the UI transport exceeded its deadline and is explicitly
+excluded from the late-response acceptance; its bounded retry passed. This uses
+a deterministic loopback model. Global automatic-screenshot settings and saved
+model-identifier changes are covered by the following increment; other global,
+profile and managed-policy changes remain separate cases.
+[Native per-recording consent races](PORTING-PARITY.md#november-28-native-screenshot-consent-revocation-and-recording-replacement)
+
+Global automatic-screenshot off/Save and saved default-profile model-identifier
+Save now also revoke held replies in native Normal and compact Primer Light.
+Global draft Cancel and profile Close/Discard preserve the existing request.
+Re-enabling sends no prior image; a fresh capture uses only the saved current
+model. The baseline recorded ten requests, six analyses and four rejected
+replies. A discovered clipped consent label is fixed in renderer damage
+transformation handling. A pixel regression reproduces the defect before the
+fix; all seven renderer unit tests and both corrected native off/on checks pass.
+The corrected native recheck rejected two old replies and saved two fresh
+analyses without replay.
+[Global settings, saved profile and drawing acceptance](PORTING-PARITY.md#november-28-native-global-screenshot-settings-and-saved-profile-revocation)
+
+AI Manager master-function and saved profile Vision Enabled/Disabled changes now
+also pass native Normal and compact Primer Light acceptance during held image
+replies. Normal Close/Discard preserves the existing request; Save revokes it.
+Disabled captures remain local. Re-enabling sends no old image; only a new
+capture is analyzed. Ten controlled requests produced six analyses and four
+rejected replies, while four additional disabled captures were never sent.
+All production sources are unchanged from the latest full-suite basis.
+[AI Manager capability revocation acceptance](PORTING-PARITY.md#november-28-native-ai-master-and-vision-capability-revocation)
+
+Installed global AI denial and the dedicated screenshot-analysis prohibition now
+also pass native Normal and compact Primer Light acceptance while a model reply
+is held. A stale startup-policy defect is fixed: request admission, image
+dispatch and result admission recheck the installed policy. Four held replies
+were rejected, four denied captures remained local, and only four new captures
+after restoring permission published analysis. Both AI Managers also showed the
+installed global denial with disabled Save and reachable Close. This checks the
+policy present at those gates; general policy hot projection, unobserved
+deny/allow intervals and later publication phases remain separate cases.
+[Installed-policy acceptance](PORTING-PARITY.md#november-28-native-installed-screenshot-policy-revocation)
+
+Installed-model and Hub result sort headers now have explicit keyboard actions.
+Compact/normal native checks verified Tab traversal, numeric sort direction,
+horizontal focus scrolling and retained selection. Pointer-then-Enter continues
+sorting and does not open repository review; no model action was approved.
+A broader regression check also caught and fixed slider keys following the
+pointer instead of focus. Native Settings checks verified both focus directions
+and Cancel/reopen without saving the edited values.
+[Sort-header navigation acceptance](PORTING-PARITY.md#november-27-native-model-sort-header-navigation)
+
+Continue other in-flight global/profile fields and managed-policy changes, other
+annotation tools and capture origins, other CLI and provider wizard native fixtures,
+other conditional knowledge-source scans/recovery, permission and scan races,
+indexed corpus byte limits, larger real-source/format workflows, the remaining
+system-dialog keyboard acceptance after independent Apple controls, and other
+conditional D4/V2/V5 contexts. Read-only and busy
+sort-header activation now passes native Normal and minimum-size Primer Light
+checks with finite model metadata. Disabled clicks/keys are not replayed after
+inventory completion; fresh actions retain selection. A cancellation request
+followed by a newer manager search also preserves that focus through late
+completion. The Hub now retains both scroll axes when controls become busy and
+when the inventory result arrives, including newer manual scrolling while busy.
+Native Normal and minimum-size Primer Light checks passed; disabled focus is
+cleared and is not restored by completion. Native CPU-to-Metal backend reviews now
+also pass Normal and minimum-size Primer Light checks, using a real signed CPU
+activation and a separately approved Metal installation. Declining, cancellation,
+wrong-backend rejection and restart preserve their boundaries. Other backend and
+platform variants remain separate acceptance work.
+[Native backend review and repair](PORTING-PARITY.md#november-27-native-cpu-to-metal-backend-review-and-repair)
+[Read-only and busy sorting](PORTING-PARITY.md#november-27-ai-manager-read-only-and-busy-sorting)
+· [Hub viewport stability](PORTING-PARITY.md#november-27-hub-viewport-stability-during-inventory-reads)
+The RAM-warning Start fixture verifies the approval boundary with a small real
+model; it does not qualify actual large-model loading or available-memory estimates.
+Configured providers, resumable/MLX transfers and healthy administrator-provisioned
+policy-model acceptance remain open. Windows remains deferred.
 
 #### Compact Setup and remaining dialog checks
 
@@ -80,6 +813,29 @@ order. [Setup and Pause/Resume](PORTING-PARITY.md#november-25-agent-setup-pause-
    [Guided Agent and iterative Swarm revocation](PORTING-PARITY.md#november-26-guided-agent-and-iterative-swarm-web-revocation)
    [Scheduler research topic keyboard check](PORTING-PARITY.md#november-26-scheduler-research-topic-keyboard-focus)
 2. **Continue the unverified dialog cases.**
+   Quick Connect now follows the application surface and enforces readable text
+   contrast for its labels and enabled neutral controls. Five designs passed
+   native checks, including Nord Light and Cupertino Light at 700 × 400.
+   Its modal quit behavior has also passed functional checks; complete Java
+   visual parity and the remaining dialog cases stay open.
+   [Quick Connect contrast acceptance](PORTING-PARITY.md#november-27-quick-connect-theme-contrast)
+   Connection Manager folder moves now also pass native Normal and minimum-size
+   Primer Light checks across list, sidebar and map. Three successive Undo steps
+   cross both views, forbidden local-shell/Teamwork sources and Teamwork targets
+   preserve the store, and saved membership survives full process restart. The
+   minimum map sequence was repeated after an unexplained initial window-size
+   change; thirteen geometry receipts bind the corrected minimum-size run. The
+   size transition retains a separate V2 investigation. Three instrumented
+   minimum-size replays did not reproduce it; native zoom and application
+   fullscreen controls calibrated the traces.
+   [Geometry replay](PORTING-PARITY.md#november-28-instrumented-connection-manager-geometry-replay)
+   [Native folder moves and Undo](PORTING-PARITY.md#november-28-native-connection-folder-moves-and-successive-undo)
+   Native Normal and minimum Primer Light now also refuse stale folder moves
+   and Undo after controlled external store changes, preserving the peer file.
+   Reload retains earlier valid Undo entries; fresh actions and full process
+   restart preserve the peer tag and membership. Mid-write lock collisions and
+   crash recovery are outside this bounded check.
+   [Native conflict recovery](PORTING-PARITY.md#november-28-native-connection-manager-conflict-recovery)
    All 30 Java AI Manager General controls now have native counterparts.
    The three provider credentials and their Clear controls passed encrypted
    save, discard, restart and clearing on this Mac. Tavily and Bright Data
@@ -217,8 +973,8 @@ deployed recurring transfers, protected receivers and application crash recovery
 The release gates still require a refreshed locked SSH and OpenPGP dependency
 audit, independent SSH review, configured AI providers, signed-runtime
 acceptance, Intel macOS and native Windows x64 evidence. Record and qualify a
-single release revision across the applicable targets. This checkout currently
-has no package under `target/dist/`. [Evidence by revision](#current-evidence-and-distribution) · [Release gates](#native-acceptance-and-release-gates)
+single release revision across the applicable targets. The retained development and
+runtime packages under `target/dist/` do not establish a single current release candidate. [Evidence by revision](#current-evidence-and-distribution) · [Release gates](#native-acceptance-and-release-gates)
 
 ### November 25 primary-dialog checkpoints on macOS
 
@@ -628,12 +1384,13 @@ native checks and product decisions behind the milestones. The
 [November 19 audit](PORTING-PARITY.md#november-19-java-release-source-comparison)
 records the broader comparison with the tagged Java release.
 
-### Confirmed implementation work
+### Settings implementation and search coverage
 
-| Area | Remaining change | Completion check |
+| Area | Verified | Remaining acceptance |
 | --- | --- | --- |
-| D4 · SFTP executable settings | The external-editor executable follows Transfers and the rsync executable follows ZIP creation. Both Settings fields are searchable and have owned native choosers. Editor selection requires a matching native review; rsync selection seeds new job drafts without approving execution. The macOS and Windows ARM64 desktops verified discovery, Save, Cancel, restart and keyboard Browse; the Windows comparison used the original Java dialog. Native macOS live-transfer acceptance is complete. | The selected editor saved and returned an actual remote file, and the selected rsync executable completed an explicitly reviewed transfer. Both program-change reviews were verified. [Live-use record](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance). [Tagged Settings dialog](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2464-L2540) · [Rust Settings page](src/workspace/settings_window/sftp_settings.rs) · [External editor](src/sftp_window/external_edit.rs) · [Rsync job](src/scheduler_window/rsync.rs) |
-| D4 · Searchable controls | Compare the remaining Java Settings and AI Manager pages, subpages and labeled controls with the Rust search inventory. The [Knowledge Stores toolbar](PORTING-PARITY.md#november-24-knowledge-stores-toolbar-search), [Local Models runtime and GGUF import controls](PORTING-PARITY.md#november-24-local-models-toolbar-search), [Appearance controls](PORTING-PARITY.md#november-24-appearance-inventory), and [SFTP settings](PORTING-PARITY.md#november-24-sftp-settings-layout-and-search) have independent search targets. | Verify that controls on a page that has never been opened are discoverable, and that navigation reveals the exact control with the current page state and policy. |
+| D4 · SFTP executable settings | Both searchable fields and their owned file choosers passed Save, Cancel, restart and keyboard Browse on macOS and Windows ARM64. This Mac verified an external edit returned to its original SFTP path, a reviewed rsync transfer, and fresh review after either program changed. [Java Settings](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2464-L2540) · [Rust Settings](src/workspace/settings_window/sftp_settings.rs) · [Live transfers](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance) | This milestone is complete for its recorded desktop and live-transfer cases. |
+| D4 · Settings search | The default fixture declares 116 targets and offers 114. Of these, 104 transfer focus. Ten have explicit conditional or read-only dispositions. Native checks include first visits, switches, selectors, sliders, footer actions, Agent Design preview and Theme entry. [Inventory and ten exceptions](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) · [Preview and Theme](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) | Exercise restore and imported restore with their prerequisites, and remaining conditional pages and nested dialogs. Check the visible control, focus and Save/Cancel behavior at normal and compact sizes. |
+| B4 · AI Manager search | The November 27 inventory exercised 351 search keys in 47 states. It observed 225 offered targets and 158 focused targets. Every offered row rendered, and every focused control was visible. [Recorded inventory](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) | Extend native first-visit, selection retention and keyboard activation checks to the remaining configured-provider and runtime states. [AI Manager workflows](#remaining-ai-manager-native-cases) |
 
 The [November 23 review](PORTING-PARITY.md#november-23-dialog-parity-review)
 records the dialog differences. The [November 22 comparison](PORTING-PARITY.md#november-22-design-editing-command-output-and-settings-search)
@@ -743,7 +1500,11 @@ This Mac subsequently verified the target and jump file-key choosers, saved
 paths after restart, Cancel and disabled Browse. [macOS editor checks](PORTING-PARITY.md#november-25-private-key-choosers-and-new-profile-defaults)
 The [Window Geometry page](PORTING-PARITY.md#november-24-ssh-editor-window-geometry)
 now groups size and position steppers and keeps disabled controls visible.
-Compare both geometry states and keyboard traversal on the native desktops.
+This Mac verifies both sources, forward traversal, validation, draft retention,
+Save/Cancel/restart and own/maximized/global window launches. Normal and minimum
+Primer Light also passed reverse-Tab/Space reactivation and rapid Tab followed by
+Enter on Save or Discard. Exact theme metrics, absolute placement, native
+accessibility and other desktop contexts remain open. [Geometry and new windows](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch) · [Reverse traversal and rapid keys](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
 The [Terminal Settings page](PORTING-PARITY.md#november-24-ssh-terminal-settings-source)
 shows the effective global values and keeps the connection's own draft
 available while switching between sources. Existing per-field overrides
@@ -763,7 +1524,11 @@ shows configured tunnels, an aggregate enable switch and owned Add and
 Edit dialogs. Apple Silicon verified the saved route's approval boundary
 with a live OpenSSH loopback fixture. The Windows ARM64 walkthrough saw
 the mixed state and both owned dialogs. Repeat the list and dialog
-walkthrough on macOS and Linux.
+walkthrough on Linux. This Mac now verifies all three tunnel modes, the mixed
+state, scoped keyboard traversal, explicit child/parent saves and restart in
+Normal and minimum Primer Light. The parent editor used 860 × 690 content in
+that tunnel run. Other parent sizes, warning presentation against Java and rapid
+keyboard activation in the child still need paired checks. [macOS Tunnel Editor acceptance](PORTING-PARITY.md#november-29-ssh-tunnel-editor-focus-and-native-staged-saves) · [Next child keyboard check](#tunnel-editor-rapid-keyboard-input)
 The [Terminal Logging page](PORTING-PARITY.md#november-24-ssh-terminal-logging-editor)
 keeps the disabled fields visible, offers an owned folder chooser, and
 previews the Rust writer's filename. Compare the layout and the chooser's
@@ -1043,7 +1808,7 @@ feature is opt-in and its startup command is available in debug builds.
 | D4 · Settings section navigation | The [Settings section menu](PORTING-PARITY.md#november-24-settings-section-overflow) appears when the tab labels exceed the available width at the current application font scale. It lists every Rust section in tab order and marks the active section. [Keyboard navigation](PORTING-PARITY.md#november-24-settings-section-keyboard-navigation) reaches the trigger, reveals highlighted options and closes the menu before Settings handles Escape. | Compare the styling with Java and exercise the menu with keyboard and pointer on the remaining native desktops. |
 | Appearance preferences | [Chat color profile](PORTING-PARITY.md#november-24-appearance-inventory) is available in Settings and the AI Chat toolbar. [UI font size](PORTING-PARITY.md#november-24-application-font-scale) and Match display resolution are searchable in Settings. Java backup import preserves the application and guide scales independently. | Verify the theme-following and fixed profiles in running AI Chat and Swarm views, including when a chat is already open. Compare manual and automatic UI font scale at multiple native display scales with Java, including popups and the terminal, editor and chat font boundaries. |
 | D4/P1 · Vault startup | An explicit profile opt-in stores the current derived vault key in the protected device credential store. Startup authenticates the vault, falls back to the password prompt on failure, and checks both managed and personal password requirements. Native credential-store fixtures on Windows ARM64 and Fedora ARM64 verified rotation, reopen and removal. Apple Silicon passed the vault and startup suites. | Exercise Security through an actual restart on each native desktop. Include interactive Keychain access with a signed macOS app, the installed Flatpak Secret portal and a managed startup policy set after opting in. [Startup unlock checkpoint](PORTING-PARITY.md#november-23-native-vault-startup-unlock) |
-| D2/P1 · Session isolation and reconnect | Effective isolation appears in the folder and connection editors. Windows ARM64 verified saved local-shell recovery with inherited and managed Sandbox choices. The native Apple Silicon fixture verified saved SSH and Teamwork reconnect over pinned direct OpenSSH. | Exercise a fresh local launch, unavailable sandbox feedback, desktop reconnect and a live jump-host reconnect. Repeat the applicable desktop checks on macOS and Linux. [Windows desktop checks](PORTING-PARITY.md#november-23-windows-isolation-dialogs-and-launches) · [OpenSSH reconnect checks](PORTING-PARITY.md#november-23-saved-and-teamwork-ssh-reconnect) |
+| D2/P1 · Session isolation and reconnect | Effective isolation appears in the folder and connection editors. Windows ARM64 verified saved local-shell recovery with inherited and managed Sandbox choices. Apple Silicon verified saved SSH and Teamwork reconnect over pinned direct OpenSSH. Native Normal and compact Primer Light verified saved jump-host launch, live and offline reconnect in the same SSH tab with Own process isolation and retained history. A private macOS bundle without the SSH sandbox helper displayed the unavailable reason and disabled Connect without starting SSH. Both designs now also pass fresh saved /bin/sh launch with folder-inherited Seatbelt and an explicit Own process override, local live reconnect, editor Save/Discard and actual restart recovery with renewed file-access probes. The current ad hoc development package passes six SSH App Sandbox transport tests; native copies using its identical signed helper also pass saved jump-host launch and both reconnect paths in both designs. Both designs now also verify changed installed minimums and malformed-policy recovery before TCP, and fresh review after inherited folder escalation. Reconnect retains App Sandbox after the folder is relaxed. Both designs also keep the unavailable Sandbox choice fully visible and disabled before and after a changed installed minimum, without opening TCP. Tab/Shift-Tab now reach and reveal the isolation menu and explicit Connect/Cancel controls. Native menu-only Escape, selection commit and renewed keyboard approval pass in both designs. Authentication, emulation and registered-key menus and both SSH switches now also pass keyboard review and explicit two-hop Connect in both designs. Both designs also pass keyboard logging setup, invalid-folder refusal, Cancel/reopen and custom-folder JSON gzip publication over the pinned jump route. Both designs now pass native Vault open/cancel/unlock, independent saved temporary-key selection and independent in-memory target/jump paste through internal clipboard, followed by separately approved two-hop execution. Both designs now also pass real idle expiry of pasted target keys without Vault, target-port edit invalidation, attached SFTP channel reuse, separately approved standalone SFTP reconnect and an exact small-file download. Both now also pass real idle jump-key expiry, jump-port edit invalidation, and Global Settings Cancel, saved disable and re-enable with open saved SSH and standalone SFTP drafts. Re-enable requires fresh method selection, paste and explicit Connect; the original SSH worker survives. Both designs now also disable native Global Settings during inline SSH/SFTP review, retain the New Window exception, allow Settings from that separate owner and restore Settings after Cancel. Both designs now also pass native saved-Vault preference revocation with reversed manual/automatic target and jump choices. Settings Cancel preserves the selected SSH draft; saved disable clears both choices in saved SSH and standalone SFTP. Re-enable and fresh method selection leave both unselected across native clock ticks. Independent Use saved key actions and explicit Connect restore two-hop execution and an exact SFTP download while the original SSH worker survives. Both designs now also pass saved SSH and standalone SFTP jump host/account edit invalidation, including returning to the original text without reviving the cleared key reference. Incorrect target and jump pins stop before authentication at the affected hop; unverified replacement stays disabled, Cancel preserves the pin, and restoring correct pins requires fresh key selection and explicit Connect. Both designs execute SSH and download an exact SFTP proof afterward, retaining the original SSH worker during the separate SFTP checks. Both designs now also reject obsolete SSH/SFTP results after installed minimum escalation or malformed-policy changes following real TCP admission. Restoring policy performs no automatic retry; renewed explicit review restores SSH execution and an exact SFTP download while the original SSH worker persists. Fresh installed target/jump server rules are checked at form dispatch, queued pre-TCP admission and result adoption. Both native designs reject direct target-deny changes after TCP acceptance, require a fresh Connect after restoration, preserve the existing SSH worker and clear the resolved main-window error after successful SFTP open. Completed saved dials now also recheck inherited folder isolation and target/jump endpoint identity. Both native designs discard a Process result after inherited folder escalation to Sandbox, retain that stronger review after relaxation, and require Cancel plus a fresh saved selection. A saved direct SFTP target-port change after TCP acceptance discards only the new worker; restoration requires fresh selection and Connect, with the existing SSH worker preserved. Both native designs now also reject SSH and SFTP results after a jump-port-only installed denial following target TCP admission. Repeated denied Connect opens neither hop, and policy restoration requires renewed explicit approval. Both designs also reject a two-hop SFTP result after concurrent saved membership movement from a parent-inherited Process folder to Sandbox. Restoring the former membership retains the stronger review; Cancel, fresh saved selection and explicit Connect recover while the original SSH worker survives. Saved global isolation defaults are now read freshly before inherited SSH/SFTP dispatch and completed-result adoption, including saved reopen and Teamwork resolution. Four new regressions preserve connection/folder overrides, the stronger Teamwork floor, malformed-default refusal and review revisions. Both native designs also discard SSH and standalone SFTP results after a concurrent global Process-to-Sandbox default change following target TCP admission. Restoration leaves the stronger review intact without retry; Cancel, fresh selection and explicit Connect recover SSH execution and an exact 33-byte SFTP download while the original SSH worker survives. | Repeat helper acceptance with the installed Developer ID release candidate. Exercise additional route and pin-replacement scenarios, remaining SFTP and other password/vault variants, local presets and Global Settings selection, other policy classes, additional server-rule, default-isolation, folder-move and route variants after TCP admission, and remaining host-pin/credential variants. Repeat applicable native desktop checks on Linux; Windows remains deferred. [Windows desktop checks](PORTING-PARITY.md#november-23-windows-isolation-dialogs-and-launches) · [Direct OpenSSH reconnect](PORTING-PARITY.md#november-23-saved-and-teamwork-ssh-reconnect) · [Native jump-host reconnect](PORTING-PARITY.md#november-28-native-saved-ssh-jump-reconnect-and-isolation) · [Native local launch and restart](PORTING-PARITY.md#november-28-native-saved-local-shell-isolation-and-restart) · [Packaged App Sandbox helper](PORTING-PARITY.md#november-28-packaged-macos-ssh-app-sandbox-and-native-reconnect) · [Renewed isolation review](PORTING-PARITY.md#november-28-renewed-ssh-isolation-review-after-policy-changes) · [Unavailable choice rendering](PORTING-PARITY.md#november-28-visible-unavailable-ssh-isolation-choice) · [Isolation keyboard navigation](PORTING-PARITY.md#november-28-keyboard-ssh-isolation-and-explicit-connection) · [SSH selectors and switches](PORTING-PARITY.md#november-28-keyboard-ssh-authentication-emulation-and-key-selection) · [SSH logging keyboard and publication](PORTING-PARITY.md#november-28-keyboard-ssh-logging-and-native-json-gzip-publication) · [Target/jump temporary keys](PORTING-PARITY.md#november-28-native-temporary-ssh-keys-for-target-and-jump-host) · [Idle expiry and standalone SFTP](PORTING-PARITY.md#november-28-idle-temporary-key-expiry-in-ssh-and-standalone-sftp) · [Jump expiry and preference recovery](PORTING-PARITY.md#november-28-jump-key-expiry-and-temporary-key-preference-recovery) · [Native menu review gates](PORTING-PARITY.md#november-28-native-menu-gates-during-inline-connection-review) · [Saved Vault preference recovery](PORTING-PARITY.md#november-28-native-saved-vault-key-preference-recovery) · [Jump route edits and pin refusal](PORTING-PARITY.md#november-28-native-jump-route-edits-and-host-pin-refusal) · [Completed-result isolation review](PORTING-PARITY.md#november-28-completed-ssh-result-isolation-review) · [Installed server rules and SFTP recovery](PORTING-PARITY.md#november-28-installed-server-rules-and-sftp-policy-recovery) · [In-flight folder and route review](PORTING-PARITY.md#november-28-in-flight-ssh-folder-and-route-review) · [Native jump policy and folder moves](PORTING-PARITY.md#november-29-native-jump-policy-changes-and-folder-moves) · [Fresh global defaults](PORTING-PARITY.md#november-29-fresh-global-isolation-defaults-for-ssh-and-sftp) |
 | D2/D4 · Quick Connect temporary keys | This Mac verified Security opt-in and restart, controls at 700 × 400, and native Paste and Connect for both SSH and SFTP against pinned OpenSSH. Cancel in a second Settings window preserves the open retry. Saving the disabled setting clears its key. Re-enabling makes the method available and requires a new paste for the retained endpoint. An automated OpenSSH run verified one-minute expiry. | Repeat native Paste, Connect and the Settings change with an open draft on the outstanding desktops. [Native paste and retry](PORTING-PARITY.md#november-26-native-quick-connect-paste-and-retry) · [Older macOS compact and expiry checks](PORTING-PARITY.md#november-26-quick-connect-temporary-keys-on-macos) |
 | D2 · Saved temporary keys | Connection Manager binds each saved key to its expiry, account and destination. This Mac verified SSH and SFTP after unlock and the editor's locked, available, expired, missing and changed-endpoint feedback. A name-only save survived restart with the vault contents preserved. An automated editor replacement reopened the vault and reconnected the same tab through the isolated SSH worker with the replacement fingerprint. | Enter and submit a replacement private key in the native editor during a manual handoff. Exercise locked unrelated saves and native interactive reconnect after expiry or replacement. [Transport checks](PORTING-PARITY.md#november-23-native-saved-temporary-ssh-keys) · [Native editor checks](PORTING-PARITY.md#november-25-saved-temporary-key-editor-feedback) · [Replacement and isolated reconnect](PORTING-PARITY.md#november-26-saved-temporary-key-editor-and-isolated-reconnect) |
 | D2/M1 · Java temporary-key backup restore | Credential review decrypts compatible keys into a sealed vault transaction and binds each reference to an exact eligible new profile and route. Apple Silicon verified an imported key after startup restore by authenticating to pinned OpenSSH and downloading the exact SFTP fixture bytes. | Exercise Review SSH Credentials and Merge on Restart on native desktops. Verify the displayed omissions, subsequent expiry and the login response after an account change. [Java restore checkpoint](PORTING-PARITY.md#november-23-java-temporary-ssh-key-restore) |
@@ -1058,7 +1823,7 @@ feature is opt-in and its startup command is available in debug builds.
 | A2 · Terminal Agent | The design presenters and earlier-run selection paths are implemented. The Log Table shows sortable typed step metadata and a live Duration column that adopts the measured result at completion. A double-click opens the selected masked output or the finished answer. Live step and answer details allow read-only selection and policy-checked partial copying. A right-click offers step actions on retained rows and run actions on the answer or table background, including Earlier runs. Export all finished runs remains available while a different run is active. The export review fixes the selection when it opens. New rows flash for 900 ms and running rows use a 120 ms spinner. Reduced animations keeps the running marker still, omits the flash and updates elapsed time once per second. Reviewed model requests create a running row and update it with the accepted response metadata. An outstanding command review has a masked, read-only Approval row that is removed when the review ends. | The live table, detached history and Settings preview support focused keyboard navigation. Ctrl+Shift+F6 focuses the visible table in the active terminal pane. Tab reaches the detached table and scrolls the Settings preview into view. With live table focus, the Context Menu key or unassigned Shift+F10 opens the selected row's actions. Fedora ARM64 X11 verified focus, row selection, opening details, the keyboard step menu and source terminal input isolation in a docked table. Open details receive more of the dock height, with model usage in a compact scrollable summary. Fedora ARM64 X11 verified Tab entry, row details, exact output copying and reattachment in detached history. It also verified that the Settings preview reveals the table and selected sample output with the keyboard. Verify the keyboard paths on the other native desktops. Columns fit the viewport above font-scaled minimum widths. Verify resizing and numeric alignment on native desktops. Chronological tables follow new rows at the bottom and preserve the reading position when reviewing older activity. Scrolling up exposes Latest activity without selecting a row. Fedora ARM64 X11 verified stable reading through command approvals and continued following after Latest activity. Fixed column headers stay visible during vertical scrolling and follow the data cells horizontally. Column dividers adjust widths within the fitted table. Fedora ARM64 X11 verified Step sorting in both directions, fixed headings while scrolling vertically and horizontally, divider dragging and sort retention after resizing. This Mac verified bottom and right command reviews, Step sorting, keyboard and pointer step menus, horizontal header alignment and vertical fixed headings. The compact right dock preserves the row viewport after selection and opens the pending approval with Enter. The last row stays above the horizontal scrollbar with the horizontal offset intact on this Mac. This Mac also verified the live command duration, its completed value, and the Approval row replacement in the compact Activity window. This Mac measured the running marker and one-second duration updates with reduced animations, including duration sorting in the live table and keyboard navigation in Settings. The 800 × 500 Activity window verified the initial flash and fade on live Approval, Command and Answer rows, including the reduced-motion case. This Mac also verified Home and End in the 640 × 400 Activity window, including 18-point text and a horizontal offset. [Minimum Log Table](PORTING-PARITY.md#november-26-minimum-macos-log-table-keyboard-navigation) [Mac motion evidence](PORTING-PARITY.md#november-26-reduced-animation-log-table-timing-on-macos) [Native row flash](PORTING-PARITY.md#november-26-native-log-table-entry-flash-on-macos) [Docked macOS checkpoint](PORTING-PARITY.md#november-26-docked-log-table-review-on-macos) Verify the decision and repair rows with a configured provider. This Mac verified the native terminal context, Earlier runs, retained step copying, a single-run export, frozen and fresh all-run exports, and an unsaved command snippet. Continue the remaining keyboard and pointer paths on the outstanding desktops. [Native run history](PORTING-PARITY.md#november-26-native-agent-history-and-activity-exports) |
 | D4 · AI Manager search | The search reveals provider presets, CLI and MiniMax fields, reviewed HTTPS options, usage quota and cost, and the Web search controls exposed by the active provider and policy. The profile wizard searches its reachable steps using the same validation as Next. General search reveals the shortcut toggle, alias name, case preference and retained Java settings individually. The Profiles search reveals connection and CLI tests, model discovery and inventory refresh, imported model mapping and the active deletion review. Local AI search opens the relevant Profile roles, Local runtime or Hugging Face subtab and reveals the matching control. Runtime repair searches its signed-package fields and compatible release controls. The search highlights active signed-runtime cancellation and pause, the separate keep and discard actions, and the open llama.cpp runtime removal review. Selecting one of these results preserves the operation or review. Knowledge Store search follows the selected backend, source options and embedding mode, and reveals active folder reviews, source file size edits, store removal controls, profile bindings, Agent availability and embedding consent. Local Models search reaches Hugging Face and the managed GGUF and Apple MLX workflows, including model selection, runtime controls, configuration and active reviews. Imported GGUF and MLX settings can be found by name, format or registry ID. The result highlights the matching row and leaves review and adoption explicit. Memory search reveals imported preferences, active Markdown and entry editor actions, history restore and external file review controls. Skills search reveals the library filter and sort, the direct Java-style Providers entry point, available editor fields and actions, eligible Java preference suggestions, and the fields and actions of the open provider editor. | Select a control by keyboard and mouse, verify its page, scroll position and highlight, and preserve editor-local Find in Skills and Memory. Native widget tests verify keyboard focus and draft retention for GGUF and MLX controls and MLX runtime download policy. Exercise search from a partially completed wizard, repair or model review and verify draft retention and cancellation on native desktops. |
 | B4 · Hugging Face model browser | Rust loads additional pages, sorts metadata and resolves missing sizes for the RAM filter. Apple Silicon offers All formats, GGUF and MLX with independent continuations. Review MLX package fixes the commit, exact sizes and SHA-256 digests. Download and register validates the complete directory through the native MLX registry. Paused MLX downloads can be found, reviewed, resumed or discarded after restart. | Exercise continuation, sorting, RAM filtering, format changes, review, installation and recovery in the native desktop. The native transfer has passed a live pause, resume and registration test against a pinned public Hub package. [Java browser](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/LocalModelManagerPane.java#L803) · [Rust MLX Hub transfer](src/local_ai/managed_models/huggingface/mlx/download.rs) |
-| D2 · Connection folders | Drag writable SSH and serial rows to a local folder in the tree or sidebar. List and map share successive Undo. | Exercise native pointer gestures across the list, sidebar and map, reverse two saved moves and check read-only Teamwork entries. |
+| D2 · Connection folders | Drag writable SSH and serial rows to local folders in the list or sidebar. List and map share successive Undo. This Mac now passes native Normal and minimum-size Primer Light moves, three successive cross-view Undo steps, protected source/destination refusals and saved membership after full process restart. [Native folder acceptance](PORTING-PARITY.md#november-28-native-connection-folder-moves-and-successive-undo) | Native Normal and minimum Primer Light now also pass stale move/Undo refusal, earlier valid Undo recovery and peer-preserving process restart after controlled external writes. [Native conflict recovery](PORTING-PARITY.md#november-28-native-connection-manager-conflict-recovery) Repeat on other designs and native desktops; mid-write lock collisions and crash recovery remain outside this check. Investigate the first Light map size transition separately; its larger results are excluded from minimum-size acceptance, which passed after restart with explicit geometry receipts. Windows remains deferred. |
 | Q1 · Scheduler target picker | An owned server/group tree preselects and filters targets. This Mac verified normal and compact standalone/hosted ownership, keyboard and double-click selection, Save/restart, Cancel and stale-route rejection. The compact parent also passed job-list scrolling, keyboard editing and discard checks. | Complete the remaining parent pages, overlapping source-qualified Teamwork groups and the other native desktops. Preserve reviewed order and route validation. [Target picker](PORTING-PARITY.md#november-25-scheduler-target-selection) · [Compact parent](PORTING-PARITY.md#november-25-compact-scheduler-parent-layout) |
 | T2 · SFTP | The Local and Server panes review and clean up regular transfer parts in the displayed folder. Current-process stages are reserved during transfer and checked again before removal. | Exercise the confirmation and cancellation on native desktops. Verify protected deletion over a configured SSH route, including a replacement during review and a partial failure. |
 | D4 · Logfile Manager | Saved connections' existing log folders appear before their first logging session. Manual and logger-discovered origins are tracked independently. | Check deduplication when two connections share a folder, registration by the logger and forgetting a manually added folder. |
@@ -1080,7 +1845,7 @@ and exercise configured provider deployments.
 
 | Work item | Implemented behavior and next verification or extension |
 | --- | --- |
-| Q1/M1 · Verify and extend Teamwork scheduling | Rust supports direct and jump-host Teamwork SSH targets and source-qualified groups with descendants for commands, scripts, snippets and SFTP actions including reviewed folder sync. The Scheduler retains the reviewed source, endpoint, effective login and host-key pin and rechecks the selection before execution. Verify native OpenSSH firing and reviewed rsync with both local authentication methods. Verify protected SFTP actions on shared routes. The requested Rust extension still needs scheduled Agent/Swarm on the live Teamwork catalog. Java's picker draws on locally configured connections. [Scheduler eligibility checks](src/scheduler_window.rs) · [Native Scheduler targets](src/scheduler_window/connection.rs) · [Shared route](src/connection_store/teamwork/reviewed_route.rs) |
+| Q1/M1 · Verify and extend Teamwork scheduling | Rust supports direct and jump-host Teamwork SSH targets and source-qualified groups with descendants for commands, scripts, snippets and SFTP actions including reviewed folder sync. The Scheduler retains the reviewed source, endpoint, effective login and host-key pin and rechecks the selection before execution. Verify native OpenSSH firing and reviewed rsync with both local authentication methods. Verify protected SFTP actions on shared routes. Scheduled Agent/Swarm now use the live Teamwork catalog for model reviews, masking, execution and journal validation. This Mac passed direct Agent and mixed Teamwork/local iterative Swarm OpenSSH fixtures. Native group selection and separate model/command approvals passed; changed membership and a changed pin each blocked the old command review. Restoring the reviewed source and pin and approving a new firing executed exactly once. A native Agent group now also passes through a pinned OpenSSH bastion and refuses changed local jump authentication and jump pins. A native two-target iterative Swarm now also passes through a pinned jump route with separate round approvals and completed journals. A saved Teamwork follow-up now also passes native review, two-hop execution and reopen. Continue vault-password authentication and configured providers. The saved-tool quit review now remains visible above its modeless children on this Mac. [Agent jump-host acceptance](PORTING-PARITY.md#november-27-teamwork-agent-jump-host-acceptance) · [Swarm jump-host acceptance](PORTING-PARITY.md#november-27-teamwork-swarm-jump-host-acceptance) · [Saved Teamwork follow-up acceptance](PORTING-PARITY.md#november-27-saved-teamwork-swarm-follow-ups) Java's picker draws on locally configured connections. [November 27 Teamwork Agent verification](PORTING-PARITY.md#november-27-teamwork-agent-and-swarm-scheduling) [Scheduler eligibility checks](src/scheduler_window.rs) · [Native Scheduler targets](src/scheduler_window/connection.rs) · [Shared route](src/connection_store/teamwork/reviewed_route.rs) |
 | T3/T4/Q1/Q2 · Verify SFTP comparison and transfer recovery | After generating an AI draft, Rust can switch among the masked originals and either original against the draft. Verify the picker in the native desktop. Rust supports a new remote name and reviewed replacement of the right server file or another selected existing file through the Linux, macOS and Windows helpers. Verify macOS and Windows replacement over native OpenSSH, including permissions, backup and conflict recovery. The Linux helper reclaims marked stages left by a terminated helper. Verify native recovery through the deployed helper. [Java comparison](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SftpFileDiffDialog.java) · [Draft preview](src/sftp_window/compare/ai.rs) · [Server save](src/sftp_window/compare/ai/server.rs) · [Helper cleanup](crates/server-archive/src/server/privileged_rsync/upload/handoff.rs) |
 | S2/S3 · Verify mixed-language snippet workflows | The snippet assistant detects embedded programs locally and distinguishes ordinary scripts from orchestration formats. Whole-script migration offers the Java target languages, a reviewed request, and a before/after diff with migration notes. Applying updates the snippet language and the extension of an existing filename. Undo restores the original source and metadata. Mixed steps in Azure Pipelines, GitHub Actions, and Jenkins can use the same review workflow with host-specific targets and byte-preserving scaffold checks. Explicit platform conversion offers the Java destination formats and checks the result against the selected format and any selected step language. Selected security fixes can start with optional migration. The editor previews the migrated source and reviews the separate fix request before sending it. Apply and Undo cover the combined proposal. Full-analysis Apply can begin with the chosen migration and pass the validated source to the finding and hardening stages. The migration checkpoint supports resuming the remaining work or reviewing the completed migration. Verify the native workflows with configured providers. [Java language unification](https://github.com/chardonnay/korTTY/blob/v2.26.0/app-docs/site/docs/en/reference/language-migration.md) · [Native detection](src/snippet_window/languages/mix.rs) · [Migration plans](src/snippet_window/ai_assist/migration.rs) |
 | S2 · Verify snippet review actions | The standalone security report sorts findings by severity and lets users select individual findings before reviewing a fix request. Fix requests bind the selected findings to the exact reviewed source. Verify the desktop flow against a configured provider. Full code analysis has a separate selection workflow. Formatting and syntax checks offer a reviewed AI fallback when a local tool is unsupported or unavailable. Verify the fallback and its request and result reviews on native desktops. [Java report](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SnippetSecurityReportDialog.java) · [Native review and fix](src/workspace/snippet_access/ai_assist.rs) · [Native tools](src/editor_window/tools.rs) |
@@ -1303,7 +2068,7 @@ footer. A2 tracks the rest of the Windows matrix and the macOS workflow.
 The design editor supports owned naming prompts, and the step menu copies
 the full retained masked output. Both have [outstanding desktop checks](#implemented-features-with-outstanding-checks).
 Settings and AI Manager share the Java matching rules. Remaining control
-coverage is tracked in the [search inventory](#confirmed-implementation-work).
+coverage is tracked in the [search inventory](#settings-implementation-and-search-coverage).
 [Terminal handoff comparison](PORTING-PARITY.md#november-21-terminal-run-chat-handoff).
 
 - **S1 — Editor tools.** Native Lua highlighting, completion, and LuaJIT
@@ -1414,8 +2179,10 @@ coverage is tracked in the [search inventory](#confirmed-implementation-work).
   against a configured provider on a native desktop.
 - **P1/U3 — Startup and backup.** The managed password gate also supports an
   opt-in personal startup password. Java prompts by default and offers saved
-  unlock. The native default remains off and saved unlock needs a scope
-  decision. Encrypted profile backup now includes saved AI and Swarm chats,
+  unlock. Native personal startup protection defaults to off. Security settings
+  offer device-local saved unlock. A password requirement takes precedence and
+  stale or unavailable device credentials return to the typed password prompt.
+  Encrypted profile backup now includes saved AI and Swarm chats,
   eligible AI memory, skill statistics, and AI model and knowledge-source
   metadata. Restore retains local memory/statistics and removes portable AI
   approvals. The AI Manager can reattach a reviewed local GGUF file or complete
@@ -1591,8 +2358,9 @@ The broader release audit also confirmed these workflow differences:
   temporary keys for Scheduler and rsync, including a distinct jump-host
   key. After fixture vault rotation this Mac verified native route reselection,
   renewed approval and successful rsync. Automated editor replacement and
-  isolated reconnect passed. Manual replacement-key entry in the connection
-  editor remains open. [Scheduler rotation](PORTING-PARITY.md#november-25-native-key-rotation-and-renewed-rsync-approval)
+  isolated reconnect passed. This Mac also verified manual replacement in the
+  saved connection editor, Discard, Save, restart, expiry and a fresh isolated
+  reconnect. [Native key replacement](PORTING-PARITY.md#november-26-native-saved-ssh-key-replacement-and-expiry) · [Scheduler rotation](PORTING-PARITY.md#november-25-native-key-rotation-and-renewed-rsync-approval)
   · [Editor replacement](PORTING-PARITY.md#november-26-saved-temporary-key-editor-and-isolated-reconnect)
   · [Backup review and editor checks](#implemented-features-with-outstanding-checks)
 - **D5/A4 — Coding-agent indicators.** Native badges exist on macOS and
@@ -1641,6 +2409,10 @@ user executable.
 
 ### Current evidence and distribution
 
+The November 29 Mac suite and the separate native same-pane acceptance are
+summarized in the [current result](#current-result-and-actionable-backlog).
+The snapshots below retain their own source and platform scope.
+
 The November 25 review verified all 243 SHA-256 entries in the six local
 manifests for priority 1, global SearXNG, the original Agent web-tool offer,
 typed tool turns, interactive Run rounds and compact Agent Setup. The two
@@ -1656,7 +2428,7 @@ results cover the individual scopes below and in the parity record.
 
 | Snapshot and platform | Retained result | Limit of the result |
 | --- | --- | --- |
-| November 26 Metro rail (d08), this Mac | Review reopened the original Activity window. Command output waited for separate approval. The rail hid after five seconds, restored manually and kept overflow and Answer in the source pane after a split. Captures showed 13 intermediate light positions with animations and a direct jump with reduced motion. [Metro desktop captures and workspace suite](PORTING-PARITY.md#november-26-native-metro-rail-on-macos) | This run used a local shell. The [overlapping SSH desktop check](#run-ask-and-planning-on-one-ssh-pane) is open on macOS. |
+| November 26 Metro rail (d08), this Mac | Review reopened the original Activity window. Command output waited for separate approval. The rail hid after five seconds, restored manually and kept overflow and Answer in the source pane after a split. Captures showed 13 intermediate light positions with animations and a direct jump with reduced motion. [Metro desktop captures and workspace suite](PORTING-PARITY.md#november-26-native-metro-rail-on-macos) | That rail run used a local shell. The separate [overlapping SSH desktop check](#run-ask-and-planning-on-one-ssh-pane) now passes bounded macOS loopback acceptance; SSH rail animation comparison remains separate. |
 | November 26 tmux dock (d09), this Mac | The digit row and mouse approved visible reviews. A hidden review left the digit in the shell. Both command outputs reached the model in order after separate approval, and the corrected build displayed the German and Japanese answer. [tmux review and Unicode](PORTING-PARITY.md#november-26-native-tmux-review-and-unicode-on-macos) | Numeric keypad input still needs a macOS desktop check. |
 | November 26 Frosted Glass HUD (d04) and Neon Ticker (d18), this Mac | Both HUD copy actions reproduced the 85-byte UTF-8 answer. The ticker displayed its full review label, reopened the original Activity window and held command output across Pause/Resume until approval. [HUD motion and split scope](PORTING-PARITY.md#november-26-native-hud-motion-split-scope-and-contrast-on-macos) · [HUD copy](PORTING-PARITY.md#november-26-native-frosted-glass-hud-answer-copy-on-macos) · [Ticker controls and motion](PORTING-PARITY.md#november-26-native-neon-ticker-controls-and-motion-on-macos) | The desktop runs used local fixtures. |
 | November 26 saved Agent web-tool offering preference, this Mac | The application suite passed 4,483 tests with 203 ignored. The desktop verified search, discard, Save, restart, policy locking, separate tool decisions and a stopped review after a saved change. The same local task offered two tools only with the setting enabled. [Desktop and model evidence](PORTING-PARITY.md#november-26-saved-agent-web-tool-offering-preference) | The desktop used the debug provider fixture and a loopback model. |
@@ -2182,7 +2954,7 @@ checkpoints.
 | D1 | Acceptance. Saved local-shell program/arguments/directory and launch routes preserve the integration opt-in. Supported custom Bash/Zsh/Fish startup flags and qualifying Windows executable paths use private startup wrappers. PowerShell/CMD presets are supported. Java `shellIntegrationAutoInject` is imported/exported and the legacy native flag remains readable. Supported default-shell Java project routes preserve the opt-in and validate the saved catalogue identity. Fedora ARM64 verified Flatpak Bash, Zsh and Fish host startup and required Landlock sessions inside the runtime. R `src/connection_store/local.rs`, `src/connection_window/local.rs`, `src/profile/projects/java/routes.rs`, `crates/pty/src/flatpak.rs`. | Verify native launch/edit/restart, live Java exchange, PowerShell 7 and Zsh/Fish startup on the remaining native platforms. J `core/LocalShellTtyConnector.java`, `shellintegration/ShellIntegrationInjection.java`. Preserve exact-argument native extensions. The Java portable project format covers the subset without machine-local command, directory or Teamwork identities. |
 | D2 | Implementation, acceptance and bounded audit. Saved SSH, local shell and serial settings support inherited paste line delay and strict terminal overrides, including Java connection XML. HP2392 paste uses its existing line handling. Themes, independent appearance/scrollback/PTY dimensions, keepalive, project split presentation, local image backgrounds and remote hosted tool restoration also exist. J `model/ConnectionSettings.java`, `ui/ConnectionEditDialog.java`. R `src/connection_store/terminal.rs`, `src/connection_window/terminal_overrides.rs`, `src/workspace/paste_protection.rs`. | Verify tree/sidebar drag-to-folder and successive Undo shared by the list and map. [Folder move parity](PORTING-PARITY.md#november-20-connection-manager-folder-moves) Verify native editing, launch, reconnect, paste routing, Java exchange, and the theme/project/sizing/authentication workflows. The user-deferred HP and physical serial acceptance remains in V4. Verify standalone saved SSH window geometry, private Java XML import, and portable omission. |
 | D3 | Acceptance + bounded audit. Named highlight sets, per-connection selection, bounded network matchers, rule editor/preview, interchange, notification and reviewed snippet triggers exist. R `src/terminal_highlight.rs`, `src/workspace/highlight.rs`. | Native pinned-set acceptance under changing output, palette, policy and snippet authority. Java XML and backup rules use a bounded Java syntax translator shared with Quick Select and Journal markers. A bounded matcher supports lookarounds, backreferences, atomic groups and possessive quantifiers. Audit remaining Java syntax and test visible behavior on native desktops. Do not reimplement the existing set picker or master controls. |
-| D4 | Implementation + acceptance. Native lifecycle, placement, menu routing, hosted/detached tools and Settings/AI Manager keyboard guards exist. Selected Windows ARM64 default-selection, dirty-close and tab-label behavior is verified. Quick Select opens files in native Windows PowerShell/CMD panes. macOS has a separate status item for New Window and Quit and App Nap activity scopes for recent terminal I/O, running jobs and active AI requests. | Both dialogs use the tagged search matcher. Finish the inventory and exact-control navigation for the remaining reachable labels. [Search implementation](PORTING-PARITY.md#november-23-settings-search-matching) Verify saved, manual and logger-discovered log folders on native desktops. Verify the status item with zero windows and observe App Nap activity on a packaged Mac build. Complete V1/V2 across native desktops. Cover fresh-profile size, footer reachability, preferred geometry, toolbar overflow, keyboard traversal, owner modality, dirty close and search focus in both hosted and detached forms. |
+| D4 | Implementation + acceptance. Native lifecycle, placement, menu routing, hosted/detached tools and Settings/AI Manager keyboard guards exist. Selected Windows ARM64 default-selection, dirty-close and tab-label behavior is verified. Quick Select opens files in native Windows PowerShell/CMD panes. macOS has a separate status item for New Window and Quit and App Nap activity scopes for recent terminal I/O, running jobs and active AI requests. | Both dialogs use the tagged search matcher. The default Settings inventory now checks all 116 declared targets: 114 are offered, 104 transfer focus and ten have explicit inactive or read-only dispositions. [Settings control focus](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) The native Agent Design footer cycle and Theme form entry now pass compact/normal Mac acceptance. [Follow-up verification](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) Verify the remaining conditional-state and nested-dialog workflows. The November 27 AI Manager inventory covers 351 keys in 47 fixture states with 225 offered and 158 focused targets. Every offered row rendered and every focused control was visible. [Search inventory results](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) Hugging Face selectors and actions now have scoped keyboard activation, and result navigation follows the visible sorted rows while preserving separate review and download actions. [Hub keyboard follow-up](PORTING-PARITY.md#november-27-hugging-face-keyboard-controls) Native anonymous search, review and a checksum-verified small GGUF download passed on this Mac, including stopped-model restoration. Parent Local Models and Local AI Tab/Shift-Tab cycles now pass widget and native Mac checks, including menu cancellation, page scrolling and footer wraparound. Asynchronous Refresh now restores its trigger only for the matching request while focus remains vacant; compact/normal native checks preserve later keyboard focus, pointer focus and page changes. [Refresh focus follow-up](PORTING-PARITY.md#november-27-local-models-focus-after-refresh) Selected native model/runtime child forms now have scoped Tab cycles and matching keyboard actions; first-open GGUF/MLX search uses the child viewport. Save/Cancel/restart of model metadata passed on this Mac. Initial GGUF/MLX inventory focus passed the separately recorded November 27 compact/normal native checks, including registry contention and explicit retry; the current unchanged full-test source includes those regressions. [Initial inventory acceptance](PORTING-PARITY.md#november-27-initial-model-inventory-focus-and-native-dialog-minimum) [Child navigation](PORTING-PARITY.md#november-27-native-ai-manager-child-navigation) [Tab follow-up](PORTING-PARITY.md#november-27-local-models-tab-navigation) Profile selectors, trust and default switches, reviewed HTTPS permissions and unset overrides now have keyboard bindings. [Profile keyboard follow-up](PORTING-PARITY.md#november-26-ai-profile-keyboard-controls) Native Mac acceptance also verified Command-F, Command-S and Command-W from profile inputs, including Save, restart and dirty-close discard. [Command routing](PORTING-PARITY.md#november-26-ai-profile-command-routing) Profile action buttons and provider/model selectors now have matching keyboard activation; native cancellation, deletion, Save and restart are verified. [Profile action focus](PORTING-PARITY.md#november-26-ai-profile-action-focus) The native Mac Escape follow-up preserves focus when Provider, Reasoning, General and wizard selectors close, and permits immediate keyboard reopening. [Escape focus](PORTING-PARITY.md#november-26-picker-escape-focus) Local AI role, runtime-policy and backend selectors now receive search focus without starting an unrelated model inventory; manual embedding input has the same Command-F/S/W guard. [Local preference focus](PORTING-PARITY.md#november-26-local-ai-preference-focus) The default embedding source now transfers focus after the complete inventory, preserves worker contention, and rejects stale focus replies; the shared knowledge-store picker also has a keyboard binding. [Embedding source focus](PORTING-PARITY.md#november-26-embedding-source-search-focus) Hugging Face access selectors and the embedding setup/refresh actions now have matching keyboard activation; refresh reloads the policy inventory as well as the local registry. [Local AI access and actions](PORTING-PARITY.md#november-27-local-ai-access-and-actions) Native addition of a newly available policy model still needs an administrator-controlled source fixture; the current user-owned scratch path is correctly rejected. Continue the remaining conditional contexts. Inactive and informational controls remain distinguished from keyboard work. [AI Manager inventory](PORTING-PARITY.md#november-26-ai-manager-search-inventory) The tested Available Models and knowledge-editor availability gaps are resolved. [Offered-row follow-up](PORTING-PARITY.md#november-26-ai-manager-offered-row-consistency) Complete missing keyboard bindings and verify the remaining provider, policy and runtime contexts. [Search implementation](PORTING-PARITY.md#november-23-settings-search-matching) Native Mac Normal and compact Primer Light windows now verify saved capture-disabled folders, canonical alias deduplication, manually added folders and discovery from an actual logger registration after its saved connection is removed. Forgetting and re-adding a manual folder preserves the files. A hosted Light tab also verifies keyboard actions and inline SSH dialog priority. Badges, Export and Viewer now have scoped keyboard controls; native Mac checks verify explicit Apply, retained and discarded drafts, gzip byte preservation, a bounded XML/bzip2 export and search focus from text inputs. Continue the remaining contexts, sizes and other desktop platforms; Windows remains deferred. [Child controls acceptance](PORTING-PARITY.md#november-29-logfile-badges-export-and-viewer-keyboard-controls) [Logfile Manager acceptance](PORTING-PARITY.md#november-29-logfile-manager-keyboard-and-native-folder-discovery) Verify the status item with zero windows and observe App Nap activity on a packaged Mac build. Complete V1/V2 across native desktops. Cover fresh-profile size, footer reachability, preferred geometry, toolbar overflow, keyboard traversal, owner modality, dirty close and search focus in both hosted and detached forms. |
 | D5 | Acceptance. General BEL/OSC, shell, highlighting, Chat, Agent/Swarm and Scheduler notifications exist. Windows OSC 777 click routing to the original inactive split was measured. The Linux LauncherEntry backend emits on a persistent D-Bus name and the portable archive stages a matching desktop entry and icon. | Verify the Linux counter on a supporting launcher and complete native sudo/password waits, moved/closed/stale targets, suppression/coalescing and revocation. Complete macOS and Linux delivery/activation under V3. |
 
 Quick Connect and the saved local-shell editor offer detected Windows
@@ -2217,7 +2989,7 @@ an English answer. Keep this difference visible when comparing transcripts.
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
 | A1 | Implementation + acceptance. Built-in Run/Ask/Plan, reviewed local/SSH execution, skills/quota, bounded history, opt-in `agent` aliases, Tab completion, sudo/vault challenges and mirror holds exist. PowerShell/CMD integration and per-pane setup/status now ship in source. Native ConPTY PowerShell 5.1/CMD and Fedora SSH Agent routes passed. Permitted terminal AI initializes an in-memory SSH credential mask independently of capture, including incognito, without enabling logging. R `src/workspace/terminal_agent/shortcut.rs`, `src/workspace/ssh_access.rs`, `src/session/shell_activity.rs`, `crates/pty/src/shell_integration.rs`. | The inline root-bypass option and grant revocation passed targeted native macOS/Fedora tests; automatic read-only dispatch and inline per-run confirmation passed targeted native macOS/Fedora tests. Verify remaining supported shells, native desktops and current packages. The sandboxed SSH manual password flow passed on Fedora Wayland and X11. Verify the manual flow and local system sudo on macOS, and exercise history and run controls, mirror release, changed targets, and revocation. Direct custom Bash, Zsh, Fish, PowerShell and CMD profiles can use the Agent with validated interactive startup flags and a reviewed native runner. Verify the custom profiles in live desktop panes. See the diagnostic contract below. |
-| A2 | Implementation, acceptance and bounded audit. Planning stages, design module IDs d01–d20, docking/status/approval placement, inline history, picture-in-picture, usage/repair display, seven activity export formats and Agent-to-Chat/Journal links exist. The worktree includes the in-pane Spotlight prompt with entry and submission transitions, compact step progress, animated toast entry, countdown, fade and collapse, Orbit and the Adaptive Dock countdown. A chooser switches between retained runs in the same pane from status, history and the terminal context menu. Up to five finished runs remain available after the Activity window closes, bound to the original non-private stream. The standalone editor creates a custom copy on module activation and writes committed edits and display preferences immediately. General Settings applies its draft on Save. Java restore fills both unset preferences independently. Windows ARM64 verified the earlier Settings workflow, live d14 display and cancellation, d19 layering and detach/reattach, and d20 pane resizing. [Spotlight and status checkpoint](PORTING-PARITY.md#november-20-terminal-agent-spotlight-and-status) | This Mac verified d06 pointer and numbered decisions in the dock and numbered decisions and reattachment in the detached d19 view with both motion settings. Native macOS compositor frames verified intermediate progress and check strokes and immediate completion with reduced motion. [Native d06 evidence](PORTING-PARITY.md#november-26-plan-and-execution-decisions-and-detached-history) This macOS desktop verified naming, duplicate/rename/default persistence and the combination picker in normal, compact and minimum Settings views. [Picker and Escape](PORTING-PARITY.md#november-25-agent-design-combination-picker-and-escape) Copy all retained masked output for the selected step. [Completion checks](#confirmed-implementation-work) This Mac verified reopening finished runs, earlier-run selection and contextual run and step actions. [Native run history](PORTING-PARITY.md#november-26-native-agent-history-and-activity-exports) This Mac verified Spotlight prompt focus, history recall, keyboard and pointer profile selection, and explicit release to the chosen endpoint. Continue Spotlight on the outstanding desktops and verify a physically held d14 approval key. This Mac verified Toast expiry and pending-review retention, Orbit point motion and the system clipboard in both layouts. Native frames verified Toast entry, fade and collapse, Orbit drawer reveal and close, and Orbit Pause/Resume with both motion settings. [Native Toast and Orbit evidence](PORTING-PARITY.md#november-26-native-toast-expiry-and-orbit-motion) [Transition and Pause/Resume evidence](PORTING-PARITY.md#november-26-native-toast-and-orbit-transitions) This Mac verified Adaptive Dock with reduced motion and with auto-hide zero. [Native Adaptive Dock evidence](PORTING-PARITY.md#november-26-native-adaptive-dock-countdown-and-zero-auto-hide) This Mac passed the d19 archived Ask handoff, folded menu and live Chat transition. [Native d19 evidence](PORTING-PARITY.md#november-26-native-detached-archived-ask-handoff) This Mac passed d14 numeric decisions and live local and SSH takeover. [Native d14 evidence](PORTING-PARITY.md#november-26-native-cursor-decisions-and-ssh-takeover) [Spotlight desktop evidence](PORTING-PARITY.md#november-26-native-spotlight-focus-and-profile-selection) Verify inline selection and Kitty row mapping, exports, linked Journal cards, live provider usage/repair and native desktop behavior across platforms. |
+| A2 | Implementation, acceptance and bounded audit. Planning stages, design module IDs d01–d20, docking/status/approval placement, inline history, picture-in-picture, usage/repair display, seven activity export formats and Agent-to-Chat/Journal links exist. The worktree includes the in-pane Spotlight prompt with entry and submission transitions, compact step progress, animated toast entry, countdown, fade and collapse, Orbit and the Adaptive Dock countdown. A chooser switches between retained runs in the same pane from status, history and the terminal context menu. Up to five finished runs remain available after the Activity window closes, bound to the original non-private stream. The standalone editor creates a custom copy on module activation and writes committed edits and display preferences immediately. General Settings applies its draft on Save. Java restore fills both unset preferences independently. Windows ARM64 verified the earlier Settings workflow, live d14 display and cancellation, d19 layering and detach/reattach, and d20 pane resizing. [Spotlight and status checkpoint](PORTING-PARITY.md#november-20-terminal-agent-spotlight-and-status) | This Mac verified d06 pointer and numbered decisions in the dock and numbered decisions and reattachment in the detached d19 view with both motion settings. Native macOS compositor frames verified intermediate progress and check strokes and immediate completion with reduced motion. [Native d06 evidence](PORTING-PARITY.md#november-26-plan-and-execution-decisions-and-detached-history) This macOS desktop verified naming, duplicate/rename/default persistence and the combination picker in normal, compact and minimum Settings views. [Picker and Escape](PORTING-PARITY.md#november-25-agent-design-combination-picker-and-escape) The step menu copies the complete retained and masked output for the selected step. This Mac verified reopening finished runs, earlier-run selection and contextual run and step actions. [Native run history](PORTING-PARITY.md#november-26-native-agent-history-and-activity-exports) This Mac verified Spotlight prompt focus, history recall, keyboard and pointer profile selection, and explicit release to the chosen endpoint. Continue Spotlight on the outstanding desktops and verify a physically held d14 approval key. This Mac verified Toast expiry and pending-review retention, Orbit point motion and the system clipboard in both layouts. Native frames verified Toast entry, fade and collapse, Orbit drawer reveal and close, and Orbit Pause/Resume with both motion settings. [Native Toast and Orbit evidence](PORTING-PARITY.md#november-26-native-toast-expiry-and-orbit-motion) [Transition and Pause/Resume evidence](PORTING-PARITY.md#november-26-native-toast-and-orbit-transitions) This Mac verified Adaptive Dock with reduced motion and with auto-hide zero. [Native Adaptive Dock evidence](PORTING-PARITY.md#november-26-native-adaptive-dock-countdown-and-zero-auto-hide) This Mac passed the d19 archived Ask handoff, folded menu and live Chat transition. [Native d19 evidence](PORTING-PARITY.md#november-26-native-detached-archived-ask-handoff) This Mac passed d14 numeric decisions and live local and SSH takeover. [Native d14 evidence](PORTING-PARITY.md#november-26-native-cursor-decisions-and-ssh-takeover) [Spotlight desktop evidence](PORTING-PARITY.md#november-26-native-spotlight-focus-and-profile-selection) Verify inline selection and Kitty row mapping, exports, linked Journal cards, live provider usage/repair and native desktop behavior across platforms. |
 | A3 | Acceptance + bounded audit. Live and saved targets, named pre-run saved SSH drafts, completed interactive rounds with renaming, reviewed continuation, connection groups and working-directory metadata, history search, Markdown/text/PDF export, saved journal defaults, estimate and journal links are implemented. A batch review binds one approval to the displayed ordinary commands and target identities. R `src/workspace/terminal_agent/swarm.rs` and its `batch.rs`/`comparison.rs`/`conversation.rs`. | Verify native renaming, selection, batch review and revocation, comparison, failure isolation, workflow drafts and continuation over pinned SSH. Evaluate Java's standing batch policy and incognito target scope against native authority requirements. Saved follow-up uses reviewed saved SSH routes. |
 | A4 | Acceptance. All eight pinned Agent verbs, events, wait/start/rename and `notification.show` have native Control/CLI routes. Windows socket backpressure and native notification submission have evidence. | Native visible delivery and exact focus/target routing, stale agents, moved splits, timeouts and losses across desktops. Admission/native submission receipts alone do not prove a displayed notice or activation. |
 | A5 | Acceptance. Explicit `control-api = "allow"` starts the listener and locks the setting while retaining the personal preference. The parser normalizes feature keys and values. MCP stdio keeps its independent opt-in, retains its write tools preference while disabled, and gates writes on effective policy and consent. Masked reads, reconnect identity guards and managed MCP denial exist. | Verify managed activation, lock display and relaxation on native desktops. Complete affirmative write consent and invalidation across those desktops. P1 owns shared policy acceptance. |
@@ -2524,7 +3296,9 @@ and snapped to the next station with reduced animations. On Windows
 ARM64, the native direct and LPAC test routes also verified separate
 Ask and Planning reviews while Run completed real sudo/PAM. The
 [mixed-mode SSH desktop workflow](#run-ask-and-planning-on-one-ssh-pane)
-is the next macOS check. The Windows desktop run is deferred. On macOS, live
+also passed the bounded macOS native loopback acceptance, including renewed
+approval after both SSH and model-worker contention. The Windows desktop run
+is deferred. On macOS, live
 frames showed intermediate light positions after the reviewed local
 command and a direct jump with reduced motion. Review raised its
 original Activity window. In a split, overflow and Answer stayed in
@@ -3012,6 +3786,13 @@ profiles. Native desktop and configured-provider acceptance remain open.
 
 ## Editor, snippets and diagrams
 
+The shared renderer supports seven diagram families. One specific input from
+the tagged Java chat test still falls back to source. Its simple architecture
+diagram declares a group and places a database service in it. The native
+parser currently handles flat services and junctions. Port this one-level
+case with the existing input and output bounds, then verify display and export
+from the same scene. [Tagged input and completion check](#remaining-implementation)
+
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
 | S1 | Implementation, acceptance and reduced-editor scope. Rust, Python, shell, Markdown, AsciiDoc, Dockerfile, SQL, Perl, Ruby, Lua, PowerShell, Java, Groovy, JavaScript and TypeScript structure scanners exist. Python recognizes `with … as`, `except … as`, unpacking and initial augmented assignments and classifies `dict()` and `tuple()` bindings. Lua syntax and completion, LuaJIT detection, and reviewed native format and syntax actions are implemented. | The adjustable library/editor divider remembers its preferred ratio across resizes and restarts. Verify the live divider on native desktops. The multi-language completion list and opt-in inline AI suggestions are implemented. Review remaining language-specific completion cases and verify preview, acceptance and dismissal in the native editor. Verify native jumps after edits, nested scopes, repeated names, Unicode, placeholders, and editor tool review, cancellation and SFTP save. Verify discovery and launch from Finder or Dock. The [Step 5 product audit](PORTING-PARITY.md#local-terminal-isolation-and-bounded-parity-audits) records the reference structure cases. |
@@ -3471,8 +4252,12 @@ The Java reference is `jobscheduler/JobSchedulerAiSupport.java` and
 `core/swarm/SwarmOrchestrator.java`.
 The Java Scheduler backup importer retains compatible virtual terminal
 settings for disabled, single-target command and snippet jobs without sudo.
-The native Scheduler validates the restored options. Verify the restored
-configuration and its PTY replay in the native Scheduler.
+Verify the restored configuration and its PTY replay in the native Scheduler.
+The tagged Java runner also records ordinary commands on multiple targets.
+Rust rejects that combination in the editor and omits it on Java restore,
+including when group expansion yields a second connection. Extend recording,
+import and replay together so each target retains its own journal.
+[Implementation and completion check](#remaining-implementation) · [Java per-connection recorder](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L259-L271) · [Java PTY dispatch](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L464-L477)
 The Scheduler records separate masked stdout and stderr for ordinary SSH
 commands, inline scripts and snippets. Java imports retain the output mode.
 The run detail view and search expose both streams with independent fields.
@@ -3483,7 +4268,7 @@ Agent and native-tool outputs against their own review scopes.
 
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
-| Q1 | Implementation + acceptance. The job editor supports searchable multi-selection of saved SSH connections and source-qualified groups. A batch rechecks the selected routes, expands group descendants and removes duplicate targets before changing the draft. [Scheduler picker parity](PORTING-PARITY.md#november-20-scheduler-target-picker) Missing-only SFTP sync, one-use/standing/cascade/predecessor reviews, multi-target Agent/Swarm, per-round approval, comparison and saved follow-up exist. Read-only and iterative scheduled Swarms admit up to sixteen reviewed target workflows and queue the remainder of up to 32 routes. Windows and Unix have a one-use reviewed changed-file download path. Ordinary uploads can replace reviewed private files owned by the remote login. Recurring approval can explicitly authorize replacements in either direction within the firing budget. rsync supports reviewed regular-file and directory transfer on Unix and Windows, including literal batches and mixed file and folder projections. Each combined route stages and verifies one tree with named or contents placement, scoped mirror deletion and recovery. Existing downloads support protected local folders and regular files on Linux, macOS and Windows. Direct file replacement supports one-use and recurring approval, with explicit distinct local paths for grouped routes. Recurring single and mixed existing-directory plans bind calendar and Chain occurrences, a reviewed receiver per route, and aggregate byte, entry and removal limits. Recurring Linux uploads use the protected v3 helper. Passwordless elevation uses a fixed Linux helper for direct and combined transfers, including guarded existing-directory upload and download. | Verify Teamwork scheduler and rsync jobs over native OpenSSH. Verify protected operations on shared routes and add shared-route support to Agent/Swarm approvals. Verify native recovery of abandoned private rsync staging after forced helper termination. Verify native larger Swarm runs over pinned SSH with configured providers, cancellation, journal/report/reopen and saved group refresh and reapproval after membership changes. Verify the implemented recurring file replacement paths on native desktops. Verify the implemented recurring vacant-folder progression under T3 through deployed native routes and address reference-required remote destinations outside the supported upload scope. Fedora verified ordinary SFTP Calendar and Chain starts through pinned OpenSSH. Verify configured deployments and remaining native editor paths for combined passwordless transfers. Passwordless standing rsync covers existing protected remote files and remote or local directories. Fedora verified recurring direct-file downloads with ordinary and passwordless pinned OpenSSH. Windows verified the one-use direct-file receiver over pinned OpenSSH. Confirm native approval and recovery and verify the remaining platform cases. Fedora verified first publication and replacement at vacant Linux server file and directory receivers through ordinary and passwordless routes. Verify disjoint and shared file and directory hierarchies and imported group layout through native Scheduler review and adoption. Verify merge, mirror and recurring approval through native desktop interaction. Verify deletion scope, recurrence, cascade and expiry, groups and batches on Windows and native macOS. |
+| Q1 | Implementation + acceptance. The job editor supports searchable multi-selection of saved SSH connections and source-qualified groups. A batch rechecks the selected routes, expands group descendants and removes duplicate targets before changing the draft. [Scheduler picker parity](PORTING-PARITY.md#november-20-scheduler-target-picker) Missing-only SFTP sync, one-use/standing/cascade/predecessor reviews, multi-target Agent/Swarm, per-round approval, comparison and saved follow-up exist. Read-only and iterative scheduled Swarms admit up to sixteen reviewed target workflows and queue the remainder of up to 32 routes. Windows and Unix have a one-use reviewed changed-file download path. Ordinary uploads can replace reviewed private files owned by the remote login. Recurring approval can explicitly authorize replacements in either direction within the firing budget. rsync supports reviewed regular-file and directory transfer on Unix and Windows, including literal batches and mixed file and folder projections. Each combined route stages and verifies one tree with named or contents placement, scoped mirror deletion and recovery. Existing downloads support protected local folders and regular files on Linux, macOS and Windows. Direct file replacement supports one-use and recurring approval, with explicit distinct local paths for grouped routes. Recurring single and mixed existing-directory plans bind calendar and Chain occurrences, a reviewed receiver per route, and aggregate byte, entry and removal limits. Recurring Linux uploads use the protected v3 helper. Passwordless elevation uses a fixed Linux helper for direct and combined transfers, including guarded existing-directory upload and download. | Verify Teamwork scheduler and rsync jobs over native OpenSSH. Verify protected operations on shared routes. Shared-route Agent/Swarm approvals now use the live catalog. Native Agent and two-target iterative Swarm jump routes passed, including separate round approval and complete target journals. Vault-password authentication and configured providers remain to be exercised. A saved Teamwork follow-up now passes current-route review, rejection after a moved source entry, separate approvals, two-hop execution and reopening. The blank-owner quit observation was resolved by the subsequent November 27 native ordering check: the terminal close review is raised above maximized modeless Saved Chats. Repeated Quit, Cancel/reopen and fresh Continue passed for the recorded one-owner Normal design, with app exit zero. Retain its original scope. [Quit-ordering follow-up](PORTING-PARITY.md#november-27-native-quit-review-above-modeless-tools) [Saved follow-up acceptance](PORTING-PARITY.md#november-27-saved-teamwork-swarm-follow-ups) Verify native recovery of abandoned private rsync staging after forced helper termination. Verify native larger Swarm runs over pinned SSH with configured providers, cancellation, journal/report/reopen and saved group refresh and reapproval after membership changes. Verify the implemented recurring file replacement paths on native desktops. Verify the implemented recurring vacant-folder progression under T3 through deployed native routes and address reference-required remote destinations outside the supported upload scope. Fedora verified ordinary SFTP Calendar and Chain starts through pinned OpenSSH. Verify configured deployments and remaining native editor paths for combined passwordless transfers. Passwordless standing rsync covers existing protected remote files and remote or local directories. Fedora verified recurring direct-file downloads with ordinary and passwordless pinned OpenSSH. Windows verified the one-use direct-file receiver over pinned OpenSSH. Confirm native approval and recovery and verify the remaining platform cases. Fedora verified first publication and replacement at vacant Linux server file and directory receivers through ordinary and passwordless routes. Verify disjoint and shared file and directory hierarchies and imported group layout through native Scheduler review and adoption. Verify merge, mirror and recurring approval through native desktop interaction. Verify deletion scope, recurrence, cascade and expiry, groups and batches on Windows and native macOS. |
 | Q2 | Implementation + acceptance. Elevated command/script/snippet, reviewed new-file/new-tree transfers, one-use and bounded recurring protected file replacement in both directions, one-use and recurring protected folder transfers with confirmed vacant-to-existing receiver progression, desktop outcomes and independently approved HTTPS webhooks exist. Typed Linux sudo actions cover mkdir, octal and explicit-class symbolic chmod, numeric chown, regular-file and recursive folder copy to vacant paths, no-replace file/folder rename and protected deletion. The Scheduler can resolve names through a bounded read-only command on one pinned saved route. Explicit acceptance stores the UID or GID. Recursive operations support up to 128 total entries. The browser and Scheduler support server-only ZIP, TAR, TAR.BZ2 and 7z creation with reviewed output UID, GID and ordinary mode through the updated helper. Ordinary Scheduler jobs can create vault-backed AES-256 ZIP and verify and publish an optional local copy using the same SSH session. An opt-in Linux workflow supports ordinary same-path archive updates, ZIP Add, fresh TAR output and recovery for the remote and local files. A separately installed Linux helper supports these archive formats and AES-256 ZIP through a path-constrained Scheduler sudo route with either an explicit passwordless review or a separately reviewed vault password. An administrator download root can permit a local copy of its newly published archive through the same command channel. | Ordinary SFTP symbolic permissions require a canonical path and the server's no-follow `lsetstat` extension. Verify symbolically computed ordinary modes through the descriptor-held sudo path with an authorized SSH route. Verify recurring vacant-folder progression, existing-folder standing approval, durable pending state and native recovery through the installed helper and native Scheduler windows. Verify the installed folder helper through a configured native Scheduler route. Verify recurring file replacements and reapproval from native Scheduler windows against a deployed helper. Verify native adoption of restored Java sudo staging drafts. Fedora verified ordinary and sudo client update fixtures and the Java archive layouts. Verify a configured desktop route with the installed helper. Verify the optional protected archive copy with pinned SSH, configured download roots, revocation and local publication. The native pinned client and the installed V2 helper passed separate Fedora checks, including actual sudo/PAM in an isolated test account. Verify deployment on a saved desktop route. Verify archive output metadata through the installed helper and live pinned SSH. The privileged route retains root-owned private output, consistent with Java's archive sudo controls. Verify named ownership over a live native SSH route, the installed archive helper under transfer denial, real authorized sudo, Windows/macOS publication, configured webhooks and live desktop delivery. J `jobscheduler/JobSchedulerJobRunner.java`, R `src/job_executor/remote/privileged.rs`. |
 | Q3 | Acceptance. Per-target Session Journals, capture revocation independent of execution, closing summaries, retention, estimates/totals, result links and Java retention-preference XML exist. | Native viewer/details/estimate/options and import/export dialogs, actual run/provider outcomes and target lifecycle. Verify a successful scheduled command under installed capture denial while existing retention continues. Java JAXB 0/37/3650 round trips already exist. |
 | P1 | Acceptance + bounded audit. Managed Control activation, SFTP separation, update feed, encrypted recovery output, scoped AI restrictions, protected/provisioned models, custom headers, automation capture and managed SFTP conflict defaults exist. Startup supports managed and personal password requirements and optional device-local vault unlock. The shared `allow-telemetry` Boolean is accepted for compatibility. Scoped `rule.ai-memory.statistics` controls local collection. | Verify the [device credential flow](PORTING-PARITY.md#november-23-native-vault-startup-unlock) on each native desktop. Verify the stricter host-pin lock contract, native worker enforcement, scoped precedence and revocation, SMB sources, signed protected inference and macOS protected-cache restart. See the [field audit](PORTING-PARITY.md#local-terminal-isolation-and-bounded-parity-audits) for the earlier snapshot. |
@@ -4110,8 +4895,18 @@ connection, Scheduler and vault identities. [Mixed restore](PORTING-PARITY.md#no
   sandbox-side launcher. Application quit asks for each affected window
   before closing any terminal sessions. Cancel discards the quit
   approvals. If a previously reviewed window gains a new or reconnected
-  session, it needs another review. Verify the close dialogs on native
-  desktops, including idle SSH, multiple windows and editor guards.
+  session, it needs another review. This Mac passed two-/three-owner quit,
+  standalone local Window/Tab/Pane/Close Other Tabs and Normal/compact Close All
+  checks with keyboard cancellation and fresh approval. Verify the remaining
+  close routes on native desktops. Normal now also passes pinned idle SSH
+  Tab/Pane/Window, busy Close Tabs to the Right and dirty local Editor quit
+  guards; compact Primer Light passes SSH Window/Quit cancellation and fresh
+  Quit approval. Normal and compact Primer Light now also pass a real saved
+  SSH replacement after prior owner approval, preserving another owner's review
+  and requiring renewed approval for the replaced stream. Serial sessions,
+  hosted/remote editors, other transports and design/platform variants remain
+  open.
+  [Current close acceptance](PORTING-PARITY.md#november-27-native-ssh-reconnect-during-quit-review)
 - The global SSH encoding preference now applies at connect and
   reconnect. Saved and Teamwork connection overrides take precedence.
   Rust preserves the emulation default when no override is saved.
@@ -4366,7 +5161,7 @@ review before activation.
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
 | U1 | Acceptance with external release prerequisite. Manual and opt-in application checks, managed metadata feeds, native archive selection, size/SHA-256/native executable validation and reviewed download exist. Rust persists a version-specific skip or reminder and records a verified download only after publication. Automatic checks use local calendar days. Startup notices repeat on a later day and periodic notices after seven days. [Update prompt parity](PORTING-PARITY.md#november-20-application-update-prompts) | Verify the About actions and background notices on native desktops, the managed feed under P1 and the default channel against an owner-published stable release with compatible assets and digests. The public [Rust release list](https://github.com/chardonnay/korTTY_rust/releases) had no stable release on November 20. Package verification is tracked in V7. |
-| U2 | Acceptance. Bundled rich manual chapters/anchors/figures, validated links, persisted zoom, Settings Help and reviewed Ask the manual with exact numbered source navigation exist. Ask the manual keeps ten distinct, masked questions. Recall fills the input for a fresh review. Java backup review includes masked `guideAskHistory` entries for available slots, and native encrypted backups carry the local history. [Manual question history](PORTING-PARITY.md#manual-question-history) | Verify Java restore review, native history selection and keyboard focus, zoom, layout and reviewed answers across desktops. |
+| U2 | Acceptance. Bundled rich manual chapters/anchors/figures, validated links, persisted zoom, Settings Help and reviewed Ask the manual with exact numbered source navigation exist. Ask the manual keeps ten distinct, masked questions. Recall fills the input for a fresh review. Java backup review includes masked `guideAskHistory` entries for available slots, and native encrypted backups carry the local history. [Manual question history](PORTING-PARITY.md#manual-question-history). Native macOS history recall/edit, keyboard approvals, compact scroll reveal, masked answers, exact sources and persisted zoom/history pass in Normal and Primer Light with a controlled loopback model. [Native Manual acceptance](PORTING-PARITY.md#november-28-native-manual-history-and-keyboard-approvals-on-macos). Java-produced history restore review, cancellation, additive startup replay and byte-identical reimport also pass on this Mac in Normal and minimum-size Primer Light. [Native Java restore acceptance](PORTING-PARITY.md#november-28-native-java-manual-history-restore-on-macos). Native +/-/0 zoom, focused-search preservation, bounds and restart persistence now pass in Normal, minimum-size Primer Light and minimum-size Nord Dark. A discovered search-focus routing defect is fixed. [Native zoom acceptance](PORTING-PARITY.md#november-28-native-manual-zoom-with-focused-search) | Verify Java restore and keyboard zoom on other desktops, remaining designs and the native equals alias on a matching keyboard layout. Physical autorepeat and configured-provider answer quality remain separate cases. Nord Dark zoom acceptance does not qualify all history/navigation workflows in that design. Windows testing remains deferred. |
 | U3 | Acceptance + bounded audit. Native SSH connection monitoring, worker process views and all eleven supplied effects/previews exist. Fractional effect speeds survive Java connection exchange and uniform-tab project exchange. GitHub, SkillsMP and direct Markdown provider profiles support discovery, reviewed disabled import and revision updates with local edit protection. Local skill usage is recorded, displayed, and included in encrypted profile backup. JVM heap/GC and JAR ServiceLoader mechanisms are Java-specific. | Verify native provider and Skills UI acceptance, cross-host native AI backup and restore (Java data conversion is M1), hosted/detached monitor and effect lifecycle. Java projects represent one effect per tab. Make a product decision before implementing telemetry or third-party native effect plugins. |
 | U4 | Acceptance with release prerequisites. Native Windows/macOS ZIP and Linux TAR.GZ, optional Windows MSI and Linux ZIP/DEB/RPM/Pacman/Flatpak staging, and macOS DMG packaging from a prepared signed app exist. An earlier Developer ID/notarized Apple Silicon ZIP has native evidence. The installed Flatpak passes host launch and Landlock PTY tests on Fedora ARM64. | Verify clean-system install, upgrade, removal, signing, runtime dependencies and sandbox/helper paths for each format. Complete the Flatpak x86-64 checks. Repackage a fixed source snapshot per target. J release assets and `package/`. R `packaging/src/main.rs`, `packaging/src/dmg.rs`, `packaging/src/msi.rs`, `packaging/src/linux/flatpak.rs`. |
 
@@ -4430,7 +5225,7 @@ the recorded platform, package and audit evidence from its earlier snapshot.
 | V1 | An earlier [Windows ARM64 live transfer](PORTING-PARITY.md#windows-arm64-live-window-transfer) preserved three ConPTY processes, scrollback, split ratios and focus across a chooser cancellation and a programmatic move. Verify physical drag and cancellation, the current release candidate, native Windows x64, macOS, Wayland and X11. Include transfer under output, blocked broadcast, restore and unsaved-close cancellation. Record Xwayland separately. |
 | V2 | Verify [GUI dialog design parity](#gui-dialog-design-parity) against Java v2.26.0 and record the visual result for each dialog in the parity record. Cover fresh profile/restart, small screen, DPI changes, large→small→large monitors, owner modality/focus, modeless re-entry, hosted/detached tools, menu/toolbar keyboard use, fullscreen/transparency and macOS Dock reopen. Preserve compositor control of Wayland placement. |
 | V3 | Windows ARM64 already has measured activation of the exact inactive Gemini split and original window. Complete native macOS permission/display/activation, Linux compositor-qualified delivery, and moved/closed/modal/revoked/stale targets on each backend. General and programmatic notices need their own cases. |
-| V4 | All 21 emulations exist. Complete GUI/key/reply/charset/mode/resize/reflow and supported Scheduler comparisons per profile. Restore the pinned SithTermFX checkout before fixture regeneration. Verify audible Windows/Linux bell and retain documented Wyse differences. Real TN3270/TN5250, HP application/device and physical serial break/modem/flow-control remain explicitly user-deferred. |
+| V4 | All 21 emulations exist. Complete GUI/key/reply/charset/mode/resize/reflow and supported Scheduler comparisons per profile. The independent SithTermFX repository on this Mac contains v1.2.7 at `8b02de38b7c6`. Generate reference fixtures from an isolated copy of that tag. Verify audible Windows/Linux bell when each desktop is available and retain documented Wyse differences. Tests on real TN3270/TN5250 and HP systems and physical serial break/modem/flow control remain user-deferred. |
 | V5 | Enabled real providers and signed runtimes, every AI Manager section hosted/detached, editor source jumps after edits, seven bounded diagram families, clicks after zoom, full SVG/PNG/PDF beyond the viewport, retained analyses after restart and consent/cancellation at mutation boundaries. Include current A/B/S/J changes. |
 | V6 | The separate SSH source review led to two transport fixes with native wire regressions. Apple Silicon passed the packaged App Sandbox, changed pin, tampered helper, approved tunnel, cancellation and jump fixtures. Resolve the recorded `crypto-bigint` and OpenPGP RSA findings after refreshing the dependency audit, obtain external independent review, and complete native Windows x64 and macOS Intel packaged isolation. Keep the SFTP external replacement race as a separate hardening risk. See the [SSH audit record](PORTING-PARITY.md#native-apple-silicon-release-acceptance). |
 | V7 | Merge CI passed for `e3c1760` on Windows, macOS and Ubuntu. The November 19 Windows ARM64 ZIP passed checksum, payload, startup, restart and packaged LPAC worker readiness verification. Its exact source also passed 4,526 native workspace tests with 96 ignored and passed strict workspace Clippy. [Windows portable release](PORTING-PARITY.md#november-19-windows-arm64-portable-release) PR #8 recorded the November 18 full native suites and release builds on Windows ARM64, Apple Silicon and Fedora ARM64 at `fb8870149949`, including ad hoc signature verification on the Mac. These runs predate the current worktree. Build the release candidate from one fixed revision, run the full suites and native gates, and verify clean installation, upgrade, removal, signatures and macOS notarization, stapling and Gatekeeper. Measure same-host startup, idle memory and p95 input latency, including 5K macOS. [Source and package evidence](#current-evidence-and-distribution) |
@@ -4490,6 +5285,28 @@ separately verified backend. Keep the existing encrypted OpenSSH and PKCS#8
 key parsing behavior and verify all three curve algorithms over the wire.
 [RustCrypto elliptic-curve manifest](https://github.com/RustCrypto/traits/blob/elliptic-curve-v0.14.3/elliptic-curve/Cargo.toml).
 [RustCrypto cmov backends](https://github.com/RustCrypto/utils/blob/cmov-v0.5.4/cmov/src/backends.rs).
+
+The November 28 read-only refresh confirms that both named advisories remain
+open. The lockfile matches its recorded HEAD and still contains affected
+crypto-bigint 0.5.5 and rsa 0.9.10 beside the corrected SSH RSA generation.
+The latest published pgp 0.21.1 still requires the old RSA, NIST and cx448
+versions; its RSA decrypt path, like the locked 0.21.0 path, calls the RSA
+method without a blinding RNG. The application's reviewed OpenPGP document
+import reaches that private operation. A patch-version update therefore does
+not close either alert. The upstream migration PR remains open and unmerged.
+
+The current elliptic-curve 0.14.3 release requires crypto-bigint 0.7.8 or later.
+The inspected patched bigint/ctutils/cmov chain still selects assembly on
+normal AArch64 and x86-64 builds, with no Cargo feature for a portable backend.
+Keep the existing SSH-RSA-only exception unchanged. Qualify a separately
+verified backend/backport or obtain the explicit scope decision before a
+migration that expands assembly use. Static lock paths through optional
+ssh-key RSA/curve features are not proof that those backends are active in
+the selected desktop feature set. No package-manager resolution, target build,
+full advisory scan, timing test or fix is claimed by this read-only refresh.
+Windows testing remains deferred.
+[Current dependency copies, source evidence and upgrade blockers](PORTING-PARITY.md#november-28-read-only-cryptography-dependency-and-upstream-refresh)
+
 
 ## Maintenance and completion
 

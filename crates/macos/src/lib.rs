@@ -39,7 +39,7 @@ pub use clipboard::write_clipboard_png;
 pub use desktop_notifications::{initialize_desktop_notifications, send_desktop_notification};
 pub use dock_badge::set_dock_badge;
 pub use executable_metadata::{ExecutableMetadata, copy_executable_metadata};
-pub use owned_dialog::{detach_owned_dialog, show_owned_dialog};
+pub use owned_dialog::{detach_owned_dialog, order_owned_dialog, show_owned_dialog};
 pub use power::{AppNapActivity, IdleSleepAssertion, TerminalActivity, record_terminal_activity};
 pub use status_item::{install_status_item, remove_status_item};
 pub use tab_drag::{

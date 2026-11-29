@@ -139,6 +139,11 @@ impl Row {
 }
 
 impl Dialog {
+    pub(in crate::ai_manager::local) fn installed_model_summary(&self) -> String {
+        let count = self.managed.choices.len() + self.mlx.inventory().count();
+        format!("{count} managed model{}", if count == 1 { "" } else { "s" })
+    }
+
     fn installed_rows(&self, now: jiff::Timestamp) -> Vec<Row> {
         let default = self.installed_default(None);
         let mut rows = self
@@ -399,9 +404,16 @@ impl Dialog {
             list_id(),
         );
         let table = if enabled {
-            keyboard_table::view(table, move |key, modifiers, _| {
-                table_key(&visible, lead, key, modifiers)
-            })
+            let setting = if reveal.setting == Some(Setting::Mlx(MlxSetting::Select)) {
+                Setting::Mlx(MlxSetting::Select)
+            } else {
+                Setting::Managed(ManagedSetting::Select)
+            };
+            keyboard_table::view_with_id(
+                table,
+                reveal.control_id(setting),
+                move |key, modifiers, _| table_key(&visible, lead, key, modifiers),
+            )
         } else {
             table
         };
@@ -595,5 +607,74 @@ mod tests {
         assert_eq!(rows[1].id, other);
         assert_eq!(rows[2].id, llama);
         assert!(rows[2].published_at.is_none());
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+    use crate::ai_manager::local::navigation_tests::Ui;
+    use crate::ai_manager::{Configuration, Dialog as Manager, Message as M};
+    use std::sync::Arc;
+    #[test]
+    fn installed_sort_headers_keep_selection_and_repeat_boundaries_at_both_sizes() {
+        let root = crate::snippets::tests::Profile::new();
+        for size in [
+            iced::Size::new(800.0, 550.0),
+            iced::Size::new(1120.0, 800.0),
+        ] {
+            let mut manager = Manager::new(
+                Arc::new(Configuration::default()),
+                root.0.clone(),
+                Vec::new(),
+                true,
+                None,
+            );
+            manager.page = crate::ai_manager::Page::LocalModels;
+            let id = "11111111111111111111111111111111";
+            let models = vec![
+                super::super::tests::model(id, "Alpha", Purpose::Chat),
+                super::super::tests::model(
+                    "22222222222222222222222222222222",
+                    "Zulu",
+                    Purpose::Embedding,
+                ),
+            ];
+            manager
+                .local
+                .managed
+                .set_models(models, None, None, &root.0);
+            let _ = manager
+                .local
+                .select_installed(Some(ModelId::Gguf(id.into())), Some(Modifiers::empty()));
+            let mut ui = Ui::new(size);
+            for (index, column) in Column::ALL.into_iter().enumerate() {
+                let target = Id::from(format!("ai-manager-installed-sort-{index}"));
+                for _ in 0..100 {
+                    if ui
+                        .probe(&manager)
+                        .iter()
+                        .any(|item| item.focused && item.id == Some(target.clone()))
+                    {
+                        break;
+                    }
+                    ui.tab(&manager, false);
+                }
+                assert_eq!(ui.focused(&manager).1, Some(target.clone()));
+                for key in [Named::Space, Named::Enter] {
+                    assert!(ui.press_event(&manager, key, false, true).0.is_empty());
+                    let messages = ui.press(&manager, key, false).0;
+                    assert!(
+                        matches!(messages.as_slice(), [M::Local(Message::Managed(Managed::Sort(actual)))] if *actual == column)
+                    );
+                    let task = manager.update(messages.into_iter().next().unwrap());
+                    ui.apply(&manager, task);
+                    assert_eq!(ui.focused(&manager).1, Some(target.clone()));
+                    assert!(manager.local.installed_selected(&ModelId::Gguf(id.into())));
+                    assert_eq!(manager.local.managed.selected_ids.len(), 1);
+                    assert!(!manager.dirty() && !manager.local.busy());
+                }
+            }
+        }
     }
 }

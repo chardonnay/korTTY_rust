@@ -533,6 +533,7 @@ impl State {
         can_cancel: bool,
         status: Option<&'a str>,
         reveal: &Reveal,
+        navigation: &crate::ai_manager::child_navigation::Navigation,
     ) -> Option<Element<'a, Message>> {
         use super::{field, model_configuration};
         use MlxSetting as Target;
@@ -554,61 +555,69 @@ impl State {
             idle_enabled.then_some(edit_idle),
         );
         let name = Setting::Mlx(Target::Name);
-        let fields =
-            column![
-                reveal.wrap(
-                    name,
-                    field(
-                        "Name",
-                        reveal.input(
-                            name,
-                            enabled,
-                            text_input("Name", &self.name).on_input_maybe(enabled.then_some(
-                                |value| { Message::Mlx(Action::Edit(Field::Name, value)) }
-                            ))
+        let fields = column![
+            reveal.wrap(
+                name,
+                field(
+                    "Name",
+                    reveal.input(
+                        name,
+                        enabled,
+                        text_input("Name", &self.name).on_input_maybe(
+                            enabled.then_some(|value| {
+                                Message::Mlx(Action::Edit(Field::Name, value))
+                            })
                         )
                     )
-                ),
-                field(
-                    "Model directory",
-                    text(model_path.to_string_lossy().into_owned())
-                        .size(13)
-                        .wrapping(text::Wrapping::WordOrGlyph)
-                ),
-                field("Backend", text("MLX").size(13)),
-                field(
-                    "Unload after",
-                    row![
-                        reveal.action(setting, idle),
-                        text("minutes").size(13),
-                        reveal.action(
+                )
+            ),
+            field(
+                "Model directory",
+                text(model_path.to_string_lossy().into_owned())
+                    .size(13)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+            ),
+            field("Backend", text("MLX").size(13)),
+            field(
+                "Unload after",
+                row![
+                    reveal.action(setting, idle),
+                    text("minutes").size(13),
+                    reveal.action(
+                        Setting::Mlx(Target::NeverUnload),
+                        reveal.keyboard_action(
                             Setting::Mlx(Target::NeverUnload),
                             checkbox(self.never_unload).label("Never").on_toggle_maybe(
                                 enabled.then_some(|value| Message::Mlx(Action::NeverUnload(value)))
-                            )
-                        ),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center)
-                    .wrap()
-                ),
-            ]
-            .spacing(8);
-        let save = reveal.action(
-            Setting::Mlx(Target::Save),
-            button("Save").on_press_maybe(
-                (enabled && !self.name.trim().is_empty() && self.idle_value().is_some())
-                    .then_some(Message::Mlx(Action::Configure)),
+                            ),
+                            enabled
+                                .then_some(Message::Mlx(Action::NeverUnload(!self.never_unload))),
+                            false
+                        )
+                    ),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .wrap()
             ),
+        ]
+        .spacing(8);
+        let save = reveal.button(
+            Setting::Mlx(Target::Save),
+            button("Save"),
+            (enabled && !self.name.trim().is_empty() && self.idle_value().is_some())
+                .then_some(Message::Mlx(Action::Configure)),
         );
-        let cancel = crate::workspace::dialog_design::secondary_action("Cancel")
-            .on_press_maybe(can_cancel.then_some(Message::Mlx(Action::CancelConfiguration)));
+        let cancel = crate::ai_manager::child_navigation::action(
+            crate::workspace::dialog_design::secondary_action("Cancel"),
+            can_cancel.then_some(Message::Mlx(Action::CancelConfiguration)),
+        );
         Some(model_configuration::window(
             fields.into(),
-            reveal.viewport.clone(),
+            navigation,
             status,
             save,
-            cancel.into(),
+            cancel,
         ))
     }
 
@@ -642,9 +651,10 @@ impl State {
             )
         };
         let action = |setting, label, action, enabled: bool| {
-            reveal.action(
+            reveal.button(
                 Setting::Mlx(setting),
-                button(label).on_press_maybe(enabled.then_some(Message::Mlx(action))),
+                button(label),
+                enabled.then_some(Message::Mlx(action)),
             )
         };
         let selected = self.choice();
@@ -675,6 +685,7 @@ impl State {
                         Message::Mlx(Action::SelectOnline(choice))
                     })
                     .placeholder("Select a signed MLX release")
+                    .keyboard_navigation(reveal.control_id(Setting::Mlx(Target::OnlineChoice)))
                     .width(Length::Fill)
                     .dismiss_on_escape()
                 } else {
@@ -760,8 +771,7 @@ impl State {
                     Message::Mlx(Action::Discard)
                 };
                 Some(column![text(heading).size(16), text(detail).size(13).wrapping(text::Wrapping::WordOrGlyph), row![
-                    reveal.action(Setting::Mlx(Target::CancelReview),
-                        button("Cancel").on_press_maybe(can_edit.then_some(cancel))),
+                    reveal.button(Setting::Mlx(Target::CancelReview), button("Cancel"), can_edit.then_some(cancel)),
                     action(review.confirmation_setting(), confirm, Action::Confirm, can_edit && (ai_allowed || review.removal())),
                 ].spacing(8).wrap()].spacing(8))
             }),
@@ -794,6 +804,8 @@ impl Dialog {
         {
             return Task::none();
         }
+        let inventory = matches!(&action, Action::Refresh);
+        let previous = self.active_request_generation();
         let requires_ai = action.requires_ai(&self.mlx);
         let profile = self.profile_dir.clone();
         let pending = match action {
@@ -1055,12 +1067,16 @@ impl Dialog {
             }
             _ => return Task::none(),
         };
-        self.run_managed(
+        let task = self.run_managed(
             pending,
             "Working with managed MLX…",
             requires_ai,
             Output::Mlx,
-        )
+        );
+        if inventory {
+            self.mark_inventory_request(previous);
+        }
+        task
     }
 }
 
@@ -1113,6 +1129,17 @@ fn test_model(profile: &Path, id: &str, cancelled: &AtomicBool) -> Result<(), St
             }
         }
     }
+}
+
+#[cfg(test)]
+pub(in crate::ai_manager) fn install_child_navigation_fixture(manager: &mut super::super::Dialog) {
+    let model: Choice = serde_json::from_value(serde_json::json!({"id":"0123456789abcdef0123456789abcdef", "name":"MLX fixture", "bytes":1024,"idle_minutes":10,"assets":{}})).unwrap();
+    let mlx = &mut manager.local.mlx;
+    mlx.selected = Some(model.id.clone());
+    mlx.name = model.name.clone();
+    mlx.idle = "10".into();
+    mlx.choices = vec![model];
+    mlx.configuration_open = true;
 }
 
 #[cfg(test)]

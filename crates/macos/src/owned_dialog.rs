@@ -3,8 +3,8 @@ use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowOrderingMode};
 use objc2_foundation::MainThreadMarker;
 use raw_window_handle::{RawWindowHandle, WindowHandle};
 
-/// Orders the dialog above its AppKit parent while leaving input routing to the caller.
-pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>) {
+/// Shows the dialog in its current owner order, keeping below-owner opens out of focus.
+pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>, above_owner: bool) {
     let Some(main) = MainThreadMarker::new() else {
         return;
     };
@@ -19,6 +19,9 @@ pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>) {
         }
     }
     dialog.makeKeyAndOrderFront(None);
+    if !above_owner && let Some(parent) = order(&dialog, false) {
+        parent.makeKeyAndOrderFront(None);
+    }
 }
 
 /// Releases the native relationship before the dialog or its owner closes.
@@ -33,6 +36,34 @@ pub fn detach_owned_dialog(handle: WindowHandle<'_>) {
             parent.removeChildWindow(&dialog);
         }
     }
+}
+
+/// Let an inline owner review cover a modeless child, then restore its usual order.
+pub fn order_owned_dialog(handle: WindowHandle<'_>, above_owner: bool) {
+    let Some(dialog) = MainThreadMarker::new().and_then(|main| window(handle, main)) else {
+        return;
+    };
+    let _ = order(&dialog, above_owner);
+}
+
+fn order(dialog: &NSWindow, above_owner: bool) -> Option<Retained<NSWindow>> {
+    // SAFETY: Both retained windows are accessed on the main thread. Reattach
+    // to the same parent so minimizing and closing retain native ownership.
+    unsafe {
+        if let Some(parent) = dialog.parentWindow() {
+            parent.removeChildWindow(dialog);
+            parent.addChildWindow_ordered(
+                dialog,
+                if above_owner {
+                    NSWindowOrderingMode::NSWindowAbove
+                } else {
+                    NSWindowOrderingMode::NSWindowBelow
+                },
+            );
+            return Some(parent);
+        }
+    }
+    None
 }
 
 fn attach(dialog: &NSWindow, owner: &NSWindow) {

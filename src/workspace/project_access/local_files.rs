@@ -1,5 +1,8 @@
 //! Local file tools restored in the project tab strip.
 
+#[cfg(test)]
+mod save_focus_tests;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -194,6 +197,16 @@ impl FileTab {
             _ => None,
         }
     }
+
+    pub(in crate::workspace) fn resolve_review_choice(
+        &self,
+        message: editor_window::Message,
+    ) -> Option<editor_window::Message> {
+        match &self.content {
+            Content::Editor(editor) => editor.resolve_review_choice(message),
+            _ => None,
+        }
+    }
 }
 
 fn idle_clock() -> BoxStream<'static, Desktop> {
@@ -219,6 +232,26 @@ fn portable_editor_path(path: &Path) -> Option<PathBuf> {
 }
 
 impl Workspace {
+    pub(in crate::workspace) fn file_editor_review_key(
+        &self,
+        surface: window::Id,
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<Task<Desktop>> {
+        if let Some(editor) = self.editors.get(&surface) {
+            return editor
+                .close_review_key(key, modifiers)
+                .map(|task| task.map(move |message| Desktop::Editor(surface, message)));
+        }
+        let id = self.active_hosted_tab(surface)?.instance;
+        let Content::Editor(editor) = &self.project_files.get(&id)?.content else {
+            return None;
+        };
+        editor
+            .close_review_key(key, modifiers)
+            .map(|task| task.map(move |message| Desktop::ProjectFile(id, Message::Editor(message))))
+    }
+
     pub(in crate::workspace) fn project_remote_target(&self, id: window::Id) -> Option<&SshTarget> {
         self.project_files
             .get(&id)?
@@ -947,7 +980,7 @@ mod tests {
         panic!("file task returned no outcome");
     }
 
-    fn load_cut_editor(
+    pub(super) fn load_cut_editor(
         workspace: &mut Workspace,
         owner: window::Id,
         source: PathBuf,
@@ -970,6 +1003,373 @@ mod tests {
             ));
         }
         id
+    }
+
+    #[test]
+    fn hosted_editor_keeps_the_draft_and_find_accessible_at_main_minimum() {
+        use crate::workspace::appearance::Design;
+        use iced::advanced::{widget::Operation, widget::operation};
+        use iced::{Font, Rectangle, Renderer, Size};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        #[derive(Default)]
+        struct Probe {
+            document_id: Option<iced::widget::Id>,
+            document: Option<Rectangle>,
+            focus: Option<Rectangle>,
+            labels: Vec<(String, Rectangle)>,
+            controls: Vec<(iced::widget::Id, Rectangle, iced::Vector)>,
+        }
+        impl Operation for Probe {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+            fn focusable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                state: &mut dyn operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.focus = Some(bounds);
+                    if self.document_id.is_none() {
+                        self.document_id = id.cloned();
+                    }
+                }
+                if id.is_some() && id == self.document_id.as_ref() {
+                    self.document = Some(bounds);
+                }
+            }
+            fn text(&mut self, _: Option<&iced::widget::Id>, bounds: Rectangle, value: &str) {
+                self.labels.push((value.into(), bounds));
+            }
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                viewport: Rectangle,
+                _: Rectangle,
+                translation: iced::Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if let Some(id) = id {
+                    self.controls.push((id.clone(), viewport, translation));
+                }
+            }
+        }
+        fn apply(
+            ui: &mut UserInterface<'_, Desktop, iced::Theme, Renderer>,
+            renderer: &Renderer,
+            task: Task<Desktop>,
+        ) {
+            let mut stream = iced_runtime::task::into_stream(task).unwrap();
+            while let Some(action) = block_on(stream.next()) {
+                let iced_runtime::Action::Widget(mut operation) = action else {
+                    panic!("only reveal or focus editor controls")
+                };
+                ui.operate(renderer, operation.as_mut());
+            }
+        }
+        let scratch = crate::snippets::tests::Profile::new();
+        let root = portable_editor_path(&scratch.0.canonicalize().unwrap()).unwrap();
+        let source = root.join("compact.txt");
+        std::fs::write(&source, "HOSTED_DRAFT_BASE\n").unwrap();
+        for size in [
+            Size::new(520.0, 280.0),
+            Size::new(640.0, 400.0),
+            Size::new(800.0, 600.0),
+            Size::new(1000.0, 640.0),
+        ] {
+            for design in [Design::Normal, Design::AtlantaFxPrimerLight] {
+                let mut workspace = Workspace::default();
+                workspace.window_settings.appearance.design = Some(design);
+                let (owner, _) = workspace.open_window(false);
+                let editor = load_cut_editor(&mut workspace, owner, source.clone());
+                let settings = workspace.window_settings.clone();
+                let focus = workspace.update(Desktop::ProjectFile(
+                    editor,
+                    Message::Editor(editor_window::Message::HideFind),
+                ));
+                let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+                let mut ui = UserInterface::build(
+                    workspace.view(owner),
+                    size,
+                    Cache::default(),
+                    &mut renderer,
+                );
+                apply(&mut ui, &renderer, focus);
+                let mut ordinary = Probe::default();
+                ui.operate(&renderer, &mut ordinary);
+                let doc = ordinary.document.unwrap();
+                assert!(
+                    doc.height >= 64.0 && doc.y + doc.height <= size.height,
+                    "ordinary draft at {size:?}, {design:?}: {doc:?}"
+                );
+                let compact = size.height < 560.0;
+                assert_eq!(
+                    ordinary.labels.iter().any(|(v, _)| v == "Commands…"),
+                    compact
+                );
+                assert_eq!(
+                    ordinary.labels.iter().any(|(v, _)| v == "Terminal"),
+                    !compact
+                );
+                let doc_id = ordinary.document_id;
+                let cache = ui.into_cache();
+                let find = workspace.update(Desktop::ProjectFile(
+                    editor,
+                    Message::Editor(editor_window::Message::ShowFind),
+                ));
+                let _ = workspace.update(Desktop::ProjectFile(
+                    editor,
+                    Message::Editor(editor_window::Message::SetFind("HOSTED".into())),
+                ));
+                let mut ui =
+                    UserInterface::build(workspace.view(owner), size, cache, &mut renderer);
+                apply(&mut ui, &renderer, find);
+                let mut searching = Probe {
+                    document_id: doc_id.clone(),
+                    ..Probe::default()
+                };
+                ui.operate(&renderer, &mut searching);
+                let doc = searching.document.unwrap();
+                assert!(
+                    doc.height >= 64.0 && doc.y + doc.height <= size.height,
+                    "search draft at {size:?}, {design:?}: {doc:?}"
+                );
+                let query = searching.focus.expect("Find focuses its query");
+                assert!(query.y >= 0.0 && query.y + query.height <= doc.y);
+                if let Some((controls, viewport, _)) = searching
+                    .controls
+                    .iter()
+                    .filter(|(_, bounds, _)| bounds.y < doc.y)
+                    .max_by(|a, b| a.1.y.total_cmp(&b.1.y))
+                {
+                    assert!(
+                        query.y >= viewport.y
+                            && query.y + query.height <= viewport.y + viewport.height,
+                        "initial query at {size:?}: {query:?} / {viewport:?}"
+                    );
+                    let mut scroll = operation::scrollable::snap_to(
+                        controls.clone(),
+                        operation::scrollable::RelativeOffset::END.into(),
+                    );
+                    ui.operate(&renderer, &mut scroll);
+                    let mut bottom = Probe {
+                        document_id: doc_id,
+                        ..Probe::default()
+                    };
+                    ui.operate(&renderer, &mut bottom);
+                    let ending = bottom
+                        .labels
+                        .iter()
+                        .find(|(v, _)| v == "Line endings")
+                        .unwrap()
+                        .1;
+                    let translation = bottom
+                        .controls
+                        .iter()
+                        .find(|(id, _, _)| id == controls)
+                        .unwrap()
+                        .2;
+                    let ending = Rectangle {
+                        x: ending.x - translation.x,
+                        y: ending.y - translation.y,
+                        ..ending
+                    };
+                    assert!(
+                        ending.y >= viewport.y
+                            && ending.y + ending.height <= viewport.y + viewport.height,
+                        "metadata remains reachable at {size:?}: {ending:?} / {viewport:?}"
+                    );
+                    assert_eq!(bottom.document, Some(doc));
+                }
+                drop(ui);
+                assert_eq!(workspace.window_settings, settings);
+                assert_eq!(
+                    std::fs::read_to_string(&source).unwrap(),
+                    "HOSTED_DRAFT_BASE\n"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hosted_editor_review_keeps_decisions_draft_and_error_visible_at_main_minimum() {
+        use crate::workspace::appearance::Design;
+        use iced::advanced::{widget::Operation, widget::operation};
+        use iced::{Font, Rectangle, Renderer, Size};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        #[derive(Default)]
+        struct Probe {
+            focused: Option<Rectangle>,
+            labels: Vec<(String, Rectangle)>,
+            scrollables: Vec<(Rectangle, Rectangle)>,
+        }
+        impl Operation for Probe {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+            fn focusable(
+                &mut self,
+                _: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                state: &mut dyn operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.focused = Some(bounds);
+                }
+            }
+            fn text(&mut self, _: Option<&iced::widget::Id>, bounds: Rectangle, value: &str) {
+                self.labels.push((value.into(), bounds));
+            }
+            fn scrollable(
+                &mut self,
+                _: Option<&iced::widget::Id>,
+                viewport: Rectangle,
+                content: Rectangle,
+                _: iced::Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                self.scrollables.push((viewport, content));
+            }
+        }
+        let scratch = crate::snippets::tests::Profile::new();
+        let root = portable_editor_path(&scratch.0.canonicalize().unwrap()).unwrap();
+        let source = root.join("hosted-review.txt");
+        std::fs::write(&source, "HOSTED_DRAFT_BASE\n").unwrap();
+        for size in [
+            Size::new(520.0, 280.0),
+            Size::new(640.0, 400.0),
+            Size::new(800.0, 600.0),
+            Size::new(1000.0, 640.0),
+        ] {
+            for design in [Design::Normal, Design::AtlantaFxPrimerLight] {
+                for failed_save in [false, true] {
+                    let mut workspace = Workspace::default();
+                    workspace.window_settings.appearance.design = Some(design);
+                    let (owner, _) = workspace.open_window(false);
+                    let editor = load_cut_editor(&mut workspace, owner, source.clone());
+                    let _ = workspace.update(Desktop::ProjectFile(
+                        editor,
+                        Message::Editor(editor_window::Message::Edit(Action::Edit(Edit::Insert(
+                            'x',
+                        )))),
+                    ));
+                    let focus = workspace
+                        .project_files
+                        .get_mut(&editor)
+                        .unwrap()
+                        .editor()
+                        .unwrap()
+                        .update(editor_window::Message::HideFind);
+                    let _ = workspace.request_hosted_tool_close(editor);
+                    if failed_save {
+                        let _ = workspace.update(Desktop::ProjectFile(editor, Message::Editor(editor_window::Message::Saved(Err("Could not save file: checking the original file failed (the file changed on disk after it was opened)".into())))));
+                    }
+                    let notice = "The existing workspace notice returns after cancellation.";
+                    workspace.windows.get_mut(&owner).unwrap().notice = Some(notice.into());
+                    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+                    let mut ui = UserInterface::build(
+                        workspace.view(owner),
+                        size,
+                        Cache::default(),
+                        &mut renderer,
+                    );
+                    let mut stream = iced_runtime::task::into_stream(focus).unwrap();
+                    while let Some(action) = block_on(stream.next()) {
+                        let iced_runtime::Action::Widget(mut operation) = action else {
+                            panic!("only focus the existing editor")
+                        };
+                        ui.operate(&renderer, operation.as_mut());
+                    }
+                    let mut probe = Probe::default();
+                    ui.operate(&renderer, &mut probe);
+                    let draft = probe
+                        .focused
+                        .expect("focus operation identifies the document");
+                    assert!(
+                        draft.height >= 54.0,
+                        "readable draft at {size:?}, {design:?}: {draft:?}"
+                    );
+                    assert!(draft.y >= 0.0 && draft.y + draft.height <= size.height);
+                    let (viewport, hint) = probe
+                        .scrollables
+                        .iter()
+                        .find(|(viewport, _)| {
+                            viewport.x >= draft.x + draft.width && viewport.y >= draft.y
+                        })
+                        .expect("outline beside the draft");
+                    assert!(
+                        viewport.height >= hint.height,
+                        "complete outline hint at {size:?}: {viewport:?} / {hint:?}"
+                    );
+                    for label in [
+                        "Save changes before closing the editor?",
+                        "Keep editing",
+                        "Discard and close",
+                        "Save and close",
+                    ] {
+                        let bounds = probe
+                            .labels
+                            .iter()
+                            .find(|(value, _)| value == label)
+                            .unwrap()
+                            .1;
+                        assert!(bounds.width > 0.0 && bounds.height > 0.0);
+                        assert!(bounds.x >= 0.0 && bounds.y >= 0.0);
+                        assert!(
+                            bounds.x + bounds.width <= size.width
+                                && bounds.y + bounds.height <= size.height,
+                            "review action at {size:?}: {label} / {bounds:?}"
+                        );
+                    }
+                    assert!(!probe.labels.iter().any(|(value, _)| {
+                        ["Terminal", "Tools", "Settings", "Line endings", notice]
+                            .contains(&value.as_str())
+                    }));
+                    if failed_save {
+                        let (_, error) = probe
+                            .labels
+                            .iter()
+                            .find(|(value, _)| value.starts_with("Could not save file:"))
+                            .expect("save failure is visible");
+                        assert!(error.y + error.height <= size.height);
+                    }
+                    drop(ui);
+                    let _ = workspace.update(Desktop::ProjectFile(
+                        editor,
+                        Message::Editor(editor_window::Message::DecideDiscard(false)),
+                    ));
+                    assert!(!workspace.hosted_close_locks(editor));
+                    let mut ui = UserInterface::build(
+                        workspace.view(owner),
+                        size,
+                        Cache::default(),
+                        &mut renderer,
+                    );
+                    let mut restored = Probe::default();
+                    ui.operate(&renderer, &mut restored);
+                    assert!(restored.labels.iter().any(|(value, _)| value
+                        == if size.height < 560.0 {
+                            "Commands…"
+                        } else {
+                            "Terminal"
+                        }));
+                    assert!(
+                        restored
+                            .labels
+                            .iter()
+                            .any(|(value, _)| value == "Line endings")
+                    );
+                    assert!(restored.labels.iter().any(|(value, _)| value == notice));
+                    assert_eq!(
+                        std::fs::read_to_string(&source).unwrap(),
+                        "HOSTED_DRAFT_BASE\n"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -1184,7 +1584,18 @@ mod tests {
         assert!(workspace.hosted_close_locks(editor.instance));
         let _ = workspace.update(Desktop::ProjectFile(
             editor.instance,
-            Message::Editor(editor_window::Message::DecideDiscard(false)),
+            Message::Editor(editor_window::Message::ReviewChoice(
+                0,
+                editor_window::ReviewChoice::KeepEditing,
+            )),
+        ));
+        assert!(workspace.hosted_close_locks(editor.instance));
+        let _ = workspace.update(Desktop::ProjectFile(
+            editor.instance,
+            Message::Editor(editor_window::Message::ReviewChoice(
+                1,
+                editor_window::ReviewChoice::KeepEditing,
+            )),
         ));
         assert!(!workspace.hosted_close_locks(editor.instance));
         assert!(workspace.project_file_needs_close(editor.instance));

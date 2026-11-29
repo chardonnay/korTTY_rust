@@ -139,7 +139,13 @@ impl Workspace {
         self.connection_managers
             .insert(id, ConnectionManager::new(owner, connections));
         self.refresh_connection_counts();
-        (id, opened)
+        (
+            id,
+            opened.chain(Task::done(Message::Connections(
+                id,
+                connection_window::Message::FocusSearch,
+            ))),
+        )
     }
 
     pub(super) fn connection_manager_for_owner(&self, owner: window::Id) -> Option<window::Id> {
@@ -281,7 +287,10 @@ impl Workspace {
             .get_mut(&id)
             .expect("current manager")
             .editor = Some(editor);
-        open
+        open.chain(Task::done(Message::ConnectionEditor(
+            editor,
+            connection_window::Message::FocusEditorInitial,
+        )))
     }
 
     pub(super) fn close_connection_editor(&mut self, editor: window::Id) -> Option<Task<Message>> {
@@ -928,6 +937,32 @@ impl Workspace {
         self.update_connection_profile(id, message, false)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn native_connection_find_enabled(&self, id: window::Id) -> Option<bool> {
+        self.connection_managers.get(&id).map(|manager| {
+            !self.exiting
+                && !self.scheduler_draining
+                && !manager.closing
+                && self.current_vault_unlock().is_none()
+                && self.owner_dialog(id).is_none()
+                && self.connection_manager_modal(id).is_none()
+                && manager.window.search_available()
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn native_connection_find(&self, id: window::Id) -> Option<Task<Message>> {
+        let enabled = self.native_connection_find_enabled(id)?;
+        Some(if enabled {
+            self.connection_managers[&id]
+                .window
+                .focus_search()
+                .map(move |message| Message::Connections(id, message))
+        } else {
+            Task::none()
+        })
+    }
+
     pub(super) fn update_connection_editor(
         &mut self,
         editor: window::Id,
@@ -1049,6 +1084,14 @@ impl Workspace {
         {
             return window::gain_focus(dialog);
         }
+        let message = if let Profile::PromptAction(token, action) = message {
+            let Some(message) = manager.window.accept_prompt_action(&token, action) else {
+                return Task::none();
+            };
+            message
+        } else {
+            message
+        };
         if let Some((reference, source)) = message.java_ai_adoption()
             && !self.ai_configuration().is_some_and(|config| {
                 config.java_profile_source(reference) == Some(source)
@@ -1471,7 +1514,21 @@ impl Workspace {
             self.quit_waiting_profile = Some(id);
         }
         if self.connection_managers.contains_key(&id) {
-            self.focus_connection_manager(id)
+            let focus = self.focus_connection_manager(id);
+            if busy {
+                return focus;
+            }
+            let manager = &self.connection_managers[&id];
+            let editor = manager.editor;
+            focus.chain(
+                manager
+                    .window
+                    .queue_prompt_focus()
+                    .map(move |message| match editor {
+                        Some(editor) => Message::ConnectionEditor(editor, message),
+                        None => Message::Connections(id, message),
+                    }),
+            )
         } else {
             window::gain_focus(id)
         }
@@ -1500,9 +1557,14 @@ impl Workspace {
         let Some(manager) = self.connection_managers.get_mut(&id) else {
             return Task::none();
         };
-        if manager.closing || manager.window.busy() || (!discard && !manager.window.request_close())
-        {
+        if manager.closing || manager.window.busy() {
             return Task::none();
+        }
+        if !discard && !manager.window.request_close() {
+            return manager
+                .window
+                .queue_prompt_focus()
+                .map(move |message| Message::Connections(id, message));
         }
         manager.closing = true;
         manager.launch = launch;

@@ -1,6 +1,8 @@
 //! Apply installation startup requirements before constructing the workspace.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::widget::{button, column, scrollable, text};
 use iced::{Element, Event, Size, Subscription, Task, Theme, event, keyboard, window};
@@ -30,6 +32,33 @@ struct Locked {
 struct Running {
     workspace: Workspace,
     _model_preparation: Option<StartupPreparation>,
+    runtime_exit: RuntimeExit,
+}
+
+#[derive(Default)]
+struct RuntimeExit(Option<Arc<AtomicBool>>);
+
+impl RuntimeExit {
+    fn ready(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|completed| completed.load(Ordering::Acquire))
+    }
+
+    fn prepare(&mut self, cleanup: impl Future<Output = ()> + Send + 'static) -> Task<Message> {
+        if self.0.is_some() {
+            return Task::none();
+        }
+        let completed = Arc::new(AtomicBool::new(false));
+        self.0 = Some(Arc::clone(&completed));
+        Task::perform(
+            async move {
+                cleanup.await;
+                completed.store(true, Ordering::Release);
+            },
+            |()| Message::ExitReady,
+        )
+    }
 }
 
 struct UnlockedVault {
@@ -141,6 +170,7 @@ impl Application {
                     Self(State::Running(Box::new(Running {
                         workspace,
                         _model_preparation: model_preparation,
+                        runtime_exit: RuntimeExit::default(),
                     }))),
                     task,
                 )
@@ -159,7 +189,16 @@ impl Application {
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let (id, result) = match &mut self.0 {
-            State::Running(running) => return running.workspace.update(message),
+            State::Running(running) => {
+                if matches!(message, Message::ExitReady) && !running.runtime_exit.ready() {
+                    // AppKit may terminate without returning from the event loop.
+                    // Reap model children before the workspace acknowledges Quit.
+                    return running.runtime_exit.prepare(async {
+                        crate::local_ai::runtime_package::shutdown();
+                    });
+                }
+                return running.workspace.update(message);
+            }
             State::Locked(gate) => {
                 let message = match message {
                     Message::Vault(id, VaultMessage::FocusUnlock) if id == gate.window => {
@@ -299,6 +338,43 @@ fn startup_window() -> (window::Id, Task<window::Id>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_exit_defers_quit_until_cleanup_and_ignores_duplicate_ready_events() {
+        use iced::futures::{FutureExt as _, StreamExt as _, executor::block_on};
+        use iced_runtime::{Action, task};
+        use std::sync::atomic::AtomicUsize;
+
+        let mut exit = RuntimeExit::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let completed = Arc::clone(&calls);
+        let (release, pending) = async_channel::bounded(1);
+        assert!(!exit.ready());
+        let cleanup = exit.prepare(async move {
+            pending.recv().await.unwrap();
+            completed.fetch_add(1, Ordering::Relaxed);
+        });
+        let mut effects = task::into_stream(cleanup).unwrap();
+        assert!(effects.next().now_or_never().is_none());
+        assert!(!exit.ready());
+        let duplicate = Arc::clone(&calls);
+        assert!(
+            task::into_stream(exit.prepare(async move {
+                duplicate.fetch_add(100, Ordering::Relaxed);
+            }))
+            .is_none()
+        );
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        release.try_send(()).unwrap();
+        assert!(matches!(
+            block_on(effects.next()),
+            Some(Action::Output(Message::ExitReady))
+        ));
+        assert!(exit.ready());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(block_on(effects.next()).is_none());
+        assert!(task::into_stream(exit.prepare(async {})).is_none());
+    }
 
     #[test]
     fn startup_gates_the_workspace_and_fails_closed_when_policy_is_unavailable() {

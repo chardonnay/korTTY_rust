@@ -141,18 +141,26 @@ impl Draft {
             show_sync.then(|| text("Folder scan options").size(16)),
             (show_sync && enabled).then(|| {
                 reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderSync),
-                    pick_list(SyncMode::ALL, Some(self.options.sync), Edit::Sync).dismiss_on_escape())
+                    pick_list(SyncMode::ALL, Some(self.options.sync), Edit::Sync)
+                        .keyboard_navigation(reveal.control_id(Setting::Knowledge(KnowledgeSetting::FolderSync)))
+                        .dismiss_on_escape())
             }),
             (show_sync && self.options.sync == SyncMode::Automatic).then(|| text("Automatic sync checks new and changed files within these reviewed rules. Approve the embedding destination separately.").size(13)),
-            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderRecursive), checkbox(self.options.recursive)
-                .label("Include subfolders")
-                .on_toggle_maybe(enabled.then_some(Edit::Recursive))),
-            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderGitIgnore), checkbox(self.options.respect_gitignore)
-                .label("Respect the source root's .gitignore")
-                .on_toggle_maybe(enabled.then_some(Edit::GitIgnore))),
-            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderPdf), checkbox(self.options.include_pdf)
-                .label("Include PDFs with a text layer")
-                .on_toggle_maybe(enabled.then_some(Edit::IncludePdf))),
+            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderRecursive),
+                reveal.keyboard_action(Setting::Knowledge(KnowledgeSetting::FolderRecursive),
+                    checkbox(self.options.recursive).label("Include subfolders")
+                        .on_toggle_maybe(enabled.then_some(Edit::Recursive)),
+                    enabled.then_some(Edit::Recursive(!self.options.recursive)), false)),
+            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderGitIgnore),
+                reveal.keyboard_action(Setting::Knowledge(KnowledgeSetting::FolderGitIgnore),
+                    checkbox(self.options.respect_gitignore).label("Respect the source root's .gitignore")
+                        .on_toggle_maybe(enabled.then_some(Edit::GitIgnore)),
+                    enabled.then_some(Edit::GitIgnore(!self.options.respect_gitignore)), false)),
+            reveal.wrap(Setting::Knowledge(KnowledgeSetting::FolderPdf),
+                reveal.keyboard_action(Setting::Knowledge(KnowledgeSetting::FolderPdf),
+                    checkbox(self.options.include_pdf).label("Include PDFs with a text layer")
+                        .on_toggle_maybe(enabled.then_some(Edit::IncludePdf)),
+                    enabled.then_some(Edit::IncludePdf(!self.options.include_pdf)), false)),
             (!self.multiline).then(|| text(format!(
                 "Enter a per-file limit up to {} MiB. New sources default to {} MiB. A scan accepts up to {} MiB in total.",
                 MAX_CONFIGURED_BYTES / MIB as u64,

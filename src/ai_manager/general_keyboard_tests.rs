@@ -426,7 +426,7 @@ fn general_tab_navigation_moves_between_fields_and_reaches_save() {
         &mut renderer,
     );
     test_input::apply(&mut ui, &renderer, reveal);
-    test_input::apply(&mut ui, &renderer, dialog.focus_general_next(true).unwrap());
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(true).unwrap());
     let messages = test_input::press(
         &mut ui,
         &mut renderer,
@@ -434,26 +434,14 @@ fn general_tab_navigation_moves_between_fields_and_reaches_save() {
         Some("2"),
     );
     assert!(matches!(messages.as_slice(), [Message::Timeout(value)] if value == "12"));
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let mut changed = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(
         changed.as_slice(),
         [Message::SnippetInstructions(true)]
     ));
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let _ = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     let _ = test_input::press(&mut ui, &mut renderer, Key::Named(Named::End), None);
     let alternatives = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
@@ -462,11 +450,7 @@ fn general_tab_navigation_moves_between_fields_and_reaches_save() {
         [Message::SnippetAlternatives(10)]
     ));
     changed.extend(alternatives);
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(
         messages.as_slice(),
@@ -483,11 +467,7 @@ fn general_tab_navigation_moves_between_fields_and_reaches_save() {
         cache,
         &mut renderer,
     );
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
     assert!(matches!(messages.as_slice(), [Message::Save]));
 }
@@ -504,33 +484,21 @@ fn general_close_review_keeps_keyboard_focus_inside_the_review() {
         Cache::default(),
         &mut renderer,
     );
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(messages.as_slice(), [Message::CloseAnswer(false)]));
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(messages.as_slice(), [Message::CloseAnswer(true)]));
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        dialog.focus_general_next(false).unwrap(),
-    );
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(false).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(messages.as_slice(), [Message::CloseAnswer(false)]));
-    test_input::apply(&mut ui, &renderer, dialog.focus_general_next(true).unwrap());
+    test_input::apply(&mut ui, &renderer, dialog.focus_next(true).unwrap());
     let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
     assert!(matches!(messages.as_slice(), [Message::CloseAnswer(true)]));
     drop(ui);
     dialog.page = Page::Memory;
-    assert!(dialog.focus_general_next(false).is_none());
+    assert!(dialog.focus_next(false).is_none());
 }
 
 fn security_profiles() -> Configuration {
@@ -702,4 +670,34 @@ fn general_security_profile_readonly_search_cannot_change_the_shared_assignment(
             Some(&ProfileRef::Numeric(12))
         );
     }
+}
+
+#[test]
+fn general_picker_can_reopen_after_escape_without_refocusing() {
+    let profile = crate::snippets::tests::Profile::new();
+    let mut dialog = Dialog::new(
+        Arc::new(Configuration::default()),
+        profile.0.clone(),
+        Vec::new(),
+        true,
+        None,
+    );
+    let before = dialog.general.clone();
+    let messages = search_and_press(
+        &mut dialog,
+        Setting::CodeTextLanguage,
+        &[
+            Named::Space,
+            Named::End,
+            Named::Escape,
+            Named::Space,
+            Named::End,
+            Named::Enter,
+        ],
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::CodeTextLanguage(_)]
+    ));
+    assert_eq!(dialog.general, before);
 }

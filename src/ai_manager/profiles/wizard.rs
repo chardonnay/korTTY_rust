@@ -4,6 +4,7 @@ use std::sync::Arc;
 use iced::widget::{button, column, container, row, scrollable, space, text, text_input};
 use iced::{Element, Length, Task};
 
+use crate::ai_manager::child_navigation::action as keyboard_action;
 use crate::ai_manager::search::{ProfileSetting, Reveal, Setting};
 use crate::local_ai::{self, LocalModelServer};
 
@@ -51,6 +52,11 @@ impl Wizard {
         matches!(self.step, Step::Model)
     }
 
+    fn can_scan(&self) -> bool {
+        self.profile.connection_mode == ConnectionMode::External
+            || self.profile.connection_mode.uses_lm_studio_inventory()
+    }
+
     fn next_step(&self, step: Step) -> Result<Step, String> {
         match step {
             Step::Connection => self.profile.validate_connection().map(|()| Step::Model),
@@ -82,7 +88,7 @@ impl Wizard {
 
     fn setting_step(&self, setting: Setting) -> Option<Step> {
         match setting {
-            Setting::WizardScan => Some(Step::Connection),
+            Setting::WizardScan if self.can_scan() => Some(Step::Connection),
             Setting::WizardTest => Some(Step::Test),
             Setting::Profile(ProfileSetting::Web(_)) => None,
             Setting::Profile(ProfileSetting::Name) => Some(Step::Name),
@@ -228,9 +234,16 @@ impl Editor {
         }
     }
 
+    pub(super) fn cancel_wizard_scan(&mut self) {
+        if let Some(wizard) = &mut self.wizard {
+            wizard.scan = None;
+        }
+    }
+
     pub(in crate::ai_manager) fn scan_wizard_servers(&mut self) -> Task<Message> {
         let Some(wizard) = self.wizard.as_mut().filter(|wizard| {
             matches!(wizard.step, Step::Connection)
+                && wizard.can_scan()
                 && !matches!(wizard.scan, Some(Scan::Pending { .. }))
         }) else {
             return Task::none();
@@ -278,7 +291,7 @@ impl Editor {
 
     pub(in crate::ai_manager) fn finish_wizard_scan(&mut self, result: ScanResult, editable: bool) {
         let Some(wizard) = self.wizard.as_mut().filter(|wizard| {
-            matches!(&wizard.scan, Some(Scan::Pending { ticket, .. }) if Arc::ptr_eq(ticket, &result.ticket))
+            wizard.can_scan() && matches!(wizard.step, Step::Connection) && matches!(&wizard.scan, Some(Scan::Pending { ticket, .. }) if Arc::ptr_eq(ticket, &result.ticket))
         }) else { return; };
         wizard.scan = None;
         if !editable {
@@ -291,13 +304,18 @@ impl Editor {
     }
 
     fn use_scanned_server(&mut self, endpoint: SocketAddr) {
-        let Some(server) = self.wizard.as_ref().and_then(|wizard| match &wizard.scan {
-            Some(Scan::Complete(servers)) => servers
-                .iter()
-                .find(|server| server.endpoint == endpoint)
-                .cloned(),
-            _ => None,
-        }) else {
+        let Some(server) = self
+            .wizard
+            .as_ref()
+            .filter(|wizard| wizard.can_scan() && wizard.step == Step::Connection)
+            .and_then(|wizard| match &wizard.scan {
+                Some(Scan::Complete(servers)) => servers
+                    .iter()
+                    .find(|server| server.endpoint == endpoint)
+                    .cloned(),
+                _ => None,
+            })
+        else {
             return;
         };
         let known_lm_studio = self
@@ -336,10 +354,10 @@ impl Editor {
             Step::Connection => column![
                 (editable && profile.remote_protocol().is_none()).then(|| reveal.wrap(
                     Setting::Profile(ProfileSetting::CloudProvider),
-                    super::view::cloud_provider_picker(profile),
+                    super::view::cloud_provider_picker(profile, reveal),
                 )),
                 self.connection(profile, editable, reveal),
-                reveal.wrap(Setting::WizardScan, self.local_scan_view(wizard, editable)),
+                wizard.can_scan().then(|| reveal.wrap(Setting::WizardScan, self.local_scan_view(wizard, editable, reveal))),
             ].spacing(10).into(),
             Step::Model => self.model(profile, editable, reveal),
             Step::Name => {
@@ -370,55 +388,86 @@ impl Editor {
                     "Test the connection now or finish setup and test the profile later."
                 })
                     .size(13),
-                reveal.action(Setting::WizardTest, button(if profile.is_cli() { "Run fixed CLI test" } else { "Test connection" })
-                    .style(button::secondary)
-                    .on_press_maybe(editable.then_some(Message::Test))),
+                reveal.button(Setting::WizardTest, button(if profile.is_cli() { "Run fixed CLI test" } else { "Test connection" })
+                    .style(button::secondary), editable.then_some(Message::Test)),
             ]
             .spacing(8)
             .into(),
         };
         let actions = row![
-            button("Cancel")
-                .style(button::secondary)
-                .on_press(Message::Wizard(Action::Cancel)),
+            keyboard_action(
+                button("Cancel").style(button::secondary),
+                Some(Message::Wizard(Action::Cancel))
+            ),
             space::horizontal(),
-            button("Back").style(button::secondary).on_press_maybe(
+            keyboard_action(
+                button("Back").style(button::secondary),
                 (editable && !matches!(wizard.step, Step::Connection))
                     .then_some(Message::Wizard(Action::Back))
             ),
             if matches!(wizard.step, Step::Test) {
-                button("Finish").on_press_maybe(editable.then_some(Message::Wizard(Action::Finish)))
+                keyboard_action(
+                    button("Finish"),
+                    editable.then_some(Message::Wizard(Action::Finish)),
+                )
             } else {
-                button("Next").on_press_maybe(editable.then_some(Message::Wizard(Action::Next)))
+                keyboard_action(
+                    button("Next"),
+                    editable.then_some(Message::Wizard(Action::Next)),
+                )
             },
         ]
         .spacing(8);
         column![
-            text("AI profile setup wizard").size(22),
-            text(wizard.step.title()).size(16),
-            form_lock.map(|notice| text(notice).size(13)),
-            self.status.as_deref().map(|status| text(status).size(13)),
-            scrollable(container(body).padding(4))
-                .id(reveal.viewport.clone())
-                .height(Length::Fill),
+            // Keep the focusable body and footer at stable tree positions when notices change.
+            column![
+                text("AI profile setup wizard").size(22),
+                text(wizard.step.title()).size(16),
+                form_lock.map(|notice| text(notice).size(13)),
+                self.status.as_deref().map(|status| text(status).size(13)),
+            ]
+            .spacing(10),
+            container(
+                scrollable(container(body).padding(4))
+                    .id(reveal.viewport.clone())
+                    .height(Length::Fill)
+            )
+            .id(reveal.content_scope.clone())
+            .height(Length::Fill),
             actions,
         ]
         .spacing(10)
         .into()
     }
 
-    fn local_scan_view<'a>(&self, wizard: &'a Wizard, editable: bool) -> Element<'a, Message> {
+    fn local_scan_view<'a>(
+        &self,
+        wizard: &'a Wizard,
+        editable: bool,
+        reveal: &Reveal,
+    ) -> Element<'a, Message> {
         if matches!(&wizard.scan, Some(Scan::Pending { .. })) {
-            return row![
+            // Keep the action at the same widget-tree position across scan states.
+            return column![
+                reveal.keyboard_action(
+                    Setting::WizardScan,
+                    button("Cancel scan").on_press(Message::Wizard(Action::CancelScan)),
+                    Some(Message::Wizard(Action::CancelScan)),
+                    true
+                ),
                 text("Checking local model servers…"),
-                button("Cancel scan").on_press(Message::Wizard(Action::CancelScan))
             ]
             .spacing(8)
             .into();
         }
         let mut details = column![
-            button("Find local model servers")
-                .on_press_maybe(editable.then_some(Message::Wizard(Action::Scan)))
+            reveal.keyboard_action(
+                Setting::WizardScan,
+                button("Find local model servers")
+                    .on_press_maybe(editable.then_some(Message::Wizard(Action::Scan))),
+                editable.then_some(Message::Wizard(Action::Scan)),
+                true
+            )
         ]
         .spacing(8);
         if let Some(Scan::Complete(servers)) = &wizard.scan {
@@ -432,7 +481,8 @@ impl Editor {
                 details = details.push(
                     row![
                         text(format!("{endpoint} · {status}")).size(13),
-                        button("Use endpoint").on_press_maybe(
+                        keyboard_action(
+                            button("Use endpoint"),
                             editable.then_some(Message::Wizard(Action::UseServer(endpoint)))
                         )
                     ]
@@ -444,3 +494,6 @@ impl Editor {
         details.into()
     }
 }
+
+#[cfg(test)]
+mod keyboard_tests;

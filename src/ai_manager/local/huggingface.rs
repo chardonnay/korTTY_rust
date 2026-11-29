@@ -1,6 +1,8 @@
 //! Explicit Hub search, file review and managed-model download controls.
 
 mod browser;
+#[cfg(test)]
+pub(in crate::ai_manager) mod keyboard_tests;
 
 pub(crate) use browser::{FormatFilter, SortColumn};
 use std::collections::{HashMap, HashSet};
@@ -8,7 +10,9 @@ use std::fmt;
 use std::sync::{Arc, Weak};
 
 use iced::Element;
-use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
+use iced::widget::{
+    Button, button, checkbox, column, pick_list, row, scrollable, text, text_input,
+};
 
 use crate::clipboard_policy::AI_MODEL_DOWNLOADS_DISABLED;
 use crate::connection_window::CredentialChoice;
@@ -107,6 +111,7 @@ pub(super) struct State {
     pub(super) token: Option<String>,
     repositories: Vec<ModelListing>,
     sort: browser::Sort,
+    browser_ids: browser::Ids,
     show_all_models: bool,
     sizing: Sizing,
     next_pages: Vec<Continuation>,
@@ -135,6 +140,19 @@ struct Sizing {
     tried: HashSet<Repository>,
     pending: HashMap<Repository, runtime_package::Cancel>,
     credential_revision: Option<Weak<()>>,
+}
+
+fn hub_action<'a>(
+    reveal: &Reveal,
+    setting: HubSetting,
+    button: Button<'a, Message>,
+    action: Option<Action>,
+) -> Element<'a, Message> {
+    reveal.button(
+        Setting::Hub(setting),
+        button,
+        action.map(Message::HuggingFace),
+    )
 }
 
 struct Recommendations {
@@ -181,6 +199,7 @@ impl Recommendations {
             pick_list(RecommendationRole::ALL, Some(self.role), |role| {
                 Message::HuggingFace(Action::RecommendationRole(role))
             })
+            .keyboard_navigation(reveal.control_id(Setting::Hub(HubSetting::RecommendationRole)))
             .dismiss_on_escape()
         } else {
             text(self.role.to_string()).into()
@@ -190,6 +209,7 @@ impl Recommendations {
                 pick_list(self.choices(), Some(recommendation), |recommendation| {
                     Message::HuggingFace(Action::Recommendation(recommendation))
                 })
+                .keyboard_navigation(reveal.control_id(Setting::Hub(HubSetting::RecommendedModel)))
                 .dismiss_on_escape()
             } else {
                 text(recommendation.to_string()).into()
@@ -223,12 +243,12 @@ impl Recommendations {
                 .wrapping(text::Wrapping::WordOrGlyph),
             ]
             .spacing(4)),
-            reveal.action(
-                Setting::Hub(HubSetting::ReviewRecommendation),
-                button("Review recommended model").on_press_maybe(
-                    (enabled && access_selected && selected.is_some())
-                        .then_some(Message::HuggingFace(Action::ReviewRecommendation))
-                )
+            hub_action(
+                reveal,
+                HubSetting::ReviewRecommendation,
+                button("Review recommended model"),
+                (enabled && access_selected && selected.is_some())
+                    .then_some(Action::ReviewRecommendation)
             ),
         ]
         .spacing(6)
@@ -324,6 +344,7 @@ impl State {
         &self,
         enabled: bool,
         credentials: Vec<CredentialChoice>,
+        control_id: iced::widget::Id,
     ) -> (Element<'_, Message>, bool) {
         let tokens = std::iter::once(Token::Anonymous)
             .chain(credentials.into_iter().map(Token::Saved))
@@ -340,6 +361,7 @@ impl State {
                 Message::HuggingFace(Action::Token(token))
             })
             .placeholder("Select Hugging Face access")
+            .keyboard_navigation(control_id)
             .dismiss_on_escape()
         } else {
             text(selected.as_ref().map_or_else(
@@ -367,13 +389,19 @@ impl State {
             .spacing(8)
             .into();
         }
-        let (authentication, access_selected) = self.access_picker(enabled, credentials);
+        let action = |setting, button, message| hub_action(reveal, setting, button, message);
+        let (authentication, access_selected) = self.access_picker(
+            enabled,
+            credentials,
+            reveal.control_id(Setting::Hub(HubSetting::Access)),
+        );
         let review = self.review.as_ref().map(|review| {
             let file: Element<'_, Message> = if enabled && !review.files.is_empty() {
                 pick_list(review.files.as_slice(), self.file.as_ref(), |artifact| {
                     Message::HuggingFace(Action::Artifact(artifact))
                 })
                 .placeholder("Choose a reviewed GGUF file")
+                .keyboard_navigation(reveal.control_id(Setting::Hub(HubSetting::Artifact)))
                 .dismiss_on_escape()
             } else {
                 text(self.file.as_ref().map_or_else(
@@ -386,6 +414,7 @@ impl State {
                 pick_list(Purpose::ALL, Some(self.purpose), |purpose| {
                     Message::HuggingFace(Action::Purpose(purpose))
                 })
+                .keyboard_navigation(reveal.control_id(Setting::Hub(HubSetting::Purpose)))
                 .dismiss_on_escape()
             } else {
                 text(self.install_purpose().to_string()).into()
@@ -398,15 +427,11 @@ impl State {
                     row![text("Model purpose"), purpose].spacing(8)
                 ),
                 self.install_plan().ok().map(|plan| plan_summary(&plan)),
-                reveal.action(
-                    Setting::Hub(HubSetting::Download),
-                    button("Download and register reviewed model").on_press_maybe(
-                        (enabled
-                            && self.file.is_some()
-                            && self.paused.is_none()
-                            && access_selected)
-                            .then_some(Message::HuggingFace(Action::Download))
-                    )
+                action(
+                    HubSetting::Download,
+                    button("Download and register reviewed model"),
+                    (enabled && self.file.is_some() && self.paused.is_none() && access_selected)
+                        .then_some(Action::Download)
                 ),
             ]
             .spacing(8)
@@ -428,6 +453,7 @@ impl State {
                 pick_list(FormatFilter::ALL, Some(self.format_filter), |filter| {
                     Message::HuggingFace(Action::Format(filter))
                 })
+                .keyboard_navigation(reveal.control_id(Setting::Hub(HubSetting::Format)))
                 .dismiss_on_escape()
             } else {
                 text(self.format_filter.to_string()).into()
@@ -441,54 +467,52 @@ impl State {
             self.recommendations.view(enabled, access_selected, reveal),
             row![
                 reveal.wrap(query_setting, query),
-                reveal.action(Setting::Hub(HubSetting::Search), button("Search Hugging Face").on_press_maybe((enabled && access_selected).then_some(Message::HuggingFace(Action::Search)))),
+                action(HubSetting::Search, button("Search Hugging Face"), (enabled && access_selected).then_some(Action::Search)),
                 format_picker,
-                (!self.next_pages.is_empty()).then(|| reveal.action(Setting::Hub(HubSetting::LoadMore),
-                    button("Load more results").on_press_maybe((enabled && access_selected)
-                        .then(|| Message::HuggingFace(Action::LoadMore(self.next_pages.clone())))))),
+                (!self.next_pages.is_empty()).then(|| action(HubSetting::LoadMore, button("Load more results"),
+                    (enabled && access_selected).then(|| Action::LoadMore(self.next_pages.clone())))),
             ].spacing(8).wrap(),
-            (!self.repositories.is_empty()).then(|| reveal.action(
-                Setting::Hub(HubSetting::ShowAllModels),
-                checkbox(self.show_all_models).label("Show all models")
-                    .on_toggle_maybe(enabled.then_some(|show| Message::HuggingFace(Action::ShowAllModels(show)))),
-            )),
-            (!self.repositories.is_empty()).then(|| reveal.wrap(Setting::Hub(HubSetting::Repository), self.browser_view(enabled))),
-            (!self.selected_mlx()).then(|| reveal.action(Setting::Hub(HubSetting::ReviewRepository), button("Review repository").on_press_maybe((enabled && self.repository.is_some() && access_selected).then_some(Message::HuggingFace(Action::Review))))),
-            self.selected_mlx().then(|| reveal.action(Setting::Hub(HubSetting::ReviewMlx),
-                button("Review MLX package").on_press_maybe((enabled && access_selected).then_some(Message::HuggingFace(Action::Review))))),
+            (!self.repositories.is_empty()).then(|| {
+                let setting = Setting::Hub(HubSetting::ShowAllModels);
+                reveal.action(setting, reveal.keyboard_action(setting,
+                    checkbox(self.show_all_models).label("Show all models")
+                        .on_toggle_maybe(enabled.then_some(|show| Message::HuggingFace(Action::ShowAllModels(show)))),
+                    enabled.then_some(Message::HuggingFace(Action::ShowAllModels(!self.show_all_models))), false))
+            }),
+            (!self.repositories.is_empty()).then(|| reveal.wrap(Setting::Hub(HubSetting::Repository), self.browser_view(enabled, reveal))),
+            (!self.selected_mlx()).then(|| action(HubSetting::ReviewRepository, button("Review repository"),
+                (enabled && self.repository.is_some() && access_selected).then_some(Action::Review))),
+            self.selected_mlx().then(|| action(HubSetting::ReviewMlx, button("Review MLX package"),
+                (enabled && access_selected).then_some(Action::Review))),
             review,
             self.mlx_review.as_ref().map(|(review, _)| column![
                 reveal.wrap(Setting::Hub(HubSetting::MlxFiles), mlx_package_view(review)),
-                reveal.action(Setting::Hub(HubSetting::DownloadMlx),
-                    button("Download and register MLX model").on_press_maybe((enabled && access_selected && self.mlx_paused.is_none()).then_some(Message::HuggingFace(Action::DownloadMlx)))),
+                action(HubSetting::DownloadMlx, button("Download and register MLX model"),
+                    (enabled && access_selected && self.mlx_paused.is_none()).then_some(Action::DownloadMlx)),
             ].spacing(6)),
             self.paused_actions(enabled, reveal),
             self.paused.as_ref().map(|plan| column![
-                text("Paused download").size(15),
-                plan_summary(plan),
-                reveal.action(Setting::Hub(HubSetting::Resume), button("Resume reviewed download").on_press_maybe((enabled && access_selected).then_some(Message::HuggingFace(Action::Resume)))),
+                text("Paused download").size(15), plan_summary(plan),
+                action(HubSetting::Resume, button("Resume reviewed download"), (enabled && access_selected).then_some(Action::Resume)),
             ].spacing(6)),
             self.mlx_paused.as_ref().map(|review| column![
-                text("Paused MLX download").size(15),
-                mlx_package_view(review),
-                reveal.action(Setting::Hub(HubSetting::ResumeMlx),
-                    button("Resume reviewed MLX download").on_press_maybe((enabled && access_selected).then_some(Message::HuggingFace(Action::ResumeMlx)))),
+                text("Paused MLX download").size(15), mlx_package_view(review),
+                action(HubSetting::ResumeMlx, button("Resume reviewed MLX download"), (enabled && access_selected).then_some(Action::ResumeMlx)),
             ].spacing(6)),
             self.progress.map(|progress| row![
                 text(format!("{} / {} MiB", progress.received / (1024 * 1024), progress.total.div_ceil(1024 * 1024))).size(13),
-                reveal.action(Setting::Hub(HubSetting::Pause), button("Pause download").on_press_maybe((progress.resumable && self.pause.is_some()).then_some(Message::HuggingFace(Action::Pause)))),
+                action(HubSetting::Pause, button("Pause download"), (progress.resumable && self.pause.is_some()).then_some(Action::Pause)),
             ].spacing(8)),
         ].spacing(8).into()
     }
 
     fn paused_actions(&self, enabled: bool, reveal: &Reveal) -> Element<'_, Message> {
-        let action = |setting, button| reveal.action(Setting::Hub(setting), button);
+        let action = |setting, button, message| hub_action(reveal, setting, button, message);
         let gguf = row![
             action(
                 HubSetting::FindPaused,
-                button("Find paused download")
-                    .style(button::secondary)
-                    .on_press_maybe(enabled.then_some(Message::HuggingFace(Action::ReadPaused)))
+                button("Find paused download").style(button::secondary),
+                enabled.then_some(Action::ReadPaused)
             ),
             action(
                 HubSetting::DiscardPaused,
@@ -497,14 +521,13 @@ impl State {
                 } else {
                     "Discard paused download…"
                 })
-                .style(button::secondary)
-                .on_press_maybe(enabled.then_some(Message::HuggingFace(Action::DiscardPaused)))
+                .style(button::secondary),
+                enabled.then_some(Action::DiscardPaused)
             ),
             (enabled && self.discard_confirmed).then(|| action(
                 HubSetting::KeepPaused,
-                button("Keep download")
-                    .style(button::secondary)
-                    .on_press(Message::HuggingFace(Action::CancelDiscard))
+                button("Keep download").style(button::secondary),
+                Some(Action::CancelDiscard)
             )),
         ]
         .spacing(8)
@@ -513,11 +536,8 @@ impl State {
             row![
                 action(
                     HubSetting::FindPausedMlx,
-                    button("Find paused MLX download")
-                        .style(button::secondary)
-                        .on_press_maybe(
-                            enabled.then_some(Message::HuggingFace(Action::ReadPausedMlx))
-                        )
+                    button("Find paused MLX download").style(button::secondary),
+                    enabled.then_some(Action::ReadPausedMlx)
                 ),
                 action(
                     HubSetting::DiscardPausedMlx,
@@ -526,14 +546,14 @@ impl State {
                     } else {
                         "Discard paused MLX download…"
                     })
-                    .style(button::secondary)
-                    .on_press_maybe(
-                        enabled.then_some(Message::HuggingFace(Action::DiscardPausedMlx))
-                    )
+                    .style(button::secondary),
+                    enabled.then_some(Action::DiscardPausedMlx)
                 ),
-                (enabled && self.mlx_discard_confirmed).then(|| button("Keep MLX download")
-                    .style(button::secondary)
-                    .on_press(Message::HuggingFace(Action::CancelDiscard))),
+                (enabled && self.mlx_discard_confirmed).then(|| action(
+                    HubSetting::KeepPausedMlx,
+                    button("Keep MLX download").style(button::secondary),
+                    Some(Action::CancelDiscard)
+                )),
             ]
             .spacing(8)
             .wrap()
@@ -543,6 +563,10 @@ impl State {
 }
 
 impl Dialog {
+    pub(in crate::ai_manager) fn reveal_hub_repository(&self) -> Task<Message> {
+        self.hf.reveal_repository()
+    }
+
     pub(in crate::ai_manager) fn can_reveal_hub_setting(
         &self,
         setting: HubSetting,
@@ -555,6 +579,11 @@ impl Dialog {
                 crate::local_ai::mlx_runtime::supported()
             }
             HubSetting::KeepPaused => enabled && self.hf.discard_confirmed,
+            HubSetting::KeepPausedMlx => {
+                crate::local_ai::mlx_runtime::supported()
+                    && enabled
+                    && self.hf.mlx_discard_confirmed
+            }
             _ if !self.model_downloads_allowed => false,
             HubSetting::RecommendedModel => self.hf.recommendations.selected().is_some(),
             HubSetting::LoadMore => !self.hf.next_pages.is_empty(),
@@ -697,18 +726,29 @@ impl Dialog {
                     move |pages| Output::Search(revision, continuations, pages),
                 );
             }
-            Action::Sort(column) if !self.hf.repositories.is_empty() => self.hf.sort.select(column),
-            Action::ShowAllModels(show) => self.hf.show_all_models = show,
+            Action::Sort(column) if !self.hf.repositories.is_empty() => {
+                self.hf.sort.select(column);
+                return self
+                    .hf
+                    .reveal_repository()
+                    .chain(self.hf.reveal_header_focus());
+            }
+            Action::ShowAllModels(show) => {
+                self.hf.show_all_models = show;
+                return self.hf.reveal_repository();
+            }
             Action::Repository(repository)
-                if self.hf.repository.as_ref() != Some(&repository)
-                    && self
-                        .hf
-                        .repositories
-                        .iter()
-                        .any(|model| model.repository == repository) =>
+                if self
+                    .hf
+                    .repositories
+                    .iter()
+                    .any(|model| model.repository == repository) =>
             {
-                self.hf.repository = Some(repository);
-                self.hf.clear_review();
+                if self.hf.repository.as_ref() != Some(&repository) {
+                    self.hf.repository = Some(repository);
+                    self.hf.clear_review();
+                }
+                return self.hf.reveal_repository();
             }
             Action::Review => {
                 if let Some(model) = self.hf.selected_listing() {
@@ -1420,7 +1460,19 @@ mod tests {
             [&first, &second]
         );
         let sorted = dialog.update_huggingface(Action::Sort(SortColumn::Size), true, None);
-        assert!(iced_runtime::task::into_stream(sorted).is_none());
+        // Sorting may reveal the retained selection, but must not dispatch provider work.
+        use iced::futures::{StreamExt, executor::block_on};
+        let effects = block_on(
+            iced_runtime::task::into_stream(sorted)
+                .unwrap()
+                .collect::<Vec<_>>(),
+        );
+        assert!(!effects.is_empty());
+        assert!(
+            effects
+                .iter()
+                .all(|effect| matches!(effect, iced_runtime::Action::Widget(_)))
+        );
         assert_eq!(dialog.hf.repository, Some(first));
         assert!(dialog.hf.next_pages.is_empty());
 

@@ -9,6 +9,7 @@ use std::thread;
 use iced::widget::{Column, text};
 use iced::{Element, Task, window};
 
+use crate::clipboard_policy::ClipboardPolicy;
 use crate::local_ai::{self, Cancel, Profile};
 use crate::session_journal::screenshot_ai::{self, Analysis};
 use crate::session_journal::screenshot_analysis_store::{self, Outcome};
@@ -204,6 +205,14 @@ impl Workspace {
     }
 
     fn screenshot_analysis_profile(&self, trigger: Trigger) -> Option<Profile> {
+        self.screenshot_analysis_profile_with_policy(trigger, &ClipboardPolicy::load())
+    }
+
+    fn screenshot_analysis_profile_with_policy(
+        &self,
+        trigger: Trigger,
+        installed: &ClipboardPolicy,
+    ) -> Option<Profile> {
         if self.exiting
             || self.scheduler_draining
             || !self.ai_features_enabled()
@@ -211,6 +220,10 @@ impl Workspace {
                 .window_settings
                 .journal_ai
                 .allows_screenshot_analysis(&self.clipboard.policy)
+            || !self
+                .window_settings
+                .journal_ai
+                .allows_screenshot_analysis(installed)
         {
             return None;
         }
@@ -309,6 +322,15 @@ impl Workspace {
         ticket: u64,
         result: Result<Arc<Analyzed>, String>,
     ) -> Task<Desktop> {
+        self.persist_screenshot_analysis_with_policy(ticket, result, &ClipboardPolicy::load())
+    }
+
+    fn persist_screenshot_analysis_with_policy(
+        &mut self,
+        ticket: u64,
+        result: Result<Arc<Analyzed>, String>,
+        installed: &ClipboardPolicy,
+    ) -> Task<Desktop> {
         let Some(request) = self
             .journal_screenshot_analyses
             .pending
@@ -317,7 +339,11 @@ impl Workspace {
         else {
             return Task::none();
         };
-        if self.screenshot_analysis_profile(request.trigger).as_ref() != Some(&request.profile) {
+        if self
+            .screenshot_analysis_profile_with_policy(request.trigger, installed)
+            .as_ref()
+            != Some(&request.profile)
+        {
             let trigger = request.trigger;
             self.journal_screenshot_analyses.pending.remove(&ticket);
             self.screenshot_analysis_notice(

@@ -247,11 +247,8 @@ impl Authority {
                 .server_access()
                 .first_blocked(reference.target.servers(reference.jump.as_ref()))
                 .is_some()
-                || store
-                    .get(reference.id)
-                    .and_then(|connection| {
-                        agent::Target::capture(reference, connection, &trust).ok()
-                    })
+                || agent::Target::capture_saved(reference, &store, &trust)
+                    .ok()
                     .as_ref()
                     != Some(target)
         }) {

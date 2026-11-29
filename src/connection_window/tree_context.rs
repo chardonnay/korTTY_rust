@@ -13,7 +13,6 @@ use super::os_badge::Badge;
 use super::selection::RowKey;
 use super::{ConnectionWindow, FolderDialog, Message as ConnectionMessage, Persisted};
 
-const TAG_INPUT: &str = "connection-tree-tag";
 const MAX_TAG_LENGTH: usize = 96;
 
 #[derive(Clone, Debug)]
@@ -450,9 +449,10 @@ impl ConnectionWindow {
 
     pub(super) fn tree_context_prompt(&self) -> Option<Element<'_, ConnectionMessage>> {
         let prompt = self.tree_context.prompt.as_ref()?;
-        let apply = prompt
-            .can_save()
-            .then_some(ConnectionMessage::TreeContext(Message::SaveTag));
+        let apply = self
+            .navigation
+            .prompt_message(super::navigation::PromptAction::SaveTag)
+            .filter(|_| prompt.can_save());
         Some(
             column![
                 text("Assign Tag").size(21),
@@ -462,15 +462,21 @@ impl ConnectionWindow {
                 ))
                 .size(14),
                 text_input("Tag", &prompt.tag)
-                    .id(TAG_INPUT)
+                    .id(self.navigation.field_id("tag-name"))
                     .on_input(|tag| ConnectionMessage::TreeContext(Message::Tag(tag)))
                     .on_submit_maybe(apply.clone()),
                 row![
                     space::horizontal(),
-                    button("Cancel")
-                        .style(button::secondary)
-                        .on_press(ConnectionMessage::TreeContext(Message::Dismiss)),
-                    button("Apply").on_press_maybe(apply),
+                    self.navigation.prompt_button(
+                        "Cancel",
+                        super::navigation::PromptAction::CancelTag,
+                        true
+                    ),
+                    self.navigation.prompt_button(
+                        "Apply",
+                        super::navigation::PromptAction::SaveTag,
+                        prompt.can_save()
+                    ),
                 ]
                 .spacing(8),
             ]
@@ -671,7 +677,7 @@ impl ConnectionWindow {
         if action == Action::AssignTag {
             self.tree_context.prompt = TagPrompt::from_targets(&targets);
             self.notice = None;
-            return iced::widget::operation::focus(TAG_INPUT);
+            return Task::none();
         }
         let ids: Vec<_> = targets
             .iter()

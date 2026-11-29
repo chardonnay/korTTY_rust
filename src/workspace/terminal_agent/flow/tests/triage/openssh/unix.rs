@@ -2,6 +2,8 @@ use super::*;
 use crate::ssh_worker::OpenSshFixture;
 use crate::workspace::terminal_agent::planning;
 
+mod concurrency;
+
 #[test]
 #[ignore = "requires OpenSSH sshd and ssh-keygen and a local account"]
 fn reviewed_triage_preserves_the_live_openssh_target_and_rejects_a_directory_change() {

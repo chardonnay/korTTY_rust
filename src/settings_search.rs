@@ -342,7 +342,13 @@ impl Operation for ScrollToTarget {
         let offset = match self.direction {
             ScrollDirection::Vertical => operation::scrollable::AbsoluteOffset {
                 x: None,
-                y: Some((target.y - viewport.y - viewport.height / 3.0).max(0.0)),
+                // Tall rows need the remaining space so their focused control stays visible.
+                y: Some(
+                    (target.y
+                        - viewport.y
+                        - (viewport.height - target.height).clamp(0.0, viewport.height / 3.0))
+                    .max(0.0),
+                ),
             },
             ScrollDirection::Horizontal => {
                 let start = target.x - viewport.x;

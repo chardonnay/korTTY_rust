@@ -14,6 +14,8 @@ use super::*;
 use crate::session_journal::{self, CaptureKind, automation, tree::RunStatus};
 use crate::ssh_worker::OpenSshFixture;
 
+mod teamwork;
+
 const SSH_HOME_MARKER: &str = "KORTTY_SCHEDULED_AGENT_OPENSSH_FIXTURE";
 const SSH_TEST_NAME: &str = "workspace::scheduler_access::firing::tests::openssh::openssh_scheduled_agent_firing_runs_reviewed_commands_in_order";
 const SSH_CALENDAR_TEST_NAME: &str = "workspace::scheduler_access::firing::tests::openssh::openssh_scheduled_agent_calendar_firing_requires_exact_review";
@@ -825,11 +827,12 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
     std::fs::create_dir_all(&root).unwrap();
     let alpha_ssh = OpenSshFixture::new();
     let beta_ssh = OpenSshFixture::new();
+    let jump_ssh = (test_name == teamwork::SWARM_JUMP_TEST).then(OpenSshFixture::new);
     let directory = alpha_ssh.directory().canonicalize().unwrap();
     let alpha_listener = observe_ssh();
     let beta_listener = observe_ssh();
     let (passphrase, vault) = protect_swarm_fixture_key(&beta_ssh);
-    let alpha = save_pinned_target(
+    let mut alpha = save_pinned_target(
         &alpha_ssh,
         Some(alpha_listener.local_addr().unwrap().port()),
         None,
@@ -839,6 +842,12 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
         Some(beta_listener.local_addr().unwrap().port()),
         Some(passphrase),
     );
+    if let Some(jump) = &jump_ssh {
+        let local_jump = save_pinned_target(jump, None, None);
+        alpha = teamwork::share_jump(&root, &alpha, &local_jump);
+    } else if test_name == teamwork::SWARM_TEST {
+        alpha = teamwork::share_target(&root, &alpha);
+    }
     let (model, _) = test_support::listener();
     let jobs = profile::jobs_path().unwrap();
     let capture_input = scenario == SwarmJournalScenario::WithInput;
@@ -937,6 +946,9 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
     assert!(!alpha_first_marker.exists());
     assert!(!journal_root.exists());
     select(&mut workspace, view, &alpha_one);
+    let jump_server = jump_ssh
+        .as_ref()
+        .map(|ssh| ssh.serve_with_extra("host", "LogLevel DEBUG2\n"));
     let (next, alpha_first_result) = execute_commands(
         &mut workspace,
         view,
@@ -946,6 +958,7 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
         &alpha_first_marker,
         deadline,
     );
+    teamwork::finish_jump(jump_server, deadline);
     assert_eq!(
         alpha_first_result.completion.outcome,
         RunOutcome::Failed {
@@ -1011,6 +1024,9 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
         assert!(!output.contains(ALPHA_SECOND_STDOUT) && !output.contains(BETA_STDOUT));
         return;
     }
+    let jump_server = jump_ssh
+        .as_ref()
+        .map(|ssh| ssh.serve_with_extra("host", "LogLevel DEBUG2\n"));
     let (next, alpha_second_result) = execute_commands(
         &mut workspace,
         view,
@@ -1020,6 +1036,7 @@ fn run_iterative_swarm(test_name: &str, scenario: SwarmJournalScenario) {
         &alpha_second_marker,
         deadline,
     );
+    teamwork::finish_jump(jump_server, deadline);
     assert_eq!(alpha_second_result.completion.outcome, RunOutcome::Success);
     assert_swarm_evidence(&alpha_second_result, &alpha_second_evidence);
     assert_eq!(
@@ -1312,7 +1329,11 @@ fn run_reviewed_firing(test_name: &str, trigger: RunTrigger) {
     let relay_port = observed_ssh
         .as_ref()
         .map(|listener| listener.local_addr().unwrap().port());
-    let target = save_pinned_target(&ssh, relay_port, None);
+    let mut target = save_pinned_target(&ssh, relay_port, None);
+    if test_name == teamwork::AGENT_TEST {
+        target = teamwork::share_target(&root, &target);
+        teamwork::check_route_changes(&root, &target);
+    }
     let (model, _) = test_support::listener();
     let jobs = profile::jobs_path().unwrap();
     let (schedule, due) = if scheduled {
@@ -1708,6 +1729,8 @@ fn approved_workspace(
     workspace.scheduler_views.insert(view, scheduler.new_view());
     workspace.scheduler = Some(scheduler);
     workspace.set_test_ai_configuration(Configuration::load_fixture_from(root).unwrap());
+    let connections = ConnectionStore::open(profile::connections_path().unwrap()).unwrap();
+    workspace.refresh_scheduler_connections(Some(&connections));
     let _ = workspace.update_scheduler(view, SchedulerMessage::Page(Page::Action));
     if probe == agent::Probe::SwarmIterative && !initial_probe {
         review_legacy_swarm(&mut workspace, view);
@@ -1756,9 +1779,7 @@ fn review_legacy_swarm(workspace: &mut Workspace, view: window::Id) {
     let trust = crate::ssh_connection::trust_store().unwrap();
     let targets = action
         .targets()
-        .map(|reference| {
-            agent::Target::capture(reference, store.get(reference.id).unwrap(), &trust).unwrap()
-        })
+        .map(|reference| agent::Target::capture_saved(reference, &store, &trust).unwrap())
         .collect();
     let redactor = workspace
         .scheduler_review_redactor(action, &store, &trust)

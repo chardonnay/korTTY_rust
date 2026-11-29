@@ -25,6 +25,8 @@ mod form;
 mod inline_credentials;
 mod journal_settings;
 mod local;
+mod navigation;
+pub(crate) use navigation::PromptAction;
 pub(crate) mod network_map;
 mod os_badge;
 pub(crate) mod overview;
@@ -52,6 +54,12 @@ const TEAMWORK_USERNAME_DRAFT_BYTES: usize = 259;
 
 #[derive(Clone, Debug)]
 pub enum Message {
+    PromptAction(navigation::PromptToken, PromptAction),
+    FocusPrompt(navigation::PromptToken),
+    FocusSearch,
+    FocusTree,
+    FocusNext(bool),
+    NavigateSelection(RowKey, Modifiers, bool),
     Search(String),
     Scope(Scope),
     MapView(bool),
@@ -119,6 +127,7 @@ pub enum Message {
     Edit(Edit),
     Protocol(crate::connection_store::protocol::Kind),
     FocusEditor(bool),
+    FocusEditorInitial,
     NavigateOsBadge(String),
     SelectTunnel(usize),
     OpenTunnelEditor(tunnels::Request),
@@ -386,6 +395,7 @@ pub struct ConnectionWindow {
     custom_badges: Arc<Catalog>,
     path: PathBuf,
     selection: Selection,
+    navigation: navigation::Navigation,
     modifiers: Modifiers,
     tree_context: tree_context::TreeContext,
     badge_picker: Option<u64>,
@@ -527,6 +537,7 @@ impl ConnectionWindow {
         );
         Ok(Self {
             selection,
+            navigation: navigation::Navigation::default(),
             modifiers: Modifiers::empty(),
             tree_context: tree_context::TreeContext::default(),
             badge_picker: None,
@@ -979,6 +990,7 @@ impl ConnectionWindow {
                     ..
                 } => imported.is_some() || draft.value() != Ok(*original),
             });
+        self.refresh_prompt_navigation();
         !self.confirming_close
     }
 
@@ -1174,6 +1186,14 @@ impl ConnectionWindow {
             && self.quick.is_none()
         {
             let visible: BTreeSet<_> = self.visible_row_keys().into_iter().collect();
+            if self
+                .navigation
+                .lead
+                .as_ref()
+                .is_some_and(|row| !visible.contains(row))
+            {
+                self.navigation.lead = None;
+            }
             self.selection.retain(|row| {
                 visible.contains(row)
                     || matches!((row, &self.scope),
@@ -1214,6 +1234,7 @@ impl ConnectionWindow {
     fn select_row(&mut self, row: RowKey) {
         let mut visible = self.visible_row_keys();
         if visible.contains(&row) {
+            self.navigation.lead = Some(row.clone());
             self.badge_picker = None;
             self.dismiss_tree_context();
             if matches!(row, RowKey::Local(_)) || self.selection.single_local().is_some() {
@@ -1227,6 +1248,34 @@ impl ConnectionWindow {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        self.refresh_prompt_navigation();
+        let message = match message {
+            Message::PromptAction(token, action) => {
+                let Some(message) = self.accept_prompt_action(&token, action) else {
+                    return Task::none();
+                };
+                message
+            }
+            Message::FocusPrompt(token) => return self.prompt_focus(&token),
+            Message::FocusNext(backwards) if self.prompt_tab_available() => {
+                return self.prompt_tab(backwards).unwrap_or_else(Task::none);
+            }
+            message => message,
+        };
+        let restoring = self.confirming_close && matches!(message, Message::KeepEditing);
+        let task = self.update_inner(message);
+        let focus = self.refresh_prompt_navigation();
+        if restoring && let Some(draft) = &self.draft {
+            return task.chain(draft.focus_initial());
+        }
+        if let Some(token) = focus.filter(|token| restoring || !token.is_quick()) {
+            task.chain(Task::done(Message::FocusPrompt(token)))
+        } else {
+            task
+        }
+    }
+
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         if let Message::PrivateKeyPicked(ticket, jump, path) = &message {
             if let Some(draft) = &mut self.draft {
                 return draft.finish_private_key_picker(
@@ -1294,6 +1343,18 @@ impl ConnectionWindow {
             return Task::none();
         }
         match message {
+            Message::FocusSearch if self.can_browse() => {
+                return self.focus_search();
+            }
+            Message::FocusTree if self.can_browse() && !self.network_map.visible => {
+                return self.navigation.focus_tree();
+            }
+            Message::FocusNext(backwards) if self.can_browse() => {
+                return self.navigation.focus_next(backwards);
+            }
+            Message::NavigateSelection(row, modifiers, toggle) => {
+                return self.navigate_selection(row, modifiers, toggle);
+            }
             Message::Search(query) if self.can_browse() && query.len() <= 240 => {
                 self.badge_picker = None;
                 if self.query != query {
@@ -1505,6 +1566,11 @@ impl ConnectionWindow {
             Message::FocusEditor(backwards) => {
                 if let Some(draft) = &self.draft {
                     return draft.focus_editor(backwards);
+                }
+            }
+            Message::FocusEditorInitial => {
+                if let Some(draft) = &self.draft {
+                    return draft.focus_initial();
                 }
             }
             Message::SelectTunnel(index) => {

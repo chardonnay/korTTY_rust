@@ -16,6 +16,8 @@ use crate::session_security::IsolationLevel;
 use crate::ssh_worker::sandbox_available;
 use crate::vault_window::VaultWindow;
 
+#[cfg(test)]
+mod keyboard_tests;
 mod quick_connect;
 mod temporary_key;
 pub use temporary_key::TemporaryKey;
@@ -224,18 +226,47 @@ pub enum Message {
     Connect,
     OpenVault,
     PasteTemporaryKey,
+    PasteJumpTemporaryKey,
     Cancel,
 }
 
 pub struct SshDialog {
+    navigation: Navigation,
     target: LoginForm,
     jump: Option<LoginForm>,
     profile: TerminalProfile,
     isolation: IsolationLevel,
     minimum_isolation: IsolationLevel,
+    isolation_review_revision: Option<u64>,
     inherits_isolation: bool,
     startup: StartupFields,
     logging: crate::terminal_logging::Form,
+}
+
+struct Navigation {
+    scope: widget::Id,
+    viewport: widget::Id,
+    isolation: widget::Id,
+    profile: widget::Id,
+    use_jump: widget::Id,
+    connect: widget::Id,
+    cancel: widget::Id,
+    vault: widget::Id,
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            scope: widget::Id::unique(),
+            viewport: widget::Id::unique(),
+            isolation: widget::Id::unique(),
+            profile: widget::Id::unique(),
+            use_jump: widget::Id::unique(),
+            connect: widget::Id::unique(),
+            cancel: widget::Id::unique(),
+            vault: widget::Id::unique(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -444,6 +475,10 @@ enum SavedTemporaryKeyStatus {
 struct LoginForm {
     host_field: widget::Id,
     credential_field: widget::Id,
+    method_field: widget::Id,
+    follow_up_field: widget::Id,
+    paste_key_field: widget::Id,
+    saved_key_field: widget::Id,
     identity_locked: bool,
     host: String,
     host_edited: bool,
@@ -481,11 +516,13 @@ impl SshDialog {
 
     pub fn new(profile: TerminalProfile) -> Self {
         Self {
+            navigation: Navigation::default(),
             target: LoginForm::new(),
             jump: None,
             profile,
             isolation: IsolationLevel::None,
             minimum_isolation: IsolationLevel::None,
+            isolation_review_revision: None,
             inherits_isolation: false,
             startup: StartupFields::new(ConnectOptions::default()),
             logging: crate::terminal_logging::Form::new(Default::default()),
@@ -499,11 +536,13 @@ impl SshDialog {
         jump: Option<&LoginTarget>,
     ) -> Self {
         Self {
+            navigation: Navigation::default(),
             target: LoginForm::for_endpoint(endpoint),
             jump: jump.map(LoginForm::for_endpoint),
             profile,
             isolation: IsolationLevel::None,
             minimum_isolation: IsolationLevel::None,
+            isolation_review_revision: None,
             inherits_isolation: false,
             startup: StartupFields::new(ConnectOptions::default()),
             logging: crate::terminal_logging::Form::new(Default::default()),
@@ -512,11 +551,13 @@ impl SshDialog {
 
     pub fn from_saved(profile: TerminalProfile, connection: &Connection) -> Self {
         Self {
+            navigation: Navigation::default(),
             target: LoginForm::for_saved(&connection.login),
             jump: connection.jump.as_ref().map(LoginForm::for_saved),
             profile,
             isolation: connection.isolation,
             minimum_isolation: IsolationLevel::None,
+            isolation_review_revision: None,
             inherits_isolation: connection.inherit_isolation,
             startup: StartupFields::new(connection.startup),
             logging: crate::terminal_logging::Form::new(connection.logging.clone()),
@@ -542,11 +583,18 @@ impl SshDialog {
 
     pub(crate) fn set_quick_temporary_key_enabled(&mut self, enabled: bool) {
         if enabled {
-            self.target
-                .temporary_key
-                .get_or_insert_with(|| temporary_key::Form::with_minutes(15));
-        } else if self.target.temporary_key.take().is_some() && self.temporary_key_selected() {
-            self.target.method = Method::Password;
+            for login in std::iter::once(&mut self.target).chain(self.jump.iter_mut()) {
+                login
+                    .temporary_key
+                    .get_or_insert_with(|| temporary_key::Form::with_minutes(15));
+            }
+        } else {
+            for login in std::iter::once(&mut self.target).chain(self.jump.iter_mut()) {
+                login.use_saved_temporary_key = false;
+                if login.temporary_key.take().is_some() && login.method == Method::TemporaryKey {
+                    login.method = Method::Password;
+                }
+            }
         }
     }
 
@@ -554,9 +602,39 @@ impl SshDialog {
         self.target.method == Method::TemporaryKey
     }
 
+    pub(crate) fn uses_temporary_key(&self) -> bool {
+        self.temporary_key_selected()
+            || self
+                .jump
+                .as_ref()
+                .is_some_and(|login| login.method == Method::TemporaryKey)
+    }
+
     pub(crate) fn begin_temporary_key_paste(&mut self, request: u64) -> bool {
-        if self.temporary_key_selected()
-            && let Some(form) = &mut self.target.temporary_key
+        self.begin_temporary_key_paste_for(false, request)
+    }
+
+    fn temporary_login(&self, jump: bool) -> Option<&LoginForm> {
+        if jump {
+            self.jump.as_ref()
+        } else {
+            Some(&self.target)
+        }
+        .filter(|login| login.method == Method::TemporaryKey)
+    }
+
+    fn temporary_login_mut(&mut self, jump: bool) -> Option<&mut LoginForm> {
+        if jump {
+            self.jump.as_mut()
+        } else {
+            Some(&mut self.target)
+        }
+        .filter(|login| login.method == Method::TemporaryKey)
+    }
+
+    pub(crate) fn begin_temporary_key_paste_for(&mut self, jump: bool, request: u64) -> bool {
+        if let Some(login) = self.temporary_login_mut(jump)
+            && let Some(form) = &mut login.temporary_key
         {
             form.begin_paste(request);
             return true;
@@ -565,23 +643,42 @@ impl SshDialog {
     }
 
     pub(crate) fn finish_temporary_key_paste(&mut self, request: u64, value: Password) {
-        if self.temporary_key_selected()
-            && let Some(form) = &mut self.target.temporary_key
+        self.finish_temporary_key_paste_for(false, request, value);
+    }
+
+    pub(crate) fn finish_temporary_key_paste_for(
+        &mut self,
+        jump: bool,
+        request: u64,
+        value: Password,
+    ) {
+        if let Some(login) = self.temporary_login_mut(jump)
+            && let Some(form) = &mut login.temporary_key
         {
             form.finish_paste(request, value);
             if form.key().is_some() {
-                self.target.use_saved_temporary_key = false;
+                login.use_saved_temporary_key = false;
             }
         }
     }
 
-    pub(crate) fn expects_temporary_key_paste(&self, request: u64) -> bool {
-        self.temporary_key_selected()
-            && self
-                .target
+    pub(crate) fn expects_temporary_key_paste_for(&self, jump: bool, request: u64) -> bool {
+        self.temporary_login(jump)
+            .and_then(|login| login.temporary_key.as_ref())
+            .is_some_and(|form| form.expects_paste(request))
+    }
+
+    pub(crate) fn restore_jump_temporary_key(&mut self, endpoint: &LoginTarget, key: TemporaryKey) {
+        if let Some(login) = &mut self.jump
+            && login.endpoint().as_ref() == Ok(endpoint)
+        {
+            login
                 .temporary_key
-                .as_ref()
-                .is_some_and(|form| form.expects_paste(request))
+                .get_or_insert_with(Default::default)
+                .restore(key);
+            login.method = Method::TemporaryKey;
+            login.use_saved_temporary_key = false;
+        }
     }
 
     pub(crate) fn restore_temporary_key(&mut self, key: TemporaryKey) {
@@ -633,17 +730,54 @@ impl SshDialog {
         self
     }
 
+    pub(crate) fn require_minimum_isolation(&mut self, minimum: IsolationLevel) -> bool {
+        self.minimum_isolation = self.minimum_isolation.max(minimum);
+        let changed = self.isolation < self.minimum_isolation;
+        self.isolation = self.isolation.max(self.minimum_isolation);
+        changed
+    }
+
+    pub(crate) fn isolation_review_revision(&self) -> Option<u64> {
+        self.isolation_review_revision
+    }
+
+    pub(crate) fn renew_isolation_review(&mut self, revision: u64) {
+        self.isolation_review_revision = Some(revision);
+    }
+
     pub(crate) fn inherits_isolation(&self) -> bool {
         self.inherits_isolation
     }
 
     pub fn focus(&self) -> Task<Message> {
-        let field = if self.target.identity_locked {
+        let field = if self.target.identity_locked
+            && matches!(
+                self.target.method,
+                Method::VaultPassword | Method::KeyboardInteractive
+            ) {
+            &self.target.method_field
+        } else if self.target.identity_locked {
             &self.target.credential_field
         } else {
             &self.target.host_field
         };
         widget::operation::focus(field.clone())
+    }
+
+    pub(crate) fn focus_next(&self, backwards: bool) -> Task<Message> {
+        crate::workspace::dialog_design::focus::cycle(self.navigation.scope.clone(), backwards)
+            .chain(self.reveal_focus())
+    }
+
+    pub(crate) fn reveal_focus(&self) -> Task<Message> {
+        crate::workspace::dialog_design::scroll::reveal_focused(
+            self.navigation.scope.clone(),
+            self.navigation.viewport.clone(),
+        )
+    }
+
+    pub(crate) fn focus_isolation(&self) -> Task<Message> {
+        widget::operation::focus(self.navigation.isolation.clone()).chain(self.reveal_focus())
     }
 
     pub fn update(&mut self, message: Message) {
@@ -655,7 +789,11 @@ impl SshDialog {
                 }
             }
             Message::UseJump(true) if !self.target.identity_locked => {
-                self.jump.get_or_insert_with(LoginForm::new);
+                let jump = self.jump.get_or_insert_with(LoginForm::new);
+                if self.target.temporary_key.is_some() {
+                    jump.temporary_key
+                        .get_or_insert_with(|| temporary_key::Form::with_minutes(15));
+                }
             }
             Message::UseJump(false) if !self.target.identity_locked => self.jump = None,
             Message::Profile(profile) => self.profile = profile,
@@ -676,6 +814,7 @@ impl SshDialog {
             | Message::Connect
             | Message::OpenVault
             | Message::PasteTemporaryKey
+            | Message::PasteJumpTemporaryKey
             | Message::Isolation(_)
             | Message::UseJump(_) => {}
         }
@@ -785,9 +924,15 @@ impl SshDialog {
             self.startup
                 .view(label_width)
                 .map(|(field, value)| Message::Startup(field, value)),
-            checkbox(self.jump.is_some())
-                .label("Use a jump host")
-                .on_toggle_maybe((!self.target.identity_locked).then_some(Message::UseJump)),
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                checkbox(self.jump.is_some())
+                    .label("Use a jump host")
+                    .on_toggle_maybe((!self.target.identity_locked).then_some(Message::UseJump))
+                    .into(),
+                (!self.target.identity_locked).then_some(Message::UseJump(self.jump.is_none())),
+                true,
+                Some(self.navigation.use_jump.clone()),
+            ),
         ]
         .spacing(8);
         if let Some(form) = &self.jump {
@@ -797,6 +942,7 @@ impl SshDialog {
                 label_width,
                 keys,
                 jump_key,
+                Message::PasteJumpTemporaryKey,
             ));
             if form.host_edited
                 && let Err(error) = jump
@@ -806,12 +952,14 @@ impl SshDialog {
         }
         let isolation: Vec<_> = IsolationLevel::ALL
             .into_iter()
-            .filter(|level| *level >= self.minimum_isolation && supported_isolation(*level))
+            .filter(|level| *level >= self.minimum_isolation)
             .collect();
         content = content.push(labeled(
             label_width,
             "Session isolation",
-            pick_list(isolation, Some(self.isolation), Message::Isolation),
+            pick_list(isolation, Some(self.isolation), Message::Isolation)
+                .keyboard_navigation(self.navigation.isolation.clone())
+                .option_enabled(|level| supported_isolation(*level)),
         ));
         if !supported_isolation(self.isolation) {
             content = content.push(text("SSH sandbox is unavailable on this system.").size(13));
@@ -842,13 +990,15 @@ impl SshDialog {
                 INLINE_LABEL_WIDTH,
                 keys,
                 target_key,
+                Message::PasteTemporaryKey,
             ),
         ];
         if !sftp {
             content = content.push(labeled(
                 INLINE_LABEL_WIDTH,
                 "Emulation",
-                pick_list(TerminalProfile::ALL, Some(self.profile), Message::Profile),
+                pick_list(TerminalProfile::ALL, Some(self.profile), Message::Profile)
+                    .keyboard_navigation(self.navigation.profile.clone()),
             ));
         }
         content = content.push(self.options_view(INLINE_LABEL_WIDTH, keys, can_connect, jump_key));
@@ -856,12 +1006,31 @@ impl SshDialog {
             content = content.push(self.logging.view(logging_allowed).map(Message::Logging));
         }
         let mut controls = row![
-            button("Connect").on_press_maybe(can_connect.then_some(Message::Connect)),
-            button("Cancel").on_press(Message::Cancel),
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button("Connect")
+                    .on_press_maybe(can_connect.then_some(Message::Connect))
+                    .into(),
+                can_connect.then_some(Message::Connect),
+                true,
+                Some(self.navigation.connect.clone()),
+            ),
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button("Cancel").on_press(Message::Cancel).into(),
+                Some(Message::Cancel),
+                true,
+                Some(self.navigation.cancel.clone()),
+            ),
         ]
         .spacing(8);
         if self.uses_vault() || [target_key, jump_key].contains(&SavedTemporaryKeyStatus::Locked) {
-            controls = controls.push(button("Vault…").on_press(Message::OpenVault));
+            controls = controls.push(
+                crate::workspace::dialog_design::keyboard_table::action_with_id(
+                    button("Vault…").on_press(Message::OpenVault).into(),
+                    Some(Message::OpenVault),
+                    true,
+                    Some(self.navigation.vault.clone()),
+                ),
+            );
         }
         let content = content
             .push(controls)
@@ -869,10 +1038,16 @@ impl SshDialog {
             .spacing(8)
             .padding(16)
             .max_width(650);
-        scrollable(container(content).width(Length::Fill))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+        container(
+            scrollable(container(content).width(Length::Fill))
+                .id(self.navigation.viewport.clone())
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .id(self.navigation.scope.clone())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 
     fn saved_temporary_key_statuses(
@@ -889,9 +1064,18 @@ impl SshDialog {
         ]
     }
 
-    pub(crate) fn watches_saved_temporary_key_expiry(&self, vault: Option<&VaultWindow>) -> bool {
+    pub(crate) fn watches_temporary_key_expiry(&self, vault: Option<&VaultWindow>) -> bool {
         self.saved_temporary_key_statuses(vault)
             .contains(&SavedTemporaryKeyStatus::Available)
+            || std::iter::once(&self.target)
+                .chain(self.jump.iter())
+                .any(|login| {
+                    login.method == Method::TemporaryKey
+                        && login
+                            .temporary_key
+                            .as_ref()
+                            .is_some_and(|form| form.key().is_some())
+                })
     }
 
     fn can_connect_with_saved_temporary_keys(
@@ -953,6 +1137,10 @@ impl LoginForm {
         Self {
             host_field: widget::Id::unique(),
             credential_field: widget::Id::unique(),
+            method_field: widget::Id::unique(),
+            follow_up_field: widget::Id::unique(),
+            paste_key_field: widget::Id::unique(),
+            saved_key_field: widget::Id::unique(),
             identity_locked: false,
             host: String::new(),
             host_edited: false,
@@ -1173,10 +1361,11 @@ impl LoginForm {
         label_width: f32,
         keys: &[KeyChoice],
         saved_key: SavedTemporaryKeyStatus,
+        paste: Message,
     ) -> Element<'_, Message> {
         column![
             self.identity_view(can_connect, wrap, label_width),
-            self.authentication_view(can_connect, wrap, label_width, keys, saved_key),
+            self.authentication_view(can_connect, wrap, label_width, keys, saved_key, paste),
         ]
         .spacing(8)
         .into()
@@ -1232,7 +1421,9 @@ impl LoginForm {
         label_width: f32,
         keys: &[KeyChoice],
         saved_key: SavedTemporaryKeyStatus,
+        paste: Message,
     ) -> Element<'_, Message> {
+        use crate::workspace::dialog_design::keyboard_table;
         let connect = can_connect.then_some(Message::Connect);
         let credential = match self.method {
             Method::Password => labeled(
@@ -1277,6 +1468,7 @@ impl LoginForm {
                     KeyChoice::selected(keys, self.stored_key),
                     move |key| wrap(LoginMessage::StoredKey(key)),
                 )
+                .keyboard_navigation(self.credential_field.clone())
                 .placeholder("Select a registered SSH key")
                 .width(Length::Fill),
             ),
@@ -1314,17 +1506,29 @@ impl LoginForm {
                                     value
                                 ))),
                             text("minutes").size(13),
-                            button("Paste private key").on_press(Message::PasteTemporaryKey),
+                            keyboard_table::action_with_id(
+                                button("Paste private key").on_press(paste.clone()).into(),
+                                Some(paste),
+                                true,
+                                Some(self.paste_key_field.clone()),
+                            ),
                         ]
                         .spacing(8)
                         .align_y(Alignment::Center),
                         (saved_key == SavedTemporaryKeyStatus::Available).then(|| {
-                            button(if self.use_saved_temporary_key {
-                                "Saved key selected"
-                            } else {
-                                "Use saved key"
-                            })
-                            .on_press(wrap(LoginMessage::UseSavedTemporaryKey))
+                            let action = wrap(LoginMessage::UseSavedTemporaryKey);
+                            keyboard_table::action_with_id(
+                                button(if self.use_saved_temporary_key {
+                                    "Saved key selected"
+                                } else {
+                                    "Use saved key"
+                                })
+                                .on_press(action.clone())
+                                .into(),
+                                Some(action),
+                                true,
+                                Some(self.saved_key_field.clone()),
+                            )
                         }),
                         text(form.status_with_hint(hint)).size(13),
                     ]
@@ -1355,16 +1559,25 @@ impl LoginForm {
                 "Authentication",
                 pick_list(methods, Some(self.method), move |method| wrap(
                     LoginMessage::Authentication(method)
-                ),),
+                ),)
+                .keyboard_navigation(self.method_field.clone()),
             ),
             credential,
         ]
         .spacing(8);
         if self.method != Method::KeyboardInteractive {
             form = form.push(
-                checkbox(self.keyboard_interactive)
-                    .label("Also allow keyboard-interactive")
-                    .on_toggle(move |enabled| wrap(LoginMessage::KeyboardFollowUp(enabled))),
+                crate::workspace::dialog_design::keyboard_table::action_with_id(
+                    checkbox(self.keyboard_interactive)
+                        .label("Also allow keyboard-interactive")
+                        .on_toggle(move |enabled| wrap(LoginMessage::KeyboardFollowUp(enabled)))
+                        .into(),
+                    Some(wrap(LoginMessage::KeyboardFollowUp(
+                        !self.keyboard_interactive,
+                    ))),
+                    true,
+                    Some(self.follow_up_field.clone()),
+                ),
             );
         }
         form.into()
@@ -1733,6 +1946,62 @@ mod tests {
     }
 
     #[test]
+    fn disabling_temporary_keys_revokes_saved_choices_for_both_logins() {
+        for automatic in [false, true] {
+            let login = |name: &str| SavedLogin {
+                preferences: Default::default(),
+                endpoint: LoginTarget {
+                    host: format!("{name}.fixture.invalid"),
+                    port: 22,
+                    username: name.into(),
+                },
+                auth: Auth::TemporaryKey {
+                    credential: Some(name.into()),
+                    minutes: 1,
+                    automatic,
+                },
+                keyboard_interactive: false,
+            };
+            let target = login("target");
+            let jump = login("jump");
+            let mut form = SshDialog::with_target(
+                TerminalProfile::Xterm,
+                &target.endpoint,
+                Some(&jump.endpoint),
+            );
+            form.target = LoginForm::for_saved(&target);
+            form.jump = Some(LoginForm::for_saved(&jump));
+            if !automatic {
+                for wrap in [Message::Target, Message::Jump] {
+                    form.update(wrap(LoginMessage::UseSavedTemporaryKey));
+                }
+            }
+            assert!(form.can_connect());
+            form.set_quick_temporary_key_enabled(false);
+            assert!(!form.uses_temporary_key());
+            form.set_quick_temporary_key_enabled(true);
+            for wrap in [Message::Target, Message::Jump] {
+                form.update(wrap(LoginMessage::Authentication(Method::TemporaryKey)));
+            }
+            assert!(!form.can_connect());
+            assert!(
+                !form.target.use_saved_temporary_key
+                    && !form.jump.as_ref().unwrap().use_saved_temporary_key
+            );
+            for wrap in [Message::Target, Message::Jump] {
+                form.update(wrap(LoginMessage::UseSavedTemporaryKey));
+            }
+            let request = form.take_request().unwrap();
+            assert!(
+                matches!(request.target.auth, Authentication::VaultTemporaryKey { id, automatic:false } if id=="target")
+            );
+            assert!(
+                matches!(request.jump.unwrap().auth, Authentication::VaultTemporaryKey { id, automatic:false } if id=="jump")
+            );
+        }
+    }
+
+    #[test]
     fn unavailable_saved_key_blocks_connect_and_a_pasted_replacement_clears_selection() {
         use kortty_vault::{TemporarySshKeyOptions, Vault};
 
@@ -1778,7 +2047,7 @@ mod tests {
         let [target, jump] = form.saved_temporary_key_statuses(Some(&vault));
         assert_eq!(target, SavedTemporaryKeyStatus::Available);
         assert!(form.can_connect_with_saved_temporary_keys(target, jump));
-        assert!(form.watches_saved_temporary_key_expiry(Some(&vault)));
+        assert!(form.watches_temporary_key_expiry(Some(&vault)));
 
         saved.endpoint.port = 2222;
         form.jump = Some(LoginForm::for_saved(&saved));
@@ -1793,7 +2062,7 @@ mod tests {
         let [target, jump] = form.saved_temporary_key_statuses(Some(&vault));
         assert_eq!(target, SavedTemporaryKeyStatus::Unavailable);
         assert!(!form.can_connect_with_saved_temporary_keys(target, jump));
-        assert!(!form.watches_saved_temporary_key_expiry(Some(&vault)));
+        assert!(!form.watches_temporary_key_expiry(Some(&vault)));
 
         assert!(form.begin_temporary_key_paste(1));
         form.finish_temporary_key_paste(1, Password::new(fixture_key.into()));

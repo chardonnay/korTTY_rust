@@ -394,7 +394,7 @@ impl Workspace {
         scrollable(
             container(body.padding(15))
                 .width(Length::Fill)
-                .style(|_| container::Style::default().background(Color::from_rgb8(31, 31, 31))),
+                .style(form_panel),
         )
         .id(dialog.form_scroll.clone())
         .height(Length::Fill)
@@ -578,14 +578,7 @@ impl fmt::Display for SavedChoice {
 
 fn tab(label: &str, selected: bool, message: Message) -> Element<'_, Message> {
     let control = button(text(label).size(13))
-        .style(move |theme, status| {
-            let style = neutral_button(theme, status);
-            if selected && status == button::Status::Active {
-                style.with_background(Color::from_rgb8(31, 31, 31))
-            } else {
-                style
-            }
-        })
+        .style(move |theme, status| tab_style(theme, status, selected))
         .on_press(message.clone());
     crate::workspace::dialog_design::keyboard_table::action(control.into(), Some(message), true)
 }
@@ -629,7 +622,43 @@ fn action_width<'a>(
     crate::workspace::dialog_design::keyboard_table::action(button.into(), message, true)
 }
 
+fn form_panel(theme: &Theme) -> container::Style {
+    if theme == &Theme::Dark {
+        container::Style::default()
+            .background(Color::from_rgb8(31, 31, 31))
+            .color(theme.palette().text)
+    } else {
+        let pair = theme.extended_palette().background.weakest;
+        container::Style::default()
+            .background(pair.color)
+            .color(readable_text(pair.color, pair.text))
+    }
+}
+
+fn tab_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    let mut style = neutral_button(theme, status);
+    if selected && status == button::Status::Active {
+        let panel = form_panel(theme);
+        style.background = panel.background;
+        style.text_color = panel.text_color.unwrap_or(theme.palette().text);
+    }
+    style
+}
+
 fn neutral_button(theme: &Theme, status: button::Status) -> button::Style {
+    if theme != &Theme::Dark {
+        let mut style = button::secondary(theme, status);
+        if status != button::Status::Disabled {
+            let colors = theme.extended_palette().secondary;
+            let pair = if status == button::Status::Hovered {
+                colors.strong
+            } else {
+                colors.base
+            };
+            style.text_color = readable_text(pair.color, pair.text);
+        }
+        return style;
+    }
     let color = match status {
         button::Status::Active => Color::from_rgb8(59, 59, 59),
         button::Status::Hovered => Color::from_rgb8(73, 73, 73),
@@ -643,5 +672,81 @@ fn neutral_button(theme: &Theme, status: button::Status) -> button::Style {
             Color::from_rgb8(229, 229, 229)
         },
         ..button::secondary(theme, status).with_background(color)
+    }
+}
+
+fn readable_text(background: Color, preferred: Color) -> Color {
+    if background.relative_contrast(preferred) >= 4.5 {
+        preferred
+    } else if background.relative_contrast(Color::WHITE)
+        >= background.relative_contrast(Color::BLACK)
+    {
+        Color::WHITE
+    } else {
+        Color::BLACK
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::appearance::Design;
+
+    fn luminance(color: Color) -> f32 {
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    fn readable(foreground: Color, background: Option<iced::Background>, context: &str) {
+        let Some(iced::Background::Color(background)) = background else {
+            panic!("{context}: expected an opaque form surface");
+        };
+        let foreground = luminance(foreground);
+        let background = luminance(background);
+        let contrast = (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05);
+        assert!(
+            contrast >= 4.5,
+            "{context}: text contrast was {contrast:.2}"
+        );
+    }
+
+    #[test]
+    fn quick_connect_text_remains_readable_across_application_designs() {
+        let mut workspace = Workspace::default();
+        let id = window::Id::unique();
+        for design in Design::ALL {
+            workspace.window_settings.appearance.design = Some(design);
+            let theme = workspace.window_theme(id);
+            let panel = form_panel(&theme);
+            readable(
+                panel.text_color.unwrap(),
+                panel.background,
+                &design.to_string(),
+            );
+            for status in [
+                button::Status::Active,
+                button::Status::Hovered,
+                button::Status::Pressed,
+            ] {
+                let button = neutral_button(&theme, status);
+                readable(
+                    button.text_color,
+                    button.background,
+                    &format!("{design}: {status:?}"),
+                );
+                let selected = tab_style(&theme, status, true);
+                readable(
+                    selected.text_color,
+                    selected.background,
+                    &format!("{design}: selected {status:?}"),
+                );
+            }
+        }
     }
 }

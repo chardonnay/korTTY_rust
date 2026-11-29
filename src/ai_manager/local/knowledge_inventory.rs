@@ -14,13 +14,15 @@ use iced::{Alignment, Element, Font, Length, Task};
 use super::knowledge::{
     SourceKey, SourceResult, group_source_results, outcomes, sync::SourceStatus,
 };
+use super::knowledge_navigation;
 use super::{
     Dialog, Embedding, Index, IndexReview, KnowledgeSourcePicker, Message, SOURCE_REVIEW_PAGE_SIZE,
     SourceKind, State, Store, SyncMode, file_review, folder, folder_review_view, knowledge_options,
 };
+use crate::ai_manager::child_navigation::action as keyboard_action;
 use crate::ai_manager::file_chooser::display_path;
 use crate::ai_manager::profiles::picker::DismissOnEscape as _;
-use crate::ai_manager::search::{InventoryAction, Reveal};
+use crate::ai_manager::search::{InventoryAction, KnowledgeSetting, Reveal, Setting};
 use crate::workspace::dialog_design;
 
 pub(super) fn body_heights(viewport_height: f32) -> (f32, f32) {
@@ -267,71 +269,93 @@ impl Dialog {
         editable: bool,
         reveal: &Reveal,
     ) -> Element<'a, Message> {
+        let body_height = if self.new_store.is_some() {
+            Length::Shrink
+        } else {
+            Length::Fill
+        };
         let (body, action) = match picker {
             KnowledgeSourcePicker::ChooseInitial(_) | KnowledgeSourcePicker::ReviewFiles { .. } => {
                 return container(space::vertical()).into();
             }
             KnowledgeSourcePicker::Native { kind, .. } => (
-                text(kind.to_string()).size(19).height(Length::Fill).into(),
+                text(kind.to_string()).size(19).height(body_height).into(),
                 None,
             ),
             KnowledgeSourcePicker::Retry(kind) => (
                 column![
                     text("Review knowledge sources").size(19),
-                    dialog_design::secondary_action("Choose again…").on_press_maybe(
+                    keyboard_action(
+                        dialog_design::secondary_action("Choose again…"),
                         editable.then_some(Message::PickNativeKnowledgeSources(*kind))
                     ),
                 ]
                 .spacing(10)
-                .height(Length::Fill)
+                .height(body_height)
                 .into(),
-                Some(
-                    dialog_design::secondary_action("Browse in AI Manager")
-                        .on_press_maybe(editable.then_some(Message::BrowseKnowledgeSources(*kind))),
-                ),
+                Some(keyboard_action(
+                    dialog_design::secondary_action("Browse in AI Manager"),
+                    editable.then_some(Message::BrowseKnowledgeSources(*kind)),
+                )),
             ),
             KnowledgeSourcePicker::Browse(chooser) => (
                 chooser.view(!editable).map(Message::KnowledgeSourceBrowse),
-                Some(
+                Some(keyboard_action(
                     dialog_design::secondary_action(if chooser.chooses_folder() {
                         "Review folder"
                     } else {
                         "Review selection"
-                    })
-                    .on_press_maybe(
-                        (editable
-                            && (chooser.chosen_folder().is_some()
-                                || !chooser.selection().is_empty()))
-                        .then_some(Message::UseBrowsedKnowledgeSources),
-                    ),
-                ),
+                    }),
+                    (editable
+                        && (chooser.chosen_folder().is_some() || !chooser.selection().is_empty()))
+                    .then_some(Message::UseBrowsedKnowledgeSources),
+                )),
             ),
             KnowledgeSourcePicker::ScanningFiles => (
                 text("Review knowledge sources")
                     .size(19)
-                    .height(Length::Fill)
+                    .height(body_height)
                     .into(),
                 None,
             ),
             KnowledgeSourcePicker::InitialFolder => (
                 container(self.folder_review.as_ref().map_or_else(
                     || text("Review folder sources").size(19).into(),
-                    |review| folder_review_view(review, self.folder_review_page, reveal),
+                    |review| folder_review_view(review, self.folder_review_page, reveal, editable),
                 ))
-                .height(Length::Fill)
+                .height(body_height)
                 .into(),
                 (editable && self.folder_review.is_none()).then(|| {
-                    dialog_design::secondary_action("Choose sources again")
-                        .on_press(Message::DiscardFolderReview)
+                    keyboard_action(
+                        dialog_design::secondary_action("Choose sources again"),
+                        Some(Message::DiscardFolderReview),
+                    )
                 }),
             ),
         };
+        let (body, status) = if self.new_store.is_some() {
+            (
+                review_content(
+                    column![
+                        body,
+                        self.status.as_deref().map(|status| text(status).size(13))
+                    ]
+                    .spacing(10),
+                    reveal,
+                ),
+                None,
+            )
+        } else {
+            (body, self.status.as_deref())
+        };
         column![
             body,
-            self.status.as_deref().map(|status| text(status).size(13)),
+            status.map(|status| text(status).size(13)),
             row![
-                dialog_design::secondary_action("Cancel")
-                    .on_press(Message::CloseKnowledgeSourcePicker),
+                keyboard_action(
+                    dialog_design::secondary_action("Cancel"),
+                    Some(Message::CloseKnowledgeSourcePicker)
+                ),
                 action
             ]
             .spacing(8),
@@ -348,6 +372,7 @@ impl Dialog {
         page: usize,
         size_limit: &'a str,
         editable: bool,
+        reveal: &Reveal,
     ) -> Element<'a, Message> {
         use file_review::Status;
         let can_edit = editable && !self.busy();
@@ -399,71 +424,61 @@ impl Dialog {
                 .padding([5, 8])
                 .into()
             });
+        let body = column![
+            column![
+                text(format!("Usable files: {ready}")).size(13),
+                text(format!("Total size: {bytes} B")).size(13),
+                (!formats.is_empty()).then(|| text(format!("Formats: {formats}")).size(13)),
+                text(format!("Skipped: {skipped}")).size(13),
+            ].spacing(3),
+            inventory_with_height(["Path", "Format", "Size", "Status", "Reason"],
+                widths, rows, "No files", Length::Fixed(220.0)),
+            (pages > 1).then(|| row![
+                keyboard_action(dialog_design::secondary_action("Previous page"),
+                    (page > 0).then(|| Message::FileReviewPage(page - 1))),
+                text(format!("{} of {pages}", page + 1)).size(13),
+                keyboard_action(dialog_design::secondary_action("Next page"),
+                    (page + 1 < pages).then_some(Message::FileReviewPage(page + 1))),
+            ].spacing(8).align_y(Alignment::Center)),
+            (review.has_oversized_files() || review.file_limit.is_some()).then(|| column![
+                text("File size limit for this selection in bytes. A blank field uses 50 MiB per file.").size(13),
+                row![
+                    text_input("Default (52428800 bytes)", size_limit)
+                        .id("ai-manager-file-review-limit").size(13)
+                        .on_input_maybe(can_edit.then_some(Message::FileReviewLimit)),
+                    keyboard_action(dialog_design::secondary_action("Review again"),
+                        (can_edit && limit_changed).then_some(Message::ReviewWithFileLimit)),
+                ].spacing(8).align_y(Alignment::Center),
+            ].spacing(4)),
+            text("Indexing requires separate consent.").size(13),
+            self.status.as_deref().map(|status| text(status).size(13)),
+        ].spacing(8);
         column![
             container(text("Only verified files can be added to the knowledge store.").size(15))
                 .padding([12, 14])
                 .width(Length::Fill)
                 .style(dialog_design::header),
+            review_content(body, reveal),
             container(
-                column![
-                    column![
-                        text(format!("Usable files: {ready}")).size(13),
-                        text(format!("Total size: {bytes} B")).size(13),
-                        (!formats.is_empty()).then(|| text(format!("Formats: {formats}")).size(13)),
-                        text(format!("Skipped: {skipped}")).size(13),
-                    ]
-                    .spacing(3),
-                    inventory_with_height(
-                        ["Path", "Format", "Size", "Status", "Reason"],
-                        widths,
-                        rows,
-                        "No files",
-                        Length::Fill
+                row![
+                    keyboard_action(
+                        dialog_design::secondary_action("Choose again…"),
+                        can_edit.then_some(Message::PickNativeKnowledgeSources(SourceKind::File))
                     ),
-                    (pages > 1).then(|| row![
-                        dialog_design::secondary_action("Previous page")
-                            .on_press_maybe((page > 0).then(|| Message::FileReviewPage(page - 1))),
-                        text(format!("{} of {pages}", page + 1)).size(13),
-                        dialog_design::secondary_action("Next page").on_press_maybe(
-                            (page + 1 < pages).then_some(Message::FileReviewPage(page + 1))
-                        ),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center)),
-                    (review.has_oversized_files() || review.file_limit.is_some()).then(|| column![
-                        text("File size limit for this selection in bytes. A blank field uses 50 MiB per file.").size(13),
-                        row![
-                            text_input("Default (52428800 bytes)", size_limit)
-                                .size(13)
-                                .on_input_maybe(can_edit.then_some(Message::FileReviewLimit)),
-                            dialog_design::secondary_action("Review again")
-                                .on_press_maybe((can_edit && limit_changed).then_some(Message::ReviewWithFileLimit)),
-                        ].spacing(8).align_y(Alignment::Center),
-                    ].spacing(4)),
-                    text("Indexing requires separate consent.").size(13),
-                    self.status.as_deref().map(|status| text(status).size(13)),
-                    row![
-                        dialog_design::secondary_action("Choose again…").on_press_maybe(
-                            can_edit
-                                .then_some(Message::PickNativeKnowledgeSources(SourceKind::File))
-                        ),
-                        space::horizontal(),
-                        button(text("Add ready files").size(13))
-                            .padding([7, 18])
-                            .on_press_maybe(
-                                (can_edit && ready > 0 && !limit_changed)
-                                    .then_some(Message::ApproveBrowsedKnowledgeFiles)
-                            ),
-                        dialog_design::secondary_action("Cancel")
-                            .on_press(Message::CloseKnowledgeSourcePicker),
-                    ]
-                    .spacing(8),
+                    space::horizontal(),
+                    keyboard_action(
+                        button(text("Add ready files").size(13)).padding([7, 18]),
+                        (can_edit && ready > 0 && !limit_changed)
+                            .then_some(Message::ApproveBrowsedKnowledgeFiles)
+                    ),
+                    keyboard_action(
+                        dialog_design::secondary_action("Cancel"),
+                        Some(Message::CloseKnowledgeSourcePicker)
+                    ),
                 ]
                 .spacing(8)
-                .height(Length::Fill)
             )
-            .padding(14)
-            .height(Length::Fill),
+            .padding([8, 14]),
         ]
         .height(Length::Fill)
         .into()
@@ -473,6 +488,7 @@ impl Dialog {
         &self,
         state: &'a State,
         height: f32,
+        editable: bool,
     ) -> Element<'a, Message> {
         let rows = state.stores.iter().enumerate().map(|(index, store)| {
             let (_, model, managed) = state.embedding_fields(store);
@@ -488,7 +504,7 @@ impl Dialog {
             .flatten()
             .collect::<Vec<_>>()
             .join(", ");
-            inventory_row(
+            let item = inventory_row(
                 [
                     store.name.clone(),
                     backend_label(store).into(),
@@ -500,15 +516,27 @@ impl Dialog {
                 self.selected == Some(index),
                 index % 2 != 0,
                 Some(Message::SelectStore(index)),
-            )
+            );
+            if self.selected == Some(index) {
+                container(item)
+                    .id(knowledge_navigation::store_row_id())
+                    .into()
+            } else {
+                item
+            }
         });
-        inventory_with_height(
-            ["Name", "Type", "Embedding model", "Used for", "Sources"],
-            [3, 2, 3, 2, 1],
+        let table = inventory_with_header(
+            cells(
+                ["Name", "Type", "Embedding model", "Used for", "Sources"].map(str::to_owned),
+                [3, 2, 3, 2, 1],
+                true,
+            ),
             rows,
             "No knowledge stores",
             height,
-        )
+            Some(knowledge_navigation::store_list_id()),
+        );
+        knowledge_navigation::stores(table, state.stores.len(), self.selected, editable)
     }
 
     pub(super) fn source_inventory<'a>(
@@ -516,7 +544,18 @@ impl Dialog {
         state: &'a State,
         selected: Option<(usize, &'a Store)>,
         height: f32,
+        editable: bool,
     ) -> Element<'a, Message> {
+        let visible = selected.map_or_else(Vec::new, |(_, store)| store.source_keys().collect());
+        let current = self.knowledge_source_lead(&visible);
+        let lead = current.as_ref();
+        let advanced = selected
+            .filter(|_| self.selected_sources.len() == 1)
+            .and_then(|(index, store)| {
+                self.selected_sources
+                    .first()
+                    .and_then(|key| knowledge_navigation::advanced_action(index, store, key))
+            });
         let widths = [30, 6, 12, 11, 11, 12, 13];
         let rows = selected.into_iter().flat_map(|(store_index, store)| {
             let results = self.source_results.rows(state, store);
@@ -628,7 +667,7 @@ impl Dialog {
                                 None => "—",
                             }
                         };
-                        inventory_row(
+                        let item = inventory_row(
                             [
                                 display_path(path).into_owned(),
                                 match kind {
@@ -658,7 +697,14 @@ impl Dialog {
                                 kind,
                                 path.clone(),
                             )),
-                        )
+                        );
+                        if lead == Some(&key) {
+                            container(item)
+                                .id(knowledge_navigation::source_row_id())
+                                .into()
+                        } else {
+                            item
+                        }
                     },
                 )
         });
@@ -667,20 +713,33 @@ impl Dialog {
         } else {
             "No sources in this store"
         };
-        inventory_with_height(
-            [
-                "Path",
-                "Type",
-                "Synchronization",
-                "Status",
-                "Files / chunks",
-                "Skipped / failed",
-                "Last indexed",
-            ],
-            widths,
+        let table = inventory_with_header(
+            cells(
+                [
+                    "Path",
+                    "Type",
+                    "Synchronization",
+                    "Status",
+                    "Files / chunks",
+                    "Skipped / failed",
+                    "Last indexed",
+                ]
+                .map(str::to_owned),
+                widths,
+                true,
+            ),
             rows,
             placeholder,
             height,
+            Some(knowledge_navigation::source_list_id()),
+        );
+        knowledge_navigation::sources(
+            table,
+            selected.map(|(index, _)| index),
+            visible,
+            current,
+            advanced,
+            editable,
         )
     }
 
@@ -693,19 +752,8 @@ impl Dialog {
         let properties = selected.filter(|_| editable && self.selected_sources.len() == 1);
         let actions = properties.and_then(|(index, store)| {
             let (kind, path) = self.selected_sources.first()?;
-            let advanced = match kind {
-                SourceKind::File if store.sources.contains(path) => {
-                    Message::ConfigureFileSize(index, path.clone())
-                }
-                SourceKind::Folder => {
-                    let position = store
-                        .folders
-                        .iter()
-                        .position(|folder| folder.root == *path)?;
-                    Message::ConfigureFolder(position)
-                }
-                _ => return None,
-            };
+            let advanced =
+                knowledge_navigation::advanced_action(index, store, &(*kind, path.clone()))?;
             let toggle = Message::SourceEnabled {
                 store: index,
                 kind: *kind,
@@ -724,21 +772,25 @@ impl Dialog {
             })
             .map(|(index, _)| Message::ReviewSourceRemoval(index));
         [
-            reveal.inventory_action(
-                InventoryAction::SyncMode,
-                dialog_design::secondary_action("Sync mode…").on_press_maybe(mode),
+            reveal.button(
+                Setting::Knowledge(KnowledgeSetting::Inventory(InventoryAction::SyncMode)),
+                dialog_design::secondary_action("Sync mode…"),
+                mode,
             ),
-            reveal.inventory_action(
-                InventoryAction::AdvancedSource,
-                dialog_design::secondary_action("Advanced…").on_press_maybe(advanced),
+            reveal.button(
+                Setting::Knowledge(KnowledgeSetting::Inventory(InventoryAction::AdvancedSource)),
+                dialog_design::secondary_action("Advanced…"),
+                advanced,
             ),
-            reveal.inventory_action(
-                InventoryAction::ToggleSource,
-                dialog_design::secondary_action("Enable / disable").on_press_maybe(toggle),
+            reveal.button(
+                Setting::Knowledge(KnowledgeSetting::Inventory(InventoryAction::ToggleSource)),
+                dialog_design::secondary_action("Enable / disable"),
+                toggle,
             ),
-            reveal.inventory_action(
-                InventoryAction::RemoveSources,
-                dialog_design::secondary_action("Remove…").on_press_maybe(remove),
+            reveal.button(
+                Setting::Knowledge(KnowledgeSetting::Inventory(InventoryAction::RemoveSources)),
+                dialog_design::secondary_action("Remove…"),
+                remove,
             ),
         ]
     }
@@ -779,20 +831,26 @@ impl Dialog {
                 .width(Length::Fill)
                 .padding([14, 18])
                 .style(dialog_design::header),
-                container(
+                container(if editable {
                     pick_list(SyncMode::ALL, Some(edit.mode), Message::SourceSyncMode)
+                        .keyboard_navigation(iced::widget::Id::from("ai-manager-source-sync-mode"))
                         .width(Length::Fill)
                         .text_size(13)
                         .dismiss_on_escape()
-                )
+                } else {
+                    text(edit.mode.to_string()).size(13).into()
+                })
                 .padding([8, 18]),
                 container(
                     row![
-                        button(text("OK").size(13))
-                            .padding([6, 24])
-                            .on_press_maybe(editable.then_some(Message::ApplySourceSync)),
-                        dialog_design::secondary_action("Cancel")
-                            .on_press(Message::CancelSourceSync),
+                        keyboard_action(
+                            button(text("OK").size(13)).padding([6, 24]),
+                            editable.then_some(Message::ApplySourceSync)
+                        ),
+                        keyboard_action(
+                            dialog_design::secondary_action("Cancel"),
+                            Some(Message::CancelSourceSync)
+                        ),
                     ]
                     .spacing(8)
                 )
@@ -816,7 +874,11 @@ impl Dialog {
         })
     }
 
-    pub(super) fn source_updates_view(&self, editable: bool) -> Option<Element<'_, Message>> {
+    pub(super) fn source_updates_view(
+        &self,
+        editable: bool,
+        reveal: &Reveal,
+    ) -> Option<Element<'_, Message>> {
         use folder::Status;
 
         let updates = self.source_updates.as_ref()?;
@@ -930,28 +992,46 @@ impl Dialog {
             .chain(issues)
             .skip(page * SOURCE_REVIEW_PAGE_SIZE)
             .take(SOURCE_REVIEW_PAGE_SIZE);
-        Some(column![
-            container(text("Review the files before updating the knowledge store.").size(15))
-                .padding([10, 14]).width(Length::Fill).style(dialog_design::header),
-            container(column![
-                text(format!("{file_count} individual {file_label} · {folder_count} {folder_label} · {ready} ready · {skipped} skipped · {removed} removed")).size(13),
-                inventory_with_height(["Path", "Format", "Size", "Status", "Reason"], widths, rows,
-                    "No reviewed files", Length::Fill),
-                (pages > 1).then(|| row![
-                    dialog_design::secondary_action("Previous page").on_press_maybe(
-                        (page > 0).then(|| Message::FolderReviewPage(page - 1))),
-                    text(format!("{} of {pages}", page + 1)).size(13),
-                    dialog_design::secondary_action("Next page").on_press_maybe(
-                        (page + 1 < pages).then_some(Message::FolderReviewPage(page + 1))),
-                ].spacing(8).align_y(Alignment::Center)),
-                text("Approval stages the reviewed sources. Indexing requires separate consent.").size(13),
-                row![space::horizontal(),
-                    button(text("Approve sources").size(13)).padding([7,18])
-                        .on_press_maybe((editable && !self.busy() && updates.can_approve()).then_some(Message::ApproveSourceUpdates)),
-                    dialog_design::secondary_action("Cancel").on_press(Message::CancelSourceUpdates),
-                ].spacing(8),
-            ].spacing(8).height(Length::Fill)).padding(14).height(Length::Fill),
-        ].height(Length::Fill).into())
+        let body = column![
+            text(format!("{file_count} individual {file_label} · {folder_count} {folder_label} · {ready} ready · {skipped} skipped · {removed} removed")).size(13),
+            inventory_with_height(["Path", "Format", "Size", "Status", "Reason"], widths, rows,
+                "No reviewed files", Length::Fixed(220.0)),
+            (pages > 1).then(|| row![
+                keyboard_action(dialog_design::secondary_action("Previous page"),
+                    (page > 0).then(|| Message::FolderReviewPage(page - 1))),
+                text(format!("{} of {pages}", page + 1)).size(13),
+                keyboard_action(dialog_design::secondary_action("Next page"),
+                    (page + 1 < pages).then_some(Message::FolderReviewPage(page + 1))),
+            ].spacing(8).align_y(Alignment::Center)),
+            text("Approval stages the reviewed sources. Indexing requires separate consent.").size(13),
+        ].spacing(8);
+        Some(
+            column![
+                container(text("Review the files before updating the knowledge store.").size(15))
+                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .style(dialog_design::header),
+                review_content(body, reveal),
+                container(
+                    row![
+                        space::horizontal(),
+                        keyboard_action(
+                            button(text("Approve sources").size(13)).padding([7, 18]),
+                            (editable && !self.busy() && updates.can_approve())
+                                .then_some(Message::ApproveSourceUpdates)
+                        ),
+                        keyboard_action(
+                            dialog_design::secondary_action("Cancel"),
+                            Some(Message::CancelSourceUpdates)
+                        ),
+                    ]
+                    .spacing(8)
+                )
+                .padding([8, 14]),
+            ]
+            .height(Length::Fill)
+            .into(),
+        )
     }
 
     pub(in crate::ai_manager) fn source_removal_height(&self) -> Option<f32> {
@@ -983,15 +1063,14 @@ impl Dialog {
                 text("Save AI Manager to apply the change. The files stay on disk.").size(13),
                 row![
                     space::horizontal(),
-                    button(text("Remove").size(13))
-                        .width(76)
-                        .padding([6, 10])
-                        .on_press_maybe(
-                            (editable && !self.busy()).then_some(Message::RemoveSelectedSources)
-                        ),
-                    dialog_design::secondary_action("Cancel")
-                        .width(76)
-                        .on_press(Message::CancelSourceRemoval),
+                    keyboard_action(
+                        button(text("Remove").size(13)).width(76).padding([6, 10]),
+                        (editable && !self.busy()).then_some(Message::RemoveSelectedSources)
+                    ),
+                    keyboard_action(
+                        dialog_design::secondary_action("Cancel").width(76),
+                        Some(Message::CancelSourceRemoval)
+                    ),
                 ]
                 .spacing(8),
             ]
@@ -1005,6 +1084,20 @@ impl Dialog {
     fn source_selected(&self, kind: SourceKind, path: &Path) -> bool {
         self.selected_sources.contains(&(kind, path.to_owned()))
     }
+}
+
+fn review_content<'a>(
+    body: impl Into<Element<'a, Message>>,
+    reveal: &Reveal,
+) -> Element<'a, Message> {
+    container(
+        scrollable(container(body).padding(14).width(Length::Fill))
+            .id(reveal.viewport.clone())
+            .height(Length::Fill),
+    )
+    .id(reveal.content_scope.clone())
+    .height(Length::Fill)
+    .into()
 }
 
 fn backend_label(store: &Store) -> &'static str {
@@ -1072,12 +1165,19 @@ fn inventory_cells<'a, const N: usize>(
         .padding([0, 4])
         .clip(true);
         let label: Element<'_, Message> = if let Some(action) = action {
-            button(label)
-                .style(button::text)
-                .padding(0)
-                .width(Length::Fill)
-                .on_press(action)
-                .into()
+            dialog_design::keyboard_table::action_with_id(
+                button(label)
+                    .style(button::text)
+                    .padding(0)
+                    .width(Length::Fill)
+                    .on_press(action.clone())
+                    .into(),
+                Some(action),
+                true,
+                Some(iced::widget::Id::from(format!(
+                    "ai-manager-installed-sort-{column}"
+                ))),
+            )
         } else {
             label.into()
         };

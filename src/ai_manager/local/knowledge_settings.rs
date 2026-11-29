@@ -7,6 +7,7 @@ use iced::widget::{
 };
 use iced::{Element, Length, Task};
 
+use crate::ai_manager::child_navigation::action as keyboard_action;
 use crate::ai_manager::search::{KnowledgeSetting, Reveal, Setting};
 use crate::connection_window::CredentialChoice;
 use crate::vault_window::{Kind as VaultKind, VaultWindow};
@@ -115,9 +116,13 @@ impl Dialog {
             .padding([10, 14])
             .width(Length::Fill)
             .style(dialog_design::header),
-            scrollable(container(body).padding([8, 14]).width(Length::Fill))
-                .id(reveal.viewport.clone())
-                .height(Length::Fill),
+            container(
+                scrollable(container(body).padding([8, 14]).width(Length::Fill))
+                    .id(reveal.viewport.clone())
+                    .height(Length::Fill),
+            )
+            .id(reveal.content_scope.clone())
+            .height(Length::Fill),
             self.status.as_deref().map(|message| {
                 container(
                     text(message)
@@ -159,10 +164,7 @@ impl Dialog {
         if self.source_updates.is_some() {
             return Some("Review source updates");
         }
-        if matches!(
-            self.source_picker,
-            Some(KnowledgeSourcePicker::ChooseInitial(_))
-        ) {
+        if self.new_store.is_some() && self.source_picker.is_some() {
             return Some("Create knowledge store");
         }
         let draft = self.knowledge_settings.as_ref()?;
@@ -202,6 +204,9 @@ impl Dialog {
             Some(KnowledgeSourcePicker::ChooseInitial(_))
         ) {
             return Some(178.0);
+        }
+        if self.new_store.is_some() && self.source_picker.is_some() {
+            return Some(550.0);
         }
         self.knowledge_settings
             .as_ref()
@@ -473,25 +478,25 @@ impl Dialog {
         reveal: &Reveal,
     ) -> Option<Element<'a, Message>> {
         use KnowledgeSetting::*;
+        let can_edit = can_edit && !self.busy();
         if let Some(advanced) = &self.folder_advanced {
             let body = advanced
                 .draft
                 .scan_options_view(can_edit, reveal, false)
                 .map(Message::EditFolderAdvanced);
-            return Some(
-                self.source_advanced_view(
-                    &advanced.path,
-                    body,
-                    button(text("Review files…").size(13))
-                        .padding([7, 22])
-                        .on_press_maybe(can_edit.then_some(Message::ReviewFolderAdvanced))
-                        .into(),
-                    dialog_design::secondary_action("Cancel")
-                        .on_press(Message::CancelFolderAdvanced)
-                        .into(),
-                    reveal,
+            return Some(self.source_advanced_view(
+                &advanced.path,
+                body,
+                crate::ai_manager::child_navigation::action(
+                    button(text("Review files…").size(13)).padding([7, 22]),
+                    can_edit.then_some(Message::ReviewFolderAdvanced),
                 ),
-            );
+                crate::ai_manager::child_navigation::action(
+                    dialog_design::secondary_action("Cancel"),
+                    Some(Message::CancelFolderAdvanced),
+                ),
+                reveal,
+            ));
         }
         if let Some(edit) = &self.file_size
             && let Some((index, store)) = self
@@ -516,25 +521,21 @@ impl Dialog {
                 .then(|| text("Re-enter the saved value to review a higher limit.").size(13)),
             ]
             .spacing(8);
-            return Some(
-                self.source_advanced_view(
-                    path,
-                    body.into(),
-                    reveal.action(
-                        Setting::Knowledge(ApplyFileSize),
-                        button(text("Apply size limit").size(13))
-                            .padding([7, 22])
-                            .on_press_maybe(
-                                can_edit.then(|| Message::ApplyFileSize(index, path.clone())),
-                            ),
-                    ),
-                    reveal.action(
-                        Setting::Knowledge(CancelFileSize),
-                        dialog_design::secondary_action("Cancel").on_press(Message::CancelFileSize),
-                    ),
-                    reveal,
+            return Some(self.source_advanced_view(
+                path,
+                body.into(),
+                reveal.button(
+                    Setting::Knowledge(ApplyFileSize),
+                    button(text("Apply size limit").size(13)).padding([7, 22]),
+                    can_edit.then(|| Message::ApplyFileSize(index, path.clone())),
                 ),
-            );
+                reveal.button(
+                    Setting::Knowledge(CancelFileSize),
+                    dialog_design::secondary_action("Cancel"),
+                    Some(Message::CancelFileSize),
+                ),
+                reveal,
+            ));
         }
         if let Some(view) = self.source_sync_view(can_edit) {
             return Some(view);
@@ -542,7 +543,7 @@ impl Dialog {
         if let Some(view) = self.source_removal_review(can_edit) {
             return Some(view);
         }
-        if let Some(view) = self.source_updates_view(can_edit) {
+        if let Some(view) = self.source_updates_view(can_edit, reveal) {
             return Some(view);
         }
         if let Some(KnowledgeSourcePicker::ReviewFiles {
@@ -551,7 +552,7 @@ impl Dialog {
             size_limit,
         }) = &self.source_picker
         {
-            return Some(self.file_review_view(review, *page, size_limit, can_edit));
+            return Some(self.file_review_view(review, *page, size_limit, can_edit, reveal));
         }
         if let Some(KnowledgeSourcePicker::ChooseInitial(kind)) = self.source_picker {
             return Some(
@@ -566,6 +567,9 @@ impl Dialog {
                         pick_list([SourceKind::File, SourceKind::Folder], Some(kind), |kind| {
                             Message::KnowledgeSettings(Action::InitialSourceKind(kind))
                         })
+                        .keyboard_navigation(iced::widget::Id::from(
+                            "ai-manager-initial-knowledge-source"
+                        ))
                         .width(Length::Fill)
                     )
                     .padding([12, 14]),
@@ -573,13 +577,14 @@ impl Dialog {
                     container(
                         row![
                             space::horizontal(),
-                            button(text("Continue").size(13))
-                                .padding([7, 22])
-                                .on_press_maybe(
-                                    can_edit.then_some(Message::PickNativeKnowledgeSources(kind))
-                                ),
-                            dialog_design::secondary_action("Cancel")
-                                .on_press(Message::CloseKnowledgeSourcePicker),
+                            keyboard_action(
+                                button(text("Continue").size(13)).padding([7, 22]),
+                                can_edit.then_some(Message::PickNativeKnowledgeSources(kind)),
+                            ),
+                            keyboard_action(
+                                dialog_design::secondary_action("Cancel"),
+                                Some(Message::CloseKnowledgeSourcePicker)
+                            ),
                         ]
                         .spacing(8)
                     )
@@ -588,6 +593,11 @@ impl Dialog {
                 .height(Length::Fill)
                 .into(),
             );
+        }
+        if self.new_store.is_some()
+            && let Some(picker) = &self.source_picker
+        {
+            return Some(self.knowledge_source_picker_view(picker, can_edit, reveal));
         }
         let draft = self.knowledge_settings.as_ref()?;
         let store = &draft.store;
@@ -622,9 +632,15 @@ impl Dialog {
                         }
                     },
                 );
+                let message = on_toggle.as_ref().map(|toggle| toggle(!selected));
                 reveal.action(
                     Setting::Knowledge(setting),
-                    checkbox(selected).label(label).on_toggle_maybe(on_toggle),
+                    reveal.keyboard_action(
+                        Setting::Knowledge(setting),
+                        checkbox(selected).label(label).on_toggle_maybe(on_toggle),
+                        message,
+                        false,
+                    ),
                 )
             };
         let roles = row![
@@ -642,14 +658,22 @@ impl Dialog {
             ),
             reveal.action(
                 Setting::Knowledge(AgentKnowledge),
-                checkbox(store.autonomous_enabled)
-                    .label("Agents and scheduled AI")
-                    .on_toggle_maybe(can_edit.then_some(move |enabled| {
-                        Message::EnableAutonomousKnowledge {
-                            store: index,
-                            enabled,
-                        }
-                    }))
+                reveal.keyboard_action(
+                    Setting::Knowledge(AgentKnowledge),
+                    checkbox(store.autonomous_enabled)
+                        .label("Agents and scheduled AI")
+                        .on_toggle_maybe(can_edit.then_some(move |enabled| {
+                            Message::EnableAutonomousKnowledge {
+                                store: index,
+                                enabled,
+                            }
+                        })),
+                    can_edit.then_some(Message::EnableAutonomousKnowledge {
+                        store: index,
+                        enabled: !store.autonomous_enabled,
+                    }),
+                    false
+                )
             ),
         ]
         .spacing(10)
@@ -658,14 +682,14 @@ impl Dialog {
             settings_field("Name", name),
             reveal.wrap(Setting::Knowledge(EmbeddingSource), settings_field("Embedding model", embedding_picker(
                 self.embedding_options(), managed, EmbeddingScope::Store, can_embed,
+                reveal.control_id(Setting::Knowledge(EmbeddingSource)),
             ))),
             settings_field("Used for", roles),
             (!knowledge_backend::editable(store)).then(|| text("Remove the store's sources before changing its embedding model or vector storage.").size(13)),
-            button(text(if draft.advanced { "▾ Advanced" } else { "▸ Advanced" }).size(13))
+            keyboard_action(button(text(if draft.advanced { "▾ Advanced" } else { "▸ Advanced" }).size(13))
                 .style(dialog_design::secondary_button)
                 .width(Length::Fill)
-                .padding([7, 8])
-                .on_press(action(Action::Advanced)),
+                .padding([7, 8]), Some(action(Action::Advanced))),
             draft.advanced.then(|| draft.backend.view(index, store, can_edit, vault_keys, reveal)),
             (draft.advanced && managed.is_none()).then(|| column![
                 settings_field("Local model endpoint", reveal.knowledge_input(EmbeddingEndpoint, can_embed,
@@ -685,9 +709,13 @@ impl Dialog {
                 .padding([10, 14])
                 .width(Length::Fill)
                 .style(dialog_design::header),
-                scrollable(container(form).padding(14))
-                    .id(reveal.viewport.clone())
-                    .height(Length::Fill),
+                container(
+                    scrollable(container(form).padding(14))
+                        .id(reveal.viewport.clone())
+                        .height(Length::Fill)
+                )
+                .id(reveal.content_scope.clone())
+                .height(Length::Fill),
                 draft
                     .problem
                     .as_deref()
@@ -695,20 +723,23 @@ impl Dialog {
                 container(
                     row![
                         space::horizontal(),
-                        button(
-                            text(if draft.original.is_some() {
-                                "Save"
-                            } else {
-                                "Next"
-                            })
-                            .size(13)
-                        )
-                        .padding([7, 22])
-                        .on_press_maybe(
+                        keyboard_action(
+                            button(
+                                text(if draft.original.is_some() {
+                                    "Save"
+                                } else {
+                                    "Next"
+                                })
+                                .size(13)
+                            )
+                            .padding([7, 22]),
                             (can_edit && !store.name.trim().is_empty())
                                 .then_some(action(Action::Apply))
                         ),
-                        dialog_design::secondary_action("Cancel").on_press(action(Action::Cancel)),
+                        keyboard_action(
+                            dialog_design::secondary_action("Cancel"),
+                            Some(action(Action::Cancel))
+                        ),
                     ]
                     .spacing(8)
                 )
@@ -834,3 +865,9 @@ mod tests {
         assert_eq!(dialog.selected, Some(0));
     }
 }
+
+#[cfg(test)]
+mod keyboard_tests;
+
+#[cfg(test)]
+mod source_keyboard_tests;

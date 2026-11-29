@@ -13,6 +13,7 @@ use kortty_control::Reply;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::dialog_design::keyboard_table;
 use super::{Message, Workspace};
 use crate::session::SessionId;
 
@@ -66,6 +67,7 @@ impl Preferences {
         owner: window::Id,
         allowed: bool,
         marks: bool,
+        target: Option<&iced::widget::Id>,
     ) -> Element<'_, Message> {
         let send = move |edit| {
             Message::Settings(super::settings_window::Message::TerminalNotifications(
@@ -81,26 +83,57 @@ impl Preferences {
             pick_list(seconds, Some(self.command_seconds), move |value| {
                 send(Edit::Seconds(value))
             })
+            .keyboard_navigation(iced::widget::Id::new("terminal-notifications-duration"))
             .into()
         } else {
             text(self.command_seconds.to_string()).into()
         };
         column![
-            checkbox(self.bell)
-                .label("Notify when an unseen terminal rings its bell")
-                .on_toggle_maybe(allowed.then_some(move |value| send(Edit::Bell(value)))),
-            checkbox(self.programs)
-                .label("Show desktop notifications from terminal programs (OSC 9 / 777)")
-                .on_toggle_maybe(allowed.then_some(move |value| send(Edit::Programs(value)))),
-            checkbox(self.command_finished)
-                .label("Notify when a long command finishes in an unseen terminal")
-                .on_toggle_maybe(
-                    (allowed && marks).then_some(move |value| send(Edit::Commands(value)))
-                ),
+            keyboard_table::action_with_id(
+                checkbox(self.bell)
+                    .label("Notify when an unseen terminal rings its bell")
+                    .on_toggle_maybe(allowed.then_some(move |value| send(Edit::Bell(value))))
+                    .into(),
+                allowed.then_some(send(Edit::Bell(!self.bell))),
+                false,
+                Some(
+                    target
+                        .cloned()
+                        .unwrap_or_else(|| iced::widget::Id::new("terminal-notifications-bell"))
+                )
+            ),
+            keyboard_table::action_with_id(
+                checkbox(self.programs)
+                    .label("Show desktop notifications from terminal programs (OSC 9 / 777)")
+                    .on_toggle_maybe(allowed.then_some(move |value| send(Edit::Programs(value))))
+                    .into(),
+                allowed.then_some(send(Edit::Programs(!self.programs))),
+                false,
+                Some(iced::widget::Id::new("terminal-notifications-programs"))
+            ),
+            keyboard_table::action_with_id(
+                checkbox(self.command_finished)
+                    .label("Notify when a long command finishes in an unseen terminal")
+                    .on_toggle_maybe(
+                        (allowed && marks).then_some(move |value| send(Edit::Commands(value)))
+                    )
+                    .into(),
+                (allowed && marks).then_some(send(Edit::Commands(!self.command_finished))),
+                false,
+                Some(iced::widget::Id::new(
+                    "terminal-notifications-command_finished"
+                ))
+            ),
             row![text("Minimum command duration (seconds)"), duration,].spacing(8),
-            checkbox(self.ai_runs)
-                .label("Notify about AI run results and approval requests")
-                .on_toggle_maybe(allowed.then_some(move |value| send(Edit::AiRuns(value)))),
+            keyboard_table::action_with_id(
+                checkbox(self.ai_runs)
+                    .label("Notify about AI run results and approval requests")
+                    .on_toggle_maybe(allowed.then_some(move |value| send(Edit::AiRuns(value))))
+                    .into(),
+                allowed.then_some(send(Edit::AiRuns(!self.ai_runs))),
+                false,
+                Some(iced::widget::Id::new("terminal-notifications-ai_runs"))
+            ),
         ]
         .spacing(8)
         .into()

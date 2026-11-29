@@ -52,7 +52,14 @@ fn save_to(root: &Path, kind: &'static str, placement: WindowPlacement) -> io::R
 }
 
 fn validate(placement: WindowPlacement) -> io::Result<()> {
-    if placement.valid() {
+    // Tool dialogs have their own minimums, including heights below 200 pixels.
+    // Their owner clamps restored sizes to the declared native minimum.
+    let dimension =
+        |value: f32, maximum: u16| value.is_finite() && value > 0.0 && value <= f32::from(maximum);
+    if dimension(placement.width, *WindowPlacement::WIDTH.end())
+        && dimension(placement.height, *WindowPlacement::HEIGHT.end())
+        && placement.position.is_none_or(super::SavedPosition::valid)
+    {
         Ok(())
     } else {
         Err(invalid("invalid dialog geometry"))
@@ -164,6 +171,53 @@ mod tests {
             assert_eq!(
                 load_from(root, "settings-2").unwrap_err().kind(),
                 io::ErrorKind::InvalidData
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn native_dialog_minimum_sizes_round_trip_without_changing_workspace_bounds() -> io::Result<()>
+    {
+        let scratch = Scratch::new()?;
+        for (kind, width, height) in [
+            ("local-runtime-install", 420.0, 188.0),
+            ("agent-design-name", 380.0, 112.0),
+            ("terminal-agent-picture-in-picture", 240.0, 36.0),
+        ] {
+            assert!(!WindowPlacement::valid_size(width, height));
+            let placement = WindowPlacement {
+                width,
+                height,
+                position: Some(SavedPosition {
+                    x: -420.0,
+                    y: 80.0,
+                    scale_factor: None,
+                }),
+            };
+            save_to(&scratch.0, kind, placement)?;
+            assert_eq!(load_from(&scratch.0, kind)?, placement);
+        }
+        for (width, height) in [
+            (0.0, 188.0),
+            (-1.0, 188.0),
+            (420.0, 0.0),
+            (f32::INFINITY, 188.0),
+            (420.0, f32::NAN),
+            (8193.0, 188.0),
+            (420.0, 8193.0),
+        ] {
+            assert!(
+                save_to(
+                    &scratch.0,
+                    "local-runtime-install",
+                    WindowPlacement {
+                        width,
+                        height,
+                        position: None
+                    }
+                )
+                .is_err()
             );
         }
         Ok(())
