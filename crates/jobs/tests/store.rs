@@ -543,5 +543,7 @@ fn assert_private(path: &Path) {
         assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
     }
     #[cfg(not(unix))]
-    assert!(path.is_file());
+    {
+        assert!(path.is_file());
+    }
 }

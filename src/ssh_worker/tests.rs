@@ -776,7 +776,9 @@ fn keyboard_interactive_worker_round_trip() {
 #[ignore = "requires a packaged macOS app or Landlock ABI 6+ Linux, and the SSH test peer"]
 fn keyboard_interactive_worker_sandbox_round_trip() {
     #[cfg(target_os = "linux")]
-    assert!(sandbox_available(), "SSH worker sandbox unavailable");
+    {
+        assert!(sandbox_available(), "SSH worker sandbox unavailable");
+    }
     keyboard_worker(IsolationLevel::Sandbox);
 }
 

@@ -168,7 +168,9 @@ mod tests {
                         "unexpected exit for {name}: {status}"
                     );
                     #[cfg(not(target_os = "macos"))]
-                    panic!("the malformed CLI {name} unexpectedly launched: {status}");
+                    {
+                        panic!("the malformed CLI {name} unexpectedly launched: {status}");
+                    }
                 }
             }
             assert!(

@@ -1262,7 +1262,9 @@ mod tests {
         });
         let pending = start(profile, move |client| {
             #[cfg(all(target_os = "macos", debug_assertions))]
-            assert!(!kortty_macos::AppNapActivity::current_thread_has_activity());
+            {
+                assert!(!kortty_macos::AppNapActivity::current_thread_has_activity());
+            }
             let result = client
                 .stream_chat(
                     "system",
@@ -1271,13 +1273,17 @@ mod tests {
                     || Ok(()),
                     |_| {
                         #[cfg(all(target_os = "macos", debug_assertions))]
-                        assert!(kortty_macos::AppNapActivity::current_thread_has_activity());
+                        {
+                            assert!(kortty_macos::AppNapActivity::current_thread_has_activity());
+                        }
                         let _ = delta.send(());
                     },
                 )
                 .map_err(Error::message);
             #[cfg(all(target_os = "macos", debug_assertions))]
-            assert!(!kortty_macos::AppNapActivity::current_thread_has_activity());
+            {
+                assert!(!kortty_macos::AppNapActivity::current_thread_has_activity());
+            }
             result
         })
         .unwrap();
