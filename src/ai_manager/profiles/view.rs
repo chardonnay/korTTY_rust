@@ -10,7 +10,7 @@ use crate::workspace::dialog_design;
 
 use super::{
     ConnectionMode, Editor, Field, MAX_PROFILES, Message, ModelMode, Number, Profile, ProfileId,
-    Reasoning, Section, Vision,
+    Reasoning, Section, TestState, Vision,
 };
 use super::{cloud, wizard};
 use crate::local_ai::{self, mlx_runtime};
@@ -49,7 +49,10 @@ impl Editor {
         if let Some(definition) = profile.policy_definition() {
             let automatic = local_ai::Profile::supports_policy_auto_model(definition);
             let (shown, enabled) = policy_connection_action(definition, automatic);
-            return editable && enabled && action == shown;
+            return editable
+                && enabled
+                && action == shown
+                && (action != ProfileAction::TestConnection || !self.testing_profile());
         }
         let imported = profile.restore_review && profile.java_embedded_model.is_some();
         match action {
@@ -57,6 +60,7 @@ impl Editor {
                 editable
                     && !self.deleting
                     && !imported
+                    && !self.testing_profile()
                     && (action == ProfileAction::TestCli) == profile.is_cli()
             }
             ProfileAction::DiscoverModels => false,
@@ -319,6 +323,7 @@ impl Editor {
         .wrap();
         column![
             heading.into(),
+            self.test_result_view(),
             form_lock.map(|notice| text(notice).size(13)),
             self.status.as_deref().map(|status| text(status).size(13)),
             container(sections)
@@ -326,6 +331,33 @@ impl Editor {
                 .style(dialog_design::sidebar),
         ]
         .spacing(8)
+    }
+
+    pub(super) fn test_result_view(&self) -> Option<Element<'_, Message>> {
+        let result = self.test_result()?;
+        Some(
+            container(scrollable(
+                text(result.message.as_str())
+                    .size(13)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            ))
+            .padding([6, 8])
+            .width(Length::Fill)
+            .max_height(52)
+            .style(move |theme: &iced::Theme| {
+                let palette = theme.extended_palette();
+                let pair = match result.state {
+                    TestState::Running | TestState::Cancelled => palette.background.weak,
+                    TestState::Passed => palette.success.weak,
+                    TestState::Failed => palette.danger.weak,
+                };
+                container::Style::default()
+                    .background(pair.color)
+                    .color(pair.text)
+            })
+            .into(),
+        )
     }
 
     fn policy_profile_form<'a>(
@@ -468,15 +500,18 @@ impl Editor {
         let action = reveal.button(
             Setting::ProfileAction(target),
             button(label).style(button::secondary),
-            (actions_allowed && action_enabled).then_some(message),
+            (action_enabled && actions_allowed && (can_discover || !self.testing_profile()))
+                .then_some(message),
         );
-        column![
-            scrollable(details)
-                .id(reveal.viewport.clone())
-                .height(Length::Fill),
-            action,
-        ]
-        .spacing(10)
+        column![]
+            .spacing(10)
+            .extend(self.test_result_view())
+            .push(
+                scrollable(details)
+                    .id(reveal.viewport.clone())
+                    .height(Length::Fill),
+            )
+            .push(action)
     }
 
     fn profile_form<'a>(

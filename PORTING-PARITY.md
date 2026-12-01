@@ -37628,3 +37628,71 @@ Fedora passed 588 AI Manager tests with the final wizard search change,
 with 10 ignored. The source hashes match the final Mac check.
 The private run directory, test mounts and development artifacts were removed.
 [Final Fedora AI Manager suite](target/verification/20261201-ai-profile-form/fedora-final-build-and-tests.log) · [Source hashes](target/verification/20261201-ai-profile-form/exact-source-revision.log) · [Cleanup](target/verification/20261201-ai-profile-form/fedora-cleanup.log)
+
+## December 2 AI Manager connection-test results and runtime comparison
+
+The tagged Java profile editor shows connection-test progress and its
+result above the profile sections. The Rust form now has a result in the
+same position, with neutral progress and cancellation, and distinct
+success and failure styles. The wizard shows it on its Test step and
+the policy-managed form above its read-only details. Long messages can
+scroll inside the result bar while the form actions stay reachable.
+
+The feedback follows the tested profile and draft. A section change
+preserves the result. A profile switch or changed draft clears it. Model
+discovery keeps its own notice. When discovery is part of a Test, it
+shows progress until there is a model to test or an error to display.
+Cancel drops the request and a late reply cannot replace the cancellation.
+The workflow uses the existing provider transports and fixed CLI test.
+[Tagged Java Test action](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/AiManagerDialog.java#L2348) · [Rust result form](src/ai_manager/profiles/view.rs)
+
+The Java runtime table also shows the planned backend before installation,
+the pinned version, and withdrawn runtime state. One toolbar follows the
+selected runtime kind. Rust already reads the verified runtime receipts,
+tracks the MLX first-launch state and exposes separate package controls.
+The remaining comparison covers the status shown from those receipts,
+the action routing for the selected runtime, and the repair return to the
+model. Package activation and starting or testing the model remain
+separate decisions on the Rust repair screen.
+[Tagged Java runtime table](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/LocalModelManagerPane.java#L2677) · [Rust runtime and repair forms](src/ai_manager/local.rs)
+
+### Apple Silicon desktop
+
+The checksum-verified Java v2.26.0 reference showed progress, success
+and failure on its native Primer Light profile page. The same loopback
+fixture returned a successful response and HTTP 422 to Rust. Rust showed
+both results in Primer Light and 760 × 480 Normal, retained the success
+while switching to Limits & timeouts, and cleared it when selecting a
+different profile. In each design, the Cancel request action left the
+request cancelled after the server's delayed response. The private
+profile document was byte-identical after the tests. The Java bars use
+dark fills in Primer Light. The Rust bars use the current theme's status
+palette and include the model identifier or HTTP status in the message.
+[Java success](target/verification/ai-manager-provider-feedback/mac-java-success.png) · [Java failure](target/verification/ai-manager-provider-feedback/mac-java-failed.png) · [Rust success](target/verification/ai-manager-provider-feedback/mac-rust-light-success.png) · [Rust failure](target/verification/ai-manager-provider-feedback/mac-rust-light-failed.png) · [Rust cancellation](target/verification/ai-manager-provider-feedback/mac-rust-normal-after-late-reply.png) · [Native results](target/verification/ai-manager-provider-feedback/mac-rust-desktop.json)
+
+The paired runtime captures showed Java's planned Metal backend for the
+uninstalled packages and the Rust table's existing missing-runtime rows.
+[Java runtime inventory](target/verification/ai-manager-provider-feedback/mac-java-runtime-inventory.png) · [Rust runtime inventory](target/verification/ai-manager-provider-feedback/mac-rust-light-runtime-inventory.png)
+
+The final source passed formatting, strict application Clippy and 590
+AI Manager tests, with 12 ignored. The native previews covered the
+ordinary profile workflow. The final source also verifies the action
+permissions in the policy-managed profile form.
+[Final Mac checks](target/verification/ai-manager-provider-feedback/mac-final-checks.log) · [Source hashes](target/verification/ai-manager-provider-feedback/source-digests.log) · [Cleanup](target/verification/ai-manager-provider-feedback/mac-cleanup.log)
+
+### Fedora ARM64 desktop
+
+The compact Primer Light X11 and Wayland clients passed progress,
+success, HTTP 422, profile switching and cancellation with the delayed
+response. Each private profile document was byte-identical after the
+tests. The app ran on a private Xvfb server and a separate headless
+Mutter Wayland compositor with a virtual monitor.
+[X11 success](target/verification/ai-manager-provider-feedback/fedora-x11-success.png) · [X11 failure](target/verification/ai-manager-provider-feedback/fedora-x11-failed.png) · [X11 native results](target/verification/ai-manager-provider-feedback/fedora-x11-desktop.json) · [Wayland success](target/verification/ai-manager-provider-feedback/fedora-wayland-success.png) · [Wayland cancellation](target/verification/ai-manager-provider-feedback/fedora-wayland-after-late-reply.png) · [Wayland native results](target/verification/ai-manager-provider-feedback/fedora-wayland-desktop.json)
+
+Fedora passed 589 AI Manager tests from the final source, with 10 ignored.
+The first test compilation was killed. The retry omitted debug symbols
+for the application test binary. GNU ld reported AArch64 relocation
+overflows, and Fedora's signed LLD linked the same Rust object files.
+The resulting binary passed the full AI Manager filter. The private
+source, profile, desktop tools and build artifacts were removed.
+[Final Fedora tests](target/verification/ai-manager-provider-feedback/fedora-lld-checks.log) · [GNU linker log](target/verification/ai-manager-provider-feedback/fedora-final-tests.log) · [Source hashes](target/verification/ai-manager-provider-feedback/source-digests.log) · [Cleanup](target/verification/ai-manager-provider-feedback/fedora-cleanup.log)

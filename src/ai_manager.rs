@@ -2831,8 +2831,15 @@ pub(crate) enum Reply {
 struct Request {
     ticket: u64,
     profile: profiles::Profile,
-    test_after_discovery: bool,
+    purpose: RequestPurpose,
     _cancel: local_ai::Cancel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RequestPurpose {
+    Discover,
+    Test,
+    DiscoverForTest,
 }
 
 fn save_guided_setup(
@@ -3679,6 +3686,10 @@ impl Dialog {
                 if !value {
                     self.profiles.cancel_cli_discovery();
                     self.profiles.cancel_cli_catalog();
+                    if self.request.is_some() {
+                        self.notice.clear();
+                    }
+                    self.profiles.clear_test_result();
                     self.request = None;
                     self.lm_studio_metadata = None;
                     self.local.suspend();
@@ -3810,6 +3821,7 @@ impl Dialog {
                     .profiles
                     .update_cli(action, profile_editable, discovery_root)
                     .map(Message::Profiles);
+                self.profiles.clear_stale_test_result();
                 return if reveal_focus {
                     task.chain(crate::workspace::dialog_design::scroll::reveal_focused(
                         self.revealed.content_scope.clone(),
@@ -3962,6 +3974,7 @@ impl Dialog {
                     _ => profile_editable,
                 };
                 self.profiles.update(event, event_editable);
+                self.profiles.clear_stale_test_result();
                 let next_wizard_step = self.profiles.wizard_step();
                 if profile_wizard != next_wizard_step.is_some() {
                     self.search.clear();
@@ -4284,8 +4297,17 @@ impl Dialog {
                 return task;
             }
             Message::CancelRequest => {
-                self.request = None;
-                self.notice = "Request cancelled.".into();
+                if let Some(request) = self.request.take() {
+                    if self.profiles.selected() == Some(&request.profile) {
+                        self.report_request(
+                            request.purpose,
+                            profiles::TestState::Cancelled,
+                            "Request cancelled.",
+                        );
+                    } else {
+                        self.notice = "Request cancelled.".into();
+                    }
+                }
             }
             Message::LmStudioMetadataDue(ticket) => return self.start_lm_studio_metadata(ticket),
             Message::LmStudioMetadataReady(ticket, result) => {
@@ -4310,23 +4332,16 @@ impl Dialog {
                         return Task::none();
                     }
                     if let Some(lock) = self.profile_form_lock() {
-                        self.notice = lock.into();
+                        self.report_request(request.purpose, profiles::TestState::Failed, lock);
                         return Task::none();
                     }
-                    self.notice = match result {
+                    let (state, notice) = match result {
                         Ok(Reply::LmStudioModels(catalog)) => {
                             let count = catalog.names().len();
                             if let Some(key) = request.profile.lm_studio_discovery_key() {
                                 self.profiles.set_lm_studio_catalog(key, catalog, true);
                             }
-                            if request.test_after_discovery && count > 0 {
-                                return self.request(false);
-                            }
-                            if count == 1 {
-                                "Found one model.".into()
-                            } else {
-                                format!("Found {count} models.")
-                            }
+                            return self.finish_model_discovery(request.purpose, count);
                         }
                         Ok(Reply::Models(models)) => {
                             let count = models.len();
@@ -4335,14 +4350,7 @@ impl Dialog {
                                 request.profile.endpoint.trim(),
                                 models,
                             );
-                            if request.test_after_discovery && count > 0 {
-                                return self.request(false);
-                            }
-                            if count == 1 {
-                                "Found one model.".into()
-                            } else {
-                                format!("Found {count} models.")
-                            }
+                            return self.finish_model_discovery(request.purpose, count);
                         }
                         Ok(Reply::Tested(model, usage)) => {
                             let mut notice = format!("Model responded successfully ({model}).");
@@ -4350,10 +4358,11 @@ impl Dialog {
                                 notice.push(' ');
                                 notice.push_str(&usage);
                             }
-                            notice
+                            (profiles::TestState::Passed, notice)
                         }
-                        Err(error) => error,
+                        Err(error) => (profiles::TestState::Failed, error),
                     };
+                    self.report_request(request.purpose, state, notice);
                 }
             }
             Message::Saved(result) => {
@@ -5139,28 +5148,34 @@ impl Dialog {
             return Task::none();
         };
         if let Some(lock) = self.profile_form_lock() {
-            self.notice = lock.into();
+            self.report_request(RequestPurpose::Test, profiles::TestState::Failed, lock);
             return Task::none();
         }
         let policy = ClipboardPolicy::load();
         let error = result.as_ref().err().cloned();
         if !policy_auto::publish(Arc::clone(definition), started, result, &policy) {
-            self.notice =
-                "The policy profile or loaded model changed. Test the current selection again."
-                    .into();
+            self.report_request(
+                RequestPurpose::Test,
+                profiles::TestState::Failed,
+                "The policy profile or loaded model changed. Test the current selection again.",
+            );
             return Task::none();
         }
         let projected = match self.saved.as_ref().clone().with_policy_profiles(&policy) {
             Ok(projected) => projected,
             Err(error) => {
-                self.notice = error.to_string();
+                self.report_request(
+                    RequestPurpose::Test,
+                    profiles::TestState::Failed,
+                    error.to_string(),
+                );
                 return Task::none();
             }
         };
         self.install_policy_profile_projection(&projected);
         let refresh = Task::done(Message::PolicyProfilesRefreshed(Arc::clone(&self.saved)));
         if let Some(error) = error {
-            self.notice = error;
+            self.report_request(RequestPurpose::Test, profiles::TestState::Failed, error);
             refresh
         } else {
             Task::batch([refresh, self.request_with_resolution(false, false)])
@@ -5171,13 +5186,68 @@ impl Dialog {
         self.request_with_resolution(discover, true)
     }
 
+    fn report_request(
+        &mut self,
+        purpose: RequestPurpose,
+        state: profiles::TestState,
+        message: impl Into<String>,
+    ) {
+        let message = message.into();
+        if purpose == RequestPurpose::Discover || self.profiles.selected().is_none() {
+            self.notice = message;
+        } else {
+            self.notice.clear();
+            let message = if state == profiles::TestState::Failed {
+                format!("Connection test failed. {message}")
+            } else {
+                message
+            };
+            self.profiles.report_test(state, message);
+        }
+    }
+
+    fn finish_model_discovery(&mut self, purpose: RequestPurpose, count: usize) -> Task<Message> {
+        self.profiles.clear_stale_test_result();
+        if purpose == RequestPurpose::DiscoverForTest {
+            if count > 0 {
+                return self.request(false);
+            }
+            self.report_request(
+                purpose,
+                profiles::TestState::Failed,
+                "The endpoint did not return a model to test.",
+            );
+        } else {
+            self.notice = if count == 1 {
+                "Found one model.".into()
+            } else {
+                format!("Found {count} models.")
+            };
+        }
+        Task::none()
+    }
+
     fn request_with_resolution(&mut self, discover: bool, resolve_auto: bool) -> Task<Message> {
-        if self.profiles.cli_discovery_busy() {
-            self.notice = "Finish or cancel LM Studio model discovery first.".into();
+        use profiles::TestState;
+
+        let purpose = if discover {
+            RequestPurpose::Discover
+        } else {
+            RequestPurpose::Test
+        };
+        if self.request.is_some() {
             return Task::none();
         }
-        if !self.general.features_enabled || self.request.is_some() {
-            self.notice = "Enable AI features and finish the current request first.".into();
+        if self.profiles.cli_discovery_busy() {
+            self.report_request(
+                purpose,
+                TestState::Failed,
+                "Finish or cancel LM Studio model discovery first.",
+            );
+            return Task::none();
+        }
+        if !self.general.features_enabled {
+            self.report_request(purpose, TestState::Failed, "Enable AI features first.");
             return Task::none();
         }
         self.lm_studio_metadata = None;
@@ -5188,7 +5258,11 @@ impl Dialog {
         {
             let installed = ClipboardPolicy::load();
             if installed.problem.is_some() || !installed.ai_allowed {
-                self.notice = "Managed policy blocks AI model discovery.".into();
+                self.report_request(
+                    purpose,
+                    TestState::Failed,
+                    "Managed policy blocks AI model discovery.",
+                );
                 return Task::none();
             }
             let pending = settings.and_then(|settings| {
@@ -5202,7 +5276,7 @@ impl Dialog {
             let pending = match pending {
                 Ok(pending) => pending,
                 Err(error) => {
-                    self.notice = error;
+                    self.report_request(purpose, TestState::Failed, error);
                     return Task::none();
                 }
             };
@@ -5211,10 +5285,14 @@ impl Dialog {
             self.request = Some(Request {
                 ticket,
                 profile: profile.clone(),
-                test_after_discovery: false,
+                purpose,
                 _cancel: pending.cancel,
             });
-            self.notice = "Checking the loaded LM Studio model…".into();
+            self.report_request(
+                purpose,
+                TestState::Running,
+                "Checking the loaded LM Studio model…",
+            );
             return Task::perform(
                 async move {
                     pending
@@ -5235,7 +5313,7 @@ impl Dialog {
             let pending = match local_ai::resolve_policy_auto_model(definition) {
                 Ok(pending) => pending,
                 Err(error) => {
-                    self.notice = error;
+                    self.report_request(purpose, TestState::Failed, error);
                     return Task::none();
                 }
             };
@@ -5244,10 +5322,14 @@ impl Dialog {
             self.request = Some(Request {
                 ticket,
                 profile: profile.clone(),
-                test_after_discovery: false,
+                purpose,
                 _cancel: pending.cancel,
             });
-            self.notice = "Checking the loaded LM Studio model…".into();
+            self.report_request(
+                purpose,
+                TestState::Running,
+                "Checking the loaded LM Studio model…",
+            );
             return Task::perform(
                 async move {
                     pending
@@ -5427,24 +5509,29 @@ impl Dialog {
             });
         match result {
             Ok((profile, test_after_discovery, (reply, cancel))) => {
+                let purpose = if test_after_discovery {
+                    RequestPurpose::DiscoverForTest
+                } else {
+                    purpose
+                };
                 let ticket = self.next_request;
                 self.next_request = self.next_request.wrapping_add(1);
                 self.request = Some(Request {
                     ticket,
                     profile,
-                    test_after_discovery,
+                    purpose,
                     _cancel: cancel,
                 });
-                self.notice = if discover || test_after_discovery {
-                    "Loading models…"
-                } else {
+                let message = if purpose == RequestPurpose::Test {
                     "Testing connection…"
-                }
-                .into();
+                } else {
+                    "Loading models…"
+                };
+                self.report_request(purpose, TestState::Running, message);
                 reply.map(move |result| Message::RequestDone(ticket, result))
             }
             Err(error) => {
-                self.notice = error;
+                self.report_request(purpose, TestState::Failed, error);
                 Task::none()
             }
         }
@@ -5786,9 +5873,16 @@ impl Dialog {
                 }
             }
         };
+        let notice_text = if self.page == Page::Profiles && self.notice.is_empty() {
+            self.profiles
+                .test_result()
+                .map_or("", |result| &result.message)
+        } else {
+            &self.notice
+        };
         let notice = container(
             scrollable(
-                text(self.notice.as_str())
+                text(notice_text)
                     .size(13)
                     .wrapping(text::Wrapping::WordOrGlyph),
             )
@@ -6697,7 +6791,9 @@ mod tests {
         let _ = send(&mut dialog, ProfileMessage::Cli(CliAction::Approve));
         let test = send(&mut dialog, ProfileMessage::Test);
         finish(&mut dialog, test);
-        assert!(dialog.notice.contains("responded successfully"));
+        let result = dialog.profiles.test_result().unwrap();
+        assert_eq!(result.state, profiles::TestState::Passed);
+        assert!(result.message.contains("responded successfully"));
         assert_eq!(
             std::fs::read_to_string(&marker).unwrap(),
             "System prompt:\nReply with exactly OK.\n\nUser prompt:\nConnection test.\n"
@@ -6729,11 +6825,9 @@ mod tests {
         );
         let test = send(&mut reopened, ProfileMessage::Test);
         finish(&mut reopened, test);
-        assert!(
-            reopened.notice.contains("responded successfully"),
-            "{}",
-            reopened.notice
-        );
+        let result = reopened.profiles.test_result().unwrap();
+        assert_eq!(result.state, profiles::TestState::Passed);
+        assert!(result.message.contains("responded successfully"));
         assert_eq!(
             std::fs::read_to_string(&marker).unwrap(),
             "System prompt:\nReply with exactly OK.\n\nUser prompt:\nConnection test.\n"

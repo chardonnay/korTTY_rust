@@ -1815,6 +1815,7 @@ pub(super) struct Editor {
     mlx_models_load: Option<ModelInventory>,
     imported_model_review: Option<imported_model::Review>,
     status: Option<String>,
+    test_result: Option<(Profile, TestResult)>,
     deleting: bool,
     reserved_id: u64,
     wizard: Option<Wizard>,
@@ -1823,6 +1824,19 @@ pub(super) struct Editor {
     cli_review: cli_profile::Review,
     cli_catalog: Option<cli_profile::CatalogState>,
     cli_discovery: Option<cli_profile::DiscoveryState>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TestState {
+    Running,
+    Passed,
+    Failed,
+    Cancelled,
+}
+
+pub(super) struct TestResult {
+    pub(super) state: TestState,
+    pub(super) message: String,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -2266,6 +2280,32 @@ impl Editor {
         self.status = Some(status.into());
     }
 
+    pub(super) fn report_test(&mut self, state: TestState, message: String) {
+        self.test_result = self
+            .selected()
+            .map(|profile| (profile.clone(), TestResult { state, message }));
+    }
+
+    pub(super) fn test_result(&self) -> Option<&TestResult> {
+        let (tested, result) = self.test_result.as_ref()?;
+        (self.selected() == Some(tested)).then_some(result)
+    }
+
+    pub(super) fn clear_stale_test_result(&mut self) {
+        if self.test_result().is_none() {
+            self.test_result = None;
+        }
+    }
+
+    pub(super) fn clear_test_result(&mut self) {
+        self.test_result = None;
+    }
+
+    pub(super) fn testing_profile(&self) -> bool {
+        self.test_result()
+            .is_some_and(|result| result.state == TestState::Running)
+    }
+
     pub(super) fn usage_profile(&self) -> Option<&Profile> {
         self.selected().filter(|profile| {
             self.wizard.is_none()
@@ -2664,6 +2704,7 @@ impl Editor {
         self.cancel_cli_catalog();
         self.cli_discovery = None;
         self.status = None;
+        self.clear_test_result();
         self.deleting = false;
     }
 

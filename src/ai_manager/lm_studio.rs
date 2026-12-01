@@ -90,18 +90,30 @@ impl Dialog {
             return Task::none();
         }
         if let Some(lock) = self.profile_form_lock() {
-            self.notice = lock.into();
+            self.report_request(
+                super::RequestPurpose::Test,
+                super::profiles::TestState::Failed,
+                lock,
+            );
             return Task::none();
         }
         let policy = ClipboardPolicy::load();
         if policy.problem.is_some() || !policy.ai_allowed {
-            self.notice = "Managed policy blocks AI model discovery.".into();
+            self.report_request(
+                super::RequestPurpose::Test,
+                super::profiles::TestState::Failed,
+                "Managed policy blocks AI model discovery.",
+            );
             return Task::none();
         }
         let problem = result.as_ref().err().cloned();
         self.profiles.set_selected_lm_studio_auto(result);
         if let Some(problem) = problem {
-            self.notice = problem;
+            self.report_request(
+                super::RequestPurpose::Test,
+                super::profiles::TestState::Failed,
+                problem,
+            );
             Task::none()
         } else {
             self.request_with_resolution(false, false)
@@ -474,12 +486,12 @@ mod tests {
         let profile = dialog.profiles.selected().unwrap();
         assert_eq!(profile.model, "fixture-preference");
         assert_eq!(profile.effective_model(), "fixture-loaded");
+        let result = dialog.profiles.test_result().unwrap();
+        assert_eq!(result.state, super::super::profiles::TestState::Passed);
         assert!(
-            dialog
-                .notice
-                .contains("Model responded successfully (fixture-loaded)"),
-            "{}",
-            dialog.notice
+            result
+                .message
+                .contains("Model responded successfully (fixture-loaded)")
         );
         worker.join().unwrap();
     }

@@ -517,6 +517,102 @@ fn profile_editor_tabs_from_test_to_save_without_activating_either_action() {
 }
 
 #[test]
+fn profile_test_feedback_tracks_validation_cancellation_and_the_tested_profile() {
+    use std::io::Write;
+
+    use crate::local_ai::test_support::{
+        accept, exclusive_run, fixture_response, listener, request,
+    };
+    use iced::futures::{StreamExt as _, executor::block_on};
+    use profiles::{Field, Message as ProfileMessage, TestState};
+
+    let _exclusive = exclusive_run();
+    let root = crate::snippets::tests::Profile::new();
+    let mut dialog = fixture(&root.0, true);
+    let _ = dialog.update(Message::Page(Page::Profiles));
+    let send = |dialog: &mut Dialog, message| dialog.update(Message::Profiles(message));
+    let _ = send(&mut dialog, ProfileMessage::Add);
+    let id = dialog.profiles.selected().unwrap().id;
+    let _ = send(
+        &mut dialog,
+        ProfileMessage::Edit(Field::Endpoint, "invalid".into()),
+    );
+    let _ = send(&mut dialog, ProfileMessage::Test);
+    assert_eq!(
+        dialog.profiles.test_result().unwrap().state,
+        TestState::Failed
+    );
+
+    let (listener, _) = listener();
+    let endpoint = listener.local_addr().unwrap().to_string();
+    let _ = send(&mut dialog, ProfileMessage::Edit(Field::Endpoint, endpoint));
+    let _ = send(
+        &mut dialog,
+        ProfileMessage::Edit(Field::Model, "model-fixture".into()),
+    );
+    assert!(dialog.profiles.test_result().is_none());
+
+    let finish = |task| {
+        let mut events = iced_runtime::task::into_stream(task).unwrap();
+        let Some(iced_runtime::Action::Output(completed @ Message::RequestDone(..))) =
+            block_on(events.next())
+        else {
+            panic!("expected a test result");
+        };
+        completed
+    };
+    let test = send(&mut dialog, ProfileMessage::Test);
+    assert_eq!(
+        dialog.profiles.test_result().unwrap().state,
+        TestState::Running
+    );
+    let mut stream = accept(&listener);
+    let _ = request(&mut stream);
+    let _ = dialog.update(Message::CancelRequest);
+    drop(stream);
+    let _ = dialog.update(finish(test));
+    assert_eq!(
+        dialog.profiles.test_result().unwrap().state,
+        TestState::Cancelled
+    );
+
+    let test = send(&mut dialog, ProfileMessage::Test);
+    let mut stream = accept(&listener);
+    let _ = request(&mut stream);
+    stream
+        .get_mut()
+        .write_all(fixture_response("200 OK", "", "OK").as_bytes())
+        .unwrap();
+    drop(stream);
+    let _ = dialog.update(finish(test));
+    let result = dialog.profiles.test_result().unwrap();
+    assert_eq!(result.state, TestState::Passed);
+    assert!(result.message.contains("model-fixture"));
+    let _ = send(
+        &mut dialog,
+        ProfileMessage::Section(profiles::Section::Budget),
+    );
+    assert_eq!(
+        dialog.profiles.test_result().unwrap().state,
+        TestState::Passed
+    );
+
+    let test = send(&mut dialog, ProfileMessage::Test);
+    let mut stream = accept(&listener);
+    let _ = request(&mut stream);
+    let _ = send(&mut dialog, ProfileMessage::Select(1));
+    stream
+        .get_mut()
+        .write_all(fixture_response("200 OK", "", "OK").as_bytes())
+        .unwrap();
+    drop(stream);
+    let _ = dialog.update(finish(test));
+    assert!(dialog.profiles.test_result().is_none());
+    let _ = send(&mut dialog, ProfileMessage::Select(id));
+    assert!(dialog.profiles.test_result().is_none());
+}
+
+#[test]
 fn profile_removal_keyboard_review_cancels_or_changes_only_the_draft() {
     let root = crate::snippets::tests::Profile::new();
     let mut dialog = fixture(&root.0, true);
