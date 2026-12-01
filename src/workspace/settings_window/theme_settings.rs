@@ -5,16 +5,18 @@ use std::sync::Arc;
 use iced::font::Weight;
 use iced::widget::image;
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, scrollable, slider, space, text,
-    text_input,
+    button, checkbox, column, container, pick_list, responsive, row, scrollable, slider, space,
+    text, text_input,
 };
 use iced::{Alignment, Color, ContentFit, Element, Font, Length, Task};
 use kortty_terminal::CursorShape;
 
 use crate::profile::{MAX_TERMINAL_FONT, MIN_TERMINAL_FONT};
-use crate::terminal_theme::{AgentPanelColors, CursorStyle, FontFamily, Id, Rgb, Scheme, Themes};
-use crate::terminal_view::ansi_color;
+use crate::terminal_theme::{
+    AgentPanelColors, Appearance, CursorStyle, FontFamily, Id, Rgb, Scheme, Themes,
+};
 use crate::terminal_view::background_image::{AssetId, Images, Prepared};
+use crate::workspace::dialog_design::{self, keyboard_table};
 
 pub(super) mod background;
 pub(super) mod exchange;
@@ -332,6 +334,7 @@ impl Editor {
         preferences: &'a super::WindowSettings,
         images: &'a Images,
         target: Option<&iced::widget::Id>,
+        viewport_height: f32,
     ) -> Element<'a, Edit> {
         let themes = &preferences.themes;
         if let Some(page) = self.exchange.view(themes, target) {
@@ -342,6 +345,7 @@ impl Editor {
                 form,
                 self.background_handle(images, form.background.asset),
                 target,
+                preferences,
             );
         }
         if let Some(theme) = self.deletion.and_then(|id| themes.find(id)) {
@@ -360,7 +364,7 @@ impl Editor {
             .into();
         }
         let selected = themes.selected().and_then(|id| themes.find(id));
-        let mut choices = column![choice("kortty defaults", None, themes.selected())].spacing(2);
+        let mut choices = column![choice("Custom (no profile)", None, themes.selected())];
         for theme in themes.iter() {
             let label = if theme.id.built_in() {
                 format!("{} (built-in)", theme.name)
@@ -370,9 +374,11 @@ impl Editor {
             choices = choices.push(choice(label, Some(theme.id), themes.selected()));
         }
         let list = column![
-            container(scrollable(choices).height(260)).style(container::bordered_box),
-            crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button("Add")
+            container(scrollable(choices).height(Length::Fill))
+                .height(Length::Fill)
+                .style(container::bordered_box),
+            keyboard_table::action_with_id(
+                dialog_design::secondary_action("Add")
                     .width(Length::Fill)
                     .on_press_maybe(themes.can_add().then_some(Edit::New))
                     .into(),
@@ -384,8 +390,8 @@ impl Editor {
                         .unwrap_or(iced::widget::Id::new("settings-theme-add"))
                 ),
             ),
-            crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button("Edit")
+            keyboard_table::action_with_id(
+                dialog_design::secondary_action("Edit")
                     .width(Length::Fill)
                     .on_press_maybe(selected.is_some().then_some(Edit::Modify))
                     .into(),
@@ -398,43 +404,45 @@ impl Editor {
                         .unwrap_or(iced::widget::Id::new("settings-theme-edit"))
                 ),
             ),
-            button("Duplicate").width(Length::Fill).on_press_maybe(
-                (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate)
-            ),
-            button("Delete").width(Length::Fill).on_press_maybe(
-                selected
-                    .is_some_and(|theme| !theme.id.built_in())
-                    .then_some(Edit::Delete)
-            ),
+            dialog_design::secondary_action("Duplicate")
+                .width(Length::Fill)
+                .on_press_maybe(
+                    (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate)
+                ),
+            dialog_design::secondary_action("Delete")
+                .width(Length::Fill)
+                .on_press_maybe(
+                    selected
+                        .is_some_and(|theme| !theme.id.built_in())
+                        .then_some(Edit::Delete)
+                ),
         ]
-        .width(235)
-        .spacing(5);
-        let (name, scheme) = selected.map_or_else(
-            || {
-                (
-                    "kortty",
-                    Scheme {
-                        foreground: Rgb::from_hex(0xDBE3ED),
-                        background: Rgb::from_hex(0x0E1014),
-                        cursor: Rgb::from_hex(0xDBE3ED),
-                        ..Scheme::default()
-                    },
-                )
-            },
-            |theme| (theme.name, theme.scheme),
-        );
-        let size = if themes.apply_font && selected.is_some() {
-            scheme.font_size
-        } else {
-            preferences.terminal_font
-        };
-        let font = preferences.terminal_font_face(selected.map(|theme| theme.scheme));
+        .width(240)
+        .height(Length::Fill)
+        .spacing(6);
+        let scheme = selected.map(|theme| theme.scheme);
+        let name = selected.map_or("kortty", |theme| theme.name);
+        let size = scheme
+            .filter(|_| themes.apply_font)
+            .map_or(preferences.terminal_font, |scheme| scheme.font_size);
+        let font = preferences.terminal_font_face(scheme);
         let mut preview_pane = column![
-            text("Theme Preview").size(16),
-            preview(name, scheme, font, size)
+            heading("Theme Preview", 13.0),
+            preview(
+                name,
+                preferences.terminal_appearance(),
+                font,
+                size,
+                Length::Fill
+            )
         ]
         .spacing(8)
-        .width(Length::Fill);
+        .width(Length::Fill)
+        .height(Length::Fill);
+        if let Some(theme) = selected {
+            let colors = themes.agent_panel_colors(theme.id).unwrap_or_default();
+            preview_pane = preview_pane.push(agent_preview(theme.scheme, colors));
+        }
         let asset = selected.and_then(|theme| themes.background_asset(theme.id));
         if let Some(handle) = self.background_handle(images, asset) {
             preview_pane = preview_pane.push(
@@ -447,16 +455,21 @@ impl Editor {
             preview_pane = preview_pane.push(text("Background image unavailable.").size(12));
         }
         let mut page = column![
-            text("Terminal Themes").size(20),
-            text("Create and manage color themes for the terminal and application.").size(13),
+            heading("Terminal Themes", 14.0),
+            text("Create and manage color themes. Select a theme in the connection settings or Quick Connect dialog.")
+                .size(11)
+                .style(text::secondary),
             checkbox(themes.apply_font)
                 .label("When enabled, applying a theme also changes font family and size.")
+                .size(18)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle(Edit::ApplyFont),
-            row![list, preview_pane].spacing(16),
+            row![list, preview_pane].spacing(16).height(Length::Fill),
             row![
-                button("Import Java Themes…")
+                dialog_design::secondary_action("Import Java Themes…")
                     .on_press(Edit::Java(exchange::Action::Open(exchange::Mode::Import))),
-                button("Export Java Themes…").on_press_maybe(
+                dialog_design::secondary_action("Export Java Themes…").on_press_maybe(
                     themes
                         .iter()
                         .any(|theme| !theme.id.built_in())
@@ -466,7 +479,8 @@ impl Editor {
             .spacing(8)
             .wrap(),
         ]
-        .spacing(12);
+        .spacing(12)
+        .height((viewport_height - 40.0).max(500.0));
         if let Some(notice) = self.exchange.notice() {
             page = page.push(text(notice).size(13));
         }
@@ -478,6 +492,7 @@ impl Editor {
         form: &'a Form,
         background: Option<&image::Handle>,
         target: Option<&iced::widget::Id>,
+        preferences: &super::WindowSettings,
     ) -> Element<'a, Edit> {
         let mut controls = column![
             text(if form.id.is_some() {
@@ -581,11 +596,50 @@ impl Editor {
         );
         row![
             controls,
-            preview(&form.name, scheme, scheme.family.font(), scheme.font_size)
+            preview(
+                &form.name,
+                preferences.colors.appearance(Some(scheme)),
+                scheme.family.font(),
+                scheme.font_size,
+                360.into(),
+            )
         ]
         .spacing(14)
         .into()
     }
+}
+
+fn heading(label: &'static str, size: f32) -> text::Text<'static> {
+    text(label).size(size).font(Font {
+        weight: Weight::Bold,
+        ..Font::DEFAULT
+    })
+}
+
+fn agent_preview(scheme: Scheme, colors: AgentPanelColors) -> Element<'static, Edit> {
+    let [background, border, foreground, _, accent, error] =
+        crate::workspace::terminal_agent::palette::resolved_panel_colors(scheme, colors);
+    let sample = |label, foreground: Rgb, background: Rgb, outline: Option<Rgb>| {
+        container(text(label).size(12).color(foreground.color()))
+            .padding([2, 8])
+            .style(move |_| {
+                let mut border = iced::border::rounded(4);
+                if let Some(outline) = outline {
+                    border = border.width(1).color(outline.color());
+                }
+                container::Style::default()
+                    .background(background.color())
+                    .border(border)
+            })
+    };
+    row![
+        sample("AI BG", foreground, background, Some(border)),
+        sample("AI RUN", background, accent, None),
+        sample("AI ERR", foreground, error, None),
+    ]
+    .spacing(6)
+    .wrap()
+    .into()
 }
 
 fn field<'a>(label: &'static str, widget: impl Into<Element<'a, Edit>>) -> Element<'a, Edit> {
@@ -602,10 +656,14 @@ fn choice<'a>(
 ) -> Element<'a, Edit> {
     button(text(label).size(13))
         .width(Length::Fill)
-        .style(if id == selected {
-            button::primary
-        } else {
-            button::text
+        .padding([4, 8])
+        .style(move |theme, status| {
+            let mut style = button::text(theme, status);
+            if id == selected {
+                style.background = dialog_design::header(theme).background;
+            }
+            style.border.radius = 0.0.into();
+            style
         })
         .on_press(Edit::Select(id))
         .into()
@@ -619,21 +677,54 @@ fn swatch(color: Color, width: f32, height: f32) -> Element<'static, Edit> {
         .into()
 }
 
-fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static, Edit> {
+fn preview(
+    name: &str,
+    appearance: Appearance,
+    font: Font,
+    size: u8,
+    height: Length,
+) -> Element<'static, Edit> {
+    let host = preview_host(name);
+    let terminal = responsive(move |bounds| {
+        scrollable(sample_session(&host, appearance, font, size, bounds.width))
+            .direction(scrollable::Direction::Both {
+                horizontal: scrollable::Scrollbar::default(),
+                vertical: scrollable::Scrollbar::default(),
+            })
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .into()
+    })
+    .height(height);
+    column![
+        terminal,
+        text("Sample session with the selected colors, font and cursor. The 16 ANSI colors come from the Colors tab.")
+            .size(11)
+            .style(text::secondary),
+    ].spacing(6).width(Length::Fill).into()
+}
+
+fn sample_session(
+    host: &str,
+    appearance: Appearance,
+    font: Font,
+    size: u8,
+    width: f32,
+) -> Element<'static, Edit> {
     let bright = Font {
         weight: Weight::Bold,
         ..font
     };
     let size = f32::from(size);
-    let fg = scheme.foreground.color();
-    let bg = scheme.background.color();
+    let fg = appearance.foreground.color();
+    let bg = appearance.background.color();
+    let ansi_color = |index| Rgb::from_bytes(appearance.palette.rgb(index)).color();
     let run = |value: String, color, bold| {
         text(value)
             .size(size)
             .color(color)
             .font(if bold { bright } else { font })
     };
-    let host = preview_host(name);
     let prompt = |command: &str| {
         row![
             run(format!("user@{host}"), ansi_color(10), true),
@@ -649,17 +740,20 @@ fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static,
             run(name.into(), color, true)
         ]
     };
-    let colors = (0..16).fold(row![].spacing(1), |row, index| {
-        row.push(swatch(ansi_color(index), size * 1.22, size))
-    });
-    let (width, height) = match scheme.cursor_style.behavior().0 {
+    let colors =
+        |start| row((start..start + 8).map(|index| swatch(ansi_color(index), size * 1.22, size)));
+    let (cursor_width, cursor_height) = match appearance.cursor_shape {
         CursorShape::Block => (size * 0.61, size),
         CursorShape::Underline => (size * 0.61, 2.0),
         CursorShape::Bar => (2.0, size),
     };
-    let cursor = container(swatch(scheme.cursor.color(), width, height))
-        .height(size)
-        .align_y(Alignment::End);
+    let cursor = container(swatch(
+        appearance.cursor.color(),
+        cursor_width,
+        cursor_height,
+    ))
+    .height(size)
+    .align_y(Alignment::End);
     let sample = column![
         prompt("ls --color -l"),
         file(
@@ -731,22 +825,22 @@ fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static,
             run("SKIP".into(), ansi_color(5), true),
             run(" 3".into(), fg, false)
         ],
-        colors,
+        row![colors(0), colors(8)].spacing(8),
         prompt("").push(cursor),
+        space::horizontal().width((width - 28.0).max(0.0)),
     ]
     .spacing(2)
     .padding([12, 14]);
-    let terminal = scrollable(sample)
-        .direction(scrollable::Direction::Both {
-            horizontal: scrollable::Scrollbar::default(),
-            vertical: scrollable::Scrollbar::default(),
+    container(sample)
+        .style(move |_| {
+            container::Style::default().background(bg).border(
+                iced::border::rounded(6)
+                    .width(1)
+                    .color(Color { a: 0.25, ..fg }),
+            )
         })
-        .height(360)
-        .width(Length::Fill);
-    column![
-        container(terminal).style(move |_| container::Style::default().background(bg)).width(Length::Fill),
-        text("Sample session showing the theme’s colors, font and cursor with the terminal’s 16 ANSI colors.").size(12),
-    ].spacing(6).width(Length::Fill).into()
+        .clip(true)
+        .into()
 }
 
 fn preview_host(name: &str) -> String {

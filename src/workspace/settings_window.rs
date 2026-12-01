@@ -3961,21 +3961,10 @@ impl Workspace {
         let tabs = section_tabs::view(dialog);
         let ui_scale =
             super::ui_font_scale::ratio(self.window_settings.appearance, self.ui_display_size);
-        let page = match dialog.section {
+        let page = move || match dialog.section {
             Section::Font => font_settings_page(dialog, ui_scale),
             Section::Colors => highlighted(dialog, Setting::Colors, color_settings::view(dialog)),
-            Section::Themes => highlighted(
-                dialog,
-                Setting::Themes,
-                dialog
-                    .themes
-                    .view(
-                        &dialog.draft.preferences,
-                        &self.terminal_backgrounds,
-                        dialog.input_target(Setting::Themes, true),
-                    )
-                    .map(move |edit| msg(Message::Theme(id, edit))),
-            ),
+            Section::Themes => unreachable!("Themes uses its viewport height"),
             Section::Appearance => {
                 appearance_settings::view(dialog, self.ui_display_size, ui_scale)
             }
@@ -4020,6 +4009,33 @@ impl Workspace {
                 self.application_update_status(),
             ),
         };
+        let scroll_page = move |page| {
+            scrollable(container(page).width(Length::Fill).padding(20))
+                .id(dialog.page_scroll.clone())
+                .translate_cursor_moves(dialog.section == Section::AgentDesign)
+                .height(Length::Fill)
+                .width(Length::Fill)
+        };
+        let panel = if dialog.section == Section::Themes {
+            container(iced::widget::responsive(move |size| {
+                let page = highlighted(
+                    dialog,
+                    Setting::Themes,
+                    dialog
+                        .themes
+                        .view(
+                            &dialog.draft.preferences,
+                            &self.terminal_backgrounds,
+                            dialog.input_target(Setting::Themes, true),
+                            size.height,
+                        )
+                        .map(move |edit| msg(Message::Theme(id, edit))),
+                );
+                scroll_page(page).into()
+            }))
+        } else {
+            container(scroll_page(page()))
+        };
         let save = dialog
             .folder_picker
             .is_none()
@@ -4056,13 +4072,6 @@ impl Workspace {
             footer
         ]
         .spacing(8);
-        let panel = container(
-            scrollable(container(page).width(Length::Fill).padding(20))
-                .id(dialog.page_scroll.clone())
-                .translate_cursor_moves(dialog.section == Section::AgentDesign)
-                .height(Length::Fill)
-                .width(Length::Fill),
-        );
         let page = column![
             navigation,
             column![

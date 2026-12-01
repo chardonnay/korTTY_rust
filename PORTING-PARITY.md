@@ -37132,3 +37132,70 @@ Fedora ARM64 passed the same 156 targeted tests with zero failures
 and ignores. Development cleanup removed 4.0 GiB. Both Fedora run
 directories and their private mounts were removed.
 [Fedora tests](target/verification/20261201-settings-colors/fedora-geometry/build-and-tests.log) · [Fedora cleanup](target/verification/20261201-settings-colors/fedora-geometry/cleanup.log)
+
+### Windows ARM64 compact color dialog
+
+The final Colors revision `ea003eb` ran in the Windows desktop session
+with a standard token and 125% display scaling. The Color Profile label
+stayed on one line in the 620 × 450 Primer Light form. With a saved
+572 × 224 client size, the custom dialog opened at 572 × 294 and used the
+same bounds after restart. The two captures were 715 × 368 device pixels.
+All three footer actions were visible.
+
+The keyboard applied `#13579B` to Bright Red and Settings Save persisted
+it. Restart restored that slot. Disabling terminal colors made both
+ANSI rows inactive and a pointer click on the disabled swatch left the
+palette closed. After reenabling terminal colors, a pointer click on Use
+applied `#2468AC` to the draft. Settings Cancel retained `#13579B`. The two
+preview processes and the temporary interactive task were stopped.
+[Source and binary identity](target/verification/20261201-settings-colors/windows-final/source.json) · [Compact Settings](target/verification/20261201-settings-colors/windows-final/colors-compact.png) · [Recovered dialog size](target/verification/20261201-settings-colors/windows-final/legacy-height-recovered.png) · [After restart](target/verification/20261201-settings-colors/windows-final/reopened-height.png) · [Disabled swatches](target/verification/20261201-settings-colors/windows-final/disabled-palette-blocked.png) · [Pointer-confirmed draft](target/verification/20261201-settings-colors/windows-final/pointer-used.png) · [Native results](target/verification/20261201-settings-colors/windows-final/native-results.json)
+
+Windows ARM64 passed all 154 Settings tests, the shared color picker test
+and the remembered dialog size test with no failures or ignores.
+Development cleanup removed 5.9 GiB. The private run directory and
+temporary desktop task were absent after cleanup.
+[Windows build and tests](target/verification/20261201-settings-colors/windows-final/build-and-tests.log) · [Windows cleanup](target/verification/20261201-settings-colors/windows-final/cleanup.log)
+
+## December 1 terminal Themes settings
+
+The packaged Java v2.26.0 fixture loaded the built-in Dark Mode theme and
+captured the 1120 × 1080 Normal and 1000 × 960 Primer Light client layouts
+on Apple Silicon. The Rust form uses the same primary order. The
+inventory grows beside the sample with its actions below it. The sample
+keeps its background around the terminal content. The Agent Background,
+Run and Error samples sit below the preview help. The Rust custom
+selection and Java import/export controls remain part of the form. The
+list density, title font, button styling and separate Java theme editor
+layout are outstanding parity items.
+[Java Normal](target/verification/20261201-settings-themes/java-normal/themes.png) · [Rust Normal](target/verification/20261201-settings-themes/rust-normal.png) · [Java Primer Light](target/verification/20261201-settings-themes/java-light/themes.png) · [Rust Primer Light](target/verification/20261201-settings-themes/rust-primer-light.png)
+
+In the Normal fixture, the Settings draft changed Bright Red to
+`#13579B`. Its sample error text changed before Settings Save and retained
+the same rendered color after restart. The Light fixture switched from
+the 13-point global font to the Dark Mode font in the preview and reopened
+with the application preference enabled. In the compact form, opening
+Add from the bottom focused Name. Escape closed the editor without
+adding a theme. Choosing Custom and entering `#234567` for the
+background recolored the preview. Settings Cancel left the saved Dark Mode
+selection and colors in place. All six Apple Silicon preview processes
+exited normally.
+[Unsaved ANSI change](target/verification/20261201-settings-themes/normal-ansi-draft.png) · [ANSI after restart](target/verification/20261201-settings-themes/normal-restart.png) · [Font preference after restart](target/verification/20261201-settings-themes/light-restart.png) · [Compact actions](target/verification/20261201-settings-themes/compact-footer.png) · [New theme field focus](target/verification/20261201-settings-themes/compact-add.png) · [Custom draft](target/verification/20261201-settings-themes/compact-custom-preview.png) · [Mac native results](target/verification/20261201-settings-themes/native-results.json)
+
+Fedora ARM64 exercised the 620 × 450 Primer Light form in separate X11
+and Mutter Wayland sessions. Scrolling exposed the inventory actions, the
+preview help and the Agent samples. Both sessions chose cyan for Bright
+Red, showed it in the preview before Save, and retained it after
+restart. Wayland also exercised Add, entry into the focused Name field
+and Escape, with the saved theme inventory preserved. The runner stopped
+the preview processes after the persistence checks.
+[X11 draft](target/verification/20261201-settings-themes/fedora-arm64/x11-cyan-ansi-draft.png) · [X11 restart](target/verification/20261201-settings-themes/fedora-arm64/x11-restart.png) · [Wayland draft](target/verification/20261201-settings-themes/fedora-arm64/wayland-ansi-draft.png) · [Wayland restart](target/verification/20261201-settings-themes/fedora-arm64/wayland-restart.png) · [Wayland cancellation](target/verification/20261201-settings-themes/fedora-arm64/wayland-compact-after-editor-cancel.png) · [Rendered color checks](target/verification/20261201-settings-themes/preview-pixels.json)
+
+Apple Silicon passed formatting, strict Clippy and all 154 Settings
+tests on the captured source. The private Apple Silicon fixtures and
+development files were removed after verification.
+[Source and binary identity](target/verification/20261201-settings-themes/source.json) · [Apple Silicon checks](target/verification/20261201-settings-themes/mac-verified.log) · [Cleanup](target/verification/20261201-settings-themes/mac-cleanup.log)
+
+Fedora ARM64 passed the same 154 Settings tests with zero failures and
+ignores. Development cleanup removed 3.9 GiB. The private run directory
+and its mounts were removed.
+[Fedora source and binary identity](target/verification/20261201-settings-themes/fedora-arm64/source.json) · [Fedora build and tests](target/verification/20261201-settings-themes/fedora-arm64/build-and-tests.log) · [Fedora cleanup](target/verification/20261201-settings-themes/fedora-arm64/cleanup.log)

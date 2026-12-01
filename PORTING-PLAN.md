@@ -3863,9 +3863,13 @@ All 154 Settings tests and the shared color conversion test passed.
 Windows ARM64 verified the Bright Red custom color dialog, restart
 persistence and Cancel after switching off terminal colors. The same
 source passed all 154 Settings tests. The initial capture showed that the
-Color Profile label needed more room at 125% display scaling. Verification
-of the final layout on Windows ARM64 remains open.
-[Windows desktop results](PORTING-PARITY.md#windows-arm64-colors-and-snippet-editor-settings)
+Color Profile label needed more room at 125% display scaling. The final
+layout kept the label on one line in the compact window. The color dialog
+recovered from a saved 224-pixel height and reopened at the same size
+after restart. Both the keyboard and pointer confirmed a custom color.
+The final revision passed all 154 Settings tests and the two focused
+color picker and dialog geometry tests on Windows ARM64.
+[Earlier Windows desktop results](PORTING-PARITY.md#windows-arm64-colors-and-snippet-editor-settings) · [Final Windows layout](PORTING-PARITY.md#windows-arm64-compact-color-dialog)
 
 On Fedora ARM64, X11 retained the color profile, selection, cursor blink
 and Bright Red override through restart. Mutter Wayland clipped the
@@ -3878,6 +3882,35 @@ Silicon reopened the color dialog at a stable size with a 224-pixel height
 seeded in its remembered geometry. Fedora ARM64 and Apple Silicon each
 passed 156 targeted tests on the final source.
 [Fedora desktop comparison](PORTING-PARITY.md#fedora-arm64-colors-settings)
+
+#### December 1 terminal Themes settings
+
+The theme inventory and adjacent sample now grow with the Settings
+viewport. The Add, Edit, Duplicate and Delete actions remain below the
+inventory, with Java import and export following the list. The preview
+uses the open Settings draft's color profile, cursor and ANSI overrides.
+It updates after a Colors change before Settings Save and previews the
+custom terminal colors when no profile is selected. The Agent background,
+Run and error samples display the selected theme's resolved Agent colors.
+
+The packaged Java comparison and the Apple Silicon Normal and Primer
+Light captures cover the same client sizes. An unsaved ANSI change
+recolored the preview, and Save kept it through restart. Primer Light
+reopened with the selected font preference. Both Fedora backends reached
+the palette and theme actions at 620 × 450 and retained their ANSI changes
+after restart. The exact inventory styling, title fonts and separate Java
+theme editor layout remain open under V2.
+Apple Silicon and Fedora ARM64 each passed all 154 Settings tests on the
+Themes revision. Windows ARM64 verification of this revision is pending.
+[Java comparison and native results](PORTING-PARITY.md#december-1-terminal-themes-settings)
+
+The packaged New Theme dialog opens as an owned 520 × 740 form. Its
+scrollable body orders name, font family, editable font size, the three
+terminal colors, cursor style and six Agent colors. Save and Cancel stay
+in the footer. The native editor still appears inline, uses a font size
+slider and exposes hex fields in place of swatches. Match the owned
+dialog and retain the existing preview, image and Settings draft behavior.
+[Java Normal New Theme](target/verification/20261201-settings-themes/java-normal/new-theme.png) · [Java Primer Light New Theme](target/verification/20261201-settings-themes/java-light/new-theme.png) · [Current native editor](target/verification/20261201-settings-themes/compact-add.png)
 
 #### Other Settings pages
 
