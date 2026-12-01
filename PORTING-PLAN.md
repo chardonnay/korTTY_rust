@@ -1,6 +1,6 @@
 # Remaining Java-to-Rust porting plan
 
-Reviewed against the porting worktree on 2026-11-29. The agreed scope is in
+Reviewed against the porting worktree on 2026-12-01. The agreed scope is in
 [HANDOFF.md](HANDOFF.md). The [parity record](PORTING-PARITY.md) identifies the
 revisions, environments and results of completed checks. Raw logs and images
 under `target/verification/` are local to the producing checkout. Older artifact
@@ -8,43 +8,63 @@ paths shown as code identify files to retrieve onto this desktop when needed.
 
 ## Current result and actionable backlog
 
-**Parity is partial.** The references are Java v2.26.0 (`b235d91f2035`) and
-the independent SithTermFX v1.2.7 (`8b02de38b7c6`). On November 29 this
-Apple Silicon worktree, based on `8e7c29fe8c9c`, recorded **5,441 passed,
-0 failed and 245 ignored** across 90 Cargo targets with test summaries,
-using four test threads. Strict workspace Clippy passed. This plan review
-matched all 2,886 files in the tested-source manifest to the working tree.
-[macOS results and source manifest](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
+**The port is partially complete.** This checkpoint follows PR #43
+(`6bc071cd05fa`). The reference tags resolve to Java v2.26.0
+(`b235d91f2035`) and SithTermFX v1.2.7 (`8b02de38b7c6`).
+
+| Source and platform | Verification |
+| --- | --- |
+| November 30, Apple Silicon, 2,911-file snapshot | 5,472 workspace tests passed, zero failed, 247 ignored. Formatting, documentation tests and strict workspace Clippy passed. [macOS workspace run](#ansi-home-and-end-keypad-modes) |
+| December 1, Windows ARM64, 2,947-file snapshot | 5,346 workspace tests passed under a standard account, zero failed, 105 ignored. All eleven earlier failures passed, including both SFTP cases. Formatting, documentation tests, strict workspace Clippy, release build and portable ZIP verification passed. [Windows workspace run](#december-1-windows-arm64-ai-manager-and-editor-recheck) |
+| December 1, later Scheduler changes, Apple Silicon and Windows ARM64 | The Scheduler suite passed 325 tests on Mac and 326 on Windows. The six shared web tests passed on each. Both desktops exercised per-start lookup, model tools and later Swarm rounds in detached and hosted layouts with private provider fixtures. Four Windows Swarm runs used twelve real pinned SSH sessions. [Scheduler runtime results](#scheduler-web-review-during-a-run) |
+| December 1, PR preparation, Apple Silicon, product commit `e04871e52505` | 380 tests passed across the terminal (299), jobs (45) and diagram (36) crates, with zero failures or ignores. Workspace formatting and strict Clippy for all targets in those three crates passed. [Commands and results](PORTING-PARITY.md#december-1-porting-checkpoint) |
+
+A full run of the final source and native Linux desktop results for the
+latest Scheduler changes are still due. The last common macOS, Windows and
+Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
 
 <a id="confirmed-implementation-work"></a>
 
-### Remaining implementation
+### Remaining implementation and focused acceptance
 
-These differences can be traced to specific controls, inputs or tagged Java
-fixtures. The field and workflow audits below can reveal further gaps.
-
-| Priority | Confirmed difference | Completion check |
+| Priority | What the source comparison establishes | Next deliverable |
 | --- | --- | --- |
-| 1. SSH Tunnel Editor | Java treats `[::1]` as loopback. The Rust bind field accepts bare `::1` and rejects the bracketed spelling. For a supported non-loopback address Java emphasizes the warning in orange and wraps it at 320 logical pixels. Rust renders ordinary label text with no warning-specific width. | Accept both IPv6 loopback spellings as the same endpoint. Compare the warning on Local, Remote and Dynamic drafts in Normal and minimum Primer Light. Keep the listener review and the separate child and parent saves. [Java bind rules](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/core/SshTunnelManager.java#L233-L248) · [Java warning](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TunnelEditDialog.java#L117-L122) · [Rust editor](src/connection_window/tunnels/editor.rs) |
-| 1. Connection Editor and remaining primary dialogs | Paired macOS captures still show differences in checkbox, radio and spinner appearance and compact Primer Light spacing. The native accessibility tree does not expose the tested Rust form controls individually. | Correct the observed control styles and spacing. Expose names, roles, values and focus for the tested controls and verify them with VoiceOver. Compare the remaining Settings, AI Manager, Connection Manager, Quick Connect and Scheduler pages at matching sizes before assigning further fixes. [Paired geometry checks](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch) · [Dialog inventory](#gui-dialog-design-parity) |
-| 2. Scheduler and Java import | Java runs an ordinary recorded command once per selected SSH connection, with a recorder per target. Rust limits virtual-terminal recording to one target. Its importer omits a PTY-enabled command with two explicit targets or a group resolving to two. | Support separate recordings and journals per target. Restore a tagged two-target job disabled, review its routes, run it and replay both recordings independently. Repeat with a group and a second restore. [Java runner](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L166-L185) · [Rust validation](src/scheduler_window.rs) · [Importer and omission tests](src/profile_backup/java_scheduler.rs) |
-| 3. AI Chat diagrams | The tagged Java renderer test uses a simple Mermaid architecture diagram with one group and a database service inside it. The Rust parser rejects the group declaration and group membership, so Chat falls back to source for this fixture. | Add single-level grouping to the native diagram scene for this reference case. Render the chat block and check that the exported SVG retains both labels and places the service inside its group. [Java fixture](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/test/java/de/kortty/core/MermaidRenderServiceSmoke.java#L237-L254) · [Rust parser](crates/diagram/src/mermaid/structured.rs) · [Chat preview](src/workspace/terminal_ai/visual_blocks.rs) |
+| 1. Settings and primary dialogs | Java registers 21 Settings sections and Rust registers 18. Resources, Privacy, Language and Translation are separate Java tabs. Rust includes Agent Design. The port keeps its English UI, maps JVM resources to native controls and treats telemetry as a product decision. | First compare the deeper Settings pages and conditional AI Manager controls at matching sizes. Fix the remaining grouping, spacing, keyboard bindings and footer reachability. Continue with the Connection Manager and its editor, Quick Connect and Scheduler. Check visible focus, Save, Cancel and restart in hosted and detached layouts. [Rust Settings sections](src/workspace/settings_window.rs) · [Java comparison and section dispositions](#gui-dialog-design-parity) |
+| 2. Java backup and Scheduler migration | The Rust importer recognizes all 15 action types in Java v2.26.0. Execution options, target identities and imported job adoption still limit which combinations can run. Rust reports an omission for a job that disables host-key verification. | Compare the remaining option combinations using tagged backups on fresh and populated profiles. Record which settings can be adopted, which need a native implementation and which are deliberately omitted. Exercise approved protected transfers with the deployed helper. [Java action types](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobActionType.java) · [Rust importer](src/profile_backup/java_scheduler.rs) · [Field and identity audit](#remaining-field-and-identity-audit) |
+| 3. Scheduler Action and Journal | Per-start lookup, model-tool calls and later Swarm rounds now have separate request, excerpt and command decisions. Protected transfers, imported actions, automation journals and webhooks have distinct forms and execution paths. | Finish the desktop comparison of those forms, webhook and outcome notices. Check the remaining automatic web settings on Windows, then run the configuration and runtime flows on native Wayland and X11. Qualify an actual configured web provider. [Action controls](#scheduler-action-source-and-execution-controls) · [Automatic web settings](#scheduler-action-automatic-web-lookup-accessibility) · [Runtime reviews](#scheduler-web-review-during-a-run) |
 
-**First unverified keyboard case.** The parent Connection Editor already handles
-rapid Tab followed by activation. The tunnel child schedules focus movement
-after Tab, and its widget tests wait for that movement before sending the next
-key. A stale-focus failure in the child has yet to be observed. The next Mac
-check exercises both footer directions and verifies which action reaches disk.
-[Tunnel child test procedure](#tunnel-editor-rapid-keyboard-input)
+Clean Quit now retains eligible file tabs in the final session snapshot.
+The macOS and Windows ARM64 desktops verified the reopened Editor, tab
+order and active terminal after regular Quit, Save and close, and Discard
+and close. Canceling Quit preserved the draft and the running shells.
+[macOS session restore](#macos-close-cancellation-and-restart-after-transfer) · [Windows ARM64 session restore](#windows-arm64-close-decisions-and-restart-after-transfer)
+
+Closing the last Windows ARM64 window with Alt+F4 now also preserves the
+Editor tab through automatic restart. The desktop verified the save,
+discard and cancellation decisions on this exit path.
+[Final-window checks](#windows-arm64-restart-after-closing-the-final-window)
+
+The SSH Tunnel Editor accepts both IPv6 loopback spellings, shows a bounded
+orange warning for exposed listeners and applies Tab focus before the next
+event. The tunnel list and editor now expose their state and draft actions to
+the macOS Accessibility API. [Tunnel Editor results](#tunnel-editor-bind-warning-and-rapid-keyboard-input)
+
+Chat renders the tagged Java Mermaid architecture fixture and opens the
+same source in the Diagram window for SVG export.
+[Mermaid architecture results](#mermaid-architecture-groups-in-chat)
+
+The macOS Scheduler desktop restored and ran both a two-target Java PTY job
+and a group job. A second restore preserved both completed runs, their
+recordings and their Session Journals. [Scheduler desktop results](#scheduler-multi-target-recordings)
 
 ### Implemented workflows with open acceptance
 
 | Area | What remains to establish |
 | --- | --- |
-| AI, knowledge stores and the editor | Exercise configured providers and signed local runtimes through setup, inference, cancellation and restart. Check knowledge recovery with larger corpora. In the native editor, verify class, function, variable and placeholder jumps after edits, and verify diagram source jumps and whole-scene export after zoom. The editor's agreed scope permits a reduced feature set. [AI Manager cases](#remaining-ai-manager-native-cases) · [Editor and diagrams](#editor-snippets-and-diagrams) |
-| Migration, SFTP and Scheduler | Mixed Java backups already restore and replay on fresh and colliding profiles. Classify remaining fields and action combinations against tagged examples. Exercise deployed recurring transfers into protected folders, application interruption and restart, and renewed approval after a receiver changes. [Field and identity audit](#remaining-field-and-identity-audit) · [Transfer contracts](#file-operation-contracts-to-preserve) |
-| Terminal and desktop integration | All 21 emulations exist. Complete the per-profile software comparison with SithTermFX for keys, replies, character sets, modes and resize/reflow. Desktop gates include notification activation of the intended pane, moving panes between windows, journal and recording playback, and native Wayland and X11 separately. [Native acceptance gates V1–V5](#native-acceptance-and-release-gates) |
-| Release | Resolve the recorded dependency findings, complete independent SSH review and packaged isolation, then qualify one revision across the target desktops. Installation, upgrade, removal, macOS signing/notarization and startup, memory and input-latency measurements remain open. [Release gates V6–V7](#native-acceptance-and-release-gates) |
+| AI, knowledge stores and the editor | Exercise configured providers, outstanding signed-runtime and Qdrant recovery cases, and larger corpora. Repeat the Apple Silicon outline, diagram zoom/source jump, whole-scene export and combined PDF checks on the remaining desktops and applicable languages. [AI Manager cases](#remaining-ai-manager-native-cases) · [Native outline jumps](#native-outline-jumps-after-edits) · [Diagram exports](#native-diagram-zoom-source-links-and-full-scene-exports) · [Combined PDF](#native-combined-analysis-pdf-export) |
+| Migration, SFTP and Scheduler | Mixed Java backups already restore and replay on fresh and colliding profiles. Check tagged examples for receivers that require ownership, permissions or extended ACLs outside the supported upload rules. Define how to preserve that metadata and recover an interrupted replacement for each required case. Exercise recurring transfers into protected folders, application interruption and renewed approval after a receiver changes. [Field and identity audit](#remaining-field-and-identity-audit) · [Transfer contracts](#file-operation-contracts-to-preserve) |
+| Terminal and desktop integration | All 21 emulations exist. Complete the remaining per-profile SithTermFX comparisons for keys, replies, character sets, modes and resize/reflow. Mac and Windows verified selected tab transfers, blocked broadcast, notification targeting and restart. Complete the remaining desktop cases, journal and recording playback, and native Wayland and X11 separately. [Native acceptance gates V1–V5](#native-acceptance-and-release-gates) |
+| Release | Resolve the recorded `crypto-bigint` and OpenPGP RSA findings, complete independent SSH review and verify packaged isolation on macOS Intel and Windows x64. Qualify one revision across the target desktops, including install, upgrade, removal, macOS signing and notarization. Measure startup, idle memory and p95 input latency against Java on the same host, including the 5K Mac case. [Release gates V6–V7](#native-acceptance-and-release-gates) |
 
 Remaining UI comparisons also cover main menus and toolbars, window ownership,
 hosted and detached tools, and focus after reopening. Full Monaco editing
@@ -58,8 +78,11 @@ The latest live SSH regression also rejected stale approvals. The native GUI run
 used a loopback model. Configured-provider qualification remains open.
 [Native same-pane evidence](PORTING-PARITY.md#november-29-requested-same-pane-run-ask-and-planning-verification) · [Latest live regression](target/verification/20261129-connection-editor-batched-focus/live-concurrent-run-ask-planning.log)
 
-The user deferred all Windows tests until the desktop is available again,
-along with tests on real IBM/HP systems and physical serial equipment.
+The Windows AI Manager and Editor recheck covers the four corrected test
+assumptions, the five layout and focus cases, and both SFTP cases. The
+interactive desktop run also exercised runtime actions and Editor focus.
+[Windows recheck](#december-1-windows-arm64-ai-manager-and-editor-recheck) · [Desktop follow-up](#windows-arm64-fixture-and-layout-follow-up)
+Tests on real IBM/HP systems and physical serial equipment remain deferred.
 Both Mosh modes remain outside scope. [Scope and recorded decisions](#scope-and-recorded-decisions)
 
 <details>
@@ -109,7 +132,7 @@ widget regressions and native Normal/compact Light checks verify Save, selector
 and color-child precedence, footer Discard, invalid Name and persisted values
 after full app restarts. Inactive checkbox text/icons and color swatches are muted,
 including shared serial options in Quick Connect. Other control skins, initial
-focus, conditional forms, native AX and dialog contexts/sizes/platforms remain open.
+focus and conditional forms remain open across the other dialog sizes and platforms.
 The Window Geometry page now uses the reference label sizes and grid alignment
 and mutes its disabled maximize checkbox. Fresh Java and Rust Normal/compact
 Light checks cover source switching, forward keyboard traversal, invalid width,
@@ -120,8 +143,7 @@ unintended Discard or Save. Connection Editor Tab now moves focus immediately
 before another key in the same batch. Native Normal and minimum Light checks
 verify reverse-Tab/Space, separate Discard/Save and retained values after full
 restarts; eight disk checkpoints preserve unrelated fields and empty approvals.
-Exact control skins, Light vertical metrics and native absolute-position/
-accessibility claims remain open.
+Exact control styling, Light vertical spacing and absolute window placement remain open.
 [Latest immediate keyboard focus and workspace checks](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
 [Latest geometry and window-launch checks](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch)
 [Latest default Enter, inactive controls and workspace checks](PORTING-PARITY.md#november-29-connection-editor-default-enter-and-inactive-controls)
@@ -166,9 +188,12 @@ Three further ordinary regressions cover fresh installed target/jump server rule
 
 ### Current test availability
 
-Run every macOS check, including new GUI designs, on this Apple Silicon desktop.
-The user deferred all Windows testing while the test desktop is reinstalled.
-Resume Windows ARM64 checks once the user makes the test desktop available.
+Use this Apple Silicon desktop for macOS checks, including new GUI designs.
+The reinstalled Windows ARM64 desktop is available for native checks.
+The December 1 test scope excludes accessibility tests on every platform.
+The native GUI comparisons cover visible layout, ordinary keyboard and
+pointer input, focus, draft retention and execution. Earlier screen-reader
+results are historical. [Repository test instructions](AGENTS.md)
 Earlier Windows comparisons retain their original scope and revision.
 The November 27 quit-ordering verification also recorded a default-thread
 serial-journal reconnect failure and three passing unchanged isolated retries.
@@ -177,40 +202,2093 @@ thread count when comparing the final workspace results.
 Track native Wayland and X11 separately. Real IBM/HP systems and physical serial
 equipment remain user-deferred.
 
+#### Windows ARM64 checks on the merged November 29 tree
+
+The native Windows run used the exact PR #43 merge commit `6bc071cd05fa`,
+Windows build 26300, Rust 1.100.1 on `aarch64-pc-windows-msvc`, and four test
+threads. The checks ran through SSH on the reinstalled desktop.
+
+| Check | Result |
+| --- | --- |
+| Workspace formatting | Passed. |
+| Strict workspace Clippy, all targets | Failed with two unused imports and one unused test method on Windows. |
+| Workspace tests, all targets | 5,279 passed, 11 failed, and 104 ignored across 75 harness summaries. All test targets ran despite the reported failures. |
+| Workspace documentation tests | 1 passed, 0 failed, and 0 ignored across 15 harness summaries. |
+| Native release and portable ZIP | The static-CRT release and ZIP staging passed. The package checksum, three ARM64 executables, application license, and packaged CLI startup passed on the verification retry. The CLI reported `kortty-cli 0.1.0 (protocol 1)`. |
+
+The release ZIP is 43,204,946 bytes. Its SHA-256 is
+`b96c17226599bb4454194b0894b5c166aba2ac652a0f745004637015d00d291d`.
+The follow-up below supersedes this ZIP and sidecar.
+The full test names, exit codes, and package details are in the local
+[verification record](target/verification/20261129-windows-arm64-6bc071c/verified-results.json).
+[Raw Windows log](target/verification/20261129-windows-arm64-6bc071c/windows.log)
+
+- The two Terminal Agent diagnostics imports and the saved temporary-key
+  test helper now use their callers' Unix gate.
+  [Diagnostics imports](src/workspace/terminal_agent/flow/tests/diagnostics.rs#L2) · [Test helper](src/workspace/profile_tools/connection_manager_tests.rs#L237)
+- The Scheduler key and SSH logging fixtures formerly used Unix-style paths.
+  Both now use native absolute paths so the Windows checks reach the intended
+  controls.
+  [Scheduler fixture](src/scheduler_window/view/layout_tests.rs#L86) · [SSH fixture](src/ssh_dialog/keyboard_tests.rs#L238)
+- Both SFTP draft-replacement tests pass in the standard-user repeat. The
+  elevated SSH token gave fixture files the Administrators SID as owner,
+  and the reviewed-tree ownership check rejected them.
+  [Ownership probe](target/verification/20261129-windows-arm64-6bc071c/owner-probe.json) · [Standard-user repeat](#november-30-standard-user-repeat)
+- The seven AI Manager and Editor failures were resolved by correcting Hub
+  scroll and CLI Discovery fixture assumptions, making runtime actions and
+  the Editor close review reachable, and fixing the setup for three Editor
+  focus regressions.
+  [Fixture and layout follow-up](#windows-arm64-fixture-and-layout-follow-up)
+
+Broader interactive GUI acceptance, packaged SSH isolation, clean MSI
+installation, upgrade and removal remain open.
+[Native acceptance and release gates](#native-acceptance-and-release-gates)
+
+#### Windows ARM64 Clippy and test follow-up
+
+The follow-up used `6bc071cd05fa` with two `#[cfg(unix)]` additions in test
+code. Windows ARM64 ran Rust 1.100.1 with four test threads for the full suite.
+Formatting, strict workspace Clippy and documentation tests passed. The
+elevated SSH workspace run reported 5,279 passed, 11 failed and 104 ignored
+across 75 harness summaries. Its failed test names match the baseline.
+
+The native release build passed. The ZIP check verified its checksum,
+the ARM64 machine type and build hashes of all three packaged executables,
+the application license, and the extracted CLI reporting protocol 1.
+That ZIP was 43,204,949 bytes. Its SHA-256 was
+`2d0c4572acd6a27df194ef154aa08c398a71e12b8947d855c19bbdc70d6e2dad`.
+The fixture and layout follow-up below supersedes that package.
+
+| Failures from the elevated run | Diagnosis at the time |
+| --- | --- |
+| Scheduler key and SSH logging keyboard fixtures (2) | A native Rust probe confirmed that both Unix-style fixture paths fail `Path::is_absolute()` on Windows. Use absolute paths under the test scratch directory and repeat the keyboard flows. [Native path probe](target/verification/20261129-windows-arm64-clippy-recheck/path-probe.log) |
+| CLI Discovery keyboard test (1) | The fixture name `native-lms-fixture` lacks the `.exe` suffix required by Windows native path validation when preparing a reviewed load. Use the platform executable suffix in the fixture and repeat the picker and Back/Load checks. [Fixture](src/ai_manager/profiles/cli_profile/discovery/keyboard_tests.rs#L56) · [Windows path validation](src/private_files/executable.rs#L14) |
+| Hugging Face Hub scroll test (1) | It requires a nonzero horizontal offset in both viewports, including 1,120 pixels. Windows omits the MLX Format column, leaving a 1,089-pixel table. Exercise horizontal retention in a viewport narrower than the Windows table and test the wide viewport separately. [Table widths](src/ai_manager/local/huggingface/browser.rs#L132) · [Scroll assertion](src/ai_manager/local/huggingface/browser/scroll_tests.rs#L180) |
+| AI Manager runtime actions and Editor widgets (5) | The compact runtime action reached below its clip rectangle. The Editor draft was 45.1 pixels high against the 54-pixel minimum. Three other Editor tests could not observe the expected completion item or AI controls. Repeat these layouts on the interactive Windows desktop and compare the visible controls, focus and clipping with the widget harness. |
+| SFTP draft replacement (2) | Both tests passed in a native rebuild from the same source archive using a disposable standard account and one test thread. The standard token owned its fixture files. The elevated run used the Administrators owner and was rejected by the reviewed-tree check. Use a standard token for the Windows acceptance run and keep the existing ownership guard. [Standard-user SFTP log](target/verification/20261129-windows-arm64-clippy-recheck/standard-sftp.log) |
+
+[Verification record](target/verification/20261129-windows-arm64-clippy-recheck/verified-results.json) · [Windows workspace and Clippy log](target/verification/20261129-windows-arm64-clippy-recheck/windows.log)
+
+#### Windows ARM64 fixture and layout follow-up
+
+The baseline failures covered four cross-platform test assumptions, five
+AI Manager and Editor regressions, and two SFTP ownership cases. The
+four fixture corrections make the tests reach the same controls on Windows
+and macOS.
+
+##### Cross-platform test assumptions
+
+| Case | Correction and regression behavior |
+| --- | --- |
+| Scheduler key fixture | The keyboard test uses a native absolute key path under its scratch directory. [Fixture](src/scheduler_window/view/layout_tests.rs) |
+| SSH logging fixture | The keyboard test uses a native absolute log directory and still checks the separate Connect action. [Fixture](src/ssh_dialog/keyboard_tests.rs) |
+| CLI Discovery fixture | The executable name uses the platform suffix so keyboard navigation reaches the reviewed Load action on Windows. [Fixture](src/ai_manager/profiles/cli_profile/discovery/keyboard_tests.rs) |
+| Hugging Face Hub viewport fixture | The narrow viewport checks horizontal scroll retention, the wide viewport checks a zero horizontal offset, and both check continued vertical scrolling. [Fixture](src/ai_manager/local/huggingface/browser/scroll_tests.rs) |
+
+##### AI Manager and Editor layout and focus
+
+Two regressions exposed clipped controls or content at compact sizes. The
+three Editor focus tests use the saved-project path conversion to open a
+valid Windows drive path before exercising the focus behavior.
+
+| Case | Correction and regression behavior |
+| --- | --- |
+| AI Manager runtime review | The description, policy and progress scroll above a fixed action row. The compact regression checks action visibility and Tab traversal when ready, denied by policy, busy or read-only. [Implementation](src/ai_manager/local/online.rs) · [Regression](src/ai_manager/local/child_navigation_tests.rs) |
+| Editor AI access and focus | Changing AI access keeps the current document or Find field focused. The fixture verifies that the document opened. [Regression](src/workspace/project_access/local_files/save_focus_tests.rs#L68) |
+| Editor Lua completion and focus | The fixture opens a valid native document path. Dismissing completion returns focus to the document and preserves a later focus choice in Find. [Regression](src/workspace/project_access/local_files/save_focus_tests.rs#L237) |
+| Editor focus after Save | The fixture opens a valid native document path. Asynchronous Save preserves document focus and respects a later Tab choice. [Regression](src/workspace/project_access/local_files/save_focus_tests.rs#L356) |
+| Hosted Editor close review | The compact heading and path label leave room for the draft, decision buttons and status. The layout regression checks four viewport sizes, both Normal and Primer Light, and the failed-save state. [Implementation](src/editor_window.rs) · [Regression](src/workspace/project_access/local_files.rs) |
+
+##### SFTP draft replacement under a standard account
+
+Both tests require the running user to own the fixture files. The elevated
+November 29 run assigned the local Administrators group as owner. The
+standard-account run verifies user ownership before executing the SFTP
+protocol and late-conflict tests with the existing ownership guard.
+[Elevated run diagnosis](#windows-arm64-clippy-and-test-follow-up) · [Standard-account SFTP rerun](target/verification/20261129-windows-arm64-clippy-recheck/standard-sftp.log)
+
+The nine targeted regressions passed on Windows ARM64 and Apple Silicon.
+The Mac also passed 21 tests from adjacent AI Manager and Editor modules.
+[macOS focused log](target/verification/20261129-windows-arm64-editor-followup/macos-focused.log) · [macOS adjacent tests](target/verification/20261129-windows-arm64-editor-followup/macos-neighboring.log)
+
+On November 30 the native Windows desktop repeated the layout checks with the
+portable ARM64 executable from the accessibility snapshot below. The runtime
+review at 420 × 188 client pixels kept all three actions visible. Tab reached
+Cancel and the review closed without starting an installation. The hosted Lua
+Editor showed the completion and returned focus to the document on dismissal.
+Ctrl+S wrote the fixture and the next input reached the same document. At
+520 × 280 client pixels the close review retained the draft and all three
+decisions. A separate writer changed the fixture and Save and close reported
+the conflict without closing. The full error remained visible. Discard and
+close preserved the separate writer's exact bytes. Both private desktop
+processes exited and their task and scratch files were removed.
+[Runtime focus](target/verification/20261130-windows-arm64-layout-desktop/desktop-13.png) · [Editor focus after Save](target/verification/20261130-windows-arm64-layout-desktop/editor/desktop-14.png) · [Minimum Editor conflict](target/verification/20261130-windows-arm64-layout-desktop/editor/desktop-21.png) · [Save receipt](target/verification/20261130-windows-arm64-layout-desktop/editor/writer-receipt.json) · [Discard and cleanup receipt](target/verification/20261130-windows-arm64-layout-desktop/cleanup.json)
+
+The November 29 Windows run used base `6bc071cd05fa` with Rust patch SHA-256
+`ce22d9d1b9dab6390e872772b2485615be6dbf943631d48b17d7515362078992`.
+It ran native Rust 1.100.1 on Windows build 26300 and verified the disposable
+standard account's ownership of its fixture files. Development tests and
+Clippy used Rust's `rust-lld`. The release used the default MSVC linker.
+Formatting and strict workspace Clippy passed. Across 75 workspace test
+harnesses, **5,288 passed, 2 failed and 104 were ignored** with four test
+threads. All 11 tests that failed in the elevated run passed, including both
+SFTP draft replacement cases. The documentation tests reported one pass
+and zero failures across 15 harnesses.
+
+The two new failures occurred in Terminal Agent. The short side log missed
+the End-key action. The shortcut test timed out waiting for the shell prompt
+after forwarding a literal command. Both tests passed three isolated repeats
+from the same executable with one test thread. The conditions behind the
+parallel failures remain unverified. Repeating the entire `kortty` test
+binary with one thread passed both Terminal Agent cases and reported
+4,611 passed, 1 failed and 98 ignored. The saved-shell journal test observed
+input capture disabled after attachment when the fixture expected it enabled.
+That case passed in the four-thread run and in three isolated repeats. The
+terminal actor could acknowledge attachment before publishing the input-capture
+state read by the UI and keyboard path. It now publishes that state before
+acknowledging either attachment or detachment. Both Terminal Agent cases
+passed in the November 30 parallel repeat. Their earlier failure conditions
+remain unverified.
+[Windows workspace log](target/verification/20261129-windows-arm64-editor-followup/windows.log) · [Isolated repeats](target/verification/20261129-windows-arm64-editor-followup/terminal-agent-replay.log)
+[Single-thread replay](target/verification/20261129-windows-arm64-editor-followup/workspace-bin-replay.log) · [Journal repeats](target/verification/20261129-windows-arm64-editor-followup/windows-journal-replay.log)
+
+On November 30 Apple Silicon passed all 15 focused cases on the updated
+source. The 15 include the nine requested regressions, both Terminal Agent
+cases, the saved-shell journal integration test and three journal actor tests.
+The saved-shell journal and short side log also passed ten additional
+paired runs.
+[Focused log](target/verification/20261130-windows-arm64-standard-86b0cc063/macos-focused.log) · [Repeat log](target/verification/20261130-windows-arm64-standard-86b0cc063/macos-repeats.log)
+
+The November 29 native release build and portable ZIP passed. The ZIP contains
+the three ARM64 executables with the same hashes as the build, and the extracted
+CLI reports setup protocol 1. The license and archive checksum also match.
+The ZIP measured 43,222,633 bytes with SHA-256
+`50af46df5aa877b83d32b118687e56629b40bf8bf0fe8b7ddc5f6613ac490be3`.
+[Verification record](target/verification/20261129-windows-arm64-editor-followup/verified-results.json)
+
+##### November 30 standard-user repeat
+
+The updated working tree used base `6bc071cd05fa`, tracked-source patch SHA-256
+`783a6aa27ba2a1785f6ed6384731b79ff95774bf5dbf0a24f730050415a34f67`
+and the three additional sources listed in the snapshot record. The native
+compiler was Rust 1.100.1 for `aarch64-pc-windows-msvc` on Windows 11 Pro build
+26300. The runner verified that the temporary account had a standard token
+and owned its test directory. Formatting and strict workspace Clippy passed.
+The four-thread workspace suite reported **5,294 passed, 0 failed and 104
+ignored** across 75 harnesses. All nine targeted regressions, both SFTP draft
+replacement tests and all three earlier intermittent cases passed in that
+run. The documentation tests recorded one pass and zero failures across 15
+harnesses.
+[Tested source snapshot](target/verification/20261130-windows-arm64-standard-86b0cc063/source.json) · [Verification record](target/verification/20261130-windows-arm64-standard-86b0cc063/verified-results.json) · [Windows log](target/verification/20261130-windows-arm64-standard-86b0cc063/windows.log)
+
+The native release build used the default MSVC linker. The portable ZIP
+contains three ARM64 executables whose hashes match the build, plus the
+project license. The extracted CLI returned protocol 1. The archive is
+44,260,499 bytes with SHA-256
+`cab105fc6182c93324a2e3c8b88dc837bc0c95901eb8b7fb05b85cfe9f182271`.
+The current-worktree package below supersedes this archive.
+
+The runner removed the copied source, build caches, test directory, task and
+account. Windows still holds the profile from this run and one previous
+test profile open. Both accounts are absent. Profile removal remains pending
+because the Windows desktop has an active console session.
+[Run cleanup](target/verification/20261130-windows-arm64-standard-86b0cc063/cleanup.json) · [Profile cleanup results](target/verification/20261130-windows-arm64-standard-86b0cc063/profiles.json)
+
+##### November 30 current worktree repeat
+
+The first run of the current worktree found that a Windows-only rsync
+Calendar test still used the previous Scheduler batch function signature.
+The fixture now passes `None` for the optional recording directory, as do the
+other transfer tests. The runner restarted with a new source snapshot and
+reused the same development build directory.
+[Fixture](src/job_executor/rsync/native/windows_tests.rs#L977) · [First attempt](target/verification/20261130-windows-arm64-current-f9944423c/first-attempt-windows.log) · [Corrected source snapshot](target/verification/20261130-windows-arm64-current-f9944423c/source.json)
+
+The corrected snapshot passed formatting, strict workspace Clippy and the
+documentation tests. LLVM ran out of memory while generating the `kortty`
+test binary. A stalled PowerShell monitoring request held about 25 GiB of
+private memory. It was terminated during the retry. The retry uses the same
+snapshot and target directory with two Cargo jobs, 128 code-generation units
+and debug information disabled for the `kortty` package in the development
+profile.
+[Default-profile results](target/verification/20261130-windows-arm64-current-f9944423c/default-profile-results.json) · [Compiler log](target/verification/20261130-windows-arm64-current-f9944423c/default-profile-windows.log) · [Monitoring process cleanup](target/verification/20261130-windows-arm64-current-f9944423c/monitor-cleanup.json)
+
+On Windows 11 Pro build 26300 with native Rust 1.100.1, the corrected
+snapshot passed formatting and strict workspace Clippy. The four-thread
+suite under a standard account reported **5,298 passed, 0 failed and 105
+ignored** across 75 harnesses. All four corrected test assumptions, all five
+AI Manager and Editor cases, both SFTP draft replacement cases and all three
+previously intermittent cases passed. Documentation tests recorded one pass
+and zero failures across 15 harnesses.
+[Verification record](target/verification/20261130-windows-arm64-current-f9944423c/verified-results.json) · [Windows test and build log](target/verification/20261130-windows-arm64-current-f9944423c/windows.log)
+
+The native release used the default MSVC linker and static CRT. The
+44,243,994-byte portable ZIP passed checksum verification after transfer.
+Its three ARM64 executables matched the build hashes, its license matched
+the source, and its extracted CLI reported protocol 1. The ZIP SHA-256 is
+`6f5f0849d4f7d694adbcdae3716fa287db02c8dc7abfb29ac0acf98a9162b99e`.
+The newer [accessibility snapshot](#november-30-accessibility-snapshot)
+supersedes this archive.
+
+The run directory, copied source and toolchain, build caches, scheduled
+task and disposable account were removed. Windows still has the test user
+profile loaded. Profile removal returned a sharing violation after account
+removal and no processes were listed under the test account.
+[Run cleanup](target/verification/20261130-windows-arm64-current-f9944423c/cleanup.json) · [Profile cleanup](target/verification/20261130-windows-arm64-current-f9944423c/profile-cleanup.json)
+
+##### November 30 accessibility snapshot
+
+The next native Windows ARM64 run used base `6bc071cd05fa` with
+source archive SHA-256 `1c5a05c954b3d65f166a8ad8f2b996af99b80f5e6b50b59cfd2a5ee63ae173ad`.
+The snapshot includes the Connection Editor accessibility changes through
+AI profile and skill assignments. The runner uses the same
+standard-user account checks and the two-job development profile as the
+earlier run. Formatting and strict workspace Clippy passed. The workspace
+suite recorded **5,307 passed, 0 failed and 105 ignored** across 75 harnesses.
+The new geometry and skill accessibility regressions passed, along with
+the earlier SFTP draft replacement cases. Documentation tests recorded one
+pass and zero failures across 15 harnesses. The later change to how VoiceOver
+receives spinner values is specific to macOS.
+[Source snapshot](target/verification/20261130-windows-arm64-accessibility-c4e17f96/source.json) · [Verification record](target/verification/20261130-windows-arm64-accessibility-c4e17f96/verified-results.json) · [Windows log](target/verification/20261130-windows-arm64-accessibility-c4e17f96/windows.log)
+
+The native MSVC release build produced a 43,984,170-byte portable ZIP.
+Windows launched the extracted CLI and reported protocol 1. The archive
+passed an independent checksum, license and ARM64 PE header check after
+transfer. The checksum is
+`eedce6a5a4ce30eea44cbe378da1a4a93a79f6c66bb120d347a8e71696f7cdf9`.
+The layout and focus repeat below supersedes this archive.
+[Package verification](target/verification/20261130-windows-arm64-accessibility-c4e17f96/verified-package.json)
+
+The copied sources, caches, scheduled task and disposable account were
+removed. Windows still has this run's test profile loaded. Profile removal
+reported a sharing violation and the registry refused to unload its hive.
+[Run cleanup](target/verification/20261130-windows-arm64-accessibility-c4e17f96/cleanup.json) · [Profile cleanup](target/verification/20261130-windows-arm64-accessibility-c4e17f96/profile-cleanup.json)
+
+##### November 30 layout and focus verification repeat
+
+The layout and focus verification used native Rust 1.100.1 for
+`aarch64-pc-windows-msvc` on Windows build 26300. The source archive SHA-256 was
+`9ea99f9acffb2c171b8ee2e487054f22965b51e5762d29f02ce0716c2318d263`.
+It includes the layout and focus fixes, the Windows accessibility adapter,
+and Quick Connect accessibility. The runner verified a standard user token
+and ownership of its fixture directory. The four-thread workspace run
+recorded **5,309 passed, 0 failed and 105 ignored** across 75 harnesses.
+All nine requested regressions and both SFTP draft-replacement cases passed.
+Formatting and strict workspace Clippy passed. The documentation tests recorded
+one pass and zero failures across 15 harnesses. Apple Silicon also passed the
+nine requested regressions on this source. This verification applies to the
+recorded snapshot. Later worktree changes still need the fixed-revision
+release checks in [V7](#native-acceptance-and-release-gates).
+[Source snapshot](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/source.json) · [Windows test summary](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/workspace-summary.log) · [Apple Silicon regressions](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/macos-layout-focus.log)
+
+The native static-CRT release and portable ZIP passed. The archive contains
+three ARM64 executables matching the build, the project license and the three
+AccessKit Windows notices. The extracted CLI reported setup protocol 1.
+The 43,978,713-byte ZIP has SHA-256
+`ac59eb6df2fa33c4bf6699af18177347832770725dfa3b6a0b4a3bb614f5dd1c`.
+The December 1 repeat supersedes the archive.
+[Verification record](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/verified-results.json) · [Windows log](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/windows.log) · [Package verification](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/verified-package.json)
+
+The copied source, toolchain, run directory, scheduled task and disposable
+test account were removed. Two attempts to delete the still-loaded profile
+returned sharing violations. After a VM restart, Windows confirmed removal
+of the profiles and directories for the four most recent verification
+accounts (SIDs ending in 1014 through 1017). The cleanup inventory also
+identified an older disposable profile ending in 1013.
+[Run cleanup](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/cleanup.json) · [Profile cleanup retry](target/verification/20261130-windows-arm64-layout-focus-repeat-ace17123/profile-cleanup-retry.json)
+[Post-restart cleanup](target/verification/20261130-windows-arm64-current-source/reboot-and-profile-cleanup.json)
+
+##### November 30 Windows ARM64 current-source repeat
+
+The native run on Windows build 26300 used Rust 1.100.1 for
+`aarch64-pc-windows-msvc` and a disposable standard account. The runner
+verified the account's ownership of its fixture directory. The transferred
+2,910-file snapshot on base `6bc071cd05fa` had archive SHA-256
+`0727d38bf9382e6665d828bbdd78fe23e0ce3c3abb800c32dee3bfcd9afd56df`.
+The worktree comparison verified that only this plan changed after capture.
+[Source snapshot](target/verification/20261130-windows-arm64-current-source/source.json) · [Source recheck](target/verification/20261130-windows-arm64-current-source/source-recheck.json)
+
+Formatting and strict workspace Clippy passed. With four threads, the full
+workspace suite reported **5,315 passed, 0 failed and 105 ignored** across
+75 harnesses. All four corrected test assumptions, all five AI Manager and
+Editor cases, and both SFTP draft-replacement cases passed. The two Terminal
+Agent cases and the saved-shell journal case that had failed intermittently
+also passed. The documentation suite reported one pass, no failures and no
+ignored tests across 15 harnesses.
+[Workspace and documentation summary](target/verification/20261130-windows-arm64-current-source/workspace-summary.json)
+
+The native static-CRT release build and portable ZIP checks passed. The
+archive contains the three ARM64 executables with matching build hashes, the
+project license and the AccessKit Windows notices. The extracted CLI reported
+protocol 1. The Mac independently checked the ZIP, the PE architecture and
+the executable hashes after transfer. The 44,941,620-byte archive has
+SHA-256 `f33d702cb27f3720c3fdfe144436d233d97b8a1d7860f76a7fe553032474e869`.
+[Full verification record](target/verification/20261130-windows-arm64-current-source/verified-results.json) · [Windows log](target/verification/20261130-windows-arm64-current-source/windows.log)
+
+The development and release outputs were cleaned. The task, disposable
+account, run directory, source copy and copied toolchain were removed. The
+temporary batch logon right was revoked after the runner acquired its token.
+Windows still holds the new test profile (SID ending in 1018) loaded. No
+process owned by the disposable account remained, and both profile deletion
+and hive unload still failed.
+[Cleanup receipt](target/verification/20261130-windows-arm64-current-source/cleanup.json) · [Batch logon right revocation](target/verification/20261130-windows-arm64-current-source/batch-logon-revoked.json) · [Profile retry](target/verification/20261130-windows-arm64-current-source/profile-cleanup-retry.json) · [Hive status](target/verification/20261130-windows-arm64-current-source/profile-hives.json)
+
+##### November 30 Windows ARM64 layout and focus recheck
+
+Native Rust 1.100.1 on Windows build 26300 verified the later 2,919-file
+worktree snapshot on base `6bc071cd05fa`. The runner used four test threads
+and a disposable standard account that owned its fixture files. The source
+archive SHA-256 was `6585ed8651df31812cc2cdbc64814868237c23f085a39ef92fda069410c00ae5`.
+The worktree recheck verified that only this plan changed after capture.
+[Source snapshot](target/verification/20261130-windows-arm64-c28c0428/source.json) · [Source recheck](target/verification/20261130-windows-arm64-c28c0428/source-recheck.json) · [Run directory ownership](target/verification/20261130-windows-arm64-c28c0428/private-run-acl.log)
+
+Formatting and strict workspace Clippy passed. The workspace suite reported
+**5,332 passed, 0 failed and 105 ignored** across 75 harnesses. All four
+cross-platform fixture corrections, the five AI Manager and Editor cases,
+both reviewed SFTP replacement cases and the three previously intermittent
+Terminal Agent and Journal cases passed. The documentation suite reported
+one pass and zero failures across 15 harnesses. Apple Silicon also passed
+the nine targeted regressions on the same source.
+[Windows test results](target/verification/20261130-windows-arm64-c28c0428/workspace-summary.json) · [Apple Silicon regressions](target/verification/20261130-windows-arm64-c28c0428/macos-follow-up.log)
+
+The native static-CRT release build and portable ZIP staging passed. The
+smoke check passed after its lookup was corrected for the nested output
+directory and the packaged project license name, `license.txt`. The three
+ARM64 executables matched the original build hashes. The project license
+and the three AccessKit Windows notices matched the source files. The
+extracted CLI reported setup protocol 1. Apple Silicon independently checked
+the archive and executable hashes and the ARM64 PE headers. The
+44,942,602-byte ZIP has SHA-256
+`41890df4f300294692409c6e8039329a64d8e486b38488e9a9dfe5c4b9f467b9`.
+The December 1 repeat supersedes the archive.
+[Verification record](target/verification/20261130-windows-arm64-c28c0428/verified-results.json) · [Windows log](target/verification/20261130-windows-arm64-c28c0428/windows.log) · [Smoke retry](target/verification/20261130-windows-arm64-c28c0428/package-smoke-retry.json)
+
+The development and release outputs, temporary source and toolchain copies,
+scheduled task and disposable account were removed. The runner's temporary
+batch logon right was revoked. Windows still has the disposable profile
+with SID ending in 1019 loaded. The account owned no remaining processes.
+Profile deletion and hive unload failed because the profile was in use.
+[Cleanup receipt](target/verification/20261130-windows-arm64-c28c0428/cleanup.json) · [Batch logon revocation](target/verification/20261130-windows-arm64-c28c0428/batch-logon-revoked.json) · [Profile retry](target/verification/20261130-windows-arm64-c28c0428/profile-cleanup-retry.json)
+
+##### December 1 Windows ARM64 full worktree repeat
+
+The native Windows 11 build 26300 run used Rust 1.100.1 for
+`aarch64-pc-windows-msvc` and the 2,924-file snapshot on base
+`6bc071cd05fa`. The transferred source archive matched SHA-256
+`b39ebcfa786092979247a21681e6f71f59b20515151834f070a3d374c41088ed`.
+The runner verified that its temporary standard account owned the fixture
+directory and a test file. It used the repository's default development
+profile, the native MSVC linker, three Cargo jobs and four test threads.
+The worktree recheck found this plan was the only file changed after capture.
+[Source snapshot](target/verification/20261130-windows-arm64-final-worktree/source.json) · [Source recheck](target/verification/20261130-windows-arm64-final-worktree/source-recheck.json)
+
+Formatting and strict workspace Clippy passed. All-target workspace testing
+reported **5,341 passed, 0 failed and 105 ignored** across 75 harnesses.
+All four fixture corrections, the five AI Manager and Editor cases, both
+SFTP draft-replacement cases, and the Scheduler target tree accessibility
+regression passed. The two previously intermittent Terminal Agent cases and
+the saved-shell journal case also passed. Documentation tests reported one
+pass and zero failures across 15 harnesses.
+[Test summary](target/verification/20261130-windows-arm64-final-worktree/workspace-summary.json) · [Windows log](target/verification/20261130-windows-arm64-final-worktree/windows.log)
+
+The static-CRT release build, ZIP staging and extracted CLI smoke check
+passed. The three ARM64 executables matched their build hashes. The archive
+included the project license and the three AccessKit Windows notices.
+The extracted CLI reported setup protocol 1. Apple Silicon independently
+verified the archive checksum, PE headers, executable hashes and notices.
+The 44,891,093-byte ZIP has SHA-256
+`051f65371efe854fb460e70f1961ccded5e3fbc154bdb4bc25f3a00cb1a09003`.
+The fixture and layout repeat below supersedes this archive.
+[Verification record](target/verification/20261130-windows-arm64-final-worktree/verified-results.json)
+
+The development and release outputs, temporary files, scheduled task and
+disposable account were removed. The runner revoked the temporary batch
+logon right. Windows kept the final run's profile and the stopped runner
+calibration profile loaded even after both accounts were removed. Profile
+deletion retries returned sharing violations for SIDs ending in 1020 and 1021.
+[Run cleanup](target/verification/20261130-windows-arm64-final-worktree/cleanup.json) · [Batch logon revocation](target/verification/20261130-windows-arm64-final-worktree/batch-right-revoked.json) · [Final profile retry](target/verification/20261130-windows-arm64-final-worktree/profile-cleanup-retry.json) · [Calibration profile retry](target/verification/20261130-windows-arm64-runner-calibration/profile-cleanup-retry.json)
+
+##### December 1 Windows ARM64 fixture and layout repeat
+
+The native run used Windows 11 build 26300, Rust 1.100.1 for
+`aarch64-pc-windows-msvc` and a temporary standard account that owned its
+fixture files. The 2,944-file snapshot on base `6bc071cd05fa` includes the
+four fixture corrections and the five AI Manager and Editor cases listed
+above. It uses the previously verified Scheduler confirmation checkpoint
+for two files with ongoing compact Journal work. The snapshot was assembled
+outside the working tree and has archive SHA-256
+`06f162dfeaa1a33c8a678272d65f21ab097e893d34d3cfbaec47b89338f47e12`.
+[Source snapshot](target/verification/20261201-windows-arm64-fixture-layout-repeat/source.json) · [Scheduler checkpoint patch](target/verification/20261201-windows-arm64-fixture-layout-repeat/scheduler-checkpoint.patch)
+
+Workspace formatting and strict Clippy for all targets passed. The full
+workspace suite used four test threads and passed **5,342 tests**, with
+**0 failures and 105 ignored** across 75 harnesses. The documentation suite
+passed one test across 15 harnesses. All eleven cases that failed in the
+elevated November 29 run passed, including both SFTP draft-replacement
+tests under the standard token.
+[Suite totals](target/verification/20261201-windows-arm64-fixture-layout-repeat/workspace-summary.json) · [Eleven original failures](target/verification/20261201-windows-arm64-fixture-layout-repeat/original-failures-recheck.json) · [Windows log](target/verification/20261201-windows-arm64-fixture-layout-repeat/windows.log)
+
+The native static-CRT release, portable ZIP and extracted CLI smoke check
+passed. The CLI reported protocol 1. The Mac independently checked the ZIP
+checksum, all three ARM64 PE headers, the executable hashes and the bundled
+licenses and notices. The 43,469,862-byte ZIP has SHA-256
+`23319e68c1954aeed4cbceccf20f9baf8f5c0c255eaf1a327e18e2ac078fe915`.
+At the end of the run, the source recheck confirmed that only this plan had
+changed after capture and that the two Scheduler files accounted for the
+difference from the working tree at that point. The current-source repeat
+supersedes the archive.
+[Full verification record](target/verification/20261201-windows-arm64-fixture-layout-repeat/verified-results.json) · [Source recheck](target/verification/20261201-windows-arm64-fixture-layout-repeat/source-recheck.json)
+
+The development and release outputs, temporary files, scheduled task and
+disposable account were removed. The runner revoked the temporary batch
+logon right. Windows kept the disposable test profile ending in SID 1022
+loaded after account removal. Profile deletion returned a sharing violation
+on retry. No processes owned by the account remained.
+[Run cleanup](target/verification/20261201-windows-arm64-fixture-layout-repeat/cleanup.json) · [Batch logon revocation](target/verification/20261201-windows-arm64-fixture-layout-repeat/batch-right-revoked.json) · [Profile cleanup retry](target/verification/20261201-windows-arm64-fixture-layout-repeat/profile-cleanup-retry.json)
+
+##### December 1 Windows ARM64 current-source layout and focus verification
+
+The native repeat used Windows 11 build 26300, Rust 1.100.1 for
+`aarch64-pc-windows-msvc`, the native MSVC linker and the complete 2,945-file
+worktree snapshot on base `6bc071cd05fa`. The snapshot includes the linked
+Scheduler Journal changes. The source
+archive SHA-256 is
+`0a7c9b94093d418a66e8a35474590664f6f4ef52db01cc148c66aabe27b01e79`.
+The runner confirmed a standard account and verified that it owned the
+fixture directory. Apple Silicon repeated all four fixture cases and all
+five AI Manager and Editor regressions on the same worktree.
+[Source snapshot](target/verification/20261201-windows-arm64-current-layout/source.json) · [Apple Silicon regressions](target/verification/20261201-windows-arm64-current-layout/macos-focused.log)
+
+Formatting and strict workspace Clippy for all targets passed. The full
+workspace suite used four threads and passed **5,345 tests, with 0 failures
+and 105 ignored** across 75 harnesses. All eleven original Windows failures
+passed, including both SFTP cases under the standard token. The documentation
+suite passed one test across 15 harnesses.
+[Suite totals](target/verification/20261201-windows-arm64-current-layout/workspace-summary.json) · [Eleven original failures](target/verification/20261201-windows-arm64-current-layout/original-failures-recheck.json) · [Windows log](target/verification/20261201-windows-arm64-current-layout/windows.log)
+
+The native static-CRT release, portable ZIP and extracted CLI smoke check
+passed. The CLI reported protocol 1. Apple Silicon independently verified
+the ZIP checksum, three ARM64 PE headers, executable hashes and bundled
+licenses and notices. Only this plan changed during the run. The
+44,895,737-byte package has SHA-256
+`65eaa14d2efe104223d087ec5873562aa3222134b7b20232e41f42aed89677a1`.
+The AI Manager and Editor recheck below supersedes that archive.
+[Verification record](target/verification/20261201-windows-arm64-current-layout/verified-results.json) · [Source recheck](target/verification/20261201-windows-arm64-current-layout/source-recheck.json)
+
+The Windows development and release outputs, scratch directory, scheduled task
+and disposable account were removed. The runner revoked the temporary batch
+logon right. Windows kept the disposable test profile ending in SID 1023
+loaded after account removal. Profile deletion and registry hive unload failed
+on retry. No processes owned by the account remained.
+[Run cleanup](target/verification/20261201-windows-arm64-current-layout/cleanup.json) · [Batch logon revocation](target/verification/20261201-windows-arm64-current-layout/batch-right-revoked.json) · [Profile cleanup retry](target/verification/20261201-windows-arm64-current-layout/profile-cleanup-retry.json)
+
+##### December 1 Windows ARM64 AI Manager and Editor recheck
+
+The repeat covers the full 2,947-file worktree on base `6bc071cd05fa`.
+The source archive has SHA-256
+`069f015f6ea58d8e76fa4d43f54a55594e7c5c426fe2998935d0f1f9c6ccc487`.
+Windows 11 build 26300 ran Rust 1.100.1 for `aarch64-pc-windows-msvc`
+with the native MSVC linker, three Cargo jobs and four test threads. The
+runner confirmed the standard token and checked ownership of the fixture
+directory and a test file. The source recheck found that only this plan
+changed after capture.
+[Source snapshot](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/source.json) · [Source recheck](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/source-recheck.json)
+
+Workspace formatting and strict Clippy for all targets passed. The
+four-thread workspace suite reported **5,346 passed, 0 failed and 105
+ignored** across 75 harnesses. The documentation suite reported one pass
+across 15 harnesses. All eleven cases that failed in the elevated November
+29 run passed, including both SFTP cases under the standard token. Apple
+Silicon passed all four fixture cases and all five AI Manager and Editor
+cases on the same source.
+[Eleven original failures and suite totals](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/original-failures-recheck.json) · [Windows workspace log](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/windows.log) · [Apple Silicon regressions](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/macos-focused.log)
+
+The native static-CRT release, portable ZIP and extracted CLI smoke check
+passed. The CLI reported protocol 1. Apple Silicon independently verified
+the ZIP checksum, three ARM64 PE headers, executable hashes and bundled
+licenses and notices. The 44,340,627-byte ZIP has SHA-256
+`f32a4806b45f42db627c5a902470ec606c39d3580873677b5c859e6907cd0251`.
+[Verification record](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/verified-results.json) · [Portable ZIP](target/dist/windows-arm64-294e0ffb94c3/kortty-0.1.0-aarch64-pc-windows-msvc.zip) · [Checksum](target/dist/windows-arm64-294e0ffb94c3/kortty-0.1.0-aarch64-pc-windows-msvc.zip.sha256)
+
+The runner revoked the temporary batch logon right and removed the source
+and toolchain copies, development and release outputs, scratch directory,
+scheduled task and disposable account. Windows kept the temporary profile
+ending in SID 1024 loaded. Profile deletion returned a sharing violation
+on retry. The account owned no remaining processes.
+[Windows cleanup](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/cleanup.json) · [Profile deletion retry](target/verification/20261201-windows-arm64-ai-manager-editor-recheck/profile-cleanup-retry.json)
+
 ### Next milestones in priority order
 
 | Order and status | Deliverable | Completion check |
 | --- | --- | --- |
 | **1 — complete** | **SFTP external editor and rsync executable (D4/V2).** A direct Windows ARM64 comparison with Java v2.26.0 covered both Settings fields, Browse, Cancel, Save/restart and disabled controls. | On this Mac, after TextEdit saved the local copy, the app wrote the 84 edited bytes back to the original SFTP path with mode `0644`. An explicitly reviewed rsync upload matched all 262,318 bytes at the receiver. Changing either configured executable required fresh review. [macOS live transfer evidence](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance) · [Windows ARM64 dialog comparison](PORTING-PARITY.md#windows-arm64-comparison-continuation) |
-| **2 — in progress** | **Finish the primary dialogs (D2/D4/A2/B4/Q1).** Start with the tunnel bind field and warning, the child keyboard case and the outstanding Connection Editor control differences. Compact Agent Setup and Pause/Resume passed on this Mac. Overlapping Run, Ask and Planning reviews, worker contention and renewed approval passed on this Mac. Configured web providers and the remaining AI Manager, Settings, Connection Manager, Quick Connect and Scheduler cases follow. | The native SSH checks preserve each run's review and output when probes, ordinary commands and sudo approval contend for the same worker. Compare the remaining dialogs with Java at normal and compact sizes, including keyboard focus, draft retention and Save/Cancel/restart where applicable. [Next verification on this Mac](#next-verification-on-this-mac) · [Dialog inventory](#gui-dialog-design-parity) |
-| **3 — in progress** | **Make Java data migration predictable (M1/P1).** The signed Java v2.26.0 producer generated a mixed backup with connections and folders, credential references and Scheduler jobs. Restore and replay passed for fresh and colliding profiles on this Mac. A second tagged backup verified additive import of protected global web credentials. | Implement multi-target PTY recording for ordinary commands and its Java restore, then continue the field and action audit. The mixed fixture verified stable identities after replay, preserved local choices, reported Scheduler conflicts and omitted prerequisites, and imported disabled jobs. Continue native review of the remaining settings and actions. [Tagged backup results](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore) · [Web credential migration](PORTING-PARITY.md#november-26-java-global-web-credential-migration) · [Field and identity audit](#remaining-field-and-identity-audit) |
+| **2 — in progress** | **Finish the primary dialogs (D2/D4/A2/B4/Q1).** Start with Settings and conditional AI Manager controls. Continue the Connection Editor, Quick Connect and Scheduler comparisons. The SSH Tunnel Editor's bind warning and rapid keyboard input, compact Agent Setup, and overlapping Run, Ask and Planning approvals passed on this Mac. | Compare the remaining dialogs with Java at normal and compact sizes. Exercise visible keyboard focus, pointer actions, draft retention and Save/Cancel/restart. [Current priorities](#confirmed-implementation-work) · [Dialog inventory](#gui-dialog-design-parity) |
+| **3 — in progress** | **Make Java data migration predictable (M1/P1).** The signed Java v2.26.0 producer generated a mixed backup with connections and folders, credential references and Scheduler jobs. Restore and replay passed for fresh and colliding profiles on this Mac. A second tagged backup verified additive import of protected global web credentials. | The macOS desktop verified route review, manual execution, replay, Session Journals and repeat restore for the imported multi-target PTY jobs. The mixed fixture verified stable identities after replay, preserved local choices, reported Scheduler conflicts and omitted prerequisites, and imported disabled jobs. Continue native review of the remaining settings and actions. [Scheduler desktop results](#scheduler-multi-target-recordings) · [Tagged backup results](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore) · [Web credential migration](PORTING-PARITY.md#november-26-java-global-web-credential-migration) · [Field and identity audit](#remaining-field-and-identity-audit) |
 | **4 — in progress** | **Finish file transfers and Scheduler execution (T2–T4/Q1/Q2).** This Mac verified ordinary SFTP Calendar and Chain runs and approved recurring rsync downloads against private OpenSSH. Continue deployed recurring transfers, recovery, sudo and route changes. The requested Agent/Swarm scheduling extension now uses the live Teamwork catalog and shared-route checks for review, execution and target journals. This Mac also verified an Agent group through a pinned OpenSSH jump host, including refusal after local jump-login and pin changes. A native two-target iterative Swarm now also passes through a pinned jump route with separate round approvals and completed journals. A saved Teamwork follow-up now also passes native review, two-hop execution and reopen. Continue vault-password authentication and configured providers. The saved-tool quit review now remains visible above its modeless children on this Mac. | The macOS Calendar rsync download verified creation, repeat replacement, rejection after substitution and publication after renewed approval. A forced sender interruption preserved the receiver and cleaned both transfer stages. The next approved Calendar firing published the full 2 MiB and retained the prior file. Continue application crash recovery and protected receiver cases. The Teamwork Agent group passed native model/command review, membership/pin rejection and renewed successful execution on this Mac. The native Agent jump-host case also passed with both pins and local login bound to the review. The native two-target Swarm jump-host case also passed with independent round approvals, isolated evidence and two complete journals. A saved shared target now survives follow-up selection and reopening after native two-hop execution. Continue vault-password cases, other modal classes and native stream-replacement exit cases. Two-owner, newly added third-owner and controlled delayed-child quit acceptance now pass on this Mac. Java's Scheduler uses locally configured connections. [Native transfer evidence](PORTING-PARITY.md#november-26-native-macos-recurring-file-transfers) · [Native interruption evidence](PORTING-PARITY.md#november-26-native-rsync-backpressure-and-interrupted-download) · [Transfer contracts](#file-operation-contracts-to-preserve) · [Teamwork scope](#implemented-workflows-awaiting-acceptance-and-requested-extensions) |
 | **5 — open** | **Close the remaining functional and native desktop cases (V1–V5).** Start with configured AI providers, signed GGUF/MLX runtimes and knowledge-store recovery. Finish remaining dialog comparisons, editor and diagram workflows, notification activation, window and pane movement, journal viewing, recording playback and terminal checks. | Record each workflow on the applicable native desktop. Identify the pane activated by a coding-agent notification, reopen persisted data, check exports, and complete the software comparisons for all 21 emulations. Track Wayland and X11 separately. [Native acceptance matrix](#native-acceptance-and-release-gates) |
 | **6 — open** | **Qualify one release candidate (U4/V6/V7).** After fixes and security findings have a disposition, use one source revision for the local native suites and distributable packages. | Record formatting, strict Clippy, full tests and release builds by target. Verify checksums, installation, upgrade, removal, packaged sandboxing, signatures, macOS notarization, stapling and Gatekeeper. Record same-host startup, idle memory and p95 input latency. [Release gates](#native-acceptance-and-release-gates) |
 
-### Next verification on this Mac
+<a id="next-verification-on-this-mac"></a>
 
-#### Tunnel Editor rapid keyboard input
+### Desktop verification record
 
-Use a disposable saved connection in Normal and minimum Primer Light. Add or
-edit a valid tunnel and distinguish the child draft, the parent draft and the
-on-disk profile at each step.
+The following entries record the source and scope of each run. Current work
+is listed in the [prioritized backlog](#confirmed-implementation-work).
 
-1. Start on child Save. Send Tab then Enter in one event batch. Cancel should
-   close the child and leave the parent draft unchanged.
-2. Start on child Cancel with a valid edit. Send Shift+Tab then Enter in one
-   batch. Save should stage exactly that edit in the parent draft. Also check
-   that an invalid port removes Save from traversal.
-3. Start on child Cancel. Tab then Space should wrap to Enabled and toggle
-   it with the child still open. Verify parent Discard and explicit parent
-   Save after restart. Only the latter should change the stored connection.
+#### Scheduler target picker accessibility
 
-The existing child tests apply the traversal task between key events.
-The earlier native run verifies ordinary traversal and staged saves in both
-designs. A batched-input test draft was reverted before execution. If the case
-reproduces, apply the parent editor's immediate focus handling to the child's
-own scope and preserve open-selector precedence.
-[Child keyboard tests](src/connection_window/tunnels/editor/keyboard_tests.rs) · [Previous child acceptance](PORTING-PARITY.md#november-29-ssh-tunnel-editor-focus-and-native-staged-saves) · [Parent focus fix](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus) · [Paused test record](target/verification/20261129-tunnel-editor-batched-focus/paused.json)
+The owned 500 × 372 target picker exposes a named search field, a
+multi-select outline and named confirmation controls on macOS. Initial focus
+lands in search. Moving accessibility focus to a row below the viewport
+scrolls it into view without changing its selection. The left and right
+arrow keys collapse and expand the group.
+
+On November 30 the macOS accessibility API selected two targets through
+separate filters, kept both selected through an empty result, and toggled a
+group independently. With VoiceOver active, the physical Space key performed
+the same multi-selection and VoiceOver named the rows. A separate VO-Space
+probe intermittently replaced the existing selection. Confirming updated the
+open job draft. Clearing the picker and cancelling preserved that draft.
+The connection file remained byte-identical and the changes stayed in memory.
+All 225 focused Scheduler tests passed on Apple Silicon.
+[Native results](target/verification/20261130-scheduler-target-picker-accessibility/verified-native.json) · [Rust tests](target/verification/20261130-scheduler-target-picker-accessibility/tests.log)
+
+On December 1 the native close event restored keyboard focus to the visible
+trigger in the originating Scheduler. The standalone window and hosted tab
+passed Select, Cancel, Escape and the native close button in Normal and
+Primer Light. VoiceOver also drove Select and Cancel in the hosted Normal
+tab. After each route, Enter opened exactly one new picker and focused its
+search field. The two selected targets remained in the job draft after
+Cancel, Escape and native close. The focused run reported 317 passed,
+zero failed and 16 ignored. The owner lifecycle regression checks that
+Enter reopens the picker after a close and that parent removal schedules
+no widget focus. Repeat ordinary keyboard focus restoration on the other native desktops.
+[Focus restoration results](target/verification/20261201-scheduler-target-picker-focus/verified-native.json) · [Rust tests](target/verification/20261201-scheduler-target-picker-focus/tests.log)
+
+The December 1 outline comparison found that the macOS adapter reported
+only the two top-level rows and exposed a read-only selected-row list.
+The pinned AccessKit adapter now reports all 27 expanded rows in display
+order. It follows AppKit's outline parent, disclosure parent, level and
+index conventions. The native selection setter changes only selectable
+rows in the current outline. Selection of filtered or collapsed targets
+stays in the job draft. The desktop verified adding, removing and clearing
+visible selections, rejecting stale and foreign row requests, and retaining
+the confirmed targets after Cancel. The nine adapter integration tests
+and sixteen packaging tests passed.
+[Native API comparison and proof](target/verification/20261201-scheduler-voiceover-row/verified-native.json) · [AppKit reference](target/verification/20261201-scheduler-voiceover-row/appkit-reference.json) · [Adapter source](vendor/accesskit-macos/src/node.rs)
+
+With the VoiceOver cursor confirmed on Beta, two VO-Command-Return commands
+removed and re-added Beta while the filter hid Alpha. Clearing the filter
+showed both targets selected. The trial used the macOS accessibility API
+to place keyboard focus and actual VoiceOver commands to change selection.
+Physical Space still toggled the focused row with VoiceOver active. VO-Space
+removed Beta while retaining Alpha in that trial.
+[Native VoiceOver result](target/verification/20261201-scheduler-voiceover-row/voiceover-toggle/desktop-result.json) · [Space key repeat](target/verification/20261201-scheduler-voiceover-row/voiceover-physical-space-recheck/desktop-result.json) · [Apple VoiceOver selection commands](https://support.apple.com/guide/voiceover/control-your-mac-with-keyboard-commands-vo2681/mac)
+
+The December 1 cell follow-up found that VoiceOver entered the outline and
+looked for cells to navigate. The macOS picker now supplies named cells
+and a native column, matching the AppKit reference model for the same
+nesting. The API enumerated 27 cells and six in the compact viewport.
+Starting in the search field, VoiceOver navigated through Fleet and
+Primary to Alpha and Beta with its own commands. In the filtered repeat,
+two VO-Space commands removed and re-added Beta while the hidden Alpha
+remained selected. Clearing the filter showed both targets. The standalone
+Normal window and the hosted Primer Light tab both passed. The selection
+changes stayed within the picker and its job draft.
+[AppKit column and cell reference](target/verification/20261201-scheduler-voiceover-cells/appkit-grid.json) · [Native API result](target/verification/20261201-scheduler-voiceover-cells/native/desktop-result.json) · [Normal VoiceOver result](target/verification/20261201-scheduler-voiceover-cells/voiceover/desktop-result.json) · [Hosted Primer Light VoiceOver result](target/verification/20261201-scheduler-voiceover-cells/voiceover-hosted-primer-light-space/desktop-result.json)
+
+With Beta already selected, the first VO-Command-Return entered VoiceOver's
+multiple-selection mode and kept the visible selection in both the picker
+and the AppKit reference. The second removed Beta. The third re-added it
+in the picker, and Alpha stayed selected throughout the filter. All nine
+adapter tests and 317 selected Scheduler tests passed, with 16 ignored and
+zero failures.
+[Picker shortcut repeat](target/verification/20261201-scheduler-voiceover-cells/voiceover-command-return-sequence/desktop-result.json) · [AppKit shortcut reference](target/verification/20261201-scheduler-voiceover-cells/appkit-voiceover/desktop-result.json) · [Verification summary](target/verification/20261201-scheduler-voiceover-cells/verified-native.json)
+
+#### Scheduler selection of overlapping Teamwork groups
+
+The December 1 macOS desktop runs opened an existing manual command job in
+the standalone Normal Scheduler and the hosted Primer Light tab with a
+500 × 372 picker. The tree showed a local Fleet group beside two Teamwork
+Fleet groups. Both Teamwork sources contained a connection with the same
+XML entry ID under Fleet/Nested.
+Five selections combined an explicit route, its parent and child groups,
+the second source's group and the local group. Select changed the draft.
+Save stored four routes in the reviewed order, with the two source identities
+distinct and the overlapping route present once. Cancel and a clean process
+restart preserved the saved action and reopened the same five selections.
+
+Adding a member to a saved group or replacing a reviewed host-key pin
+blocked the manual firing before any of the four loopback OpenSSH listeners
+received a connection. With the original catalog and pin restored, an
+explicit Run now opened one authenticated command session per saved route.
+The journal reported four successes, and the fixture recorded one command
+receipt per route. The parent Save and Run now controls were activated by
+pointer in this run. The later parent accessibility check repeated the
+same actions through macOS accessibility. The expanded Rust regression
+and 316 other Scheduler tests passed on Apple Silicon, with 16 ignored
+and zero failures.
+[Native verification](target/verification/20261201-scheduler-teamwork-overlap/verified-native.json) · [Selection and persistence regression](src/scheduler_window/tests.rs) · [Rust test log](target/verification/20261201-scheduler-teamwork-overlap/scheduler-tests.log)
+
+#### Scheduler parent accessibility
+
+The Scheduler exposes the job list and its selected job, named toolbar
+actions, the Job, Action and Journal tabs with selection state, the job
+name and Enabled fields, the menu-bar status checkbox, and Close. The
+toolbar retains keyboard focus and reveals the focused control within its
+scroll area. Save and run feedback is available as live status text.
+
+The December 1 macOS tests used the standalone Normal window and the
+hosted Primer Light tab. Both selected a different job and switched
+through all three pages via the native accessibility API. The hosted
+toolbar scrolled Save and Dependency diagram fully into view on native
+focus. Editing the name and selecting overlapping Teamwork groups
+changed the draft. The named Save action published the job, and restart
+reopened the saved name and targets. The named Run now action rejected
+changed membership and a changed host-key pin before opening SSH.
+After both were restored, it ran one command on each of four pinned
+routes. With an empty job list, Run now, Run with successors and Delete
+were disabled and produced no action when invoked through the native API.
+[Standalone desktop result](target/verification/20261201-scheduler-parent-accessibility/normal/desktop-result.json) · [Hosted desktop result](target/verification/20261201-scheduler-parent-accessibility/hosted-primer-light/desktop-result.json)
+
+With the native keyboard focus placed on each control, the VoiceOver
+cursor moved to that focus using VO-Shift-Fn-F4. VoiceOver announced
+the Action and Job tabs and Save. VO-Space switched the pages and wrote
+the renamed job. The app exposed the Job saved status, and the fixture
+opened no SSH connections during this screen-reader run.
+[VoiceOver result](target/verification/20261201-scheduler-parent-accessibility/voiceover/desktop-result.json) · [Apple VoiceOver cursor commands](https://support.apple.com/en-euro/guide/voiceover/cpvokys04/mac)
+
+The Rust regression verifies native selection and activation, keyboard
+focus routing, and refusal to dispatch Run now while execution is
+disabled by policy. The focused Scheduler suite passed 317 tests, with
+16 ignored and zero failures.
+[Combined verification](target/verification/20261201-scheduler-parent-accessibility/verified-native.json) · [Scheduler test log](target/verification/20261201-scheduler-parent-accessibility/scheduler-tests.log)
+
+#### Scheduler confirmation accessibility
+
+The Scheduler now shows its close, blocked-run, cascade, chain and
+deletion decisions in a dedicated view inside the existing window or
+tab. Warnings and dependency details have native text nodes. The
+decision buttons stay below the scrollable details, and focus starts
+on Cancel or Keep editing. Tab traverses the two actions and Escape
+dismisses the decision. An answer carries the identity of the review
+that presented it. A refreshed SFTP cascade requires a new answer.
+
+The macOS focus trace showed that the correct toolbar widget initially
+held focus after cancellation. Iced then discarded that widget's
+state during the first pane-grid diff. The pane grid now initializes
+its child identities when it constructs the widget tree. The Scheduler
+regression rebuilds the parent again to verify that the restored focus
+survives that transition.
+[Pane grid state](vendor/iced-widget/src/pane_grid.rs) · [Focus trace](target/verification/20261201-scheduler-confirmations/pane-grid-focus-trace.txt) · [Focus regression](src/scheduler_window/view/layout_tests.rs)
+
+The standalone Normal window and hosted Primer Light tab on macOS
+verified a safe initial focus, keyboard cycling, cancel and return to
+the originating action. Enter from the restored Delete button reopened
+the review. Both runs enabled and disabled a chain, confirmed one
+manual firing through pinned loopback OpenSSH, and preserved the
+draft on Keep editing. Confirmed discard restored the saved name on
+restart. Deleting the selected journal entry moved focus to the
+Journal tab when the delete action became unavailable.
+
+The hosted Journal pane showed only its header at 960 × 652. The test
+enlarged the window to 1000 × 850 and selected the journal row by
+pointer before using the native confirmation controls. The compact
+Journal follow-up below repeats row selection at the original size.
+[Standalone desktop result](target/verification/20261201-scheduler-confirmations/normal/desktop-result.json) · [Hosted desktop result](target/verification/20261201-scheduler-confirmations/hosted-primer-light/desktop-result.json)
+
+A separate VoiceOver run moved its cursor to the native Cancel focus
+and activated the button with VO-Space. The job store stayed
+byte-identical and keyboard focus returned to Delete.
+[VoiceOver result](target/verification/20261201-scheduler-confirmations/voiceover/desktop-result.json) · [Combined verification](target/verification/20261201-scheduler-confirmations/verified-native.json)
+
+All 318 selected Scheduler tests passed on Apple Silicon, with 16
+ignored. The suite exercised focus through the next rebuild and
+refused an answer for an earlier SFTP cascade review after its
+folder-copy receipt changed.
+[Final Scheduler suite](target/verification/20261201-scheduler-confirmations/scheduler-tests-final.log)
+
+#### Compact Scheduler Journal and native run selection
+
+The Journal's search and retention controls and its footer can scroll
+independently of the run list. When the two panes have less than 168 logical
+pixels, the compact split reserves most of that space for the list. At
+larger sizes the saved draggable divider applies again. Both splits retain
+the list's widget identity and keyboard focus.
+
+The list has one keyboard focus stop. Up, Down, Home and End select and
+reveal the current run. Space toggles its deletion mark. The native
+accessibility tree exposes a named list, selectable run rows, separate
+mark checkboxes, search and sort actions. Browsing changes the details
+selection while preserving existing marks. Filtering drops marks for runs
+outside the result set.
+
+The Mac repeated the compact case in a hosted Primer Light tab at
+960 × 652 and a detached Normal window at 920 × 550. Both runs loaded 24
+saved entries, measured a complete row at the original size, and brought
+the last entry into view from the keyboard. Both verified native row
+activation, independent marking, sorting, focus across enlargement and
+filtering. The saved journal remained byte-identical.
+[Hosted desktop result](target/verification/20261201-scheduler-compact-journal/hosted-primer-light/desktop-result.json) · [Detached desktop result](target/verification/20261201-scheduler-compact-journal/normal/desktop-result.json)
+
+VoiceOver announced the list and the first visible run in the hosted
+compact window. VO-Space selected that run and left its deletion
+checkbox clear. The saved journal remained byte-identical.
+[VoiceOver result](target/verification/20261201-scheduler-compact-journal/voiceover/desktop-result.json) · [Run announcement](target/verification/20261201-scheduler-compact-journal/voiceover/visible-run.png)
+
+Apple Silicon passed 319 Scheduler tests with 16 ignored and zero
+failures. The regression checks compact row bounds, focus through
+enlargement, independent marks and the native selection action. The
+linked-journal tests cover both direct row selection and keyboard
+browsing through the asynchronous lookup. Strict application Clippy
+and formatting passed.
+[Scheduler tests](target/verification/20261201-scheduler-compact-journal/scheduler-tests-final.log) · [Clippy](target/verification/20261201-scheduler-compact-journal/clippy.log) · [Combined desktop evidence](target/verification/20261201-scheduler-compact-journal/verified-native.json)
+
+#### Scheduler Journal filters and retention accessibility
+
+The Journal's search mode picker and column disclosure now support Tab
+and native activation. The column selector exposes individual named
+checkboxes with their current states. The macOS adapter publishes
+AppKit's expanded state for the disclosure. Reopening the search mode
+menu uses a separate range for its option identities so that it can
+publish both options while the retention controls remain available.
+
+The retention field exposes its draft value and validation message.
+Apply remains a separate action and restores focus to the field after
+a successful save. The Java interchange exposes its file input, review,
+validation and buttons. Opening an exchange focuses the file field.
+Cancel returns to the opener and Use Reviewed Value stages the draft.
+An asynchronous result can restore vacant focus in the same Scheduler
+without taking focus from a different control.
+
+The hosted Primer Light trial at 960 × 652 and detached Normal trial
+at 920 × 550 verified keyboard opening, Escape, reopening and selection
+in the mode menu. Both used the native column checkbox to exclude and
+restore the matching run. The invalid retention draft kept Apply
+disabled. Both trials saved seven days, reviewed and canceled a Java
+import, then staged fourteen days and applied the value separately.
+Export and app restart reported the same fourteen days and all 24
+recent runs reopened.
+[Hosted desktop result](target/verification/20261201-scheduler-Journal-controls/hosted-primer-light/desktop-result.json) · [Detached desktop result](target/verification/20261201-scheduler-Journal-controls/normal/desktop-result.json)
+
+VoiceOver announced the search mode and the checked Job column in the
+compact hosted tab. VO-Space toggled that checkbox. Shift-Tab reached the
+retention field and VoiceOver announced its name and draft value.
+[VoiceOver result](target/verification/20261201-scheduler-Journal-controls/voiceover-keyboard/desktop-result.json) · [Retention announcement](target/verification/20261201-scheduler-Journal-controls/voiceover-keyboard/retention-days.png)
+
+The nine macOS adapter integration tests passed, including nested
+outline selection. Apple Silicon also passed 320 Scheduler tests with
+zero failures and 16 ignored. The Journal control regression opens
+the mode menu three times and verifies both options, then exercises
+the separate column toggle and Apply action. Formatting and strict
+application Clippy passed.
+[macOS disclosure adapter](vendor/accesskit-macos/src/node.rs) · [Adapter tests](target/verification/20261201-scheduler-Journal-controls/adapter-tests.log)
+[Scheduler tests](target/verification/20261201-scheduler-Journal-controls/scheduler-tests-final.log) · [Clippy](target/verification/20261201-scheduler-Journal-controls/clippy.log) · [Combined desktop evidence](target/verification/20261201-scheduler-Journal-controls/verified-native.json)
+
+#### Linked Scheduler Journal results
+
+The Journal footer and its detail pane expose keyboard and native
+actions for linked Session Journals, single and per-target recordings,
+and saved Swarm conversations. Individual journal actions identify
+the target by its position and title. Tab and native focus reveal the
+focused action inside the compact details and footer. The bulk action
+retains the eight-journal limit. The run list leaves a one-pixel
+margin when revealing a row so the rounded scroll offset keeps the
+last row fully visible.
+
+The actions carry identities specific to the selected run and its
+linked artifacts. Changing the selection or Session Journal directory
+retires the previous native action identities. The open handlers also
+check the current selection and refuse activation while a Scheduler
+confirmation is visible. Dismissing the confirmation refreshes the
+selected run's journal lookup.
+
+The hosted Primer Light trial at 960 × 652 and detached Normal trial at
+920 × 550 verified full-height replay and individual journal controls.
+Keyboard activation opened both per-target recordings and the earlier
+single-recording format, with distinct fixture text in each replay.
+The individual action opened the second target's journal and the bulk
+action opened both target journals. The next run opened its own saved
+Swarm conversation. A run with nine journal references opened one
+available journal through its individual control while bulk opening
+stayed disabled.
+[Hosted desktop result](target/verification/20261201-scheduler-linked-results/hosted-primer-light/desktop-result.json) · [Detached desktop result](target/verification/20261201-scheduler-linked-results/normal/desktop-result.json)
+
+VoiceOver announced the individual action and its target name in the
+compact hosted tab. VO-Space opened the announced journal.
+[VoiceOver result](target/verification/20261201-scheduler-linked-results/voiceover/desktop-result.json) · [Action announcement](target/verification/20261201-scheduler-linked-results/voiceover/beta-link.png)
+
+Apple Silicon passed 321 Scheduler tests with zero failures and 16
+ignored. Workspace formatting and strict application Clippy passed.
+The regressions discard a native action queued for the
+previous selection, keep the last compact row fully visible and
+resume a linked journal lookup after a confirmation closes.
+[Scheduler tests](target/verification/20261201-scheduler-linked-results/scheduler-tests-final.log) · [Strict application Clippy](target/verification/20261201-scheduler-linked-results/clippy.log) · [Combined desktop evidence](target/verification/20261201-scheduler-linked-results/verified-native.json)
+
+Repeat the compact run list, search, retention and linked result checks on
+Windows and Linux.
+
+#### Scheduler Journal proposal review accessibility
+
+The Journal's Review and Details buttons support keyboard and native
+activation. Enter on the selected active row moves focus to the run heading,
+with Tab advancing to the available decisions. A single details scroll area
+reveals the focused action within the compact split. When a proposal is
+selected in a short view, the details receive more height. The smallest review
+temporarily hides search and retention tools. The retained-result footer stays
+available when it has marked runs to delete. Compact hosted Scheduler tabs use
+the existing Commands strip with stable content placement across window
+resizes. The accessibility tree
+groups the exact command and SSH invocation with the named target, run,
+review expiry and Swarm round where applicable.
+
+Approve and Reject carry the current proposal ticket. Native action
+identities change when the selected run or target ticket changes. The
+decision still requires a visible, selected run and a current review.
+Closing confirmation blocks pending decisions.
+
+The Apple Silicon desktop verified a hosted Primer Light tab at 960 × 652
+and a detached Normal window at 920 × 550. Both revealed full-height
+decision controls and displayed the exact first target's command and SSH
+invocation. A deterministic loopback model generated separate proposals.
+Space approved the first target and its pinned OpenSSH peer wrote the
+expected receipt. The second target remained pending and rejection settled
+the run without connecting to that peer. VoiceOver announced the second
+target's rejection and VO-Space activated it in the hosted tab. Both app
+processes and their private test servers exited cleanly. The detached
+repeat also verified Enter directly from the selected run in the table.
+The hosted tab retained focus on the review heading after shrinking to
+560 × 360. Its decision labels remained visible, and the same approval
+and rejection produced one SSH connection and one receipt.
+[Combined desktop evidence](target/verification/20261201-scheduler-proposal-accessibility/verified-native.json) · [Hosted desktop result](target/verification/20261201-scheduler-proposal-accessibility/hosted-primer-light/desktop-result.json) · [Detached desktop result](target/verification/20261201-scheduler-proposal-accessibility/normal-list-key/desktop-result.json) · [Short hosted review](target/verification/20261201-scheduler-proposal-accessibility/tiny-hosted/desktop-result.json) · [VoiceOver announcement](target/verification/20261201-scheduler-proposal-accessibility/hosted-primer-light/voiceover-beta-rejection.png)
+
+Apple Silicon passed 321 Scheduler tests with zero failures and 16 ignored.
+The regression checks full decision-button height at 560 × 320, focus after
+opening a review and rejection of an old native action ID after selecting
+another run with the same name. Two additional pinned OpenSSH tests passed
+for target isolation and Swarm round tickets. Four hosted Editor checks
+passed after the shared chrome change. Workspace formatting and strict
+application Clippy passed.
+[Scheduler tests](target/verification/20261201-scheduler-proposal-accessibility/scheduler-tests-short-review.log) · [Hosted Editor checks](target/verification/20261201-scheduler-proposal-accessibility/hosted-editor.log) · [OpenSSH targets](target/verification/20261201-scheduler-proposal-accessibility/openssh-targets.log) · [OpenSSH rounds](target/verification/20261201-scheduler-proposal-accessibility/openssh-rounds.log) · [Strict application Clippy](target/verification/20261201-scheduler-proposal-accessibility/clippy-short-review.log)
+
+Native Windows and Linux repeats stay open.
+
+#### Scheduler Action source and execution controls
+
+The Action form exposes named native pickers for Action type, language,
+linked snippet, AI profile, workflow, target parallelism, execution account
+and Journal output. Pickers support keyboard navigation and Escape dismissal.
+Command, script, arguments and question expose their multiline values and
+keyboard focus. Virtual terminal controls expose the checked state and frame
+settings. The disabled Journal output picker states why its selection is
+unavailable. The Action form scrolls a keyboard or native focus target into
+view, including the Review AI workflow button.
+
+The Apple Silicon desktop verified a hosted Primer Light tab at 760 × 500
+and a detached Normal window at 920 × 550. Both dismissed the Action type
+list with Escape, selected Script with the keyboard and retained the command.
+Native editing changed the virtual terminal width from 120 to 100. Both
+selected the fixture AI profile and iterative Swarm workflow, typed a
+question and revealed the Review button with Tab. Enter in the detached
+window and VoiceOver in the hosted tab reached saved-target validation.
+The isolated jobs file retained its original contents after quitting.
+[Combined desktop evidence](target/verification/20261201-scheduler-action-controls/verified-native.json) · [Hosted desktop result](target/verification/20261201-scheduler-action-controls/hosted-primer-light/desktop-result.json) · [Detached desktop result](target/verification/20261201-scheduler-action-controls/normal/desktop-result.json) · [VoiceOver announcement](target/verification/20261201-scheduler-action-controls/hosted-primer-light/voiceover-review-trigger.png)
+
+Apple Silicon passed 322 Scheduler tests with zero failures and 16 ignored.
+The regression covers dismissal of the source list, rejection of a delivered
+option action from the closed list, retained command text, virtual terminal
+dependencies and reveal of the review trigger from keyboard focus. Workspace
+formatting and strict application Clippy passed.
+[Scheduler tests](target/verification/20261201-scheduler-action-controls/scheduler-tests-final.log) · [Strict application Clippy](target/verification/20261201-scheduler-action-controls/clippy-final.log)
+
+#### Scheduler Action AI review accessibility
+
+Opening an Action review focuses its heading. The review exposes the model
+and destination, SSH targets and pins, masked model inputs, exact configured
+CLI payloads and reviewed command invocations. The Action viewport reveals
+the decision as keyboard or native focus moves through the review. Discard
+and approval restore focus to the review trigger.
+
+An Action decision is bound to the displayed review instance. Model-request
+and one-use command decisions also carry their current request ticket.
+Reopening the review invalidates earlier native button actions. Approval
+updates the job draft, and Save persists it.
+
+On the Apple Silicon desktop, a detached Normal window at 920 × 550
+and a hosted Primer Light tab at 760 × 500 opened a standing Agent review
+for one pinned SSH target. Both showed the reviewed profile, target and
+exact request. Tab reached Discard, optional skill classification and
+Approve in the detached window. VoiceOver announced and activated the
+approval in the hosted tab. Both restored focus after Discard and approval.
+The isolated jobs file changed only after Save, retained the approval after
+restart and recorded no run. Neither loopback endpoint received a connection.
+[Desktop results](target/verification/20261201-scheduler-ai-decisions/verified-native.json) · [Keyboard focus](target/verification/20261201-scheduler-ai-decisions/normal/approval-focus.png) · [VoiceOver announcement](target/verification/20261201-scheduler-ai-decisions/hosted-primer-light/voiceover-model-request-approval.png)
+
+Apple Silicon passed 322 Scheduler tests with zero failures and 16 ignored.
+The regression checks the focused heading, masked request, keyboard
+decisions, stale native actions and the exact submitted request ticket.
+Two separately run OpenSSH tests passed per-target Agent review and
+separate Swarm round approvals. Workspace formatting and strict Clippy for
+all application targets passed.
+[Scheduler regressions](target/verification/20261201-scheduler-ai-decisions/scheduler-tests-final.log) · [OpenSSH regressions](target/verification/20261201-scheduler-ai-decisions/openssh-final.log) · [Strict Clippy](target/verification/20261201-scheduler-ai-decisions/clippy-final.log)
+
+The remaining Scheduler controls cover transfers, imported actions, automation
+journal options, webhooks and outcome notices. The later per-firing checks on
+macOS and Windows ARM64 are recorded under [Scheduler web review during a run](#scheduler-web-review-during-a-run).
+
+#### Scheduler Action Swarm comparison accessibility
+
+The optional comparison focuses its own heading and exposes the reviewed
+model, destination, quota forecast, exact masked template and CLI payload
+to the native accessibility tree. Tab and native focus reveal Back and
+Approve in the Action viewport. Escape returns focus to the comparison
+trigger. Approval returns focus to Remove comparison approval and leaves
+the primary Swarm request pending. The workspace retains both decisions
+only after the primary approval and an explicit Save.
+
+Apple Silicon verified the two-target read-only Swarm review in a detached
+Normal window at 920 × 550 and a hosted Primer Light tab at 760 × 500.
+The detached test used Tab and Enter. VoiceOver announced and activated
+the comparison approval in the hosted tab. Both tests checked Escape,
+reopening, the exact two-target template, separate approval, Save and
+restart. The detached run also used Back, removed the comparison approval
+and approved a fresh comparison. The three loopback listeners recorded
+zero connections, and the jobs file recorded zero runs.
+[Desktop results](target/verification/20261201-scheduler-swarm-comparison/verified-native.json) · [Keyboard focus](target/verification/20261201-scheduler-swarm-comparison/normal/approval-focus.png) · [VoiceOver announcement](target/verification/20261201-scheduler-swarm-comparison/hosted-primer-light/voiceover-comparison-approval.png)
+
+Apple Silicon passed 322 Scheduler tests with zero failures and 16 ignored.
+The read-only Swarm integration checks masked template text, disabled
+approval while the quota forecast is pending, focus restoration, rejection
+of an earlier native action and approval of the active ticket. It also
+executes and cancels reviewed comparisons through a controlled model fixture.
+Workspace formatting and strict Clippy for all application targets passed.
+Verify the configured CLI comparison and repeat the native review on
+Windows and Linux.
+[Scheduler regressions](target/verification/20261201-scheduler-swarm-comparison/scheduler-tests-final.log) · [Strict Clippy](target/verification/20261201-scheduler-swarm-comparison/clippy.log)
+
+#### Scheduler Action knowledge review accessibility
+
+The knowledge store picker exposes its current selection and works with
+keyboard and native focus. Selecting a store keeps focus on the picker
+and exposes the embedding destination, optional Qdrant destination and
+exact masked retrieval query. The Action viewport reveals the focused
+control. Starting retrieval moves focus to Cancel. Cancel returns focus to
+Retrieve, and a successful result focuses the retrieved excerpts heading.
+
+The retrieval buttons are bound to the current review and retrieval state.
+The excerpts are visible alongside the full model request. The model
+request requires its own approval, and an explicit Save persists the
+reviewed excerpts with the job. The existing source and vault checks
+continue to require a fresh review after the approved inputs change.
+
+The Apple Silicon desktop verified a detached Normal window at 920 × 550
+and a hosted Primer Light tab at 760 × 500. Both used a private pre-indexed
+text source and a loopback embedding service. They selected the store
+from the keyboard, cancelled a pending retrieval and focused the exact
+returned excerpt after a fresh retrieval. VoiceOver announced and
+activated Retrieve in the hosted tab. Separate model approval and Save
+retained the excerpt after restart. The SSH and model listeners recorded
+zero connections, and the jobs file recorded zero runs. The detached run
+also cleared the selection, verified that its excerpts disappeared and
+retrieved fresh excerpts after reselecting the store.
+[Desktop results](target/verification/20261201-scheduler-knowledge/verified-native.json) · [Retrieved excerpts](target/verification/20261201-scheduler-knowledge/normal/retrieved-excerpts.png) · [VoiceOver announcement](target/verification/20261201-scheduler-knowledge/hosted-primer-light/voiceover-retrieve.png)
+
+Apple Silicon passed 323 Scheduler tests with zero failures and 16 ignored.
+The knowledge regression exercises the exact masked embedding request,
+keyboard cancellation, rejection of a stale Cancel during a later
+retrieval, focus on the returned excerpts, and separate model approval and
+Save. Four additional tests passed shared knowledge review, autonomous
+source authority and the scheduled Qdrant authority fixture. Workspace
+formatting and strict Clippy for all application targets passed.
+Verify the native Qdrant destination and repeat the knowledge flow on
+Windows and Linux.
+[Scheduler regressions](target/verification/20261201-scheduler-knowledge/scheduler-tests.log) · [Knowledge authority regressions](target/verification/20261201-scheduler-knowledge/knowledge-authority.log) · [Strict Clippy](target/verification/20261201-scheduler-knowledge/clippy.log)
+
+#### Scheduler Action web review accessibility
+
+The manual web panel exposes the query and URL fields, reviewed destination,
+exact masked query or sanitized page URL, and returned sources and excerpts.
+The Action viewport reveals the focused control without a nested result
+viewport. Focus moves from the draft field to the request heading, to
+Cancel during a request, and to the excerpt heading when results arrive.
+Escape and Cancel return to Web search. Including excerpts focuses their
+removal control and leaves the separate model approval pending.
+
+The query or page review, dispatch, and inclusion use the current web panel
+revision. Editing a reviewed request or reopening the panel invalidates
+earlier actions. The provider and mask checks still apply before dispatch.
+An explicit model approval and Save persist the reviewed evidence.
+
+Apple Silicon verified a detached Normal window at 920 × 550 and a hosted
+Primer Light tab at 760 × 500. Both inspected a sanitized page URL and
+returned with Escape before sending it. A loopback LM Studio fixture
+received the exact search query and the allowed Tavily tool. Both windows
+canceled the first request, reviewed the result of a fresh request and
+included it separately from model approval. VoiceOver announced and
+activated inclusion in the hosted tab. The detached run also removed
+the excerpts and added fresh results. Separate model approval and Save
+retained the evidence after restart. The SSH listener recorded zero
+connections, and the jobs file recorded zero runs.
+[Desktop results](target/verification/20261201-scheduler-web/verified-native.json) · [Keyboard focus](target/verification/20261201-scheduler-web/normal/excerpt-review.png) · [VoiceOver announcement](target/verification/20261201-scheduler-web/hosted-primer-light/voiceover-include-excerpts.png)
+
+Apple Silicon passed 323 Scheduler tests with zero failures and 16 ignored.
+The Scheduler integration verifies the masked query and excerpts, separate
+dispatch and inclusion, the focus sequence, and rejection of Send from an
+earlier request review. The persisted job reuses the saved evidence without
+another search. Six shared web tests passed route selection, URL cleanup,
+credential revocation and evidence validation. Workspace formatting and
+strict Clippy for all application targets passed.
+Verify native page delivery with a configured provider and repeat the
+manual review flows on Windows and Linux.
+[Scheduler regressions](target/verification/20261201-scheduler-web/scheduler-tests-final.log) · [Shared web regressions](target/verification/20261201-scheduler-web/shared-web-tests-final.log) · [Strict Clippy](target/verification/20261201-scheduler-web/clippy-final.log)
+
+#### Scheduler Action automatic web lookup accessibility
+
+The Action review exposes the current state of the per-start review switch,
+follow-up lookups, and the available target, round, webpage and model-tool
+options. The public topic field, exact provider destination and approved
+scope are available to the native accessibility tree. A checkbox keeps
+focus when its changed scope produces a new review ticket. Keyboard and
+native focus reveal the controls in the Action viewport.
+
+Review research topic focuses the approved topic and scope. Validation
+errors return focus to the topic field. Removing the automatic lookup
+clears its draft and returns focus to the topic field when the provider is
+available. Model approval remains a separate action. The Action view
+exposes the saved topic or per-start requirement after reopening the job.
+
+Apple Silicon verified a detached Normal window at 920 × 550 and a hosted
+Primer Light tab at 760 × 500. Both switched the per-start review on and
+off, typed a topic, enabled follow-ups and approved the scope separately
+from the model requests. VoiceOver announced and activated the topic
+review in the hosted tab. The detached run also removed the scope,
+restored focus to the empty topic field and reviewed it again. A separate
+iterative Swarm run verified the target, command-round and page options
+and their exact approved scope. Save retained the approvals and exposed
+their summaries after restart. The SSH and model listeners recorded zero
+connections in these configuration checks.
+[Desktop results](target/verification/20261201-scheduler-unattended-web/verified-native.json) · [Keyboard focus](target/verification/20261201-scheduler-unattended-web/normal/topic-review.png) · [VoiceOver announcement](target/verification/20261201-scheduler-unattended-web/hosted-primer-light/voiceover-review-topic.png) · [Iterative Swarm](target/verification/20261201-scheduler-unattended-web/iterative-normal/desktop-result.json)
+
+Apple Silicon passed 323 Scheduler tests with zero failures and 16 ignored.
+The tests cover keyboard toggles for fresh lookup, follow-ups, target
+research, command-round searches and webpage requests. They verify focus
+after a renewed ticket, rejection of an earlier action, correction of an
+invalid topic and separate approval and persistence of a public topic.
+The existing runtime fixtures also exercise the reviewed calls during a
+firing, including page requests guarded by their separate approvals.
+Workspace formatting and strict Clippy for all application targets passed.
+The [native runtime checks](#scheduler-web-review-during-a-run) cover
+the per-start and direct model-tool settings on Apple Silicon and Windows
+ARM64. Verify the remaining automatic options on Windows and repeat the
+configuration flow on Linux.
+[Scheduler regressions](target/verification/20261201-scheduler-unattended-web/scheduler-tests.log) · [Strict Clippy](target/verification/20261201-scheduler-unattended-web/clippy.log)
+
+#### Scheduler web review during a run
+
+The per-start lookup, later Swarm rounds and model-tool requests use
+native fields, headings and buttons for the current review. They expose
+the exact sanitized URL or masked query, provider and returned excerpts.
+The panel scrolls independently while the Journal stays reachable in
+compact windows. Keyboard and accessibility focus reveal controls in
+the panel. Results take focus when the review had focus. A late reply
+preserves focus in the Journal when the user has moved there.
+
+The run and, where applicable, the current target and round remain
+visible above the scrolling review. The per-start panel offers
+cancellation and reopening.
+Swarm rounds can skip the lookup, and model-tool requests can be declined
+or return the reviewed excerpts to the model. Actions are tied to the
+current run or target ticket and review revision. A cancelled request
+cannot deliver evidence to a reopened review. Including the excerpts
+cannot approve the proposed SSH commands.
+
+Apple Silicon verified the per-start flow in a detached Normal window at
+920 × 550 and a hosted Primer Light tab at 760 × 500. The run label stayed
+visible while reviewing excerpts. Both layouts sent the exact query to a
+loopback LM Studio fixture, cancelled the first request and approved only
+the second response. VoiceOver announced and activated excerpt inclusion
+in the hosted tab. The detached run also reviewed a sanitized page URL
+before returning to search. In both layouts the model received only the
+included excerpt and the proposed command waited for separate approval
+in the Journal. Cancelling there recorded a cancelled run and the SSH
+listener recorded zero connections.
+[Desktop results](target/verification/20261201-scheduler-running-web/verified-native.json) · [Keyboard review](target/verification/20261201-scheduler-running-web/normal/running-excerpts.png) · [VoiceOver announcement](target/verification/20261201-scheduler-running-web/hosted-primer-light/voiceover-running-excerpts.png)
+
+Apple Silicon passed 325 Scheduler tests with zero failures and 16 ignored
+with `dialog-preview` enabled, plus six shared web tests. The regressions
+cover exact search and page requests in later Swarm rounds, skipping a
+lookup, model-tool search and page requests, authority checks, expiry,
+stale excerpt actions and focus after a late response. The model-tool
+tests use the feature's local provider fixture. Workspace formatting and
+strict Clippy for all application targets passed.
+[Scheduler regressions](target/verification/20261201-scheduler-running-web/scheduler-tests-verified.log) · [Shared web regressions](target/verification/20261201-scheduler-running-web/shared-web-tests-verified.log) · [Strict Clippy](target/verification/20261201-scheduler-running-web/clippy-verified.log)
+
+Apple Silicon also verified the direct model-tool setting and its runtime
+reviews in the same detached and hosted sizes. The desktop declined the
+first search, edited and approved a second search, and reviewed a webpage
+URL with its query string and fragment removed. A loopback
+OpenAI-compatible model received the refusal and only the approved
+inputs and excerpts, with one result per tool call. VoiceOver returned
+the page excerpts to the model in the hosted tab. Both jobs completed
+successfully with zero SSH connections. The build used the
+`dialog-preview` provider fixture for Tavily results.
+[Model-tool desktop results](target/verification/20261201-scheduler-model-web-desktop/verified-native.json) · [Keyboard review](target/verification/20261201-scheduler-model-web-desktop/normal/model-tool-excerpts.png) · [VoiceOver announcement](target/verification/20261201-scheduler-model-web-desktop/hosted-primer-light/voiceover-model-tool-excerpts.png)
+
+The same Apple Silicon layouts verified iterative Swarm research with a
+pinned OpenSSH fixture and a loopback LM Studio endpoint configured for
+the Tavily search route. Each run executed the saved probe and two exact
+commands after their individual Journal approvals. Round two waited for
+query dispatch and excerpt inclusion as separate actions. VoiceOver
+included the excerpts in the hosted tab. Round three resumed without
+the earlier round's excerpts after the user skipped its lookup. The
+fixtures recorded two provider requests per run, three successful
+OpenSSH sessions and one successful Journal entry.
+[Swarm round desktop results](target/verification/20261201-scheduler-swarm-web-desktop/verified-native.json) · [Keyboard review](target/verification/20261201-scheduler-swarm-web-desktop/normal/swarm-round-excerpts.png) · [VoiceOver announcement](target/verification/20261201-scheduler-swarm-web-desktop/hosted-primer-light/voiceover-swarm-round-excerpts.png)
+
+Both Apple Silicon layouts also verified later-round webpage delivery
+through a separately configured loopback SearxNG MCP reader and pinned
+OpenSSH. The reader received no traffic before the page request was
+approved. It received one `web_url_read` call with the sanitized URL
+`https://docs.example.com/release-notes` and the 4,000-character limit.
+The model waited for excerpt inclusion. VoiceOver performed that action
+in the hosted tab. Both runs completed after separate Journal command
+approvals and skipping the third-round lookup.
+[Swarm webpage desktop results](target/verification/20261201-scheduler-swarm-page-desktop/verified-native.json) · [Keyboard review](target/verification/20261201-scheduler-swarm-page-desktop/normal/swarm-page-excerpts.png) · [VoiceOver announcement](target/verification/20261201-scheduler-swarm-page-desktop/hosted-primer-light/voiceover-swarm-page-excerpts.png)
+
+Windows ARM64 verified per-start and direct model-tool runtime reviews
+using UI Automation and keyboard input in a detached 920 × 550 Normal
+window and a hosted 760 × 500 Primer Light tab. Both per-start runs
+cancelled the first lookup and included only the second response from
+the loopback LM Studio fixture. The command stayed pending until the
+user cancelled the run in the Journal. Both model-tool runs declined
+the first call, approved the edited query and exact sanitized webpage,
+and completed with three ordered tool results. The model-tool runs used
+the local `dialog-preview` provider fixture. None of the four runs
+contacted its SSH listener. The ARM64 executable and all source files
+were checked against the Windows build receipt.
+[Windows per-start desktop results](target/verification/20261201-windows-arm64-scheduler-running-web/desktop-verified.json) · [Windows model-tool desktop results](target/verification/20261201-windows-arm64-scheduler-running-web/model-web-verified.json)
+
+The same Windows ARM64 executable passed the later-round search and
+webpage flows in both layouts. It used the loopback LM Studio and SearxNG
+MCP fixtures and pinned the Apple Silicon OpenSSH host. Each of the four
+runs executed the reviewed probe and two explicitly approved command
+batches. The second round waited for separate request and excerpt
+approval. The third round skipped the lookup. The server recorded
+twelve successful SSH sessions and the Journal recorded four
+successful runs. The webpage reader received one exact URL per run
+after its separate approval.
+[Windows Swarm desktop results](target/verification/20261201-windows-arm64-scheduler-running-web/swarm-web-and-page-verified.json)
+
+The Windows ARM64 snapshot passed formatting, native compilation and
+strict Clippy for all application targets. The focused run with
+`dialog-preview` enabled passed 326 Scheduler tests and six shared web
+tests with zero failures and three ignored Scheduler tests. The
+development build and GUI checks all used the interactive standard token.
+The source recheck found only subsequent changes to this plan.
+[Windows verification record](target/verification/20261201-windows-arm64-scheduler-running-web/verified-results.json) · [Scheduler regressions](target/verification/20261201-windows-arm64-scheduler-running-web/scheduler-tests.log) · [Shared web regressions](target/verification/20261201-windows-arm64-scheduler-running-web/shared-web-tests.log) · [Strict Clippy](target/verification/20261201-windows-arm64-scheduler-running-web/clippy.log)
+
+Cleanup removed the development artifacts, private run directory, test
+profiles and all five scheduled test tasks. The tests used the existing
+interactive account with isolated application data.
+[Windows cleanup](target/verification/20261201-windows-arm64-scheduler-running-web/cleanup.json)
+
+Verify the external provider services and repeat the runtime reviews on
+Linux Wayland and Linux X11.
+
+#### Tunnel Editor bind warning and rapid keyboard input
+
+On November 30 the packaged Java v2.26.0 controls showed the warning for
+`0.0.0.0`, hid it for `[::1]` and wrapped at 320 logical pixels in Local,
+Remote and Dynamic. Rust shares one numeric listener parser between Save
+and the warning. Both IPv6 loopback spellings resolve to `::1`, and an
+exposed IPv6 address keeps the warning. The warning uses the Java orange
+in Normal and a darker orange in light designs for contrast.
+[Java reference measurements](target/verification/20261130-tunnel-editor-parity/java-reference.log) · [Rust editor](src/connection_window/tunnels/editor.rs)
+
+The first widget run reproduced the stale focus. Tab then Enter from Save
+emitted a deferred traversal and Save. The child now performs scoped focus
+and reveal during Tab. The fixed tests cover Tab then Enter from Save,
+Shift+Tab then Enter from Cancel, Tab then Space from Cancel and an invalid
+port removing Save from traversal. Picker Escape and footer scroll position
+also pass.
+[Baseline failure](target/verification/20261130-tunnel-editor-parity/baseline.log) · [Focused test log](target/verification/20261130-tunnel-editor-parity/macos-focused.log)
+
+The actual macOS dialog showed the warning in all three modes at 405 × 530
+content pixels in Normal and 395 × 410 in Primer Light. The Remote warning
+wrapped above the fixed footer. Fast native key sequences cancelled the
+child edit, wrapped to Enabled and staged Save in each design. Saving the
+child left the connection file unchanged. Explicit parent Save persisted
+`[::1]:18080` without changing the other tunnels or creating an execution
+approval.
+[Normal warning](target/verification/20261130-tunnel-editor-parity/normal-rust-remote.png) · [Minimum Primer Light warning](target/verification/20261130-tunnel-editor-parity/atlantafx-primer-light-rust-remote.png) · [Normal save receipt](target/verification/20261130-tunnel-editor-parity/normal-persistence.json) · [Primer Light save receipt](target/verification/20261130-tunnel-editor-parity/atlantafx-primer-light-persistence.json)
+
+An independent desktop replay discarded a staged parent draft in each
+design and verified byte-for-byte preservation of the connection file.
+The next launch explicitly saved the IPv6 address in the parent. A third
+launch reopened the saved tunnel as `::1` with the warning hidden.
+[Normal after restart](target/verification/20261130-tunnel-editor-parity/normal-restart-reopened-loopback.png) · [Primer Light after restart](target/verification/20261130-tunnel-editor-parity/atlantafx-primer-light-restart-reopened-loopback.png)
+
+On Apple Silicon, 82 selected tests passed and six opt-in OpenSSH or packaged
+worker cases were ignored. Formatting and strict application Clippy for all
+targets passed. Native Windows and Linux desktop acceptance use their own
+platform gates.
+[Verification record](target/verification/20261130-tunnel-editor-parity/verified-results.json) · [Focused checks](target/verification/20261130-tunnel-editor-parity/macos-focused.log) · [Strict Clippy](target/verification/20261130-tunnel-editor-parity/clippy.log)
+
+The tunnel tab now exposes configured rows, selection, the aggregate
+enable switch and Add, Edit and Remove. The child exposes its enabled
+state, mode, host and port values, description, warnings, validation and
+footer actions. The mode can be set through the native value or by
+keyboard. The opened type menu exposes its three options as separate
+accessible menu items.
+
+The macOS Accessibility API exercised the Normal editor at 405 × 562 and
+395 × 442 window pixels. It changed Local to Remote and Dynamic, rejected
+port 65536 and a disabled Remote edit, and preserved the Remote values
+when returning from Dynamic. The exposed-address warning and invalid-bind
+error were available as native text. The invalid bind disabled Save. Native
+focus scrolled to Description in the compact editor. While the child was
+open, the parent's accessible actions were withdrawn.
+
+Child Save staged one Remote rule. Child Cancel discarded a later
+description edit. Parent Save wrote the rule with `[::1]:2223` as the
+listener and `127.0.0.1:5432` as the service. The selected row and the
+aggregate checkbox responded to native actions. Reopening the rule showed
+the saved values, and staging a removal then discarding the parent draft
+preserved the connection file byte for byte. No execution approval was
+created.
+[Native verification](target/verification/20261130-tunnel-accessibility/verified-native.json) · [Compact description focus](target/verification/20261130-tunnel-accessibility/description-reveal.png) · [Source and cleanup record](target/verification/20261130-tunnel-accessibility/source.json)
+
+Apple Silicon passed 130 focused Connection Editor and Connection Manager
+tests and 14 workspace ownership tests. One opt-in test was ignored. The
+native-action regression covers mode changes, port bounds, disabled fields
+and valid and invalid draft actions. Formatting and strict application
+Clippy for all targets passed.
+[Focused tests](target/verification/20261130-tunnel-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-tunnel-accessibility/macos-ownership.log) · [Clippy](target/verification/20261130-tunnel-accessibility/clippy.log)
+
+The tunnel's type picker now publishes a popup with the Local, Remote and
+Dynamic items only while open. An assistive focus request highlights the
+requested item. Native item activation uses the existing menu selection
+callback and closes the popup. The opt-in picker support is enabled for
+this control.
+
+The macOS Accessibility API verified the three item roles, current
+selection and focus at 405 × 562 and 395 × 442 window pixels in the Normal
+design. Each mode was selected through its item. Physical Escape dismissed
+the menu and preserved the current mode. A retained native item handle was
+invalid after dismissal. The child draft was cancelled without saving a
+connection. The [VoiceOver trial](#macos-voiceover-journal-and-tunnel-editor)
+opened the compact tunnel-type menu and verified its three option labels.
+[Native verification](target/verification/20261130-tunnel-menu-accessibility/verified-native.json) · [Compact popup](target/verification/20261130-tunnel-menu-accessibility/compact-open.png) · [Source and cleanup record](target/verification/20261130-tunnel-menu-accessibility/source.json)
+
+The focused macOS suite passed 131 tests and the workspace ownership suite
+passed 14. One opt-in test was ignored. The popup regression checks the
+transient accessibility tree, focus and rejection of closed-option actions.
+Formatting and strict application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-tunnel-menu-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-tunnel-menu-accessibility/macos-ownership.log) · [Clippy](target/verification/20261130-tunnel-menu-accessibility/clippy.log)
+
+#### macOS VoiceOver Journal and Tunnel Editor
+
+On Apple Silicon macOS 27.2.1 (26B131), VoiceOver announced the journal
+checkboxes and the summary interval stepper in the 694 × 462 Connection
+Editor. Control-Option-Space enabled journaling and typed command capture
+and toggled AI summaries. Turning summaries off disabled the interval.
+The physical Up key changed the interval from 0 to 1 after summaries were
+turned back on. Editing the draft did not write the connection store. A
+later replay timed out while waiting for typed command capture to become
+enabled after VoiceOver activation.
+
+VoiceOver opened Add SSH Tunnel and announced the current Local value
+and pop-up role at 395 × 442. Control-Option-Space opened the menu. A
+timed native trace recorded Local, Remote and Dynamic together and still
+available at the end of observation. Down Arrow and native focus reached
+Remote. The recorded caption at that point contained the generic menu
+help. The Remote selection, child cancellation and Journal restart
+checks remain open in this trial. Initial control focus used the macOS
+Accessibility API. The fixture exited and VoiceOver returned to its
+previous inactive state.
+[Verified results](target/verification/20261130-editor-journal-tunnel-voiceover/verified-results.json) · [Desktop record](target/verification/20261130-editor-journal-tunnel-voiceover/speech-probe.json) · [Later replay](target/verification/20261130-editor-journal-tunnel-voiceover/desktop-result.json) · [Tunnel menu trace](target/verification/20261130-editor-journal-tunnel-voiceover/voiceover-key-trace.json) · [Journal interval caption](target/verification/20261130-editor-journal-tunnel-voiceover/journal-interval.png) · [Tunnel selector caption](target/verification/20261130-editor-journal-tunnel-voiceover/tunnel-type.png) · [Executable checksum](target/verification/20261130-editor-journal-tunnel-voiceover/executable.sha256)
+
+A follow-up on the same executable toggled all three Journal controls and
+activated Save through VoiceOver. The saved connection enabled recording,
+typed command capture and AI summaries at a one-minute interval. A new
+application process reopened the same values and the stored bytes matched.
+VoiceOver also selected Remote in the owned tunnel dialog and activated
+Cancel. The exposed-bind warning was available in the native tree. The
+parent draft and connection file received no tunnel or approval.
+The caption panel on that build omitted the Remote option name during
+the attempts to describe the VoiceOver cursor and keyboard focus.
+[Journal and tunnel results](target/verification/20261130-editor-voiceover-persistence/verified-results.json) · [Desktop replay](target/verification/20261130-editor-voiceover-persistence/desktop-result.json) · [Earlier Remote speech probe](target/verification/20261130-editor-voiceover-persistence/focus-fix/remote-speech/desktop-result.json)
+
+The focus baseline replay kept the returned Connection Editor as the main
+window in all twelve samples over 2.6 seconds after tunnel cancellation.
+Its native tree reported no focused control in those samples.
+[Focus baseline](target/verification/20261130-editor-voiceover-persistence/focus-baseline/focus-after-cancel.json)
+
+The tunnel editor now restores focus after the owned child closes. The
+opener is the Add button, the Edit button or the selected tunnel row, as
+appropriate. The compact macOS replay reported Add focused in all twelve
+samples after VoiceOver Cancel and again after saving a child draft.
+VoiceOver Cancel returned focus to Edit when that button opened the child.
+Enter on the selected row followed by Escape returned focus to the same
+row. The connection store stayed unchanged during these child actions.
+[Native focus results](target/verification/20261130-editor-voiceover-persistence/focus-fix/verified-native.json) · [Patched focus trace](target/verification/20261130-editor-voiceover-persistence/focus-fix/focus-after-cancel.json) · [Focus routing](src/workspace/profile_tools/tunnel_editor.rs)
+
+On Apple Silicon, the focused Tunnel, Connection Editor and profile-tool
+suites passed 21, 144 and 24 tests respectively. Seven opt-in cases were
+ignored across the three runs. The new regression covers the three opener
+controls, the list fallback at the tunnel limit and a different editor
+page. Formatting passed.
+[Tunnel tests](target/verification/20261130-editor-voiceover-persistence/focus-fix/tests.log) · [Connection Editor tests](target/verification/20261130-editor-voiceover-persistence/focus-fix/connection-editor-tests.log) · [Profile tools tests](target/verification/20261130-editor-voiceover-persistence/focus-fix/profile-tools-tests.log)
+
+An AppKit pop-up on the same Mac exposed its option names as AXTitle and
+its selected state as AXSelected. The shared pop-up and OS symbol menu
+now use the menu item role on macOS, where the adapter publishes the
+label as the title. The other platforms use the combo-box option
+role. The compact macOS trial matched the native titles and selection
+state and captured VoiceOver announcing Local, Remote and Dynamic. It
+selected Remote, canceled the child and returned focus to Add.
+
+The OS symbol menu exposed titles for all 25 fixture choices and
+reported No symbol as selected. VoiceOver announced Ubuntu and selected
+it in the draft. The connection store stayed unchanged while editing.
+A second replay saved the Ubuntu badge through VoiceOver. A new process
+reopened the connection, exposed Ubuntu as selected in the menu and
+preserved the saved bytes. The tests used the Accessibility API for
+initial focus and physical VoiceOver shortcuts for opening and selection.
+[AppKit reference](target/verification/20261130-macos-menu-item-names/appkit-native-reference.json) · [Verified macOS results](target/verification/20261130-macos-menu-item-names/verified-native.json) · [Remote caption](target/verification/20261130-macos-menu-item-names/tunnel-remote.png) · [Ubuntu caption](target/verification/20261130-macos-menu-item-names/os-symbol-ubuntu.png) · [Ubuntu restart](target/verification/20261130-macos-menu-item-names/badge-persistence/desktop-result.json)
+
+The Apple Silicon Connection Editor suite passed 144 tests and ignored
+one opt-in case. The tunnel regression verifies the three option names,
+platform role, selected state and rejection of actions from a closed
+menu. Formatting passed.
+[Connection Editor tests](target/verification/20261130-macos-menu-item-names/editor-tests.log)
+
+#### Connection Editor form controls and native accessibility
+
+The tested Normal and Primer Light controls now distinguish selected,
+available and disabled states. The spinner segments share the input's
+outline and the compact Primer Light geometry grid starts lower, closer
+to the tagged Java form. The existing numeric limits and separate Save
+remain in effect.
+[Java compact reference](target/verification/20261129-connection-window-geometry/08-java-light-global.jpg) · [Rust compact capture](target/verification/20261130-connection-control-parity/atlantafx-primer-light-geometry-global.png) · [Rust Normal capture](target/verification/20261130-connection-control-parity/normal-geometry-global.png)
+
+An AccessKit adapter publishes named controls from the live Iced tree and
+links their keyboard focus to the native accessibility focus. The tested
+scope includes the Terminal Settings radio choices, the two Window Geometry
+checkboxes, all four geometry spinners, the visible tabs and the footer
+actions. AccessKit actions use the same draft messages and bounds as the
+ordinary controls. A native child that owns input withdraws the parent's
+accessible controls until it closes.
+[Runtime semantics](vendor/iced-runtime/src/accessibility.rs) · [Native adapter](vendor/iced-winit/src/accessibility.rs) · [Geometry controls](src/connection_window/form/geometry.rs)
+
+Native macOS Accessibility API checks passed in Normal at 860 × 690 and
+Primer Light at 694 × 430 content pixels. Both radios report their
+selection, and switching the selected radio preserves focus. The disabled
+spinners report their values and become editable only after enabling
+custom geometry. Width rejects 399 and follows assistive focus and
+physical keyboard steps through 920, 921 and 920. The accepted values
+remain staged until the accessible Save action writes 920 × 580 at
+140,160 with maximize enabled.
+[Normal accessibility log](target/verification/20261130-connection-control-parity/normal-ax.log) · [Primer Light accessibility log](target/verification/20261130-connection-control-parity/atlantafx-primer-light-ax.log) · [Primer Light persistence](target/verification/20261130-connection-control-parity/atlantafx-primer-light-desktop.json)
+
+In a direct VoiceOver check on macOS, the compact Window Geometry page
+announced and activated both the custom geometry and maximized checkboxes.
+The original Width stepper announced 22.2 percent for 1200 pixels. macOS
+now receives an exact text value alongside the numeric range and actions.
+The corrected check announced 1200 at focus and 1201 after Up Arrow.
+VoiceOver activated Save and reopening confirmed the width and maximized
+state. The fixture profile was removed and VoiceOver returned to its prior
+off state. The Windows Narrator geometry check appears below.
+[Initial VoiceOver announcement](target/verification/20261130-geometry-voiceover/geometry-width-initial.png) · [Corrected announcement](target/verification/20261130-geometry-voiceover/corrected/geometry-width-initial.png) · [Native results](target/verification/20261130-geometry-voiceover/verified-native.json)
+
+The focused Apple Silicon suites completed with 185 distinct passes and
+three ignored tests. The first logging run reported one skipped line that
+could not be safely masked. The case passed three isolated repeats and the
+full logging-suite repeat. Formatting and strict application Clippy passed.
+[Test summary](target/verification/20261130-geometry-voiceover/test-summary.json) · [Initial logging failure](target/verification/20261130-geometry-voiceover/macos-logging.log) · [Strict Clippy](target/verification/20261130-geometry-voiceover/clippy.log)
+
+The verified Windows ARM64 portable build ran on the interactive Windows
+desktop with a private application profile. In the 720 × 500 Connection
+Editor, Windows UI Automation reported Width as a disabled spinner before
+custom geometry was enabled. The enabled range was 400 through 4000. The
+automation set Width to 1201 and enabled maximization. It expanded the AI
+profile combo box, selected the second fixture profile and toggled the skill
+checkbox after filtering. Save persisted those values with an empty approval
+store. After restarting the portable application, the editor showed the
+same profile, skill and geometry. Discarding a draft width of 1300 left the
+saved file byte-for-byte identical. The Connection Manager toolbar opened
+the editor. Both test processes exited and the task, extracted application
+and fixture data were removed.
+[Windows desktop results](target/verification/20261130-windows-desktop-uia/verified-uia.json) · [Geometry screenshot](target/verification/20261130-windows-desktop-uia/geometry.png) · [AI menu accessibility tree](target/verification/20261130-windows-desktop-uia/ai-open-profile-tree.json)
+
+Direct Windows Narrator acceptance also passed for Window Geometry in the
+720 × 500 Connection Editor on Windows ARM64 build 26300. The test used
+the checksum-verified portable ZIP from the layout and focus run. The
+speech recap recorded the custom-geometry checkbox, Width as a spin button
+at 1200 with its 400–4000 range, the maximized checkbox and Save. Narrator's
+primary action changed both checkboxes and activated Save. Keyboard input
+set Width to 1201. The saved fixture had maximization enabled and zero SSH
+approvals. Reopening verified both values. The harness stopped its own
+processes after it could not foreground the workspace for its final quit
+sequence. Windows Narrator returned to its initial inactive state.
+[Narrator speech recap](target/verification/20261130-windows-arm64-narrator/narrator-speech-recap.png) · [Stored geometry and trial details](target/verification/20261130-windows-arm64-narrator/second-result.json) · [Reopened geometry](target/verification/20261130-windows-arm64-narrator/geometry-reopened.json) · [Process cleanup](target/verification/20261130-windows-arm64-narrator/second-process-cleanup.json)
+
+On the same package, Narrator opened the AI profile combo box and selected
+the second fixture profile. After the test filtered the skill list, Narrator
+announced the remaining skill as unchecked, checked it with its primary
+action and activated Save. The speech recap identifies the selected profile,
+skill and Save control. Reopening confirmed profile ID 9 and skill ID 618
+with zero approvals. UI Automation set the starting focus and filter. The
+test stopped its own Narrator instance and workspace, removed the private
+profiles and extracted package, and unregistered the scheduled task.
+[AI speech recap](target/verification/20261130-windows-arm64-narrator/narrator-ai-speech-recap.png) · [AI test result](target/verification/20261130-windows-arm64-narrator/ai-result.json) · [Run cleanup](target/verification/20261130-windows-arm64-narrator/cleanup.json)
+
+The Connection Manager now exposes the search, result rows, toolbar, scope
+filters and footer actions to native assistive technology. Result nodes keep
+their identities across filtering. Focus reveals the result in the scroll
+area and follows the same navigation state as the keyboard. Selection uses
+the ordinary result handler. Browse actions report their disabled state
+while an inline review is active.
+[Manager navigation](src/connection_window/navigation.rs) · [Native result controls](src/connection_window/navigation/accessibility.rs)
+
+On the 1050 × 565 macOS Connection Manager, native focus scrolled to the
+last of 23 fixture connections while keeping the first selected. The native
+search narrowed the list to one connection. Selecting that row enabled Edit
+and opened its saved name and host. The editor owned its input. Discard and
+Cancel preserved the original profile file byte for byte, and the native
+New action opened a blank draft. The temporary profile was removed.
+[Native results](target/verification/20261130-connection-manager-accessibility/verified-native.json) · [Last row revealed](target/verification/20261130-connection-manager-accessibility/manager-last-row.png)
+
+Apple Silicon passed 137 Connection Editor and Manager tests and 14 workspace
+ownership tests, with one ignored. The new regression exercises search,
+focus without selection, stale actions on filtered rows and disabled parent
+actions after opening the editor. Formatting and strict application Clippy
+for all targets passed.
+[Connection tests](target/verification/20261130-connection-manager-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-connection-manager-accessibility/macos-ownership.log) · [Clippy](target/verification/20261130-connection-manager-accessibility/clippy.log)
+
+The matching native Windows ARM64 development build passed the Connection
+Manager workflow through UI Automation on the interactive desktop. The
+focused last result was visible at the bottom of the list while the first
+result still owned the inspector. Search and SelectionItem chose the last
+connection, and Invoke on Edit opened its saved name and host. The native
+New action opened a blank draft. Discard and Cancel preserved the store
+byte for byte. Windows reported the last result as on-screen before the
+focus request, so the receipt records the indicator separately from the
+observed layout. The development build, test tasks and fixture were removed.
+[Windows result](target/verification/20261130-connection-manager-windows/verified-uia.json) · [Focused row](target/verification/20261130-connection-manager-windows/manager-focused.png) · [Build record](target/verification/20261130-connection-manager-windows/build-result.json)
+
+The locked AccessKit Windows adapter omitted the UI Automation `IsOffscreen`
+property. The local adapter now reports explicit empty bounds as off-screen.
+Iced keeps fully clipped result nodes in the tree with empty bounds, while
+visible portions keep their clipped geometry. The result identity and its
+focus and scroll actions survive the change in visibility. The vendored
+adapter uses the same upstream version and includes its license notices.
+[Viewport snapshot](vendor/iced-runtime/src/accessibility.rs) · [Windows adapter](vendor/accesskit-windows/src/node.rs)
+
+The native Windows ARM64 check reported the last row as off-screen with an
+empty rectangle before focus. Focusing it made the last row visible and the
+first row off-screen. `ScrollItem` returned the first row to view and restored
+the last row's off-screen state. Focus preserved the existing selection.
+Filtering, selecting and opening the last connection still worked. The
+Windows ZIP fixture also verified all three adapter notices byte for byte.
+[Windows verification](target/verification/20261130-uia-offscreen/verified-uia.json) · [Before focus](target/verification/20261130-uia-offscreen/manager-before-focus.png) · [After focus](target/verification/20261130-uia-offscreen/manager-focused.png) · [Packaging test](target/verification/20261130-uia-offscreen/packaging-fixture.log)
+
+Apple Silicon passed 172 Connection Editor, Manager, Quick Connect and
+ownership tests, with two ignored. The viewport test checks the same node
+before and after reveal. The password test checks explicit empty bounds
+before reveal and continues to verify that the native tree hides the secret.
+Formatting and strict application Clippy passed.
+[Connection tests](target/verification/20261130-uia-offscreen/macos-focused.log) · [Ownership tests](target/verification/20261130-uia-offscreen/macos-ownership.log) · [Quick Connect tests](target/verification/20261130-uia-offscreen/macos-quick-connect.log) · [Clippy](target/verification/20261130-uia-offscreen/clippy.log)
+
+Apple Silicon passed 142 selected tests with one opt-in test ignored.
+Formatting and strict application Clippy for all targets passed. The exact
+source snapshot also passed native Windows ARM64 `cargo check --locked -p
+kortty --all-targets`. The check compiled the application and test targets.
+[Verification record](target/verification/20261130-connection-control-parity/verified-results.json) · [macOS test log](target/verification/20261130-connection-control-parity/macos-focused.log) · [Windows ARM64 compiler log](target/verification/20261130-connection-control-parity/windows-arm64-final.log)
+
+The SSH editor now publishes the connection name, target and jump host
+addresses, usernames and bounded ports, plus the target authentication
+choices, private-key path and Browse action, and keyboard-interactive
+checkboxes. Native actions stage the same edits as the keyboard and mouse.
+Password and passphrase fields publish a secure input role and keyboard focus
+without publishing a credential value.
+
+The macOS Accessibility API check used the Normal design at 862 × 722 and
+694 × 462 window pixels. It set the target fields, rejected port 65536,
+selected SSH key authentication, and exposed the enabled key-file controls.
+The disabled jump host rejected an edit. After enabling it, a physical Up key
+advanced its native-focused port from 2200 to 2201. Disabling and re-enabling
+preserved the staged values. Physical input appeared masked in the password
+field and its native value stayed empty. Explicit native Save persisted the
+profile, and reopening showed the same target and jump identities with no
+credentials or execution approvals created.
+[Native verification](target/verification/20261130-connection-login-accessibility/verified-native.json) · [Password mask](target/verification/20261130-connection-login-accessibility/password-mask.png) · [Reopened jump host](target/verification/20261130-connection-login-accessibility/reopened-jump.png)
+
+On Apple Silicon, 129 Connection Editor and Connection Manager tests passed
+and one opt-in test was ignored. The new regression exercises draft actions,
+disabled controls, focus and the exclusion of credential values from the
+widget tree. Formatting and strict application Clippy for all targets passed.
+[Source and cleanup record](target/verification/20261130-connection-login-accessibility/source.json) · [Tests](target/verification/20261130-connection-login-accessibility/macos-focused.log) · [Clippy](target/verification/20261130-connection-login-accessibility/clippy.log)
+
+The next macOS check verified automatic scrolling after a native focus
+request. The application uses the same scoped reveal operation as physical
+Tab navigation. In the Normal design at 860 × 722 and 694 × 462 window
+pixels, the Accessibility API focused the password field below the viewport
+and immediately returned its visible frame. A disabled passphrase request
+and focus on the footer preserved the scroll position. Focusing Host
+revealed the upper field again. Physical input reached the focused password
+field and stayed masked on screen and absent from the native value. The
+draft was discarded.
+[Native verification](target/verification/20261130-accessible-focus-reveal/verified-native.json) · [Compact before focus](target/verification/20261130-accessible-focus-reveal/compact-before.png) · [Compact after focus and typing](target/verification/20261130-accessible-focus-reveal/compact-typed.png)
+
+The focused macOS suite passed 129 tests with one opt-in test ignored. The
+native focus regression checks viewport movement, visible bounds, focus on
+the footer and the disabled field, and draft isolation. Formatting and
+strict application Clippy for all targets passed.
+[Tests](target/verification/20261130-accessible-focus-reveal/macos-focused.log) · [Clippy](target/verification/20261130-accessible-focus-reveal/clippy.log) · [Source and cleanup record](target/verification/20261130-accessible-focus-reveal/source.json)
+
+The editor now exposes protocol, terminal emulation, character encoding and
+the SSH credential selectors as native pop-up buttons. Open menus publish
+their options individually. Empty lists report their placeholder and disabled
+state. When an open credential list changes, the editor closes it and drops
+the option identities from that menu, including when a new credential reuses
+an old display name.
+[Editor controls](src/connection_window/form.rs) · [Pop-up implementation](vendor/iced-widget/src/pick_list.rs)
+
+The macOS Accessibility API exercised the Normal design at 860 × 722 and
+694 × 462 window pixels. Switching to Local shell disabled the three target
+credential selectors. Switching back to SSH preserved the staged host.
+Native menu actions selected DEC VT220 and Windows-1252. Escape closed the
+target credential menu. In the compact editor, the jump server authentication
+list switched to registered key and vault password. Both empty credential
+lists reported disabled and stayed closed. A second desktop check unlocked a
+temporary vault and selected a target password, a target key passphrase and
+a jump server password by reference. The native trees exposed the labels and
+kept the secret values private. Both drafts were discarded and both private
+profiles were removed.
+[Native results](target/verification/20261130-connection-picker-accessibility/verified-native.json) · [Compact Jump Server menu](target/verification/20261130-connection-picker-accessibility/compact-jump-menu.png) · [Populated vault results](target/verification/20261130-connection-picker-accessibility/populated-vault/verified-native.json) · [Source and cleanup record](target/verification/20261130-connection-picker-accessibility/source.json)
+
+On Apple Silicon, 132 Connection Editor and Connection Manager tests passed,
+along with 14 workspace ownership tests. One opt-in test was ignored. The
+credential regression replaces an option with a different reference that has
+the same label. The old native action cannot select the replacement, and a
+new menu action selects the intended reference. Formatting and strict
+application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-connection-picker-accessibility/macos-focused-final.log) · [Ownership tests](target/verification/20261130-connection-picker-accessibility/macos-ownership.log) · [Clippy](target/verification/20261130-connection-picker-accessibility/clippy.log)
+
+The temporary SSH key section now exposes its status, lifetime in minutes,
+automatic selection, Paste, Remove and Open Credential Vault actions. These
+controls use the existing draft actions and report the same availability as
+the ordinary form. A disabled imported Jump Server lifetime remains readable.
+The native tree contains the status message and lifetime.
+[Authentication controls](src/connection_window/form/authentication.rs)
+
+In the 694 × 462 macOS editor, Normal and Primer Light both exposed the
+saved 60-minute lifetime while the vault was locked and refused edits.
+The native Vault action opened the private test vault. After it was
+unlocked, the editor reported that the saved key was available and kept
+its lifetime read-only. Native Remove staged the removal. Native focus
+revealed the lifetime field and set it to 75 minutes. A separate Normal
+run verified that 0 and 1441 minutes disabled Save. Restoring 75 minutes
+enabled it again. Activating automatic selection changed only the draft.
+Discard preserved the store byte for byte, and reopening showed the
+original saved reference and lifetime. The private profiles were removed.
+[Normal verification](target/verification/20261130-editor-temporary-key-accessibility/desktop-vault/verified-native.json) · [Lifetime bounds](target/verification/20261130-editor-temporary-key-accessibility/desktop-lifetime-bounds/verified-native.json) · [Primer Light verification](target/verification/20261130-editor-temporary-key-accessibility/desktop-primer-light/verified-native.json) · [Revealed lifetime field](target/verification/20261130-editor-temporary-key-accessibility/desktop-primer-light/lifetime-focused.png) · [Desktop cleanup](target/verification/20261130-editor-temporary-key-accessibility/desktop-cleanup.json)
+
+In the 694 × 462 editor on macOS 27.2.1, VoiceOver reached the locked
+lifetime by navigating to the previous item in Normal and Primer Light.
+It announced 60 minutes as dimmed edit text and reported that the automatic
+selection, Remove and Paste controls offered no action while the vault
+was locked. The combined Primer Light run navigated forward to the Vault
+button and activated it. Both designs passed VoiceOver activation of the
+Vault, Remove, automatic selection and Discard draft. VoiceOver announced
+the editable lifetime and keyboard input set it to 75 minutes. Reopening
+showed the original 60-minute value and saved key association. The stored
+file remained byte-identical. The caption panel recorded the announcements,
+and VoiceOver returned to its previous inactive state.
+[Locked lifetime announcement](target/verification/20261130-temporary-key-voiceover/normal-locked-navigation/locked-previous-4.png) · [Normal action results](target/verification/20261130-temporary-key-voiceover/normal-cleared-flags/verified-native.json) · [Primer Light captions](target/verification/20261130-temporary-key-voiceover/primer-light-combined/captions.json) · [VoiceOver verification and cleanup](target/verification/20261130-temporary-key-voiceover/verified-voiceover.json) · [Apple caption panel documentation](https://support.apple.com/guide/voiceover/use-the-braille-and-caption-panel-unac078/mac)
+
+The unlocked-vault trial used an isolated internal clipboard and generated
+OpenSSH Ed25519 keys. In the compact Normal and Primer Light editor,
+VoiceOver activated Paste and Save. Pasting and discarding left both
+the profile file and encrypted vault byte-identical. In Primer Light,
+VoiceOver also read the staged-key confirmation. The baseline displayed
+the invalid-key Save rejection in the footer and omitted it from the native
+accessibility tree. The editor now publishes its notices as polite live
+text. Both designs announced the rejection automatically and preserved
+both files on the rejected Save.
+
+Saving the valid replacement persisted 75 minutes, automatic selection
+and the new vault reference. The reopened editor showed those values.
+An independent check after the application exited decrypted the test vault,
+matched the generated key byte for byte, verified the host, port and user
+binding, and confirmed removal of the unreferenced original key. The native
+tree and persisted files excluded the plaintext key, and the system
+clipboard change count and empty approval store stayed unchanged.
+[Baseline rejection](target/verification/20261130-temporary-key-voiceover-paste/baseline.json) · [Native announcement](target/verification/20261130-temporary-key-voiceover-paste/normal-patched/invalid-save-spoken-after-action.png) · [Staged-key confirmation](target/verification/20261130-temporary-key-voiceover-paste/primer-light-patched/paste-confirmation-previous-2.png) · [Paste and vault verification](target/verification/20261130-temporary-key-voiceover-paste/verified-voiceover-paste.json)
+
+In the 694 × 462 Normal editor on Windows ARM64, UI Automation exposed the
+locked 60-minute lifetime as a disabled field and reported Paste, Remove and
+automatic selection as unavailable. Narrator opened the test vault and
+activated Paste, Discard draft, automatic selection and Save. Its speech
+recap showed the invalid-key rejection before the driver navigated to the
+error. The rejected Save and discarded valid draft preserved the connection
+file and encrypted vault byte for byte.
+
+Reopening after the successful Save showed the new 75-minute lifetime
+and automatic selection. An independent check of the encrypted vault
+matched the replacement key byte for byte, confirmed the host, port and
+account binding, and verified removal of the original reference. The
+plaintext key stayed out of the native tree and the connection file.
+The private SSH terminal supplied disposable data to the internal
+clipboard while the Windows clipboard sequence number stayed the same.
+Both desktops removed their test files and processes.
+[Native desktop and vault results](target/verification/20261130-windows-temporary-key-narrator/verified-desktop.json) · [Narrator speech recap](target/verification/20261130-windows-temporary-key-narrator/invalid-save-speech.png) · [ARM64 build](target/verification/20261130-windows-temporary-key-narrator/windows-result.json) · [Windows cleanup](target/verification/20261130-windows-temporary-key-narrator/windows-cleanup.json) · [macOS fixture cleanup](target/verification/20261130-windows-temporary-key-narrator/macos-peer-cleanup.json)
+
+The Windows ARM64 repeat in the 694 × 462 Primer Light editor also passed.
+UI Automation exposed the disabled 60-minute field and the unavailable
+draft actions while the vault was locked. Narrator opened the vault and
+activated the draft actions. The speech recap recorded the automatic
+invalid-key rejection. The rejected Save and discarded valid draft
+preserved both files byte for byte. The successful Save and reopen retained
+the 75-minute lifetime and automatic selection. The offline vault check
+confirmed the exact replacement bytes, the host, port and account binding,
+and removal of the prior reference. The system clipboard was unchanged.
+The test profiles and processes were removed.
+[Primer Light verification](target/verification/20261130-windows-temporary-key-narrator-primer-light/verified-desktop.json) · [Automatic rejection in Narrator](target/verification/20261130-windows-temporary-key-narrator-primer-light/invalid-save-speech.png) · [Native build](target/verification/20261130-windows-temporary-key-narrator-primer-light/windows-result.json)
+
+Apple Silicon passed 143 focused Connection Editor and Manager tests, with one
+opt-in test ignored. The temporary-key regression verifies locked, unlocked,
+saved, replacement and policy-disabled states. It checks that the native
+tree excludes the pending key bytes and the credential reference. The editor
+notice regression checks the text and polite announcement priority.
+Formatting and strict application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-temporary-key-voiceover-paste/macos-focused.log) · [Clippy](target/verification/20261130-temporary-key-voiceover-paste/macos-clippy.log) · [Source and executable hashes](target/verification/20261130-temporary-key-voiceover-paste/source.json)
+
+The Connection Editor also exposes the Folder pop-up, Tag field, SSH timeout
+and attempt spinners, keepalive mode and interval. Native actions use the
+existing draft validation. Timeout and attempt spinners retain their staged
+values and reject native edits while a non-SSH protocol is selected.
+[Folder and Tag controls](src/connection_window/form.rs) · [SSH startup controls](src/ssh_dialog.rs)
+
+In the 694 × 462 macOS editor, native actions selected a nested folder, set the
+tag and revealed the timeout field. A request for 301 seconds kept the previous
+value. A physical Up key then stepped the focused field from 28 to 29 seconds.
+The attempt count reached five. After switching to Local shell and back, the
+SSH draft retained those values and the enabled 75-second keepalive interval.
+The test profile remained unchanged until explicit Save. Reopening showed the
+same settings and no execution approvals were saved. The test application
+exited normally and its temporary profile was removed.
+[Native results](target/verification/20261130-connection-identity-startup-accessibility/verified-native.json) · [Focused timeout in the compact editor](target/verification/20261130-connection-identity-startup-accessibility/compact-timeout-focus.png) · [Source record](target/verification/20261130-connection-identity-startup-accessibility/source.json)
+
+Apple Silicon passed 132 Connection Editor and Manager tests, 14 workspace
+ownership tests and 21 SSH dialog tests. One opt-in test was ignored.
+Formatting and strict application Clippy for all targets passed.
+[Connection tests](target/verification/20261130-connection-identity-startup-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-connection-identity-startup-accessibility/macos-ownership.log) · [SSH dialog tests](target/verification/20261130-connection-identity-startup-accessibility/macos-ssh-dialog.log) · [Clippy](target/verification/20261130-connection-identity-startup-accessibility/clippy.log)
+
+The Connection Editor OS symbol picker exposes the current value and an open
+list of built-in and available custom symbols. Keyboard and native actions
+share the highlighted option. Focus scrolls through the nested editor and
+symbol list. Escape closes the list and returns focus to its trigger. Each
+opening uses new accessibility option IDs. The editor closes the list when
+the catalog changes, invalidating its pending option actions.
+[OS symbol picker](src/connection_window/os_badge.rs) · [Accessible widget wrapper](vendor/iced-runtime/src/accessibility.rs)
+
+The macOS Accessibility API reported 26 options in the 694 × 462 editor with
+fresh profile settings. The fixture included an available custom image and
+a catalog entry whose image was missing. Arrow Down moved focus to Windows XP while No
+symbol remained selected. Escape left the editor open. A native focus request
+revealed the custom option at the end of the nested lists. Selecting it only
+changed the draft. Save persisted its exact reference and reopening selected
+the same option. Clearing with Home and Enter and discarding the draft kept
+the saved symbol. In a second 694 × 462 run with Primer Light, End revealed
+the final custom symbol and Home, Arrow Down and Enter staged Windows XP.
+Both private test profiles were removed.
+[Native results](target/verification/20261130-os-symbol-accessibility/verified-native.json) · [Compact focused custom option](target/verification/20261130-os-symbol-accessibility/compact-custom-focus.png) · [Primer Light results](target/verification/20261130-os-symbol-accessibility/primer-light/verified-native.json) · [Primer Light compact capture](target/verification/20261130-os-symbol-accessibility/primer-light/compact-end.png) · [Source record](target/verification/20261130-os-symbol-accessibility/source.json)
+
+On Apple Silicon, 133 Connection Editor and Manager tests passed along with
+14 workspace ownership tests. One opt-in test was ignored. The picker
+regression verifies keyboard focus, nested options and rejected actions from
+closed or replaced lists. Formatting and strict application Clippy for all
+targets passed.
+[Connection tests](target/verification/20261130-os-symbol-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-os-symbol-accessibility/macos-ownership.log) · [Clippy](target/verification/20261130-os-symbol-accessibility/clippy.log)
+
+The Connection Editor exposes the Local Shell picker, program, arguments,
+working directory and shell integration. Adding an argument focuses its
+field. Removing an argument focuses the surviving field and preserves its
+identity. The Serial controls publish the typed device, detected ports and
+refresh action, baud rate, frame, flow control, line ending and line options.
+The inactive protocol's controls report disabled and retain their values.
+[Local Shell controls](src/connection_window/local.rs) · [Serial controls](src/serial_dialog.rs)
+
+In a 694 × 462 macOS editor, native actions staged `/bin/zsh --login`, a
+private starting directory and shell integration. Refresh populated the
+detected-port menu. A synthetic device path saved with 115200 baud, seven
+data bits, even parity, two stop bits, RTS/CTS, CR LF and local echo. Selecting
+RTS/CTS disabled the manual RTS action. Switching protocols preserved both
+drafts. Explicit Save persisted one active Serial profile and the retained
+Local Shell configuration with the same ID. Reopening verified both. The
+test left the serial transport unopened and removed its temporary profile.
+[Native results](target/verification/20261130-local-serial-accessibility/verified-native.json) · [Local Shell capture](target/verification/20261130-local-serial-accessibility/compact-local.png) · [Serial capture](target/verification/20261130-local-serial-accessibility/compact-serial.png) · [Source record](target/verification/20261130-local-serial-accessibility/source.json)
+
+Quick Connect uses the same Serial fields. A separate macOS run selected Serial
+by keyboard, edited the device and baud through native actions, and verified
+that DSR/DTR disables manual DTR while leaving RTS available. Escape cancelled
+the connection without saving a profile. The temporary profile was removed.
+[Quick Connect results](target/verification/20261130-local-serial-accessibility/quick-connect/verified-native.json)
+
+Apple Silicon passed 134 Connection Editor and Manager tests, 14 workspace
+ownership tests, one Serial Dialog test and 21 Quick Connect tests. Two opt-in
+tests were ignored. The new regression checks inactive controls, stable
+argument identity after removal and flow control ownership of RTS.
+Formatting and strict application Clippy for all targets passed.
+[Connection tests](target/verification/20261130-local-serial-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-local-serial-accessibility/macos-ownership.log) · [Serial tests](target/verification/20261130-local-serial-accessibility/macos-serial-dialog.log) · [Quick Connect tests](target/verification/20261130-local-serial-accessibility/macos-quick-connect.log) · [Clippy](target/verification/20261130-local-serial-accessibility/clippy.log)
+
+Terminal Logging exposes the logging switch, directory and Browse action,
+format, size and retention bounds, username and directory options, rotation
+and compression. The native tree includes the changing filename preview and
+the Java import review and actions. Policy-controlled values report their
+effective settings and unavailable controls retain their draft values.
+[Logging controls](src/terminal_logging/editor.rs)
+
+The 694 × 462 macOS editor adopted a suggested directory and 75 MiB limit
+without enabling logging. After enabling it explicitly, the native folder
+chooser restored focus to Browse on cancellation and on selection. The
+filename preview tracked compressed JSON, 1001 MiB was rejected and zero
+retention was accepted. Disabling and re-enabling restored the staged values.
+Save persisted the selected directory, JSON, 76 MiB, 42 days, username and
+relative directory, with rotation and compression disabled. Reopening showed
+the same values. No session was launched and the private profile was removed.
+[Native results](target/verification/20261130-terminal-logging-accessibility/verified-native.json) · [Compact editor](target/verification/20261130-terminal-logging-accessibility/compact-logging.png) · [Source record](target/verification/20261130-terminal-logging-accessibility/source.json)
+
+Quick Connect uses the same controls for the compact Logging section. The
+macOS check enabled logging through its native checkbox, cancelled Browse and
+verified that focus returned to the Browse button. Cancelling Quick Connect
+preserved the fixture store byte for byte.
+[Quick Connect results](target/verification/20261130-terminal-logging-accessibility/quick-connect/verified-native.json)
+
+The Apple Silicon Logging, Connection Editor and Quick Connect suites passed
+183 tests, with four ignored. The logging regression also checks managed
+values and the unavailable state used by incognito profiles. Formatting and
+strict application Clippy for all targets passed.
+[Test summary](target/verification/20261130-terminal-logging-accessibility/test-summary.json) · [Logging tests](target/verification/20261130-terminal-logging-accessibility/macos-focused.log) · [Connection tests](target/verification/20261130-terminal-logging-accessibility/macos-connection-editor.log) · [Quick Connect tests](target/verification/20261130-terminal-logging-accessibility/macos-quick-connect.log) · [Clippy](target/verification/20261130-terminal-logging-accessibility/clippy.log)
+
+Quick Connect now exposes both tabs, saved-connection search and choices,
+the protocol and emulation menus, identity and SSH authentication fields,
+group and recent-connection rows, section toggles, and footer actions.
+Native focus reveals an offscreen field within the current form. In the
+720 × 450 macOS window, the Accessibility API narrowed the picker to one
+saved route, staged that route, incremented the port and revealed a masked
+password field with an empty native value. Local Shell disabled the SSH
+fields, and returning to SSH preserved the host and port. Native group
+selection enabled Open Group. Cancel left the saved connection file
+byte-identical.
+[Native Quick Connect results](target/verification/20261130-quick-connect-accessibility/verified-native.json) · [View](src/workspace/quick_connect/view.rs) · [SSH controls](src/ssh_dialog/quick_connect.rs)
+
+The Apple Silicon Quick Connect, SSH Dialog and Connection Editor suites
+passed 180 tests, with two ignored. The new widget regression verifies
+protocol-dependent enabled state and confirms that the password node offers
+focus without exposing a value or a direct value-setting action. Formatting
+and strict application Clippy passed.
+[Quick Connect tests](target/verification/20261130-quick-connect-accessibility/macos-focused.log) · [SSH tests](target/verification/20261130-quick-connect-accessibility/macos-ssh-dialog.log) · [Connection Editor tests](target/verification/20261130-quick-connect-accessibility/macos-connection-window.log) · [Clippy](target/verification/20261130-quick-connect-accessibility/clippy.log)
+
+The Windows ARM64 portable snapshot exposed the selected state on a button
+role that offered neither Invoke nor SelectionItem. Quick Connect now
+publishes its group rows as choices in a connection group list. The new
+widget regression verifies list membership, stable row identity, selection
+state and the Open Group footer. Native Windows UI Automation and macOS
+Accessibility both verified that focusing a row leaves it unselected and
+that an explicit native selection enables the footer. Cancel preserved
+the saved connection file byte for byte on both desktops.
+[Original Windows failure](target/verification/20261130-quick-connect-windows-uia/desktop-result.json) · [Windows group tree](target/verification/20261130-quick-connect-windows-uia/patched/selected-group-tree.json) · [macOS native result](target/verification/20261130-quick-connect-windows-uia/patched/verified-macos.json)
+
+The patched native ARM64 development build also passed the compact 736 × 489
+window check for saved-route filtering and selection, native port editing,
+offscreen password focus, draft naming and SSH-to-Local-Shell state changes.
+The secure password field reported neither a UI Automation Value pattern nor
+a Text pattern after keyboard input. The Apple Silicon Quick Connect, SSH
+Dialog and Connection Editor suites passed 181 tests, with two ignored.
+Formatting and strict application Clippy passed.
+[Windows desktop result](target/verification/20261130-quick-connect-windows-uia/patched/desktop-result.json) · [Windows build record](target/verification/20261130-quick-connect-windows-uia/patched/build-result.json) · [Windows password focus](target/verification/20261130-quick-connect-windows-uia/patched/password-focus.png) · [Mac Quick Connect tests](target/verification/20261130-quick-connect-windows-uia/patched/macos-tests.log) · [Clippy](target/verification/20261130-quick-connect-windows-uia/patched/macos-clippy.log)
+
+The Journal page exposes the capture and summary switches, summary interval,
+part size and rotation count. Its native tree includes the policy explanations
+and the capture notes. The effective journal switch is off when policy denies
+journaling. Required capture and disabled AI summaries report their locked
+states, and the rotation control exposes the policy's active maximum.
+[Journal controls](src/connection_window/journal_settings.rs)
+
+In the 694 × 462 macOS editor, the recording switch enabled the capture
+options. Turning off summaries locked the interval. A physical Up key moved
+the focused interval from 16 to 17 minutes. Native requests for 1001 MiB and
+501 parts left the staged values at 64 MiB and 29 parts. Disabling and
+re-enabling journaling preserved the draft values. Save persisted the settings,
+and reopening and discarding a second change preserved the saved profile. The
+approval store stayed empty. In Primer Light, Tab skipped the inactive options
+and the disabled summary interval. Physical arrow keys changed the part size
+to 26 MiB and the rotation count to 19. Both temporary profiles were removed.
+[Native results](target/verification/20261130-journal-settings-accessibility/verified-native.json) · [Compact editor](target/verification/20261130-journal-settings-accessibility/compact-journal.png) · [Source record](target/verification/20261130-journal-settings-accessibility/source.json)
+[Primer Light results](target/verification/20261130-journal-settings-accessibility/primer-light/verified-native.json) · [Primer Light compact editor](target/verification/20261130-journal-settings-accessibility/primer-light/compact-disabled-interval.png)
+
+The Apple Silicon checks passed 135 Connection Editor and Manager tests, 14
+workspace ownership tests and two journal configuration tests. One test was
+ignored. A managed-policy fixture locked the required capture switch and the
+summary controls, exposed a 30-part cap, rejected 31 and accepted a decrease
+to 29. The deny policy locked capture and preserved the stored draft.
+Formatting and strict application Clippy for all targets passed.
+[Connection tests](target/verification/20261130-journal-settings-accessibility/macos-focused.log) · [Ownership tests](target/verification/20261130-journal-settings-accessibility/macos-ownership.log) · [Journal configuration tests](target/verification/20261130-journal-settings-accessibility/macos-journal-config.log) · [Clippy](target/verification/20261130-journal-settings-accessibility/clippy.log)
+
+The AI tab exposes the profile and design menus, the agent execution switch,
+connection memory, the imported Java profile actions, and the skill search and
+assignments. The design reports its current choice while agent execution is
+disabled. The skill list keeps each row's accessibility identity across
+filtering. Native focus reveals its row in both scroll areas and links it to
+the keyboard selection. The editor exposes an empty result as text.
+[AI tab](src/connection_window/terminal_overrides.rs) · [Skill controls](src/connection_window/terminal_overrides/skills.rs)
+
+The first macOS run found a widget-state panic when the search went from a
+populated list to zero rows. The keyed column now checks the child widget type
+before reusing its state. The regression exercises both directions of the
+empty-result transition through the same widget cache and checks stale row
+actions.
+[Initial failure](target/verification/20261130-connection-ai-accessibility/native-crash.log) · [Widget-state fix](vendor/iced-widget/src/keyed/column.rs)
+
+In the 694 × 462 macOS editor, the native menus selected the fixture chat
+profile and Floating design. Disabling agent execution locked the design and
+kept the chat profile active. Native focus revealed the eighteenth skill, and
+physical Space and a native click assigned two distinct skills. The corrected
+search recovered from zero matches. Explicit Save persisted both assignments
+and reopening showed them. Connection memory became available after Save, and
+its window opened and closed from the editor. The fixture profile was removed.
+[Native results](target/verification/20261130-connection-ai-accessibility/verified-native.json) · [Compact editor](target/verification/20261130-connection-ai-accessibility/compact-skill-focus.png) · [Source record](target/verification/20261130-connection-ai-accessibility/source.json)
+
+On Apple Silicon, 136 Connection Editor and Manager tests, 14 workspace
+ownership tests and 21 Quick Connect tests passed. Two tests were ignored.
+Formatting and strict application Clippy for all targets passed.
+[Test summary](target/verification/20261130-connection-ai-accessibility/test-summary.json) · [Clippy](target/verification/20261130-connection-ai-accessibility/clippy.log)
+
+The native Java profile check imported an encrypted Java-format fixture from
+File → Import Backup and applied it on restart. The 694 × 462 editor showed
+the matched profile as a suggestion with a disabled adoption button until
+the loopback endpoint was reviewed and saved in AI Manager. Space staged the
+assignment, and Discard draft restored the original suggestion. Native Press
+staged the same assignment again, and Save persisted it. On the second
+connection, the missing profile was identified and could be dismissed with
+Enter. Both saved decisions survived an application restart. The approval
+store stayed empty and the loopback server received zero requests.
+[Import review](target/verification/20261130-java-profile-accessibility/review-java.png) · [Pending adoption](target/verification/20261130-java-profile-accessibility/pending-adoption.png) · [Native results](target/verification/20261130-java-profile-accessibility/verified-native.json)
+
+On macOS 27.2.1, VoiceOver announced the current value and pop-up role of
+the AI profile in the 694 × 462 editor. An Accessibility API focus request
+placed the cursor on the profile. VoiceOver opened its menu, Down Arrow
+moved to Fixture Chat B and VoiceOver activated it. On the skill list,
+VoiceOver announced the name, unchecked state and position of row 18.
+After activation it announced the checked state. VoiceOver's previous-item
+command moved to row 17 and the same action checked that row. VoiceOver
+activated Save and reopening confirmed both assignments and the profile.
+The caption panel recorded the announcements. VoiceOver was returned to
+its prior off state and the temporary profile was removed.
+[Profile announcement](target/verification/20261130-connection-voiceover/voiceover-profile-focus.png) · [Skill position](target/verification/20261130-connection-voiceover/previous-skill-voiceover.png) · [VoiceOver results](target/verification/20261130-connection-voiceover/verified-voiceover.json)
+
+The compact tab overflow menu now has the native name Editor tabs and
+publishes all eight tab choices. Terminal Settings publishes the keyword
+highlighting, multi-line paste warning and session isolation selectors with
+their current values and open choices. Each choice uses the existing draft
+action. The highlighting options retain identity by their stored IDs.
+[Editor tabs](src/connection_window/form/tabs.rs) · [Terminal selectors](src/connection_window/form/terminal_settings.rs)
+
+At 694 × 462 pixels on Apple Silicon, an Accessibility API action opened
+the hidden Window Geometry tab. A second selection opened Terminal Settings.
+Native actions staged no keyword highlighting, Always warn about multi-line
+pastes and Own process isolation. Focusing isolation revealed the control in
+the scrolled view. The original store remained byte-identical until explicit
+Save. Reopening at 860 × 722 showed the saved values and all eight direct
+tabs. A local shell draft exposed the separate Global Settings isolation
+choice. Discarding that draft preserved the saved SSH profile byte for byte.
+[Compact terminal behavior](target/verification/20261130-editor-accessible-terminal-pickers/compact-isolation.png) · [Local shell isolation](target/verification/20261130-editor-accessible-terminal-pickers/local-isolation.png) · [Native verification](target/verification/20261130-editor-accessible-terminal-pickers/verified-native.json)
+
+On Apple Silicon, 138 focused tests passed and one opt-in test was ignored.
+The regression opens the menus through native widget actions, verifies the
+SSH and local shell draft values, rejects actions for options from a closed
+menu and checks that the saved store remains unchanged without Save.
+Formatting and strict application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-editor-accessible-terminal-pickers/macos-focused.log) · [Clippy](target/verification/20261130-editor-accessible-terminal-pickers/clippy.log)
+
+Terminal behavior now also exposes the tab-color, own paste pause and
+incognito checkboxes, the bounded paste-delay input, the strict terminal mode
+picker and the additional settings button. Assistive technology and the
+keyboard use the existing draft actions and the same 10 ms paste-delay step.
+The incognito control stays visible and disabled under managed policy.
+[Terminal behavior controls](src/connection_window/form/terminal_settings.rs) · [Paste delay and strict mode](src/connection_window/terminal_overrides.rs)
+
+At 694 × 462 pixels on Apple Silicon, the inherited delay was read-only at
+0 ms. Enabling the override exposed a native incrementor. Native increment
+advanced 120 to 130 ms. An explicit 1001 ms value left 995 ms unchanged,
+and incrementing from 995 stopped at 1000. The physical Down key reached
+990. Disabling the override restored 0 ms and re-enabling brought back
+990 ms. Native actions opened and closed the additional settings. The
+private profile remained unchanged until explicit Save. Reopening at
+860 × 722 showed the saved delay, tab-color flag, strict mode and incognito.
+The final build repeated the additional settings and the 990 to 1000 ms step
+through native actions with the saved profile unchanged.
+[Compact terminal behavior](target/verification/20261130-editor-accessible-terminal-behavior/compact-behavior.png) · [Native verification](target/verification/20261130-editor-accessible-terminal-behavior/verified-native.json) · [Final build replay](target/verification/20261130-editor-accessible-terminal-behavior/replay/verified.json)
+
+The 163 focused Connection Editor and Terminal Logging tests passed with two
+opt-in tests ignored. The widget test exercises separate expand and collapse
+actions and verifies that the managed incognito control refuses focus and
+activation. Formatting and strict application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-editor-accessible-terminal-behavior/macos-focused.log) · [Clippy](target/verification/20261130-editor-accessible-terminal-behavior/clippy.log)
+
+The tab, text and background color selectors publish their effective value and
+availability. An open palette groups named swatches and exposes selection,
+Custom Color, and Inherit for text and background. Each opening creates new
+swatch identities so actions from a previous palette cannot select a color.
+The custom dialog exposes its HSB and RGB channels, Hex field, opacity slider,
+previews, and Save, Use and Cancel actions. Invalid fields disable both apply
+actions.
+[Palette implementation](src/connection_window/color_picker.rs) · [Custom dialog](src/connection_window/custom_color.rs)
+
+At 694 × 462 pixels on Apple Silicon, the disabled tab-color selector refused
+to open. Once enabled, its palette exposed 127 swatches. Selecting cyan
+and dismissing the reopened palette with Escape kept the draft and restored
+focus to the selector. In the owned dialog the Accessibility API changed the
+HSB hue, RGB red channel and opacity. Invalid Hex left Save and Use disabled.
+Cancel restored the selector focus and preserved cyan. Use staged an exact
+new color. Save staged a different color and added it to the draft palette.
+The text selector applied a preset and returned to Inherit, and the
+background selector staged a separate preset. The store remained
+byte-identical until the Connection Editor's Save. Reopening at 860 × 722
+confirmed the two saved overrides and the inherited text color.
+[Palette](target/verification/20261130-editor-accessible-colors/palette-open.png) · [Invalid Hex](target/verification/20261130-editor-accessible-colors/custom-invalid-crop.png) · [Native verification](target/verification/20261130-editor-accessible-colors/verified-native.json)
+
+The 164 focused Connection Manager and profile workflow tests passed, with
+one opt-in test ignored. The palette regression verifies ownership of its
+options and rejects an action from a previous opening. The custom dialog
+regression checks mode-specific controls and invalid apply actions. Formatting
+and strict application Clippy for all targets passed.
+[Focused tests](target/verification/20261130-editor-accessible-colors/macos-focused.log) · [Clippy](target/verification/20261130-editor-accessible-colors/clippy.log)
+
+The Connection Editor now exposes the theme, font, cursor shape and bold text
+selectors, plus the optional start size and scrollback quantities. The cursor,
+selection and all sixteen ANSI color inputs have distinct native names. Style
+switches expose their effective states and a named reset when an override is
+present. Inherited style fields remain read-only. Initial columns and rows
+remain independently editable. Native quantity edits follow the existing
+limits and can clear an optional override.
+[Terminal style controls](src/connection_window/terminal_overrides/ssh_style.rs)
+
+At 694 × 462 pixels on Apple Silicon, native actions chose Nord, Monaco,
+a steady vertical cursor and bright colors for bold text. Font size rejected
+200, accepted clearing and then accepted 22. Native focus revealed the ANSI
+Black input. The tested cursor, selection and ANSI colors, start size,
+scrollback limits and compression state all saved. Resetting command
+timestamps removed its local override.
+[Style inputs](target/verification/20261130-editor-accessible-style-effects/style-inputs.png)
+
+The saved Poltergeist effect was disabled in the fixture preferences. Its name
+and explanation remained available, and both speed controls refused edits.
+After selecting Digital Rain, the native slider accepted 8 and rejected 11.
+The exact multiplier accepted 42.5. Selecting None disabled both controls and
+returning to Digital Rain restored the multiplier. An out-of-range multiplier
+showed a named validation message. The store stayed byte-identical until
+explicit Save. Reopening at 860 × 722 confirmed the saved effect, multiplier
+and style values.
+[Effect speed](target/verification/20261130-editor-accessible-style-effects/effect-speed.png) · [Native verification](target/verification/20261130-editor-accessible-style-effects/verified-native.json)
+
+The 145 focused Connection Editor and terminal effect tests passed, with one
+opt-in test ignored. The regressions cover read-only inherited style,
+clearing optional numeric values and the slider and multiplier ranges when
+an effect is available or disabled. Formatting and strict application Clippy
+for all targets passed.
+[Focused tests](target/verification/20261130-editor-accessible-style-effects/macos-focused.log) · [Clippy](target/verification/20261130-editor-accessible-style-effects/clippy.log)
+
+At 694 × 462 pixels on Apple Silicon, VoiceOver announced the Editor tabs
+popup with its current tab. Control-Option-Space opened the menu and
+activated the selected Window Geometry and Terminal Settings entries after
+arrow-key navigation. VoiceOver activated the tab-color checkbox and opened
+its palette. The VoiceOver previous-item command moved from Custom Color to
+a named swatch. VoiceOver activated the cyan swatch and the Custom Color
+dialog. Web and the Hex field were announced. Typing invalid Hex disabled Use.
+VoiceOver Cancel preserved cyan and returned focus to the tab-color selector.
+[Editor tabs announcement](target/verification/20261130-editor-terminal-voiceover/tabs-spoken.png) · [Palette traversal](target/verification/20261130-editor-terminal-voiceover/palette-previous-control.png) · [Hex announcement](target/verification/20261130-editor-terminal-voiceover/custom-hex-spoken.png)
+
+VoiceOver next moved from the global-style radio to the own-style radio and
+activated it. VoiceOver announced font size as a stepper, and Up changed 14
+to 15. VoiceOver activated Digital Rain and announced the exact speed field.
+Keyboard entry set 42.5. VoiceOver enabled the paste-pause override and the
+stepper accepted 10 ms. It also selected strict mode On and opened the
+additional settings, where Initial columns was announced and edited to 132.
+VoiceOver activated Save. The connection reopened at 860 × 722 with all six
+settings intact and an empty approval store. The fixture closed normally,
+VoiceOver returned to its prior inactive state and the private profile was
+removed.
+[Font size announcement](target/verification/20261130-editor-terminal-voiceover/font-before.png) · [Effect speed announcement](target/verification/20261130-editor-terminal-voiceover/effect-speed-spoken.png) · [Save announcement](target/verification/20261130-editor-terminal-voiceover/save-spoken.png) · [VoiceOver verification](target/verification/20261130-editor-terminal-voiceover/verified-voiceover.json)
+
+The targeted trial used the Accessibility API for initial focus and physical
+key events for VoiceOver navigation, activation and editing.
+
+The native Windows ARM64 UI Automation trial used the extended terminal
+settings snapshot in a 694 × 462 Connection Editor. It selected Window
+Geometry and Terminal Settings through the overflow menu and confirmed the
+read-only inherited style. It selected cyan, rejected invalid Hex and
+restored focus and cyan on Cancel. Font size rejected 200, accepted clearing
+and saved 22. Digital Rain accepted 8 on the slider and 42.5 in the multiplier.
+Initial columns, the cursor shape and ANSI Black also persisted after Save
+and reopen. The private store was byte-identical before Save and the approval
+map remained empty.
+[Windows diagnostic results](target/verification/20261130-windows-arm64-terminal-editor-uia/desktop-diagnostic-result.json)
+
+The baseline showed an unnamed UI Automation text element for the disabled
+saved Poltergeist notice. Its speed controls were disabled. The shared
+accessibility helper now supplies static text as a value as well as a label.
+The regression asserts the value of that notice and its removal when the
+effect is available.
+[Baseline UI Automation tree](target/verification/20261130-windows-arm64-terminal-editor-uia/failure-tree-Edit-connection.json) · [Static text helper](src/workspace/dialog_design/accessibility.rs) · [Effect tests](src/terminal_effects/editor.rs)
+
+The checksum-verified source update passed native ARM64 formatting and build
+with a limited token. The repeated desktop run found the named Poltergeist
+notice, confirmed that both speed controls remained disabled and passed the
+same color, focus, speed, Save and reopen checks. The Connection Manager
+closed through its own UI Automation button. The harness stopped its own
+workspace process after the normal exit timeout. The private profiles,
+copied source, development artifacts and both tasks were removed.
+[Windows source update](target/verification/20261130-windows-arm64-terminal-editor-uia/updated-source.json) · [Native build](target/verification/20261130-windows-arm64-terminal-editor-uia/build-result.json) · [Corrected UI Automation tree](target/verification/20261130-windows-arm64-terminal-editor-uia/terminal-inherited.json) · [Final desktop results](target/verification/20261130-windows-arm64-terminal-editor-uia/desktop-result.json) · [Cleanup](target/verification/20261130-windows-arm64-terminal-editor-uia/cleanup.json)
+
+On Apple Silicon, all 148 selected Connection Editor, terminal effect and
+terminal logging tests passed, with one opt-in test ignored. Formatting
+passed and the development artifacts were removed.
+[Connection Editor tests](target/verification/20261130-windows-arm64-terminal-editor-uia/macos-connection-tests.log) · [Terminal effect tests](target/verification/20261130-windows-arm64-terminal-editor-uia/macos-effect-tests.log) · [Terminal logging tests](target/verification/20261130-windows-arm64-terminal-editor-uia/macos-logging-tests.log)
+
+In a fresh Windows ARM64 build of the extended settings, Narrator opened
+the compact Editor tabs menu and selected Window Geometry and Terminal
+Settings. Its speech recap named the saved Poltergeist effect, the disabled
+speed controls and the explanatory notice. The first pass periodically
+reported that the primary command was unavailable. UI Automation completed
+those actions and verified the draft and its persisted values.
+[Source snapshot](target/verification/20261130-windows-arm64-terminal-narrator/source.json) · [Native build](target/verification/20261130-windows-arm64-terminal-narrator/build-result.json) · [Tabs speech](target/verification/20261130-windows-arm64-terminal-narrator/narrator-tabs.png) · [Disabled effect speech](target/verification/20261130-windows-arm64-terminal-narrator/narrator-disabled-effect.png) · [Initial trial](target/verification/20261130-windows-arm64-terminal-narrator/first-desktop-result.json)
+
+The replay used Narrator's move-to-system-focus command before each targeted
+activation and captured the speech recap at the end. All 24 Narrator actions
+succeeded with no substitute activation, including the cyan swatch, Web
+color tab, Cancel, own-style radio, theme, font, paste pause toggle, strict
+mode, effect, advanced settings and Save. The draft rejected invalid Hex,
+retained cyan and restored the selector focus. Keyboard input set numeric
+and ANSI values. The saved profile contained Nord, Consolas 22, 12 ms paste
+pause, strict mode On, Digital Rain at 42.5, 122 initial columns, a steady
+vertical cursor and ANSI Black `#111213`. The store stayed byte-identical
+before Save, contained zero approvals and reopened at 860 × 722 with the
+checked values. The test processes and their private data were removed.
+Narrator returned to its initial inactive state.
+[Replay result](target/verification/20261130-windows-arm64-terminal-narrator/desktop-result.json) · [Speech recap](target/verification/20261130-windows-arm64-terminal-narrator/narrator-keyboard-replay.png) · [Reopened terminal settings](target/verification/20261130-windows-arm64-terminal-narrator/reopened-terminal.json) · [Cleanup](target/verification/20261130-windows-arm64-terminal-narrator/cleanup.json)
+
+The November 30 Linux cross-check passed strict workspace Clippy for all
+targets on both `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`.
+Both runs checked the application's Linux adapter, `accesskit_unix 0.24.1`
+and the AT-SPI dependencies. The initial build stopped at OpenSSL discovery.
+The passing runs used temporary archive-verified Debian trixie sysroots
+containing OpenSSL 3.5.9 and target libc headers. The temporary sysroots,
+Rust target components and development metadata were removed. Functional
+desktop acceptance on native Wayland and X11 remains open for the current source.
+[Source digests](target/verification/20261130-linux-accessibility-cross-check/source.json) · [Debian OpenSSL development package](https://packages.debian.org/trixie/libssl-dev) · [Sysroot package checksums](target/verification/20261130-linux-accessibility-cross-check/sysroots.json) · [ARM64 Clippy](target/verification/20261130-linux-accessibility-cross-check/clippy-sysroot-aarch64-unknown-linux-gnu.log) · [x86-64 Clippy](target/verification/20261130-linux-accessibility-cross-check/clippy-sysroot-x86_64-unknown-linux-gnu.log) · [Cleanup](target/verification/20261130-linux-accessibility-cross-check/cleanup.log)
 
 #### Run, Ask and Planning on one SSH pane
 
@@ -326,7 +2404,8 @@ release until a renewed review and explicit approval. Run and Ask retain their
 own answers, and cancelling the Planning follow-up sends no fourth request.
 The separate live-SSH regression also rejects stale shell and model approvals.
 This focused run does not replace the earlier full workspace source basis or
-qualify the unfinished Logfile Manager GUI work. Windows remains deferred.
+qualify the unfinished Logfile Manager GUI work. Windows same-pane desktop
+acceptance remains open.
 [November 29 requested native verification](PORTING-PARITY.md#november-29-requested-same-pane-run-ask-and-planning-verification)
 
 The live-SSH same-pane approval regression passes again on the completed Logfile
@@ -656,7 +2735,7 @@ requires verifiable current source bytes and correctly sends nothing while the
 folder is missing. Restoring that same directory returns Checked without
 re-embedding; an explicit query then succeeds with unchanged index bytes. This
 is bounded recovery coverage, with no production source change or offline-search
-claim. Windows remains deferred.
+claim. The corresponding Windows desktop recovery check remains open.
 [Real managed source and model recovery](PORTING-PARITY.md#november-28-real-managed-embedding-source-and-model-recovery)
 
 Native PDF source review now also passes with that real model. Mixed selection
@@ -786,7 +2865,8 @@ platform variants remain separate acceptance work.
 The RAM-warning Start fixture verifies the approval boundary with a small real
 model; it does not qualify actual large-model loading or available-memory estimates.
 Configured providers, resumable/MLX transfers and healthy administrator-provisioned
-policy-model acceptance remain open. Windows remains deferred.
+policy-model acceptance remain open. The Windows AI Manager desktop
+checks also remain open.
 
 #### Compact Setup and remaining dialog checks
 
@@ -1185,7 +3265,7 @@ terminal AI actions also have native AI menu entries with the existing focused
 selection and policy checks. Desktop checks verified default review, direct
 submission, discard, restart, compact Save and restoration of review. This adds
 a fifteenth native General control with explicit limits on Java attachment
-parity. Windows acceptance remains user-deferred.
+parity. The Windows desktop confirmation workflow remains to be checked.
 [Terminal confirmation](PORTING-PARITY.md#november-25-terminal-confirmation-and-native-ai-actions)
 
 General now exposes both default-off Agent message preferences after the chat
@@ -1197,7 +3277,7 @@ and suppressing debug messages. Java's running output chunks remain a functional
 gap; the pinned runtime flag has no presentation consumer. There are now seventeen
 native General controls, with the explicit diagnostic and earlier request-review
 differences retained. Formatting, strict Clippy, 433 Manager and all 4,434
-application tests passed. Windows remains user-deferred.
+application tests passed. Windows desktop acceptance of these preferences remains open.
 [Agent message preferences](PORTING-PARITY.md#november-25-agent-message-preferences-and-bounded-diagnostics)
 
 The live diagnostic continuation now observes the existing bounded command
@@ -1503,8 +3583,8 @@ now groups size and position steppers and keeps disabled controls visible.
 This Mac verifies both sources, forward traversal, validation, draft retention,
 Save/Cancel/restart and own/maximized/global window launches. Normal and minimum
 Primer Light also passed reverse-Tab/Space reactivation and rapid Tab followed by
-Enter on Save or Discard. Exact theme metrics, absolute placement, native
-accessibility and other desktop contexts remain open. [Geometry and new windows](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch) · [Reverse traversal and rapid keys](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
+Enter on Save or Discard. Exact theme metrics, absolute placement and the
+other desktop contexts remain open. [Geometry and new windows](PORTING-PARITY.md#november-29-connection-editor-geometry-and-native-window-launch) · [Reverse traversal and rapid keys](PORTING-PARITY.md#november-29-connection-editor-immediate-keyboard-focus)
 The [Terminal Settings page](PORTING-PARITY.md#november-24-ssh-terminal-settings-source)
 shows the effective global values and keeps the connection's own draft
 available while switching between sources. Existing per-field overrides
@@ -1808,7 +3888,7 @@ feature is opt-in and its startup command is available in debug builds.
 | D4 · Settings section navigation | The [Settings section menu](PORTING-PARITY.md#november-24-settings-section-overflow) appears when the tab labels exceed the available width at the current application font scale. It lists every Rust section in tab order and marks the active section. [Keyboard navigation](PORTING-PARITY.md#november-24-settings-section-keyboard-navigation) reaches the trigger, reveals highlighted options and closes the menu before Settings handles Escape. | Compare the styling with Java and exercise the menu with keyboard and pointer on the remaining native desktops. |
 | Appearance preferences | [Chat color profile](PORTING-PARITY.md#november-24-appearance-inventory) is available in Settings and the AI Chat toolbar. [UI font size](PORTING-PARITY.md#november-24-application-font-scale) and Match display resolution are searchable in Settings. Java backup import preserves the application and guide scales independently. | Verify the theme-following and fixed profiles in running AI Chat and Swarm views, including when a chat is already open. Compare manual and automatic UI font scale at multiple native display scales with Java, including popups and the terminal, editor and chat font boundaries. |
 | D4/P1 · Vault startup | An explicit profile opt-in stores the current derived vault key in the protected device credential store. Startup authenticates the vault, falls back to the password prompt on failure, and checks both managed and personal password requirements. Native credential-store fixtures on Windows ARM64 and Fedora ARM64 verified rotation, reopen and removal. Apple Silicon passed the vault and startup suites. | Exercise Security through an actual restart on each native desktop. Include interactive Keychain access with a signed macOS app, the installed Flatpak Secret portal and a managed startup policy set after opting in. [Startup unlock checkpoint](PORTING-PARITY.md#november-23-native-vault-startup-unlock) |
-| D2/P1 · Session isolation and reconnect | Effective isolation appears in the folder and connection editors. Windows ARM64 verified saved local-shell recovery with inherited and managed Sandbox choices. Apple Silicon verified saved SSH and Teamwork reconnect over pinned direct OpenSSH. Native Normal and compact Primer Light verified saved jump-host launch, live and offline reconnect in the same SSH tab with Own process isolation and retained history. A private macOS bundle without the SSH sandbox helper displayed the unavailable reason and disabled Connect without starting SSH. Both designs now also pass fresh saved /bin/sh launch with folder-inherited Seatbelt and an explicit Own process override, local live reconnect, editor Save/Discard and actual restart recovery with renewed file-access probes. The current ad hoc development package passes six SSH App Sandbox transport tests; native copies using its identical signed helper also pass saved jump-host launch and both reconnect paths in both designs. Both designs now also verify changed installed minimums and malformed-policy recovery before TCP, and fresh review after inherited folder escalation. Reconnect retains App Sandbox after the folder is relaxed. Both designs also keep the unavailable Sandbox choice fully visible and disabled before and after a changed installed minimum, without opening TCP. Tab/Shift-Tab now reach and reveal the isolation menu and explicit Connect/Cancel controls. Native menu-only Escape, selection commit and renewed keyboard approval pass in both designs. Authentication, emulation and registered-key menus and both SSH switches now also pass keyboard review and explicit two-hop Connect in both designs. Both designs also pass keyboard logging setup, invalid-folder refusal, Cancel/reopen and custom-folder JSON gzip publication over the pinned jump route. Both designs now pass native Vault open/cancel/unlock, independent saved temporary-key selection and independent in-memory target/jump paste through internal clipboard, followed by separately approved two-hop execution. Both designs now also pass real idle expiry of pasted target keys without Vault, target-port edit invalidation, attached SFTP channel reuse, separately approved standalone SFTP reconnect and an exact small-file download. Both now also pass real idle jump-key expiry, jump-port edit invalidation, and Global Settings Cancel, saved disable and re-enable with open saved SSH and standalone SFTP drafts. Re-enable requires fresh method selection, paste and explicit Connect; the original SSH worker survives. Both designs now also disable native Global Settings during inline SSH/SFTP review, retain the New Window exception, allow Settings from that separate owner and restore Settings after Cancel. Both designs now also pass native saved-Vault preference revocation with reversed manual/automatic target and jump choices. Settings Cancel preserves the selected SSH draft; saved disable clears both choices in saved SSH and standalone SFTP. Re-enable and fresh method selection leave both unselected across native clock ticks. Independent Use saved key actions and explicit Connect restore two-hop execution and an exact SFTP download while the original SSH worker survives. Both designs now also pass saved SSH and standalone SFTP jump host/account edit invalidation, including returning to the original text without reviving the cleared key reference. Incorrect target and jump pins stop before authentication at the affected hop; unverified replacement stays disabled, Cancel preserves the pin, and restoring correct pins requires fresh key selection and explicit Connect. Both designs execute SSH and download an exact SFTP proof afterward, retaining the original SSH worker during the separate SFTP checks. Both designs now also reject obsolete SSH/SFTP results after installed minimum escalation or malformed-policy changes following real TCP admission. Restoring policy performs no automatic retry; renewed explicit review restores SSH execution and an exact SFTP download while the original SSH worker persists. Fresh installed target/jump server rules are checked at form dispatch, queued pre-TCP admission and result adoption. Both native designs reject direct target-deny changes after TCP acceptance, require a fresh Connect after restoration, preserve the existing SSH worker and clear the resolved main-window error after successful SFTP open. Completed saved dials now also recheck inherited folder isolation and target/jump endpoint identity. Both native designs discard a Process result after inherited folder escalation to Sandbox, retain that stronger review after relaxation, and require Cancel plus a fresh saved selection. A saved direct SFTP target-port change after TCP acceptance discards only the new worker; restoration requires fresh selection and Connect, with the existing SSH worker preserved. Both native designs now also reject SSH and SFTP results after a jump-port-only installed denial following target TCP admission. Repeated denied Connect opens neither hop, and policy restoration requires renewed explicit approval. Both designs also reject a two-hop SFTP result after concurrent saved membership movement from a parent-inherited Process folder to Sandbox. Restoring the former membership retains the stronger review; Cancel, fresh saved selection and explicit Connect recover while the original SSH worker survives. Saved global isolation defaults are now read freshly before inherited SSH/SFTP dispatch and completed-result adoption, including saved reopen and Teamwork resolution. Four new regressions preserve connection/folder overrides, the stronger Teamwork floor, malformed-default refusal and review revisions. Both native designs also discard SSH and standalone SFTP results after a concurrent global Process-to-Sandbox default change following target TCP admission. Restoration leaves the stronger review intact without retry; Cancel, fresh selection and explicit Connect recover SSH execution and an exact 33-byte SFTP download while the original SSH worker survives. | Repeat helper acceptance with the installed Developer ID release candidate. Exercise additional route and pin-replacement scenarios, remaining SFTP and other password/vault variants, local presets and Global Settings selection, other policy classes, additional server-rule, default-isolation, folder-move and route variants after TCP admission, and remaining host-pin/credential variants. Repeat applicable native desktop checks on Linux; Windows remains deferred. [Windows desktop checks](PORTING-PARITY.md#november-23-windows-isolation-dialogs-and-launches) · [Direct OpenSSH reconnect](PORTING-PARITY.md#november-23-saved-and-teamwork-ssh-reconnect) · [Native jump-host reconnect](PORTING-PARITY.md#november-28-native-saved-ssh-jump-reconnect-and-isolation) · [Native local launch and restart](PORTING-PARITY.md#november-28-native-saved-local-shell-isolation-and-restart) · [Packaged App Sandbox helper](PORTING-PARITY.md#november-28-packaged-macos-ssh-app-sandbox-and-native-reconnect) · [Renewed isolation review](PORTING-PARITY.md#november-28-renewed-ssh-isolation-review-after-policy-changes) · [Unavailable choice rendering](PORTING-PARITY.md#november-28-visible-unavailable-ssh-isolation-choice) · [Isolation keyboard navigation](PORTING-PARITY.md#november-28-keyboard-ssh-isolation-and-explicit-connection) · [SSH selectors and switches](PORTING-PARITY.md#november-28-keyboard-ssh-authentication-emulation-and-key-selection) · [SSH logging keyboard and publication](PORTING-PARITY.md#november-28-keyboard-ssh-logging-and-native-json-gzip-publication) · [Target/jump temporary keys](PORTING-PARITY.md#november-28-native-temporary-ssh-keys-for-target-and-jump-host) · [Idle expiry and standalone SFTP](PORTING-PARITY.md#november-28-idle-temporary-key-expiry-in-ssh-and-standalone-sftp) · [Jump expiry and preference recovery](PORTING-PARITY.md#november-28-jump-key-expiry-and-temporary-key-preference-recovery) · [Native menu review gates](PORTING-PARITY.md#november-28-native-menu-gates-during-inline-connection-review) · [Saved Vault preference recovery](PORTING-PARITY.md#november-28-native-saved-vault-key-preference-recovery) · [Jump route edits and pin refusal](PORTING-PARITY.md#november-28-native-jump-route-edits-and-host-pin-refusal) · [Completed-result isolation review](PORTING-PARITY.md#november-28-completed-ssh-result-isolation-review) · [Installed server rules and SFTP recovery](PORTING-PARITY.md#november-28-installed-server-rules-and-sftp-policy-recovery) · [In-flight folder and route review](PORTING-PARITY.md#november-28-in-flight-ssh-folder-and-route-review) · [Native jump policy and folder moves](PORTING-PARITY.md#november-29-native-jump-policy-changes-and-folder-moves) · [Fresh global defaults](PORTING-PARITY.md#november-29-fresh-global-isolation-defaults-for-ssh-and-sftp) |
+| D2/P1 · Session isolation and reconnect | Effective isolation appears in the folder and connection editors. Windows ARM64 verified saved local-shell recovery with inherited and managed Sandbox choices. Apple Silicon verified saved SSH and Teamwork reconnect over pinned direct OpenSSH. Native Normal and compact Primer Light verified saved jump-host launch, live and offline reconnect in the same SSH tab with Own process isolation and retained history. A private macOS bundle without the SSH sandbox helper displayed the unavailable reason and disabled Connect without starting SSH. Both designs now also pass fresh saved /bin/sh launch with folder-inherited Seatbelt and an explicit Own process override, local live reconnect, editor Save/Discard and actual restart recovery with renewed file-access probes. The current ad hoc development package passes six SSH App Sandbox transport tests; native copies using its identical signed helper also pass saved jump-host launch and both reconnect paths in both designs. Both designs now also verify changed installed minimums and malformed-policy recovery before TCP, and fresh review after inherited folder escalation. Reconnect retains App Sandbox after the folder is relaxed. Both designs also keep the unavailable Sandbox choice fully visible and disabled before and after a changed installed minimum, without opening TCP. Tab/Shift-Tab now reach and reveal the isolation menu and explicit Connect/Cancel controls. Native menu-only Escape, selection commit and renewed keyboard approval pass in both designs. Authentication, emulation and registered-key menus and both SSH switches now also pass keyboard review and explicit two-hop Connect in both designs. Both designs also pass keyboard logging setup, invalid-folder refusal, Cancel/reopen and custom-folder JSON gzip publication over the pinned jump route. Both designs now pass native Vault open/cancel/unlock, independent saved temporary-key selection and independent in-memory target/jump paste through internal clipboard, followed by separately approved two-hop execution. Both designs now also pass real idle expiry of pasted target keys without Vault, target-port edit invalidation, attached SFTP channel reuse, separately approved standalone SFTP reconnect and an exact small-file download. Both now also pass real idle jump-key expiry, jump-port edit invalidation, and Global Settings Cancel, saved disable and re-enable with open saved SSH and standalone SFTP drafts. Re-enable requires fresh method selection, paste and explicit Connect; the original SSH worker survives. Both designs now also disable native Global Settings during inline SSH/SFTP review, retain the New Window exception, allow Settings from that separate owner and restore Settings after Cancel. Both designs now also pass native saved-Vault preference revocation with reversed manual/automatic target and jump choices. Settings Cancel preserves the selected SSH draft; saved disable clears both choices in saved SSH and standalone SFTP. Re-enable and fresh method selection leave both unselected across native clock ticks. Independent Use saved key actions and explicit Connect restore two-hop execution and an exact SFTP download while the original SSH worker survives. Both designs now also pass saved SSH and standalone SFTP jump host/account edit invalidation, including returning to the original text without reviving the cleared key reference. Incorrect target and jump pins stop before authentication at the affected hop; unverified replacement stays disabled, Cancel preserves the pin, and restoring correct pins requires fresh key selection and explicit Connect. Both designs execute SSH and download an exact SFTP proof afterward, retaining the original SSH worker during the separate SFTP checks. Both designs now also reject obsolete SSH/SFTP results after installed minimum escalation or malformed-policy changes following real TCP admission. Restoring policy performs no automatic retry; renewed explicit review restores SSH execution and an exact SFTP download while the original SSH worker persists. Fresh installed target/jump server rules are checked at form dispatch, queued pre-TCP admission and result adoption. Both native designs reject direct target-deny changes after TCP acceptance, require a fresh Connect after restoration, preserve the existing SSH worker and clear the resolved main-window error after successful SFTP open. Completed saved dials now also recheck inherited folder isolation and target/jump endpoint identity. Both native designs discard a Process result after inherited folder escalation to Sandbox, retain that stronger review after relaxation, and require Cancel plus a fresh saved selection. A saved direct SFTP target-port change after TCP acceptance discards only the new worker; restoration requires fresh selection and Connect, with the existing SSH worker preserved. Both native designs now also reject SSH and SFTP results after a jump-port-only installed denial following target TCP admission. Repeated denied Connect opens neither hop, and policy restoration requires renewed explicit approval. Both designs also reject a two-hop SFTP result after concurrent saved membership movement from a parent-inherited Process folder to Sandbox. Restoring the former membership retains the stronger review; Cancel, fresh saved selection and explicit Connect recover while the original SSH worker survives. Saved global isolation defaults are now read freshly before inherited SSH/SFTP dispatch and completed-result adoption, including saved reopen and Teamwork resolution. Four new regressions preserve connection/folder overrides, the stronger Teamwork floor, malformed-default refusal and review revisions. Both native designs also discard SSH and standalone SFTP results after a concurrent global Process-to-Sandbox default change following target TCP admission. Restoration leaves the stronger review intact without retry; Cancel, fresh selection and explicit Connect recover SSH execution and an exact 33-byte SFTP download while the original SSH worker survives. | Repeat helper acceptance with the installed Developer ID release candidate. Exercise additional route and pin-replacement scenarios, remaining SFTP and other password/vault variants, local presets and Global Settings selection, other policy classes, additional server-rule, default-isolation, folder-move and route variants after TCP admission, and remaining host-pin/credential variants. Repeat applicable native desktop checks on Linux and on the current Windows ARM64 build. [Windows desktop checks](PORTING-PARITY.md#november-23-windows-isolation-dialogs-and-launches) · [Direct OpenSSH reconnect](PORTING-PARITY.md#november-23-saved-and-teamwork-ssh-reconnect) · [Native jump-host reconnect](PORTING-PARITY.md#november-28-native-saved-ssh-jump-reconnect-and-isolation) · [Native local launch and restart](PORTING-PARITY.md#november-28-native-saved-local-shell-isolation-and-restart) · [Packaged App Sandbox helper](PORTING-PARITY.md#november-28-packaged-macos-ssh-app-sandbox-and-native-reconnect) · [Renewed isolation review](PORTING-PARITY.md#november-28-renewed-ssh-isolation-review-after-policy-changes) · [Unavailable choice rendering](PORTING-PARITY.md#november-28-visible-unavailable-ssh-isolation-choice) · [Isolation keyboard navigation](PORTING-PARITY.md#november-28-keyboard-ssh-isolation-and-explicit-connection) · [SSH selectors and switches](PORTING-PARITY.md#november-28-keyboard-ssh-authentication-emulation-and-key-selection) · [SSH logging keyboard and publication](PORTING-PARITY.md#november-28-keyboard-ssh-logging-and-native-json-gzip-publication) · [Target/jump temporary keys](PORTING-PARITY.md#november-28-native-temporary-ssh-keys-for-target-and-jump-host) · [Idle expiry and standalone SFTP](PORTING-PARITY.md#november-28-idle-temporary-key-expiry-in-ssh-and-standalone-sftp) · [Jump expiry and preference recovery](PORTING-PARITY.md#november-28-jump-key-expiry-and-temporary-key-preference-recovery) · [Native menu review gates](PORTING-PARITY.md#november-28-native-menu-gates-during-inline-connection-review) · [Saved Vault preference recovery](PORTING-PARITY.md#november-28-native-saved-vault-key-preference-recovery) · [Jump route edits and pin refusal](PORTING-PARITY.md#november-28-native-jump-route-edits-and-host-pin-refusal) · [Completed-result isolation review](PORTING-PARITY.md#november-28-completed-ssh-result-isolation-review) · [Installed server rules and SFTP recovery](PORTING-PARITY.md#november-28-installed-server-rules-and-sftp-policy-recovery) · [In-flight folder and route review](PORTING-PARITY.md#november-28-in-flight-ssh-folder-and-route-review) · [Native jump policy and folder moves](PORTING-PARITY.md#november-29-native-jump-policy-changes-and-folder-moves) · [Fresh global defaults](PORTING-PARITY.md#november-29-fresh-global-isolation-defaults-for-ssh-and-sftp) |
 | D2/D4 · Quick Connect temporary keys | This Mac verified Security opt-in and restart, controls at 700 × 400, and native Paste and Connect for both SSH and SFTP against pinned OpenSSH. Cancel in a second Settings window preserves the open retry. Saving the disabled setting clears its key. Re-enabling makes the method available and requires a new paste for the retained endpoint. An automated OpenSSH run verified one-minute expiry. | Repeat native Paste, Connect and the Settings change with an open draft on the outstanding desktops. [Native paste and retry](PORTING-PARITY.md#november-26-native-quick-connect-paste-and-retry) · [Older macOS compact and expiry checks](PORTING-PARITY.md#november-26-quick-connect-temporary-keys-on-macos) |
 | D2 · Saved temporary keys | Connection Manager binds each saved key to its expiry, account and destination. This Mac verified SSH and SFTP after unlock and the editor's locked, available, expired, missing and changed-endpoint feedback. A name-only save survived restart with the vault contents preserved. An automated editor replacement reopened the vault and reconnected the same tab through the isolated SSH worker with the replacement fingerprint. | Enter and submit a replacement private key in the native editor during a manual handoff. Exercise locked unrelated saves and native interactive reconnect after expiry or replacement. [Transport checks](PORTING-PARITY.md#november-23-native-saved-temporary-ssh-keys) · [Native editor checks](PORTING-PARITY.md#november-25-saved-temporary-key-editor-feedback) · [Replacement and isolated reconnect](PORTING-PARITY.md#november-26-saved-temporary-key-editor-and-isolated-reconnect) |
 | D2/M1 · Java temporary-key backup restore | Credential review decrypts compatible keys into a sealed vault transaction and binds each reference to an exact eligible new profile and route. Apple Silicon verified an imported key after startup restore by authenticating to pinned OpenSSH and downloading the exact SFTP fixture bytes. | Exercise Review SSH Credentials and Merge on Restart on native desktops. Verify the displayed omissions, subsequent expiry and the login response after an account change. [Java restore checkpoint](PORTING-PARITY.md#november-23-java-temporary-ssh-key-restore) |
@@ -1818,15 +3898,15 @@ feature is opt-in and its startup command is available in debug builds.
 | D4 · Search matching | Settings and AI Manager use the shared Java matching and ranking rules for visible page and control names, aliases, duplicate suppression and the 40-result limit. Available controls are filtered before ranking. Imported model IDs remain selectable when their normalized names collide. | Compare result labels, ranking and keyboard and pointer navigation against the tagged dialogs on native desktops. [Search matching checkpoint](PORTING-PARITY.md#november-23-settings-search-matching) |
 | A2 · Copying a command step's output | **Copy output** uses all masked stdout and stderr retained for the selected step within the existing capture limits. The compact preview still shows the last eight lines. Retained runs use the same action and clipboard policy. | This Mac verified all 26 masked lines from both streams in the original and reopened Activity windows. The longest lines were 746 and 626 Unicode characters. Copy selected produced the exact eight-line preview after attempted typing. Continue on the outstanding desktops. [Native clipboard evidence](PORTING-PARITY.md#november-26-full-and-selected-agent-output-on-macos) · [Step-copy checkpoint](PORTING-PARITY.md#november-23-complete-masked-step-copy) |
 | B5 · Knowledge source status | Completed source outcomes and problem counts are restored with the existing index metadata. Windows ARM64 confirmed manual and automatic missing-file results after a process restart, preserved index metadata and automatic recovery of the repaired file. The desktop review recognized the restored manual file. The manual recovery test indexed it and checked the unchanged sibling after reopening the Manager. | Complete the Windows desktop manual indexing flow after repair. Repeat the desktop restart and recovery paths on the other supported native platforms. [Source outcome checkpoint](PORTING-PARITY.md#november-23-knowledge-source-outcomes) |
-| A2 · Naming Agent designs | New, Duplicate and Rename use owned prompts with the suggested text selected. Modifying a built-in creates a custom copy with the full preset name and a numeric suffix. The catalog keeps stable IDs and the Settings entry keeps changes in the active draft. This macOS desktop verified Unicode naming, owner return, same-profile restart, deletion cancellation/fallback and keyboard activation against the actual Java chooser. Compact headings and nested keyboard reveal are corrected. | The combination picker keeps its options readable and handles Escape within the open menu on this Mac. The live activity windows now cover Standard, Classic, Floating and a compact Log Table. Complete the remaining live activity/module matrix, connection overrides and user-deferred Windows ARM64 comparison. [Desktop continuation](PORTING-PARITY.md#november-25-agent-design-desktop-naming-layout-and-navigation) · [Earlier naming checkpoint](PORTING-PARITY.md#november-23-agent-design-naming) |
+| A2 · Naming Agent designs | New, Duplicate and Rename use owned prompts with the suggested text selected. Modifying a built-in creates a custom copy with the full preset name and a numeric suffix. The catalog keeps stable IDs and the Settings entry keeps changes in the active draft. This macOS desktop verified Unicode naming, owner return, same-profile restart, deletion cancellation/fallback and keyboard activation against the actual Java chooser. Compact headings and nested keyboard reveal are corrected. | The combination picker keeps its options readable and handles Escape within the open menu on this Mac. The live activity windows now cover Standard, Classic, Floating and a compact Log Table. Complete the remaining live activity/module matrix, connection overrides and the remaining Windows ARM64 desktop comparison. [Desktop continuation](PORTING-PARITY.md#november-25-agent-design-desktop-naming-layout-and-navigation) · [Earlier naming checkpoint](PORTING-PARITY.md#november-23-agent-design-naming) |
 | B4 · GGUF import and backend review | A native multi-file selection opens a private-copy or external-reference review. Windows ARM64 verified both storage choices with the native picker and checked that Cancel preserved the registrations. The manual entry and detached-model reattachment paths remain available. Saving an incompatible backend offers the existing signed-runtime review. | Repeat the storage choices on the remaining desktops. Exercise reattachment of a split model and both backend responses in the desktop. Verify runtime readiness with a compatible signed package. [GGUF checkpoint](PORTING-PARITY.md#november-23-gguf-import-and-backend-review) |
 | A2 · Terminal Agent | The design presenters and earlier-run selection paths are implemented. The Log Table shows sortable typed step metadata and a live Duration column that adopts the measured result at completion. A double-click opens the selected masked output or the finished answer. Live step and answer details allow read-only selection and policy-checked partial copying. A right-click offers step actions on retained rows and run actions on the answer or table background, including Earlier runs. Export all finished runs remains available while a different run is active. The export review fixes the selection when it opens. New rows flash for 900 ms and running rows use a 120 ms spinner. Reduced animations keeps the running marker still, omits the flash and updates elapsed time once per second. Reviewed model requests create a running row and update it with the accepted response metadata. An outstanding command review has a masked, read-only Approval row that is removed when the review ends. | The live table, detached history and Settings preview support focused keyboard navigation. Ctrl+Shift+F6 focuses the visible table in the active terminal pane. Tab reaches the detached table and scrolls the Settings preview into view. With live table focus, the Context Menu key or unassigned Shift+F10 opens the selected row's actions. Fedora ARM64 X11 verified focus, row selection, opening details, the keyboard step menu and source terminal input isolation in a docked table. Open details receive more of the dock height, with model usage in a compact scrollable summary. Fedora ARM64 X11 verified Tab entry, row details, exact output copying and reattachment in detached history. It also verified that the Settings preview reveals the table and selected sample output with the keyboard. Verify the keyboard paths on the other native desktops. Columns fit the viewport above font-scaled minimum widths. Verify resizing and numeric alignment on native desktops. Chronological tables follow new rows at the bottom and preserve the reading position when reviewing older activity. Scrolling up exposes Latest activity without selecting a row. Fedora ARM64 X11 verified stable reading through command approvals and continued following after Latest activity. Fixed column headers stay visible during vertical scrolling and follow the data cells horizontally. Column dividers adjust widths within the fitted table. Fedora ARM64 X11 verified Step sorting in both directions, fixed headings while scrolling vertically and horizontally, divider dragging and sort retention after resizing. This Mac verified bottom and right command reviews, Step sorting, keyboard and pointer step menus, horizontal header alignment and vertical fixed headings. The compact right dock preserves the row viewport after selection and opens the pending approval with Enter. The last row stays above the horizontal scrollbar with the horizontal offset intact on this Mac. This Mac also verified the live command duration, its completed value, and the Approval row replacement in the compact Activity window. This Mac measured the running marker and one-second duration updates with reduced animations, including duration sorting in the live table and keyboard navigation in Settings. The 800 × 500 Activity window verified the initial flash and fade on live Approval, Command and Answer rows, including the reduced-motion case. This Mac also verified Home and End in the 640 × 400 Activity window, including 18-point text and a horizontal offset. [Minimum Log Table](PORTING-PARITY.md#november-26-minimum-macos-log-table-keyboard-navigation) [Mac motion evidence](PORTING-PARITY.md#november-26-reduced-animation-log-table-timing-on-macos) [Native row flash](PORTING-PARITY.md#november-26-native-log-table-entry-flash-on-macos) [Docked macOS checkpoint](PORTING-PARITY.md#november-26-docked-log-table-review-on-macos) Verify the decision and repair rows with a configured provider. This Mac verified the native terminal context, Earlier runs, retained step copying, a single-run export, frozen and fresh all-run exports, and an unsaved command snippet. Continue the remaining keyboard and pointer paths on the outstanding desktops. [Native run history](PORTING-PARITY.md#november-26-native-agent-history-and-activity-exports) |
 | D4 · AI Manager search | The search reveals provider presets, CLI and MiniMax fields, reviewed HTTPS options, usage quota and cost, and the Web search controls exposed by the active provider and policy. The profile wizard searches its reachable steps using the same validation as Next. General search reveals the shortcut toggle, alias name, case preference and retained Java settings individually. The Profiles search reveals connection and CLI tests, model discovery and inventory refresh, imported model mapping and the active deletion review. Local AI search opens the relevant Profile roles, Local runtime or Hugging Face subtab and reveals the matching control. Runtime repair searches its signed-package fields and compatible release controls. The search highlights active signed-runtime cancellation and pause, the separate keep and discard actions, and the open llama.cpp runtime removal review. Selecting one of these results preserves the operation or review. Knowledge Store search follows the selected backend, source options and embedding mode, and reveals active folder reviews, source file size edits, store removal controls, profile bindings, Agent availability and embedding consent. Local Models search reaches Hugging Face and the managed GGUF and Apple MLX workflows, including model selection, runtime controls, configuration and active reviews. Imported GGUF and MLX settings can be found by name, format or registry ID. The result highlights the matching row and leaves review and adoption explicit. Memory search reveals imported preferences, active Markdown and entry editor actions, history restore and external file review controls. Skills search reveals the library filter and sort, the direct Java-style Providers entry point, available editor fields and actions, eligible Java preference suggestions, and the fields and actions of the open provider editor. | Select a control by keyboard and mouse, verify its page, scroll position and highlight, and preserve editor-local Find in Skills and Memory. Native widget tests verify keyboard focus and draft retention for GGUF and MLX controls and MLX runtime download policy. Exercise search from a partially completed wizard, repair or model review and verify draft retention and cancellation on native desktops. |
 | B4 · Hugging Face model browser | Rust loads additional pages, sorts metadata and resolves missing sizes for the RAM filter. Apple Silicon offers All formats, GGUF and MLX with independent continuations. Review MLX package fixes the commit, exact sizes and SHA-256 digests. Download and register validates the complete directory through the native MLX registry. Paused MLX downloads can be found, reviewed, resumed or discarded after restart. | Exercise continuation, sorting, RAM filtering, format changes, review, installation and recovery in the native desktop. The native transfer has passed a live pause, resume and registration test against a pinned public Hub package. [Java browser](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/LocalModelManagerPane.java#L803) · [Rust MLX Hub transfer](src/local_ai/managed_models/huggingface/mlx/download.rs) |
-| D2 · Connection folders | Drag writable SSH and serial rows to local folders in the list or sidebar. List and map share successive Undo. This Mac now passes native Normal and minimum-size Primer Light moves, three successive cross-view Undo steps, protected source/destination refusals and saved membership after full process restart. [Native folder acceptance](PORTING-PARITY.md#november-28-native-connection-folder-moves-and-successive-undo) | Native Normal and minimum Primer Light now also pass stale move/Undo refusal, earlier valid Undo recovery and peer-preserving process restart after controlled external writes. [Native conflict recovery](PORTING-PARITY.md#november-28-native-connection-manager-conflict-recovery) Repeat on other designs and native desktops; mid-write lock collisions and crash recovery remain outside this check. Investigate the first Light map size transition separately; its larger results are excluded from minimum-size acceptance, which passed after restart with explicit geometry receipts. Windows remains deferred. |
-| Q1 · Scheduler target picker | An owned server/group tree preselects and filters targets. This Mac verified normal and compact standalone/hosted ownership, keyboard and double-click selection, Save/restart, Cancel and stale-route rejection. The compact parent also passed job-list scrolling, keyboard editing and discard checks. | Complete the remaining parent pages, overlapping source-qualified Teamwork groups and the other native desktops. Preserve reviewed order and route validation. [Target picker](PORTING-PARITY.md#november-25-scheduler-target-selection) · [Compact parent](PORTING-PARITY.md#november-25-compact-scheduler-parent-layout) |
+| D2 · Connection folders | Drag writable SSH and serial rows to local folders in the list or sidebar. List and map share successive Undo. This Mac now passes native Normal and minimum-size Primer Light moves, three successive cross-view Undo steps, protected source/destination refusals and saved membership after full process restart. [Native folder acceptance](PORTING-PARITY.md#november-28-native-connection-folder-moves-and-successive-undo) | Native Normal and minimum Primer Light now also pass stale move/Undo refusal, earlier valid Undo recovery and peer-preserving process restart after controlled external writes. [Native conflict recovery](PORTING-PARITY.md#november-28-native-connection-manager-conflict-recovery) Repeat on other designs and native desktops; mid-write lock collisions and crash recovery remain outside this check. Investigate the first Light map size transition separately; its larger results are excluded from minimum-size acceptance, which passed after restart with explicit geometry receipts. Verify the same moves and Undo on the Windows desktop. |
+| Q1 · Scheduler target picker | An owned server/group tree preselects and filters targets. This Mac verified normal and compact standalone/hosted ownership, keyboard and double-click selection, Save/restart, Cancel and stale-route rejection. The compact parent also passed job-list scrolling, keyboard editing and discard checks. Focus returns to the originating trigger after Select, Cancel, Escape and native close on this Mac. VoiceOver navigates from search to nested target cells and preserves hidden selections when toggling a visible target with VO-Space. | The macOS desktop verified overlapping source-qualified Teamwork groups, exact saved order, and one OpenSSH command per route. The native macOS job list, toolbar, tabs and job-name editing now pass selection, Save and Run checks. The macOS confirmation controls now pass keyboard focus, draft and execution checks. Compact Journal rows now stay visible and support keyboard, native and VoiceOver selection on this Mac. The compact Journal search, retention, linked results and per-target proposal review now pass keyboard and native checks. The Action source, execution settings and primary AI review controls expose keyboard focus and the displayed approval on macOS. The optional Swarm comparison now passes separate keyboard and VoiceOver approval on macOS. The knowledge store picker, retrieval, cancellation and excerpt review now pass keyboard and VoiceOver checks on macOS. The manual web panel now passes URL review, exact search dispatch, cancellation and separate excerpt inclusion on macOS. The automatic web scope now passes keyboard and VoiceOver review on macOS, including the iterative Swarm switches in the detached window. The per-firing reviews expose the current run, target, request and excerpts to keyboard and native accessibility. Apple Silicon and Windows ARM64 verified later-round search and webpage reviews with pinned OpenSSH, along with per-start and direct model-tool reviews at both compact sizes. Repeat the runtime checks on Linux and complete the remaining Action controls. [Running web reviews](#scheduler-web-review-during-a-run) · [Automatic web lookup](#scheduler-action-automatic-web-lookup-accessibility) · [Manual web review](#scheduler-action-web-review-accessibility) · [Knowledge review](#scheduler-action-knowledge-review-accessibility) · [Swarm comparison](#scheduler-action-swarm-comparison-accessibility) · [AI review accessibility](#scheduler-action-ai-review-accessibility) · [Action controls](#scheduler-action-source-and-execution-controls) · [Proposal review](#scheduler-journal-proposal-review-accessibility) · [Linked results](#linked-scheduler-journal-results) · [Journal filters and retention](#scheduler-journal-filters-and-retention-accessibility) · [Compact Journal](#compact-scheduler-journal-and-native-run-selection) · [Confirmations](#scheduler-confirmation-accessibility) [Parent accessibility](#scheduler-parent-accessibility) [Overlapping Teamwork groups](#scheduler-selection-of-overlapping-teamwork-groups) [Target picker](PORTING-PARITY.md#november-25-scheduler-target-selection) · [Compact parent](PORTING-PARITY.md#november-25-compact-scheduler-parent-layout) · [macOS accessibility](#scheduler-target-picker-accessibility) |
 | T2 · SFTP | The Local and Server panes review and clean up regular transfer parts in the displayed folder. Current-process stages are reserved during transfer and checked again before removal. | Exercise the confirmation and cancellation on native desktops. Verify protected deletion over a configured SSH route, including a replacement during review and a partial failure. |
-| D4 · Logfile Manager | Saved connections' existing log folders appear before their first logging session. Manual and logger-discovered origins are tracked independently. | Check deduplication when two connections share a folder, registration by the logger and forgetting a manually added folder. |
+| D4 · Logfile Manager | The macOS desktop verified discovery before the first logging session, canonical deduplication across saved connection paths, registration by an active SSH logger and forgetting and re-adding a manual folder without changing its files. [Native folder discovery](PORTING-PARITY.md#november-29-logfile-manager-keyboard-and-native-folder-discovery) | Repeat applicable folder and keyboard cases on the remaining native desktops. |
 | U1 · Update prompts | About offers a version-specific skip and a reminder on the next local day. Successful verified publication suppresses that version's automatic prompt. Startup and periodic prompts have separate repeat limits, and manual checks can still show the version. | Exercise the native About dialog and background notices across restart against a configured managed feed and an owner-published stable release. |
 | M1 · Portable data | Java folder colors with ambiguous or unmatched paths are available for explicit assignment in the folder color editor. Exact existing favorite profiles offer explicit review. Java backups retain custom OS symbol definitions for review in the symbol manager, including definitions without connection references. Imported connections retain pending assignments. | Exercise folder color and favorite review on native desktops. Exercise the symbol manager and connection picker with a missing PNG, a supplied image and a colliding local badge ID. Verify reviewed assignments after restart. |
 
@@ -2409,9 +4489,32 @@ user executable.
 
 ### Current evidence and distribution
 
-The November 29 Mac suite and the separate native same-pane acceptance are
-summarized in the [current result](#current-result-and-actionable-backlog).
-The snapshots below retain their own source and platform scope.
+The [current results](#current-result-and-actionable-backlog) distinguish the
+November 30 macOS workspace suite, the December 1 Windows ARM64 workspace
+and portable ZIP, and the later Scheduler checks on both platforms. The
+[original Windows run](#windows-arm64-checks-on-the-merged-november-29-tree)
+records the eleven failures on `6bc071c`. All eleven passed on the
+[corrected Windows snapshot](#december-1-windows-arm64-ai-manager-and-editor-recheck).
+
+#### November 30 Apple Silicon release preflight
+
+The 2,910-file worktree snapshot based on `6bc071cd05fa` passed the native
+release build for the app, control client and packager. The distribution ZIP
+contains all three ARM64 executables with matching build and packaged Mach-O
+UUIDs. The app and worker passed strict ad hoc signature verification. The
+worker has the single expected App Sandbox entitlement. The extracted CLI
+reported protocol 1 and the archive checksum and project license matched.
+[Source snapshot](target/verification/20261130-macos-java-rust-performance/source.json) · [Package verification](target/verification/20261130-macos-java-rust-performance/package-preflight.json) · [Apple Silicon ZIP](target/dist/macos-aarch64-preflight-bb910980044d/kortty-0.1.0-aarch64-apple-darwin.zip) · [Checksum](target/dist/macos-aarch64-preflight-bb910980044d/kortty-0.1.0-aarch64-apple-darwin.zip.sha256)
+
+Startup, idle memory and p95 input latency still need a comparable Java and
+Rust run with isolated profiles. This virtual display reaches 5,120 × 2,160
+pixels at 1×. The 5,120 × 2,880 mode for the 5K gate is unavailable here.
+The published Java v2.26.0 ZIP matches its release checksum. Both macOS
+extractors produced 63 regular license files whose sealed resource records
+expect symlinks, and strict signature verification failed. The Java DMG
+mount stopped at its license prompt. A verified Java reference and an
+isolated desktop session are still required for the benchmark.
+[Display modes](target/verification/20261130-macos-java-rust-performance/display.json) · [Java ZIP integrity check](target/verification/20261130-macos-java-rust-performance/java-zip-receipt.json) · [Java release assets](https://github.com/chardonnay/korTTY/releases/expanded_assets/v2.26.0)
 
 The November 25 review verified all 243 SHA-256 entries in the six local
 manifests for priority 1, global SearXNG, the original Agent web-tool offer,
@@ -2435,7 +4538,7 @@ results cover the individual scopes below and in the parity record.
 | November 25 read-only Swarm revocation reasons, this Mac | Two desktop runs with two local OpenSSH targets recorded individual blocks for Internet policy and changed masking rules. No model continuation occurred. The application suite passed 4,481 tests with 203 ignored. [Desktop and model evidence](PORTING-PARITY.md#november-25-scheduled-read-only-swarm-revocation-reasons) | The desktop used the debug provider fixture and a loopback model. |
 | November 25 guided read-only Swarm web tools, this Mac | The application suite passed 4,481 tests with 203 ignored. The compact Scheduler saved the opt-in, ran two local OpenSSH probes and saved both advisories after an exact page approval and a separate decline. [Desktop and model evidence](PORTING-PARITY.md#november-25-reviewed-web-tools-for-scheduled-read-only-swarm) | The manual firings used the debug provider fixture and a loopback model. Configured providers and Windows remain separate acceptance checks. |
 | November 25 direct model web tools in JobScheduler, this Mac | The application suite passed 4,480 tests with 203 ignored. The desktop covered one manual Agent firing, two successful calendar firings, blocked stale calendar and model-profile authority, and two iterative Swarm targets with pinned OpenSSH probes. [Desktop, model requests and suite evidence](PORTING-PARITY.md#november-25-direct-model-web-tool-approval-in-jobscheduler) | Web evidence used the debug provider and a loopback model. The snapshot covered guided Agent and iterative Swarm. |
-| November 25 reviewed interactive Swarm web tools, this Mac | The application suite passed 4,479 tests with 203 ignored. Two compact advisory members completed with their own separately approved evidence, and a command-review member completed with a declined tool result. [Desktop and suite evidence](PORTING-PARITY.md#november-25-reviewed-web-tools-for-interactive-swarm) | Native desktop used two local shells, a loopback model and a debug provider. Configured providers, the Scheduler model-tool path and the deferred Windows desktop have separate acceptance cases. |
+| November 25 reviewed interactive Swarm web tools, this Mac | The application suite passed 4,479 tests with 203 ignored. Two compact advisory members completed with their own separately approved evidence, and a command-review member completed with a declined tool result. [Desktop and suite evidence](PORTING-PARITY.md#november-25-reviewed-web-tools-for-interactive-swarm) | Native desktop used two local shells, a loopback model and a debug provider. Configured providers, the Scheduler model-tool path and the Windows desktop have separate acceptance cases. |
 | November 25 reviewed planning and Run triage, this Mac | The application suite passed 4,477 tests with 203 ignored. Compact Triage kept its actions visible and the selected approach appeared in a separate Run review. Native Plan and Triage recorded eight reviewed loopback model requests. [Checks and evidence](PORTING-PARITY.md#november-25-reviewed-web-tools-in-native-planning-and-triage) | The web provider used the debug fixture. Compact Plan Questions still require a layout check with expanded activity. |
 | November 25 compact Agent Setup and Pause/Resume, this Mac | The merged PR #38 tree passed 5,143 native workspace tests with 233 ignored. The live app passed Setup and Close at three sizes and compact Pause/Resume for both an edited query and loaded excerpts. [Desktop, model and workspace evidence](PORTING-PARITY.md#november-25-agent-setup-pause-and-resume-on-macos) | Standalone Run used a local model server and debug provider fixture. Configured service, other Agent routes and Windows desktop acceptance are tracked separately. |
 | November 25 compact Agent Setup candidate before PR #38, this Mac | A scrollable body keeps the actions below it. Format, test compilation, one layout regression over 18 combinations, strict application Clippy and the debug build passed. [Source manifest](target/verification/20261125-agent-setup-paused-source.json) · [Check results](target/verification/20261125-agent-setup-paused-checks.json) | The full application run ended on pause (wrapper exit 143). The desktop fixture stopped before its first model request. The merged checkpoint above completed the desktop checks. |
@@ -2954,8 +5057,8 @@ checkpoints.
 | D1 | Acceptance. Saved local-shell program/arguments/directory and launch routes preserve the integration opt-in. Supported custom Bash/Zsh/Fish startup flags and qualifying Windows executable paths use private startup wrappers. PowerShell/CMD presets are supported. Java `shellIntegrationAutoInject` is imported/exported and the legacy native flag remains readable. Supported default-shell Java project routes preserve the opt-in and validate the saved catalogue identity. Fedora ARM64 verified Flatpak Bash, Zsh and Fish host startup and required Landlock sessions inside the runtime. R `src/connection_store/local.rs`, `src/connection_window/local.rs`, `src/profile/projects/java/routes.rs`, `crates/pty/src/flatpak.rs`. | Verify native launch/edit/restart, live Java exchange, PowerShell 7 and Zsh/Fish startup on the remaining native platforms. J `core/LocalShellTtyConnector.java`, `shellintegration/ShellIntegrationInjection.java`. Preserve exact-argument native extensions. The Java portable project format covers the subset without machine-local command, directory or Teamwork identities. |
 | D2 | Implementation, acceptance and bounded audit. Saved SSH, local shell and serial settings support inherited paste line delay and strict terminal overrides, including Java connection XML. HP2392 paste uses its existing line handling. Themes, independent appearance/scrollback/PTY dimensions, keepalive, project split presentation, local image backgrounds and remote hosted tool restoration also exist. J `model/ConnectionSettings.java`, `ui/ConnectionEditDialog.java`. R `src/connection_store/terminal.rs`, `src/connection_window/terminal_overrides.rs`, `src/workspace/paste_protection.rs`. | Verify tree/sidebar drag-to-folder and successive Undo shared by the list and map. [Folder move parity](PORTING-PARITY.md#november-20-connection-manager-folder-moves) Verify native editing, launch, reconnect, paste routing, Java exchange, and the theme/project/sizing/authentication workflows. The user-deferred HP and physical serial acceptance remains in V4. Verify standalone saved SSH window geometry, private Java XML import, and portable omission. |
 | D3 | Acceptance + bounded audit. Named highlight sets, per-connection selection, bounded network matchers, rule editor/preview, interchange, notification and reviewed snippet triggers exist. R `src/terminal_highlight.rs`, `src/workspace/highlight.rs`. | Native pinned-set acceptance under changing output, palette, policy and snippet authority. Java XML and backup rules use a bounded Java syntax translator shared with Quick Select and Journal markers. A bounded matcher supports lookarounds, backreferences, atomic groups and possessive quantifiers. Audit remaining Java syntax and test visible behavior on native desktops. Do not reimplement the existing set picker or master controls. |
-| D4 | Implementation + acceptance. Native lifecycle, placement, menu routing, hosted/detached tools and Settings/AI Manager keyboard guards exist. Selected Windows ARM64 default-selection, dirty-close and tab-label behavior is verified. Quick Select opens files in native Windows PowerShell/CMD panes. macOS has a separate status item for New Window and Quit and App Nap activity scopes for recent terminal I/O, running jobs and active AI requests. | Both dialogs use the tagged search matcher. The default Settings inventory now checks all 116 declared targets: 114 are offered, 104 transfer focus and ten have explicit inactive or read-only dispositions. [Settings control focus](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) The native Agent Design footer cycle and Theme form entry now pass compact/normal Mac acceptance. [Follow-up verification](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) Verify the remaining conditional-state and nested-dialog workflows. The November 27 AI Manager inventory covers 351 keys in 47 fixture states with 225 offered and 158 focused targets. Every offered row rendered and every focused control was visible. [Search inventory results](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) Hugging Face selectors and actions now have scoped keyboard activation, and result navigation follows the visible sorted rows while preserving separate review and download actions. [Hub keyboard follow-up](PORTING-PARITY.md#november-27-hugging-face-keyboard-controls) Native anonymous search, review and a checksum-verified small GGUF download passed on this Mac, including stopped-model restoration. Parent Local Models and Local AI Tab/Shift-Tab cycles now pass widget and native Mac checks, including menu cancellation, page scrolling and footer wraparound. Asynchronous Refresh now restores its trigger only for the matching request while focus remains vacant; compact/normal native checks preserve later keyboard focus, pointer focus and page changes. [Refresh focus follow-up](PORTING-PARITY.md#november-27-local-models-focus-after-refresh) Selected native model/runtime child forms now have scoped Tab cycles and matching keyboard actions; first-open GGUF/MLX search uses the child viewport. Save/Cancel/restart of model metadata passed on this Mac. Initial GGUF/MLX inventory focus passed the separately recorded November 27 compact/normal native checks, including registry contention and explicit retry; the current unchanged full-test source includes those regressions. [Initial inventory acceptance](PORTING-PARITY.md#november-27-initial-model-inventory-focus-and-native-dialog-minimum) [Child navigation](PORTING-PARITY.md#november-27-native-ai-manager-child-navigation) [Tab follow-up](PORTING-PARITY.md#november-27-local-models-tab-navigation) Profile selectors, trust and default switches, reviewed HTTPS permissions and unset overrides now have keyboard bindings. [Profile keyboard follow-up](PORTING-PARITY.md#november-26-ai-profile-keyboard-controls) Native Mac acceptance also verified Command-F, Command-S and Command-W from profile inputs, including Save, restart and dirty-close discard. [Command routing](PORTING-PARITY.md#november-26-ai-profile-command-routing) Profile action buttons and provider/model selectors now have matching keyboard activation; native cancellation, deletion, Save and restart are verified. [Profile action focus](PORTING-PARITY.md#november-26-ai-profile-action-focus) The native Mac Escape follow-up preserves focus when Provider, Reasoning, General and wizard selectors close, and permits immediate keyboard reopening. [Escape focus](PORTING-PARITY.md#november-26-picker-escape-focus) Local AI role, runtime-policy and backend selectors now receive search focus without starting an unrelated model inventory; manual embedding input has the same Command-F/S/W guard. [Local preference focus](PORTING-PARITY.md#november-26-local-ai-preference-focus) The default embedding source now transfers focus after the complete inventory, preserves worker contention, and rejects stale focus replies; the shared knowledge-store picker also has a keyboard binding. [Embedding source focus](PORTING-PARITY.md#november-26-embedding-source-search-focus) Hugging Face access selectors and the embedding setup/refresh actions now have matching keyboard activation; refresh reloads the policy inventory as well as the local registry. [Local AI access and actions](PORTING-PARITY.md#november-27-local-ai-access-and-actions) Native addition of a newly available policy model still needs an administrator-controlled source fixture; the current user-owned scratch path is correctly rejected. Continue the remaining conditional contexts. Inactive and informational controls remain distinguished from keyboard work. [AI Manager inventory](PORTING-PARITY.md#november-26-ai-manager-search-inventory) The tested Available Models and knowledge-editor availability gaps are resolved. [Offered-row follow-up](PORTING-PARITY.md#november-26-ai-manager-offered-row-consistency) Complete missing keyboard bindings and verify the remaining provider, policy and runtime contexts. [Search implementation](PORTING-PARITY.md#november-23-settings-search-matching) Native Mac Normal and compact Primer Light windows now verify saved capture-disabled folders, canonical alias deduplication, manually added folders and discovery from an actual logger registration after its saved connection is removed. Forgetting and re-adding a manual folder preserves the files. A hosted Light tab also verifies keyboard actions and inline SSH dialog priority. Badges, Export and Viewer now have scoped keyboard controls; native Mac checks verify explicit Apply, retained and discarded drafts, gzip byte preservation, a bounded XML/bzip2 export and search focus from text inputs. Continue the remaining contexts, sizes and other desktop platforms; Windows remains deferred. [Child controls acceptance](PORTING-PARITY.md#november-29-logfile-badges-export-and-viewer-keyboard-controls) [Logfile Manager acceptance](PORTING-PARITY.md#november-29-logfile-manager-keyboard-and-native-folder-discovery) Verify the status item with zero windows and observe App Nap activity on a packaged Mac build. Complete V1/V2 across native desktops. Cover fresh-profile size, footer reachability, preferred geometry, toolbar overflow, keyboard traversal, owner modality, dirty close and search focus in both hosted and detached forms. |
-| D5 | Acceptance. General BEL/OSC, shell, highlighting, Chat, Agent/Swarm and Scheduler notifications exist. Windows OSC 777 click routing to the original inactive split was measured. The Linux LauncherEntry backend emits on a persistent D-Bus name and the portable archive stages a matching desktop entry and icon. | Verify the Linux counter on a supporting launcher and complete native sudo/password waits, moved/closed/stale targets, suppression/coalescing and revocation. Complete macOS and Linux delivery/activation under V3. |
+| D4 | Implementation + acceptance. Native lifecycle, placement, menu routing, hosted/detached tools and Settings/AI Manager keyboard guards exist. Selected Windows ARM64 default-selection, dirty-close and tab-label behavior is verified. Quick Select opens files in native Windows PowerShell/CMD panes. macOS has a separate status item for New Window and Quit and App Nap activity scopes for recent terminal I/O, running jobs and active AI requests. | Both dialogs use the tagged search matcher. The default Settings inventory now checks all 116 declared targets: 114 are offered, 104 transfer focus and ten have explicit inactive or read-only dispositions. [Settings control focus](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) The native Agent Design footer cycle and Theme form entry now pass compact/normal Mac acceptance. [Follow-up verification](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) Verify the remaining conditional-state and nested-dialog workflows. The November 27 AI Manager inventory covers 351 keys in 47 fixture states with 225 offered and 158 focused targets. Every offered row rendered and every focused control was visible. [Search inventory results](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) Hugging Face selectors and actions now have scoped keyboard activation, and result navigation follows the visible sorted rows while preserving separate review and download actions. [Hub keyboard follow-up](PORTING-PARITY.md#november-27-hugging-face-keyboard-controls) Native anonymous search, review and a checksum-verified small GGUF download passed on this Mac, including stopped-model restoration. Parent Local Models and Local AI Tab/Shift-Tab cycles now pass widget and native Mac checks, including menu cancellation, page scrolling and footer wraparound. Asynchronous Refresh now restores its trigger only for the matching request while focus remains vacant; compact/normal native checks preserve later keyboard focus, pointer focus and page changes. [Refresh focus follow-up](PORTING-PARITY.md#november-27-local-models-focus-after-refresh) Selected native model/runtime child forms now have scoped Tab cycles and matching keyboard actions; first-open GGUF/MLX search uses the child viewport. Save/Cancel/restart of model metadata passed on this Mac. Initial GGUF/MLX inventory focus passed the separately recorded November 27 compact/normal native checks, including registry contention and explicit retry; the current unchanged full-test source includes those regressions. [Initial inventory acceptance](PORTING-PARITY.md#november-27-initial-model-inventory-focus-and-native-dialog-minimum) [Child navigation](PORTING-PARITY.md#november-27-native-ai-manager-child-navigation) [Tab follow-up](PORTING-PARITY.md#november-27-local-models-tab-navigation) Profile selectors, trust and default switches, reviewed HTTPS permissions and unset overrides now have keyboard bindings. [Profile keyboard follow-up](PORTING-PARITY.md#november-26-ai-profile-keyboard-controls) Native Mac acceptance also verified Command-F, Command-S and Command-W from profile inputs, including Save, restart and dirty-close discard. [Command routing](PORTING-PARITY.md#november-26-ai-profile-command-routing) Profile action buttons and provider/model selectors now have matching keyboard activation; native cancellation, deletion, Save and restart are verified. [Profile action focus](PORTING-PARITY.md#november-26-ai-profile-action-focus) The native Mac Escape follow-up preserves focus when Provider, Reasoning, General and wizard selectors close, and permits immediate keyboard reopening. [Escape focus](PORTING-PARITY.md#november-26-picker-escape-focus) Local AI role, runtime-policy and backend selectors now receive search focus without starting an unrelated model inventory; manual embedding input has the same Command-F/S/W guard. [Local preference focus](PORTING-PARITY.md#november-26-local-ai-preference-focus) The default embedding source now transfers focus after the complete inventory, preserves worker contention, and rejects stale focus replies; the shared knowledge-store picker also has a keyboard binding. [Embedding source focus](PORTING-PARITY.md#november-26-embedding-source-search-focus) Hugging Face access selectors and the embedding setup/refresh actions now have matching keyboard activation; refresh reloads the policy inventory as well as the local registry. [Local AI access and actions](PORTING-PARITY.md#november-27-local-ai-access-and-actions) Native addition of a newly available policy model still needs an administrator-controlled source fixture; the current user-owned scratch path is correctly rejected. Continue the remaining conditional contexts. Inactive and informational controls remain distinguished from keyboard work. [AI Manager inventory](PORTING-PARITY.md#november-26-ai-manager-search-inventory) The tested Available Models and knowledge-editor availability gaps are resolved. [Offered-row follow-up](PORTING-PARITY.md#november-26-ai-manager-offered-row-consistency) Complete missing keyboard bindings and verify the remaining provider, policy and runtime contexts. [Search implementation](PORTING-PARITY.md#november-23-settings-search-matching) Native Mac Normal and compact Primer Light windows now verify saved capture-disabled folders, canonical alias deduplication, manually added folders and discovery from an actual logger registration after its saved connection is removed. Forgetting and re-adding a manual folder preserves the files. A hosted Light tab also verifies keyboard actions and inline SSH dialog priority. Badges, Export and Viewer now have scoped keyboard controls; native Mac checks verify explicit Apply, retained and discarded drafts, gzip byte preservation, a bounded XML/bzip2 export and search focus from text inputs. Continue the remaining contexts and sizes on the other desktop platforms, including Windows. [Child controls acceptance](PORTING-PARITY.md#november-29-logfile-badges-export-and-viewer-keyboard-controls) [Logfile Manager acceptance](PORTING-PARITY.md#november-29-logfile-manager-keyboard-and-native-folder-discovery) Verify the status item with zero windows and observe App Nap activity on a packaged Mac build. Complete V1/V2 across native desktops. Cover fresh-profile size, footer reachability, preferred geometry, toolbar overflow, keyboard traversal, owner modality, dirty close and search focus in both hosted and detached forms. |
+| D5 | Acceptance. General BEL/OSC, shell, highlighting, Chat, Agent/Swarm and Scheduler notifications exist. Windows OSC 777 click routing to the original inactive split was measured. [Native macOS terminal notifications](#macos-native-terminal-notifications) cover OSC 777, OSC 9, BEL and Zsh command completion, including exact split activation, OSC coalescing and visible-tab suppression. [macOS private-tab checks](#macos-private-tab-notification-suppression) verified suppression of terminal and Gemini decision notices alongside five regular-tab controls. The Linux LauncherEntry backend emits on a persistent D-Bus name and the portable archive stages a matching desktop entry and icon. | Verify the Linux counter on a supporting launcher and complete native sudo/password waits, moved/closed/stale targets, remaining suppression/coalescing and revocation. Complete the remaining platform cases under V3. |
 
 Quick Connect and the saved local-shell editor offer detected Windows
 PowerShell, Command Prompt, Git Bash, Cygwin and WSL presets, macOS Zsh and
@@ -2991,7 +5094,7 @@ an English answer. Keep this difference visible when comparing transcripts.
 | A1 | Implementation + acceptance. Built-in Run/Ask/Plan, reviewed local/SSH execution, skills/quota, bounded history, opt-in `agent` aliases, Tab completion, sudo/vault challenges and mirror holds exist. PowerShell/CMD integration and per-pane setup/status now ship in source. Native ConPTY PowerShell 5.1/CMD and Fedora SSH Agent routes passed. Permitted terminal AI initializes an in-memory SSH credential mask independently of capture, including incognito, without enabling logging. R `src/workspace/terminal_agent/shortcut.rs`, `src/workspace/ssh_access.rs`, `src/session/shell_activity.rs`, `crates/pty/src/shell_integration.rs`. | The inline root-bypass option and grant revocation passed targeted native macOS/Fedora tests; automatic read-only dispatch and inline per-run confirmation passed targeted native macOS/Fedora tests. Verify remaining supported shells, native desktops and current packages. The sandboxed SSH manual password flow passed on Fedora Wayland and X11. Verify the manual flow and local system sudo on macOS, and exercise history and run controls, mirror release, changed targets, and revocation. Direct custom Bash, Zsh, Fish, PowerShell and CMD profiles can use the Agent with validated interactive startup flags and a reviewed native runner. Verify the custom profiles in live desktop panes. See the diagnostic contract below. |
 | A2 | Implementation, acceptance and bounded audit. Planning stages, design module IDs d01–d20, docking/status/approval placement, inline history, picture-in-picture, usage/repair display, seven activity export formats and Agent-to-Chat/Journal links exist. The worktree includes the in-pane Spotlight prompt with entry and submission transitions, compact step progress, animated toast entry, countdown, fade and collapse, Orbit and the Adaptive Dock countdown. A chooser switches between retained runs in the same pane from status, history and the terminal context menu. Up to five finished runs remain available after the Activity window closes, bound to the original non-private stream. The standalone editor creates a custom copy on module activation and writes committed edits and display preferences immediately. General Settings applies its draft on Save. Java restore fills both unset preferences independently. Windows ARM64 verified the earlier Settings workflow, live d14 display and cancellation, d19 layering and detach/reattach, and d20 pane resizing. [Spotlight and status checkpoint](PORTING-PARITY.md#november-20-terminal-agent-spotlight-and-status) | This Mac verified d06 pointer and numbered decisions in the dock and numbered decisions and reattachment in the detached d19 view with both motion settings. Native macOS compositor frames verified intermediate progress and check strokes and immediate completion with reduced motion. [Native d06 evidence](PORTING-PARITY.md#november-26-plan-and-execution-decisions-and-detached-history) This macOS desktop verified naming, duplicate/rename/default persistence and the combination picker in normal, compact and minimum Settings views. [Picker and Escape](PORTING-PARITY.md#november-25-agent-design-combination-picker-and-escape) The step menu copies the complete retained and masked output for the selected step. This Mac verified reopening finished runs, earlier-run selection and contextual run and step actions. [Native run history](PORTING-PARITY.md#november-26-native-agent-history-and-activity-exports) This Mac verified Spotlight prompt focus, history recall, keyboard and pointer profile selection, and explicit release to the chosen endpoint. Continue Spotlight on the outstanding desktops and verify a physically held d14 approval key. This Mac verified Toast expiry and pending-review retention, Orbit point motion and the system clipboard in both layouts. Native frames verified Toast entry, fade and collapse, Orbit drawer reveal and close, and Orbit Pause/Resume with both motion settings. [Native Toast and Orbit evidence](PORTING-PARITY.md#november-26-native-toast-expiry-and-orbit-motion) [Transition and Pause/Resume evidence](PORTING-PARITY.md#november-26-native-toast-and-orbit-transitions) This Mac verified Adaptive Dock with reduced motion and with auto-hide zero. [Native Adaptive Dock evidence](PORTING-PARITY.md#november-26-native-adaptive-dock-countdown-and-zero-auto-hide) This Mac passed the d19 archived Ask handoff, folded menu and live Chat transition. [Native d19 evidence](PORTING-PARITY.md#november-26-native-detached-archived-ask-handoff) This Mac passed d14 numeric decisions and live local and SSH takeover. [Native d14 evidence](PORTING-PARITY.md#november-26-native-cursor-decisions-and-ssh-takeover) [Spotlight desktop evidence](PORTING-PARITY.md#november-26-native-spotlight-focus-and-profile-selection) Verify inline selection and Kitty row mapping, exports, linked Journal cards, live provider usage/repair and native desktop behavior across platforms. |
 | A3 | Acceptance + bounded audit. Live and saved targets, named pre-run saved SSH drafts, completed interactive rounds with renaming, reviewed continuation, connection groups and working-directory metadata, history search, Markdown/text/PDF export, saved journal defaults, estimate and journal links are implemented. A batch review binds one approval to the displayed ordinary commands and target identities. R `src/workspace/terminal_agent/swarm.rs` and its `batch.rs`/`comparison.rs`/`conversation.rs`. | Verify native renaming, selection, batch review and revocation, comparison, failure isolation, workflow drafts and continuation over pinned SSH. Evaluate Java's standing batch policy and incognito target scope against native authority requirements. Saved follow-up uses reviewed saved SSH routes. |
-| A4 | Acceptance. All eight pinned Agent verbs, events, wait/start/rename and `notification.show` have native Control/CLI routes. Windows socket backpressure and native notification submission have evidence. | Native visible delivery and exact focus/target routing, stale agents, moved splits, timeouts and losses across desktops. Admission/native submission receipts alone do not prove a displayed notice or activation. |
+| A4 | Acceptance. All eight pinned Agent verbs, events, wait/start/rename and `notification.show` have native Control/CLI routes. Windows socket backpressure and [native banner delivery](#windows-arm64-native-notification-delivery) have evidence. [Native macOS delivery and target lifecycle](#macos-native-notification-target-lifecycle) cover a visible decision banner, moved and closed splits, agent replacement, an owner dialog and revoked app permission. | Finish cross-desktop acceptance for delivery, focus, timeouts and losses. Use a visible notice and observed focus or OS response as evidence of display and activation. |
 | A5 | Acceptance. Explicit `control-api = "allow"` starts the listener and locks the setting while retaining the personal preference. The parser normalizes feature keys and values. MCP stdio keeps its independent opt-in, retains its write tools preference while disabled, and gates writes on effective policy and consent. Masked reads, reconnect identity guards and managed MCP denial exist. | Verify managed activation, lock display and relaxation on native desktops. Complete affirmative write consent and invalidation across those desktops. P1 owns shared policy acceptance. |
 
 A detached d19 history window retains its identity and folded state
@@ -3786,16 +5889,13 @@ profiles. Native desktop and configured-provider acceptance remain open.
 
 ## Editor, snippets and diagrams
 
-The shared renderer supports seven diagram families. One specific input from
-the tagged Java chat test still falls back to source. Its simple architecture
-diagram declares a group and places a database service in it. The native
-parser currently handles flat services and junctions. Port this one-level
-case with the existing input and output bounds, then verify display and export
-from the same scene. [Tagged input and completion check](#remaining-implementation)
+The shared renderer supports seven diagram families, including one level of
+groups in Mermaid architecture diagrams.
+[Mermaid architecture results](#mermaid-architecture-groups-in-chat)
 
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
-| S1 | Implementation, acceptance and reduced-editor scope. Rust, Python, shell, Markdown, AsciiDoc, Dockerfile, SQL, Perl, Ruby, Lua, PowerShell, Java, Groovy, JavaScript and TypeScript structure scanners exist. Python recognizes `with … as`, `except … as`, unpacking and initial augmented assignments and classifies `dict()` and `tuple()` bindings. Lua syntax and completion, LuaJIT detection, and reviewed native format and syntax actions are implemented. | The adjustable library/editor divider remembers its preferred ratio across resizes and restarts. Verify the live divider on native desktops. The multi-language completion list and opt-in inline AI suggestions are implemented. Review remaining language-specific completion cases and verify preview, acceptance and dismissal in the native editor. Verify native jumps after edits, nested scopes, repeated names, Unicode, placeholders, and editor tool review, cancellation and SFTP save. Verify discovery and launch from Finder or Dock. The [Step 5 product audit](PORTING-PARITY.md#local-terminal-isolation-and-bounded-parity-audits) records the reference structure cases. |
+| S1 | Implementation, acceptance and reduced-editor scope. Rust, Python, shell, Markdown, AsciiDoc, Dockerfile, SQL, Perl, Ruby, Lua, PowerShell, Java, Groovy, JavaScript and TypeScript structure scanners exist. Python recognizes `with … as`, `except … as`, unpacking and initial augmented assignments and classifies `dict()` and `tuple()` bindings. Lua syntax and completion, LuaJIT detection, and reviewed native format and syntax actions are implemented. [Native outline jumps](#native-outline-jumps-after-edits) cover edited Python on Apple Silicon and Windows ARM64, and edited TypeScript and Rust on Apple Silicon. | The adjustable library/editor divider remembers its preferred ratio across resizes and restarts. Apple Silicon verified the compact clamp and wide restoration after restart. Repeat on the remaining desktops. [Native divider](#native-snippet-manager-divider) The multi-language completion list and opt-in inline AI suggestions are implemented. Review remaining language-specific completion cases and verify preview, acceptance and dismissal in the native editor. Repeat the applicable outline cases across the remaining native desktops and scanner fixtures. Verify editor tool review, cancellation and SFTP save, and discovery and launch from Finder or Dock. The [Step 5 product audit](PORTING-PARITY.md#local-terminal-isolation-and-bounded-parity-audits) records the reference structure cases. |
 | S2 | Implementation and acceptance. Explicit reviewed completion, improvement, correction, translation, descriptions, selectable snippet alternatives and security actions exist, including description-only Apply/Undo, compact and embedded commands, and reviewed HTTPS and CLI assistance. Standalone Security Check offers per-finding selection and optional migration. Unsupported or unavailable local source tools can open reviewed AI formatting or an advisory syntax review. | Complete the remaining assistant controls and completion behavior described below. Verify configured providers and native selection boundaries, changed source, alternative choice and preview, discard/undo, original-profile reruns and explicit clipboard review on each desktop. |
 | S3 | Implementation and acceptance. Hardening, validation, script headers, optional language migration, optional modularization, durable selective publication/recovery and workflow diagrams exist. Manual split planning and per-module generation use reviewed HTTPS or CLI alongside local and managed profiles. Outbound reviews bind the saved source, profile, credential context and current job, and are renewed after restart. Single-snippet and folder analyses accept saved CLI profiles. After a saved HTTPS or CLI analysis, the opt-in follow-up opens a separate split preview for that exact report and profile. | Verify actual configured providers, native optional-chain/option-only flow, language eligibility, migration before selected changes, collisions, cancellation, selected-file publication and restart recovery. |
 | S4 | Resolved. Pinned Java project/folder Apply uses task-local preview state and saves accepted files without durable project Apply/POST records. | No new durable folder Apply/POST implementation is required for confirmed parity. Existing single-snippet durable recovery/POST and S3 modularization remain in scope. |
@@ -3806,8 +5906,58 @@ Evidence includes
 [workflow publication](PORTING-PARITY.md#workflow-settings-flowcharts-and-snippet-publication),
 [saved diagram navigation](PORTING-PARITY.md#folder-retry-and-saved-diagram-source-navigation)
 and [Python bindings](PORTING-PARITY.md#model-policy-enforcement-and-python-structure-bindings).
-The seven supported native diagram families and PDF/SVG/PNG exporters exist.
-Their complete interaction and export matrix belongs to V5.
+The native Diagram window exports SVG and PNG for all seven supported families.
+Snippet analysis reports embed diagrams in PDF. The remaining interaction and
+export matrix belongs to V5.
+
+#### Native Snippet Manager divider
+
+On Apple Silicon a pointer drag widened the library at 1,280 × 852 pixels.
+The visible library row ended at x=652 after the drag, up from x=360. At
+620 × 500 the layout kept the snippet editor and its bottom actions visible
+while the library row ended at x=259. The preference remained 51.4 percent
+of the available pane width. Restoring the wide window reproduced x=652.
+After quitting at the compact size and restarting in the same private profile,
+the wide layout again reproduced x=652. The focused divider regression passed.
+[Compact layout](target/verification/20261130-native-snippet-library-divider/compact.png) · [Wide after restart](target/verification/20261130-native-snippet-library-divider/restarted-wide.png) · [Measurements](target/verification/20261130-native-snippet-library-divider/verified-results.json) · [Regression](target/verification/20261130-native-snippet-library-divider/macos-focused.log)
+
+#### Native outline jumps after edits
+
+The hosted Editor opened the same private UTF-8 Python file with CRLF on
+Apple Silicon and Windows ARM64. The inserted first line made the outline
+stale. Refresh moved each entry one line down. Clicking the outline selected
+the Unicode class name on line 2, the second method named `run` on line 8,
+the second binding named `wert` on line 9, and the second placeholder on
+line 10. Both placeholders on that line follow a multibyte character.
+Typing after each jump replaced the exact selection without another
+document click. The original file stayed byte-identical until explicit
+Save. Both desktops then wrote the same expected bytes with CRLF and
+preserved the other occurrences.
+[Apple Silicon result](target/verification/20261130-editor-source-jumps/macos-matching-replacements.json) · [Windows ARM64 result](target/verification/20261130-editor-source-jumps/windows/verified-native.json) · [Stale outline](target/verification/20261130-editor-source-jumps/windows/desktop-3.png) · [Second placeholder selection](target/verification/20261130-editor-source-jumps/macos-second-placeholder-selection.png)
+
+Apple Silicon also inserted a top-level function named `run` in the draft.
+Refresh showed it separately from the existing method of the same name.
+The new function's source selection accepted an edit and Save wrote the
+expected bytes while preserving the method. Apple Silicon used the native
+development build. Windows used the verified November 30 ARM64 portable
+package from the layout and focus repeat.
+[Top-level function selection](target/verification/20261130-editor-source-jumps/macos-top-level-function-selection.png) · [Final macOS record](target/verification/20261130-editor-source-jumps/verified-macos.json) · [Windows cleanup](target/verification/20261130-editor-source-jumps/windows/cleanup.json)
+
+Apple Silicon also repeated the insert, refresh, jump and edit sequence in
+TypeScript and Rust hosted tabs. The TypeScript jumps selected a Unicode
+class, a top-level function, the second declaration of a repeated variable,
+and the second placeholder on the same line. Rust selected a Unicode struct,
+a public function, a variable and the second placeholder. Both files kept
+LF. Explicit Save wrote exactly the intended edits and preserved the
+untargeted declarations and placeholders.
+[TypeScript result](target/verification/20261130-editor-source-jumps/additional-languages/verified-typescript.json) · [Rust result](target/verification/20261130-editor-source-jumps/additional-languages/verified-rust.json)
+
+Apple Silicon passed 101 Editor tests and 10 hosted file tests. Five opt-in
+Editor cases were ignored. The verification build used the unchanged
+application source from the previous native development check.
+[Editor tests](target/verification/20261130-editor-source-jumps/macos-editor-tests.log) · [Hosted file tests](target/verification/20261130-editor-source-jumps/macos-hosted-editor-tests.log) · [Native build source](target/verification/20261130-editor-source-jumps/native-build-source.json)
+
+#### Editor and snippet assistance
 
 For S2, the tagged snippet editor offers optional AI formatting when the
 formatter is unavailable or cannot meet a requested line width. It also
@@ -3940,6 +6090,77 @@ more complete CSS value and selector context remain open.
 [HTML parser](https://html.spec.whatwg.org/multipage/parsing.html)
 [JSON Schema core](https://json-schema.org/draft/2020-12/json-schema-core)
 [Java editor](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SnippetEditDialog.java) · [Java completion behavior](https://github.com/chardonnay/korTTY/blob/v2.26.0/app-docs/site/docs/en/features/snippets.md#ai-code-completions)
+
+### Mermaid architecture groups in Chat
+
+On November 30 an Apple Silicon application test used the Java v2.26.0
+fixture that declares an API group and places a Database service inside it.
+The Rust Chat detected the fenced Mermaid block and rendered a raster
+preview from the native scene. The Open diagram action opened the original
+Mermaid in the Diagram window. The normal SVG export retained both labels,
+and the exported group rectangle enclosed the Database node.
+[Tagged Java fixture](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/test/java/de/kortty/core/MermaidRenderServiceSmoke.java#L237-L254) · [Chat and SVG export tests](target/verification/20261130-mermaid-architecture-groups/chat-export-tests.log)
+
+The native parser accepts a single level of groups, with service and junction
+membership resolved by ID. It continues to apply the diagram and Chat
+preview limits. Frames separate grouped and ungrouped nodes in both layout
+directions. Group captions and nodes have source line targets. The Mac
+passed 37 diagram tests and 27 focused Chat and Diagram window tests, plus
+formatting and strict Clippy for both packages.
+[Diagram tests](target/verification/20261130-mermaid-architecture-groups/diagram-tests.log) · [Clippy](target/verification/20261130-mermaid-architecture-groups/clippy.log)
+
+### Native diagram zoom, source links and full-scene exports
+
+On Apple Silicon, the Diagram window rendered flowchart, sequence, state,
+class, entity relationship, mindmap and architecture fixtures. SVG and PNG
+were byte-identical at Fit and after zoom for every family. The SVG viewBox
+and decoded PNG dimensions agreed. The long flowchart also produced the same
+298 × 2,498 exports after scrolling to its last node at 41 percent. Clicking
+that node moved the source caret to line 17. Sequence messages and the tested
+state, class and entity nodes also selected their source after zoom.
+[Export dimensions and checksums](target/verification/20261130-diagram-native-zoom/verified-native-exports.json) · [Panned flowchart](target/verification/20261130-diagram-native-zoom/flow-zoom-scrolled.png) · [Flowchart source selection](target/verification/20261130-diagram-native-zoom/flow-source-jump.png)
+
+The mindmap parser now records the source lines of nodes and of their
+indentation-derived links. The patched build selected the mindmap root
+and architecture group caption after zoom in both directions. The horizontal
+flowchart also selected its source after zoom. The mindmap range fix
+preserved both export hashes. The initial horizontal pointer test shared
+screen space with floating windows. A trace showed pointer motion without
+the corresponding press. Moving and raising the fixture window cleared the
+intersection. The regular development build then repeated all three
+horizontal clicks successfully.
+[Mindmap source selection](target/verification/20261130-diagram-native-zoom/final/mindmap-source-jump.png) · [Architecture group source selection](target/verification/20261130-diagram-native-zoom/final/architecture-source-jump.png) · [Horizontal navigation record](target/verification/20261130-diagram-native-zoom/final/verified-horizontal-navigation.json) · [Window overlap check](target/verification/20261130-diagram-native-zoom/trace/overlap-before.log)
+
+The renderer passed 37 tests after the mindmap correction. The preceding
+application build passed 20 Diagram window and report tests, including
+the combined PDF fixture with wide and tall diagrams.
+[Renderer regressions](target/verification/20261130-diagram-native-zoom/renderer-patched-tests.log) · [Diagram window and report tests](target/verification/20261130-diagram-native-zoom/app-tests.log) · [Strict Clippy](target/verification/20261130-diagram-native-zoom/patched-clippy.log)
+
+### Native combined analysis PDF export
+
+On Apple Silicon, the Snippet Manager exported two saved analyses from the
+All snippets context menu. It reported the third snippet as skipped because
+it had no saved analysis. Both PDFs list the skipped snippet and have working
+internal destinations for the two contents entries and matching bookmarks.
+[Export receipt](target/verification/20261130-native-combined-report-pdf/export-default.png) · [Contents page](target/verification/20261130-native-combined-report-pdf/report-contents.png)
+
+The wide flowchart preserved all four nodes and three branches on one A4
+landscape page. The following page returned to portrait. The tall flowchart
+preserved all twelve nodes across three portrait pages, with connectors
+continuing across the page breaks. Both exports embed the same four diagram
+images. Rendered page checks covered node labels, margins and page numbers.
+[Wide diagram](target/verification/20261130-native-combined-report-pdf/wide-diagram.png) · [Tall diagram start](target/verification/20261130-native-combined-report-pdf/tall-diagram-1.png) · [Continuation](target/verification/20261130-native-combined-report-pdf/tall-diagram-2.png) · [Final nodes](target/verification/20261130-native-combined-report-pdf/tall-diagram-3.png)
+
+The default export contains finding excerpts and spans nine pages. Enabling
+Include full script adds both complete 19-line saved sources in order. The
+second source continues onto the eleventh page. The batch option resets when
+the form is reopened. An attempted repeat to the same destination was refused,
+and the existing PDF kept its SHA-256. The test used a private fixture profile,
+which was removed along with its report files after the application exited.
+[Source continuation](target/verification/20261130-native-combined-report-pdf/source-end.png) · [Destination refusal](target/verification/20261130-native-combined-report-pdf/export-existing-file.png) · [Verification record](target/verification/20261130-native-combined-report-pdf/verified-results.json)
+
+The 24 focused report and export-controller tests passed on the same worktree.
+[Report tests](target/verification/20261130-native-combined-report-pdf/macos-report-tests.log)
 
 ## Session journals
 
@@ -4251,13 +6472,8 @@ workflow with configured profiles in the native Scheduler windows.
 The Java reference is `jobscheduler/JobSchedulerAiSupport.java` and
 `core/swarm/SwarmOrchestrator.java`.
 The Java Scheduler backup importer retains compatible virtual terminal
-settings for disabled, single-target command and snippet jobs without sudo.
-Verify the restored configuration and its PTY replay in the native Scheduler.
-The tagged Java runner also records ordinary commands on multiple targets.
-Rust rejects that combination in the editor and omits it on Java restore,
-including when group expansion yields a second connection. Extend recording,
-import and replay together so each target retains its own journal.
-[Implementation and completion check](#remaining-implementation) · [Java per-connection recorder](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L259-L271) · [Java PTY dispatch](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L464-L477)
+settings on disabled ordinary command and snippet jobs. Jobs with multiple
+targets retain each recording separately. [Scheduler recording coverage](#scheduler-multi-target-recordings)
 The Scheduler records separate masked stdout and stderr for ordinary SSH
 commands, inline scripts and snippets. Java imports retain the output mode.
 The run detail view and search expose both streams with independent fields.
@@ -4273,6 +6489,56 @@ Agent and native-tool outputs against their own review scopes.
 | Q3 | Acceptance. Per-target Session Journals, capture revocation independent of execution, closing summaries, retention, estimates/totals, result links and Java retention-preference XML exist. | Native viewer/details/estimate/options and import/export dialogs, actual run/provider outcomes and target lifecycle. Verify a successful scheduled command under installed capture denial while existing retention continues. Java JAXB 0/37/3650 round trips already exist. |
 | P1 | Acceptance + bounded audit. Managed Control activation, SFTP separation, update feed, encrypted recovery output, scoped AI restrictions, protected/provisioned models, custom headers, automation capture and managed SFTP conflict defaults exist. Startup supports managed and personal password requirements and optional device-local vault unlock. The shared `allow-telemetry` Boolean is accepted for compatibility. Scoped `rule.ai-memory.statistics` controls local collection. | Verify the [device credential flow](PORTING-PARITY.md#november-23-native-vault-startup-unlock) on each native desktop. Verify the stricter host-pin lock contract, native worker enforcement, scoped precedence and revocation, SMB sources, signed protected inference and macOS protected-cache restart. See the [field audit](PORTING-PARITY.md#local-terminal-isolation-and-bounded-parity-audits) for the earlier snapshot. |
 | R1 | Acceptance. Native/tiled playback, visible IBM recording, Java JSONL/GZIP import/export, legacy plain JSONL import, and reviewed WebM/VP9 and MKV/FFV1 exports exist. Java reader compatibility and both Fedora codecs have evidence. | Native wide/resize/synchronized playback and approved encoder execution/cancellation/cleanup on Windows/macOS. Java recording interchange and video export are no longer implementation gaps. |
+
+### Scheduler multi-target recordings
+
+An ordinary PTY batch executes targets in selection order. Each saved replay
+has its own recording file and screenshot directory, linked to its saved
+profile in the run journal. An enabled Session Journal is also separate for
+each target. The Scheduler detail view offers an independent replay action
+for each file. Single-target recordings written by earlier releases still
+open. Run deletion and retention remove all replay files and their
+screenshot directories.
+[Executor](src/job_executor/batch.rs) · [Journal store](crates/jobs/src/store.rs) · [Scheduler replay controls](src/scheduler_window/view.rs)
+
+On November 30 the Java v2.26.0 BackupManager produced a password-encrypted
+archive with an explicit two-target job and a two-member group job. The
+disposable copy of the retained Java ZIP needed its 63 sealed JDK license
+symlinks restored before the bundle passed strict signature verification.
+Both jobs restored disabled on Apple Silicon, retaining PTY options and
+target order. A second restore preserved the jobs and connection catalogue
+byte for byte.
+[Java producer and checksum](target/verification/20261130-scheduler-multi-target-recordings/java-provenance.json) · [Signature verification](target/verification/20261130-scheduler-multi-target-recordings/java-signature.log) · [Tagged restore test](target/verification/20261130-scheduler-multi-target-recordings/macos-tagged-restore.log)
+
+A separate loopback OpenSSH test ran an explicit two-target Scheduler job
+with a separate pinned host key for each server. After reopening the
+Scheduler store, both replays and Session Journals retained the output from
+their own target. Deleting the run removed both replays and screenshot
+directories. All three opt-in batch tests passed, covering cancellation,
+target order, an unpinned route, and the existing ordinary SFTP batch.
+The focused application suite passed 371 tests with 50 ignored. The
+Scheduler crate passed 45 tests. Formatting and strict Clippy for both
+packages passed.
+[OpenSSH tests](target/verification/20261130-scheduler-multi-target-recordings/macos-openssh-final.log) · [Focused application tests](target/verification/20261130-scheduler-multi-target-recordings/macos-focused-final.log) · [Scheduler crate tests](target/verification/20261130-scheduler-multi-target-recordings/macos-jobs.log) · [Clippy](target/verification/20261130-scheduler-multi-target-recordings/macos-clippy.log)
+
+The November 30 macOS desktop run imported a tagged Java archive with both
+target forms. Restore Review bound both names to the saved, host-key-pinned
+OpenSSH routes and retained the group path `Ops/Recorded`. The Scheduler
+opened both imported jobs disabled. Each job was enabled manually with its
+automatic schedule off and completed a successful two-target PTY run. The
+explicit job used connection order `2, 1`; the group expanded in order `1, 2`.
+The Scheduler opened four independent replays and four Session Journals.
+Each showed the output of its own SSH target. The desktop build used an
+isolated scratch profile, and the temporary startup hook was removed from
+the source after the build.
+[Archive provenance](target/verification/20261130-scheduler-desktop/archive.json) · [Route review](target/verification/20261130-scheduler-desktop/01-reviewed-routes.png) · [Successful runs](target/verification/20261130-scheduler-desktop/05-both-runs-successful.png) · [Group journal](target/verification/20261130-scheduler-desktop/13-group-journal-profile-1.png)
+
+The second import reported two conflicting job definitions. After restarting,
+the jobs, saved connections, host pins, replays, screenshots and journals
+matched their original bytes. Both completed runs reopened in the Scheduler,
+and the group replay played again. All three app instances exited normally.
+[Conflict review](target/verification/20261130-scheduler-desktop/15-repeat-reports-conflicts.png) · [Run and file verification](target/verification/20261130-scheduler-desktop/after-repeat.json) · [Replay after restart](target/verification/20261130-scheduler-desktop/17-replay-after-repeat.png)
+[Java per-connection recorder](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L259-L271) · [Java PTY dispatch](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L464-L477)
 
 ### Concrete policy work and residual schema audit
 
@@ -4553,8 +6819,9 @@ connection, Scheduler and vault identities. [Mixed restore](PORTING-PARITY.md#no
   the new target resolution. For a shared jump host, save one direct local
   SSH profile with the same host, port, username and authentication method.
   The scheduler binds that profile's unattended login and both host-key
-  pins. Re-select the route after a login or host-key change. Native OpenSSH
-  acceptance for this route remains open. Rsync review and firing bind the
+  pins. Re-select the route after a login or host-key change. Apple Silicon
+  verified saved Teamwork Agent and Swarm key-authenticated jump routes.
+  Vault-password routes still need native acceptance. Rsync review and firing bind the
   complete shared route, with revalidation before connection and protected
   publication.
   Protected files, folders, archives and metadata actions use the Teamwork
@@ -4562,8 +6829,11 @@ connection, Scheduler and vault identities. [Mixed restore](PORTING-PARITY.md#no
   Teamwork target can use a vault sudo password scoped to its exact SSH
   account. Local connection-group sudo fallback applies to local targets.
   Ownership lookup reviews the shared route and pinned host key. Verify
-  these paths with the native protected helpers. Agent/Swarm still needs
-  shared-route approval support. Java backup restore excludes rows marked
+  these paths with the native protected helpers. Agent and Swarm review the
+  selected shared routes again after a membership or pin change.
+  [Teamwork and saved follow-up checks](#saved-teamwork-swarm-follow-ups-and-app-exit)
+
+  Java backup restore excludes rows marked
   as Teamwork from local profiles and credential bindings. The source group
   inventory retains these rows so restore cannot silently shorten a group
   to its local members. Java Scheduler restore can match source-marked
@@ -5161,7 +7431,7 @@ review before activation.
 | ID | State and implemented coverage | Remaining work |
 | --- | --- | --- |
 | U1 | Acceptance with external release prerequisite. Manual and opt-in application checks, managed metadata feeds, native archive selection, size/SHA-256/native executable validation and reviewed download exist. Rust persists a version-specific skip or reminder and records a verified download only after publication. Automatic checks use local calendar days. Startup notices repeat on a later day and periodic notices after seven days. [Update prompt parity](PORTING-PARITY.md#november-20-application-update-prompts) | Verify the About actions and background notices on native desktops, the managed feed under P1 and the default channel against an owner-published stable release with compatible assets and digests. The public [Rust release list](https://github.com/chardonnay/korTTY_rust/releases) had no stable release on November 20. Package verification is tracked in V7. |
-| U2 | Acceptance. Bundled rich manual chapters/anchors/figures, validated links, persisted zoom, Settings Help and reviewed Ask the manual with exact numbered source navigation exist. Ask the manual keeps ten distinct, masked questions. Recall fills the input for a fresh review. Java backup review includes masked `guideAskHistory` entries for available slots, and native encrypted backups carry the local history. [Manual question history](PORTING-PARITY.md#manual-question-history). Native macOS history recall/edit, keyboard approvals, compact scroll reveal, masked answers, exact sources and persisted zoom/history pass in Normal and Primer Light with a controlled loopback model. [Native Manual acceptance](PORTING-PARITY.md#november-28-native-manual-history-and-keyboard-approvals-on-macos). Java-produced history restore review, cancellation, additive startup replay and byte-identical reimport also pass on this Mac in Normal and minimum-size Primer Light. [Native Java restore acceptance](PORTING-PARITY.md#november-28-native-java-manual-history-restore-on-macos). Native +/-/0 zoom, focused-search preservation, bounds and restart persistence now pass in Normal, minimum-size Primer Light and minimum-size Nord Dark. A discovered search-focus routing defect is fixed. [Native zoom acceptance](PORTING-PARITY.md#november-28-native-manual-zoom-with-focused-search) | Verify Java restore and keyboard zoom on other desktops, remaining designs and the native equals alias on a matching keyboard layout. Physical autorepeat and configured-provider answer quality remain separate cases. Nord Dark zoom acceptance does not qualify all history/navigation workflows in that design. Windows testing remains deferred. |
+| U2 | Acceptance. Bundled rich manual chapters/anchors/figures, validated links, persisted zoom, Settings Help and reviewed Ask the manual with exact numbered source navigation exist. Ask the manual keeps ten distinct, masked questions. Recall fills the input for a fresh review. Java backup review includes masked `guideAskHistory` entries for available slots, and native encrypted backups carry the local history. [Manual question history](PORTING-PARITY.md#manual-question-history). Native macOS history recall/edit, keyboard approvals, compact scroll reveal, masked answers, exact sources and persisted zoom/history pass in Normal and Primer Light with a controlled loopback model. [Native Manual acceptance](PORTING-PARITY.md#november-28-native-manual-history-and-keyboard-approvals-on-macos). Java-produced history restore review, cancellation, additive startup replay and byte-identical reimport also pass on this Mac in Normal and minimum-size Primer Light. [Native Java restore acceptance](PORTING-PARITY.md#november-28-native-java-manual-history-restore-on-macos). Native +/-/0 zoom, focused-search preservation, bounds and restart persistence now pass in Normal, minimum-size Primer Light and minimum-size Nord Dark. A discovered search-focus routing defect is fixed. [Native zoom acceptance](PORTING-PARITY.md#november-28-native-manual-zoom-with-focused-search) | Verify Java restore and keyboard zoom on other desktops, remaining designs and the native equals alias on a matching keyboard layout. Physical autorepeat and configured-provider answer quality remain separate cases. The Nord Dark check covered zoom. Windows desktop history and zoom acceptance remain open. |
 | U3 | Acceptance + bounded audit. Native SSH connection monitoring, worker process views and all eleven supplied effects/previews exist. Fractional effect speeds survive Java connection exchange and uniform-tab project exchange. GitHub, SkillsMP and direct Markdown provider profiles support discovery, reviewed disabled import and revision updates with local edit protection. Local skill usage is recorded, displayed, and included in encrypted profile backup. JVM heap/GC and JAR ServiceLoader mechanisms are Java-specific. | Verify native provider and Skills UI acceptance, cross-host native AI backup and restore (Java data conversion is M1), hosted/detached monitor and effect lifecycle. Java projects represent one effect per tab. Make a product decision before implementing telemetry or third-party native effect plugins. |
 | U4 | Acceptance with release prerequisites. Native Windows/macOS ZIP and Linux TAR.GZ, optional Windows MSI and Linux ZIP/DEB/RPM/Pacman/Flatpak staging, and macOS DMG packaging from a prepared signed app exist. An earlier Developer ID/notarized Apple Silicon ZIP has native evidence. The installed Flatpak passes host launch and Landlock PTY tests on Fedora ARM64. | Verify clean-system install, upgrade, removal, signing, runtime dependencies and sandbox/helper paths for each format. Complete the Flatpak x86-64 checks. Repackage a fixed source snapshot per target. J release assets and `package/`. R `packaging/src/main.rs`, `packaging/src/dmg.rs`, `packaging/src/msi.rs`, `packaging/src/linux/flatpak.rs`. |
 
@@ -5222,13 +7492,698 @@ the recorded platform, package and audit evidence from its earlier snapshot.
 
 | Gate | Remaining evidence |
 | --- | --- |
-| V1 | An earlier [Windows ARM64 live transfer](PORTING-PARITY.md#windows-arm64-live-window-transfer) preserved three ConPTY processes, scrollback, split ratios and focus across a chooser cancellation and a programmatic move. Verify physical drag and cancellation, the current release candidate, native Windows x64, macOS, Wayland and X11. Include transfer under output, blocked broadcast, restore and unsaved-close cancellation. Record Xwayland separately. |
+| V1 | The [macOS live tab transfer](#macos-live-tab-transfer) and [Windows ARM64 pointer transfer](#windows-arm64-live-tab-transfer-by-pointer) preserved three local shell processes, split ratios, focus and scrollback while output continued. Dropping over another application kept the tab in its original window on both desktops. The macOS Move Tab chooser returned it to the original window. Native broadcast on [macOS](#macos-broadcast-input-with-a-full-pane-queue) and [Windows ARM64](#windows-arm64-broadcast-input-with-a-full-pane-queue) reached the responsive shell and reported skipped input in the blocked pane. Application Quit on [macOS](#macos-close-cancellation-and-restart-after-transfer) and [Windows ARM64](#windows-arm64-close-decisions-and-restart-after-transfer) preserves the local Editor, tab order and active terminal split across restart. The [Windows ARM64 final-window close](#windows-arm64-restart-after-closing-the-final-window) preserves the same state and covers Save, Discard and cancellation. Complete the remaining physical drag, mixed session restore, broadcast backpressure and close cancellation checks and repeat on the release candidate. Record native Wayland, native X11 and Xwayland separately. |
 | V2 | Verify [GUI dialog design parity](#gui-dialog-design-parity) against Java v2.26.0 and record the visual result for each dialog in the parity record. Cover fresh profile/restart, small screen, DPI changes, large→small→large monitors, owner modality/focus, modeless re-entry, hosted/detached tools, menu/toolbar keyboard use, fullscreen/transparency and macOS Dock reopen. Preserve compositor control of Wayland placement. |
-| V3 | Windows ARM64 already has measured activation of the exact inactive Gemini split and original window. Complete native macOS permission/display/activation, Linux compositor-qualified delivery, and moved/closed/modal/revoked/stale targets on each backend. General and programmatic notices need their own cases. |
-| V4 | All 21 emulations exist. Complete GUI/key/reply/charset/mode/resize/reflow and supported Scheduler comparisons per profile. The independent SithTermFX repository on this Mac contains v1.2.7 at `8b02de38b7c6`. Generate reference fixtures from an isolated copy of that tag. Verify audible Windows/Linux bell when each desktop is available and retain documented Wyse differences. Tests on real TN3270/TN5250 and HP systems and physical serial break/modem/flow control remain user-deferred. |
-| V5 | Enabled real providers and signed runtimes, every AI Manager section hosted/detached, editor source jumps after edits, seven bounded diagram families, clicks after zoom, full SVG/PNG/PDF beyond the viewport, retained analyses after restart and consent/cancellation at mutation boundaries. Include current A/B/S/J changes. |
+| V3 | Windows ARM64 and [macOS](#macos-notification-permission-delivery-and-split-activation) verified that clicking a native Gemini banner focuses the exact inactive split in its original window. The macOS run also verified the first permission prompt and a separate CLI-issued banner. The [macOS target lifecycle run](#macos-native-notification-target-lifecycle) covered clicks after a split moved or closed, after agent replacement, with an owner dialog open and after disabling coding-agent notifications in Settings. [macOS terminal and CLI notices](#macos-native-terminal-notifications) cover OSC 777, OSC 9, BEL, Zsh command completion and CLI requests with either field alone. The [macOS incognito run](#macos-private-tab-notification-suppression) verified suppression of the four terminal event types and a Gemini decision prompt while the same events produced clickable native banners in a regular tab. A [current Windows ARM64 run](#windows-arm64-native-notification-delivery) verified visible CLI and Gemini banners. Complete the target lifecycle cases on Windows. The [Linux compositor fixtures](#linux-notification-transport-and-desktop-acceptance) verified activation transport through a test notification service. Verify visible delivery and native clicks with a real desktop notification service. Verify the remaining general and programmatic cases. |
+| V4 | All 21 emulations exist. PETSCII matches the pinned grid and scrollback behavior in eight resize captures. Apple Silicon and Windows ARM64 verified native PETSCII height and width changes. Windows matched five ConPTY grids and retained all 23 populated rows over pinned SSH. Native Linux PETSCII resize remains open. The six Wyse and TeleVideo profiles preserve populated rows during resize. A pinned comparison covers native Wyse column changes and retained scroll regions. The ten ANSI profiles match the pinned SithTermFX core for the tested height-only shrink, four width reflow scenarios and the tested ANSI navigation and F1–F12 modifier matrices. The eight HP, TeleVideo and Wyse profiles match the pinned startup encoder for ordinary navigation and F1–F24, including unbound keys. Native desktop runs verified 104 legacy key events through Windows ARM64 ConPTY and 152 through a local Apple Silicon PTY. The ten ANSI profiles have pinned printable-character captures for 18 designators. DEC cursor save and restore now preserves pending single shifts. The ten ANSI profiles also have reply comparisons for text-area, cell and grid size queries and for primary and secondary device identification. Xterm and DEC conformance level 3 and above now report the supported live ANSI and private modes. The HP 700/92 ANSI parser now applies only the first private-mode parameter for cursor visibility and autowrap, matching the pinned reference. Apple Silicon and Windows ARM64 passed native desktop key delivery to a private PTY for three cursor and keypad mode combinations. Complete the remaining native GUI, key, reply, charset, mode, resize and supported Scheduler comparisons per profile. Use an isolated SithTermFX v1.2.7 at `8b02de38b7c6` for further captures. Windows ARM64 verified bell delivery at the active render endpoint. Physical speaker output and Linux bell verification remain open. Retain documented Wyse differences. Tests on real TN3270/TN5250 and HP systems and physical serial break/modem/flow control remain user-deferred. [Height and history replay](#terminal-height-and-history-replay) · [Width reflow replay](#terminal-width-reflow-replay) · [ANSI keypad arrow modifiers](#ansi-keypad-arrow-modifiers) · [Home and End](#ansi-home-and-end-keypad-modes) · [Navigation and function keys](#ansi-navigation-and-function-key-modifiers) · [HP, TeleVideo and Wyse keys](#legacy-navigation-and-function-keys) · [Graphic sets and single shifts](#ansi-graphic-sets-and-single-shifts) · [Window and device query replies](#ansi-window-and-device-query-replies) · [ANSI and DEC mode reports](#ansi-and-dec-mode-reports) · [PETSCII resize](#petscii-grid-resize) · [HP 700/92 private modes](#hp-70092-ansi-private-modes) · [Wyse and TeleVideo resize](#wyse-and-televideo-grid-resize) · [macOS desktop key delivery](#macos-desktop-key-delivery-to-a-native-pty) · [Windows desktop key delivery](#windows-arm64-desktop-key-delivery) · [Windows audio endpoint](#windows-arm64-terminal-bell) |
+| V5 | Enabled real providers and signed runtimes, every AI Manager section hosted/detached, editor source jumps after edits on the remaining desktop and scanner fixtures, and retained analyses after restart with consent and cancellation at mutation boundaries. Apple Silicon verified source jumps and full-scene SVG/PNG exports after zoom across seven diagram families. The native combined PDF passed mixed page orientation, complete diagram pagination and explicit full-script export. Repeat applicable checks on the remaining desktops. Include current A/B/S/J changes. [Verified native outline jumps](#native-outline-jumps-after-edits) · [Diagram zoom and exports](#native-diagram-zoom-source-links-and-full-scene-exports) · [Combined analysis PDF](#native-combined-analysis-pdf-export) |
 | V6 | The separate SSH source review led to two transport fixes with native wire regressions. Apple Silicon passed the packaged App Sandbox, changed pin, tampered helper, approved tunnel, cancellation and jump fixtures. Resolve the recorded `crypto-bigint` and OpenPGP RSA findings after refreshing the dependency audit, obtain external independent review, and complete native Windows x64 and macOS Intel packaged isolation. Keep the SFTP external replacement race as a separate hardening risk. See the [SSH audit record](PORTING-PARITY.md#native-apple-silicon-release-acceptance). |
-| V7 | Merge CI passed for `e3c1760` on Windows, macOS and Ubuntu. The November 19 Windows ARM64 ZIP passed checksum, payload, startup, restart and packaged LPAC worker readiness verification. Its exact source also passed 4,526 native workspace tests with 96 ignored and passed strict workspace Clippy. [Windows portable release](PORTING-PARITY.md#november-19-windows-arm64-portable-release) PR #8 recorded the November 18 full native suites and release builds on Windows ARM64, Apple Silicon and Fedora ARM64 at `fb8870149949`, including ad hoc signature verification on the Mac. These runs predate the current worktree. Build the release candidate from one fixed revision, run the full suites and native gates, and verify clean installation, upgrade, removal, signatures and macOS notarization, stapling and Gatekeeper. Measure same-host startup, idle memory and p95 input latency, including 5K macOS. [Source and package evidence](#current-evidence-and-distribution) |
+| V7 | The December 1 Windows ARM64 AI Manager and Editor recheck passed formatting, strict Clippy, documentation tests and 5,346 workspace tests with a standard token. All 11 originally failing cases passed in the four-thread run. The native static-CRT release and portable ZIP verification passed on the same recorded snapshot. [Current Windows ARM64 results](#december-1-windows-arm64-ai-manager-and-editor-recheck) The earlier Apple Silicon preflight verified the ad hoc signed ZIP from its recorded worktree snapshot. [Apple Silicon package](#november-30-apple-silicon-release-preflight) The later Home and End snapshot passed 5,472 Apple Silicon workspace tests and strict Clippy. [Current macOS checks](#ansi-home-and-end-keypad-modes) Earlier merge CI passed for `e3c1760` on Windows, macOS and Ubuntu. The November 19 Windows ARM64 ZIP passed checksum, payload, startup, restart and packaged LPAC worker readiness verification. Its exact source also passed 4,526 native workspace tests with 96 ignored and passed strict workspace Clippy. [Windows portable release](PORTING-PARITY.md#november-19-windows-arm64-portable-release) PR #8 recorded the November 18 full native suites and release builds on Windows ARM64, Apple Silicon and Fedora ARM64 at `fb8870149949`, including ad hoc signature verification on the Mac. These runs predate the current worktree. Build the release candidate from one fixed revision, run the full suites and native gates, and verify clean installation, upgrade, removal, signatures and macOS notarization, stapling and Gatekeeper. Measure same-host startup, idle memory and p95 input latency, including 5K macOS. [Source and package evidence](#current-evidence-and-distribution) |
+
+#### macOS live tab transfer
+
+The November 30 Apple Silicon desktop restored two test windows. The source
+tab contained three local shells in two nested splits at ratios 0.43 and 0.62,
+with the first pane focused. Dragging its title to the destination while a
+separate test application covered the drop point left the tab, shell
+processes and focused pane in the source window.
+
+After the cover closed, a second pointer drag moved the live tab to the
+destination's content area. The destination gained focus and the tab kept
+its identity, shell PIDs and both split ratios. The original shell continued
+emitting numbered markers during the move. Its earlier marker remained
+in scrollback after leaving the visible grid. Its shell variable survived,
+and both secondary shells answered further input.
+
+The command palette opened the Move Tab chooser. Selecting the original
+window moved the same tab back with all three process IDs, both ratios,
+the original focused pane and retained scrollback. The native PTY
+regressions for live transfer and broadcast backpressure both passed.
+All five fixture shells, the cover and the application exited. The run
+directories and development outputs were removed.
+[Desktop transfer and cleanup](target/verification/20261130-macos-live-tab-transfer/verified-desktop.json) · [PTY regressions](target/verification/20261130-macos-live-tab-transfer/macos-pty-tests.log) · [Executable checksums](target/verification/20261130-macos-live-tab-transfer/executables.sha256)
+
+#### macOS close cancellation and restart after transfer
+
+The November 30 Apple Silicon desktop moved a split terminal tab into a
+window with a local Editor tab. Closing the native window prompted for the
+unsaved draft. On the baseline, Escape kept the draft and the terminal
+sessions, but subsequent keystrokes did not reach the document. Canceling
+the review now focuses the text editor. The patched desktop run typed
+again without clicking the editor, left the on-disk bytes unchanged until
+explicit Save, and kept all three original shells. Five focused close
+review and hosted Editor tests passed.
+[Baseline](target/verification/20261130-macos-live-tab-restore/baseline-focus.json) · [Native close review](target/verification/20261130-macos-live-tab-restore/close-review.png) · [Focus tests](target/verification/20261130-macos-live-tab-restore/macos-focus-tests.log)
+
+The first native Quit run used a private macOS development bundle. The two
+windows reopened automatically from the clean snapshot, with the moved
+terminal selected in its destination and all three new shells responding.
+The live snapshot included the Editor tab. The final snapshot and reopened
+window omitted it because hosted-tool shutdown removed it before capture.
+[Restart and cleanup](target/verification/20261130-macos-live-tab-restore/verified-desktop.json) · [Live layout](target/verification/20261130-macos-live-tab-restore/before-quit-layout.json) · [Final layout](target/verification/20261130-macos-live-tab-restore/after-quit-layout.json)
+
+Quit now keeps eligible file tabs through final session capture after the
+close reviews. A later Apple Silicon development bundle repeated the
+pointer transfer and native Command-Q with a saved file, Save and close,
+and Discard and close. Every clean snapshot retained the local Editor in
+its destination window and tab order. The terminal stayed active across
+restart, with both split ratios and the original focused split. The
+reopened Editor displayed the saved contents or the unchanged original
+after Discard. Escape during Quit kept the draft, left the file unchanged
+and let the same shells continue. A new Command-Q opened a fresh review.
+The application and all private shell processes exited after each case.
+[Regular Quit](target/verification/20261130-macos-file-tab-quit-restore/clean/desktop-result.json) · [Cancel and Save](target/verification/20261130-macos-file-tab-quit-restore/save/desktop-result.json) · [Discard](target/verification/20261130-macos-file-tab-quit-restore/discard/desktop-result.json) · [Restored Editor](target/verification/20261130-macos-file-tab-quit-restore/save/restored-editor.png) · [Source checksums](target/verification/20261130-macos-file-tab-quit-restore/quit-source.sha256)
+
+On Apple Silicon, 26 focused Rust tests and strict application Clippy
+passed. The new regression checks automatic reopening, the active tab,
+the complete saved layout and the exact file bytes for each decision.
+The recorded full Windows ARM64 run predates this Quit change. A separate
+desktop run covers the changed shutdown path on Windows ARM64.
+[Focused tests](target/verification/20261130-macos-file-tab-quit-restore/macos-focused.log) · [Clippy](target/verification/20261130-macos-file-tab-quit-restore/macos-clippy.log) · [Regression](src/workspace/session_restore/tests.rs)
+
+#### Windows ARM64 close decisions and restart after transfer
+
+On Windows build 26300, the earlier verified ARM64 portable ZIP reproduced
+the session-loss bug. The live snapshot included the local Editor beside
+the moved terminal. After Ctrl+Shift+Q exited successfully, the clean
+snapshot omitted the Editor. Both test windows used a private profile in
+the interactive desktop session with a limited user token.
+[Baseline result](target/verification/20261130-windows-arm64-file-tab-quit-restore/calibration/desktop-result.json) · [Baseline live snapshot](target/verification/20261130-windows-arm64-file-tab-quit-restore/calibration/before-quit-layout.json) · [Baseline clean snapshot](target/verification/20261130-windows-arm64-file-tab-quit-restore/calibration/after-quit-layout.json)
+
+A native Rust 1.100.1 development build from the matching source archive
+passed regular Quit and automatic restart after the pointer transfer. The
+clean snapshot kept the Editor in the same window and tab order. The
+transferred terminal remained active with its original focused split and
+both ratios. All three new ConPTY shells responded after restarting. The
+reopened Editor displayed the saved document and saved an appended marker
+to the same file with the exact expected bytes.
+[Source archive](target/verification/20261130-windows-arm64-file-tab-quit-restore/source.json) · [Development build](target/verification/20261130-windows-arm64-file-tab-quit-restore/build-result.json) · [Regular Quit](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-clean/desktop-result.json) · [Reopened Editor](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-clean/restored-editor.png)
+
+After a second live transfer, Escape during Quit dismissed the review,
+kept the original file and processes, and restored keyboard focus to the
+draft. Further typing reached the Editor without a pointer click. A fresh
+Quit asked again. Save and close wrote the complete draft and the Editor
+reopened it. The discard setup reached its pointer-transfer timeout twice.
+The discard decision was exercised in a seeded copy of the same mixed
+layout. Discard and close kept the original file bytes, the full tab order,
+the active terminal and both split ratios across automatic restart.
+[Cancel and Save](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-save/desktop-result.json) · [Discard](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-discard/desktop-result.json) · [Pointer retry](target/verification/20261130-windows-arm64-file-tab-quit-restore/discard-pointer-retry.json)
+
+That development executable still lost the saved Editor when Alt+F4 closed
+the last native window. The clean snapshot kept the two terminal tabs and
+dropped the Editor that was present before close. The window-close preflight
+removed the hosted file before capturing the session.
+[Last-window result](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-lastwindow/desktop-result.json) · [Layout before close](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-lastwindow/before-quit-layout.json) · [Clean layout](target/verification/20261130-windows-arm64-file-tab-quit-restore/evidence-lastwindow/after-quit-layout.json)
+
+All fixture shells and applications exited. The desktop tasks and private
+guest directory were removed after cleaning the development build.
+[Cleanup receipt](target/verification/20261130-windows-arm64-file-tab-quit-restore/windows-cleanup.json)
+
+#### Windows ARM64 restart after closing the final window
+
+Window close now keeps approved file tabs through the final native
+placement check and session capture. Close reviews can temporarily select
+the Editor. On successful close, the captured selection returns to the
+previous tab if the review still owns the selection.
+
+The native Windows ARM64 run closed the first window, then used Alt+F4 on
+the remaining mixed window. All three cases passed. Regular close, Save
+and close, and Discard and close kept the Editor, tab order, active split,
+and both split ratios across automatic restart. The reopened Editor loaded
+the exact saved or original file bytes, and the three new shells in the
+split responded. Escape during close kept the draft and the four remaining
+shells. Typing continued without a new click, and a fresh Alt+F4 required
+a new decision. Closing again with the clean Editor selected also saved
+that selection. The fixture started from a seeded mixed layout.
+[Source archive](target/verification/20261130-windows-arm64-final-window-recovery/source.json) · [Native suite](target/verification/20261130-windows-arm64-final-window-recovery/desktop-result.json) · [Regular close](target/verification/20261130-windows-arm64-final-window-recovery/evidence-clean/desktop-result.json) · [Cancel and Save](target/verification/20261130-windows-arm64-final-window-recovery/evidence-save/desktop-result.json) · [Discard](target/verification/20261130-windows-arm64-final-window-recovery/evidence-discard/desktop-result.json)
+
+On Apple Silicon, 34 focused Rust tests and strict application Clippy
+passed. The regression checks application Quit and last-window close,
+including the full saved layout and the exact file bytes for each decision.
+[Focused tests](target/verification/20261130-windows-arm64-final-window-recovery/macos-focused.log) · [Clippy](target/verification/20261130-windows-arm64-final-window-recovery/macos-clippy.log) · [Regression](src/workspace/session_restore/tests.rs)
+
+A direct run of the Apple Silicon application harness reported 4,796
+passes, one failure and 217 ignored tests. The Journal CLI fixture changes
+its home directory and needs the absolute Rust compiler path when the
+harness is started directly. Its isolated rerun with that path passed.
+Windows removed the test task, private profile and development build.
+[Application tests](target/verification/20261130-windows-arm64-final-window-recovery/macos-application.log) · [Journal CLI rerun](target/verification/20261130-windows-arm64-final-window-recovery/macos-journal-question-with-rustc.log) · [Windows cleanup](target/verification/20261130-windows-arm64-final-window-recovery/windows-cleanup.json)
+
+#### macOS broadcast input with a full pane queue
+
+The November 30 Apple Silicon desktop opened a split with two local PTYs
+and enabled broadcast through the command palette. The fixture stopped
+reading input in the first pane and filled its bounded queue with disposable
+data. Native keyboard input executed the test command in the second pane
+on the original shell process. The footer reported that input was skipped
+in one pane because the terminal input queue was full. Both shells and the
+test application exited.
+[Native broadcast result](target/verification/20261130-macos-broadcast-backpressure/verified-desktop.json) · [Queue warning and second-pane output](target/verification/20261130-macos-broadcast-backpressure/broadcast-notice.png)
+
+#### Windows ARM64 broadcast input with a full pane queue
+
+On Windows build 26300, the native ARM64 development build opened two
+PowerShell panes in one tab. The command palette enabled broadcast, and the
+native tab strip showed its broadcast indicator. The first pane had its own
+ConPTY host, identified before opening the second pane. A sleeping shell
+alone accepted all 112 pressure batches in calibration. Pausing the first
+test-owned console host gave reproducible backpressure. The fixture accepted
+67 batches of 32 KiB before the first pane reported a full input queue.
+
+Native keyboard input executed the marker command in the focused pane on
+its original shell. The paused pane did not execute it, and its queue still
+returned Busy after the command. The footer reported input skipped in one
+pane because its terminal input queue was full. The fixture resumed the
+console before quitting. Both shells, both console hosts and the application
+exited, and Windows removed the private run and desktop tasks.
+[Source archive](target/verification/20261130-windows-arm64-broadcast-backpressure/source.json) · [Native desktop result](target/verification/20261130-windows-arm64-broadcast-backpressure/desktop-result.json) · [Queue warning and responsive pane](target/verification/20261130-windows-arm64-broadcast-backpressure/desktop-evidence/broadcast-notice.png) · [No-reader calibration](target/verification/20261130-windows-arm64-broadcast-backpressure/calibration-no-reader/desktop-result.json) · [Cleanup](target/verification/20261130-windows-arm64-broadcast-backpressure/windows-cleanup.json)
+
+#### macOS notification permission, delivery and split activation
+
+On Apple Silicon macOS 27.2.1 (26B131), a private ad hoc signed development
+bundle under the user's Applications folder displayed the native permission
+prompt. Selecting Allow from its Options menu granted permission to that
+bundle. A separate CLI-issued notice appeared as a native banner and macOS
+recorded a click on its contents. Two earlier temporary-directory test
+bundles were rejected by the system notification service.
+
+A private Gemini CLI replay reached its approval prompt in the inactive
+second split while another test application held the foreground. Clicking
+the Notification Center banner brought the original window forward and
+focused that exact split. Both windows retained their shell processes and
+stream generations, and the Gemini agent instance stayed the same. The
+application, shells and replay exited, and the test bundle was unregistered
+and removed.
+[Build hashes](target/verification/20261130-macos-coding-agent-notifications/executables.sha256) · [Desktop result](target/verification/20261130-macos-coding-agent-notifications/desktop-result.json) · [Gemini banner](target/verification/20261130-macos-coding-agent-notifications/gemini-banner.png) · [Native notification log](target/verification/20261130-macos-coding-agent-notifications/native-notifications.log)
+
+#### macOS native notification target lifecycle
+
+On Apple Silicon macOS 27.2.1 (26B131), a private Gemini CLI replay produced
+a native decision banner for the inactive second split. The fixture closed
+the split after the banner was visible. Clicking the banner brought the
+application forward through macOS. The closed pane stayed absent, and the
+surviving panes kept their selected tabs, split focus, shell processes and
+stream generations.
+
+A separate run displayed the banner before dragging the live split tab to
+another window. Before the click, the original window was in front with a
+different tab selected, and the destination window had its original tab
+selected. Clicking the banner raised the destination, selected the moved
+tab and focused its second split. The shell PIDs, tab ID, pane ID, stream
+generation and Gemini instance survived the transfer.
+
+A third run replaced the blocked Gemini process with an idle instance in
+the same shell and split after the first instance's banner appeared. macOS
+delivered the click for the first instance. The replacement stayed idle,
+and the split stayed inactive.
+
+With Quick Connect open for the target window, clicking the banner raised
+that same dialog. The terminal tabs and splits kept their prior selection.
+
+A fifth run disabled coding-agent notifications in Messaging Settings
+after the banner appeared. The application saved the setting and closed
+Settings before the click. macOS dispatched the old banner's click, and
+the target split and existing tab selection stayed unchanged. Each run
+matched the clicked Notification Center record with its display log, and
+the fixtures and their processes exited cleanly.
+[Verified results](target/verification/20261130-macos-notification-target-lifecycle/verified-results.json) · [Closed-split result](target/verification/20261130-macos-notification-target-lifecycle/closed/desktop-result.json) · [Moved-split result](target/verification/20261130-macos-notification-target-lifecycle/moved/desktop-result.json) · [Replaced-agent result](target/verification/20261130-macos-notification-target-lifecycle/stale/desktop-result.json) · [Owner dialog result](target/verification/20261130-macos-notification-target-lifecycle/modal/desktop-result.json) · [Revoked setting result](target/verification/20261130-macos-notification-target-lifecycle/revoked/desktop-result.json) · [Native notification log](target/verification/20261130-macos-notification-target-lifecycle/native-notifications.log) · [Executable checksums](target/verification/20261130-macos-notification-target-lifecycle/executables.sha256)
+
+#### macOS native terminal notifications
+
+On Apple Silicon macOS 27.2.1 (26B131), an isolated local Zsh PTY emitted
+OSC 777, OSC 9 and BEL while a separate test application held the
+foreground. Each banner appeared in Notification Center. Clicking it
+focused the original window and its previously inactive second split.
+The three local shells, tab identities and stream generations survived.
+Two successive OSC 777 writes in the same pane produced a single native
+request and banner. The terminal readback confirmed that execution
+continued after both writes. Notification Center logged the click on each
+matching banner ID.
+
+A follow-up sourced the shipped Zsh integration from the private shell
+configuration. With a one-second threshold, a two-second command returned
+exit status 1 and displayed a completion banner. Clicking it selected the
+original inactive split. A shorter command finished in the background
+without submitting a native notice. OSC 777 output in an inactive sibling
+of the foreground tab also produced no native request. Each suppression
+check confirmed the terminal output before checking the system log.
+
+A separate private bundle used the Control CLI with a title alone and with
+a body alone. Both requests produced visible native banners and a system
+response to the click. The application returned to the foreground with
+its terminal selection and shell identities unchanged. The three private
+bundles were unregistered, and all fixture processes exited.
+[Verified results](target/verification/20261130-macos-terminal-notifications/verified-results.json) · [OSC and BEL results](target/verification/20261130-macos-terminal-notifications/desktop-result.json) · [Zsh and suppression results](target/verification/20261130-macos-terminal-notifications/follow-up/desktop-result.json) · [Single-field CLI results](target/verification/20261130-macos-terminal-notifications/cli-fields/desktop-result.json) · [Native system events](target/verification/20261130-macos-terminal-notifications/verified-system-events.log) · [Executable checksums](target/verification/20261130-macos-terminal-notifications/executables.sha256)
+
+#### macOS private-tab notification suppression
+
+On Apple Silicon macOS 27.2.1 (26B131), the Command Palette opened an
+incognito local shell beside a regular tab in the same window. A separate
+fixture application held native foreground focus while the private tab was
+inactive. The private PTY received OSC 777, OSC 9 and BEL and finished a
+two-second command with exit status 1. The application also recognized the
+synthetic Gemini CLI approval prompt and reported the blocked state.
+The macOS notification log recorded zero requests and zero banners for
+the fixture bundle throughout the private cases.
+
+The same five events delivered visible banners from the regular tab in
+the same run. Each click focused its original second split and preserved
+the shell, tab and stream identities. Both shells sourced the shipped Zsh
+integration from a disposable profile for the command-completion check.
+The fixture processes exited and the temporary application was unregistered.
+[Verified cases](target/verification/20261130-macos-private-notifications/verified-results.json) · [Desktop record](target/verification/20261130-macos-private-notifications/desktop-result.json) · [Native system events](target/verification/20261130-macos-private-notifications/independent-native-events.log) · [Regular-tab Gemini banner](target/verification/20261130-macos-private-notifications/gemini-banner.png) · [Executable checksums](target/verification/20261130-macos-private-notifications/executables.sha256)
+
+#### Windows ARM64 native notification delivery
+
+On Windows build 26300, the native ARM64 development build ran in an
+interactive console session with a limited user token. A private Control CLI
+notice returned supported native submission and appeared in the Windows
+shell. A separate Gemini replay produced the visible decision banner from
+an inactive second split and showed the expected tab marker. The recorded
+tests use the banner's on-screen contents and native shell window to verify
+delivery. The delivery run reached its foreground check with a different
+window active, and repeated decision runs timed out observing the banner
+after the agent reached its approval prompt. Native click routing after
+target changes remains open on this build.
+[Build receipt](target/verification/20261130-windows-notification-target-lifecycle/build.json) · [Visible Gemini banner](target/verification/20261130-windows-notification-target-lifecycle/gemini-banner.png) · [Delivery and rerun results](target/verification/20261130-windows-notification-target-lifecycle/verification.json)
+
+#### Linux notification transport and desktop acceptance
+
+Earlier Fedora ARM64 fixtures verified the FreeDesktop notification request
+and click routing through a private test service. Native Sway used a real
+activation token. Its smart policy focused the intended app and pane, and
+its default urgent policy left focus to the compositor's urgency handling.
+Xvfb with Openbox raised the owning X11 window and selected the hidden tab
+when the test service supplied the default action. The app rejected a
+foreign sender and a repeated action.
+
+For desktop acceptance, record the compositor and window backend, the
+visible banner from the desktop's notification service, a click on that
+banner, and the resulting native window and pane focus. Cover native
+Wayland, X11 and Xwayland according to their respective focus policies.
+[Fedora source and test-service evidence](PORTING-PARITY.md#ai-chat-terminal-actions-and-batch-report-progress)
+
+#### Windows ARM64 live tab transfer by pointer
+
+The November 30 native development build opened two test windows in a
+standard Windows ARM64 desktop session. The source contained three
+ConPTY PowerShell processes in two nested splits. The ratios were 0.43
+and 0.62, with the original pane focused. Dragging the tab over a separate
+application covering the destination kept it in the source window.
+
+After the cover closed, a second pointer drag moved the same tab into
+the other window's content area. The destination gained native focus.
+All three process IDs, both split ratios and the original focused pane
+were preserved. Numbered PowerShell output continued through the move.
+An earlier marker remained in scrollback, the original shell retained
+its variable, and both secondary shells answered further input.
+Windows removed the test task, private profile and development outputs.
+[Native pointer transfer](target/verification/20261130-windows-arm64-live-tab-transfer/verified-desktop.json) · [Destination after the move](target/verification/20261130-windows-arm64-live-tab-transfer/destination-after-drag.png) · [ARM64 build](target/verification/20261130-windows-arm64-live-tab-transfer/windows-result.json)
+
+#### Terminal height and history replay
+
+When the grid shrank from six rows to four at the same width, Rust lost
+populated rows below the cursor. The primary ANSI screen now trims the blank
+suffix below the cursor and moves the remaining displaced top rows into
+scrollback. The paired replay uses both a blank and a populated bottom row.
+It verifies the screen, history and cursor for Xterm, six DEC VT profiles,
+Sun CDE, SCO ANSI and DEC CTERM. Rust repeats every case with whole input,
+seven-byte blocks and single bytes.
+
+Growing the screen again reveals a difference. Rust restores recent live
+history into the grid. SithTermFX keeps those rows in history and appends
+blank rows. Each replay checks its implementation's growth behavior. The
+terminal resize patches follow the recorded Windows ARM64 snapshot.
+
+On Apple Silicon, an isolated archive of SithTermFX v1.2.7 passed 71
+reference and upstream buffer-resize tests. The Rust terminal crate passed
+281 tests, formatting and strict Clippy.
+[Source and test summary](target/verification/20261130-terminal-reference/verified-results.json) · [Rust failure before the fix](target/verification/20261130-terminal-reference/rust-height-before.log) · [Rust tests](target/verification/20261130-terminal-reference/rust-height-after.log) · [Java tests](target/verification/20261130-terminal-reference/java-height.log)
+
+#### Terminal width reflow replay
+
+The primary ANSI reflow used to discard rows that fell below the viewport
+after it had reached the cursor. It now retains later content, shifts older
+rows into scrollback, and preserves blank rows between populated rows. It
+discards trailing blank overflow. If the cursor falls before the new viewport,
+the new first row receives the cursor. The streaming reflow still keeps at
+most one full screen of expanded visible rows.
+
+Four paired cases cover width-only narrowing, narrowing and widening with
+height reduction, and a narrow resize with a blank suffix. They compare
+screen text, history and cursor on the ten ANSI profiles. Rust repeats the
+inputs whole, in seven-byte blocks and one byte at a time. The new Rust replay
+failed before the fix. The full terminal suite then passed 282 tests on Apple
+Silicon. Formatting and strict Clippy passed. The isolated SithTermFX v1.2.7
+archive passed 72 reference and upstream buffer-resize tests. Further resize
+cases and native desktop acceptance remain in V4.
+[Shared cases](crates/terminal/tests/fixtures/sithtermfx/ansi-width-resize.tsv) · [Verification record](target/verification/20261130-terminal-width-reflow/verified-results.json) · [Rust failure before the fix](target/verification/20261130-terminal-width-reflow/rust-before.log) · [Rust tests](target/verification/20261130-terminal-width-reflow/rust-after.log) · [Java tests](target/verification/20261130-terminal-width-reflow/java-width.log)
+
+#### ANSI keypad arrow modifiers
+
+Shift and Control now preserve the ANSI keypad arrow sequence chosen by
+DECKPAM or DECKPNM. Alt adds one escape byte before the sequence. Ordinary
+cursor mode is independent. The new Rust case failed before the correction
+because modified keypad arrows fell through to ordinary key handling.
+
+The pinned Java encoder verified 3,840 combinations across the ten ANSI
+profiles and three platform configurations. The Rust terminal replay verified
+2,176 combinations on Apple Silicon, including the seven profiles supporting
+eight-bit controls. All 283 Rust terminal tests and 73 Java reference and
+buffer-resize tests passed. Formatting and strict Clippy passed. Physical
+keypad input and the remaining ordinary key comparisons remain in V4.
+[Source and test summary](target/verification/20261130-terminal-keypad-modifiers/verified-results.json) · [Failure before the correction](target/verification/20261130-terminal-keypad-modifiers/rust-before.log) · [Rust tests](target/verification/20261130-terminal-keypad-modifiers/rust-after.log) · [Java tests](target/verification/20261130-terminal-keypad-modifiers/java-keypad.log)
+
+#### ANSI Home and End keypad modes
+
+Home and End start with their profile's navigation sequences. DEC VT220
+through VT520 and CTERM begin with CSI 1~ and CSI 4~. DECKPAM selects SS3 H
+and SS3 F. DECKPNM selects CSI H and CSI F. Ordinary cursor mode changes
+leave that selection in place. Shift and Control produce CSI modifier
+parameters, and Alt adds an escape prefix. The application input route
+uses the terminal profile's encoded sequence.
+
+The Java check verified 2,400 encoder cases and 60 emulator-dispatched
+key sequences at SithTermFX v1.2.7. The Rust core replay passed 1,360 cases
+on Apple Silicon, including the supported eight-bit forms. The full terminal
+suite passed 284 tests each on Apple Silicon and native Windows ARM64. The
+Windows run covered the terminal crate using the existing SSH account and
+removed its private run directory. The pinned Java suite passed 74 tests.
+[Rust failure before the correction](target/verification/20261130-terminal-home-end/rust-before.log) · [Rust terminal tests](target/verification/20261130-terminal-home-end/rust-after.log) · [Java tests](target/verification/20261130-terminal-home-end/java-home-end.log) · [Windows terminal tests](target/verification/20261130-terminal-home-end/windows-tests.log) · [Windows cleanup](target/verification/20261130-terminal-home-end/windows-cleanup.json)
+
+The same source passed the full Apple Silicon workspace suite with **5,472
+passed, 0 failed and 247 ignored** across 77 harnesses. The application input
+test verified Home and End in all three selection states with the ordinary
+cursor mode set independently. Documentation tests passed with one test in
+15 harnesses. Formatting and strict workspace Clippy passed. The two
+documentation additions after source capture preserved the tested code.
+[Verification summary](target/verification/20261130-terminal-home-end/verified-results.json) · [Tested source](target/verification/20261130-terminal-home-end/workspace-source.json) · [macOS workspace log](target/verification/20261130-terminal-home-end/macos-workspace-tests.log)
+
+#### ANSI navigation and function key modifiers
+
+The ten ANSI profiles now encode ordinary arrows, Insert, Delete, Page Up,
+Page Down and F1–F12 in the terminal core. The sequences follow the active
+profile and cursor mode. Shift and Control use CSI modifier parameters.
+Alt prefixes the profile's base sequence with Escape, with exact platform
+bindings for Left and Right. On macOS, Alt with a horizontal arrow sends
+the shell word-motion sequence. The Windows and Linux encoder layouts use
+CSI parameters for Alt or Control with a horizontal arrow. The SCO ANSI
+and Sun CDE function-key sequences retain their profile-specific forms.
+
+The pinned SithTermFX encoder passed 9,600 isolated chord cases across its
+three platform configurations. Both native Rust runs passed 5,440 cases,
+including seven-bit and supported eight-bit controls. All 285 terminal
+tests passed on Apple Silicon and Windows ARM64. Formatting and strict
+terminal Clippy passed on Apple Silicon. The pinned Java suite passed 75
+tests. The Windows SSH run removed its private source and test directory.
+The macOS desktop follow-up below covers delivery to a native PTY.
+[Verification summary](target/verification/20261130-ansi-navigation-functions/verified-results.json) · [Failure before the correction](target/verification/20261130-ansi-navigation-functions/rust-before.log) · [Apple Silicon tests](target/verification/20261130-ansi-navigation-functions/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-ansi-navigation-functions/windows-tests.log) · [Java tests](target/verification/20261130-ansi-navigation-functions/java-keys.log)
+
+#### ANSI graphic sets and single shifts
+
+The pinned SithTermFX core recorded all 95 printable ASCII positions after
+each of 18 graphic-set designators on all ten ANSI profiles. Fifteen
+designators agree. Rust follows the DEC table for the Finnish Ö at the
+reverse-solidus position, where Java renders Ô, and for the French Canadian
+`9` alias, where Java renders ASCII. The capture retains the Java values.
+[Designation capture](crates/terminal/tests/fixtures/sithtermfx/ansi-charset-designations.tsv) · [DEC VT330/340 Programmer Pocket Guide](https://vt100.net/dec/ek-vt3xx-hr-002.pdf)
+
+Seven cases on the eight ANSI profiles with four graphic sets compare locking
+shifts, single shifts and saved designations. Rust now saves the pending
+SS2 or SS3 with the cursor and restores it for the next character. Restoring
+a save without a shift clears any later shift. Restoring before a save also
+reestablishes the default right-hand DEC Supplemental mapping. The Java
+capture shows that its save consumes a pending shift and stores its
+temporary left-hand mapping. Rust follows DEC's cursor-state rules in
+these cases and still gates single shifts after an explicit VT100 downgrade.
+[Shift capture](crates/terminal/tests/fixtures/sithtermfx/ansi-single-shifts.tsv) · [DEC VT520/VT525 Programmer Information](https://vt100.net/dec/ek-vt520-rm.pdf)
+
+The full pinned Java core passed 361 tests. Apple Silicon and Windows ARM64
+each passed all 289 Rust terminal tests and strict terminal Clippy. Rust
+replayed the captures whole, in seven-byte blocks and byte by byte.
+Workspace formatting passed. The first Windows run flagged the new
+test's hex decoder in Clippy. The repeat verified the corrected test
+against the same production source and removed the private Windows run
+directory.
+[Verification summary](target/verification/20261130-ansi-character-sets/verified-results.json) · [Failing Rust baseline](target/verification/20261130-ansi-character-sets/rust-before.log) · [Java tests](target/verification/20261130-ansi-character-sets/java-full.log) · [Apple Silicon tests](target/verification/20261130-ansi-character-sets/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-ansi-character-sets/windows-tests.log) · [Windows cleanup](target/verification/20261130-ansi-character-sets/windows-cleanup.json)
+
+#### ANSI window and device query replies
+
+The pinned SithTermFX core and Rust compared seven window-report streams and
+eleven device-attribute requests on all ten ANSI profiles. The window reports
+use the first numeric parameter, including after empty fields. An explicit
+zero remains the first number. Primary and secondary attributes answer with
+the profile identity when the first number is zero or omitted. Java also
+answers nonzero primary requests. Rust retains the DEC request rule and
+checks the default and explicit-zero forms separately.
+[Window capture](crates/terminal/tests/fixtures/sithtermfx/ansi-window-queries.tsv) · [Device capture](crates/terminal/tests/fixtures/sithtermfx/ansi-attribute-queries.tsv) · [DEC VT520/VT525 Programmer Information](https://vt100.net/dec/ek-vt520-rm.pdf)
+
+An unchanged grid retains the measured pixel area. After a grid change the
+previous area no longer answers `CSI 14 t`. The cell size and current grid
+remain available, and the next measurement restores the physical area
+report. The current renderer supplies the physical area directly so the
+answer preserves rounding at fractional scale. VT220 also passes combined
+window and identity requests with eight-bit controls.
+
+Apple Silicon and Windows ARM64 each passed 293 terminal tests and strict
+terminal Clippy. The full pinned Java core passed 363 tests. The Rust replay
+used complete streams, seven-byte blocks and individual bytes. Workspace
+formatting passed, and both platforms removed the private build and test
+outputs.
+[Verification summary](target/verification/20261130-ansi-status-queries/verified-results.json) · [Failing Rust baseline](target/verification/20261130-ansi-status-queries/rust-before.log) · [Java tests](target/verification/20261130-ansi-status-queries/java-full.log) · [Apple Silicon tests](target/verification/20261130-ansi-status-queries/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-ansi-status-queries/windows-tests.log) · [Windows cleanup](target/verification/20261130-ansi-status-queries/windows-cleanup.json)
+
+#### ANSI and DEC mode reports
+
+The pinned SithTermFX core replayed six mode-query streams on all ten ANSI
+profiles. It returned a reply only for clipboard mode 5522. Rust now
+answers ANSI and DEC private mode requests on Xterm and at DEC conformance
+level 3 or higher. The replies report live insert, newline, cursor, screen,
+keypad and bracketed-paste state. Level-dependent national and left/right
+margin modes report their state when available. An unrecognized numeric
+mode reports 0. The previous mouse and clipboard reports stay available
+on the older profiles, and strict filtering still suppresses the private
+clipboard query even after leading empty fields.
+[Mode query fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-mode-queries.tsv) · [DEC mode reports](https://vt100.net/dec/ek-vt520-rm.pdf) · [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+
+The Rust replays check factory state, mode changes, aliases and reset in
+complete streams, seven-byte blocks and individual bytes. VT420 also
+checked eight-bit replies, read-only queries and a downgrade and return
+to its native conformance level. Apple Silicon and Windows ARM64 each
+passed 295 terminal tests and strict terminal Clippy. Workspace formatting
+passed. The full pinned Java core passed 364 tests. The private Windows
+source and build directory was removed.
+[Verification summary](target/verification/20261130-ansi-mode-queries/verified-results.json) · [Failing Rust baseline](target/verification/20261130-ansi-mode-queries/rust-before.log) · [Java tests](target/verification/20261130-ansi-mode-queries/java-full.log) · [Apple Silicon tests](target/verification/20261130-ansi-mode-queries/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-ansi-mode-queries/windows-tests.log) · [Windows cleanup](target/verification/20261130-ansi-mode-queries/windows-cleanup.json)
+
+#### HP 700/92 ANSI private modes
+
+The HP 700/92 now uses the first parameter of a DEC private set or reset
+sequence in ANSI mode. In the pinned reference, `CSI ? 7;25 l` disables
+autowrap while the cursor stays visible. `CSI ? 25;7 l` hides the cursor
+while autowrap stays enabled. An omitted or unsupported first parameter
+leaves both modes unchanged. Hosts can set or reset both modes by sending
+two sequences.
+
+The ten captures verify cursor visibility, text at the right margin and
+the exact cursor position reply. Rust replays each stream whole, in
+seven-byte chunks and byte by byte. The baseline hid the cursor in the
+first capture and failed the comparison. Apple Silicon and Windows ARM64
+passed all 298 Rust terminal tests and strict terminal Clippy with the fix.
+Workspace formatting and all 383 pinned Java core tests passed.
+[Verification summary](target/verification/20261130-hp70092-private-modes/verified-results.json) · [Failing baseline](target/verification/20261130-hp70092-private-modes/macos-baseline.log) · [Pinned capture](crates/terminal/tests/fixtures/hp/hp70092-private-modes.after.txt) · [Windows cleanup](target/verification/20261130-hp70092-private-modes/windows-cleanup.json)
+
+#### Wyse and TeleVideo grid resize
+
+The pinned SithTermFX comparison covers 33 cases across all three Wyse
+and all three TeleVideo profiles. It records the visible rows, scrollback
+order and cursor after changing the height, narrowing or widening the
+grid, and changing the width while an application scroll region is active.
+Rust now preserves populated rows below the cursor and moves displaced
+rows into scrollback. The ordinary resize keeps valid vertical margins.
+The WY-160 and TVI920/925 captures confirm that the next line feed stays
+within those margins after a width change.
+
+Native Wyse 80/132-column commands use the same content-preserving
+reflow. The pinned widening capture omits the first glyph after the
+old wrap boundary. The Rust fixture keeps the complete 110-character
+input on the widened line for all three Wyse profiles. The capture
+retains the Java output.
+[Resize streams](crates/terminal/tests/fixtures/sithtermfx/legacy-resize.tsv) · [Pinned Java capture](crates/terminal/tests/fixtures/sithtermfx/legacy-resize.expected.txt) · [Rust widening expectation](crates/terminal/tests/fixtures/sithtermfx/legacy-resize-rust.expected.txt)
+
+Apple Silicon and Windows ARM64 each passed 296 terminal tests and
+strict terminal Clippy. Workspace formatting passed. The pinned Java
+core passed 381 tests, including the HP, TeleVideo and Wyse reference
+suites. The Rust resize fixtures ran whole, in seven-byte chunks and
+byte by byte. The private Windows run directory was removed.
+[Verification summary](target/verification/20261130-legacy-terminal-resize/verified-results.json) · [Failing Rust baseline](target/verification/20261130-legacy-terminal-resize/rust-before.log) · [Java tests](target/verification/20261130-legacy-terminal-resize/java-full.log) · [Apple Silicon tests](target/verification/20261130-legacy-terminal-resize/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-legacy-terminal-resize/windows-tests.log) · [Windows cleanup](target/verification/20261130-legacy-terminal-resize/windows-cleanup.json)
+
+#### PETSCII grid resize
+
+PETSCII now preserves populated rows when the display shrinks with the
+cursor above the lower rows. It collapses the empty suffix and moves
+displaced top rows into scrollback. At the same width, growing the display
+appends blank rows and keeps existing scrollback in place. The pinned
+SithTermFX capture also checks width reflow up to 80 columns, a pending
+right-margin wrap, simultaneous width and height changes, and text written
+after resizing in the lowercase and reverse-video modes.
+
+The baseline dropped the bottom two rows of the populated screen after
+the cursor moved up. A shrink-only correction exposed the existing
+pullback from scrollback during height growth. Both differences are
+covered by the eight fixtures. Apple Silicon and Windows ARM64 each passed
+299 terminal tests and strict terminal Clippy. The pinned Java core passed
+all 385 tests.
+[Resize inputs](crates/terminal/tests/fixtures/petscii/resize.tsv) · [Pinned capture](crates/terminal/tests/fixtures/petscii/resize.expected.txt) · [Verification summary](target/verification/20261130-petscii-resize/verified-results.json) · [Shrink baseline](target/verification/20261130-petscii-resize/macos-baseline.log) · [Growth baseline](target/verification/20261130-petscii-resize/macos-shrink-only.log) · [Windows cleanup](target/verification/20261130-petscii-resize/windows-cleanup.json)
+
+The Apple Silicon desktop resized a restored PETSCII pane from 97 × 19 to
+97 × 14 cells and back. All 19 populated rows survived. The five displaced
+top rows stayed in scrollback after growth, and the grid gained five
+blank rows. New bytes continued at the expected cursor position after
+each change. At 66 × 19 cells, an existing lowercase line reflowed and
+accepted more text. The bytes survived a further height change to 66 × 16
+and the return to 97 × 19.
+
+The driver resized the actual window through the macOS Accessibility
+API. The private PTY's grid measurements matched the viewport and scrollback
+read through the Control API. The copied debug build required a disposable
+profile at startup. All application and PTY processes exited and the private
+profile and development outputs were removed.
+[Apple Silicon desktop checks](target/verification/20261130-macos-petscii-resize/verified-desktop.json) · [Per-stage measurements](target/verification/20261130-macos-petscii-resize/desktop-result.json) · [Source recheck](target/verification/20261130-macos-petscii-resize/source-recheck.json) · [Build cleanup](target/verification/20261130-macos-petscii-resize/clean-dev.log)
+
+The native Windows ARM64 static-CRT release passed five local ConPTY stages
+and thirteen stages over a private SSH connection with a pinned host key.
+The foreground terminal's height change reduced the ConPTY grid from 98 × 21
+to 98 × 15. Narrowing reached 69 × 18 and restoring recovered 98 × 21. The
+local console and Control API agreed on every measured grid. ConPTY transports
+UTF-8 and VT sequences, so the SSH check supplied the original PETSCII bytes.
+
+The SSH pane changed from 105 × 23 to 105 × 16 and back. The prior portable
+build lost `R017` through `R023` when it shrank. The current build retained
+all 23 populated rows, moved seven top rows to scrollback, and added seven
+blank rows on growth. New bytes went to the expected cursor position after
+each height change. The wrapped lowercase text reflowed at 74 × 20, accepted
+new text there and survived restoration to 105 × 23. The peer's PTY recorded
+the same grid at every fixture command. Both desktop processes ran with a
+limited token. The temporary Windows tasks, profiles, release output and
+private SSH fixture were removed. Native Linux desktop repeats remain open.
+[Windows desktop checks](target/verification/20261130-windows-petscii-resize/verified-desktop.json) · [Per-stage measurements](target/verification/20261130-windows-petscii-resize/attempt-1.json) · [Prior build row loss](target/verification/20261130-windows-petscii-resize/baseline-7-failed-ssh-shortened.json) · [SSH peer measurements](target/verification/20261130-windows-petscii-resize/ssh-peer-result.json) · [Source recheck](target/verification/20261130-windows-petscii-resize/source-recheck.json) · [Windows cleanup](target/verification/20261130-windows-petscii-resize/windows-cleanup.json)
+
+#### Legacy navigation and function keys
+
+The eight HP, TeleVideo and Wyse profiles match the pinned SithTermFX v1.2.7
+startup encoder for ordinary arrows, Home, End, Insert, Delete, Page Up,
+Page Down, Enter, Tab, Backspace and F1–F24. The capture includes unbound
+function keys and every Shift, Alt and Control combination. It covers the
+HP 700/92 shifted softkeys, the Wyse 60 and 160 extended function keys,
+and the inherited ANSI navigation bindings on the TeleVideo 910. The
+Java encoder checked 7,104 combinations across its three platform
+configurations. Its only platform differences in this capture were the
+horizontal arrow bindings. Each native Rust run checked 2,368 combinations.
+
+Apple Silicon and Windows ARM64 each passed all 297 Rust terminal tests
+and strict terminal Clippy. Workspace formatting passed. The pinned Java
+core passed all 382 tests. The existing keypad arrow cases cover that
+separate input route.
+[Pinned capture](crates/terminal/tests/fixtures/sithtermfx/legacy-navigation-keys.tsv) · [Verification summary](target/verification/20261130-legacy-navigation-keys/verified-results.json) · [Java tests](target/verification/20261130-legacy-navigation-keys/java-full.log) · [Apple Silicon tests](target/verification/20261130-legacy-navigation-keys/macos-tests.log) · [Windows ARM64 tests](target/verification/20261130-legacy-navigation-keys/windows-tests.log)
+
+The native Windows ARM64 desktop sent 104 synthetic key events to the
+eight profiles with one private shell per profile. ConPTY recorded all 84
+expected byte sequences. Shift+Page Up stayed in the desktop scrollback on
+all eight profiles. F13 and F24 produced no bytes on the six profiles
+without those bindings. Both Wyse profiles with extended function keys
+sent their expected sequences. The application binary matched the verified
+portable release, and the source recheck found only test, fixture and plan
+changes after that build.
+
+An initial virtual-key-only Up event took the keypad route. A direct
+ConPTY check preserved all 20 supplied sequences, including HP Up
+(`ESC A`). Resending navigation with explicit extended scan codes
+exercised the main keyboard route. The completed run verified the foreground
+owner and PTY `TERM` for each profile. All private application and recorder
+processes exited, and Windows removed the scheduled task and temporary
+directories.
+[Desktop checks](target/verification/20261130-legacy-navigation-keys/verified-desktop.json) · [ConPTY calibration](target/verification/20261130-legacy-navigation-keys/calibration/observed.tsv) · [Source recheck](target/verification/20261130-legacy-navigation-keys/desktop-source-recheck.json) · [Windows cleanup](target/verification/20261130-legacy-navigation-keys/desktop-cleanup.json)
+
+The Apple Silicon desktop sent 152 synthetic key events across the same
+eight profiles, with 19 events per profile. The private PTYs recorded all
+132 expected byte sequences, including Option word movement, Home and End,
+HP 700/92 shifted softkeys, and F13 and F20 on the Wyse 60 and 160.
+Shift+Page Up produced no PTY bytes on all eight profiles, and F13 and
+F20 produced no bytes on the six profiles without those bindings.
+
+The debug build used a source copy with a startup guard that required a
+disposable profile. The copied keyboard, terminal and session sources
+matched the worktree. The driver verified the foreground process and PTY
+`TERM` for each profile. All eight applications quit with status 0,
+the recorders exited, and the run directory and development build outputs
+were removed. Native Linux desktop delivery and physical keyboard input
+remain open.
+[Apple Silicon desktop checks](target/verification/20261130-macos-legacy-navigation-keys/verified-desktop.json) · [Per-key receipts](target/verification/20261130-macos-legacy-navigation-keys/key-observations.json) · [Source recheck](target/verification/20261130-macos-legacy-navigation-keys/source-recheck.json) · [Build cleanup](target/verification/20261130-macos-legacy-navigation-keys/clean-dev.log)
+
+#### macOS desktop key delivery to a native PTY
+
+An Apple Silicon desktop run sent 33 synthetic macOS keyboard events to the
+test window across three independent cursor and keypad mode combinations.
+A status query and reply confirmed each mode change before input. The raw
+local PTY received all 30 expected byte sequences. The cases included Home,
+End, arrows, Alt word movement, Alt+F1, Control+F5, Control+Shift+Page Up
+and Control+Alt+Delete. Shift+Page Up stayed on the desktop input route and
+produced no PTY bytes in all three modes.
+
+The copied build added only a startup guard bound to the disposable profile.
+The keyboard, terminal and session code matched the worktree. Two shorter
+startup attempts ended before AppKit reported the window. The later attempt
+waited for readiness and ran the complete matrix. The application quit with
+status 0, the PTY exited, and the private run directory was removed.
+Physical keyboard input and native Linux desktop delivery remain in V4.
+[Verification summary](target/verification/20261130-native-terminal-key-delivery/verified-results.json) · [Key receipts](target/verification/20261130-native-terminal-key-delivery/key-observations.json) · [Raw PTY bytes](target/verification/20261130-native-terminal-key-delivery/pty-bytes.bin) · [Source and guard scope](target/verification/20261130-native-terminal-key-delivery/source.json)
+
+#### Windows ARM64 desktop key delivery
+
+On Windows 11 ARM64 build 26300, the unchanged application snapshot
+passed a native static-CRT MSVC release build. The test launched that
+executable with an interactive standard token and restored a private
+xterm-256color local session. It sent 33 synthetic Windows keyboard chords
+across three cursor and keypad mode combinations. The private ConPTY
+recorded all 30 expected byte sequences. Shift+Page Up produced no PTY bytes
+in each mode. The two setup attempts exposed activation and retained focus
+in the desktop driver. The completed attempt verified the foreground window
+owner before sending each chord and restored focus once.
+
+An independent ConPTY host forwarded all three mode requests. It delivered
+30 escape sequences and three text controls byte-for-byte to the same
+fixture. The application and the ConPTY child exited with status 0. Cargo
+development and release cleanup succeeded, and the scheduled task, copied
+source, test profile and run directory were removed.
+[Verification summary](target/verification/20261130-windows-native-terminal-keys/verified-results.json) · [Native build](target/verification/20261130-windows-native-terminal-keys/build-result.json) · [Key receipts](target/verification/20261130-windows-native-terminal-keys/desktop/keys.json) · [Raw ConPTY bytes](target/verification/20261130-windows-native-terminal-keys/desktop/pty-bytes.bin) · [Calibration](target/verification/20261130-windows-native-terminal-keys/calibration-calibration.json) · [Cleanup](target/verification/20261130-windows-native-terminal-keys/cleanup.json)
+
+The development and first release attempts stopped on missing Rust dependency
+metadata. A serial release retry stopped on allocation failure. Identifying
+and terminating a stalled monitor from a completed Windows test freed the VM
+for the successful retry. The monitor held 53,528 MiB of private memory.
+[Serial build log](target/verification/20261130-windows-native-terminal-keys/serial-release-build.log) · [Monitor cleanup](target/verification/20261130-windows-native-terminal-keys/monitor-cleanup.json)
+
+#### Windows ARM64 terminal bell
+
+The verified November 30 Windows ARM64 portable executable ran in a private
+xterm-256color ConPTY session with a standard interactive token. Two idle
+windows, a single BEL and a three-BEL burst before opt-in all had peak level
+zero. The test enabled **View › Audible Bell** and confirmed its check mark.
+Two single BELs and one burst then produced the same normalized endpoint
+peak of 0.34567 as the direct Windows Default Beep control. An OSC title
+update terminated by BEL changed the tab title without producing sound.
+After the menu disabled the bell, both a single BEL and a burst again
+measured zero. A second direct control still produced the original peak.
+[Verification summary](target/verification/20261130-windows-arm64-audible-bell/verified-results.json) · [Menu unchecked](target/verification/20261130-windows-arm64-audible-bell/capture-2.png) · [Menu checked](target/verification/20261130-windows-arm64-audible-bell/capture-10.png) · [OSC measurement](target/verification/20261130-windows-arm64-audible-bell/reply-6.json)
+
+The first run missed the second toggle because the driver clicked before
+the pointer movement settled. The repeat waited for the new position before
+each click. Measurements retained only peak levels and timing. Windows
+reports render endpoint peaks before endpoint attenuation, and the VM's
+endpoint stayed muted at its existing volume. This verifies the Windows
+audio route through the endpoint. Physical audibility and Linux bell
+verification remain open. Both processes exited with status 0, and the
+scheduled task, extracted executable and private profile were removed.
+[Windows endpoint metering](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudiometerinformation) · [Process result](target/verification/20261130-windows-arm64-audible-bell/result.json) · [Cleanup](target/verification/20261130-windows-arm64-audible-bell/cleanup.json)
 
 Forwarding currently permits thirteen concurrent streams and four remote listener
 registrations per SSH connection. Establish a reference workload before raising
@@ -5304,8 +8259,86 @@ migration that expands assembly use. Static lock paths through optional
 ssh-key RSA/curve features are not proof that those backends are active in
 the selected desktop feature set. No package-manager resolution, target build,
 full advisory scan, timing test or fix is claimed by this read-only refresh.
-Windows testing remains deferred.
+The refresh occurred during the Windows testing pause.
 [Current dependency copies, source evidence and upgrade blockers](PORTING-PARITY.md#november-28-read-only-cryptography-dependency-and-upstream-refresh)
+
+The November 30 read-only refresh compared the modified [Cargo.lock](Cargo.lock)
+at SHA-256 `27bc18fb00dd3c84948f87eaffc3fd36fbc850c84ac088a01e1a6a5cafa334b4`
+with `6bc071cd05fa`. Both resolve the same copies for these alerts. Registry
+`crypto-bigint 0.5.5` still enters via `elliptic-curve 0.13.8` in the
+Sunset and OpenPGP graph and via OpenPGP's `cx448 0.1.1`. Registry
+`rsa 0.9.10` still enters via the application manifest and `pgp 0.21.0`.
+Sunset's separate RSA provider uses the patched `rsa 0.10.0` and
+`crypto-bigint 0.7.11`. The published rPGP 0.21.1 manifest still specifies
+RSA 0.9.10, and its migration PR is open. These two alerts still require
+parent or implementation changes before release qualification.
+[Bigint advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) · [RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) · [rPGP 0.21.1 manifest](https://github.com/rpgp/rpgp/blob/v0.21.1/Cargo.toml) · [Migration PR](https://github.com/rpgp/rpgp/pull/573)
+
+The same lockfile resolves `curve25519-dalek 4.1.3` through `ed25519-dalek`,
+`x25519-dalek` and `pgp`. RUSTSEC-2026-0620 matches the version and requires
+the x86-64 AVX-512 backend. The locked crate compiles that backend only with
+nightly on x86-64. The repository CI and Windows release script select stable
+Rust, and ARM64 is outside the advisory's affected architecture. Record the
+actual compiler and backend flags for each fixed-revision x86-64 package to
+confirm the disposition for the binaries. The existing OpenPGP parent
+constraints still need review before a `curve25519-dalek` 5.x upgrade.
+[Curve25519 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html) · [Locked backend source](https://github.com/dalek-cryptography/curve25519-dalek/blob/curve25519-4.1.3/curve25519-dalek/src/backend/mod.rs) · [CI](.github/workflows/ci.yml) · [Windows release script](scripts/release-windows.ps1)
+
+The November 30 RustSec inventory compared 716 registry package entries to
+database revision `05e4504a7e15`. A second matcher using the locked
+`semver 1.0.28` reproduced all 20 version matches across 147 package and
+advisory comparisons. Four matches are vulnerability records, ten are
+unsoundness records and six are maintenance notices. The inventory covers
+lockfile versions. Runtime use and platform conditions require their own
+evidence.
+[Lockfile inventory](target/verification/20261130-rustsec-lockfile-refresh/lockfile-rustsec.json) · [Semver cross-check](target/verification/20261130-rustsec-lockfile-refresh/semver-check.log)
+
+RUSTSEC-2026-0592 was a `url 2.5.8` match. The JSON Schema companion
+retriever passed a document reference to `Url::origin()` before enforcing
+its length limit, and the Hugging Face downloader checked redirect origins
+before validating their scheme. Both dependency declarations now require
+`url 2.5.9`. The lockfile also selects its required `form_urlencoded 1.2.3`.
+The two call sites enforce HTTP or HTTPS before checking origin, and the
+schema retriever applies its existing length limit before parsing. The
+locked target graphs select the patched version for macOS, Windows and
+Linux on both ARM64 and x86-64. The same RustSec database revision now
+returns 19 version matches, with only the `url` alert removed.
+[URL advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) · [Schema retriever](src/snippets/json_schema/related.rs#L91) · [Hub redirect check](src/local_ai/managed_models/huggingface.rs#L679) · [Registry checksums and source digests](target/verification/20261130-rustsec-url-fix/sources.json) · [RustSec recheck](target/verification/20261130-rustsec-url-fix/rustsec-recheck.json)
+
+Apple Silicon passed five JSON Schema tests, 45 Hugging Face tests and three
+windowing tests. The cases covered a related schema through save and reopen,
+same-origin Hub metadata and artifact requests, the allowed CDN and rejection
+of unsupported redirect schemes. The four-thread application suite recorded
+4,792 passed, zero failed and 217 ignored. Formatting and strict Clippy for
+the application and windowing targets passed. The Windows and Linux checks
+above are locked dependency graphs for the changed version.
+[Schema tests](target/verification/20261130-rustsec-url-fix/schema-tests.log) · [Hub tests](target/verification/20261130-rustsec-url-fix/hub-tests.log) · [Windowing tests](target/verification/20261130-rustsec-url-fix/windowing-tests.log) · [Application tests](target/verification/20261130-rustsec-url-fix/application-tests.log) · [Clippy](target/verification/20261130-rustsec-url-fix/clippy.log)
+
+The local Sunset manifest now requires `heapless 0.9.4` and the lockfile
+resolves only that version. The crate archive matches the locked checksum.
+The version recheck against the same RustSec database removed all nine
+`heapless` records, RUSTSEC-2026-0574 through RUSTSEC-2026-0582, bringing
+the inventory from 19 to 10 matches. The six ARM64 and x86-64 target graphs
+for macOS, Windows and Linux select `heapless 0.9.4` through Sunset.
+[Sunset dependency](vendor/sunset/Cargo.toml#L140) · [RustSec recheck](target/verification/20261130-heapless-ssh-fix/rustsec-recheck.json) · [First advisory](https://rustsec.org/advisories/RUSTSEC-2026-0574.html) · [Last advisory](https://rustsec.org/advisories/RUSTSEC-2026-0582.html)
+
+On Apple Silicon and native Windows ARM64, all 51 SSH library tests and
+four key-file tests passed. The Windows run used a limited token and a
+private fixture directory. Apple Silicon also passed six real loopback
+OpenSSH cases with each of the classic and hybrid exchange profiles,
+covering keepalive, SFTP leases, PTY exec, direct channels, jumps and remote
+forwarding. Two separate OpenSSH SFTP tests, formatting and strict Clippy
+for the SSH library and key-file target passed. Both native runs removed
+their development artifacts, and Windows removed its task and staging copy.
+[Source and lock digests](target/verification/20261130-heapless-ssh-fix/source.json) · [Windows tests](target/verification/20261130-heapless-ssh-fix/windows-tests.log) · [Classic OpenSSH](target/verification/20261130-heapless-ssh-fix/macos-openssh-classic.log) · [Hybrid OpenSSH](target/verification/20261130-heapless-ssh-fix/macos-openssh-hybrid.log) · [SFTP](target/verification/20261130-heapless-ssh-fix/macos-sftp.log) · [Clippy](target/verification/20261130-heapless-ssh-fix/macos-clippy.log) · [Windows cleanup](target/verification/20261130-heapless-ssh-fix/windows-cleanup.json)
+
+RUSTSEC-2026-0253 remains in the lockfile inventory for `lru 0.16.4`,
+resolved through Cryoglyph's 0.16 requirement. The checked build graphs
+leave both crates inactive on macOS, Windows and Linux on ARM64 and x86-64,
+with both default and all workspace features. This disposition covers the
+inspected build graphs. Review it if a packaging change enables the renderer
+that uses Cryoglyph.
+[LRU advisory](https://rustsec.org/advisories/RUSTSEC-2026-0253.html) · [Target and feature check](target/verification/20261130-heapless-ssh-fix/lru-target-graphs.log)
 
 
 ## Maintenance and completion
