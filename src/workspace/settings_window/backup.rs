@@ -1,13 +1,11 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{
-    self, button, column, container, pick_list, radio, row, rule, scrollable, text, text_input,
+    self, button, column, container, pick_list, radio, row, rule, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task, font, window};
 
@@ -15,15 +13,13 @@ use crate::connection_window::CredentialChoice;
 use crate::profile_backup::preferences::{
     EncryptionMode, Interval, MAX_RETENTION, Preferences, validate_directory,
 };
-use crate::sftp_window::{Directory, Entry, EntryKind, EntryName, list_local};
 use crate::snippets::recipients::Choice as Recipient;
 use crate::vault_window::{Kind, VaultWindow};
 use crate::workspace::dialog_design::{self, keyboard_table};
 
-use super::{Desktop, Dialog, Message, Section, Setting, Workspace, highlighted};
+use super::{Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, highlighted};
 
 const MAX_DIRECTORY_BYTES: usize = 4096;
-const PAGE_SIZE: usize = 60;
 const DIRECTORY_ERROR: &str = "Enter an absolute backup folder without parent path components.";
 const LABEL_WIDTH: f32 = 170.0;
 
@@ -39,31 +35,12 @@ pub enum Edit {
     Interval(Interval),
     Directory(String),
     Browse,
-    BrowseParent,
-    BrowseEntry(u64, usize),
-    BrowsePage(bool),
-    Browsed(u64, Result<Arc<Directory>, String>),
-    UseFolder(u64),
-    CloseBrowser,
 }
 
 #[derive(Default)]
 pub(super) struct Editor {
     retention: Option<String>,
     directory: Option<Result<String, &'static str>>,
-    browser: Option<Browser>,
-    revision: u64,
-}
-
-struct Browser {
-    revision: u64,
-    folder: PathBuf,
-    page: usize,
-    listing: Option<Result<Arc<Directory>, String>>,
-}
-
-fn browser_back_id() -> widget::Id {
-    widget::Id::new("settings-backup-browser-back")
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -79,14 +56,6 @@ impl fmt::Display for Choice {
 }
 
 impl Editor {
-    pub(super) fn browsing(&self) -> bool {
-        self.browser.is_some()
-    }
-
-    pub(super) fn close_browser(&mut self) {
-        self.browser = None;
-    }
-
     pub(super) fn merge(
         &self,
         edit: &Preferences,
@@ -145,73 +114,6 @@ impl Editor {
             .map(Path::to_string_lossy)
             .unwrap_or_default()
     }
-
-    fn browse(&mut self, id: window::Id, folder: PathBuf) -> Task<Desktop> {
-        self.revision = self.revision.wrapping_add(1);
-        let revision = self.revision;
-        self.browser = Some(Browser {
-            revision,
-            folder: folder.clone(),
-            page: 0,
-            listing: None,
-        });
-        Task::perform(
-            async move {
-                list_folders(&folder)
-                    .map(Arc::new)
-                    .map_err(|error| error.to_string())
-            },
-            move |result| wrap(id, Edit::Browsed(revision, result)),
-        )
-    }
-
-    fn update_browser(&mut self, id: window::Id, edit: Edit) -> Task<Desktop> {
-        let Some(browser) = &mut self.browser else {
-            return Task::none();
-        };
-        match edit {
-            Edit::BrowseParent => {
-                if let Some(parent) = browser.folder.parent().map(Path::to_path_buf) {
-                    return self.browse(id, parent);
-                }
-            }
-            Edit::BrowseEntry(revision, index) if revision == browser.revision => {
-                if let Some(entry) = browser.folders().get(index)
-                    && entry.kind == EntryKind::Directory
-                    && let EntryName::Local(name) = &entry.name
-                {
-                    let folder = browser.folder.join(name);
-                    return self.browse(id, folder);
-                }
-            }
-            Edit::BrowsePage(forward) => {
-                browser.page = if forward {
-                    (browser.page + 1).min(browser.last_page())
-                } else {
-                    browser.page.saturating_sub(1)
-                };
-            }
-            Edit::Browsed(revision, result) if revision == browser.revision => {
-                browser.listing = Some(result);
-            }
-            Edit::UseFolder(revision)
-                if revision == browser.revision && matches!(browser.listing, Some(Ok(_))) =>
-            {
-                if validate_directory(&browser.folder).is_ok()
-                    && let Some(path) = browser.folder.to_str()
-                {
-                    self.directory = Some(Ok(path.to_owned()));
-                    self.close_browser();
-                } else {
-                    browser.listing =
-                        Some(Err("Choose a folder that fits in a UTF-8 path.".into()));
-                }
-            }
-            Edit::CloseBrowser => self.close_browser(),
-            _ => {}
-        }
-        Task::none()
-    }
 }
 
 impl Workspace {
@@ -219,7 +121,10 @@ impl Workspace {
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
-        if dialog.section != Section::Backup || self.clipboard.policy.problem.is_some() {
+        if dialog.section != Section::Backup
+            || self.clipboard.policy.problem.is_some()
+            || dialog.folder_picker.is_some()
+        {
             return Task::none();
         }
         let encryption = dialog.draft.backup.encryption;
@@ -298,50 +203,13 @@ impl Workspace {
                 let folder =
                     parse_directory(&dialog.backup.directory_text(&dialog.draft.backup, None))
                         .ok()
-                        .flatten()
-                        .or_else(|| std::env::home_dir().filter(|path| path.is_absolute()));
-                if let Some(folder) = folder {
-                    dialog.problem = None;
-                    return Task::batch([
-                        dialog.backup.browse(id, folder),
-                        widget::operation::focus(browser_back_id()),
-                    ]);
-                }
-                dialog.problem = Some("Enter an absolute backup folder path.".into());
-                return Task::none();
-            }
-            edit if policy.directory.is_none() => {
-                let was_browsing = dialog.backup.browsing();
-                let reset_list = matches!(
-                    edit,
-                    Edit::BrowseParent | Edit::BrowseEntry(..) | Edit::BrowsePage(_)
-                );
-                let update = dialog.backup.update_browser(id, edit);
-                return if was_browsing && !dialog.backup.browsing() {
-                    update.chain(dialog.reveal_result(Setting::AutomaticBackup))
-                } else if was_browsing && reset_list {
-                    Task::batch([
-                        update,
-                        widget::operation::snap_to(
-                            dialog.page_scroll.clone(),
-                            widget::operation::RelativeOffset::START,
-                        ),
-                    ])
-                } else {
-                    update
-                };
+                        .flatten();
+                return self.pick_settings_folder(id, folder_picker::Target::Backup, folder);
             }
             _ => return Task::none(),
         }
         dialog.problem = None;
         Task::none()
-    }
-
-    pub(super) fn showing_backup_browser(&self, dialog: &Dialog) -> bool {
-        dialog.section == Section::Backup
-            && dialog.backup.browsing()
-            && self.clipboard.policy.problem.is_none()
-            && self.clipboard.policy.backup.directory.is_none()
     }
 
     pub(super) fn backup_settings_page<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Desktop> {
@@ -358,12 +226,6 @@ impl Workspace {
         let editor = &dialog.backup;
         let draft = &dialog.draft.backup;
         let id = dialog.id;
-        if policy.directory.is_none()
-            && let Some(browser) = &editor.browser
-        {
-            return browser.view(id, dialog.page_scroll.clone());
-        }
-
         let retention = editor.retention_text(draft.retention);
         let retained = parse_retention(&retention).ok();
         let retention: Element<'_, Desktop> = row![
@@ -425,9 +287,10 @@ impl Workspace {
                         .then_some(move |value| wrap(id, Edit::Directory(value)))
                 ),
             ),
-            button("Browse…")
-                .style(button::secondary)
-                .on_press_maybe(policy.directory.is_none().then(|| wrap(id, Edit::Browse))),
+            folder_picker::browse_button(
+                (policy.directory.is_none() && dialog.folder_picker.is_none())
+                    .then(|| wrap(id, Edit::Browse))
+            ),
             policy
                 .directory
                 .is_some()
@@ -586,105 +449,6 @@ impl Workspace {
             |when| format!("Last automatic backup: {}", local_timestamp(when)).into(),
         )
     }
-}
-
-impl Browser {
-    fn folders(&self) -> &[Entry] {
-        self.listing
-            .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .map_or(&[], |directory| directory.entries.as_slice())
-    }
-
-    fn last_page(&self) -> usize {
-        self.folders().len().saturating_sub(1) / PAGE_SIZE
-    }
-
-    fn view(&self, id: window::Id, scroll: widget::Id) -> Element<'_, Desktop> {
-        let mut entries = column![].spacing(2);
-        for (index, entry) in self
-            .folders()
-            .iter()
-            .enumerate()
-            .skip(self.page * PAGE_SIZE)
-            .take(PAGE_SIZE)
-        {
-            let open = wrap(id, Edit::BrowseEntry(self.revision, index));
-            entries = entries.push(keyboard_table::action(
-                button(entry.display.as_str())
-                    .width(Length::Fill)
-                    .style(button::text)
-                    .on_press(open.clone())
-                    .into(),
-                Some(open),
-                true,
-            ));
-        }
-        let status = match &self.listing {
-            None => Some("Loading folders…"),
-            Some(Err(error)) => Some(error.as_str()),
-            Some(Ok(_)) if self.folders().is_empty() => Some("No subfolders"),
-            Some(Ok(_)) => None,
-        };
-        column![
-            text("Select Backup Folder").size(19),
-            text(self.folder.to_string_lossy())
-                .size(13)
-                .wrapping(text::Wrapping::WordOrGlyph),
-            row![
-                folder_action(
-                    "Parent folder",
-                    self.folder.parent().map(|_| wrap(id, Edit::BrowseParent))
-                ),
-                folder_action(
-                    "◀",
-                    (self.page > 0).then(|| wrap(id, Edit::BrowsePage(false)))
-                ),
-                folder_action(
-                    "▶",
-                    (self.page < self.last_page()).then(|| wrap(id, Edit::BrowsePage(true)))
-                ),
-            ]
-            .spacing(6),
-            status.map(|status| text(status).size(14)),
-            scrollable(entries).id(scroll).height(Length::Fill),
-            row![
-                keyboard_table::action_with_id(
-                    dialog_design::secondary_action("Back")
-                        .on_press(wrap(id, Edit::CloseBrowser))
-                        .into(),
-                    Some(wrap(id, Edit::CloseBrowser)),
-                    true,
-                    Some(browser_back_id()),
-                ),
-                folder_action(
-                    "Use This Folder",
-                    matches!(self.listing, Some(Ok(_)))
-                        .then(|| wrap(id, Edit::UseFolder(self.revision)))
-                ),
-            ]
-            .spacing(6),
-        ]
-        .spacing(10)
-        .height(Length::Fill)
-        .into()
-    }
-}
-
-fn folder_action(label: &'static str, action: Option<Desktop>) -> Element<'static, Desktop> {
-    keyboard_table::action(
-        button(label).on_press_maybe(action.clone()).into(),
-        action,
-        true,
-    )
-}
-
-fn list_folders(path: &Path) -> io::Result<Directory> {
-    let mut directory = list_local(path)?;
-    directory
-        .entries
-        .retain(|entry| entry.kind == EntryKind::Directory);
-    Ok(directory)
 }
 
 fn heading(label: &'static str) -> widget::Text<'static> {
@@ -905,99 +669,6 @@ mod tests {
     }
 
     #[test]
-    fn compact_folder_picker_opens_at_its_list_and_keeps_back_visible() {
-        use iced::advanced::widget::{Operation, operation};
-        use iced::{Font, Rectangle, Renderer, Size, Vector};
-        use iced_runtime::{UserInterface, user_interface::Cache};
-
-        struct Bounds {
-            scroll: widget::Id,
-            list: Rectangle,
-            offset: f32,
-            back: Rectangle,
-        }
-
-        impl Operation for Bounds {
-            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
-                operate(self);
-            }
-
-            fn scrollable(
-                &mut self,
-                id: Option<&widget::Id>,
-                bounds: Rectangle,
-                _: Rectangle,
-                translation: Vector,
-                _: &mut dyn operation::Scrollable,
-            ) {
-                if id == Some(&self.scroll) {
-                    self.list = bounds;
-                    self.offset = translation.y;
-                }
-            }
-
-            fn focusable(
-                &mut self,
-                id: Option<&widget::Id>,
-                bounds: Rectangle,
-                _: &mut dyn operation::Focusable,
-            ) {
-                if id == Some(&browser_back_id()) {
-                    self.back = bounds;
-                }
-            }
-        }
-
-        let (mut workspace, id) = settings();
-        let renderer = &mut Renderer::new(Font::DEFAULT, 16.0.into());
-        let size = Size::new(620.0, 450.0);
-        let scroll = workspace.settings.0.as_ref().unwrap().page_scroll.clone();
-        let mut ui = UserInterface::build(
-            workspace.settings_view(id).unwrap(),
-            size,
-            Cache::default(),
-            renderer,
-        );
-        let bottom = widget::operation::snap_to::<Desktop>(
-            scroll.clone(),
-            widget::operation::RelativeOffset::END,
-        );
-        crate::settings_search::test_input::apply(&mut ui, renderer, bottom);
-        let mut bounds = Bounds {
-            scroll,
-            list: Rectangle::default(),
-            offset: 0.0,
-            back: Rectangle::default(),
-        };
-        ui.operate(renderer, &mut bounds);
-        assert!(bounds.offset > 0.0);
-        let cache = ui.into_cache();
-
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir(directory.path().join("child")).unwrap();
-        let dialog = workspace.settings.dialog_mut(id).unwrap();
-        dialog.backup.browser = Some(Browser {
-            revision: 1,
-            folder: directory.path().into(),
-            page: 0,
-            listing: Some(Ok(Arc::new(list_folders(directory.path()).unwrap()))),
-        });
-        let mut ui =
-            UserInterface::build(workspace.settings_view(id).unwrap(), size, cache, renderer);
-        ui.operate(renderer, &mut bounds);
-        assert_eq!(bounds.offset, 0.0);
-        assert!(bounds.list.height >= 30.0);
-        assert!(bounds.back.y >= bounds.list.y + bounds.list.height);
-        assert!(bounds.back.height > 0.0 && bounds.back.y + bounds.back.height < size.height);
-        drop(ui);
-
-        let _ = workspace.update_settings(Message::Escape(id));
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert!(!dialog.backup.browsing());
-        assert_eq!(dialog.revealed, Some(Setting::AutomaticBackup));
-    }
-
-    #[test]
     fn backup_settings_are_searchable_and_cancel_discards_drafts() {
         assert_eq!(
             &Section::ALL[4..12],
@@ -1079,7 +750,7 @@ mod tests {
         edit(&mut workspace, id, Edit::Browse);
         edit(&mut workspace, id, Edit::Interval(Interval::Off));
         let dialog = workspace.settings.0.as_ref().unwrap();
-        assert!(!dialog.backup.browsing());
+        assert!(dialog.folder_picker.is_none());
         assert_eq!(
             dialog
                 .backup
@@ -1098,60 +769,6 @@ mod tests {
             .unwrap();
         assert_eq!(editable_interval.directory, None);
         assert_eq!(editable_interval.interval, Interval::Off);
-    }
-
-    #[test]
-    fn backup_settings_picker_accepts_only_current_listed_folder() {
-        let (mut workspace, id) = settings();
-        let mut nonce = [0; 8];
-        getrandom::fill(&mut nonce).unwrap();
-        let directory = std::env::temp_dir().join(format!(
-            "kortty-backup-picker-{:016x}",
-            u64::from_ne_bytes(nonce),
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        std::fs::create_dir(directory.join("child")).unwrap();
-        std::fs::write(directory.join("regular-file"), b"fixture").unwrap();
-        let listing = Arc::new(list_folders(&directory).unwrap());
-        std::fs::remove_dir_all(&directory).unwrap();
-
-        edit(
-            &mut workspace,
-            id,
-            Edit::Directory(directory.to_str().unwrap().to_owned()),
-        );
-        edit(&mut workspace, id, Edit::Browse);
-        let revision = workspace.settings.0.as_ref().unwrap().backup.revision;
-        edit(
-            &mut workspace,
-            id,
-            Edit::Browsed(revision.wrapping_sub(1), Ok(Arc::clone(&listing))),
-        );
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert!(dialog.backup.browser.as_ref().unwrap().listing.is_none());
-        edit(&mut workspace, id, Edit::Browsed(revision, Ok(listing)));
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert_eq!(
-            dialog
-                .backup
-                .browser
-                .as_ref()
-                .unwrap()
-                .folders()
-                .iter()
-                .map(|entry| entry.display.as_str())
-                .collect::<Vec<_>>(),
-            ["child"],
-        );
-        edit(
-            &mut workspace,
-            id,
-            Edit::UseFolder(revision.wrapping_sub(1)),
-        );
-        assert!(workspace.settings.0.as_ref().unwrap().backup.browsing());
-        edit(&mut workspace, id, Edit::UseFolder(revision));
-        assert!(!workspace.settings.0.as_ref().unwrap().backup.browsing());
-        assert!(workspace.backup_preferences.directory.is_none());
     }
 
     #[test]

@@ -1,21 +1,23 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use iced::widget::{Row, button, column, pick_list, row, rule, scrollable, text, text_input};
-use iced::{Alignment, Element, Length, Task, window};
+use iced::widget::{Id, Row, button, column, pick_list, row, rule, text, text_input};
+use iced::{Alignment, Element, Task, font, window};
 
 use crate::app_logging;
 use crate::clipboard_policy::ClipboardPolicy;
 use crate::local_ai;
 use crate::session_journal::topic_ai_settings::{self, Preferences as JournalAiPreferences};
 use crate::session_journal::{self, LogFormat};
-use crate::sftp_window::{Directory, Entry, EntryKind, EntryName, list_local};
+use crate::workspace::dialog_design::{self, keyboard_table};
 
-use super::{Desktop, Dialog, Message, Section, Setting, Workspace, highlighted};
+use super::{Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, highlighted};
 
 const MAX_DIRECTORY_BYTES: usize = 4096;
-const PAGE_SIZE: usize = 60;
+
+pub(super) fn summary_options_id(id: window::Id) -> Id {
+    Id::from(format!("logging-summary-options-{id:?}"))
+}
 
 type TextDraft = Option<Result<String, &'static str>>;
 
@@ -36,12 +38,6 @@ pub enum Edit {
     StepRetention(bool),
     Browse,
     BrowseJournal,
-    Parent,
-    Entry(u64, usize),
-    Page(bool),
-    Listed(u64, Result<Arc<Directory>, String>),
-    UseFolder(u64),
-    CloseBrowser,
 }
 
 #[derive(Default)]
@@ -58,46 +54,9 @@ pub(super) struct Editor {
     journal_vision_enabled: Option<bool>,
     journal_automatic_vision: Option<bool>,
     retention: Option<String>,
-    browser: Option<Browser>,
-    revision: u64,
-}
-
-struct Browser {
-    revision: u64,
-    target: FolderTarget,
-    folder: PathBuf,
-    page: usize,
-    listing: Option<Result<Arc<Directory>, String>>,
-}
-
-#[derive(Clone, Copy)]
-enum FolderTarget {
-    Application,
-    Journal,
 }
 
 impl Editor {
-    pub(super) fn browsing(&self) -> bool {
-        self.browser.is_some()
-    }
-
-    pub(super) fn close_browser(&mut self) {
-        self.browser = None;
-    }
-
-    pub(super) fn browsing_unmanaged(
-        &self,
-        application_managed: bool,
-        journal_managed: bool,
-    ) -> bool {
-        self.browser
-            .as_ref()
-            .is_some_and(|browser| match browser.target {
-                FolderTarget::Application => !application_managed,
-                FolderTarget::Journal => !journal_managed,
-            })
-    }
-
     pub(super) fn merge_journal(
         &self,
         initial: &session_journal::Settings,
@@ -245,84 +204,6 @@ impl Editor {
         }
         settings.directory.as_str().into()
     }
-
-    fn browse(&mut self, id: window::Id, target: FolderTarget, folder: PathBuf) -> Task<Desktop> {
-        self.revision = self.revision.wrapping_add(1);
-        let revision = self.revision;
-        self.browser = Some(Browser {
-            revision,
-            target,
-            folder: folder.clone(),
-            page: 0,
-            listing: None,
-        });
-        Task::perform(
-            async move {
-                let mut directory = list_local(&folder).map_err(|error| error.to_string())?;
-                directory
-                    .entries
-                    .retain(|entry| entry.kind == EntryKind::Directory);
-                Ok(Arc::new(directory))
-            },
-            move |result| wrap(id, Edit::Listed(revision, result)),
-        )
-    }
-
-    fn update_browser(&mut self, id: window::Id, edit: Edit) -> Task<Desktop> {
-        let Some(browser) = &mut self.browser else {
-            return Task::none();
-        };
-        match edit {
-            Edit::Parent => {
-                if let Some(parent) = browser.folder.parent().map(Path::to_path_buf) {
-                    let target = browser.target;
-                    return self.browse(id, target, parent);
-                }
-            }
-            Edit::Entry(revision, index) if revision == browser.revision => {
-                if let Some(entry) = browser.folders().get(index)
-                    && let EntryName::Local(name) = &entry.name
-                {
-                    let folder = browser.folder.join(name);
-                    let target = browser.target;
-                    return self.browse(id, target, folder);
-                }
-            }
-            Edit::Page(forward) => {
-                browser.page = if forward {
-                    (browser.page + 1).min(browser.last_page())
-                } else {
-                    browser.page.saturating_sub(1)
-                };
-            }
-            Edit::Listed(revision, result) if revision == browser.revision => {
-                browser.listing = Some(result);
-            }
-            Edit::UseFolder(revision)
-                if revision == browser.revision && matches!(browser.listing, Some(Ok(_))) =>
-            {
-                if let Some(path) = browser
-                    .folder
-                    .to_str()
-                    .filter(|path| path.len() <= MAX_DIRECTORY_BYTES)
-                {
-                    let selected = Some(Ok(path.to_owned()));
-                    match browser.target {
-                        FolderTarget::Application => self.directory = selected,
-                        FolderTarget::Journal => self.journal_directory = selected,
-                    }
-                    self.close_browser();
-                } else {
-                    browser.listing = Some(Err(
-                        "Choose a folder with a UTF-8 path of at most 4096 bytes.".into(),
-                    ));
-                }
-            }
-            Edit::CloseBrowser => self.close_browser(),
-            _ => {}
-        }
-        Task::none()
-    }
 }
 
 impl Workspace {
@@ -330,7 +211,11 @@ impl Workspace {
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
-        if dialog.section != Section::Logging || self.clipboard.policy.problem.is_some() {
+        if dialog.section != Section::Logging
+            || self.clipboard.policy.problem.is_some()
+            || dialog.folder_picker.is_some()
+            || self.journal_summaries.has_review(id)
+        {
             return Task::none();
         }
         let policy = &self.clipboard.policy.app_logging;
@@ -343,7 +228,6 @@ impl Workspace {
                 } else {
                     Err("Enter a log folder path of at most 4096 UTF-8 bytes.")
                 });
-                dialog.logging.close_browser();
             }
             Edit::JournalDirectory(value)
                 if self
@@ -358,7 +242,6 @@ impl Workspace {
                 } else {
                     Err("Enter a journal folder path of at most 4096 UTF-8 bytes.")
                 });
-                dialog.logging.close_browser();
             }
             Edit::JournalClickableLinks(value)
                 if self
@@ -444,15 +327,12 @@ impl Workspace {
                 }
                 let folder = crate::profile::root()
                     .ok()
-                    .and_then(|root| settings.directory(&root).ok())
-                    .filter(|path| path.is_dir())
-                    .or_else(|| std::env::home_dir().filter(|path| path.is_absolute()));
-                if let Some(folder) = folder {
-                    dialog.problem = None;
-                    return dialog.logging.browse(id, FolderTarget::Application, folder);
-                }
-                dialog.problem = Some("Enter an existing absolute folder to browse.".into());
-                return Task::none();
+                    .and_then(|root| settings.directory(&root).ok());
+                return self.pick_settings_folder(
+                    id,
+                    folder_picker::Target::ApplicationLog,
+                    folder,
+                );
             }
             Edit::BrowseJournal
                 if self
@@ -468,28 +348,8 @@ impl Workspace {
                 }
                 let folder = crate::profile::root()
                     .ok()
-                    .and_then(|root| settings.directory(&root).ok())
-                    .filter(|path| path.is_dir())
-                    .or_else(|| std::env::home_dir().filter(|path| path.is_absolute()));
-                if let Some(folder) = folder {
-                    dialog.problem = None;
-                    return dialog.logging.browse(id, FolderTarget::Journal, folder);
-                }
-                dialog.problem =
-                    Some("Enter an existing absolute journal folder to browse.".into());
-                return Task::none();
-            }
-            Edit::CloseBrowser => dialog.logging.close_browser(),
-            edit if dialog.logging.browsing_unmanaged(
-                policy.directory().is_some(),
-                self.clipboard
-                    .policy
-                    .terminal_logging
-                    .journal_directory()
-                    .is_some(),
-            ) =>
-            {
-                return dialog.logging.update_browser(id, edit);
+                    .and_then(|root| settings.directory(&root).ok());
+                return self.pick_settings_folder(id, folder_picker::Target::Journal, folder);
             }
             _ => return Task::none(),
         }
@@ -500,19 +360,6 @@ impl Workspace {
     pub(super) fn logging_settings_page<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Desktop> {
         let policy = &self.clipboard.policy.app_logging;
         let editor = &dialog.logging;
-        if self.clipboard.policy.problem.is_none()
-            && editor.browsing_unmanaged(
-                policy.directory().is_some(),
-                self.clipboard
-                    .policy
-                    .terminal_logging
-                    .journal_directory()
-                    .is_some(),
-            )
-            && let Some(browser) = &editor.browser
-        {
-            return browser.view(dialog.id);
-        }
         let id = dialog.id;
         let enabled = self.clipboard.policy.problem.is_none();
         let settings = &dialog.draft.preferences.app_logging;
@@ -540,9 +387,9 @@ impl Workspace {
                     folder_editable.then_some(move |value| wrap(id, Edit::Directory(value)))
                 ),
             ),
-            button("Browse…")
-                .style(button::secondary)
-                .on_press_maybe(folder_editable.then(|| wrap(id, Edit::Browse))),
+            folder_picker::browse_button(
+                (folder_editable && dialog.folder_picker.is_none()).then(|| wrap(id, Edit::Browse))
+            ),
             policy
                 .directory()
                 .is_some()
@@ -581,13 +428,13 @@ impl Workspace {
             "Log archives older than 24 hours are compressed automatically."
         };
         column![
-            text("Application log").size(19),
-            text("kortty writes startup, connection and diagnostic events to kortty.log for troubleshooting. Configure terminal output recording per connection in Connection Manager or Quick Connect.").size(14),
+            section_title("Application log"),
+            text("kortty writes startup, connection and diagnostic events to kortty.log for troubleshooting. Configure terminal output recording per connection in Connection Manager or Quick Connect.").size(12).style(text::secondary),
             highlighted(dialog, Setting::LogDirectory, folder),
-            default.map(|value| text(value).size(13)),
+            default.map(|value| text(value).size(12).style(text::secondary)),
             highlighted(dialog, Setting::LogRetention, retention),
-            text("0 = unlimited. Otherwise old log archives are automatically deleted.").size(13),
-            text(compression).size(13),
+            text("0 = unlimited. Otherwise old log archives are automatically deleted.").size(12).style(text::secondary),
+            text(compression).size(12).style(text::secondary),
             self.app_logging.problem.as_deref().map(|problem| text(problem).size(13)),
             rule::horizontal(1),
             self.journal_settings(dialog),
@@ -618,9 +465,9 @@ impl Workspace {
                     editable.then_some(move |value| wrap(id, Edit::JournalDirectory(value)))
                 ),
             ),
-            button("Browse…")
-                .style(button::secondary)
-                .on_press_maybe(editable.then(|| wrap(id, Edit::BrowseJournal))),
+            folder_picker::browse_button(
+                (editable && dialog.folder_picker.is_none()).then(|| wrap(id, Edit::BrowseJournal))
+            ),
             managed
                 .is_some()
                 .then(|| text("Managed by policy").size(13)),
@@ -670,28 +517,50 @@ impl Workspace {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+
+        let summaries = dialog
+            .logging
+            .journal_ai_summaries
+            .or(dialog.draft.preferences.journal_ai.summaries_enabled)
+            .unwrap_or(true);
+        let open_options =
+            (summaries && self.journal_summaries_allowed() && dialog.folder_picker.is_none())
+                .then(|| Desktop::Settings(Message::JournalSummaryOptions(id)));
+        let review = keyboard_table::action_with_id(
+            dialog_design::secondary_action("Interval and AI profiles…")
+                .on_press_maybe(open_options.clone())
+                .into(),
+            open_options,
+            true,
+            Some(summary_options_id(id)),
+        );
         column![
-            text("Session journal").size(18),
+            section_title("Session Journal"),
             highlighted(dialog, Setting::JournalDirectory, folder),
-            default.map(|directory| text(directory).size(13)),
-            format,
-            text("The format applies to new recordings.").size(13),
-            highlighted(dialog, Setting::JournalClickableLinks, links),
-            self.journal_ai_settings(dialog),
+            default.map(|directory| text(directory).size(12).style(text::secondary)),
             highlighted(
                 dialog,
                 Setting::JournalAiSummaries,
                 dialog.toggle_maybe(
                     Setting::JournalAiSummaries,
-                    dialog
-                        .logging
-                        .journal_ai_summaries
-                        .or(dialog.draft.preferences.journal_ai.summaries_enabled)
-                        .unwrap_or(true),
+                    summaries,
                     topic_ai_settings::allowed(&self.clipboard.policy)
                         .then_some(move |enabled| wrap(id, Edit::JournalAiSummaries(enabled)))
                 ),
             ),
+            highlighted(dialog, Setting::JournalClickableLinks, links),
+            row![
+                text("Default summary interval").size(13).width(190),
+                text(format!("{} min", self.journal_summaries.default_interval())).size(13),
+                review,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            self.journal_ai_settings(dialog),
+            format,
+            text("The format applies to new recordings.")
+                .size(12)
+                .style(text::secondary),
             self.journal_vision_settings(dialog),
         ]
         .spacing(8)
@@ -795,6 +664,12 @@ impl Workspace {
     }
 }
 
+fn section_title(label: &'static str) -> iced::widget::Text<'static> {
+    text(label)
+        .size(14)
+        .font(dialog_design::ui_font(font::Weight::Bold))
+}
+
 fn journal_ai_text(
     value: String,
     limit: usize,
@@ -810,74 +685,6 @@ fn draft_text<'a>(draft: &'a TextDraft, saved: &'a str, editable: bool) -> &'a s
     match draft {
         Some(value) if editable => value.as_deref().unwrap_or_default(),
         _ => saved,
-    }
-}
-
-impl Browser {
-    fn folders(&self) -> &[Entry] {
-        self.listing
-            .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .map_or(&[], |directory| directory.entries.as_slice())
-    }
-
-    fn last_page(&self) -> usize {
-        self.folders().len().saturating_sub(1) / PAGE_SIZE
-    }
-
-    fn view(&self, id: window::Id) -> Element<'_, Desktop> {
-        let entries = column(
-            self.folders()
-                .iter()
-                .enumerate()
-                .skip(self.page * PAGE_SIZE)
-                .take(PAGE_SIZE)
-                .map(|(index, entry)| {
-                    button(entry.display.as_str())
-                        .width(Length::Fill)
-                        .style(button::text)
-                        .on_press(wrap(id, Edit::Entry(self.revision, index)))
-                        .into()
-                }),
-        )
-        .spacing(2);
-        let status = match &self.listing {
-            None => Some("Loading folders…"),
-            Some(Err(error)) => Some(error.as_str()),
-            Some(Ok(_)) if self.folders().is_empty() => Some("No subfolders"),
-            Some(Ok(_)) => None,
-        };
-        column![
-            text(match self.target {
-                FolderTarget::Application => "Select Log Folder",
-                FolderTarget::Journal => "Select Journal Folder",
-            })
-            .size(19),
-            text(self.folder.to_string_lossy()),
-            row![
-                button("Parent folder")
-                    .on_press_maybe(self.folder.parent().map(|_| wrap(id, Edit::Parent))),
-                button("◀").on_press_maybe((self.page > 0).then(|| wrap(id, Edit::Page(false)))),
-                button("▶").on_press_maybe(
-                    (self.page < self.last_page()).then(|| wrap(id, Edit::Page(true)))
-                ),
-            ]
-            .spacing(6),
-            status.map(|status| text(status).size(14)),
-            scrollable(entries).height(Length::Fixed(250.0)),
-            row![
-                button("Back")
-                    .style(button::secondary)
-                    .on_press(wrap(id, Edit::CloseBrowser)),
-                button("Use This Folder").on_press_maybe(
-                    matches!(self.listing, Some(Ok(_)))
-                        .then(|| wrap(id, Edit::UseFolder(self.revision)))
-                ),
-            ]
-            .spacing(6),
-        ]
-        .spacing(10)
-        .into()
     }
 }
 
@@ -1193,7 +1000,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_vision_options_replace_the_folder_browser_and_keep_the_draft() -> io::Result<()> {
+    fn journal_vision_options_ignore_a_late_folder_result_and_keep_the_draft() -> io::Result<()> {
         let scratch = Scratch::new()?;
         let directory = scratch.0.to_str().unwrap();
         let mut workspace = Workspace::default();
@@ -1206,13 +1013,21 @@ mod tests {
             Edit::JournalDirectory(directory.into()),
         ));
         let _ = workspace.update_settings(Message::Logging(id, Edit::BrowseJournal));
-        assert!(workspace.settings.0.as_ref().unwrap().logging.browsing());
+        assert!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .folder_picker
+                .is_some()
+        );
 
         let _ = workspace.open_journal_options(owner);
         let dialog = workspace.settings.0.as_ref().unwrap();
         assert_eq!(dialog.id, id);
         assert_eq!(dialog.revealed, Some(Setting::JournalAutomaticVision));
-        assert!(!dialog.logging.browsing());
+        assert!(dialog.folder_picker.is_none());
         assert_eq!(dialog.logging.journal_automatic_vision, Some(false));
         assert_eq!(dialog.logging.journal_directory, Some(Ok(directory.into())));
         Ok(())
@@ -1469,7 +1284,15 @@ mod tests {
             editor.journal_directory.as_ref().unwrap().as_deref(),
             Ok("earlier-draft")
         );
-        assert!(editor.browser.is_none());
+        assert!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .folder_picker
+                .is_none()
+        );
         assert_eq!(editor.retention.as_deref(), Some("18"));
 
         workspace.clipboard.policy.problem = Some("policy test failure".into());
@@ -1506,8 +1329,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_settings_folder_picker_rejects_results_from_the_application_picker() -> io::Result<()>
-    {
+    fn journal_picker_accepts_only_its_current_result_and_keeps_log_draft() -> io::Result<()> {
         let scratch = Scratch::new()?;
         let application = scratch.0.join("application");
         let journals = scratch.0.join("journals");
@@ -1516,65 +1338,111 @@ mod tests {
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let id = open(&mut workspace, owner);
-        let _ = workspace.update_settings(Message::Logging(
-            id,
-            Edit::Directory(application.to_str().unwrap().into()),
-        ));
         let _ = workspace.update_settings(Message::Logging(id, Edit::Browse));
-        let application_revision = workspace.settings.0.as_ref().unwrap().logging.revision;
-        let _ = workspace.update_settings(Message::Logging(
+        let application_ticket = workspace
+            .settings
+            .0
+            .as_ref()
+            .unwrap()
+            .folder_picker
+            .as_ref()
+            .unwrap()
+            .ticket
+            .clone();
+        let _ = workspace.update_settings(Message::FolderPicked(
             id,
-            Edit::JournalDirectory(journals.to_str().unwrap().into()),
+            application_ticket.clone(),
+            Some(application.clone()),
         ));
         let _ = workspace.update_settings(Message::Logging(id, Edit::BrowseJournal));
-        let editor = &workspace.settings.0.as_ref().unwrap().logging;
-        let journal_revision = editor.revision;
-        assert_ne!(application_revision, journal_revision);
-        assert!(matches!(
-            editor.browser.as_ref().unwrap().target,
-            FolderTarget::Journal
-        ));
-        // Deliver real directory listings to exercise both asynchronous revisions.
-        let application_listing = Arc::new(list_local(&application)?);
-        let journal_listing = Arc::new(list_local(&journals)?);
-        let _ = workspace.update_settings(Message::Logging(
+        let journal_ticket = workspace
+            .settings
+            .0
+            .as_ref()
+            .unwrap()
+            .folder_picker
+            .as_ref()
+            .unwrap()
+            .ticket
+            .clone();
+        let _ = workspace.update_settings(Message::FolderPicked(
             id,
-            Edit::Listed(application_revision, Ok(application_listing)),
+            application_ticket,
+            Some(application.clone()),
         ));
+        let _ =
+            workspace.save_settings_to(id, |_| panic!("pending native picker reached persistence"));
         assert!(
             workspace
                 .settings
                 .0
                 .as_ref()
                 .unwrap()
-                .logging
-                .browser
-                .as_ref()
-                .unwrap()
-                .listing
-                .is_none()
+                .folder_picker
+                .is_some()
         );
-        let _ = workspace.update_settings(Message::Logging(
+        let _ = workspace.update_settings(Message::FolderPicked(
             id,
-            Edit::Listed(journal_revision, Ok(journal_listing)),
+            journal_ticket,
+            Some(journals.clone()),
         ));
-        let _ =
-            workspace.update_settings(Message::Logging(id, Edit::UseFolder(application_revision)));
-        assert!(workspace.settings.0.as_ref().unwrap().logging.browsing());
-        let _ = workspace.save_settings_to(id, |_| {
-            panic!("open journal folder picker reached persistence")
-        });
-        let _ = workspace.update_settings(Message::Logging(id, Edit::UseFolder(journal_revision)));
-        let editor = &workspace.settings.0.as_ref().unwrap().logging;
-        assert!(!editor.browsing());
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert!(dialog.folder_picker.is_none());
+        assert_eq!(dialog.revealed, Some(Setting::JournalDirectory));
         assert_eq!(
-            editor.directory.as_ref().unwrap().as_deref(),
+            dialog.logging.directory.as_ref().unwrap().as_deref(),
             Ok(application.to_str().unwrap())
         );
         assert_eq!(
-            editor.journal_directory.as_ref().unwrap().as_deref(),
+            dialog
+                .logging
+                .journal_directory
+                .as_ref()
+                .unwrap()
+                .as_deref(),
             Ok(journals.to_str().unwrap())
         );
+        assert!(
+            workspace
+                .window_settings
+                .session_journal
+                .directory
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn summary_options_use_the_existing_review_and_preserve_the_logging_draft() -> io::Result<()> {
+        use crate::workspace::journal_access::summaries::Event;
+        let scratch = Scratch::new()?;
+        let mut workspace = Workspace::default();
+        workspace.journal_summaries.load(&scratch.0);
+        workspace.window_settings.journal_ai.enabled = true;
+        let (owner, _) = workspace.open_window(false);
+        let id = open(&mut workspace, owner);
+        let _ = workspace.update_settings(Message::Logging(id, Edit::Retention("18".into())));
+        let _ = workspace.update_settings(Message::JournalSummaryOptions(id));
+        assert!(workspace.journal_summaries.has_review(id));
+        let _ = workspace.update_settings(Message::Section(id, Section::Font));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().section,
+            Section::Logging
+        );
+        let _ = workspace.update_journal_summary_review(id, Event::Interval("13".into()));
+        let _ = workspace.update_settings(Message::Escape(id));
+        assert!(!workspace.journal_summaries.has_review(id));
+        assert_ne!(workspace.journal_summaries.default_interval(), 13);
+        let _ = workspace.update_settings(Message::JournalSummaryOptions(id));
+        let _ = workspace.update_journal_summary_review(id, Event::Interval("17".into()));
+        let _ = workspace.update_journal_summary_review(id, Event::SaveSettings);
+        assert!(!workspace.journal_summaries.has_review(id));
+        assert_eq!(workspace.journal_summaries.default_interval(), 17);
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert_eq!(dialog.logging.retention.as_deref(), Some("18"));
+        assert_ne!(workspace.window_settings.app_logging.retention_days, 18);
+        workspace.journal_summaries.load(&scratch.0);
+        assert_eq!(workspace.journal_summaries.default_interval(), 17);
         Ok(())
     }
 
@@ -1690,60 +1558,28 @@ mod tests {
     }
 
     #[test]
-    fn logging_settings_folder_picker_rejects_stale_results_and_closes_on_section_switch()
-    -> io::Result<()> {
+    fn logging_settings_folder_picker_rejects_a_result_after_leaving_the_page() -> io::Result<()> {
         let scratch = Scratch::new()?;
-        fs::create_dir(scratch.0.join("child"))?;
-        fs::write(scratch.0.join("regular-file"), b"fixture")?;
-        let mut listing = list_local(&scratch.0)?;
-        listing
-            .entries
-            .retain(|entry| entry.kind == EntryKind::Directory);
-        let listing = Arc::new(listing);
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let id = open(&mut workspace, owner);
-        let _ = workspace.update_settings(Message::Logging(
-            id,
-            Edit::Directory(scratch.0.to_str().unwrap().into()),
-        ));
         let _ = workspace.update_settings(Message::Logging(id, Edit::Browse));
-        let revision = workspace.settings.0.as_ref().unwrap().logging.revision;
-        // Deliver the real listing directly to exercise stale asynchronous messages.
-        let _ = workspace.update_settings(Message::Logging(
-            id,
-            Edit::Listed(revision.wrapping_sub(1), Ok(Arc::clone(&listing))),
-        ));
-        assert!(
-            workspace
-                .settings
-                .0
-                .as_ref()
-                .unwrap()
-                .logging
-                .browser
-                .as_ref()
-                .unwrap()
-                .listing
-                .is_none()
-        );
-        let _ =
-            workspace.update_settings(Message::Logging(id, Edit::Listed(revision, Ok(listing))));
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert_eq!(dialog.logging.browser.as_ref().unwrap().folders().len(), 1);
-        assert!(workspace.settings_view(id).is_some());
-        let _ =
-            workspace.save_settings_to(id, |_| panic!("an open folder picker reached persistence"));
-        let _ = workspace.update_settings(Message::Logging(
-            id,
-            Edit::UseFolder(revision.wrapping_sub(1)),
-        ));
-        assert!(workspace.settings.0.as_ref().unwrap().logging.browsing());
+        let ticket = workspace
+            .settings
+            .0
+            .as_ref()
+            .unwrap()
+            .folder_picker
+            .as_ref()
+            .unwrap()
+            .ticket
+            .clone();
         let _ = workspace.update_settings(Message::Section(id, Section::Window));
-        assert!(!workspace.settings.0.as_ref().unwrap().logging.browsing());
-        let _ = workspace.update_settings(Message::Logging(id, Edit::UseFolder(revision)));
-        assert!(workspace.window_settings.app_logging.directory.is_empty());
-        let _ = workspace.update_settings(Message::Cancel(id));
+        let _ =
+            workspace.update_settings(Message::FolderPicked(id, ticket, Some(scratch.0.clone())));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert!(dialog.folder_picker.is_none());
+        assert!(dialog.logging.directory.is_none());
         assert!(workspace.window_settings.app_logging.directory.is_empty());
         Ok(())
     }

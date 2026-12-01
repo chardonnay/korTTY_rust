@@ -89,6 +89,40 @@ fn press(
 }
 
 #[test]
+fn summary_review_escape_restores_the_action_for_keyboard_reopening() {
+    let mut workspace = Workspace::default();
+    workspace.window_settings.journal_ai.enabled = true;
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_settings(owner, Some(Section::Logging));
+    let id = workspace.settings.for_owner(owner).unwrap();
+    let _ = workspace.update_settings(Message::JournalSummaryOptions(id));
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let (cache, messages) = press(
+        &workspace,
+        id,
+        &mut renderer,
+        Cache::default(),
+        Key::Named(Named::Escape),
+        None,
+    );
+    let [message] = messages.try_into().expect("one Escape message");
+    let restore = workspace.update(message);
+    assert!(!workspace.journal_summaries.has_review(id));
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        SIZE,
+        cache,
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, restore);
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(
+        messages.as_slice(),
+        [Desktop::Settings(Message::JournalSummaryOptions(target))] if *target == id
+    ));
+}
+
+#[test]
 fn settings_tab_wraps_between_search_save_and_cancel_without_losing_focus() {
     for section in [
         Section::Font,

@@ -10,8 +10,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt as _, stream::BoxStream};
-use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
-use iced::{Element, Length, Subscription, Task, window};
+use iced::widget::{
+    Id, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+};
+use iced::{Alignment, Element, Length, Subscription, Task, window};
 use jiff::Timestamp;
 
 use crate::ai_manager::ProfileRef;
@@ -30,6 +32,7 @@ use crate::session_journal::{
     self, Capture, Catalog, ConnectionConfig, JournalProfileSelection, Summary,
 };
 use crate::terminal_logging::{Redactor, Secrets};
+use crate::workspace::dialog_design::{focus, keyboard_table};
 use crate::workspace::terminal_ai::mask;
 
 use super::{Desktop, Manager, Message as JournalMessage, Mode, Workspace, label};
@@ -366,6 +369,14 @@ impl State {
         if let Some((_, stop)) = &self.startup_recovery {
             stop.store(true, Ordering::Release);
         }
+    }
+
+    pub(in crate::workspace) fn has_review(&self, id: window::Id) -> bool {
+        self.reviews.contains_key(&id)
+    }
+
+    pub(in crate::workspace) fn default_interval(&self) -> u16 {
+        self.queue.preferences().interval_minutes
     }
 
     pub(in crate::workspace) fn close_review(&mut self, id: window::Id) {
@@ -726,7 +737,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn update_journal_summary_review(
+    pub(in crate::workspace) fn update_journal_summary_review(
         &mut self,
         id: window::Id,
         event: Event,
@@ -863,7 +874,10 @@ impl Workspace {
             },
             Event::SummarizeNow => return self.summarize_live_journal(id),
             Event::Start => return self.enqueue_reviewed_journal_summaries(id),
-            Event::Dismiss => self.journal_summaries.close_review(id),
+            Event::Dismiss => {
+                self.journal_summaries.close_review(id);
+                return self.focus_settings_summary_options(id);
+            }
             Event::Settings => {
                 self.initialize_scheduler(id, true);
                 let settings = self.journal_summaries.queue.preferences();
@@ -1312,6 +1326,7 @@ impl Workspace {
                                     active.cancel();
                                 }
                             }
+                            return self.focus_settings_summary_options(id);
                         }
                         Err(error) => {
                             self.journal_summaries.status =
@@ -2880,7 +2895,10 @@ impl Workspace {
         self.start_next_journal_summary()
     }
 
-    pub(super) fn journal_summary_review(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
+    pub(in crate::workspace) fn journal_summary_review(
+        &self,
+        id: window::Id,
+    ) -> Option<Element<'_, Desktop>> {
         let wrap = move |event| Desktop::SessionJournal(id, JournalMessage::Summary(event));
         let review = self.journal_summaries.reviews.get(&id)?;
         let content: Element<'_, Event> = match review {
@@ -3008,10 +3026,17 @@ impl Workspace {
                 let limits_unchanged = evidence_limits.limits() == Ok(saved_limits);
                 let imported_evidence = self.imported_summary_evidence_limits();
                 let rename_allowed = self.journal_rename_allowed();
+                let interval_valid = interval.parse::<u16>().is_ok_and(|minutes| {
+                    (1..=session_journal::MAX_SUMMARY_MINUTES).contains(&minutes)
+                });
                 let body = column![
                 text("Journal summary settings").size(19),
                 checkbox(*enabled).label("Summarize eligible journal recordings automatically").on_toggle(Event::Enable),
-                text_input("Summary interval in minutes", interval).on_input(Event::Interval),
+                row![
+                    text("Default summary interval (minutes)").size(13),
+                    text_input("", interval).width(92).on_input(Event::Interval),
+                ].spacing(8).align_y(Alignment::Center),
+                (!interval_valid).then(|| text(format!("Enter a summary interval between 1 and {} minutes.", session_journal::MAX_SUMMARY_MINUTES)).size(13)),
                 self.ai_configuration().and_then(|config| config.imported_journal_preferences()).map(|(minutes, title)| row![
                     text(format!("Imported from Java · interval: {} · automatic title: {}",
                         minutes.map_or_else(|| "not specified".into(), |value| format!("{value} min")),
@@ -3092,24 +3117,41 @@ impl Workspace {
                     button("Revoke source approval").on_press_maybe(source_grant.map(|_| Event::RevokeAutomationSource)),
                 ].spacing(8).wrap(),
                 ].spacing(10).width(Length::Fill);
-                column![
-                    scrollable(body).height(Length::Fill),
-                    row![
-                        button("Cancel").on_press(Event::Dismiss),
-                        button(if reviewed.is_some() || automation_reviewed.is_some() {
-                            "Approve and save"
-                        } else {
-                            "Save"
-                        })
-                        .on_press_maybe(
-                            (!imported_recording_needs_enable).then_some(Event::SaveSettings)
-                        )
-                    ]
-                    .spacing(8),
+                let root = Id::from(format!("journal-summary-settings-{id:?}"));
+                let page = Id::from(format!("journal-summary-settings-page-{id:?}"));
+                let viewport = Id::from(format!("journal-summary-settings-scroll-{id:?}"));
+                let save = (interval_valid && !imported_recording_needs_enable)
+                    .then_some(Event::SaveSettings);
+                let cancel = keyboard_table::action(
+                    button("Cancel").on_press(Event::Dismiss).into(),
+                    Some(Event::Dismiss),
+                    true,
+                );
+                let save_button = keyboard_table::action(
+                    button(if reviewed.is_some() || automation_reviewed.is_some() {
+                        "Approve and save"
+                    } else {
+                        "Save"
+                    })
+                    .on_press_maybe(save.clone())
+                    .into(),
+                    save,
+                    true,
+                );
+                let content = column![
+                    scrollable(container(body).id(page.clone()))
+                        .id(viewport.clone())
+                        .height(Length::Fill),
+                    row![cancel, save_button,].spacing(8),
                 ]
                 .spacing(10)
-                .padding(14)
-                .into()
+                .padding(14);
+                focus::on_tab_cycle(
+                    container(content).id(root.clone()).into(),
+                    root,
+                    page,
+                    viewport,
+                )
             }
         };
         Some(content.map(wrap))

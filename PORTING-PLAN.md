@@ -3554,33 +3554,61 @@ from the palette with Enter, closed the child with Escape and discarded
 the later preset change with Settings Cancel.
 [Normal palette](target/verification/20261201-settings-watermark-backup/normal-palette.png) · [Compact palette](target/verification/20261201-settings-watermark-backup/compact-palette.png) · [Custom draft](target/verification/20261201-settings-watermark-backup/normal-custom-code.png)
 
-#### Other Settings pages
+#### Backup and Logging settings
 
 The December 1 paired Backup and Logging captures establish the
 comparison. Rust Backup now presents both password and OpenPGP encryption
 modes, with the corresponding selectors before the automatic schedule.
 Only the selected mode accepts credential, recipient and management
 actions. The same radio group supports keyboard selection after Settings
-search. The Backup folder view gives its list an independent viewport
-with Back and Use This Folder available below it. On return, Settings
-reveals the folder field. Apple Silicon at 620 × 450 verified mode
-switching by keyboard, the initially visible list and folder actions,
-return focus after Escape, and persistence of the selected encryption
-mode and subfolder after Save and restart. The tagged Java application
-uses an owned platform directory chooser. The embedded Rust directory
-view remains a presentation difference.
-[Compact Backup](target/verification/20261201-settings-watermark-backup/compact-openpgp-keyboard.png) · [Folder chooser](target/verification/20261201-settings-watermark-backup/compact-folder-fixed.png) · [Return to the folder field](target/verification/20261201-settings-watermark-backup/compact-folder-back-focus.png) · [Verification record](target/verification/20261201-settings-watermark-backup/verified-results.json)
+search. Apple Silicon at 620 × 450 verified mode switching by keyboard,
+and the selected encryption mode and directory after Save and restart.
+That run used the earlier embedded folder browser.
+[Compact Backup](target/verification/20261201-settings-watermark-backup/compact-openpgp-keyboard.png) · [Verification record](target/verification/20261201-settings-watermark-backup/verified-results.json)
 
 The Apple Silicon suite passed 142 Settings tests and two existing
 keyboard and draft regressions for the shared connection palette.
 [Settings tests](target/verification/20261201-settings-watermark-backup/settings-final.log) · [Connection palette tests](target/verification/20261201-settings-watermark-backup/shared-palette.log)
 
-For Logging, compare the application log and
-Session Journal groups with the same profile defaults. Java puts the
-summary and clickable-link switches above the summary interval and
-profile fields. Include both folder entry points in the compact-window
-walkthrough.
-[Java Backup](target/verification/20261201-settings-backup-logging-reference/java-normal/backup.png) · [Rust Backup](target/verification/20261201-settings-export-video/normal-java-size-backup.png) · [Java Logging](target/verification/20261201-settings-backup-logging-reference/java-normal/logging.png) · [Rust Logging](target/verification/20261201-settings-export-video/normal-java-size-logging.png)
+Backup, Application Log and Session Journal now open an owned platform
+directory chooser, matching the tagged Java application. Selecting a
+folder changes its Settings draft. Settings Save persists the path.
+The Settings dialog checks policy both when opening the chooser and
+when receiving its result.
+
+Logging puts the summary and clickable-link switches above the default
+summary interval, as in Java. The interval label shows the saved value.
+**Interval and AI profiles…** opens the same review used by the Session
+Journal Manager for recording and automation profiles. The review's
+Save applies its own choices, including scoped outbound approvals.
+It returns to Logging and retains the other Settings drafts. The action
+is available after journal AI is enabled in the profile and allowed by
+policy.
+[Java Backup](target/verification/20261201-settings-backup-logging-reference/java-normal/backup.png) · [Java Logging](target/verification/20261201-settings-backup-logging-reference/java-normal/logging.png) · [Shared folder chooser](src/workspace/settings_window/folder_picker.rs) · [Summary review](src/workspace/journal_access/summaries.rs)
+
+Apple Silicon verified the application and journal directories at
+1120 × 700 and the three Browse entry points in 620 × 450 Primer Light.
+Cancelling the compact Backup picker returned focus to its folder field.
+Both Logging drafts survived Escape from the summary review. The review
+saved a 17-minute interval separately. After Settings Save and restart,
+the new folders and interval reopened, and the application log wrote into
+the selected private folder. The compact Journal and Backup paths also
+passed Save. In the compact summary review, the interval retained its
+visible label, zero minutes showed a validation message and disabled
+Save, and the corrected value reopened after restart.
+[Native results](target/verification/20261201-settings-native-folders-logging/native-results.json) · [Logging after restart](target/verification/20261201-settings-native-folders-logging/normal-logging-restart.png) · [Compact Backup focus](target/verification/20261201-settings-native-folders-logging/compact-backup-cancel-focus.png) · [Compact Journal folder](target/verification/20261201-settings-native-folders-logging/compact-journal-folder-return.png) · [Compact interval after restart](target/verification/20261201-settings-native-folders-logging/compact-review-labeled-restart.png)
+
+The focused Apple Silicon run passed 172 Settings, journal summary and
+terminal logging tests. It verified that Enter reopens the summary review
+after Escape, and covered stale folder results and policy changes. The
+private LM Studio TLS integration fixture remained ignored.
+[Focused tests](target/verification/20261201-settings-native-folders-logging/focused-tests.log)
+
+Confirm native Enter reopening of the summary review on macOS. Repeat
+folder selection, cancellation, visible keyboard focus and Save/restart
+on native Windows ARM64 and Linux Wayland/X11.
+
+#### Other Settings pages
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
 ZIP compression controls and search targets. The Windows ARM64 and Apple

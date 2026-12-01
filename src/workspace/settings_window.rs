@@ -55,6 +55,7 @@ mod editor_settings;
 mod export_settings;
 #[cfg(test)]
 mod focus_tests;
+mod folder_picker;
 mod highlight_settings;
 mod logging_settings;
 mod quick_select_settings;
@@ -976,6 +977,8 @@ pub enum Message {
     UseJavaSessionRestore(window::Id),
     KeyBinding(window::Id, Edit),
     Backup(window::Id, backup::Edit),
+    FolderPicked(window::Id, std::sync::Arc<()>, Option<std::path::PathBuf>),
+    JournalSummaryOptions(window::Id),
     Logging(window::Id, logging_settings::Edit),
     Export(window::Id, export_settings::Edit),
     Highlighting(window::Id, highlight_settings::Edit),
@@ -1349,6 +1352,7 @@ struct Dialog {
     agent_design: agent_design_settings::Editor,
     agent_design_name: Option<agent_design_name::Prompt>,
     backup: backup::Editor,
+    folder_picker: Option<folder_picker::Pending>,
     logging: logging_settings::Editor,
     export: export_settings::Editor,
     quick_select: quick_select_settings::Editor,
@@ -1399,10 +1403,7 @@ impl Dialog {
             self.installed_sftp_conflict_policy = SftpConflictPolicy::load();
         }
         self.sftp_program_picker = None;
-        self.backup.close_browser();
-        if section != Section::Logging {
-            self.logging.close_browser();
-        }
+        self.folder_picker = None;
         if section != Section::Themes {
             self.themes.leave();
         }
@@ -1415,9 +1416,6 @@ impl Dialog {
         self.select_section(setting.section());
         self.revealed = Some(setting);
         self.search.clear();
-        if setting == Setting::JournalAutomaticVision {
-            self.logging.close_browser();
-        }
         let focus = match setting {
             Setting::QuickSelectAlphabet | Setting::QuickSelectPatterns => {
                 self.quick_select.focus(setting)
@@ -1673,10 +1671,14 @@ impl Workspace {
             return Some(window::gain_focus(child));
         }
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
+        if self.journal_summaries.has_review(id) {
+            self.journal_summaries.close_review(id);
+            return Some(self.focus_settings_summary_options(id));
+        }
         if let Some(prompt) = &dialog.agent_design_name {
             return Some(window::gain_focus(prompt.id));
         }
-        if dialog.saving() {
+        if dialog.saving() || dialog.folder_picker.is_some() {
             return Some(Task::none());
         }
         if let Some(dialog) = self.openpgp_for_source(id) {
@@ -1706,6 +1708,20 @@ impl Workspace {
     ) -> Option<Task<Desktop>> {
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
         Some(dialog.focus_next(backwards))
+    }
+
+    pub(super) fn focus_settings_summary_options(&self, id: window::Id) -> Task<Desktop> {
+        let Some(dialog) = self
+            .settings
+            .0
+            .as_ref()
+            .filter(|dialog| dialog.id == id && dialog.section == Section::Logging)
+        else {
+            return Task::none();
+        };
+        let target = logging_settings::summary_options_id(id);
+        dialog_design::scroll::reveal_row(dialog.page_scroll.clone(), target.clone())
+            .chain(widget::operation::focus(target))
     }
 
     pub(super) fn update_settings(&mut self, message: Message) -> Task<Desktop> {
@@ -1837,6 +1853,25 @@ impl Workspace {
                 return Task::none();
             }
             Message::VideoSaved(id, result) => return self.video_settings_saved(id, result),
+            Message::FolderPicked(id, ticket, path) => {
+                return self.finish_settings_folder(id, ticket, path);
+            }
+            Message::JournalSummaryOptions(id) => {
+                if self.journal_summaries_allowed()
+                    && !self.journal_summaries.has_review(id)
+                    && self.settings.0.as_ref().is_some_and(|dialog| {
+                        dialog.id == id
+                            && dialog.section == Section::Logging
+                            && dialog.folder_picker.is_none()
+                    })
+                {
+                    return self.update_journal_summary_review(
+                        id,
+                        super::journal_access::summaries::Event::Settings,
+                    );
+                }
+                return Task::none();
+            }
             Message::Backup(id, edit) => return self.update_backup_settings(id, edit),
             Message::Logging(id, edit) => return self.update_logging_settings(id, edit),
             Message::Highlighting(id, edit) => return self.update_highlight_settings(id, edit),
@@ -1940,6 +1975,9 @@ impl Workspace {
             | Message::UseJavaSessionRestore(id)
             | Message::KeyBinding(id, _)) => (id, message),
         };
+        if self.journal_summaries.has_review(id) {
+            return Task::none();
+        }
         let has_transparency = matches!(
             message,
             Message::SearchStep(..) | Message::SearchChoose(_) | Message::Reveal(..)
@@ -2709,6 +2747,9 @@ impl Workspace {
             return self.update(focus);
         }
         if let Some(dialog) = &mut self.settings.0 {
+            if self.journal_summaries.has_review(dialog.id) {
+                return window::gain_focus(dialog.id);
+            }
             if let Some(prompt) = &dialog.agent_design_name {
                 return window::gain_focus(prompt.id);
             }
@@ -2819,6 +2860,7 @@ impl Workspace {
             agent_design: agent_design_settings::Editor::default(),
             agent_design_name: None,
             backup: backup::Editor::default(),
+            folder_picker: None,
             logging: logging_settings::Editor::default(),
             export: export_settings::Editor::default(),
             quick_select,
@@ -2903,8 +2945,8 @@ impl Workspace {
         if let Some(reveal) = dialog.reveal_invalid_sftp_number(policy) {
             return reveal;
         }
-        if dialog.logging.browsing() || dialog.backup.browsing() {
-            return self.save_settings_to(id, save_preferences);
+        if dialog.folder_picker.is_some() || self.journal_summaries.has_review(id) {
+            return Task::none();
         }
         if let Err(error) = dialog.logging.merge_journal(
             &dialog.initial.preferences.session_journal,
@@ -3165,17 +3207,7 @@ impl Workspace {
             dialog.revealed = Some(Setting::FixedGeometry);
             return Task::none();
         }
-        if dialog.backup.browsing() && self.clipboard.policy.backup.directory.is_none() {
-            return Task::none();
-        }
-        if dialog.logging.browsing_unmanaged(
-            self.clipboard.policy.app_logging.directory().is_some(),
-            self.clipboard
-                .policy
-                .terminal_logging
-                .journal_directory()
-                .is_some(),
-        ) {
+        if dialog.folder_picker.is_some() || self.journal_summaries.has_review(id) {
             return Task::none();
         }
         let toolbar_icon_size = dialog
@@ -3580,6 +3612,9 @@ impl Workspace {
         if dialog.id != id {
             return None;
         }
+        if let Some(review) = self.journal_summary_review(id) {
+            return Some(on_escape(review, Desktop::Settings(Message::Escape(id))));
+        }
         let naming_modal = self
             .agent_design_name_for(id)
             .map(|id| Desktop::Settings(Message::Focus(id)));
@@ -3867,17 +3902,10 @@ impl Workspace {
                 .into()
             }
         };
-        let can_save = (!dialog.backup.browsing()
-            || self.clipboard.policy.backup.directory.is_some())
-            && !dialog.logging.browsing_unmanaged(
-                self.clipboard.policy.app_logging.directory().is_some(),
-                self.clipboard
-                    .policy
-                    .terminal_logging
-                    .journal_directory()
-                    .is_some(),
-            );
-        let save = can_save.then(|| msg(Message::Save(id)));
+        let save = dialog
+            .folder_picker
+            .is_none()
+            .then(|| msg(Message::Save(id)));
         let cancel = msg(Message::Cancel(id));
         let footer = row![
             space::horizontal(),
@@ -3910,20 +3938,13 @@ impl Workspace {
             footer
         ]
         .spacing(8);
-        let panel = if self.showing_backup_browser(dialog) {
-            container(page)
-                .padding(20)
-                .width(Length::Fill)
+        let panel = container(
+            scrollable(container(page).width(Length::Fill).padding(20))
+                .id(dialog.page_scroll.clone())
+                .translate_cursor_moves(dialog.section == Section::AgentDesign)
                 .height(Length::Fill)
-        } else {
-            container(
-                scrollable(container(page).width(Length::Fill).padding(20))
-                    .id(dialog.page_scroll.clone())
-                    .translate_cursor_moves(dialog.section == Section::AgentDesign)
-                    .height(Length::Fill)
-                    .width(Length::Fill),
-            )
-        };
+                .width(Length::Fill),
+        );
         let page = column![
             navigation,
             column![
@@ -4002,6 +4023,16 @@ impl Workspace {
     }
 
     fn dismiss_settings(&mut self, id: window::Id) -> Task<Desktop> {
+        if self
+            .settings
+            .0
+            .as_ref()
+            .is_some_and(|dialog| dialog.id == id)
+            && self.journal_summaries.has_review(id)
+        {
+            self.journal_summaries.close_review(id);
+            return self.focus_settings_summary_options(id);
+        }
         if let Some(close) = self.close_agent_design_name(id) {
             return close;
         }
@@ -4036,14 +4067,6 @@ impl Workspace {
                     .themes
                     .cancel_message()
                     .map_or(Message::Cancel(id), |edit| Message::Theme(id, edit)),
-                Section::Backup if dialog.backup.browsing() => {
-                    dialog.backup.close_browser();
-                    return dialog.reveal_result(Setting::AutomaticBackup);
-                }
-                Section::Logging if dialog.logging.browsing() => {
-                    dialog.logging.close_browser();
-                    return Task::none();
-                }
                 _ => Message::Cancel(id),
             }
         };
