@@ -37022,3 +37022,29 @@ All 153 Settings tests passed on Fedora with zero failures and ignores.
 Development cleanup removed 4.0 GiB. The guest source copy, test profiles
 and extracted packages were removed after the runs.
 [Fedora source](target/verification/20261201-settings-snippet-editor/fedora-lld/source.json) · [Fedora build and tests](target/verification/20261201-settings-snippet-editor/fedora-lld/build-and-tests.log) · [Guest cleanup](target/verification/20261201-settings-snippet-editor/fedora-lld/cleanup.log)
+
+## December 1 terminal Colors settings
+
+The signed Java v2.26.0 form and the Apple Silicon preview were captured
+at 1120 × 1080 Normal and 1000 × 960 Primer Light. The Colors tab follows
+the Java form order and arranges the 16 ANSI swatches in separate Normal
+and Bright rows. The primary four colors keep direct hex entry. The
+Custom Color dialog accepts exact ANSI values in its Web tab.
+[Java Normal](target/verification/20261201-settings-colors/java-normal/colors.png) · [Rust Normal](target/verification/20261201-settings-colors/rust-normal-colors.png) · [Java Primer Light](target/verification/20261201-settings-colors/java-light/colors.png) · [Rust Primer Light](target/verification/20261201-settings-colors/rust-light-colors.png)
+
+On Apple Silicon, Save from Terminal revealed the invalid text color in
+Colors and focused the field. The corrected value was saved as `#102030`.
+In the 620 × 450 Primer Light window, Dark Mode supplied the primary
+profile colors, switching terminal colors off disabled the two ANSI rows,
+and enabling them restored the Bright Red palette action. Custom Color
+put `#13579B` into the Bright Red draft. Settings Save persisted that
+override, `#4080C0` for selection and the cursor blink choice. Restart
+retained all values, and Cancel discarded a later change to the terminal
+colors switch.
+[Invalid text color](target/verification/20261201-settings-colors/rust-normal-invalid-color.png) · [Disabled ANSI rows](target/verification/20261201-settings-colors/rust-compact-ansi-disabled.png) · [Compact palette](target/verification/20261201-settings-colors/rust-compact-bright-red-palette.png) · [Custom color](target/verification/20261201-settings-colors/rust-compact-ansi-custom.png) · [Restart](target/verification/20261201-settings-colors/rust-compact-restart.png) · [Native results](target/verification/20261201-settings-colors/native-results.json)
+
+Formatting, strict Clippy and the native preview build passed on the
+recorded source. All 154 Settings tests and two shared custom color tests
+passed. The four preview processes exited normally, and the private
+profiles and development artifacts were removed.
+[Snapshot](target/verification/20261201-settings-colors/source.json) · [Checks](target/verification/20261201-settings-colors/mac-final.log) · [Cleanup](target/verification/20261201-settings-colors/cleanup.log)

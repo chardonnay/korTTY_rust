@@ -1131,7 +1131,7 @@ impl Draft {
         self.changed |= match target {
             ColorTarget::Foreground | ColorTarget::Background => self
                 .terminal
-                .update(terminal_overrides::Edit::Color(target as usize, value)),
+                .update(terminal_overrides::Edit::Color(target.index(), value)),
             ColorTarget::Tab => color.is_some() && self.tab_color.set_input(value),
             _ => false,
         };

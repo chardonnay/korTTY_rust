@@ -190,6 +190,8 @@ Three further ordinary regressions cover fresh installed target/jump server rule
 
 Use this Apple Silicon desktop for macOS checks, including new GUI designs.
 The reinstalled Windows ARM64 desktop is available for native checks.
+The Fedora 44 ARM64 VM accepts SSH with the configured public key and is
+the Linux host for separate Wayland and X11 checks.
 The December 1 test scope excludes accessibility tests on every platform.
 The native GUI comparisons cover visible layout, ordinary keyboard and
 pointer input, focus, draft retention and execution. Earlier screen-reader
@@ -3834,6 +3836,28 @@ returned focus to the invalid field, persisted a four-report limit,
 All 153 focused Settings tests passed on Fedora. The Snippet Editor
 desktop walkthrough on Windows ARM64 remains open.
 [Fedora desktop results](PORTING-PARITY.md#fedora-native-snippet-editor-settings)
+
+#### December 1 terminal Colors settings
+
+The Colors tab follows the Java order for color profile, text, background,
+cursor, cursor blink, selection and terminal colors. The Normal and Bright
+rows expose all 16 ANSI swatches in separate compact selectors. All 20
+color selectors share the native preset palette and custom color dialog.
+The four main colors retain direct hex entry. The Web tab in Custom Color
+accepts exact hex values for ANSI swatches.
+
+A selected profile supplies text, background and cursor colors. Selection
+and ANSI overrides stay independent of the profile. Disabling terminal
+colors disables both ANSI rows and retains the overrides. Save returns to
+Colors and focuses an invalid hex field so it can be corrected in place.
+[Java Normal](target/verification/20261201-settings-colors/java-normal/colors.png) · [Java Primer Light](target/verification/20261201-settings-colors/java-light/colors.png) · [Native Colors settings](src/workspace/settings_window/color_settings.rs)
+
+Apple Silicon verified the reference sizes and the compact 620 × 450
+form. The invalid text color could be corrected after Save returned
+focus to it from another section. The compact profile selection, selection
+color, cursor blink and custom Bright Red override survived restart.
+All 154 Settings tests and two shared custom color tests passed.
+[Native Colors verification](PORTING-PARITY.md#december-1-terminal-colors-settings)
 
 #### Other Settings pages
 

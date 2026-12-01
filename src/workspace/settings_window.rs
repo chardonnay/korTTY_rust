@@ -2158,6 +2158,12 @@ impl Workspace {
             Message::Color(_, edit) if dialog.section == Section::Colors => {
                 let selected = dialog.draft.preferences.themes.selected();
                 dialog.colors.update(&mut dialog.draft.preferences, edit);
+                if let Some(crate::connection_window::color_picker::Target::Terminal(channel)) =
+                    dialog.palette.active_target()
+                    && channel.palette_color(&dialog.draft.preferences).is_none()
+                {
+                    dialog.palette.close();
+                }
                 let themes = &dialog.draft.preferences.themes;
                 if themes.apply_font && themes.selected() != selected && themes.selected().is_some()
                 {
@@ -3288,12 +3294,15 @@ impl Workspace {
             dialog.problem = Some("Finish or cancel the theme edit before saving Settings.".into());
             return Task::none();
         }
-        if !dialog.colors.valid() {
-            dialog.section = Section::Colors;
-            dialog.search.clear();
-            dialog.revealed = None;
+        if let Some(channel) = dialog.colors.first_invalid() {
+            let reveal = dialog.reveal_result(Setting::Colors);
             dialog.problem = Some("Enter terminal colors as #RRGGBB.".into());
-            return Task::none();
+            if matches!(channel, color_settings::Channel::Ansi(_)) {
+                return reveal.chain(dialog.palette.focus_trigger(
+                    crate::connection_window::color_picker::Target::Terminal(channel),
+                ));
+            }
+            return reveal;
         }
         if !dialog
             .export
@@ -3954,17 +3963,7 @@ impl Workspace {
             super::ui_font_scale::ratio(self.window_settings.appearance, self.ui_display_size);
         let page = match dialog.section {
             Section::Font => font_settings_page(dialog, ui_scale),
-            Section::Colors => highlighted(
-                dialog,
-                Setting::Colors,
-                dialog
-                    .colors
-                    .view(
-                        &dialog.draft.preferences,
-                        dialog.input_target(Setting::Colors, true),
-                    )
-                    .map(move |edit| msg(Message::Color(id, edit))),
-            ),
+            Section::Colors => highlighted(dialog, Setting::Colors, color_settings::view(dialog)),
             Section::Themes => highlighted(
                 dialog,
                 Setting::Themes,
@@ -4176,7 +4175,7 @@ impl Workspace {
             Message::SearchClear(id)
         } else {
             match dialog.section {
-                Section::Export | Section::Editor | Section::SnippetEditor => {
+                Section::Colors | Section::Export | Section::Editor | Section::SnippetEditor => {
                     if let Some(close) = dialog.dismiss_palette() {
                         return close;
                     }
@@ -5321,6 +5320,7 @@ mod tests {
 
     #[test]
     fn colors_validate_and_commit_profile_overrides_and_palette_in_one_save() {
+        use crate::connection_window::color_picker::AnsiSlot;
         use crate::terminal_theme::{Id, Preset, Rgb};
         use color_settings::{Channel, Edit};
 
@@ -5333,19 +5333,23 @@ mod tests {
             id,
             Edit::Rgb(Channel::Foreground, "invalid".into()),
         ));
+        let _ = workspace.update_settings(Message::Section(id, Section::Editor));
         let _ = workspace.save_settings_to(id, |_| panic!("invalid Colors reached persistence"));
         assert!(workspace.window_settings.colors.is_default());
-        assert!(workspace.settings.0.as_ref().unwrap().problem.is_some());
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert!(dialog.problem.is_some());
+        assert_eq!(dialog.revealed, Some(Setting::Colors));
 
         let profile = Id::BuiltIn(Preset::Dark);
+        let bright_red = Channel::Ansi(AnsiSlot::new(9).unwrap());
         for edit in [
             Edit::Rgb(Channel::Foreground, "#102030".into()),
             Edit::Rgb(Channel::Selection, "#4080C0".into()),
-            Edit::Rgb(Channel::Ansi(9), "#65AC32".into()),
+            Edit::Rgb(bright_red, "#65AC32".into()),
             Edit::CursorBlink(false),
             Edit::Profile(Some(profile)),
             Edit::EnableSgr(false),
-            Edit::Rgb(Channel::Ansi(9), "#123456".into()),
+            Edit::Rgb(bright_red, "#123456".into()),
         ] {
             let _ = workspace.update_settings(Message::Color(id, edit));
         }

@@ -1,6 +1,7 @@
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::{Element, Size, Task, window};
 
+use crate::connection_window::color_picker::TerminalColor;
 use crate::connection_window::{color_picker, custom_color};
 use crate::terminal_theme::Rgb;
 use crate::workspace::dialog_placement::escape::on_key_press;
@@ -15,11 +16,19 @@ pub(super) struct CustomColor {
 impl CustomColor {
     pub(super) fn title(&self) -> &'static str {
         match self.editor.target() {
-            color_picker::Target::EditorCursor | color_picker::Target::SnippetCursor => {
-                "Custom Cursor Color"
+            color_picker::Target::EditorCursor
+            | color_picker::Target::SnippetCursor
+            | color_picker::Target::Terminal(TerminalColor::Cursor) => "Custom Cursor Color",
+            color_picker::Target::SnippetForeground
+            | color_picker::Target::Terminal(TerminalColor::Foreground) => {
+                "Custom Foreground Color"
             }
-            color_picker::Target::SnippetForeground => "Custom Foreground Color",
-            color_picker::Target::SnippetBackground => "Custom Background Color",
+            color_picker::Target::SnippetBackground
+            | color_picker::Target::Terminal(TerminalColor::Background) => {
+                "Custom Background Color"
+            }
+            color_picker::Target::Terminal(TerminalColor::Selection) => "Custom Selection Color",
+            color_picker::Target::Terminal(TerminalColor::Ansi(_)) => "Custom ANSI Color",
             _ => "Custom Watermark Color",
         }
     }
@@ -63,6 +72,9 @@ impl Dialog {
                 settings.snippet_editor_caret().color,
                 DialogKind::SnippetColor,
             )),
+            (Section::Colors, Target::Terminal(channel)) => channel
+                .palette_color(settings)
+                .map(|color| (color, DialogKind::TerminalColor)),
             _ => None,
         }
     }
@@ -76,6 +88,10 @@ impl Dialog {
             (Target::EditorCursor, Some(color)) => {
                 self.draft.preferences.editor_caret.color = color;
                 self.editor_cursor_color_input = None;
+            }
+            (Target::Terminal(channel), Some(color)) => {
+                self.colors
+                    .select_color(&mut self.draft.preferences, channel, color);
             }
             _ => {
                 let Some(channel) = snippet_editor_settings::Color::from_target(target) else {
