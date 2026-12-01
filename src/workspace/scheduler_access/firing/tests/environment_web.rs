@@ -1,6 +1,6 @@
 use super::proposal_web::{
-    research_input, research_request, unattended_workspace_for_probe, write_lm_message,
-    write_research_json,
+    research_input, research_request, running_control, running_web_focus,
+    unattended_workspace_for_probe, write_lm_message, write_research_json,
 };
 use super::*;
 use crate::job_executor::agent::{Resend, probe_fixture};
@@ -270,6 +270,27 @@ fn later_swarm_round_requires_query_and_excerpt_reviews() {
     );
     let _ = workspace.update_firing(Event(Progress::Generated(research.clone(), result)));
     assert!(workspace.swarm_round_web_request(&research).is_some());
+    let tree = running_web_focus(
+        &workspace,
+        view,
+        workspace.focus_opened_running_web(view),
+        "Web search query",
+    );
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.label()
+            .is_some_and(|label| label.contains("· round 2"))
+    }));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Target 1 · 127.0.0.1"))
+    );
+    assert!(
+        !tree
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Read a webpage"))
+    );
     assert_no_connection(&model);
     let update = |workspace: &mut Workspace, revision, message| {
         workspace.update_firing_web(WebEvent::Round(RoundEvent::View(
@@ -291,7 +312,8 @@ fn later_swarm_round_requires_query_and_excerpt_reviews() {
     let _ = update(&mut workspace, 0, web::Message::Review);
     let _ = update(&mut workspace, 0, web::Message::Send);
     assert_no_connection(&model);
-    let task = update(&mut workspace, 1, web::Message::Send);
+    let send = running_control(&workspace, view, "Send search");
+    let task = workspace.update_firing_web(send);
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
     let Some(Action::Output(Message::ScheduledFiringWeb(WebEvent::Round(RoundEvent::Authorize(
         ticket,
@@ -343,7 +365,8 @@ fn later_swarm_round_requires_query_and_excerpt_reviews() {
     let _ = update(&mut workspace, 2, web::Message::Include);
     assert!(workspace.swarm_round_web_request(&research).is_some());
     assert_no_connection(&model);
-    let task = update(&mut workspace, 3, web::Message::Include);
+    let include = running_control(&workspace, view, "Use excerpts in next AI review");
+    let task = workspace.update_firing_web(include);
     let (resumed, result) = run_swarm_decision(
         &mut workspace,
         task,
@@ -383,7 +406,11 @@ fn later_swarm_round_requires_query_and_excerpt_reviews() {
     );
     let _ = workspace.update_firing(Event(Progress::Generated(skip.clone(), result)));
     assert_no_connection(&model);
-    let task = workspace.update_firing_web(WebEvent::Round(RoundEvent::Skip(skip, 0)));
+    let skip_lookup = running_control(&workspace, view, "Skip lookup");
+    assert!(
+        matches!(&skip_lookup, WebEvent::Round(RoundEvent::Skip(ticket, 0)) if *ticket == skip)
+    );
+    let task = workspace.update_firing_web(skip_lookup);
     let (completed, result) = run_swarm_decision(
         &mut workspace,
         task,
@@ -480,7 +507,8 @@ fn later_swarm_round_reviews_an_exact_page_and_its_excerpts() {
     let _ = update(&mut workspace, 0, web::Message::Review);
     let _ = update(&mut workspace, 0, web::Message::Send);
     assert_no_connection(&mcp);
-    let task = update(&mut workspace, 1, web::Message::Send);
+    let send = running_control(&workspace, view, "Request page");
+    let task = workspace.update_firing_web(send);
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
     let mut page_nonce = None;
     for method in ["initialize", "notifications/initialized", "tools/call"] {
@@ -520,7 +548,8 @@ fn later_swarm_round_reviews_an_exact_page_and_its_excerpts() {
     let _ = update(&mut workspace, 2, web::Message::Include);
     assert!(workspace.swarm_round_web_request(&research).is_some());
     assert_no_connection(&model);
-    let task = update(&mut workspace, 3, web::Message::Include);
+    let include = running_control(&workspace, view, "Use excerpts in next AI review");
+    let task = workspace.update_firing_web(include);
     let (completed, result) = run_swarm_decision(
         &mut workspace,
         task,
@@ -642,22 +671,23 @@ fn approve_research(
         view,
         SchedulerMessage::EditUnattendedWebTopic(ticket.clone(), TOPIC.into()),
     );
-    let _ = workspace.update_scheduler(
+    super::proposal_web::select_web_option(
+        workspace,
         view,
-        SchedulerMessage::EditUnattendedWebEnvironment(ticket.clone(), true),
+        "Search once for each target after its SSH probe",
     );
     if matches!(research, ResearchReview::Search | ResearchReview::Page) {
-        let ticket = review_ticket(workspace);
-        let _ = workspace.update_scheduler(
+        super::proposal_web::select_web_option(
+            workspace,
             view,
-            SchedulerMessage::EditUnattendedWebRounds(ticket, true),
+            "Allow reviewed web searches after command batches",
         );
     }
     if matches!(research, ResearchReview::Page) {
-        let ticket = review_ticket(workspace);
-        let _ = workspace.update_scheduler(
+        super::proposal_web::select_web_option(
+            workspace,
             view,
-            SchedulerMessage::EditUnattendedWebRoundPages(ticket, true),
+            "Allow reviewed webpage requests in these rounds",
         );
     }
     let ticket = review_ticket(workspace);

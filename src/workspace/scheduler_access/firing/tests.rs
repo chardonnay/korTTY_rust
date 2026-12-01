@@ -20,6 +20,7 @@ use crate::ssh_dialog::LoginTarget;
 use crate::vault_window::VaultWindow;
 
 mod environment_web;
+mod knowledge;
 #[cfg(all(debug_assertions, feature = "dialog-preview"))]
 mod model_web;
 #[cfg(unix)]
@@ -120,12 +121,16 @@ fn scheduled_agent_firings_wait_for_exact_review_and_finish_once() {
     workspace.scheduler_views.insert(id, view);
     workspace.set_test_ai_configuration(Configuration::load_fixture_from(&root).unwrap());
     let _ = workspace.update_scheduler(id, SchedulerMessage::Page(Page::Action));
-    let _ = workspace.update_scheduler(id, SchedulerMessage::ReviewAgent);
+    let focus = workspace.update_scheduler(id, SchedulerMessage::ReviewAgent);
     let request_ticket = workspace.scheduler_views[&id]
         .firing_review_ticket()
         .unwrap()
         .to_owned();
-    let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveAgent);
+    let instance = workspace.scheduler_views[&id]
+        .agent_review_instance()
+        .unwrap();
+    let (old_button, _, _) = action_review_input(&workspace, id, focus, None);
+    let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveAgent(instance));
     assert_eq!(
         workspace.scheduler_views[&id].firing_review_ticket(),
         Some(request_ticket.as_str())
@@ -142,18 +147,38 @@ fn scheduled_agent_firings_wait_for_exact_review_and_finish_once() {
     );
     assert!(!workspace.scheduler_views[&id].dirty());
     connections.save(saved.clone()).unwrap();
-    let _ = workspace.update_scheduler(id, SchedulerMessage::ReviewAgent);
+    let focus = workspace.update_scheduler(id, SchedulerMessage::ReviewAgent);
+    let (_, cache, approval) = action_review_input(&workspace, id, focus, Some(old_button));
     let current_ticket = workspace.scheduler_views[&id]
         .firing_review_ticket()
         .unwrap()
         .to_owned();
     assert_ne!(request_ticket, current_ticket);
+    let _ = workspace.update_scheduler(id, SchedulerMessage::DiscardAgentReview(instance));
+    let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveAgent(instance));
     let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveFiringRequest(request_ticket));
     assert_eq!(
         workspace.scheduler_views[&id].firing_review_ticket(),
         Some(current_ticket.as_str())
     );
-    let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveFiringRequest(current_ticket));
+    let focus = workspace.update_scheduler(id, approval);
+    use iced::{Font, Renderer, Size};
+    use iced_runtime::{UserInterface, accessibility::Snapshot};
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = UserInterface::build(
+        workspace.scheduler_view(id).unwrap(),
+        Size::new(700.0, 440.0),
+        cache,
+        &mut renderer,
+    );
+    crate::settings_search::test_input::apply(&mut ui, &renderer, focus);
+    let mut snapshot = Snapshot::default();
+    ui.operate(&renderer, &mut snapshot);
+    let tree = snapshot.finish("JobScheduler", 1.0);
+    assert!(tree.nodes.iter().any(|(node_id, node)| {
+        *node_id == tree.focus && node.label() == Some("Review AI workflow…")
+    }));
+    drop(ui);
     let _ = workspace.update_scheduler(id, SchedulerMessage::Save);
     drop(workspace.scheduler.take());
     let mut scheduler = SchedulerWindow::open(jobs.clone()).unwrap();
@@ -180,15 +205,15 @@ fn scheduled_agent_firings_wait_for_exact_review_and_finish_once() {
             .contains(MASKED_SKILL)
     );
     assert_eq!(first_review.proposal().unwrap()[0].command, "pwd -P");
-    select(&mut workspace, id, &first);
-    let _ = workspace.update_scheduler(id, SchedulerMessage::RejectRunProposal(first.clone()));
+    let (old_approval, rejection) = review_from_journal(&mut workspace, id, &first, "pwd -P", None);
+    let _ = workspace.update_scheduler(id, rejection);
     assert_finished(&jobs, &first, RunOutcome::Cancelled, 1);
     let _ = workspace.update_scheduler(id, SchedulerMessage::RejectRunProposal(first.clone()));
     assert_finished(&jobs, &first, RunOutcome::Cancelled, 1);
 
     let second = generate(&mut workspace, id, &model, &ssh, reference.id, "id -un");
     assert_ne!(first, second);
-    select(&mut workspace, id, &second);
+    let _ = review_from_journal(&mut workspace, id, &second, "id -un", Some(old_approval));
     let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveRunProposal(first));
     let scheduler = workspace.scheduler.as_ref().unwrap();
     assert_eq!(
@@ -566,6 +591,289 @@ fn select(workspace: &mut Workspace, id: window::Id, ticket: &Ticket) {
             .unwrap()
             .can_decide_proposal(&workspace.scheduler_views[&id], ticket)
     );
+}
+
+fn action_review_input(
+    workspace: &Workspace,
+    surface: window::Id,
+    focus: iced::Task<Message>,
+    previous: Option<iced_runtime::accessibility::NodeId>,
+) -> (
+    iced_runtime::accessibility::NodeId,
+    iced_runtime::user_interface::Cache,
+    SchedulerMessage,
+) {
+    use crate::settings_search::test_input;
+    use iced::keyboard::{Key, key::Named};
+    use iced::{Font, Renderer, Size};
+    use iced_runtime::accessibility::{Action, ActionRequest, Dispatch, Role, Snapshot, TreeId};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = UserInterface::build(
+        workspace.scheduler_view(surface).unwrap(),
+        Size::new(700.0, 440.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, focus);
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>| {
+        let mut operation = Snapshot::default();
+        ui.operate(&renderer, &mut operation);
+        operation.finish("JobScheduler", 1.0)
+    };
+    let tree = snapshot(&mut ui);
+    let find = |label| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let (heading, title) = find("Review scheduled AI Agent proposal requests");
+    assert_eq!(title.role(), Role::Heading);
+    assert_eq!(tree.focus, *heading);
+    let _ = find("AI profile · Scheduled fixture model · fixture:local");
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.label()
+            .is_some_and(|label| label.contains("Inspect the fixture containing ***"))
+    }));
+    assert!(!tree.nodes.iter().any(|(_, node)| {
+        node.role() == Role::Label && node.label().is_some_and(|label| label.contains(PASSWORD))
+    }));
+    let (discard, discard_node) = find("Discard review");
+    let (approve, approval_node) = find("Approve model requests");
+    assert!(discard_node.supports_action(Action::Click));
+    assert!(approval_node.supports_action(Action::Click));
+    if let Some(old) = previous {
+        assert_ne!(old, *approve);
+        let mut stale = Dispatch::new(ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node: old,
+            action: Action::Click,
+            data: None,
+        });
+        ui.operate(&renderer, &mut stale);
+        assert!(!stale.finish().0);
+    }
+    let view = &workspace.scheduler_views[&surface];
+    test_input::apply(&mut ui, &renderer, view.traverse(false));
+    assert_eq!(snapshot(&mut ui).focus, *discard);
+    let mut focused = snapshot(&mut ui);
+    for _ in 0..6 {
+        test_input::apply(&mut ui, &renderer, view.traverse(false));
+        focused = snapshot(&mut ui);
+        if focused.focus == *approve {
+            break;
+        }
+    }
+    assert_eq!(focused.focus, *approve);
+    assert!(focused.nodes.iter().any(|(id, node)| {
+        id == approve && node.bounds().is_some_and(|bounds| bounds.height() > 0.0)
+    }));
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    let [Message::Scheduler(owner, approval @ SchedulerMessage::ApproveFiringRequest(ticket))] =
+        messages.as_slice()
+    else {
+        panic!("Enter must submit the exact displayed model review");
+    };
+    assert_eq!(*owner, surface);
+    assert_eq!(view.firing_review_ticket(), Some(ticket.as_str()));
+    (*approve, ui.into_cache(), approval.clone())
+}
+
+fn review_from_journal(
+    workspace: &mut Workspace,
+    surface: window::Id,
+    ticket: &Ticket,
+    command: &str,
+    previous_approval: Option<iced_runtime::accessibility::NodeId>,
+) -> (iced_runtime::accessibility::NodeId, SchedulerMessage) {
+    use crate::settings_search::test_input;
+    use iced::advanced::widget::{Id, Operation, operation::Focusable};
+    use iced::keyboard::{Key, key::Named};
+    use iced::{Font, Rectangle, Renderer, Size};
+    use iced_runtime::accessibility::{
+        Action, ActionRequest, Dispatch, NativeFocus, NodeId, Role, Snapshot, TreeId, TreeUpdate,
+    };
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[derive(Default)]
+    struct FocusedBounds(Option<Rectangle>);
+
+    impl Operation for FocusedBounds {
+        fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+            visit(self);
+        }
+
+        fn focusable(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
+            if state.is_focused() {
+                self.0 = Some(bounds);
+            }
+        }
+    }
+
+    fn find<'a>(
+        tree: &'a TreeUpdate,
+        label: &str,
+    ) -> (NodeId, &'a iced_runtime::accessibility::Node) {
+        tree.nodes
+            .iter()
+            .find_map(|(id, node)| {
+                node.label()
+                    .is_some_and(|name| name.starts_with(label))
+                    .then_some((*id, node))
+            })
+            .unwrap_or_else(|| panic!("missing {label}"))
+    }
+
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let size = Size::new(560.0, 320.0);
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut operation = Snapshot::default();
+        ui.operate(renderer, &mut operation);
+        operation.finish("JobScheduler", 1.0)
+    };
+    let assert_revealed = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                           renderer: &Renderer,
+                           tree: &TreeUpdate,
+                           label: &str| {
+        let mut operation = FocusedBounds::default();
+        ui.operate(renderer, &mut operation);
+        let widget = operation.0.expect("focused decision widget bounds");
+        let exposed = find(tree, label)
+            .1
+            .bounds()
+            .expect("visible decision bounds");
+        assert!(
+            exposed.height() >= f64::from(widget.height) - 1.0,
+            "{label}: native bounds {exposed:?}, widget bounds {widget:?}"
+        );
+    };
+    let dispatch = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer,
+                    id,
+                    action| {
+        let mut operation = Dispatch::new(ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node: id,
+            action,
+            data: None,
+        });
+        ui.operate(renderer, &mut operation);
+        operation.finish()
+    };
+    let mut ui = UserInterface::build(
+        workspace.scheduler_view(surface).unwrap(),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    let tree = snapshot(&mut ui, &renderer);
+    let (review, review_node) = find(&tree, "Review Review every start");
+    assert!(review_node.supports_action(Action::Click));
+    let (matched, focus) = dispatch(&mut ui, &renderer, review, Action::Focus);
+    assert!(matched);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced_runtime::task::effect(iced_runtime::Action::widget(NativeFocus::new(
+            focus.unwrap(),
+        ))),
+    );
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    let [Message::Scheduler(owner, SchedulerMessage::SelectActiveRun(run))] = messages.as_slice()
+    else {
+        panic!("Enter must open the active run's review")
+    };
+    assert_eq!((*owner, *run), (surface, ticket.run()));
+    let cache = ui.into_cache();
+    let focus = workspace.update_scheduler(surface, SchedulerMessage::SelectActiveRun(*run));
+    let mut ui = UserInterface::build(
+        workspace.scheduler_view(surface).unwrap(),
+        size,
+        cache,
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, focus);
+    let tree = snapshot(&mut ui, &renderer);
+    let (heading, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == Role::Heading && node.label() == Some("Review every start")
+        })
+        .expect("review heading");
+    assert_eq!(tree.focus, *heading);
+    let (_, target) = find(&tree, "Target 1 of 1 · fixture@127.0.0.1:");
+    assert_eq!(target.role(), Role::Group);
+    let (exact, exact_node) = find(&tree, command);
+    assert_eq!(exact_node.value(), Some(command));
+    let (invocation, invocation_node) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.value()
+                .is_some_and(|value| value.starts_with("cd ") && value.contains(command))
+        })
+        .expect("exact reviewed SSH invocation");
+    assert_eq!(invocation_node.role(), Role::Label);
+    let (approve, approval_node) = find(&tree, "Approve this run, Target 1 of 1");
+    let (reject, rejection_node) = find(&tree, "Reject this run, Target 1 of 1");
+    assert!(target.children().ends_with(&[approve, reject]));
+    assert!(target.children().contains(&exact));
+    assert!(target.children().contains(invocation));
+    assert!(
+        approval_node.supports_action(Action::Click)
+            && rejection_node.supports_action(Action::Click)
+    );
+    if let Some(previous) = previous_approval {
+        assert_ne!(previous, approve);
+        assert!(!dispatch(&mut ui, &renderer, previous, Action::Click).0);
+    }
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.scheduler_views[&surface].traverse(false),
+    );
+    let tree = snapshot(&mut ui, &renderer);
+    assert_eq!(tree.focus, approve);
+    assert_revealed(&mut ui, &renderer, &tree, "Approve this run");
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+    assert!(matches!(messages.as_slice(),
+        [Message::Scheduler(owner, SchedulerMessage::ApproveRunProposal(active))]
+            if *owner == surface && active == ticket));
+
+    let (matched, focus) = dispatch(&mut ui, &renderer, reject, Action::Focus);
+    assert!(matched);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced_runtime::task::effect(iced_runtime::Action::widget(NativeFocus::new(
+            focus.unwrap(),
+        ))),
+    );
+    let tree = snapshot(&mut ui, &renderer);
+    assert_eq!(tree.focus, reject);
+    assert_revealed(&mut ui, &renderer, &tree, "Reject this run");
+    assert!(dispatch(&mut ui, &renderer, reject, Action::Click).0);
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[iced::Event::Window(iced::window::Event::RedrawRequested(
+            Instant::now(),
+        ))],
+        iced::mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut messages,
+    );
+    let [Message::Scheduler(owner, message @ SchedulerMessage::RejectRunProposal(actual))] =
+        messages.as_slice()
+    else {
+        panic!("click must reject the selected proposal")
+    };
+    assert_eq!((*owner, actual), (surface, ticket));
+    (approve, message.clone())
 }
 
 fn assert_finished(jobs: &Path, ticket: &Ticket, outcome: RunOutcome, count: usize) {

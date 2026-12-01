@@ -3098,10 +3098,7 @@ fn emulate(
                         .as_ref()
                         .and_then(|state| state.lock().ok()?.journal_prompt())
                         .map(|prompt| prompt.id);
-                    journal.command(terminal, command, prompt);
-                    shared
-                        .journal_input
-                        .store(journal.captures_input(), Ordering::Release);
+                    journal.command(terminal, command, prompt, &shared.journal_input);
                 }
                 Event::RecordingActivity { generation, at } => recording.activity(generation, at),
                 Event::SerialNotice(notice) => {

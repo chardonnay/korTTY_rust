@@ -22,6 +22,7 @@ pub(crate) fn on_key_press<'a, Message: 'a>(
         content,
         action: move |key: &Key, modifiers| action(key, modifiers).map(KeyAction::Publish),
         after_children: false,
+        focus_reveal: None,
     })
 }
 
@@ -34,18 +35,21 @@ pub(crate) fn on_unhandled_key_press<'a, Message: 'a>(
         content,
         action: move |key: &Key, modifiers| action(key, modifiers).map(KeyAction::Publish),
         after_children: true,
+        focus_reveal: None,
     })
 }
 
 /// Apply focus operations before another key in the same input batch is handled.
 pub(crate) fn on_key_operations<'a, Message: 'a>(
     content: Element<'a, Message>,
+    focus_reveal: iced_runtime::accessibility::FocusReveal,
     action: impl Fn(&Key, Modifiers) -> Option<Vec<Box<dyn Operation>>> + 'a,
 ) -> Element<'a, Message> {
     Element::new(KeyPress {
         content,
         action: move |key: &Key, modifiers| action(key, modifiers).map(KeyAction::Operations),
         after_children: false,
+        focus_reveal: Some(focus_reveal),
     })
 }
 
@@ -60,6 +64,7 @@ struct KeyPress<'a, Message, Action> {
     content: Element<'a, Message>,
     action: Action,
     after_children: bool,
+    focus_reveal: Option<iced_runtime::accessibility::FocusReveal>,
 }
 
 impl<Message, Action: Fn(&Key, Modifiers) -> Option<KeyAction<Message>>>
@@ -105,9 +110,16 @@ impl<Message, Action: Fn(&Key, Modifiers) -> Option<KeyAction<Message>>>
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.content
-            .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+        let mut visit = |operation: &mut dyn Operation| {
+            self.content
+                .as_widget_mut()
+                .operate(tree, layout, renderer, operation);
+        };
+        if let Some(reveal) = &self.focus_reveal {
+            reveal.operate(operation, layout.bounds(), &mut visit);
+        } else {
+            visit(operation);
+        }
     }
 
     fn update(

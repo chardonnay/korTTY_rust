@@ -36,6 +36,29 @@ class HpReferenceReplayTest {
     }
 
     @Test
+    void hp70092PrivateModesUseTheFirstParameter() throws IOException {
+        var fixtures = Path.of(System.getProperty("hp.reference.fixtures"));
+        var streams = Files.readAllLines(fixtures.resolve("hp70092-private-modes.tsv"));
+        var expected = fixtures.resolve("hp70092-private-modes.after.txt");
+        var capture = new StringBuilder();
+        for (String stream : streams) {
+            var fields = stream.split("\t", 2);
+            var input = new StringBuilder("\033)");
+            for (var command : fields[1].split(",")) {
+                input.append("\033[?").append(command);
+            }
+            input.append("0123456789abXY\033[6n");
+            var replay = replay(EmulationType.HP700_92, input.toString());
+            capture.append(fields[0]).append(" visible=").append(replay.display().cursorVisible)
+                    .append(' ').append(captureCursor(replay)).append('\n');
+        }
+        if (Boolean.getBoolean("hp.reference.record")) {
+            Files.writeString(expected, capture);
+        }
+        assertEquals(Files.readString(expected).replace("\r\n", "\n"), capture.toString());
+    }
+
+    @Test
     void modifiedArrowsUseThePlatformBindingsOnBothProfiles() throws IOException {
         var fixtures = Path.of(System.getProperty("hp.reference.fixtures"));
         var streams = Files.readAllLines(fixtures.resolve("hp-modified-arrows.tsv"));
@@ -259,7 +282,21 @@ class HpReferenceReplayTest {
         Files.writeString(fixtures.resolve(name + ".after.txt"), capture);
     }
 
-    private record Replay(TerminalTextBuffer buffer, SithTerminal terminal, Emulator emulator, byte[] responses) {}
+    private static final class ReplayDisplay extends BackBufferDisplay {
+        private boolean cursorVisible = true;
+
+        ReplayDisplay(TerminalTextBuffer buffer) {
+            super(buffer);
+        }
+
+        @Override
+        public void setCursorVisible(boolean visible) {
+            cursorVisible = visible;
+        }
+    }
+
+    private record Replay(TerminalTextBuffer buffer, SithTerminal terminal, Emulator emulator,
+                          byte[] responses, ReplayDisplay display) {}
 
     private static Replay replay(EmulationType profile, String input) throws IOException {
         return replay(profile, input, 4);
@@ -268,7 +305,8 @@ class HpReferenceReplayTest {
     private static Replay replay(EmulationType profile, String input, int rows) throws IOException {
         var style = new StyleState();
         var buffer = new TerminalTextBuffer(12, rows, style);
-        var terminal = new SithTerminal(new BackBufferDisplay(buffer), buffer, style);
+        var display = new ReplayDisplay(buffer);
+        var terminal = new SithTerminal(display, buffer, style);
         var responses = new ByteArrayOutputStream();
         // Test double that records terminal replies without a transport.
         terminal.setTerminalOutput(new TerminalOutputStream() {
@@ -291,6 +329,6 @@ class HpReferenceReplayTest {
             emulator.next();
         }
 
-        return new Replay(buffer, terminal, emulator, responses.toByteArray());
+        return new Replay(buffer, terminal, emulator, responses.toByteArray(), display);
     }
 }

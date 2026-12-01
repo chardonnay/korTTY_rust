@@ -132,6 +132,7 @@ pub struct Node {
     shape: NodeShape,
     tone: NodeTone,
     source_range: Option<SourceRange>,
+    pub(crate) architecture_group: Option<String>,
     pub(crate) members: Vec<Member>,
 }
 
@@ -162,6 +163,7 @@ impl Node {
             shape,
             tone: NodeTone::Neutral,
             source_range: None,
+            architecture_group: None,
             members: Vec::new(),
         })
     }
@@ -336,6 +338,14 @@ pub struct Diagram {
     pub(crate) nodes: Vec<Node>,
     edges: Vec<Edge>,
     pub(crate) sequence: Option<crate::sequence::Sequence>,
+    pub(crate) architecture_groups: Vec<ArchitectureGroup>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ArchitectureGroup {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) source_range: SourceRange,
 }
 
 impl Diagram {
@@ -371,6 +381,34 @@ impl Diagram {
         self.direction
     }
 
+    /// Returns the number of top-level architecture groups.
+    pub fn architecture_group_count(&self) -> usize {
+        self.architecture_groups.len()
+    }
+
+    pub(crate) fn add_architecture_group(
+        &mut self,
+        group: ArchitectureGroup,
+    ) -> Result<(), DiagramError> {
+        validate_id(&group.id)?;
+        validate_label(&group.label)?;
+        self.check_node_slot(&group.id)?;
+        self.architecture_groups.push(group);
+        Ok(())
+    }
+
+    fn check_node_slot(&self, id: &str) -> Result<(), DiagramError> {
+        if self.nodes.len() + self.architecture_groups.len() == MAX_NODES {
+            return Err(DiagramError::TooManyNodes);
+        }
+        if self.node_index(id).is_some()
+            || self.architecture_groups.iter().any(|group| group.id == id)
+        {
+            return Err(DiagramError::DuplicateNode(id.to_owned()));
+        }
+        Ok(())
+    }
+
     /// Adds a node.
     ///
     /// # Errors
@@ -380,12 +418,7 @@ impl Diagram {
         if self.sequence.is_some() {
             return Err(DiagramError::FixedTimeline);
         }
-        if self.nodes.len() == MAX_NODES {
-            return Err(DiagramError::TooManyNodes);
-        }
-        if self.node_index(node.id()).is_some() {
-            return Err(DiagramError::DuplicateNode(node.id));
-        }
+        self.check_node_slot(node.id())?;
         self.nodes.push(node);
         Ok(())
     }

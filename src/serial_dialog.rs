@@ -1,16 +1,19 @@
+use std::borrow::Borrow;
 use std::fmt;
 use std::path::PathBuf;
 
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+    Id, PickList, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
+use iced_runtime::accessibility::{NodeId, Role};
 use kortty_terminal::{TerminalProfile, TextEncoding};
 
 use crate::session::{
     SerialConnection, SerialFlowControl, SerialLineEnding, SerialParity, SerialSettings,
     SerialStopBits, available_serial_ports,
 };
+use crate::workspace::dialog_design::{accessibility, keyboard_table};
 
 const BAUD_RATES: [u32; 12] = [
     300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600,
@@ -59,6 +62,60 @@ fn current<T: Copy + PartialEq>(options: &[Choice<T>], value: T) -> Option<Choic
     options.iter().copied().find(|choice| choice.0 == value)
 }
 
+#[derive(Clone, Copy)]
+enum ProtocolPicker {
+    Port,
+    Rate,
+    DataBits,
+    Parity,
+    StopBits,
+    Flow,
+    LineEnding,
+}
+
+impl ProtocolPicker {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Port => "Detected serial ports",
+            Self::Rate => "Common baud rates",
+            Self::DataBits => "Data bits",
+            Self::Parity => "Parity",
+            Self::StopBits => "Stop bits",
+            Self::Flow => "Flow control",
+            Self::LineEnding => "Enter sends",
+        }
+    }
+
+    fn node(self) -> u64 {
+        (16 + self as u64) << 32
+    }
+
+    fn bind<'a, T, L, V>(
+        self,
+        picker: PickList<'a, T, L, V, Message>,
+    ) -> PickList<'a, T, L, V, Message>
+    where
+        T: Clone + ToString + PartialEq,
+        L: Borrow<[T]> + 'a,
+        V: Borrow<T> + 'a,
+    {
+        let node = self.node();
+        picker.accessibility(
+            NodeId(node),
+            self.label(),
+            NodeId(node + 1),
+            NodeId(node + 2),
+        )
+    }
+
+    fn disabled<'a>(self, content: Element<'a, Message>, value: &str) -> Element<'a, Message> {
+        let mut node = accessibility::named(Role::ComboBox, self.label());
+        node.set_value(value);
+        node.set_disabled();
+        iced_runtime::accessibility::control(content, NodeId(self.node()), node, None, |_| None)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Focus(iced::widget::Id),
@@ -91,6 +148,9 @@ pub struct SerialDialog {
     scanning: bool,
     scan_error: Option<String>,
     protocol_ids: [iced::widget::Id; 8],
+    device_field: Id,
+    baud_field: Id,
+    line_fields: [Id; 3],
     return_refresh_focus: bool,
 }
 
@@ -106,6 +166,9 @@ impl SerialDialog {
             scanning: false,
             scan_error: None,
             protocol_ids: std::array::from_fn(|_| iced::widget::Id::unique()),
+            device_field: Id::unique(),
+            baud_field: Id::unique(),
+            line_fields: std::array::from_fn(|_| Id::unique()),
             return_refresh_focus: false,
         }
     }
@@ -233,65 +296,98 @@ impl SerialDialog {
     ) -> Element<'_, Message> {
         let settings = self.connection.settings;
         let port_menu: Element<'_, Message> = if enabled {
-            pick_list(
-                self.ports.as_slice(),
-                Some(self.device.clone()),
-                Message::Device,
-            )
-            .show_value(false)
-            .keyboard_navigation(self.protocol_ids[0].clone())
-            .on_open(Message::Focus(self.protocol_ids[0].clone()))
-            .menu_width(350)
-            .width(30)
-            .text_size(13)
-            .into()
-        } else {
-            button(text("▾").size(13))
-                .width(30)
-                .style(crate::workspace::dialog_design::secondary_button)
+            ProtocolPicker::Port
+                .bind(
+                    pick_list(
+                        self.ports.as_slice(),
+                        (!self.device.is_empty()).then(|| self.device.clone()),
+                        Message::Device,
+                    )
+                    .show_value(false)
+                    .keyboard_navigation(self.protocol_ids[0].clone())
+                    .on_open(Message::Focus(self.protocol_ids[0].clone()))
+                    .menu_width(350)
+                    .width(30)
+                    .text_size(13)
+                    .placeholder(if self.ports.is_empty() {
+                        "No ports detected"
+                    } else {
+                        "Choose a detected port"
+                    }),
+                )
                 .into()
+        } else {
+            ProtocolPicker::Port.disabled(
+                button(text("▾").size(13))
+                    .width(30)
+                    .style(crate::workspace::dialog_design::secondary_button)
+                    .into(),
+                &self.device,
+            )
         };
         let baud_menu: Element<'_, Message> = if enabled {
-            pick_list(BAUD_RATES, self.baud.parse::<u32>().ok(), |value| {
-                Message::Baud(value.to_string())
-            })
-            .show_value(false)
-            .keyboard_navigation(self.protocol_ids[1].clone())
-            .on_open(Message::Focus(self.protocol_ids[1].clone()))
-            .menu_width(120)
-            .width(30)
-            .text_size(13)
-            .into()
-        } else {
-            button(text("▾").size(13))
-                .width(30)
-                .style(crate::workspace::dialog_design::secondary_button)
+            ProtocolPicker::Rate
+                .bind(
+                    pick_list(BAUD_RATES, self.baud.parse::<u32>().ok(), |value| {
+                        Message::Baud(value.to_string())
+                    })
+                    .show_value(false)
+                    .keyboard_navigation(self.protocol_ids[1].clone())
+                    .on_open(Message::Focus(self.protocol_ids[1].clone()))
+                    .menu_width(120)
+                    .width(30)
+                    .text_size(13),
+                )
                 .into()
+        } else {
+            ProtocolPicker::Rate.disabled(
+                button(text("▾").size(13))
+                    .width(30)
+                    .style(crate::workspace::dialog_design::secondary_button)
+                    .into(),
+                &self.baud,
+            )
         };
+        let refresh_action = (enabled && !self.scanning).then_some(Message::Refresh);
         let port = row![
             row![
-                text_input("COM3 or /dev/ttyUSB0", &self.device)
-                    .style(crate::workspace::dialog_design::form_input)
-                    .size(13)
-                    .on_input_maybe(enabled.then_some(Message::Device))
-                    .width(Length::Fill),
+                accessibility::text_value(
+                    text_input("COM3 or /dev/ttyUSB0", &self.device)
+                        .id(self.device_field.clone())
+                        .style(crate::workspace::dialog_design::form_input)
+                        .size(13)
+                        .on_input_maybe(enabled.then_some(Message::Device))
+                        .width(Length::Fill)
+                        .into(),
+                    224,
+                    "Serial port",
+                    self.device_field.clone(),
+                    &self.device,
+                    enabled.then_some(Message::Device)
+                ),
                 port_menu
             ]
             .width(Length::Fill),
-            crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button(
-                    text(if self.scanning {
-                        "Scanning…"
-                    } else {
-                        "Refresh"
-                    })
-                    .size(13)
-                )
-                .on_press_maybe((enabled && !self.scanning).then_some(Message::Refresh))
-                .into(),
-                (enabled && !self.scanning).then_some(Message::Refresh),
-                true,
-                Some(self.protocol_ids[7].clone())
+            accessibility::press(
+                keyboard_table::action_with_id(
+                    button(
+                        text(if self.scanning {
+                            "Scanning…"
+                        } else {
+                            "Refresh"
+                        })
+                        .size(13)
+                    )
+                    .on_press_maybe(refresh_action.clone())
+                    .into(),
+                    refresh_action.clone(),
+                    true,
+                    Some(self.protocol_ids[7].clone())
+                ),
+                225,
+                accessibility::named(Role::Button, "Refresh serial ports"),
+                Some(self.protocol_ids[7].clone()),
+                refresh_action
             ),
         ]
         .spacing(8)
@@ -301,15 +397,25 @@ impl SerialDialog {
             Length::Fixed(430.0)
         });
         let rate = row![
-            text_input("Baud rate", &self.baud)
-                .style(crate::workspace::dialog_design::form_input)
-                .size(13)
-                .width(90)
-                .on_input_maybe(enabled.then_some(Message::Baud)),
+            accessibility::text_value(
+                text_input("Baud rate", &self.baud)
+                    .id(self.baud_field.clone())
+                    .style(crate::workspace::dialog_design::form_input)
+                    .size(13)
+                    .width(90)
+                    .on_input_maybe(enabled.then_some(Message::Baud))
+                    .into(),
+                226,
+                "Baud rate",
+                self.baud_field.clone(),
+                &self.baud,
+                enabled.then_some(Message::Baud)
+            ),
             baud_menu
         ];
         let frame = row![
             protocol_choice(
+                ProtocolPicker::DataBits,
                 enabled,
                 [8, 7, 6, 5],
                 Some(settings.data_bits),
@@ -318,6 +424,7 @@ impl SerialDialog {
                 self.protocol_ids[2].clone()
             ),
             protocol_choice(
+                ProtocolPicker::Parity,
                 enabled,
                 PARITIES,
                 current(&PARITIES, settings.parity),
@@ -326,6 +433,7 @@ impl SerialDialog {
                 self.protocol_ids[3].clone()
             ),
             protocol_choice(
+                ProtocolPicker::StopBits,
                 enabled,
                 STOPS,
                 current(&STOPS, settings.stop_bits),
@@ -338,18 +446,24 @@ impl SerialDialog {
         .wrap();
         let lines = row![
             protocol_checkbox(
+                227,
+                self.line_fields[0].clone(),
                 "Raise DTR on connect",
                 settings.assert_dtr,
                 enabled && self.dtr_available(),
                 Message::Dtr
             ),
             protocol_checkbox(
+                228,
+                self.line_fields[1].clone(),
                 "Raise RTS on connect",
                 settings.assert_rts,
                 enabled && self.rts_available(),
                 Message::Rts
             ),
             protocol_checkbox(
+                229,
+                self.line_fields[2].clone(),
                 "Local echo",
                 self.connection.local_echo,
                 enabled,
@@ -371,6 +485,7 @@ impl SerialDialog {
             labeled_width_enabled(
                 "Flow control",
                 protocol_choice(
+                    ProtocolPicker::Flow,
                     enabled,
                     FLOW,
                     current(&FLOW, settings.flow_control),
@@ -384,6 +499,7 @@ impl SerialDialog {
             labeled_width_enabled(
                 "Enter sends",
                 protocol_choice(
+                    ProtocolPicker::LineEnding,
                     enabled,
                     ENDINGS,
                     current(&ENDINGS, self.connection.line_ending),
@@ -587,24 +703,36 @@ impl SerialDialog {
 }
 
 fn protocol_checkbox(
+    node: u64,
+    id: Id,
     label: &'static str,
     checked: bool,
     enabled: bool,
     on_toggle: fn(bool) -> Message,
 ) -> Element<'static, Message> {
-    crate::workspace::dialog_design::keyboard_table::action(
+    let action = enabled.then(|| on_toggle(!checked));
+    let content = keyboard_table::action_with_id(
         checkbox(checked)
             .label(label)
             .text_size(13)
             .style(crate::workspace::dialog_design::form_checkbox)
             .on_toggle_maybe(enabled.then_some(on_toggle))
             .into(),
-        enabled.then(|| on_toggle(!checked)),
+        action.clone(),
         false,
+        Some(id.clone()),
+    );
+    accessibility::press(
+        content,
+        node,
+        accessibility::checked(Role::CheckBox, label, checked),
+        Some(id),
+        action,
     )
 }
 
 fn protocol_choice<'a, T: Clone + PartialEq + fmt::Display + 'a>(
+    semantics: ProtocolPicker,
     enabled: bool,
     options: impl IntoIterator<Item = T>,
     selected: Option<T>,
@@ -613,22 +741,27 @@ fn protocol_choice<'a, T: Clone + PartialEq + fmt::Display + 'a>(
     id: iced::widget::Id,
 ) -> Element<'a, Message> {
     if enabled {
-        pick_list(options.into_iter().collect::<Vec<_>>(), selected, on_select)
-            .width(f32::from(width))
-            .text_size(13)
-            .keyboard_navigation(id.clone())
-            .on_open(Message::Focus(id))
+        semantics
+            .bind(
+                pick_list(options.into_iter().collect::<Vec<_>>(), selected, on_select)
+                    .width(f32::from(width))
+                    .text_size(13)
+                    .keyboard_navigation(id.clone())
+                    .on_open(Message::Focus(id)),
+            )
             .into()
     } else {
-        button(row![
-            text(selected.map_or_else(String::new, |value| value.to_string()))
-                .size(13)
-                .width(Length::Fill),
-            text("▾").size(13)
-        ])
-        .width(f32::from(width))
-        .style(crate::workspace::dialog_design::secondary_button)
-        .into()
+        let value = selected.map_or_else(String::new, |value| value.to_string());
+        semantics.disabled(
+            button(row![
+                text(value.clone()).size(13).width(Length::Fill),
+                text("▾").size(13)
+            ])
+            .width(f32::from(width))
+            .style(crate::workspace::dialog_design::secondary_button)
+            .into(),
+            &value,
+        )
     }
 }
 

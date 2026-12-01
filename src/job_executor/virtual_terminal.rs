@@ -91,7 +91,7 @@ pub(super) fn supervise(
     }
     match screen.finish(drained) {
         Ok(Some(capture)) => {
-            completion.recording = Some(capture.name);
+            completion.recording = Some(kortty_jobs::RunRecordings::Single(capture.name));
             completion.append_detail(&format!(
                 "Virtual terminal: {} × {}, {} saved frames",
                 options.columns, options.rows, capture.frames

@@ -3,7 +3,7 @@ use std::sync::Weak;
 
 use iced::{Size, window};
 
-use super::{Chart, DiagramWindow, ai};
+use super::{Chart, DiagramWindow, SourceMode, ai};
 use crate::snippets::SnippetId;
 use crate::snippets::diagrams::{Family, Saved, Source};
 
@@ -27,7 +27,7 @@ pub(crate) struct Draft {
 
 impl DiagramWindow {
     pub(crate) fn with_snippet_draft(size: Size, ai_allowed: bool, draft: Draft) -> Self {
-        let mut window = Self::with_script(size, ai_allowed, &draft.source.text);
+        let mut window = Self::with_source(size, ai_allowed, &draft.source.text, SourceMode::Shell);
         if let Some(previous) = &draft.previous {
             window.ai.family = match previous.family {
                 Family::LogicalStructure => ai::Family::Flowchart,

@@ -1,4 +1,6 @@
-use super::proposal_web::{unattended_workspace_with_profile, write_research_json};
+use super::proposal_web::{
+    running_control, running_web_focus, unattended_workspace_with_profile, write_research_json,
+};
 use super::*;
 use crate::job_executor::agent::{Resend, probe_fixture};
 use crate::workspace::scheduler_access::firing_web::{
@@ -118,6 +120,32 @@ fn scheduled_tools_require_each_review_and_enforce_the_firing_budget() {
             panic!("Expected the tool proposal for the active firing");
         };
         drop(workspace.update_firing(event));
+        let (field, send) = if input == PAGE {
+            ("Webpage URL", "Request page")
+        } else {
+            ("Web search query", "Send search")
+        };
+        let tree = running_web_focus(
+            &workspace,
+            view,
+            workspace.focus_opened_running_web(view),
+            field,
+        );
+        assert!(tree.nodes.iter().any(|(_, node)| {
+            node.label()
+                .is_some_and(|label| label.starts_with("Model web tool for "))
+        }));
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Decline tool"))
+        );
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Skip lookup"))
+        );
         let draft = workspace.round_web_revision(&ticket).unwrap();
         let update = |workspace: &mut Workspace, revision, message| {
             workspace.update_firing_web(WebEvent::Round(RoundEvent::View(
@@ -137,7 +165,8 @@ fn scheduled_tools_require_each_review_and_enforce_the_firing_budget() {
         assert_ne!(draft, exact);
         assert_eq!(update(&mut workspace, draft, web::Message::Send).units(), 0);
         assert_no_connection(&model);
-        let lookup = update(&mut workspace, exact, web::Message::Send);
+        let send = running_control(&workspace, view, send);
+        let lookup = workspace.update_firing_web(send);
         let mut lookup = iced_runtime::task::into_stream(lookup).unwrap();
         while let Some(action) = block_on(lookup.next()) {
             let Action::Output(Message::ScheduledFiringWeb(event)) = action else {
@@ -152,7 +181,8 @@ fn scheduled_tools_require_each_review_and_enforce_the_firing_budget() {
             0
         );
         assert_no_connection(&model);
-        drop(update(&mut workspace, results, web::Message::Include));
+        let include = running_control(&workspace, view, "Return excerpts to model");
+        drop(workspace.update_firing_web(include));
     }
     let Some(Action::Output(Message::ScheduledAgent(
         event @ Event(Progress::ModelUpdate(_, usage::Progress::WebTool(_))),

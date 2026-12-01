@@ -202,7 +202,11 @@ impl DiagramWindow {
     }
 
     pub fn mermaid(&self) -> Option<String> {
-        Some(self.chart.as_ref()?.diagram.to_mermaid())
+        let diagram = &self.chart.as_ref()?.diagram;
+        if self.mode == SourceMode::Mermaid && diagram.architecture_group_count() != 0 {
+            return Some(self.source());
+        }
+        Some(diagram.to_mermaid())
     }
 
     pub fn new(size: Size, ai_allowed: bool) -> Self {
@@ -240,10 +244,15 @@ impl DiagramWindow {
         }
     }
 
-    pub(crate) fn with_script(size: Size, ai_allowed: bool, script: &str) -> Self {
+    pub(crate) fn with_source(
+        size: Size,
+        ai_allowed: bool,
+        source: &str,
+        mode: SourceMode,
+    ) -> Self {
         let mut window = Self::new(size, ai_allowed);
-        window.content = text_editor::Content::with_text(script);
-        window.mode = SourceMode::Shell;
+        window.content = text_editor::Content::with_text(source);
+        window.mode = mode;
         window
     }
 

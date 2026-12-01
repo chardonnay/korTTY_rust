@@ -5,23 +5,22 @@ use std::sync::{Arc, Weak};
 use std::time::{Instant, SystemTime};
 
 use async_channel::Sender;
-use iced::widget::{button, column, row, text, text_input};
-use iced::{Element, Length, Task};
+use iced::Task;
 use kortty_jobs::RunId;
 
 use crate::clipboard_policy::ClipboardPolicy;
 use crate::job_executor::agent::{AdvisoryWebAuthority, ModelWebReview, WEB_VAULT_CHANGED};
 use crate::local_ai::web_search::PageUrl;
 use crate::scheduled_agent_review::{Key, Phase, Ticket};
-use crate::scheduler_window::{SshCommand, agent};
+use crate::scheduler_window::{RunningWebKind, RunningWebReview, SshCommand, agent};
 use crate::terminal_agent::usage::{
     ApprovedWebResult, WebOperation, WebProposal, web::require_clean_call, web_error_result,
 };
 use crate::workspace::terminal_ai::web;
 
 use super::{
-    CHANGED, Context, Event as FiringWebEvent, Message, TIMEOUT, Workspace, check_worker,
-    review_phase, unattended, wait_for_permit,
+    Binding, CHANGED, Context, Event as FiringWebEvent, Message, Panel, TIMEOUT, Workspace,
+    check_worker, review_phase, unattended, wait_for_permit,
 };
 use kortty_jobs::RunRequest;
 use unattended::Credentials;
@@ -443,7 +442,7 @@ impl Workspace {
         )
     }
 
-    pub(super) fn swarm_round_web_view(&self) -> Option<Element<'_, Message>> {
+    pub(super) fn swarm_round_web_panel(&self) -> Option<Panel<'_>> {
         let entry = self
             .scheduler_firing_web
             .rounds
@@ -460,38 +459,38 @@ impl Workspace {
             .automation_job_name(&request.job)
             .unwrap_or(request.job.as_str());
         let topic = unattended::grant(request)?.public_topic();
-        let action = move |message| event(Event::View(ticket.clone(), entry.revision, message));
-        let controls: Element<'_, Message> = match &entry.review {
-            web::State::Draft(_, query, web::Lookup::Search) if !entry.page_allowed => column![
-                text_input("Enter a public web search query", query)
-                    .on_input(move |query| action(web::Message::Edit(query)))
-                    .on_submit(action(web::Message::Review)),
-                button("Review public query").on_press(action(web::Message::Review)),
-            ]
-            .spacing(8)
-            .into(),
-            _ if entry.model_tool.is_some() => entry.review.tool_view()?.map(action),
-            _ => entry.review.view()?.map(action),
+        let kind = if entry.model_tool.is_some() {
+            RunningWebKind::ModelTool
+        } else {
+            RunningWebKind::Round {
+                page_allowed: entry.page_allowed,
+            }
         };
-        Some(
-            column![
-                row![
-                    text(format!("Web research for {name} · run {id} · round {}", ticket.round()))
-                        .size(19)
-                        .width(Length::Fill),
-                    entry.model_tool.is_none().then(|| button("Skip lookup").on_press(event(Event::Skip(ticket.clone(), entry.revision)))),
-                ]
-                .spacing(8),
-                text(format!("Target {} · {}", ticket.target_index() + 1, route.target.host)).size(13),
-                text(format!("Reviewed public topic · {topic}")).size(13),
-                text("Review the public request and returned excerpts before the next model request for this target.").size(13),
-                entry.status.as_ref().map(|status| text(status).size(13)),
-                row![controls].height(Length::Fixed(250.0)),
-            ]
-            .spacing(8)
-            .padding(12)
-            .into(),
-        )
+        let activity = if entry.model_tool.is_some() {
+            "Model web tool"
+        } else {
+            "Web research"
+        };
+        Some(Panel {
+            review: RunningWebReview {
+                kind,
+                stamp: format!("{}/{}", ticket.identity(), entry.revision),
+                title: format!(
+                    "{activity} for {name} · run {id} · round {}",
+                    ticket.round()
+                ),
+                target: Some(format!(
+                    "Target {} · {}",
+                    ticket.target_index() + 1,
+                    route.target.host
+                )),
+                topic: Some(topic),
+                status: entry.status.as_deref(),
+                state: &entry.review,
+            },
+            binding: Binding::Round(ticket.clone()),
+            revision: entry.revision,
+        })
     }
 
     pub(super) fn update_swarm_round_web(&mut self, message: Event) -> Task<Message> {

@@ -1,0 +1,4 @@
+6	5	top|cursor||abcdefghij|tail	top	cursor||abcdef|ghij|tail	1
+6	4	top|cursor||abcdefghij|tail	top|cursor	|abcdef|ghij|tail	1
+14	4	top|cursor|mid|||tail	top|cursor	mid|||tail	1
+6	5	top|cursor||abcdefghij||		top|cursor||abcdef|ghij	2

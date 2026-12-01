@@ -1,22 +1,22 @@
 use std::fmt;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::keyboard::{Key, key::Named};
 use iced::widget::{
     Id, button, checkbox, column, container, pick_list, row, rule, scrollable, space, text,
     text_input,
 };
-use iced::{Alignment, Element, Length, Task};
+use iced::{Alignment, Color, Element, Length, Task, Theme};
+use iced_runtime::accessibility::{NodeId, Role, control};
 
 use crate::connection_store::{TunnelConfig, TunnelRule, TunnelTarget};
 use crate::ssh_dialog::normalize_host;
-use crate::workspace::dialog_design::{self, focus, keyboard_table, number_input, scroll};
+use crate::workspace::dialog_design::{self, accessibility, focus, keyboard_table, number_input};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Focus,
     FocusFirst,
-    Traverse(bool),
     Change(Edit),
     Save,
     Cancel,
@@ -39,6 +39,10 @@ pub(crate) enum Mode {
     Local,
     Remote,
     Dynamic,
+}
+
+impl Mode {
+    const ALL: [Self; 3] = [Self::Local, Self::Remote, Self::Dynamic];
 }
 
 impl fmt::Display for Mode {
@@ -78,16 +82,25 @@ impl Endpoint {
             .ok_or(error)
     }
 
-    fn bind(&self) -> Result<SocketAddr, &'static str> {
+    fn bind_ip(&self) -> Result<IpAddr, &'static str> {
         let host = self.host();
-        let address = if host.eq_ignore_ascii_case("localhost") {
-            Ipv4Addr::LOCALHOST.into()
+        if host.eq_ignore_ascii_case("localhost") {
+            return Ok(Ipv4Addr::LOCALHOST.into());
+        }
+        let address = if let Some(host) = host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+        {
+            host.parse::<Ipv6Addr>().map(IpAddr::V6)
         } else {
             host.parse()
-                .map_err(|_| "Use localhost or a numeric bind address.")?
         };
+        address.map_err(|_| "Use localhost or a numeric bind address.")
+    }
+
+    fn bind(&self) -> Result<SocketAddr, &'static str> {
         Ok(SocketAddr::new(
-            address,
+            self.bind_ip()?,
             self.port("Enter a listen port from 1 to 65535.")?,
         ))
     }
@@ -111,6 +124,28 @@ pub(crate) struct Editor {
     local: Endpoint,
     remote: Endpoint,
     description: String,
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Local,
+    Remote,
+}
+
+impl Side {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+        }
+    }
+
+    fn host_node(self) -> u64 {
+        match self {
+            Self::Local => 3,
+            Self::Remote => 5,
+        }
+    }
 }
 
 impl Editor {
@@ -209,21 +244,11 @@ impl Editor {
                 "Other devices may reach this listener if the SSH server's GatewayPorts setting permits it.",
             ),
         };
-        let host = endpoint.host();
-        if host.eq_ignore_ascii_case("localhost") {
-            return None;
-        }
-        host.parse::<std::net::IpAddr>()
+        endpoint
+            .bind_ip()
             .ok()
             .filter(|ip| !ip.is_loopback())
             .map(|_| warning)
-    }
-
-    pub(crate) fn traverse(&self, backwards: bool) -> Task<Event> {
-        focus::cycle(self.focus.clone(), backwards).chain(scroll::reveal_focused(
-            self.fields_scope.clone(),
-            self.viewport.clone(),
-        ))
     }
 
     pub(crate) fn focus_first(&self) -> Task<Event> {
@@ -238,7 +263,7 @@ impl Editor {
         let remote_first = self.mode == Mode::Remote;
         let dynamic = self.mode == Mode::Dynamic;
         let local = self.endpoint_fields(
-            "local",
+            Side::Local,
             if remote_first {
                 "Local host"
             } else {
@@ -250,7 +275,7 @@ impl Editor {
             Some(|value| Event::Change(Edit::LocalPort(value))),
         );
         let remote = self.endpoint_fields(
-            "remote",
+            Side::Remote,
             if remote_first {
                 "Remote bind address"
             } else {
@@ -266,41 +291,55 @@ impl Editor {
         } else {
             column![local, remote]
         };
+        let label = "Enable tunnel";
         let switch = checkbox(self.enabled)
-            .label("Enable tunnel")
+            .label(label)
             .text_size(13)
             .on_toggle(|value| Event::Change(Edit::Enabled(value)));
         let validation = self.config();
         let save = validation.is_ok().then_some(Event::Save);
         let fields = column![
-            keyboard_table::action_with_id(
+            accessible_action(
                 switch.into(),
+                1,
+                accessibility::checked(Role::CheckBox, label, self.enabled),
                 Some(Event::Change(Edit::Enabled(!self.enabled))),
                 false,
-                Some(self.control_id("enabled"))
+                self.control_id("enabled")
             ),
-            field(
-                "Type",
-                pick_list(
-                    [Mode::Local, Mode::Remote, Mode::Dynamic],
-                    Some(self.mode),
-                    |mode| Event::Change(Edit::Mode(mode)),
-                )
-                .width(200)
-                .keyboard_navigation(self.mode_picker.clone())
-            ),
+            field("Type", self.mode_control()),
             endpoints.spacing(10),
-            self.exposure_warning()
-                .map(|warning| text(warning).size(13)),
+            self.exposure_warning().map(|warning| {
+                container(accessible_label(
+                    text(warning)
+                        .size(13)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                        .style(exposure_warning_style)
+                        .into(),
+                    10,
+                    warning,
+                ))
+                .max_width(320)
+            }),
             field(
                 "Description",
-                text_input("Optional description", &self.description)
-                    .id(self.control_id("description"))
-                    .width(200)
-                    .style(dialog_design::form_input)
-                    .on_input(|value| Event::Change(Edit::Description(value)))
+                accessibility::text_value(
+                    text_input("Optional description", &self.description)
+                        .id(self.control_id("description"))
+                        .width(200)
+                        .style(dialog_design::form_input)
+                        .on_input(|value| Event::Change(Edit::Description(value)))
+                        .into(),
+                    7,
+                    "Description",
+                    self.control_id("description"),
+                    &self.description,
+                    Some(|value| Event::Change(Edit::Description(value))),
+                )
             ),
-            validation.err().map(|error| text(error).size(13)),
+            validation
+                .err()
+                .map(|error| accessible_label(text(error).size(13).into(), 11, error)),
             text(super::HELP).size(12).style(text::secondary),
         ]
         .spacing(10);
@@ -317,20 +356,24 @@ impl Editor {
         .style(dialog_design::header);
         let footer = row![
             space::horizontal(),
-            keyboard_table::action_with_id(
+            accessible_action(
                 button("Save").on_press_maybe(save.clone()).into(),
+                8,
+                accessibility::named(Role::Button, "Save"),
                 save,
                 true,
-                Some(self.control_id("save"))
+                self.control_id("save")
             ),
-            keyboard_table::action_with_id(
+            accessible_action(
                 button("Cancel")
                     .style(dialog_design::secondary_button)
                     .on_press(Event::Cancel)
                     .into(),
+                9,
+                accessibility::named(Role::Button, "Cancel"),
                 Some(Event::Cancel),
                 true,
-                Some(self.control_id("cancel"))
+                self.control_id("cancel")
             ),
         ]
         .spacing(8)
@@ -348,55 +391,112 @@ impl Editor {
             footer,
         ]
         .height(Length::Fill);
-        dialog_design::on_key_press(
+        let body = dialog_design::on_key_press(
             container(body).id(self.focus.clone()).into(),
             |key, modifiers| {
-                if (modifiers - Modifiers::SHIFT).is_empty() && *key == Key::Named(Named::Tab) {
-                    Some(Event::Traverse(modifiers.shift()))
-                } else if *key == Key::Named(Named::Escape) && modifiers.is_empty() {
-                    Some(Event::Cancel)
-                } else {
-                    None
-                }
+                (*key == Key::Named(Named::Escape) && modifiers.is_empty()).then_some(Event::Cancel)
             },
+        );
+        focus::on_tab_cycle(
+            body,
+            self.focus.clone(),
+            self.fields_scope.clone(),
+            self.viewport.clone(),
         )
+    }
+
+    fn mode_control(&self) -> Element<'_, Event> {
+        pick_list(Mode::ALL, Some(self.mode), |mode| {
+            Event::Change(Edit::Mode(mode))
+        })
+        .width(200)
+        .keyboard_navigation(self.mode_picker.clone())
+        .accessibility(NodeId(2), "Tunnel type", NodeId(19), NodeId(20))
+        .into()
     }
 
     fn endpoint_fields<'a>(
         &self,
-        name: &str,
+        side: Side,
         host_label: &'static str,
         port_label: &'static str,
         endpoint: &'a Endpoint,
         host_edit: Option<fn(String) -> Event>,
         port_edit: Option<fn(String) -> Event>,
     ) -> Element<'a, Event> {
+        let host_id = self.control_id(&format!("{}-host", side.name()));
+        let port_id = self.control_id(&format!("{}-port", side.name()));
+        let host = text_input("localhost", &endpoint.host)
+            .id(host_id.clone())
+            .width(200)
+            .style(dialog_design::form_input)
+            .on_input_maybe(host_edit);
+        let port = number_input(
+            text_input("", &endpoint.port)
+                .id(port_id.clone())
+                .on_input_maybe(port_edit),
+            &endpoint.port,
+            1..=65535,
+            1,
+            port_edit,
+            174.0,
+        );
         column![
             field(
                 host_label,
-                text_input("localhost", &endpoint.host)
-                    .id(self.control_id(&format!("{name}-host")))
-                    .width(200)
-                    .style(dialog_design::form_input)
-                    .on_input_maybe(host_edit)
+                accessibility::text_value(
+                    host.into(),
+                    side.host_node(),
+                    host_label,
+                    host_id,
+                    &endpoint.host,
+                    host_edit
+                )
             ),
             field(
                 port_label,
-                number_input(
-                    text_input("", &endpoint.port)
-                        .id(self.control_id(&format!("{name}-port")))
-                        .on_input_maybe(port_edit),
+                accessibility::spin(
+                    port,
+                    side.host_node() + 1,
+                    port_label,
+                    port_id,
                     &endpoint.port,
                     1..=65535,
-                    1,
-                    port_edit,
-                    174.0,
+                    port_edit
                 )
             ),
         ]
         .spacing(10)
         .into()
     }
+}
+
+fn accessible_action<'a>(
+    content: Element<'a, Event>,
+    id: u64,
+    node: iced_runtime::accessibility::Node,
+    event: Option<Event>,
+    accept_enter: bool,
+    focus: Id,
+) -> Element<'a, Event> {
+    let button =
+        keyboard_table::action_with_id(content, event.clone(), accept_enter, Some(focus.clone()));
+    accessibility::press(button, id, node, Some(focus), event)
+}
+
+fn accessible_label<'a>(content: Element<'a, Event>, id: u64, value: &str) -> Element<'a, Event> {
+    let mut node = iced_runtime::accessibility::Node::new(Role::Label);
+    node.set_value(value);
+    control(content, NodeId(id), node, None, |_| None)
+}
+
+fn exposure_warning_style(theme: &Theme) -> text::Style {
+    let color = if theme.extended_palette().is_dark {
+        Color::from_rgb8(230, 126, 34)
+    } else {
+        Color::from_rgb8(157, 72, 0)
+    };
+    text::Style { color: Some(color) }
 }
 
 fn valid_port_input(value: &str) -> bool {
@@ -416,6 +516,41 @@ mod keyboard_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listener_validation_and_exposure_use_the_same_ipv6_address_in_every_mode() {
+        for (mode, listener) in [
+            (Mode::Local, Edit::LocalHost as fn(String) -> Edit),
+            (Mode::Remote, Edit::RemoteHost),
+            (Mode::Dynamic, Edit::LocalHost),
+        ] {
+            let mut editor = Editor::new(Id::unique(), None);
+            editor.update(Edit::Mode(mode));
+            for spelling in ["::1", " [::1] "] {
+                editor.update(listener(spelling.into()));
+                assert_eq!(
+                    editor.config().unwrap().rule.bind.ip(),
+                    IpAddr::V6(Ipv6Addr::LOCALHOST)
+                );
+                assert!(editor.exposure_warning().is_none());
+            }
+            for spelling in ["2001:db8::1", "[2001:db8::1]"] {
+                editor.update(listener(spelling.into()));
+                assert_eq!(
+                    editor.config().unwrap().rule.bind.ip().to_string(),
+                    "2001:db8::1"
+                );
+                assert_eq!(
+                    editor.exposure_warning().unwrap().contains("GatewayPorts"),
+                    mode == Mode::Remote
+                );
+            }
+            for malformed in ["[127.0.0.1]", "[[::1]]", "[::1]:8080", "[localhost]"] {
+                editor.update(listener(malformed.into()));
+                assert!(editor.config().is_err());
+            }
+        }
+    }
 
     #[test]
     fn modes_keep_both_endpoint_pairs_and_validate_the_listener() {

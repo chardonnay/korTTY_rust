@@ -75,9 +75,12 @@ impl Widget<Message, Theme, Renderer> for InputGate<'_> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        self.content
-            .as_widget_mut()
-            .operate(tree, layout, renderer, operation);
+        self.content.as_widget_mut().operate(
+            tree,
+            layout,
+            renderer,
+            &mut iced_runtime::accessibility::Suppress(operation),
+        );
     }
 
     fn update(

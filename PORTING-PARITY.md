@@ -20590,8 +20590,13 @@ The Windows ARM64 desktop and CLI submitted one title-only request to
 Windows Shell and received `shown: true, supported: true`. A separate
 private run verified managed denial and an ordinary Control API ping.
 The Linux x64 windowing and Control crates and the macOS ARM64 app and
-native notification paths compiled. Visible presentation and native
-macOS and Linux submission remain acceptance items.
+native notification paths compiled. Later private Apple Silicon and Windows
+ARM64 desktop runs verified visible CLI-issued banners. macOS recorded the
+native click for requests with both fields and for requests with a title or
+body alone. Clicking either single-field banner preserved terminal
+selection. Linux still needs visible delivery through a real desktop
+notification service.
+[macOS desktop evidence](PORTING-PLAN.md#macos-native-terminal-notifications) · [Windows ARM64 desktop evidence](PORTING-PLAN.md#windows-arm64-native-notification-delivery)
 
 ### Bash here-document references and native SFTP download resume
 
@@ -36841,3 +36846,24 @@ platforms, hardware, configured providers, emulation acceptance and release gate
 remain open. This is incremental progress, not complete port or release
 qualification.
 [Step health and limits](target/verification/20261129-connection-editor-batched-focus/notes.json) · [Cleanup](target/verification/20261129-connection-editor-batched-focus/cleanup.json) · [Evidence checksums](target/verification/20261129-connection-editor-batched-focus/evidence.sha256)
+
+## December 1 porting checkpoint
+
+On Apple Silicon, macOS 27.2.1 (26B131) and Rust 1.99.0, the following
+checks passed on product commit `e04871e52505` using the default Cargo
+development profile. The suites ran with four test threads.
+
+```sh
+cargo fmt --all --check
+bash scripts/with-scratch.sh --zsh-tests cargo test --locked -p kortty-terminal -p kortty-jobs --all-targets -- --test-threads=4
+bash scripts/with-scratch.sh --zsh-tests cargo test --locked -p kortty-diagram --all-targets -- --test-threads=4
+bash scripts/with-scratch.sh cargo clippy --locked -p kortty-terminal -p kortty-jobs -p kortty-diagram --all-targets -- -D warnings
+```
+
+The terminal crate passed 299 tests, including the reference replays.
+The jobs crate passed 45 tests covering scheduling, dependencies and the
+store. The diagram crate passed 36 tests. All 380 ran with zero failures.
+
+The preceding full macOS and Windows ARM64 runs and the later desktop
+Scheduler cases each have a separate source and platform scope.
+[Checkpoint results and remaining work](PORTING-PLAN.md#current-result-and-actionable-backlog)

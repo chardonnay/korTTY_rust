@@ -100,21 +100,41 @@ impl Login {
         browse_enabled: bool,
     ) -> Element<'_, Message> {
         let browse = (enabled && browse_enabled).then_some(Message::BrowsePrivateKey(jump));
-        row![
+        let edit = enabled
+            .then_some(move |value| Message::Edit(Edit::Login(jump, LoginEdit::KeyPath(value))));
+        let path = accessibility::text_value(
             text_input("Absolute private key path", &self.key_path)
+                .id(self.key_path_field.clone())
                 .size(13)
-                .on_input_maybe(enabled.then_some(move |value| Message::Edit(Edit::Login(
-                    jump,
-                    LoginEdit::KeyPath(value)
-                )))),
-            keyboard_table::action_with_id(
-                button(text("Browse…").size(13))
-                    .style(button::secondary)
-                    .on_press_maybe(browse.clone())
-                    .into(),
-                browse,
-                true,
+                .on_input_maybe(edit)
+                .into(),
+            LoginControl::KeyPath.node(jump),
+            if jump {
+                "Jump server private key file"
+            } else {
+                "SSH private key file"
+            },
+            self.key_path_field.clone(),
+            &self.key_path,
+            edit,
+        );
+        let browse_button = keyboard_table::action_with_id(
+            button(text("Browse…").size(13))
+                .style(button::secondary)
+                .on_press_maybe(browse.clone())
+                .into(),
+            browse.clone(),
+            true,
+            Some(self.key_browse.clone()),
+        );
+        row![
+            path,
+            accessibility::press(
+                browse_button,
+                LoginControl::KeyBrowse.node(jump),
+                accessibility::named(Role::Button, "Browse for a private key file"),
                 Some(self.key_browse.clone()),
+                browse,
             ),
         ]
         .spacing(10)

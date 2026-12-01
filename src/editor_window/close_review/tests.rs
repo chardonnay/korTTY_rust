@@ -245,10 +245,17 @@ fn editor_review_keeps_outline_hint_and_draft_visible_and_restores_find_state() 
             );
             ui.tab(&editor, true);
             assert!(ui.focused(&editor).is_some());
-            let _ = editor.update(Message::ReviewChoice(
+            let task = editor.update(Message::ReviewChoice(
                 editor.discard_request,
                 ReviewChoice::KeepEditing,
             ));
+            let mut stream = iced_runtime::task::into_stream(task).unwrap();
+            let Action::Widget(operation) = block_on(stream.next()).unwrap() else {
+                panic!("canceling the review focuses the draft")
+            };
+            ui.operate(&editor, operation);
+            assert_eq!(ui.focused(&editor), Some(editor.editor_id.clone()));
+            assert_eq!(editor.content.text(), "x");
             assert!(editor.find_visible && editor.dirty);
             assert_eq!(editor.search.query, "retained query");
             assert_eq!(editor.search.replacement, "retained replacement");

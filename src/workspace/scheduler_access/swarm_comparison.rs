@@ -393,14 +393,23 @@ impl Workspace {
                 ComparisonWeb::standing(authority.web),
             )?;
             let view = self.scheduler_views.get_mut(&id).ok_or(CHANGED)?;
-            if approving {
+            let task = if approving {
                 scheduler.approve_swarm_comparison(view, ticket, &template)
             } else {
                 scheduler.finish_swarm_comparison_review(view, ticket, template)
-            }
+            }?;
+            let focus = match view.swarm_comparison_review_ticket() {
+                Some(active) if active != ticket => view.focus_agent_review(),
+                None if approving => view.focus_swarm_comparison_trigger(),
+                _ => Task::none(),
+            };
+            Ok(Task::batch([
+                task.map(move |message| Message::Scheduler(id, message)),
+                focus,
+            ]))
         })();
         match result {
-            Ok(task) => task.map(move |message| Message::Scheduler(id, message)),
+            Ok(task) => task,
             Err(error) => {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(error);

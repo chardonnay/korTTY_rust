@@ -5,13 +5,14 @@ use iced::advanced::text::{self as layout_text, Paragraph as _};
 use iced::theme::Base as _;
 use iced::{
     Alignment, Color, Element, Font, Length, Pixels, Size, Theme, border,
-    widget::{button, checkbox, column, container, row, rule, stack, text, text_input},
+    widget::{button, checkbox, column, container, radio, row, rule, stack, text, text_input},
 };
 use iced_tiny_skia::font_scale::Paragraph;
 
 pub(crate) use super::dialog_placement::escape::{
     on_key_operations, on_key_press, on_unhandled_key_press,
 };
+pub(crate) mod accessibility;
 pub(crate) mod focus;
 pub(crate) mod keyboard_table;
 pub(crate) mod scroll;
@@ -138,11 +139,93 @@ pub(crate) fn form_input(theme: &Theme, status: text_input::Status) -> text_inpu
 
 pub(crate) fn form_checkbox(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
     let mut style = checkbox::primary(theme, status);
-    if matches!(status, checkbox::Status::Disabled { .. }) {
+    let (checked, disabled, hovered) = match status {
+        checkbox::Status::Active { is_checked } => (is_checked, false, false),
+        checkbox::Status::Hovered { is_checked } => (is_checked, false, true),
+        checkbox::Status::Disabled { is_checked } => (is_checked, true, false),
+    };
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        let accent = theme.palette().primary;
+        let background = match (checked, disabled, hovered) {
+            (true, true, _) => accent.scale_alpha(0.18),
+            (true, false, _) => accent,
+            (false, true, _) => colors.inactive,
+            (false, false, true) => colors.hover,
+            (false, false, false) => colors.surface,
+        };
+        style.background = background.into();
+        style.border.color = if checked && !disabled {
+            accent
+        } else if disabled {
+            colors.outline.scale_alpha(0.55)
+        } else {
+            colors.outline
+        };
+        style.icon_color = theme.extended_palette().primary.base.text;
+    }
+    if disabled {
         style.text_color = Some(theme.palette().text.scale_alpha(0.4));
         style.icon_color = style.icon_color.scale_alpha(0.4);
     }
     style
+}
+
+pub(crate) fn form_radio(theme: &Theme, status: radio::Status) -> radio::Style {
+    let mut style = radio::default(theme, status);
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        let (selected, hovered) = match status {
+            radio::Status::Active { is_selected } => (is_selected, false),
+            radio::Status::Hovered { is_selected } => (is_selected, true),
+        };
+        style.background = if hovered {
+            colors.hover
+        } else {
+            colors.surface
+        }
+        .into();
+        style.border_color = if selected {
+            theme.palette().primary
+        } else {
+            colors.outline
+        };
+        style.border_width = if selected { 3.5 } else { 1.0 };
+        style.dot_color = Color::TRANSPARENT;
+    }
+    style
+}
+
+struct FormControlColors {
+    surface: Color,
+    hover: Color,
+    inactive: Color,
+    outline: Color,
+    step: Color,
+}
+
+impl FormControlColors {
+    fn for_theme(theme: &Theme) -> Option<Self> {
+        if theme.name() == NAME {
+            Some(Self {
+                surface: PAGE,
+                hover: Color::from_rgb8(58, 58, 58),
+                inactive: Color::from_rgb8(35, 35, 35),
+                outline: Color::from_rgb8(79, 79, 79),
+                step: Color::from_rgb8(49, 49, 49),
+            })
+        } else if theme.palette().background == Color::WHITE
+            && theme.palette().primary == Color::from_rgb8(9, 105, 218)
+        {
+            Some(Self {
+                surface: Color::WHITE,
+                hover: Color::from_rgb8(234, 238, 242),
+                inactive: Color::from_rgb8(251, 252, 253),
+                outline: Color::from_rgb8(208, 215, 222),
+                step: Color::from_rgb8(246, 248, 250),
+            })
+        } else {
+            None
+        }
+    }
 }
 
 pub(crate) fn tab(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
@@ -250,27 +333,67 @@ pub(crate) fn number_input<'a, Message: Clone + 'a>(
         .style(|theme, status| {
             let mut style = form_input(theme, status);
             style.border.radius = style.border.radius.right(0);
+            if let Some(colors) = FormControlColors::for_theme(theme) {
+                match status {
+                    text_input::Status::Active => style.border.color = colors.outline,
+                    text_input::Status::Disabled => {
+                        style.background = colors.inactive.into();
+                        style.border.color = colors.outline.scale_alpha(0.55);
+                        style.value = theme.palette().text.scale_alpha(0.42);
+                    }
+                    _ => {}
+                }
+            }
             style
         });
-    let increment = number_step("▴", up)
-        .padding([1, 6])
-        .width(26)
-        .style(|theme, status| {
-            let mut style = secondary_button(theme, status);
-            style.border.radius = border::top_right(style.border.radius.top_right);
-            style
-        });
-    let decrement = number_step("▾", down)
-        .padding([1, 6])
-        .width(26)
-        .style(|theme, status| {
-            let mut style = secondary_button(theme, status);
-            style.border.radius = border::bottom_right(style.border.radius.bottom_right);
-            style
-        });
+    let increment = spinner_step(true, up);
+    let decrement = spinner_step(false, down);
     row![input, column![increment, decrement]]
         .align_y(Alignment::Center)
         .into()
+}
+
+fn spinner_step<'a, Message: Clone + 'a>(
+    increment: bool,
+    action: Option<Message>,
+) -> button::Button<'a, Message> {
+    button(
+        text(if increment { "▴" } else { "▾" })
+            .size(13)
+            .line_height(text::LineHeight::Absolute(13.0.into())),
+    )
+    .padding([1, 6])
+    .width(26)
+    .style(move |theme, status| {
+        let mut style = secondary_button(theme, status);
+        style.border.radius = if increment {
+            border::top_right(style.border.radius.top_right)
+        } else {
+            border::bottom_right(style.border.radius.bottom_right)
+        };
+        if let Some(colors) = FormControlColors::for_theme(theme) {
+            let disabled = status == button::Status::Disabled;
+            style.background = Some(
+                match status {
+                    button::Status::Active => colors.step,
+                    button::Status::Hovered | button::Status::Pressed => colors.hover,
+                    button::Status::Disabled => colors.inactive,
+                }
+                .into(),
+            );
+            style.text_color = if disabled {
+                theme.palette().text.scale_alpha(0.42)
+            } else {
+                theme.palette().text
+            };
+            style.border.width = 1.0;
+            style.border.color = colors
+                .outline
+                .scale_alpha(if disabled { 0.55 } else { 1.0 });
+        }
+        style
+    })
+    .on_press_maybe(action)
 }
 
 pub(crate) fn segment(theme: &Theme, status: button::Status, selected: bool) -> button::Style {

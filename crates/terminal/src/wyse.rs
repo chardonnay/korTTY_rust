@@ -393,7 +393,7 @@ impl Wyse {
             Command::ColumnMode if matches!(first, b'!' | b'"') => {
                 let columns = if first == b'!' { 80 } else { 132 };
                 let margins = (model.scroll_top, model.scroll_bottom);
-                model.resize(columns, model.rows);
+                model.resize(columns, model.rows, true);
                 // The host's column switch retains the vertical scrolling region.
                 (model.scroll_top, model.scroll_bottom) = margins;
             }

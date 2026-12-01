@@ -261,7 +261,8 @@ impl Workspace {
                 scheduler.select_journal_job(view, job);
             }
             let focused = self.focus_hosted_tool(id).unwrap_or_else(Task::none);
-            return Task::batch([focused, self.refresh_scheduler_journal_stats()]);
+            return Task::batch([focused, self.refresh_scheduler_journal_stats()])
+                .chain(self.focus_opened_running_web(id));
         }
         if !self.initialize_scheduler(source, false) {
             return Task::none();
@@ -306,7 +307,8 @@ impl Workspace {
             if self.hosted_tool_in(source, tool_tabs::Kind::Scheduler) != Some(id) {
                 self.scheduler_views.remove(&id);
             }
-            return Task::batch([placed, self.refresh_scheduler_journal_stats()]);
+            return Task::batch([placed, self.refresh_scheduler_journal_stats()])
+                .chain(self.focus_opened_running_web(id));
         }
         let (id, opened) = self.open_placed_dialog(
             DialogKind::JobScheduler,
@@ -352,14 +354,72 @@ impl Workspace {
                 self.window_settings.job_menu_status_enabled,
                 self.scheduler_privileged_action_allowed(view),
                 journal_root.as_deref(),
+                self.swarm_chat_access_allowed(),
                 self.automation_summary_providers(),
             )
             .map(move |message| Message::Scheduler(id, message));
-        Some(if let Some(web) = self.firing_web_view() {
-            iced::widget::column![web, body].spacing(8).into()
-        } else {
-            body
+        let panel = self
+            .firing_web_panel()
+            .filter(|_| view.can_show_running_web())
+            .map(|panel| {
+                let revision = panel.revision;
+                let binding = panel.binding;
+                let cancel = binding.cancel_run(revision);
+                view.running_web_panel(
+                    panel.review,
+                    move |action| binding.action(revision, action),
+                    cancel,
+                )
+            });
+        Some(view.with_running_web_panel(panel, body, move |backwards| {
+            Message::Scheduler(id, scheduler_window::Message::Traverse(backwards))
+        }))
+    }
+
+    pub(super) fn focus_opened_running_web(&self, id: window::Id) -> Task<Message> {
+        let Some(view) = self
+            .scheduler_views
+            .get(&id)
+            .filter(|view| view.can_show_running_web())
+        else {
+            return Task::none();
+        };
+        self.firing_web_panel().map_or_else(Task::none, |panel| {
+            view.focus_running_web(&panel.review, false)
         })
+    }
+
+    pub(super) fn running_web_stamp(&self) -> Option<String> {
+        if self.scheduler_views.is_empty() {
+            return None;
+        }
+        self.firing_web_panel().map(|panel| panel.review.stamp)
+    }
+
+    pub(super) fn focus_changed_running_web(
+        &self,
+        previous: Option<&str>,
+        explicit: bool,
+    ) -> Task<Message> {
+        if self.scheduler_views.is_empty() {
+            return Task::none();
+        }
+        let panel = self.firing_web_panel();
+        if previous == panel.as_ref().map(|panel| panel.review.stamp.as_str()) {
+            return Task::none();
+        }
+        Task::batch(
+            self.scheduler_views
+                .values()
+                .filter(|view| view.can_show_running_web())
+                .map(|view| {
+                    if let Some(panel) = &panel {
+                        view.focus_running_web(&panel.review, !explicit)
+                    } else {
+                        view.restore_after_running_web()
+                    }
+                }),
+        )
     }
 
     pub(super) fn dismiss_hosted_scheduler(&mut self, id: window::Id) -> Task<Message> {
@@ -377,7 +437,10 @@ impl Workspace {
 
     pub(super) fn prompt_hosted_scheduler_close(&mut self, id: window::Id, token: u64) {
         if let Some(view) = self.scheduler_views.get_mut(&id) {
-            view.hosted_close = Some(token);
+            if view.hosted_close != Some(token) {
+                view.cancel_close();
+                view.hosted_close = Some(token);
+            }
             view.request_close();
         }
     }
@@ -514,12 +577,26 @@ impl Workspace {
             message,
             scheduler_window::Message::TargetPicker(scheduler_window::target_picker::Event::Open)
         );
+        if opening_targets
+            && self
+                .scheduler_target_windows
+                .values()
+                .any(|child| child.owner == id && child.closing)
+        {
+            return Task::none();
+        }
         let message = match message {
             scheduler_window::Message::Traverse(backwards) => {
                 return self
                     .scheduler_views
                     .get(&id)
-                    .map_or_else(Task::none, |view| view.traverse(backwards));
+                    .map_or_else(Task::none, |view| {
+                        if view.can_show_running_web() && self.firing_web_panel().is_some() {
+                            view.traverse_running_web(backwards)
+                        } else {
+                            view.traverse(backwards)
+                        }
+                    });
             }
             scheduler_window::Message::ResizeJournal(event) => {
                 let Some((scheduler, view)) = self
@@ -597,6 +674,9 @@ impl Workspace {
         let Some(view) = self.scheduler_views.get(&id) else {
             return Task::none();
         };
+        let Some(message) = view.resolve_confirmation_answer(message) else {
+            return Task::none();
+        };
         if let scheduler_window::Message::MenuStatusVisible(visible) = message {
             if self.window_settings.job_menu_status_enabled != visible
                 && !self.exiting
@@ -668,6 +748,7 @@ impl Workspace {
                     | scheduler_window::Message::ProposalSkillQuotaFinished(..)
                     | scheduler_window::Message::ProposalWeb(
                         _,
+                        _,
                         crate::workspace::terminal_ai::web::Message::Finished(..)
                     )
                     | scheduler_window::Message::SwarmComparisonQuotaFinished(..)
@@ -681,7 +762,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|scheduler| view.journal_retention_change(scheduler))
             {
-                self.save_scheduler_journal_retention(id, days);
+                return self.save_scheduler_journal_retention(id, days);
             }
             return Task::none();
         }
@@ -692,6 +773,13 @@ impl Workspace {
         }
         if let scheduler_window::Message::ApproveProposalCommands(ticket) = &message
             && view.proposal_command_ticket() != Some(ticket)
+        {
+            return Task::none();
+        }
+        if matches!(message,
+            scheduler_window::Message::ApproveAgent(instance)
+                | scheduler_window::Message::DiscardAgentReview(instance)
+                    if view.agent_review_instance() != Some(instance))
         {
             return Task::none();
         }
@@ -734,6 +822,7 @@ impl Workspace {
             if let Err(error) = reviewed {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(error);
+                    return view.focus_unattended_topic();
                 }
                 return Task::none();
             }
@@ -750,7 +839,7 @@ impl Workspace {
         }
         if matches!(
             message,
-            scheduler_window::Message::ApproveAgent
+            scheduler_window::Message::ApproveAgent(_)
                 | scheduler_window::Message::ApproveProposalCommands(_)
                 | scheduler_window::Message::ApproveFiringRequest(_)
         ) {
@@ -770,6 +859,7 @@ impl Workspace {
         }
         match message {
             scheduler_window::Message::JournalRetentionJava(action) => {
+                let surface = self.hosted_tool_owner(id).unwrap_or(id);
                 let Some((scheduler, view)) = self
                     .scheduler
                     .as_ref()
@@ -778,7 +868,7 @@ impl Workspace {
                     return Task::none();
                 };
                 return view
-                    .update_journal_retention_java(scheduler, action)
+                    .update_journal_retention_java(scheduler, action, Some(surface))
                     .map(move |message| Message::Scheduler(id, message));
             }
             scheduler_window::Message::ReviewAgent => return self.review_scheduler_agent(id),
@@ -822,11 +912,11 @@ impl Workspace {
             scheduler_window::Message::RequestAgentProposal(ticket) => {
                 return self.request_scheduler_proposal(id, &ticket);
             }
-            scheduler_window::Message::ProposalKnowledge(ticket, message) => {
-                return self.update_scheduler_proposal_knowledge(id, ticket, message);
+            scheduler_window::Message::ProposalKnowledge(ticket, revision, message) => {
+                return self.update_scheduler_proposal_knowledge(id, ticket, revision, message);
             }
-            scheduler_window::Message::ProposalWeb(ticket, message) => {
-                return self.update_scheduler_proposal_web(id, ticket, message);
+            scheduler_window::Message::ProposalWeb(ticket, revision, message) => {
+                return self.update_scheduler_proposal_web(id, ticket, revision, message);
             }
             scheduler_window::Message::ClassifyProposalSkills(ticket) => {
                 return self.request_scheduler_proposal_skills(id, &ticket);
@@ -955,11 +1045,11 @@ impl Workspace {
                     self.request_hosted_tool_close(id)
                 };
             }
-            scheduler_window::Message::OpenRecording(run) => {
+            scheduler_window::Message::OpenRecording(run, target) => {
                 let path = self
                     .scheduler
                     .as_ref()
-                    .and_then(|scheduler| scheduler.selected_recording_path(view, run));
+                    .and_then(|scheduler| scheduler.selected_recording_path(view, run, target));
                 return path.map_or_else(Task::none, |path| {
                     self.show_recording_window(RecordingWindow::journal(path))
                 });
@@ -1043,6 +1133,7 @@ impl Workspace {
             self.refresh_scheduler_connections(Some(&connections));
         }
         let swarm_chats_allowed = self.swarm_chat_access_allowed();
+        let surface = self.hosted_tool_owner(id).unwrap_or(id);
         let Some((scheduler, view)) = self
             .scheduler
             .as_mut()
@@ -1059,6 +1150,7 @@ impl Workspace {
             message,
             scheduler_window::Message::Page(scheduler_window::Page::Journal)
                 | scheduler_window::Message::SelectRecord(_)
+                | scheduler_window::Message::BrowseJournalRecord(_)
                 | scheduler_window::Message::MarkRecord(_, true)
         );
         scheduler.set_swarm_chats_allowed(swarm_chats_allowed);
@@ -1066,11 +1158,53 @@ impl Workspace {
             message,
             scheduler_window::Message::Select(_) | scheduler_window::Message::Save
         );
+        let reveal_journal = matches!(
+            message,
+            scheduler_window::Message::SelectRecord(_)
+                | scheduler_window::Message::BrowseJournalRecord(_)
+                | scheduler_window::Message::MarkRecord(_, true)
+                | scheduler_window::Message::SelectActiveRun(_)
+                | scheduler_window::Message::JournalSort(_)
+        );
+        let review_run = match &message {
+            scheduler_window::Message::SelectActiveRun(run) => Some(*run),
+            _ => None,
+        };
+        let deciding_agent = view.agent_review_instance().is_some()
+            && matches!(
+                message,
+                scheduler_window::Message::ApproveAgent(_)
+                    | scheduler_window::Message::DiscardAgentReview(_)
+                    | scheduler_window::Message::ApproveProposalCommands(_)
+                    | scheduler_window::Message::ApproveFiringRequest(_)
+            );
+        let previous_web_focus = view.prior_unattended_web_focus(&message);
+        let previous_confirmation = view.confirmation_focus();
         let requests = scheduler.update_view(view, message);
+        let web_focus = view.focus_after_unattended_web(previous_web_focus);
+        let agent_focus = if deciding_agent && view.agent_review_instance().is_none() {
+            view.focus_agent_review_trigger()
+        } else {
+            Task::none()
+        };
+        let confirmation_closed =
+            previous_confirmation.is_some() && view.confirmation_focus().is_none();
+        let confirmation_focus =
+            view.focus_after_confirmation(surface, scheduler, previous_confirmation);
         let job_focus = if reveal_job {
             view.reveal_selected_job()
         } else {
             Task::none()
+        };
+        let journal_focus = if reveal_journal {
+            view.reveal_selected_journal()
+        } else {
+            Task::none()
+        };
+        let journal_focus = if let Some(run) = review_run {
+            journal_focus.chain(view.focus_active_journal_review(scheduler, run))
+        } else {
+            journal_focus
         };
         let target_focus = view
             .target_picker_mut()
@@ -1088,8 +1222,17 @@ impl Workspace {
         }
         self.sync_scheduler_views();
         let picker = self.reconcile_scheduler_targets(id, opening_targets);
-        let task = Task::batch([self.enqueue_jobs(requests), picker, target_focus, job_focus]);
-        let task = if preview_journals {
+        let task = Task::batch([
+            self.enqueue_jobs(requests),
+            picker,
+            target_focus,
+            job_focus,
+            journal_focus,
+            agent_focus,
+            web_focus,
+            confirmation_focus,
+        ]);
+        let task = if preview_journals || confirmation_closed {
             Task::batch([task, self.preview_scheduler_session_journals(id)])
         } else {
             task
@@ -1657,7 +1800,12 @@ impl Workspace {
                 }
             });
             match result {
-                Ok(task) => return task.map(move |message| Message::Scheduler(id, message)),
+                Ok(task) => {
+                    return Task::batch([
+                        task.map(move |message| Message::Scheduler(id, message)),
+                        view.focus_agent_review(),
+                    ]);
+                }
                 Err(error) => view.report_status(error),
             }
         }
@@ -2570,10 +2718,12 @@ impl Workspace {
         })
     }
 
-    fn save_scheduler_journal_retention(&mut self, id: window::Id, days: u16) {
+    fn save_scheduler_journal_retention(&mut self, id: window::Id, days: u16) -> Task<Message> {
         let mut settings = self.window_settings.clone();
         settings.job_scheduler_journal_retention_days = days;
-        let status = match profile::window_settings_path().and_then(|path| settings.save(&path)) {
+        let result = profile::window_settings_path().and_then(|path| settings.save(&path));
+        let saved = result.is_ok();
+        let status = match result {
             Ok(()) => {
                 self.window_settings = settings;
                 let removed = self
@@ -2591,9 +2741,17 @@ impl Workspace {
             }
             Err(error) => format!("Could not save run journal retention ({error})"),
         };
-        if let Some(view) = self.scheduler_views.get_mut(&id) {
-            view.report_status(status);
-        }
+        let surface = self.hosted_tool_owner(id).unwrap_or(id);
+        self.scheduler_views
+            .get_mut(&id)
+            .map_or_else(Task::none, |view| {
+                view.report_status(status);
+                if saved {
+                    view.focus_journal_retention(surface)
+                } else {
+                    Task::none()
+                }
+            })
     }
 
     pub(super) fn job_finished(
@@ -3378,7 +3536,7 @@ impl Workspace {
         {
             Some(self.close_scheduler(id))
         } else {
-            Some(Task::none())
+            Some(self.scheduler_views[&id].focus_confirmation(id))
         }
     }
 

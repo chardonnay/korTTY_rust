@@ -51,14 +51,6 @@ impl DecMode {
             return None;
         }
         let bytes: &[u8] = match key {
-            TerminalKey::Up if application_cursor => b"\x1bOA",
-            TerminalKey::Down if application_cursor => b"\x1bOB",
-            TerminalKey::Right if application_cursor => b"\x1bOC",
-            TerminalKey::Left if application_cursor => b"\x1bOD",
-            TerminalKey::Up => b"\x1b[A",
-            TerminalKey::Down => b"\x1b[B",
-            TerminalKey::Right => b"\x1b[C",
-            TerminalKey::Left => b"\x1b[D",
             TerminalKey::Enter if newline => b"\r\n",
             TerminalKey::Enter => b"\r",
             TerminalKey::Backspace => b"\x7f",
@@ -66,12 +58,16 @@ impl DecMode {
             TerminalKey::Escape => b"\x1b",
             TerminalKey::Home if self.level >= 2 => b"\x1b[1~",
             TerminalKey::End if self.level >= 2 => b"\x1b[4~",
-            TerminalKey::Insert if self.level >= 2 => b"\x1b[2~",
-            TerminalKey::Delete if self.level >= 2 => b"\x1b[3~",
-            TerminalKey::PageUp if self.level >= 2 => b"\x1b[5~",
-            TerminalKey::PageDown if self.level >= 2 => b"\x1b[6~",
+            TerminalKey::Insert
+            | TerminalKey::Delete
+            | TerminalKey::PageUp
+            | TerminalKey::PageDown
+                if self.level < 2 =>
+            {
+                return None;
+            }
             TerminalKey::Function(number) => function_key(self.level, number)?,
-            _ => return None,
+            _ => ansi_navigation_key(key, application_cursor)?,
         };
         let mut output = Vec::with_capacity(bytes.len());
         self.append_controls(&mut output, bytes);
@@ -117,6 +113,28 @@ impl DecMode {
             })
             .collect()
     }
+}
+
+pub(crate) fn ansi_navigation_key(
+    key: TerminalKey,
+    application_cursor: bool,
+) -> Option<&'static [u8]> {
+    Some(match key {
+        TerminalKey::Up if application_cursor => b"\x1bOA",
+        TerminalKey::Down if application_cursor => b"\x1bOB",
+        TerminalKey::Right if application_cursor => b"\x1bOC",
+        TerminalKey::Left if application_cursor => b"\x1bOD",
+        TerminalKey::Up => b"\x1b[A",
+        TerminalKey::Down => b"\x1b[B",
+        TerminalKey::Right => b"\x1b[C",
+        TerminalKey::Left => b"\x1b[D",
+        TerminalKey::Insert => b"\x1b[2~",
+        TerminalKey::Delete => b"\x1b[3~",
+        TerminalKey::PageUp => b"\x1b[5~",
+        TerminalKey::PageDown => b"\x1b[6~",
+        TerminalKey::Function(number @ 1..=12) => function_key(2, number)?,
+        _ => return None,
+    })
 }
 
 pub(crate) fn function_key(level: u16, number: u8) -> Option<&'static [u8]> {

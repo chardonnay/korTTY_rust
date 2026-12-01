@@ -124,6 +124,7 @@ pub(super) fn inline_sources(value: &str, offset: usize) -> impl Iterator<Item =
 pub enum Event {
     ShowSource(Selection),
     CopySource(Selection),
+    OpenDiagram(Selection),
     CopyImage(Selection),
     ImagePrepared(u64, Result<PreparedImage, String>),
     ImageCopied(u64, Result<(), String>),
@@ -273,6 +274,10 @@ impl State {
             })
             .on_press(Message::Visual(Event::ShowSource(selection.clone())))),
             button("Copy source").on_press(Message::Visual(Event::CopySource(selection.clone()))),
+            (preview.is_ok() && selection.source.format == Format::Mermaid).then(|| {
+                button("Open diagram")
+                    .on_press(Message::Visual(Event::OpenDiagram(selection.clone())))
+            }),
             (preview.is_ok() && selection.source.format == Format::Raster).then(|| {
                 button("Copy image").on_press_maybe(
                     cache
@@ -282,7 +287,8 @@ impl State {
                 )
             }),
         ]
-        .spacing(8);
+        .spacing(8)
+        .wrap();
         container(
             column![
                 body,
@@ -337,6 +343,7 @@ impl Workspace {
         let selection = match &event {
             Event::ShowSource(selection)
             | Event::CopySource(selection)
+            | Event::OpenDiagram(selection)
             | Event::CopyImage(selection) => selection,
             _ => unreachable!("completion was dispatched"),
         };
@@ -366,6 +373,25 @@ impl Workspace {
             }
             Event::CopySource(selection) => {
                 self.write_clipboard(selection.source.content(turn.answer()))
+            }
+            Event::OpenDiagram(selection) => {
+                if selection.source.format != Format::Mermaid
+                    || !chat
+                        .visuals
+                        .0
+                        .borrow()
+                        .entries
+                        .iter()
+                        .any(|entry| entry.selection.matches(&selection) && entry.preview.is_ok())
+                {
+                    return Task::none();
+                }
+                let source = selection.source.content(turn.answer());
+                self.open_diagram(Some((
+                    &source,
+                    crate::diagram_window::SourceMode::Mermaid,
+                    true,
+                )))
             }
             Event::CopyImage(selection) => self.copy_chat_image(id, selection, turn),
             _ => unreachable!("completion was dispatched"),
@@ -533,13 +559,18 @@ impl Preview {
     }
 }
 
-fn mermaid(source: &str) -> Result<Preview, &'static str> {
+fn mermaid_scene(source: &str) -> Result<kortty_diagram::Scene, &'static str> {
     let diagram =
         kortty_diagram::parse_mermaid(source).map_err(|_| "Unsupported Mermaid syntax.")?;
-    if diagram.nodes().is_empty() || diagram.nodes().len() > 80 || diagram.edges().len() > 96 {
+    let items = diagram.nodes().len() + diagram.architecture_group_count();
+    if !(1..=80).contains(&items) || diagram.edges().len() > 96 {
         return Err("The Mermaid diagram exceeds the inline preview limits.");
     }
-    let scene = diagram.layout();
+    Ok(diagram.layout())
+}
+
+fn mermaid(source: &str) -> Result<Preview, &'static str> {
+    let scene = mermaid_scene(source)?;
     let svg = scene.to_svg_with_font_family(kortty_diagram::Theme::Light, FONT_FAMILY);
     let document =
         roxmltree::Document::parse(&svg).map_err(|_| "Mermaid preview could not be rendered.")?;
@@ -725,6 +756,88 @@ mod tests {
         );
         assert!(mermaid("flowchart TD\nA[Start]\nclick A \"https://example.invalid\"").is_err());
         assert!(mermaid("gantt\nUnsupported").is_err());
+    }
+
+    #[test]
+    fn tagged_java_architecture_group_previews_in_chat_and_exports_with_its_service() {
+        use crate::diagram_window::{Format as ExportFormat, Message as DiagramMessage};
+        use crate::terminal_logging::{Redactor, Secrets};
+        use iced::futures::{StreamExt as _, executor::block_on};
+        use iced_runtime::{Action, task};
+
+        let answer = "The database is in the API group.\n\n```mermaid\narchitecture-beta\n  group api(cloud)[API]\n  service db(database)[Database] in api\n```";
+        let candidates = code_blocks::visual_candidates(answer, 1);
+        let [source] = candidates.as_slice() else {
+            panic!("expected the architecture code block");
+        };
+        let preview = source.render(answer).expect("architecture preview");
+        assert!(matches!(preview.handle, image::Handle::Rgba { .. }));
+
+        let scene = mermaid_scene(&source.content(answer)).unwrap();
+        let config: crate::ai_manager::Configuration = serde_json::from_value(serde_json::json!({
+            "profiles": {
+                "profiles": [{"id": 1, "name": "Fixture", "endpoint": "127.0.0.1:12345", "model": "test"}],
+                "default": 1, "last_id": 1
+            }
+        })).unwrap();
+        let mut workspace = Workspace::default();
+        workspace.set_test_ai_configuration(config.clone());
+        let redactor =
+            Redactor::for_journal(Secrets::default().seal().unwrap(), Default::default());
+        let mut chat = Chat::new(&config, super::super::Action::Ask, "", redactor, None).unwrap();
+        let turn = Arc::new(Turn::from_parts(
+            None,
+            "Show the deployment".into(),
+            answer.into(),
+        ));
+        chat.turns.push(Arc::clone(&turn));
+        chat.visuals.prepare(&chat.turns);
+        let chat_id = window::Id::unique();
+        workspace.terminal_chats.insert(chat_id, chat);
+        let opened = workspace.update_chat_visual(
+            chat_id,
+            Event::OpenDiagram(Selection::new(&turn, source.clone())),
+        );
+        let mut actions = task::into_stream(opened).unwrap();
+        let (id, message) = loop {
+            if let Action::Output(Desktop::Diagram(id, message @ DiagramMessage::Rendered(..))) =
+                block_on(actions.next()).expect("diagram render task")
+            {
+                break (id, message);
+            }
+        };
+        let diagram = workspace.diagrams.get_mut(&id).unwrap();
+        let _ = diagram.update(message);
+        assert_eq!(
+            diagram.mermaid().unwrap().trim_end(),
+            source.content(answer).trim_end()
+        );
+        let profile = crate::snippets::tests::Profile::new();
+        let path = profile.0.join("architecture.svg");
+        let _ = diagram.update(DiagramMessage::SetPath(path.to_str().unwrap().into()));
+        let mut export =
+            task::into_stream(diagram.update(DiagramMessage::Export(ExportFormat::Svg))).unwrap();
+        assert!(matches!(
+            block_on(export.next()),
+            Some(Action::Output(DiagramMessage::Exported(Ok(saved)))) if saved == path
+        ));
+        let svg = std::fs::read_to_string(path).unwrap();
+        let svg = roxmltree::Document::parse(&svg).unwrap();
+        for label in ["API", "Database"] {
+            assert!(
+                svg.descendants()
+                    .any(|node| node.is_text() && node.text() == Some(label))
+            );
+        }
+        let group = svg
+            .descendants()
+            .find(|node| node.has_tag_name("rect") && node.attribute("fill") == Some("none"))
+            .unwrap();
+        let attr = |name| group.attribute(name).unwrap().parse::<i32>().unwrap();
+        let node = scene.nodes()[0].bounds();
+        assert!(attr("x") < node.x && attr("y") < node.y);
+        assert!(attr("x") + attr("width") > node.x + node.width);
+        assert!(attr("y") + attr("height") > node.y + node.height);
     }
 
     #[test]

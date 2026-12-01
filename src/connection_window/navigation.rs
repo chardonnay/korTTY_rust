@@ -8,6 +8,7 @@ use super::{ConnectionWindow, Message, RowKey, selection::VisualRow};
 use crate::workspace::dialog_design::{self, focus, keyboard_table, scroll};
 use keyboard_table::TableKey;
 
+mod accessibility;
 mod prompts;
 pub(crate) use prompts::{PromptAction, PromptToken};
 
@@ -22,6 +23,7 @@ pub(super) struct Navigation {
     pub(super) inspector_scope: Id,
     pub(super) row: Id,
     pub(super) lead: Option<RowKey>,
+    native_nodes: accessibility::Nodes,
     prompt: Option<prompts::Prompt>,
 }
 
@@ -38,6 +40,7 @@ impl Default for Navigation {
             inspector_scope: Id::unique(),
             row: Id::unique(),
             lead: None,
+            native_nodes: accessibility::Nodes::default(),
             prompt: None,
         }
     }
@@ -50,14 +53,25 @@ impl Navigation {
         content: Element<'a, Message>,
         message: Option<Message>,
     ) -> Element<'a, Message> {
-        keyboard_table::action_with_id(
-            content,
+        self.action_with_label(label, label, content, message)
+    }
+
+    pub(super) fn action_with_label<'a>(
+        &self,
+        key: &str,
+        label: &str,
+        content: Element<'a, Message>,
+        message: Option<Message>,
+    ) -> Element<'a, Message> {
+        let id = Id::from(format!("connection-manager-{:?}-{key}", self.scope));
+        let button =
+            keyboard_table::action_with_id(content, message.clone(), true, Some(id.clone()));
+        dialog_design::accessibility::press(
+            button,
+            self.native_nodes.button(key).0,
+            dialog_design::accessibility::named(iced_runtime::accessibility::Role::Button, label),
+            Some(id),
             message,
-            true,
-            Some(Id::from(format!(
-                "connection-manager-{:?}-{label}",
-                self.scope
-            ))),
         )
     }
 
@@ -180,10 +194,16 @@ impl ConnectionWindow {
             .collect();
         let rows: Vec<_> = rows.iter().map(VisualRow::key).collect();
         let can_collapse = self.query.trim().is_empty();
+        let enabled = self.can_browse() && !rows.is_empty();
+        let content = self.navigation.accessible_results(
+            content,
+            current.and_then(|index| rows.get(index)),
+            enabled,
+        );
         keyboard_table::control_with_id_enabled(
             content,
             self.navigation.tree.clone(),
-            self.can_browse() && !rows.is_empty(),
+            enabled,
             move |key, modifiers, repeat| {
                 let Key::Named(key) = key else {
                     return TableKey::Ignored;
@@ -270,5 +290,19 @@ impl ConnectionWindow {
         }
         self.navigation.lead = Some(row);
         self.navigation.reveal()
+    }
+
+    pub(super) fn focus_accessible_row(&mut self, row: RowKey, focus: bool) -> Task<Message> {
+        if !self.can_browse() || self.network_map.visible || !self.visible_row_keys().contains(&row)
+        {
+            return Task::none();
+        }
+        self.navigation.lead = Some(row);
+        let reveal = self.navigation.reveal();
+        if focus {
+            self.navigation.focus_tree().chain(reveal)
+        } else {
+            reveal
+        }
     }
 }

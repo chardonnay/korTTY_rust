@@ -173,11 +173,7 @@ impl Workspace {
             return Some(self.show_connections(owner));
         }
         if let Some(manager) = self.tunnel_editor_manager(id) {
-            self.connection_managers
-                .get_mut(&manager)
-                .expect("current manager")
-                .tunnel = None;
-            return Some(Task::none());
+            return Some(self.tunnel_editor_closed(manager));
         }
         if let Some(manager) = self.color_editor_manager(id) {
             self.connection_managers
@@ -581,6 +577,8 @@ impl Workspace {
                 .ai_agent_designs
                 .connection_choices(self.window_settings.ai_agent_design);
             let choices = ViewChoices {
+                primer_light: self.window_settings.appearance.design()
+                    == crate::workspace::appearance::Design::AtlantaFxPrimerLight,
                 ai_skills: &ai_skills,
                 ai_agent_designs: &ai_agent_designs,
                 highlighting: self.highlight.connection_choices(),

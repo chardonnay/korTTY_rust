@@ -677,7 +677,11 @@ fn resolve_url(origin: &Url, repository: &Repository, revision: &str, path: &str
 }
 
 fn allowed_destination(origin: &Url, next: &Url, artifact: bool) -> bool {
-    if !next.username().is_empty() || next.password().is_some() || next.fragment().is_some() {
+    if !matches!(next.scheme(), "http" | "https")
+        || !next.username().is_empty()
+        || next.password().is_some()
+        || next.fragment().is_some()
+    {
         return false;
     }
     if next.origin() == origin.origin() {
@@ -1318,6 +1322,9 @@ mod tests {
     #[test]
     fn redirects_keep_metadata_on_the_hub_and_allow_only_approved_artifact_hosts() {
         let hub = origin();
+        let same_origin = hub.join("api/models").unwrap();
+        assert!(allowed_destination(&hub, &same_origin, false));
+        assert!(allowed_destination(&hub, &same_origin, true));
         let cdn = Url::parse("https://cas-bridge.xethub.hf.co/blob?signature=fixture").unwrap();
         assert!(allowed_destination(&hub, &cdn, true));
         assert!(!allowed_destination(&hub, &cdn, false));
@@ -1326,6 +1333,7 @@ mod tests {
             "http://cas-bridge.xethub.hf.co/blob",
             "https://user@cas-bridge.xethub.hf.co/blob",
             "https://cas-bridge.xethub.hf.co:8443/blob",
+            "blob:https://huggingface.co/model.gguf",
         ] {
             assert!(!allowed_destination(
                 &hub,

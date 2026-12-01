@@ -370,7 +370,12 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Memory::default())
+        tree::State::new(Memory {
+            // These are also the initial identities of the children. The
+            // first diff must retain them, including their focus state.
+            order: self.panes.clone(),
+            ..Memory::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {

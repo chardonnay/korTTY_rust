@@ -546,10 +546,14 @@ impl EditorWindow {
                 }
             }
             Message::DecideDiscard(accept) if !self.busy => {
-                if let Some(discard) = self.discard.take().filter(|_| accept) {
+                if let Some(discard) = self.discard.take() {
                     match discard {
+                        Discard::Close if !accept => {
+                            return widget::operation::focus(self.editor_id.clone());
+                        }
                         Discard::Close => self.close_ready = true,
-                        Discard::Open(path) => return self.open(path),
+                        Discard::Open(path) if accept => return self.open(path),
+                        Discard::Open(_) => {}
                     }
                 }
             }
@@ -1175,11 +1179,11 @@ impl EditorWindow {
         let remote = self.is_remote();
         let writable = self.writable();
         let is_lua = self.is_lua();
-        let path: Element<'_, Message> = if remote {
-            container(text(&self.path).wrapping(text::Wrapping::None))
-                .width(Length::Fill)
-                .clip(true)
-                .into()
+        let reviewing = self.discard.is_some();
+        let path: Element<'_, Message> = if remote || (reviewing && !self.can_set_path()) {
+            let path = text(&self.path).wrapping(text::Wrapping::None);
+            let path = if reviewing { path.size(13) } else { path };
+            container(path).width(Length::Fill).clip(true).into()
         } else {
             let path = text_input("Local file path", &self.path)
                 .id(self.path_id.clone())
@@ -1270,7 +1274,7 @@ impl EditorWindow {
             .align_y(Alignment::Center)
             .wrap();
 
-        let mut heading = column![path].spacing(10);
+        let mut heading = column![path].spacing(if reviewing { 6 } else { 10 });
         if let Some(review) = self.close_review_view() {
             heading = heading.push(review);
         } else {
@@ -1336,8 +1340,8 @@ impl EditorWindow {
             Some(metadata)
         };
         // Retain the same ancestors across the compact-height boundary, too.
-        let content = if self.discard.is_some() {
-            column![controls.spacing(10.0).view()]
+        let content = if reviewing {
+            column![controls.spacing(6.0).view()].spacing(6)
         } else {
             column![
                 container(
@@ -1353,11 +1357,6 @@ impl EditorWindow {
                 10
             })
         };
-        let content = if self.discard.is_some() {
-            content.spacing(8)
-        } else {
-            content
-        };
         let content = content.push(
             row![editor, self.outline_view()]
                 .height(Length::Fill)
@@ -1366,7 +1365,7 @@ impl EditorWindow {
         let status = text(self.status.as_deref().unwrap_or("UTF-8"))
             .size(13)
             .width(Length::Fill);
-        let content = if self.discard.is_some() {
+        let content = if reviewing {
             content.push(status)
         } else if compact_controls_height.is_some() {
             content.push(container(scrollable(status).height(Length::Shrink)).max_height(32))
@@ -1378,9 +1377,7 @@ impl EditorWindow {
             )
         };
         container(content)
-            .padding(if self.discard.is_some() {
-                10
-            } else if compact_controls_height.is_some() {
+            .padding(if reviewing || compact_controls_height.is_some() {
                 8
             } else {
                 12

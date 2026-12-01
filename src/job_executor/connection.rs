@@ -856,7 +856,7 @@ mod tests {
         ));
         let credentials =
             Credentials::resolve_batch(&request.action, &store, &policy.server_access, secret);
-        let completion = batch::run(&request, None, &policy, credentials, Ok(None), || {
+        let completion = batch::run(&request, None, None, &policy, credentials, Ok(None), || {
             panic!("neither target can reach the SSH trust store")
         });
         assert_eq!(completion.outcome, kortty_jobs::RunOutcome::Blocked);

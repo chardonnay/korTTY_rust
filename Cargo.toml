@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/control", "crates/diagram", "crates/files", "crates/ibm", "crates/jobs", "crates/macos", "crates/pty", "crates/recording", "crates/serial", "crates/server-archive", "crates/ssh", "crates/terminal", "crates/windowing", "crates/vault", "packaging"]
-exclude = ["vendor/fancy-regex", "vendor/iced-runtime", "vendor/iced-tiny-skia", "vendor/iced-widget", "vendor/iced-winit", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/softbuffer", "vendor/ssh-key", "vendor/sunset", "vendor/winit"]
+exclude = ["vendor/accesskit-macos", "vendor/accesskit-windows", "vendor/fancy-regex", "vendor/iced-runtime", "vendor/iced-tiny-skia", "vendor/iced-widget", "vendor/iced-winit", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/softbuffer", "vendor/ssh-key", "vendor/sunset", "vendor/winit"]
 resolver = "3"
 
 [package]
@@ -65,7 +65,7 @@ tempfile = "3"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 tiktoken-rs = "=0.12.0"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
-url = "2.5"
+url = "2.5.9"
 ureq = { version = "=3.5.1", default-features = false, features = ["native-tls-no-default"] }
 unicode-normalization = "0.1"
 vte = { version = "0.15", default-features = false }
@@ -109,6 +109,8 @@ lto = "thin"
 opt-level = "s"
 
 [patch.crates-io]
+accesskit_macos = { path = "vendor/accesskit-macos" }
+accesskit_windows = { path = "vendor/accesskit-windows" }
 fancy-regex = { path = "vendor/fancy-regex" }
 iced_runtime = { path = "vendor/iced-runtime" }
 iced_tiny_skia = { path = "vendor/iced-tiny-skia" }

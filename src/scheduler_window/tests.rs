@@ -1041,6 +1041,12 @@ fn scheduler_teamwork_targets_round_trip_and_require_current_membership_and_pins
         .groups()
         .find(|group| group.to_string() == format!("Teamwork / Fleet [{}]", second.display()))
         .unwrap();
+    let nested = shared
+        .groups()
+        .find(|group| {
+            group.to_string() == format!("Teamwork / Fleet / Nested [{}]", first.display())
+        })
+        .unwrap();
     let scoped = TargetGroups {
         group_order: Vec::new(),
         groups: vec![parent.clone()],
@@ -1069,6 +1075,7 @@ fn scheduler_teamwork_targets_round_trip_and_require_current_membership_and_pins
     let picks = [
         Choice::Connection(one),
         Choice::Group(parent),
+        Choice::Group(nested),
         Choice::Group(second_parent),
         Choice::Group(local_group.into()),
     ];
@@ -1105,7 +1112,13 @@ fn scheduler_teamwork_targets_round_trip_and_require_current_membership_and_pins
     let app = TestWindow::open(scratch.file()).unwrap();
     assert_eq!(app.selected_job().unwrap().action(), &saved);
     let serialized = serde_json::to_value(&saved).unwrap();
-    assert_eq!(serialized["target_groups"]["groups"][2], "Fleet");
+    let groups = serialized["target_groups"]["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 4);
+    assert_eq!(groups[0]["source"], first.to_str().unwrap());
+    assert_eq!(groups[1]["source"], groups[0]["source"]);
+    assert_eq!(groups[1]["path"], "Fleet/Nested");
+    assert_eq!(groups[2]["source"], second.to_str().unwrap());
+    assert_eq!(groups[3], "Fleet");
     assert!(
         serialized["additional_connections"][1]
             .get("teamwork")
@@ -2508,6 +2521,47 @@ fn reviewed_sftp_cascade_refreshes_a_spent_receipt_and_keeps_the_other_branch() 
         matches!(&app.view.confirm, Some(Confirmation::SyncCascade(review, _))
         if review.copies().eq([(&copy, true)]))
     );
+    {
+        use iced_runtime::accessibility::{Role, Snapshot};
+
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 13.0.into());
+        let mut ui = iced_runtime::UserInterface::build(
+            app.view
+                .view(&app.runtime, true, false, None, false, Vec::new()),
+            iced::Size::new(700.0, 440.0),
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut probe = Snapshot::default();
+        ui.operate(&renderer, &mut probe);
+        let tree = probe.finish("JobScheduler", 1.0);
+        let dialog = tree
+            .nodes
+            .iter()
+            .map(|(_, node)| node)
+            .find(|node| node.role() == Role::AlertDialog)
+            .unwrap();
+        assert_eq!(
+            dialog.label(),
+            Some("Start Root and its eligible successors?")
+        );
+        let details: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(id, _)| dialog.children().contains(id))
+            .filter_map(|(_, node)| node.label())
+            .collect();
+        for expected in [
+            "Prerequisite has never run",
+            "Successor · Copy · cascade-copy",
+            "Server · /reviewed",
+            "Ready to use the saved folder approval.",
+            "Start reviewed cascade",
+            "Cancel",
+        ] {
+            assert!(details.contains(&expected), "{details:?}");
+        }
+    }
 
     let mut other_view = app.runtime.new_view();
     app.runtime
@@ -2540,12 +2594,25 @@ fn reviewed_sftp_cascade_refreshes_a_spent_receipt_and_keeps_the_other_branch() 
     };
     assert!(app.update(finish(manual.id)).is_empty());
 
-    assert!(app.update(Message::Confirm).is_empty());
+    let original_review = app.view.confirmation_id;
+    assert!(
+        app.update(Message::ConfirmationAnswer(original_review, true))
+            .is_empty()
+    );
     assert!(
         matches!(&app.view.confirm, Some(Confirmation::SyncCascade(review, _))
         if review.copies().eq([(&copy, false)]))
     );
-    let start = app.update(Message::Confirm).pop().unwrap();
+    let refreshed_review = app.view.confirmation_id;
+    assert_ne!(refreshed_review, original_review);
+    assert!(
+        app.update(Message::ConfirmationAnswer(original_review, true))
+            .is_empty()
+    );
+    let start = app
+        .update(Message::ConfirmationAnswer(refreshed_review, true))
+        .pop()
+        .unwrap();
     assert_eq!(start.job, root);
     assert!(!app.runtime.reviewed_cascade_root_blocked(&start));
 
@@ -3613,9 +3680,20 @@ fn check_scheduled_agent_editor_saves_exact_probe_approval(profile_ref: ProfileR
         reviewed_cli: None,
     };
     app.runtime
+        .finish_agent_review(&mut app.view, review, profile.clone(), vec![target.clone()])
+        .unwrap();
+    let previous = app.view.agent_review_instance().unwrap();
+    app.update(Message::DiscardAgentReview(previous));
+    let review = app.runtime.begin_agent_review(&app.view).unwrap();
+    app.runtime
         .finish_agent_review(&mut app.view, review, profile, vec![target])
         .unwrap();
-    app.update(Message::ApproveAgent);
+    let current = app.view.agent_review_instance().unwrap();
+    assert_ne!(previous, current);
+    app.update(Message::ApproveAgent(previous));
+    app.update(Message::DiscardAgentReview(previous));
+    assert_eq!(app.view.agent_review_instance(), Some(current));
+    app.update(Message::ApproveAgent(current));
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
     drop(app);
@@ -4250,7 +4328,7 @@ fn virtual_terminal_attachment_survives_reopen_and_is_removed_with_its_record() 
         id: request.id,
         outcome: RunOutcome::Success,
         detail: None,
-        recording: Some(token),
+        recording: Some(RunRecordings::Single(token)),
         output: None,
         swarm_report: None,
     }));
@@ -4281,7 +4359,7 @@ fn virtual_terminal_attachment_survives_reopen_and_is_removed_with_its_record() 
     assert_eq!(
         window
             .runtime
-            .selected_recording_path(&window.view, request.id),
+            .selected_recording_path(&window.view, request.id, None),
         Some(file.clone())
     );
     window.update(Message::DeleteRecord);
@@ -4296,7 +4374,7 @@ fn virtual_terminal_attachment_survives_reopen_and_is_removed_with_its_record() 
     assert!(
         window
             .runtime
-            .selected_recording_path(&window.view, request.id)
+            .selected_recording_path(&window.view, request.id, None)
             .is_none()
     );
     assert!(file.is_file());
@@ -4571,18 +4649,34 @@ fn scheduler_run_journal_retention_prunes_after_apply_commit_and_reopen() {
     let expired = start(&mut window, &old, now - day - Duration::from_secs(1));
     let boundary = start(&mut window, &recent, now - day);
     let expired_file = virtual_terminal::path_for(&directory, expired, [1; 16]);
+    let expired_second = virtual_terminal::path_for(&directory, expired, [3; 16]);
     let boundary_file = virtual_terminal::path_for(&directory, boundary, [2; 16]);
     let screenshots = crate::recording_window::screenshots::attachment_dir(&expired_file);
     fs::create_dir(&screenshots).unwrap();
     fs::write(&expired_file, b"old recording").unwrap();
+    fs::write(&expired_second, b"old recording from the second target").unwrap();
     fs::write(&boundary_file, b"cutoff recording").unwrap();
     finish(
         &mut window,
         expired,
         now - day - Duration::from_secs(1),
-        Some([1; 16]),
+        Some(RunRecordings::Targets(vec![
+            TargetRecording {
+                profile: 1,
+                name: [1; 16],
+            },
+            TargetRecording {
+                profile: 2,
+                name: [3; 16],
+            },
+        ])),
     );
-    finish(&mut window, boundary, now - day, Some([2; 16]));
+    finish(
+        &mut window,
+        boundary,
+        now - day,
+        Some(RunRecordings::Single([2; 16])),
+    );
 
     window.update(Message::Page(Page::Journal));
     window.update(Message::MarkRecord(expired, true));
@@ -4601,7 +4695,7 @@ fn scheduler_run_journal_retention_prunes_after_apply_commit_and_reopen() {
     assert!(window.view.marked_records.is_empty());
     assert!(window.view.selected_run.is_none());
     assert!(window.runtime.store.journal_record(expired).is_none());
-    assert!(!expired_file.exists() && !screenshots.exists());
+    assert!(!expired_file.exists() && !expired_second.exists() && !screenshots.exists());
     assert!(boundary_file.is_file());
     assert!(window.runtime.store.journal_record(boundary).is_some());
     assert!(window.runtime.scheduler.last_finished(&old).is_none());
@@ -4840,7 +4934,7 @@ fn a_chain_waits_for_the_predecessor_journal_commit_with_session_journals() {
             id: run.id,
             outcome: RunOutcome::Success,
             detail: Some("Exit status 0".into()),
-            recording: Some([3; 16]),
+            recording: Some(RunRecordings::Single([3; 16])),
             output: None,
             swarm_report: None,
         },
@@ -4905,7 +4999,7 @@ fn a_chain_waits_for_the_predecessor_journal_commit_with_session_journals() {
     assert!(
         window
             .runtime
-            .selected_recording_path(&window.view, run.id)
+            .selected_recording_path(&window.view, run.id, None)
             .is_some()
     );
     assert_eq!(
@@ -7217,7 +7311,15 @@ fn scheduler_persists_a_reviewed_saved_route_without_authentication_details() {
     drop(window);
 
     let mut window = TestWindow::open(path).unwrap();
+    window.runtime.set_connections(Some(&store));
+    window.update(Message::VirtualTerminal(true));
+    window.update(Message::Save);
+    assert_eq!(window.status(), Some("Job saved"));
     let action = window.selected_job().unwrap().action().clone();
+    assert_eq!(
+        action.virtual_terminal,
+        Some(virtual_terminal::Options::default())
+    );
     assert_eq!(
         action
             .targets()
@@ -7236,13 +7338,7 @@ fn scheduler_persists_a_reviewed_saved_route_without_authentication_details() {
             .contains("once")
     );
     invalid.additional_connections.pop();
-    invalid.virtual_terminal = Some(virtual_terminal::Options::default());
-    assert!(
-        invalid
-            .validate_target_selection()
-            .unwrap_err()
-            .contains("recordings")
-    );
+    assert!(invalid.validate_target_selection().is_ok());
     invalid.virtual_terminal = None;
     invalid.remote = Some(RemoteAction::Download {
         local: profile.0.join("destination"),

@@ -487,6 +487,33 @@ mod tests {
     }
 
     #[test]
+    fn stream_home_and_end_follow_keypad_even_when_cursor_mode_differs() {
+        let mut terminal = kortty_terminal::Terminal::new(80, 24);
+        for (input, home, end) in [
+            (b"\x1b[?1h".as_slice(), b"\x1b[H", b"\x1b[F"),
+            (b"\x1b[?1l\x1b=", b"\x1bOH", b"\x1bOF"),
+            (b"\x1b[?1h\x1b>", b"\x1b[H", b"\x1b[F"),
+        ] {
+            terminal.advance(input);
+            let screen = terminal.snapshot();
+            for (key, expected) in [(Named::Home, home), (Named::End, end)] {
+                assert_eq!(
+                    encode_stream_key(
+                        &screen,
+                        &Key::Named(key),
+                        Location::Standard,
+                        Modifiers::empty(),
+                        None,
+                        terminal.application_cursor_keys(),
+                    )
+                    .as_deref(),
+                    Some(expected.as_slice())
+                );
+            }
+        }
+    }
+
+    #[test]
     fn encodes_cursor_and_modifiers() {
         let key = Key::Named(Named::ArrowUp);
         assert_eq!(

@@ -29,6 +29,36 @@ profiles with ANSI keypad bytes and profiles with native keypad bytes.
 Alt adds an escape byte. Shift and Control leave the underlying sequence
 intact on all three platform variants of the Java encoder.
 
+`legacy-navigation-keys.tsv` captures the eight HP, TeleVideo, and Wyse
+profiles at startup. It covers ordinary arrows, Home, End, Insert, Delete,
+Page Up, Page Down, Enter, Tab, Backspace, and F1–F24. Each row has a terminal
+name, a key, and eight comma-separated values in Shift/Alt/Control bit-mask
+order. A dash represents an unbound key. Windows and Linux share one
+column. A fourth column overrides it for macOS when the bytes differ.
+The Java fixture regenerates these rows from a fresh encoder for each chord
+with `-Ddec.reference.record=true`. Escape and keypad input are outside this
+capture.
+
+The ANSI keypad replay covers the four keypad arrows and all eight Shift,
+Control, and Alt combinations across the ten ANSI profiles. It exercises
+both keypad modes with both ordinary cursor modes. The Java check uses the
+three platform encoder configurations. The Rust check exercises the parser
+and also covers eight-bit CSI and SS3 where the profile supports them.
+
+The ANSI Home and End replay distinguishes the factory keymap from an
+explicit DECKPAM or DECKPNM selection. It verifies every Shift, Control,
+and Alt combination before and after the selection. The Java test also
+replays the actual escape sequences through the pinned emulator. The Rust
+test exercises the same mode transitions with both control widths where
+supported.
+
+The ANSI navigation and function-key matrix checks ordinary arrows, Insert,
+Delete, Page Up, Page Down and F1–F12. It covers both cursor modes and every
+Shift, Control, and Alt combination. Java checks the three platform encoder
+configurations with fresh encoders for each chord. The native Rust checks
+cover the host's exact horizontal-arrow bindings and supported eight-bit
+controls.
+
 The raw `dec-tabs.bin` stream covers horizontal tabulation on all ten ANSI
 parser profiles. It checks styled blank suffixes, preservation
 of text and styled spaces on a repeated tab, custom and cleared tab stops,
@@ -128,6 +158,28 @@ before resizing. It checks that the top margin stays on its row, the bottom
 margin stays one row above the bottom of the grid, and indexing at that
 margin scrolls only the region.
 
+The height-only replay shrinks a six-row grid to four with the cursor above
+populated lower rows. It checks which rows move into history when the bottom
+row is blank and when it contains text. On growth back to six rows, the Java
+reference appends blank rows and keeps history in place. The Rust replay
+verifies restoration of the displaced rows from live history.
+
+`ansi-width-resize.tsv` records the new width and height, source rows,
+expected history and screen rows, and one-based cursor row. Pipes separate
+rows in the text fields. Every case starts with width ten and the cursor at
+row two, column three. The shared checks narrow and widen the grid, keep
+interior blank rows before later text, and trim trailing blank overflow.
+
+`legacy-resize.tsv` compares resizing on the six Wyse and TeleVideo
+profiles. Each row lists the case and profile group, the initial and final
+grid sizes, the resize route, and the input and follow-up bytes in hex.
+A dash denotes an empty follow-up. The reference captures cursor position,
+history order and every visible row. The cases cover height shrink, width
+reflow, retention of valid scroll regions, and native Wyse 80/132-column
+commands. The pinned native-widen capture omits one glyph at the old wrap
+boundary. `legacy-resize-rust.expected.txt` preserves the complete input
+line and is shared by the three Wyse profiles for that case.
+
 `dec-single-row-region.bin` sets both ANSI scrolling margins to the same
 in-grid row. Index and reverse index clear only that row, with the cursor
 staying on it. The capture checks cursor reports and the surrounding rows.
@@ -222,6 +274,52 @@ page selectors, repeated 1049 set and reset, saved style, and a pending wrap.
 Rust separately checks that the cursor saved on entering the alternate page
 follows reflow of the hidden primary page until a later save replaces it.
 
+`ansi-charset-designations.tsv` records the rendered printable ASCII range
+for 18 designators on the ten ANSI profiles. It covers ASCII, national
+replacement sets and both DEC Special Graphics designators. The Java output
+contains Ô at the Finnish reverse-solidus position and ASCII for the French
+Canadian `9` designator. Rust checks DEC's Ö and both the `9` and `Q`
+designators against the VT330/340 guide.
+
+`ansi-single-shifts.tsv` records the case, input bytes in hex, pinned Java
+glyphs, and expected Rust glyphs. The eight profiles with four graphic
+sets compare locking shifts, ordinary single shifts and saved designations.
+DEC Save Cursor preserves the active GL and GR mappings and any pending
+SS2 or SS3. In the pinned Java core, saving with a pending shift consumes
+it and stores the temporary mapping as GL. Restoring an unshifted save
+also leaves a later shift pending in Java. Rust checks DEC's one-character
+shift and clearing behavior. Separate Rust regressions cover the default
+right-hand set after a restore before any save, eight-bit selectors, and
+an explicit downgrade to VT100.
+[DEC VT330/340 Programmer Pocket Guide](https://vt100.net/dec/ek-vt3xx-hr-002.pdf) · [DEC VT520/VT525 Programmer Information](https://vt100.net/dec/ek-vt520-rm.pdf)
+
+`ansi-window-queries.tsv` records the grid dimensions, measurement state,
+request hex and reply hex for seven cases on all ten ANSI profiles. A dash
+indicates no reply. The pinned Java display uses a 9-by-18-pixel cell when
+metrics are present. Rust uses the supplied physical area and reports the
+same dimensions when that area equals the cell size times the grid. The
+corresponding Rust resize regression keeps the cell report and invalidates
+the old area until a new measurement arrives.
+
+`ansi-attribute-queries.tsv` records eleven primary and secondary device
+attribute requests and the expected number of profile-identity replies for
+Java and Rust. Both keep an explicit zero before later parameters. Rust
+uses the documented zero or omitted parameter for primary requests. The
+pinned Java core also replies to nonzero primary requests. Rust tests
+window and identity queries with both seven-bit and eight-bit controls.
+[DEC VT520/VT525 Programmer Information](https://vt100.net/dec/ek-vt520-rm.pdf) · [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+
+`ansi-mode-queries.tsv` records six request streams, the pinned Java
+reply and the expected Rust replies by profile. A dash indicates silence.
+The streams cover default and changed modes, alternate-page and keypad
+selectors, reset, leading empty fields, unknown numeric modes, and the
+existing mouse and clipboard reports. Java only replies to the clipboard
+queries. Rust checks the documented ANSI and DEC private mode reports on
+Xterm and DEC conformance level 3 and above. Rust also verifies eight-bit
+reports and that changing the conformance level updates query support.
+Strict clipboard filtering keeps the private clipboard query silent.
+[DEC mode reports](https://vt100.net/dec/ek-vt520-rm.pdf) · [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+
 The upstream `VtEmulatorTest` methods lack `@Test`, so run the supplemental
 Java tests against a temporary archive of the pin. Set `SITHTERMFX_CHECKOUT`
 and `JDK17_HOME` before running these commands from the Rust workspace root
@@ -266,6 +364,10 @@ copy `dec-tabs.bin`, `dec-csi-tab-movement.bin`, `dec-soft-reset-tabs.bin`,
 `dec-device-status-parameters.bin`, `ansi-conformance.bin`,
 `ansi-alternate-pages.tsv`, `dec-alternate-cursor.bin`,
 `dec-alternate-saved-cursor.bin`, `sco-sun-keys.tsv`, and
-`legacy-keypad-arrows.tsv` into the private run directory, point
+`legacy-keypad-arrows.tsv`, `ansi-width-resize.tsv`,
+`ansi-single-shifts.tsv`, `ansi-window-queries.tsv`,
+`ansi-attribute-queries.tsv`, `ansi-mode-queries.tsv`, and
+`legacy-resize.tsv` into the private
+run directory, point
 `dec.reference.fixtures` there, and pass
 `-Ddec.reference.record=true`.

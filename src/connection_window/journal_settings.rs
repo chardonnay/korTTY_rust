@@ -1,11 +1,14 @@
-use iced::widget::{checkbox, column, row, rule, text, text_input};
+use std::ops::RangeInclusive;
+
+use iced::widget::{Id, checkbox, column, row, rule, text, text_input};
 use iced::{Alignment, Element, Length};
+use iced_runtime::accessibility::{NodeId, Role, control};
 
 use crate::session_journal::{
     ConnectionConfig, DEFAULT_PART_LIMIT, MAX_CONNECTION_JOURNAL_PARTS, MAX_PART_MIB,
     MAX_SUMMARY_MINUTES,
 };
-use crate::workspace::dialog_design::{keyboard_table, number_input};
+use crate::workspace::dialog_design::{accessibility, keyboard_table, number_input};
 
 const LABEL_WIDTH: f32 = 260.0;
 const INPUT_WIDTH: f32 = 96.0;
@@ -44,6 +47,34 @@ pub(super) struct Draft {
     interval: String,
     part_size: String,
     parts: String,
+    focus: [Id; Field::Parts as usize + 1],
+}
+
+#[derive(Clone, Copy)]
+enum Field {
+    Auto,
+    Input,
+    Summaries,
+    Interval,
+    PartSize,
+    Parts,
+}
+
+impl Field {
+    fn node(self) -> u64 {
+        270 + self as u64
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Enable session journal for this connection",
+            Self::Input => "Capture typed commands at recognized shell prompts",
+            Self::Summaries => "Generate AI summaries",
+            Self::Interval => "Summary interval (min, 0 = global default)",
+            Self::PartSize => "Maximum size per log part (MiB)",
+            Self::Parts => "Maximum rotated log parts",
+        }
+    }
 }
 
 impl Draft {
@@ -53,6 +84,7 @@ impl Draft {
             part_size: settings.max_log_size_mib.to_string(),
             parts: settings.max_log_parts.to_string(),
             settings,
+            focus: std::array::from_fn(|_| Id::unique()),
         }
     }
 
@@ -129,99 +161,109 @@ impl Draft {
             _ => value,
         };
         let parts = clamp(self.parts.clone());
-        let enabled = policy.required || self.settings.auto_start;
-        let options_editable = enabled && policy.allowed;
-        let summary_editable = options_editable && policy.summaries_allowed;
+        let enabled = policy.allowed && (policy.required || self.settings.auto_start);
+        let summary_editable = enabled && policy.summaries_allowed;
         let interval_editable = summary_editable && self.settings.ai_summaries;
         let interval_edit = interval_editable.then_some(Edit::Interval as fn(String) -> Edit);
-        let size_edit = options_editable.then_some(Edit::PartSize as fn(String) -> Edit);
-        let parts_edit = options_editable.then_some(Edit::Parts as fn(String) -> Edit);
-        let field = |label, editable, input| {
-            let label = text(label).size(13).width(LABEL_WIDTH);
-            let label = if editable {
-                label
-            } else {
-                label.style(text::secondary)
-            };
-            row![label, input].spacing(10).align_y(Alignment::Center)
-        };
+        let size_edit = enabled.then_some(Edit::PartSize as fn(String) -> Edit);
+        let parts_edit = enabled.then_some(move |value| Edit::Parts(clamp(value)));
         column![
-            keyboard_table::action(checkbox(enabled)
-                .label("Enable session journal for this connection")
-                .text_size(13)
-                .on_toggle_maybe((policy.allowed && !policy.required).then_some(Edit::Auto))
-                .into(),
-                (policy.allowed && !policy.required).then_some(Edit::Auto(!enabled)), false),
+            self.checkbox(Field::Auto, enabled, (policy.allowed && !policy.required).then_some(Edit::Auto)),
             rule::horizontal(1),
             column![
-                keyboard_table::action(checkbox(self.settings.capture_input)
-                    .label("Capture typed commands at recognized shell prompts")
-                    .text_size(13)
-                    .on_toggle_maybe(options_editable.then_some(Edit::Input)).into(),
-                    options_editable.then_some(Edit::Input(!self.settings.capture_input)), false),
-                keyboard_table::action(checkbox(policy.summaries_allowed && self.settings.ai_summaries)
-                    .label("Generate AI summaries")
-                    .text_size(13)
-                    .on_toggle_maybe(summary_editable.then_some(Edit::Summaries)).into(),
-                    summary_editable.then_some(Edit::Summaries(!self.settings.ai_summaries)), false),
-                field(
-                    "Summary interval (min, 0 = global default)",
-                    interval_editable,
-                    number_input(
-                        text_input("0", &self.interval).on_input_maybe(interval_edit),
-                        &self.interval,
-                        0..=i64::from(MAX_SUMMARY_MINUTES),
-                        1,
-                        interval_edit,
-                        INPUT_WIDTH,
-                    ),
-                ),
-                field(
-                    "Maximum size per log part (MiB)",
-                    options_editable,
-                    number_input(
-                        text_input("25", &self.part_size).on_input_maybe(size_edit),
-                        &self.part_size,
-                        1..=i64::from(MAX_PART_MIB),
-                        1,
-                        size_edit,
-                        INPUT_WIDTH,
-                    ),
-                ),
-                field(
-                    "Maximum rotated log parts",
-                    options_editable,
-                    number_input(
-                        text_input("20", &parts).on_input_maybe(
-                            options_editable.then_some(move |value| Edit::Parts(clamp(value))),
-                        ),
-                        &parts,
-                        1..=i64::from(part_limit),
-                        1,
-                        parts_edit,
-                        INPUT_WIDTH,
-                    ),
-                ),
-                text("At the part limit, output capture stops. Typed input, screenshots and notes can still be recorded.")
-                    .size(13)
-                    .style(text::secondary),
+                self.checkbox(Field::Input, self.settings.capture_input, enabled.then_some(Edit::Input)),
+                self.checkbox(Field::Summaries, policy.summaries_allowed && self.settings.ai_summaries, summary_editable.then_some(Edit::Summaries)),
+                self.quantity(Field::Interval, "0", &self.interval, 0..=i64::from(MAX_SUMMARY_MINUTES), interval_edit),
+                self.quantity(Field::PartSize, "25", &self.part_size, 1..=i64::from(MAX_PART_MIB), size_edit),
+                self.quantity(Field::Parts, "20", &parts, 1..=i64::from(part_limit), parts_edit),
+                notice(276, "At the part limit, output capture stops. Typed input, screenshots and notes can still be recorded.", true),
             ]
             .spacing(10),
-            text("Typed command capture starts at the next recognized shell-integration prompt.")
-                .size(13)
-                .style(text::secondary),
+            notice(277, "Typed command capture starts at the next recognized shell-integration prompt.", true),
             (policy.allowed && policy.required)
-                .then(|| text("Session journaling is required by managed policy.").size(13)),
+                .then(|| notice(278, "Session journaling is required by managed policy.", false)),
             policy.max_parts.filter(|_| policy.allowed)
-                .map(|cap| text(format!("Managed limit of {cap} rotated log parts.")).size(13)),
-            (!policy.allowed).then(|| text("Journal capture is disabled by policy.").size(13)),
+                .map(|cap| notice(279, format!("Managed limit of {cap} rotated log parts."), false)),
+            (!policy.allowed).then(|| notice(280, "Journal capture is disabled by policy.", false)),
             (policy.allowed && !policy.summaries_allowed)
-                .then(|| text("Journal AI summaries are disabled by policy.").size(13)),
+                .then(|| notice(281, "Journal AI summaries are disabled by policy.", false)),
         ]
         .spacing(15)
         .width(Length::Fill)
         .into()
     }
+
+    fn checkbox(
+        &self,
+        field: Field,
+        checked: bool,
+        edit: Option<fn(bool) -> Edit>,
+    ) -> Element<'static, Edit> {
+        let id = self.focus[field as usize].clone();
+        let action = edit.map(|edit| edit(!checked));
+        let toggle = checkbox(checked)
+            .label(field.label())
+            .text_size(13)
+            .on_toggle_maybe(edit);
+        accessibility::press(
+            keyboard_table::action_with_id(toggle.into(), action.clone(), false, Some(id.clone())),
+            field.node(),
+            accessibility::checked(Role::CheckBox, field.label(), checked),
+            Some(id),
+            action,
+        )
+    }
+
+    fn quantity<'a>(
+        &self,
+        field: Field,
+        placeholder: &'static str,
+        value: &str,
+        bounds: RangeInclusive<i64>,
+        edit: Option<impl Fn(String) -> Edit + Clone + 'a>,
+    ) -> Element<'a, Edit> {
+        let id = self.focus[field as usize].clone();
+        let label = text(field.label()).size(13).width(LABEL_WIDTH);
+        let label = if edit.is_some() {
+            label
+        } else {
+            label.style(text::secondary)
+        };
+        let input = accessibility::spin(
+            number_input(
+                text_input(placeholder, value)
+                    .id(id.clone())
+                    .on_input_maybe(edit.clone()),
+                value,
+                bounds.clone(),
+                1,
+                edit.clone(),
+                INPUT_WIDTH,
+            ),
+            field.node(),
+            field.label(),
+            id,
+            value,
+            bounds,
+            edit,
+        );
+        row![label, input]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+    }
+}
+
+fn notice(id: u64, label: impl Into<String>, secondary: bool) -> Element<'static, Edit> {
+    let label = label.into();
+    let node = accessibility::named(Role::Label, &label);
+    let content = text(label).size(13);
+    let content = if secondary {
+        content.style(text::secondary)
+    } else {
+        content
+    };
+    control(content.into(), NodeId(id), node, None, |_| None)
 }
 
 fn bounded(raw: &str, min: u32, max: u32) -> Option<u32> {
@@ -355,6 +397,114 @@ mod tests {
         assert!(
             matches!(test_input::press(&mut interface, &mut renderer, Key::Named(Named::ArrowDown), None).as_slice(), [Edit::Parts(value)] if value == "19")
         );
+    }
+
+    #[test]
+    fn native_journal_actions_respect_effective_policy_and_part_cap() {
+        use iced_runtime::accessibility::{
+            Action as NativeAction, ActionData, ActionRequest, Dispatch, Snapshot, Toggled, TreeId,
+        };
+
+        let mut draft = Draft::new(ConnectionConfig::default());
+        draft.update(Edit::Parts("45".into()));
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let mut probe = |policy, request: Option<ActionRequest>| {
+            let mut interface = UserInterface::build(
+                draft.view(policy),
+                Size::new(820.0, 600.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            let matched = request.is_some_and(|request| {
+                let mut dispatch = Dispatch::new(request);
+                interface.operate(&renderer, &mut dispatch);
+                dispatch.finish().0
+            });
+            let mut messages = Vec::new();
+            interface.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    std::time::Instant::now(),
+                ))],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            let mut snapshot = Snapshot::default();
+            interface.operate(&renderer, &mut snapshot);
+            (snapshot.finish("Journal", 1.0), matched, messages)
+        };
+        let action = |field: Field, action, data| ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node: NodeId(field.node()),
+            action,
+            data,
+        };
+        let get = |tree: &iced_runtime::accessibility::TreeUpdate, field: Field| {
+            tree.nodes
+                .iter()
+                .find(|(id, _)| *id == NodeId(field.node()))
+                .unwrap()
+                .1
+                .clone()
+        };
+
+        let managed = Policy {
+            required: true,
+            summaries_allowed: false,
+            max_parts: Some(30),
+            ..Policy::default()
+        };
+        let (tree, matched, messages) = probe(
+            managed,
+            Some(action(Field::Auto, NativeAction::Click, None)),
+        );
+        assert!(!matched && messages.is_empty());
+        assert_eq!(get(&tree, Field::Auto).toggled(), Some(Toggled::True));
+        assert!(get(&tree, Field::Auto).is_disabled());
+        assert!(get(&tree, Field::Input).supports_action(NativeAction::Click));
+        assert!(get(&tree, Field::Summaries).is_disabled());
+        assert!(get(&tree, Field::Interval).is_disabled());
+        let parts = get(&tree, Field::Parts);
+        assert_eq!(parts.numeric_value(), Some(30.0));
+        assert_eq!(parts.max_numeric_value(), Some(30.0));
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Managed limit of 30 rotated log parts."))
+        );
+        let (_, _, rejected) = probe(
+            managed,
+            Some(action(
+                Field::Parts,
+                NativeAction::SetValue,
+                Some(ActionData::NumericValue(31.0)),
+            )),
+        );
+        assert!(rejected.is_empty());
+        let (_, _, accepted) = probe(
+            managed,
+            Some(action(Field::Parts, NativeAction::Decrement, None)),
+        );
+        assert!(matches!(accepted.as_slice(), [Edit::Parts(value)] if value == "29"));
+
+        let denied = Policy {
+            allowed: false,
+            ..managed
+        };
+        let (tree, matched, messages) = probe(
+            denied,
+            Some(action(Field::Input, NativeAction::Click, None)),
+        );
+        assert!(!matched && messages.is_empty());
+        assert_eq!(get(&tree, Field::Auto).toggled(), Some(Toggled::False));
+        assert!(get(&tree, Field::Parts).is_disabled());
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Journal capture is disabled by policy."))
+        );
+        assert_eq!(draft.value().unwrap().max_log_parts, 45);
     }
 
     #[test]

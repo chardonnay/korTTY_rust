@@ -254,9 +254,6 @@ impl ImportedJob {
                 group_order,
             })
         };
-        if self.virtual_terminal.is_some() && targets.len() > 1 {
-            return Err(Omission::UnsupportedExecutionOptions);
-        }
         if targets.is_empty() {
             return Err(Omission::InvalidTargets);
         }
@@ -837,9 +834,7 @@ fn parse_job(fields: &Fields<'_, '_>, id: JobId) -> ParseResult<ImportedJob> {
         return Err(Omission::InvalidTargets);
     }
     let mut virtual_terminal = if action_fields.boolean("ptyEnabled", false)? {
-        if file_or_non_shell
-            || (source_targets.len() > 1 && !matches!(action, Action::Privileged(_)))
-        {
+        if file_or_non_shell {
             return Err(Omission::UnsupportedExecutionOptions);
         }
         Some(parse_virtual_terminal(&action_fields)?)
@@ -1941,11 +1936,30 @@ mod tests {
             |_| None,
             |_| false,
         )?;
-        assert!(two.jobs.jobs().is_empty());
-        assert_eq!(
-            two.omitted,
-            BTreeMap::from([(Omission::UnsupportedExecutionOptions, 1)])
+        let explicit_targets = format!(
+            "<targetConnectionIds><connectionId>{PRIMARY}</connectionId>
+             <connectionId>{SECONDARY}</connectionId></targetConnectionIds>"
         );
+        let direct = inspect(xml(&explicit_targets, "", true).as_bytes())?.bind_all(
+            |id| match id {
+                PRIMARY => Some(explicit.clone()),
+                SECONDARY => Some(second.clone()),
+                _ => None,
+            },
+            |_| None,
+            |_| None,
+            |_| false,
+        )?;
+        for (job, grouped) in [(two, true), (direct, false)] {
+            assert!(job.omitted.is_empty());
+            let restored = decode(&encode(&job.jobs)?)?;
+            let stored = &restored.jobs()[0];
+            assert!(!stored.enabled());
+            let action = stored.action();
+            assert_eq!(action.virtual_terminal, Some(TerminalOptions::default()));
+            assert_eq!(action.targets().collect::<Vec<_>>(), [&explicit, &second]);
+            assert_eq!(action.target_groups.is_some(), grouped);
+        }
         Ok(())
     }
 
@@ -2021,18 +2035,7 @@ mod tests {
     fn java_scheduler_virtual_terminal_omits_unsupported_and_invalid_jobs() -> io::Result<()> {
         let command = "<command>pwd</command>";
         let single = format!("<connectionId>{PRIMARY}</connectionId>");
-        let multiple = format!(
-            "<targetConnectionIds><connectionId>{PRIMARY}</connectionId>\
-             <connectionId>{SECONDARY}</connectionId></targetConnectionIds>"
-        );
         for (kind, body, routes, options, reason) in [
-            (
-                "COMMAND",
-                command,
-                multiple.as_str(),
-                "",
-                Omission::UnsupportedExecutionOptions,
-            ),
             (
                 "AI_AGENT",
                 "<aiPrompt>Inspect the fixture</aiPrompt>",

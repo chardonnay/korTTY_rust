@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +138,136 @@ class VtReferenceReplayTest {
     }
 
     @Test
+    void ansiNavigationAndFunctionKeysUseProfileModifierBindings() {
+        int[] keys = {KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_RIGHT, KeyEvent.VK_LEFT,
+                KeyEvent.VK_INSERT, KeyEvent.VK_DELETE, KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN,
+                KeyEvent.VK_F1, KeyEvent.VK_F2, KeyEvent.VK_F3, KeyEvent.VK_F4, KeyEvent.VK_F5, KeyEvent.VK_F6,
+                KeyEvent.VK_F7, KeyEvent.VK_F8, KeyEvent.VK_F9, KeyEvent.VK_F10, KeyEvent.VK_F11, KeyEvent.VK_F12};
+        String[] standard = {"A", "B", "C", "D", "2~", "3~", "5~", "6~", "P", "Q", "R", "S",
+                "15~", "17~", "18~", "19~", "20~", "21~", "23~", "24~"};
+        for (var profile : ANSI_PROFILES) {
+            for (var platform : List.of(Platform.Windows, Platform.Linux, Platform.macOS)) {
+                for (boolean application : new boolean[]{false, true}) {
+                    for (int index = 0; index < keys.length; index++) {
+                        int key = keys[index];
+                        String body = standard[index];
+                        boolean ss3 = index < 4 && application || index >= 8 && index < 12;
+                        if (index >= 8 && profile == EmulationType.SCOANSI) {
+                            body = Character.toString('M' + index - 8);
+                            ss3 = false;
+                        } else if (index >= 8 && profile == EmulationType.SUN_CDE) {
+                            body = (224 + index - 8) + "z";
+                            ss3 = false;
+                        } else if (key == KeyEvent.VK_INSERT && profile == EmulationType.SCOANSI) {
+                            body = "L";
+                        }
+                        for (int mask = 0; mask < 8; mask++) {
+                            var encoder = TerminalKeyEncoderFactory.create(profile, platform);
+                            if (application) encoder.arrowKeysApplicationSequences();
+                            boolean alt = (mask & 2) != 0;
+                            int modifiers = ((mask & 1) != 0 ? InputEvent.SHIFT_MASK : 0)
+                                    | (alt ? InputEvent.ALT_MASK : 0) | ((mask & 4) != 0 ? InputEvent.CTRL_MASK : 0);
+                            boolean horizontal = key == KeyEvent.VK_LEFT || key == KeyEvent.VK_RIGHT;
+                            String expected;
+                            if (horizontal && mask == 2 && platform == Platform.macOS) {
+                                expected = key == KeyEvent.VK_LEFT ? "\033b" : "\033f";
+                            } else if (horizontal && (mask == 2 || mask == 4) && platform != Platform.macOS
+                                    || mask != 0 && !alt) {
+                                expected = "\033[" + (body.length() == 1 ? "1" : body.substring(0, body.length() - 1))
+                                        + ";" + (mask + 1) + body.charAt(body.length() - 1);
+                            } else {
+                                expected = (alt ? "\033" : "") + (ss3 ? "\033O" : "\033[") + body;
+                            }
+                            assertArrayEquals(expected.getBytes(StandardCharsets.US_ASCII), encoder.getCode(key, modifiers),
+                                    profile + " " + platform + " " + application + " " + index + " " + mask);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void ansiHomeAndEndFollowExplicitKeypadSelection() throws IOException {
+        var modifiersByMask = List.of(0, InputEvent.SHIFT_MASK, InputEvent.ALT_MASK,
+                InputEvent.SHIFT_MASK | InputEvent.ALT_MASK, InputEvent.CTRL_MASK,
+                InputEvent.SHIFT_MASK | InputEvent.CTRL_MASK, InputEvent.ALT_MASK | InputEvent.CTRL_MASK,
+                InputEvent.SHIFT_MASK | InputEvent.ALT_MASK | InputEvent.CTRL_MASK);
+        for (var profile : ANSI_PROFILES) {
+            boolean decNavigation = List.of(EmulationType.VT220, EmulationType.VT320, EmulationType.VT420,
+                    EmulationType.VT520, EmulationType.CTERM).contains(profile);
+            for (int key : List.of(KeyEvent.VK_HOME, KeyEvent.VK_END)) {
+                String letter = key == KeyEvent.VK_HOME ? "H" : "F";
+                String number = key == KeyEvent.VK_HOME ? "1" : "4";
+                for (int stage = 0; stage < 5; stage++) {
+                    boolean application = stage == 2 || stage == 3;
+                    boolean decDefault = decNavigation && stage < 2;
+                    String base = decDefault ? "\033[" + number + "~" : (application ? "\033O" : "\033[") + letter;
+                    for (var platform : List.of(Platform.Windows, Platform.Linux, Platform.macOS)) {
+                        for (int mask = 0; mask < modifiersByMask.size(); mask++) {
+                            var encoder = TerminalKeyEncoderFactory.create(profile, platform);
+                            if (stage == 1 || stage == 2) encoder.arrowKeysApplicationSequences();
+                            if (application) encoder.keypadApplicationSequences();
+                            if (stage == 4) {
+                                encoder.keypadApplicationSequences();
+                                encoder.keypadAnsiSequences();
+                            }
+                            String expected = (mask & 2) != 0 ? "\033" + base : mask == 0 ? base
+                                    : "\033[" + (decDefault ? number : "1") + ";" + (1 + mask)
+                                    + (decDefault ? "~" : letter);
+                            assertArrayEquals(expected.getBytes(StandardCharsets.US_ASCII),
+                                    encoder.getCode(key, modifiersByMask.get(mask)), profile + " " + stage + " " + mask);
+                        }
+                    }
+                }
+            }
+
+            var session = new TestSession(12, 4);
+            for (var input : List.of("\033[?1h\033=", "\033[?1l", "\033>")) {
+                var emulator = EmulatorFactory.createEmulator(profile,
+                        new ArrayTerminalDataStream(input.toCharArray()), session.getTerminal());
+                while (emulator.hasNext()) emulator.next();
+                String prefix = input.equals("\033>") ? "\033[" : "\033O";
+                assertArrayEquals((prefix + "H").getBytes(StandardCharsets.US_ASCII),
+                        session.getTerminal().getCodeForKey(KeyEvent.VK_HOME, 0), profile.name());
+                assertArrayEquals((prefix + "F").getBytes(StandardCharsets.US_ASCII),
+                        session.getTerminal().getCodeForKey(KeyEvent.VK_END, 0), profile.name());
+            }
+        }
+    }
+
+    @Test
+    void ansiKeypadArrowsFollowKeypadModeWithModifiers() {
+        var arrows = Map.of(KeyEvent.VK_KP_UP, 'A', KeyEvent.VK_KP_DOWN, 'B',
+                KeyEvent.VK_KP_RIGHT, 'C', KeyEvent.VK_KP_LEFT, 'D');
+        for (var profile : ANSI_PROFILES) {
+            for (var platform : List.of(Platform.Windows, Platform.Linux, Platform.macOS)) {
+                var encoder = TerminalKeyEncoderFactory.create(profile, platform);
+                for (int mode = 0; mode < 4; mode++) {
+                    boolean cursor = (mode & 2) != 0;
+                    boolean keypad = (mode & 1) != 0;
+                    if (cursor) encoder.arrowKeysApplicationSequences();
+                    else encoder.arrowKeysAnsiCursorSequences();
+                    if (keypad) encoder.keypadApplicationSequences();
+                    else encoder.keypadAnsiSequences();
+                    for (var arrow : arrows.entrySet()) {
+                        for (int mask = 0; mask < 8; mask++) {
+                            boolean alt = (mask & 2) != 0;
+                            int modifiers = ((mask & 1) != 0 ? InputEvent.SHIFT_MASK : 0)
+                                    | (alt ? InputEvent.ALT_MASK : 0)
+                                    | ((mask & 4) != 0 ? InputEvent.CTRL_MASK : 0);
+                            var expected = (alt ? "\033" : "") + (keypad ? "\033O" : "\033[") + arrow.getValue();
+                            assertArrayEquals(expected.getBytes(StandardCharsets.US_ASCII),
+                                    encoder.getCode(arrow.getKey(), modifiers),
+                                    profile + " " + platform + " " + arrow.getValue() + " " + mode + " " + mask);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void legacyKeypadArrowsHaveIndependentModifierBindings() throws IOException {
         var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
         var platforms = List.of(Platform.Windows, Platform.Linux, Platform.macOS);
@@ -168,6 +299,58 @@ class VtReferenceReplayTest {
                 }
             }
         }
+    }
+
+    @Test
+    void legacyNavigationAndFunctionKeysMatchTheCapture() throws IOException {
+        var profiles = List.of(EmulationType.HP2392, EmulationType.HP700_92,
+                EmulationType.TVI910, EmulationType.TVI920, EmulationType.TVI925,
+                EmulationType.WY50, EmulationType.WY60, EmulationType.WY160);
+        var labels = List.of("up", "down", "left", "right", "home", "end", "insert", "delete",
+                "page-up", "page-down", "enter", "tab", "backspace");
+        int[] keys = {KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT,
+                KeyEvent.VK_HOME, KeyEvent.VK_END, KeyEvent.VK_INSERT, KeyEvent.VK_DELETE,
+                KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN, KeyEvent.VK_ENTER, KeyEvent.VK_TAB,
+                KeyEvent.VK_BACK_SPACE,
+                KeyEvent.VK_F1, KeyEvent.VK_F2, KeyEvent.VK_F3, KeyEvent.VK_F4, KeyEvent.VK_F5, KeyEvent.VK_F6,
+                KeyEvent.VK_F7, KeyEvent.VK_F8, KeyEvent.VK_F9, KeyEvent.VK_F10, KeyEvent.VK_F11, KeyEvent.VK_F12,
+                KeyEvent.VK_F13, KeyEvent.VK_F14, KeyEvent.VK_F15, KeyEvent.VK_F16, KeyEvent.VK_F17, KeyEvent.VK_F18,
+                KeyEvent.VK_F19, KeyEvent.VK_F20, KeyEvent.VK_F21, KeyEvent.VK_F22, KeyEvent.VK_F23, KeyEvent.VK_F24};
+        var rows = new ArrayList<String>();
+        for (var profile : profiles) {
+            for (int index = 0; index < keys.length; index++) {
+                var label = index < labels.size() ? labels.get(index) : "f" + (index - labels.size() + 1);
+                var windows = legacyKeyBindings(profile, Platform.Windows, keys[index]);
+                var linux = legacyKeyBindings(profile, Platform.Linux, keys[index]);
+                var mac = legacyKeyBindings(profile, Platform.macOS, keys[index]);
+                var name = profile.getTermName() + "\t" + label;
+                assertEquals(windows, linux, name);
+                rows.add(name + "\t" + windows + (windows.equals(mac) ? "" : "\t" + mac));
+            }
+        }
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "legacy-navigation-keys.tsv");
+        if (Boolean.getBoolean("dec.reference.record")) {
+            Files.writeString(fixture, String.join("\n", rows) + "\n");
+        }
+        var expected = Files.readAllLines(fixture);
+        assertEquals(expected.size(), rows.size());
+        for (int index = 0; index < rows.size(); index++) {
+            assertEquals(expected.get(index), rows.get(index), "capture row " + (index + 1));
+        }
+    }
+
+    private static String legacyKeyBindings(EmulationType profile, Platform platform, int key) {
+        var codes = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (int mask = 0; mask < 8; mask++) {
+            int modifiers = ((mask & 1) != 0 ? InputEvent.SHIFT_MASK : 0)
+                    | ((mask & 2) != 0 ? InputEvent.ALT_MASK : 0)
+                    | ((mask & 4) != 0 ? InputEvent.CTRL_MASK : 0);
+            var encoder = TerminalKeyEncoderFactory.create(profile, platform);
+            var bytes = encoder.getCode(key, modifiers);
+            codes.add(bytes == null ? "-" : hex.formatHex(bytes));
+        }
+        return String.join(",", codes);
     }
 
     @Test

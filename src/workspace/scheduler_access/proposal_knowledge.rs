@@ -14,20 +14,22 @@ impl Workspace {
         &mut self,
         id: window::Id,
         ticket: String,
+        revision: u64,
         message: KnowledgeMessage,
     ) -> Task<Message> {
         if !self
             .scheduler_views
             .get(&id)
-            .is_some_and(|view| view.proposal_knowledge_current(&ticket))
+            .is_some_and(|view| view.proposal_knowledge_current(&ticket, revision))
         {
             return Task::none();
         }
-        match self.apply_scheduler_proposal_knowledge(id, ticket, message) {
+        match self.apply_scheduler_proposal_knowledge(id, ticket, revision, message) {
             Ok(task) => task,
             Err(error) => {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(error);
+                    return view.focus_knowledge_result();
                 }
                 Task::none()
             }
@@ -38,6 +40,7 @@ impl Workspace {
         &mut self,
         id: window::Id,
         ticket: String,
+        revision: u64,
         message: KnowledgeMessage,
     ) -> Result<Task<Message>, String> {
         match message {
@@ -98,11 +101,16 @@ impl Workspace {
                     review.start(token, self.vault.as_ref(), mask, guard, move |message| {
                         Message::Scheduler(
                             id,
-                            scheduler_window::Message::ProposalKnowledge(ticket, message),
+                            scheduler_window::Message::ProposalKnowledge(
+                                ticket,
+                                revision + 1,
+                                message,
+                            ),
                         )
                     })?;
                 if review.busy() {
                     view.bind_proposal_knowledge_vault(Some(vault_revision));
+                    return Ok(view.focus_knowledge_result().chain(task));
                 }
                 Ok(task)
             }
@@ -124,7 +132,9 @@ impl Workspace {
                 }
                 view.bind_proposal_knowledge_vault(None);
                 match scheduler.replace_proposal_knowledge(view, None) {
-                    Ok(task) => Ok(task.map(move |message| Message::Scheduler(id, message))),
+                    Ok(task) => Ok(view
+                        .focus_knowledge_store()
+                        .chain(task.map(move |message| Message::Scheduler(id, message)))),
                     Err(error) => {
                         view.discard_proposal_review();
                         Err(error)
@@ -142,6 +152,7 @@ impl Workspace {
                     .cancel()
                 {
                     view.bind_proposal_knowledge_vault(None);
+                    return Ok(view.focus_knowledge_result());
                 }
                 Ok(Task::none())
             }
@@ -172,7 +183,9 @@ impl Workspace {
                     view.proposal_knowledge_mut()
                         .expect("checked knowledge review")
                         .accept(retrieved);
-                    Ok(task.map(move |message| Message::Scheduler(id, message)))
+                    Ok(view
+                        .focus_knowledge_result()
+                        .chain(task.map(move |message| Message::Scheduler(id, message))))
                 })();
                 if applied.is_err() {
                     view.bind_proposal_knowledge_vault(None);

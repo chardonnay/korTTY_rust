@@ -187,11 +187,30 @@ impl Workspace {
         )
     }
 
-    pub(in crate::workspace) fn scheduler_target_closed(&mut self, id: window::Id) {
-        if let Some(child) = self.scheduler_target_windows.remove(&id)
-            && let Some(view) = self.scheduler_views.get_mut(&child.owner)
-        {
-            view.cancel_target_picker();
+    pub(in crate::workspace) fn scheduler_target_closed(
+        &mut self,
+        id: window::Id,
+    ) -> Task<Message> {
+        let Some(child) = self.scheduler_target_windows.remove(&id) else {
+            return Task::none();
+        };
+        let owner_visible = if child.owner == child.parent {
+            self.is_scheduler_window(child.parent)
+        } else {
+            self.active_hosted_tab(child.parent)
+                .is_some_and(|tab| tab.instance == child.owner)
+        };
+        let restore = owner_visible
+            && !self.exiting
+            && !self.main_placement_closing.contains(&child.parent)
+            && self.owner_dialog(child.parent).is_none();
+        let Some(view) = self.scheduler_views.get_mut(&child.owner) else {
+            return Task::none();
+        };
+        view.cancel_target_picker();
+        match self.scheduler.as_ref() {
+            Some(runtime) if restore => view.focus_target_picker_opener(runtime),
+            _ => Task::none(),
         }
     }
 }
@@ -199,7 +218,12 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connection_store::Store as ConnectionStore;
     use crate::scheduler_window::SchedulerWindow;
+    use crate::settings_search::test_input;
+    use iced::keyboard::{Key, key::Named};
+    use iced::{Font, Renderer};
+    use iced_runtime::{UserInterface, user_interface::Cache};
 
     #[test]
     fn owned_picker_reentry_close_and_parent_removal_preserve_the_job_draft() {
@@ -220,6 +244,13 @@ mod tests {
             } else {
                 *workspace.scheduler_owners.keys().next().unwrap()
             };
+            let mut store = ConnectionStore::open(scratch.0.join("connections.json")).unwrap();
+            store.create_group(None, "Fixture targets").unwrap();
+            workspace
+                .scheduler
+                .as_mut()
+                .unwrap()
+                .set_connections(Some(&store));
             let _ = workspace.scheduler.as_mut().unwrap().update_view(
                 workspace.scheduler_views.get_mut(&owner).unwrap(),
                 scheduler_window::Message::TargetPicker(Event::Open),
@@ -235,17 +266,44 @@ mod tests {
             let _ = workspace.update_scheduler_targets(child, Event::Close);
             assert!(workspace.scheduler_views[&owner].target_picker().is_none());
             assert!(workspace.scheduler_target_windows[&child].closing);
-            workspace.scheduler_target_closed(child);
+            assert_eq!(
+                workspace
+                    .update_scheduler(owner, scheduler_window::Message::TargetPicker(Event::Open))
+                    .units(),
+                0
+            );
+            let restored = workspace.update(Message::Window(child, window::Event::Closed));
             assert!(workspace.scheduler_target_windows.is_empty());
             assert!(!scratch.0.join("jobs.json").exists());
+            {
+                let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+                let mut ui = UserInterface::build(
+                    workspace.scheduler_view(owner).unwrap(),
+                    Size::new(700.0, 440.0),
+                    Cache::default(),
+                    &mut renderer,
+                );
+                test_input::apply(&mut ui, &renderer, restored);
+                assert!(matches!(
+                    test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+                        .as_slice(),
+                    [Message::Scheduler(id, scheduler_window::Message::TargetPicker(Event::Open))]
+                        if *id == owner
+                ));
+            }
             let _ = workspace.scheduler.as_mut().unwrap().update_view(
                 workspace.scheduler_views.get_mut(&owner).unwrap(),
                 scheduler_window::Message::TargetPicker(Event::Open),
             );
             let _ = workspace.reconcile_scheduler_targets(owner, true);
             let child = *workspace.scheduler_target_windows.keys().next().unwrap();
-            let _ = workspace.close_scheduler_target_owner(owner);
+            let _ = if hosted {
+                workspace.remove_hosted_scheduler(owner)
+            } else {
+                workspace.close_native_scheduler_after_preflight(owner)
+            };
             assert!(workspace.scheduler_target_windows[&child].closing);
+            assert_eq!(workspace.scheduler_target_closed(child).units(), 0);
         }
     }
 }

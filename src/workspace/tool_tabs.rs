@@ -1,6 +1,7 @@
 //! Live tool tabs share the tab strip with terminals and keep their own state.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::{Element, Task, window};
@@ -41,7 +42,11 @@ pub(super) struct HostedTab {
 
 enum CloseScope {
     Tab,
-    Window(window::Id, bool),
+    Window {
+        owner: window::Id,
+        user: bool,
+        inspected: bool,
+    },
     Batch(window::Id, u64),
     Project(
         window::Id,
@@ -61,6 +66,7 @@ struct PendingClose {
     targets: Vec<CloseTarget>,
     approved: Vec<window::Id>,
     awaiting: Option<window::Id>,
+    tab_selections: HashMap<window::Id, (u64, u64)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -467,11 +473,36 @@ impl Workspace {
         &mut self,
         owner: window::Id,
         user: bool,
+        inspected: bool,
     ) -> Option<Task<Message>> {
         self.guard_tool_close(
-            CloseScope::Window(owner, user),
+            CloseScope::Window {
+                owner,
+                user,
+                inspected,
+            },
             self.window_close_targets(owner),
         )
+    }
+
+    pub(super) fn resume_hosted_window_close(
+        &mut self,
+        owner: window::Id,
+    ) -> Option<Task<Message>> {
+        let pending = self.tool_close.0.as_mut()?;
+        let CloseScope::Window {
+            owner: closing,
+            inspected,
+            ..
+        } = &mut pending.scope
+        else {
+            return None;
+        };
+        if *closing != owner {
+            return None;
+        }
+        *inspected = true;
+        Some(self.advance_tool_close())
     }
 
     pub(super) fn guard_hosted_batch_close(
@@ -584,7 +615,7 @@ impl Workspace {
         if self.ai_manager_id() == Some(instance) {
             return Some(self.focus_ai_manager(instance));
         }
-        self.focus_hosted_tool(instance).or_else(|| {
+        let window_focus = self.focus_hosted_tool(instance).or_else(|| {
             if self.logfiles.contains(instance) {
                 return Some(Self::focus_native_logfile(instance));
             }
@@ -592,7 +623,15 @@ impl Workspace {
                 || self.is_scheduler_window(instance)
                 || self.is_journal_window(instance))
             .then(|| window::gain_focus(instance))
-        })
+        })?;
+        let surface = self.hosted_tool_owner(instance).unwrap_or(instance);
+        Some(
+            window_focus.chain(
+                self.scheduler_views
+                    .get(&instance)
+                    .map_or_else(Task::none, |view| view.focus_confirmation(surface)),
+            ),
+        )
     }
 
     fn target_needs_close_decision(&self, target: CloseTarget) -> bool {
@@ -670,6 +709,7 @@ impl Workspace {
             targets,
             approved: Vec::new(),
             awaiting: None,
+            tab_selections: HashMap::new(),
         });
         Some(self.advance_tool_close())
     }
@@ -708,10 +748,18 @@ impl Workspace {
             }
             _ => {}
         }
-        pending
+        let window_focus = pending
             .awaiting
             .and_then(|id| self.focus_close_target(id))
-            .unwrap_or_else(Task::none)
+            .unwrap_or_else(Task::none);
+        window_focus.chain(
+            pending
+                .awaiting
+                .and_then(|id| self.scheduler_views.get(&id).map(|view| (id, view)))
+                .map_or_else(Task::none, |(id, view)| {
+                    view.focus_close_control(self.hosted_tool_owner(id).unwrap_or(id))
+                }),
+        )
     }
 
     pub(super) fn resume_hosted_tool_close(&mut self, instance: window::Id) -> Task<Message> {
@@ -732,7 +780,12 @@ impl Workspace {
             return Task::none();
         };
         let current = match pending.scope {
-            CloseScope::Window(owner, _) => self.window_close_targets(owner),
+            CloseScope::Window { owner, .. } => {
+                if self.main_placement_closing.contains(&owner) {
+                    return Task::none();
+                }
+                self.window_close_targets(owner)
+            }
             CloseScope::Quit(_) => self.quit_close_targets(),
             _ => Vec::new(),
         };
@@ -752,15 +805,55 @@ impl Workspace {
         });
         if let Some(target) = waiting {
             let instance = target.instance();
-            self.tool_close
-                .0
-                .as_mut()
-                .expect("checked close request")
-                .awaiting = Some(instance);
+            let selection = if matches!(
+                pending.scope,
+                CloseScope::Window { .. } | CloseScope::Quit(_)
+            ) {
+                self.locate_hosted_tool(instance).and_then(|(owner, tool)| {
+                    let active = self.windows[&owner].active_tab_id()?;
+                    (active != tool.id).then_some((owner, active, tool.id))
+                })
+            } else {
+                None
+            };
+            let pending = self.tool_close.0.as_mut().expect("checked close request");
+            pending.awaiting = Some(instance);
+            if let Some((owner, active, review)) = selection {
+                let (prior_tab, review_tab) = pending
+                    .tab_selections
+                    .entry(owner)
+                    .or_insert((active, active));
+                if *review_tab != active {
+                    *prior_tab = active;
+                }
+                *review_tab = review;
+            }
             self.prompt_close_target(target, token);
             return self.focus_close_target(instance).unwrap_or_else(Task::none);
         }
-        let pending = self.tool_close.0.take().expect("checked close request");
+        if let CloseScope::Window {
+            owner,
+            user,
+            inspected,
+        } = pending.scope
+        {
+            if let Some(task) = self.defer_window_close(owner) {
+                let pending = self.tool_close.0.take().expect("checked close request");
+                for target in pending.targets {
+                    self.cancel_close_target(target);
+                }
+                return task;
+            }
+            if !inspected && let Some(task) = self.inspect_closing_main_window(owner, user) {
+                self.tool_close
+                    .0
+                    .as_mut()
+                    .expect("checked close request")
+                    .awaiting = None;
+                return task;
+            }
+        }
+        let mut pending = self.tool_close.0.take().expect("checked close request");
         if let CloseScope::Batch(owner, batch) = pending.scope
             && !self.tab_batch_still_applies(owner, batch)
         {
@@ -786,24 +879,39 @@ impl Workspace {
             }
             return task;
         }
-        let pending = match pending {
-            PendingClose {
-                scope: CloseScope::Quit(approved),
-                targets,
-                ..
-            } if self.next_quit_terminal_review(&approved).is_some() => {
-                for target in targets {
-                    self.cancel_close_target(target);
-                }
-                return self.continue_quit(approved);
+        if let CloseScope::Quit(approved) = &mut pending.scope
+            && let Some(task) = self.defer_quit(approved)
+        {
+            for target in pending.targets {
+                self.cancel_close_target(target);
             }
-            pending => pending,
-        };
+            return task;
+        }
+        for (owner, (prior_tab, review_tab)) in pending.tab_selections {
+            if self
+                .windows
+                .get(&owner)
+                .and_then(super::Window::active_tab_id)
+                == Some(review_tab)
+            {
+                self.select_tab(owner, prior_tab, false);
+            }
+        }
         let mut tasks = Vec::new();
         for target in pending.targets {
             match target {
                 CloseTarget::Hosted(tool) => {
-                    if let Some((owner, _)) = self.locate_hosted_tool(tool.instance) {
+                    // The final recovery capture still needs the file's tab position.
+                    let current_owner = self.hosted_tool_owner(tool.instance);
+                    let preserve = match pending.scope {
+                        CloseScope::Window { owner, .. } => current_owner == Some(owner),
+                        CloseScope::Quit(_) => true,
+                        _ => false,
+                    };
+                    if preserve && self.saved_project_file(&TabEntry::Tool(tool)).is_some() {
+                        continue;
+                    }
+                    if let Some(owner) = current_owner {
                         self.detach_tab(owner, tool.id);
                     }
                     tasks.push(self.remove_hosted_tool(tool));
@@ -822,7 +930,7 @@ impl Workspace {
                         }));
                     } else {
                         self.logfiles.remove(id);
-                        if !matches!(pending.scope, CloseScope::Window(..)) {
+                        if !matches!(pending.scope, CloseScope::Window { .. }) {
                             tasks.push(self.close_placed_dialog(id));
                         }
                     }
@@ -832,7 +940,7 @@ impl Workspace {
                     match pending.scope {
                         CloseScope::Tab => tasks.push(self.close_window(id)),
                         // The main-window close task detaches its native children first.
-                        CloseScope::Window(..) => {}
+                        CloseScope::Window { .. } => {}
                         _ => tasks.push(self.close_placed_dialog(id)),
                     }
                 }
@@ -848,9 +956,9 @@ impl Workspace {
         }
         tasks.push(match pending.scope {
             CloseScope::Tab => Task::none(),
-            CloseScope::Window(owner, user) => self.close_window_inner(owner, user),
+            CloseScope::Window { owner, user, .. } => self.finish_window_close(owner, user),
             CloseScope::Batch(owner, batch) => self.apply_tab_batch_close(owner, batch),
-            CloseScope::Quit(approved) => self.continue_quit(approved),
+            CloseScope::Quit(_) => self.begin_quit(),
             CloseScope::Project(..) => unreachable!("project handled before removing tool tabs"),
         });
         Task::batch(tasks)

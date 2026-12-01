@@ -332,7 +332,7 @@ impl Fixture {
                 &policy.server_access,
                 |_, _, _| Err("unexpected credential"),
             );
-            batch::run(&request, None, &policy, saved, Ok(None), trust)
+            batch::run(&request, None, None, &policy, saved, Ok(None), trust)
         };
         runtime.update_runtime(Message::Finished(result.clone()));
         result

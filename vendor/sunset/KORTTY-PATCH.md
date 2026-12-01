@@ -2,6 +2,10 @@
 
 This copy contains the Rust library sources, build script, normalized manifest, README and license from the crates.io `sunset` 0.6.0 archive. The archive identifies upstream revision `cb7fbe2c7ba0258a2e9c853668495cc6fc93d502` and has SHA-256 checksum `3b52312b804ac95f10d3963f6ef5889117ad678bd6ce977be4aa4cf491bad78f`. The upstream license is in [LICENSE](LICENSE). The upstream test workspace and hosted adapters are outside this copy. [Published package](https://crates.io/crates/sunset/0.6.0) · [Upstream source](https://github.com/mkj/sunset/tree/cb7fbe2c7ba0258a2e9c853668495cc6fc93d502)
 
+The local manifest requires `heapless` 0.9.4 for the dependency fixes in
+RUSTSEC-2026-0574 through RUSTSEC-2026-0582.
+[First advisory](https://rustsec.org/advisories/RUSTSEC-2026-0574.html) · [Last advisory](https://rustsec.org/advisories/RUSTSEC-2026-0582.html)
+
 The first two library changes are in `src/kex.rs`. After X25519, call the existing dalek `SharedSecret::was_contributory` validator and abort with `BadKex` on an all-zero shared secret. Both classic and hybrid exchange use this function. [RFC 8731 §3](https://www.rfc-editor.org/rfc/rfc8731.html#section-3)
 
 ```diff

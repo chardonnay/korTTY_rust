@@ -31,6 +31,7 @@ pub(super) struct ProposalTarget<'a> {
     pub(super) index: usize,
     pub(super) count: usize,
     pub(super) route: &'a agent::Target,
+    pub(super) ticket: &'a Ticket,
     pub(super) swarm_round: Option<u8>,
     pub(super) initial_probe: bool,
 }
@@ -42,7 +43,6 @@ pub(super) enum RunProposalView<'a> {
         directory: &'a str,
         target: ProposalTarget<'a>,
         expires_at: SystemTime,
-        ticket: &'a Ticket,
     },
     Authorized(ProposalTarget<'a>),
     Executing(ProposalTarget<'a>),
@@ -71,6 +71,7 @@ impl SchedulerWindow {
         view.page == Page::Journal
             && view.selected_run == Some(ticket.run())
             && view.confirm.is_none()
+            && view.hosted_close.is_none()
             && view.journal_active_visible(self, ticket.run())
             && self
                 .firing_reviews
@@ -89,6 +90,7 @@ fn run_proposal(
         index,
         count: targets.len(),
         route: targets.get(index)?,
+        ticket: review.ticket(),
         swarm_round: (review.context().prompt.is_swarm_iterative()
             && !review.context().initial_probe)
             .then_some(review.ticket().round()),
@@ -102,7 +104,6 @@ fn run_proposal(
             target,
             expires_at: SystemTime::now()
                 .checked_add(review.deadline()?.saturating_duration_since(Instant::now()))?,
-            ticket: review.ticket(),
         },
         Phase::Authorized => RunProposalView::Authorized(target),
         Phase::Executing => RunProposalView::Executing(target),

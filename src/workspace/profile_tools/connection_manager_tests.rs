@@ -234,6 +234,7 @@ fn manager_native_find_stays_with_its_window_and_respects_drafts_and_children() 
 }
 
 impl Workspace {
+    #[cfg(unix)]
     pub(in crate::workspace) fn replace_saved_temporary_key_for_test(
         &mut self,
         owner: window::Id,
@@ -320,7 +321,7 @@ pub(super) fn seed(store: &mut Store, name: &str) -> u64 {
 
 #[test]
 fn connection_tunnel_child_owns_its_draft_until_the_connection_is_saved() {
-    use crate::connection_window::tunnels::{Event, Request};
+    use crate::connection_window::tunnels::{Event, Request, TunnelEdit};
     use iced::theme::Base as _;
 
     let profile = crate::snippets::tests::Profile::new();
@@ -354,11 +355,18 @@ fn connection_tunnel_child_owns_its_draft_until_the_connection_is_saved() {
     );
     let _ = workspace.update_tunnel_editor(child, Event::Cancel);
     let _ = workspace.finish_placed_dialog_closed(child);
-    let _ = workspace.connection_window_closed(child);
+    let restore = workspace.connection_window_closed(child).unwrap();
+    let mut restore = iced_runtime::task::into_stream(restore).unwrap();
+    assert!(matches!(
+        block_on(restore.next()),
+        Some(iced_runtime::Action::Widget(_))
+    ));
     let _ = workspace.update_connection_editor(editor, Profile::OpenTunnelEditor(Request::Edit));
     assert!(workspace.tunnel_for_connection_editor(editor).is_none());
     let _ = workspace.update_connection_editor(editor, Profile::OpenTunnelEditor(Request::Add));
     let child = workspace.tunnel_for_connection_editor(editor).unwrap();
+    let _ =
+        workspace.update_tunnel_editor(child, Event::Change(TunnelEdit::LocalHost("[::1]".into())));
     let _ = workspace.update_tunnel_editor(child, Event::Save);
     let _ = workspace.finish_placed_dialog_closed(child);
     let _ = workspace.connection_window_closed(child);
@@ -392,7 +400,7 @@ fn connection_tunnel_child_owns_its_draft_until_the_connection_is_saved() {
     }
     let published = Store::open(path).unwrap();
     let saved = published.get(target).unwrap();
-    assert_eq!(saved.tunnels[0].rule.bind.port(), 8080);
+    assert_eq!(saved.tunnels[0].rule.bind.to_string(), "[::1]:8080");
     assert!(!published.approved(target, &saved.plan()));
 }
 

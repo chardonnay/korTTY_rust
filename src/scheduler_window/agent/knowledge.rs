@@ -82,11 +82,15 @@ impl Grant {
 }
 
 impl SchedulerView {
-    pub(crate) fn proposal_knowledge_current(&self, preview: &str) -> bool {
+    pub(crate) fn proposal_knowledge_current(&self, preview: &str, revision: u64) -> bool {
         self.skill_preview_closed(preview)
-            && self
-                .proposal_review()
-                .is_some_and(|(_, model)| model.knowledge.is_some() && !model.web_active())
+            && self.proposal_review().is_some_and(|(_, model)| {
+                !model.web_active()
+                    && model
+                        .knowledge
+                        .as_ref()
+                        .is_some_and(|review| review.revision() == revision)
+            })
     }
 
     pub(crate) fn proposal_knowledge_mut(&mut self) -> Option<&mut Review> {

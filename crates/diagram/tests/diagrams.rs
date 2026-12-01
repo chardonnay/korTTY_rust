@@ -266,6 +266,16 @@ fn mindmap_uses_indentation_and_undirected_branches() {
     assert_eq!(scene.nodes()[2].id(), "key");
     assert_eq!(scene.edges()[1].source(), scene.nodes()[1].id());
     assert_eq!(scene.edges()[2].source(), "root");
+    let root = scene.nodes()[0].bounds();
+    assert_eq!(
+        scene.source_at(Point {
+            x: root.x + root.width / 2,
+            y: root.y + root.height / 2,
+        }),
+        SourceRange::new(2, 2),
+    );
+    assert_eq!(scene.nodes()[2].source_range(), SourceRange::new(4, 4));
+    assert_eq!(scene.edges()[1].source_range(), SourceRange::new(4, 4));
     assert!(
         scene
             .edges()
@@ -316,11 +326,44 @@ fn flat_architecture_keeps_services_junctions_and_arrow_directions() {
         &ParseErrorKind::Unsafe,
     );
     assert_eq!(
-        parse_mermaid("architecture-beta\ngroup cloud(cloud)[Cloud]")
-            .unwrap_err()
-            .kind(),
+        parse_mermaid(
+            "architecture-beta\ngroup outer(cloud)[Outer]\ngroup inner(cloud)[Inner] in outer"
+        )
+        .unwrap_err()
+        .kind(),
         &ParseErrorKind::Unsupported,
     );
+}
+
+#[test]
+fn architecture_groups_validate_membership_and_keep_source_lines() {
+    let source = "architecture-beta\nservice db(database)[Database] in api\ngroup api(cloud)[API]";
+    let diagram = parse_mermaid(source).unwrap();
+    assert_eq!(diagram.architecture_group_count(), 1);
+    let scene = diagram.layout();
+    let node = &scene.nodes()[0];
+    let bounds = node.bounds();
+    assert_eq!(
+        scene.source_at(Point {
+            x: bounds.x + 16,
+            y: bounds.y - 20
+        }),
+        SourceRange::new(3, 3)
+    );
+    assert_eq!(
+        scene.source_at(Point {
+            x: bounds.x + 16,
+            y: bounds.y + 10
+        }),
+        SourceRange::new(2, 2)
+    );
+    let error =
+        parse_mermaid("architecture-beta\nservice db(database)[Database] in missing").unwrap_err();
+    assert_eq!(error.line(), Some(2));
+    assert_eq!(error.kind(), &ParseErrorKind::Syntax);
+    let error = parse_mermaid("architecture-beta\ngroup api(custom:icon)[API]").unwrap_err();
+    assert_eq!(error.kind(), &ParseErrorKind::Unsafe);
+    assert!(parse_mermaid("architecture-beta\ngroup api\njunction api").is_err());
 }
 
 #[test]

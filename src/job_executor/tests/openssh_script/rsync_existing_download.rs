@@ -103,6 +103,7 @@ fn existing_download(named: bool) {
     let completion = batch::run(
         &request,
         None,
+        None,
         &policy,
         Credentials::resolve_batch(
             &request.action,

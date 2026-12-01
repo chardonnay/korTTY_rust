@@ -1,4 +1,6 @@
-use crate::{Arrowheads, Diagram, Edge, Node, NodeShape, NodeTone};
+use crate::{
+    Arrowheads, Diagram, Edge, Node, NodeShape, NodeTone, SourceRange, model::ArchitectureGroup,
+};
 
 use super::{Cursor, ParseErrorKind, decode_label};
 
@@ -11,6 +13,7 @@ impl MindmapOutline {
     pub(super) fn read_node(
         &mut self,
         raw_line: &str,
+        number: usize,
         diagram: &mut Diagram,
     ) -> Result<(), ParseErrorKind> {
         let line = raw_line.trim_start_matches(' ');
@@ -48,13 +51,18 @@ impl MindmapOutline {
                 index += 1;
             }
         });
-        let mut node = Node::new(&id, decode_label(text), shape)?;
+        let range = SourceRange::new(number as u32, number as u32).expect("nonempty source line");
+        let mut node = Node::new(&id, decode_label(text), shape)?.with_source_range(range);
         if is_root {
             node = node.with_tone(NodeTone::Active);
         }
         diagram.add_node(node)?;
         if let Some((_, parent)) = self.ancestors.last() {
-            diagram.add_edge(Edge::new(parent, &id, "")?.with_arrowheads(Arrowheads::None))?;
+            diagram.add_edge(
+                Edge::new(parent, &id, "")?
+                    .with_arrowheads(Arrowheads::None)
+                    .with_source_range(range),
+            )?;
         }
         self.ancestors.push((indent, id));
         Ok(())
@@ -88,22 +96,60 @@ fn mindmap_node(line: &str) -> Result<(Option<&str>, &str, NodeShape), ParseErro
     Ok((Some(id), label.trim_matches('"'), shape))
 }
 
-pub(super) fn read_architecture(line: &str, diagram: &mut Diagram) -> Result<(), ParseErrorKind> {
+pub(super) fn read_architecture(
+    line: &str,
+    number: usize,
+    diagram: &mut Diagram,
+) -> Result<(), ParseErrorKind> {
     let mut cursor = Cursor(line);
     let first = cursor.id()?;
+    let range = SourceRange::new(number as u32, number as u32).expect("nonempty source line");
     if cursor.0.starts_with(char::is_whitespace) {
         match first {
-            "group" | "align" => return Err(ParseErrorKind::Unsupported),
-            "service" => return read_service(cursor, diagram),
-            "junction" => return read_junction(cursor, diagram),
+            "align" => return Err(ParseErrorKind::Unsupported),
+            "group" => {
+                let id = cursor.id()?;
+                let label = architecture_label(&mut cursor, id)?;
+                if !cursor.0.trim().is_empty() {
+                    return Err(ParseErrorKind::Unsupported);
+                }
+                return Ok(diagram.add_architecture_group(ArchitectureGroup {
+                    id: id.into(),
+                    label,
+                    source_range: range,
+                })?);
+            }
+            "service" | "junction" => {
+                let id = cursor.id()?;
+                let (label, shape) = if first == "service" {
+                    (architecture_label(&mut cursor, id)?, NodeShape::Action)
+                } else {
+                    (id.to_owned(), NodeShape::Terminal)
+                };
+                let mut node = Node::new(id, label, shape)?.with_source_range(range);
+                let rest = cursor.0.trim_start();
+                if !rest.is_empty() {
+                    let Some(rest) = rest
+                        .strip_prefix("in")
+                        .filter(|rest| rest.starts_with(char::is_whitespace))
+                    else {
+                        return Err(ParseErrorKind::Unsupported);
+                    };
+                    let mut membership = Cursor(rest);
+                    node.architecture_group = Some(membership.id()?.to_owned());
+                    if !membership.0.trim().is_empty() {
+                        return Err(ParseErrorKind::Unsupported);
+                    }
+                }
+                return Ok(diagram.add_node(node)?);
+            }
             _ => {}
         }
     }
     read_architecture_edge(first, cursor, diagram)
 }
 
-fn read_service(mut cursor: Cursor<'_>, diagram: &mut Diagram) -> Result<(), ParseErrorKind> {
-    let id = cursor.id()?;
+fn architecture_label(cursor: &mut Cursor<'_>, id: &str) -> Result<String, ParseErrorKind> {
     let icon = if cursor.take("(") {
         let icon = cursor.until(")")?;
         if !matches!(icon, "cloud" | "database" | "disk" | "internet" | "server") {
@@ -118,25 +164,12 @@ fn read_service(mut cursor: Cursor<'_>, diagram: &mut Diagram) -> Result<(), Par
     } else {
         id
     };
-    if !cursor.0.trim().is_empty() {
-        return Err(ParseErrorKind::Unsupported);
-    }
     let mut label = decode_label(label);
     if let Some(icon) = icon {
         label.push('\n');
         label.push_str(icon);
     }
-    diagram.add_node(Node::new(id, label, NodeShape::Action)?)?;
-    Ok(())
-}
-
-fn read_junction(mut cursor: Cursor<'_>, diagram: &mut Diagram) -> Result<(), ParseErrorKind> {
-    let id = cursor.id()?;
-    if !cursor.0.trim().is_empty() {
-        return Err(ParseErrorKind::Unsupported);
-    }
-    diagram.add_node(Node::new(id, id, NodeShape::Terminal)?)?;
-    Ok(())
+    Ok(label)
 }
 
 fn read_architecture_edge(

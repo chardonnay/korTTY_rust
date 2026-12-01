@@ -96,8 +96,8 @@ impl From<DiagramError> for ParseErrorKind {
 /// and the snippet classes `setup`, `work`, `success` and `failure`.
 ///
 /// Mindmaps support a single space-indented outline with plain, square and
-/// rounded labels. Architecture diagrams support flat services, junctions
-/// and connections. Service icons are shown as type text, and the native graph
+/// rounded labels. Architecture diagrams support services, junctions, connections
+/// and one level of groups. Built-in icons are shown as type text, and the native graph
 /// layout routes edges without using the Mermaid port-placement hints.
 /// Sequence diagrams support ordered participant interactions, notes, and
 /// `alt`, `opt`, `loop` and `par` frames. State diagrams support flat named
@@ -149,8 +149,8 @@ pub fn parse_mermaid(source: &str) -> Result<Diagram, ParseError> {
         if let Some(diagram) = diagram.as_mut() {
             match diagram.kind() {
                 DiagramKind::Flowchart => read_statements(line, index + 1, diagram, &mut declared),
-                DiagramKind::Mindmap => mindmap.read_node(raw_line, diagram),
-                DiagramKind::Architecture => read_architecture(line, diagram),
+                DiagramKind::Mindmap => mindmap.read_node(raw_line, index + 1, diagram),
+                DiagramKind::Architecture => read_architecture(line, index + 1, diagram),
                 DiagramKind::Sequence => sequence.read(line, index + 1, diagram),
                 DiagramKind::State => state::read_state(line, index + 1, diagram),
                 DiagramKind::Class | DiagramKind::EntityRelationship => {
@@ -192,6 +192,19 @@ pub fn parse_mermaid(source: &str) -> Result<Diagram, ParseError> {
             line: None,
             kind: ParseErrorKind::Syntax,
         });
+    }
+    for node in diagram.nodes() {
+        if let Some(group) = &node.architecture_group
+            && !diagram
+                .architecture_groups
+                .iter()
+                .any(|candidate| candidate.id == *group)
+        {
+            return Err(ParseError {
+                line: node.source_range().map(|range| range.start() as usize),
+                kind: ParseErrorKind::Syntax,
+            });
+        }
     }
     if diagram.kind() == DiagramKind::Sequence {
         diagram.sequence = Some(

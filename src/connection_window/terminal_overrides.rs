@@ -4,6 +4,7 @@ use iced::widget::{
     Id, button, checkbox, column, container, keyed_column, pick_list, row, text, text_input,
 };
 use iced::{Element, Length, Task};
+use iced_runtime::accessibility::{NodeId, Role, control};
 use kortty_terminal::TextEncoding;
 
 use super::{HighlightChoices, journal_settings, view::ViewChoices};
@@ -11,10 +12,37 @@ use crate::ai_manager::{JavaProfileSource, ProfileRef};
 use crate::connection_store::{ANSI_NAMES, TerminalOverrides, TerminalStyle, ThemeOverride};
 use crate::terminal_agent::design::{Choice as AgentDesignChoice, valid_id as valid_design_id};
 use crate::terminal_theme::{BoldTextMode, CursorStyle, Rgb, Scheme, Themes};
-use crate::workspace::dialog_design::{self, keyboard_table};
+use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
 
 mod skills;
 pub(super) mod ssh_style;
+
+const MAX_ASSIGNED_SKILLS: usize = 32;
+
+#[derive(Clone, Copy)]
+enum AiControl {
+    Search,
+    AgentDisabled,
+    Memory,
+    Adopt,
+    Dismiss,
+}
+
+impl AiControl {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Search => "Find skills",
+            Self::AgentDisabled => "Disable terminal AI agent execution for this connection",
+            Self::Memory => "Edit connection memory…",
+            Self::Adopt => "Use imported profile",
+            Self::Dismiss => "Dismiss imported AI profile",
+        }
+    }
+
+    fn node(self) -> u64 {
+        291 + self as u64
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -85,11 +113,16 @@ pub(super) struct Draft {
     paste_line_delay: String,
     own_paste_line_delay: bool,
     retained_paste_line_delay: Option<String>,
+    paste_delay_override: Id,
+    paste_delay_input: Id,
+    strict_mode_picker: Id,
     colors: [String; 20],
     journal: journal_settings::Draft,
     ai_profile_picker: Id,
     ai_design_picker: Id,
+    ai_controls: [Id; AiControl::Dismiss as usize + 1],
     ai_skill_list: Id,
+    ai_skill_nodes: skills::Nodes,
     ai_skill_search: String,
     ai_skill_search_revision: u64,
     ai_skill_cursor: Option<u64>,
@@ -97,6 +130,7 @@ pub(super) struct Draft {
     style_font_picker: Id,
     style_cursor_picker: Id,
     style_bold_picker: Id,
+    style_fields: Id,
 }
 
 impl Draft {
@@ -115,7 +149,9 @@ impl Draft {
             journal: journal_settings::Draft::new(options.journal),
             ai_profile_picker: Id::unique(),
             ai_design_picker: Id::unique(),
+            ai_controls: std::array::from_fn(|_| Id::unique()),
             ai_skill_list: Id::unique(),
+            ai_skill_nodes: skills::Nodes::default(),
             ai_skill_search: String::new(),
             ai_skill_search_revision: 0,
             ai_skill_cursor: None,
@@ -123,6 +159,7 @@ impl Draft {
             style_font_picker: Id::unique(),
             style_cursor_picker: Id::unique(),
             style_bold_picker: Id::unique(),
+            style_fields: Id::unique(),
             font: options.font_family.clone().unwrap_or_default(),
             size: options
                 .font_size
@@ -144,6 +181,9 @@ impl Draft {
                 .map_or_else(String::new, |value| value.to_string()),
             own_paste_line_delay: options.paste_line_delay_ms.is_some(),
             retained_paste_line_delay: None,
+            paste_delay_override: Id::unique(),
+            paste_delay_input: Id::unique(),
+            strict_mode_picker: Id::unique(),
             colors: std::array::from_fn(|_| {
                 colors
                     .next()
@@ -287,7 +327,7 @@ impl Draft {
             Edit::AiSkill(id, enabled) => {
                 self.ai_skill_cursor = Some(id);
                 self.options.ai_skills.retain(|value| *value != id);
-                if enabled && self.options.ai_skills.len() < 32 {
+                if enabled && self.options.ai_skills.len() < MAX_ASSIGNED_SKILLS {
                     self.options.ai_skills.push(id);
                 }
             }
@@ -402,7 +442,11 @@ impl Draft {
     pub(super) fn strict_mode_view(&self) -> Element<'_, Edit> {
         isolation_row(
             "Strict terminal mode",
-            strict_terminal_mode(self.options.strict_terminal_mode, Edit::StrictTerminalMode),
+            strict_terminal_mode(
+                self.options.strict_terminal_mode,
+                Edit::StrictTerminalMode,
+                Some(self.strict_mode_picker.clone()),
+            ),
         )
     }
 
@@ -420,6 +464,7 @@ impl Draft {
     }
 
     pub(super) fn ssh_paste_delay_view(&self, default: u16) -> Element<'_, Edit> {
+        const DELAY_STEP: i64 = 10;
         let own = self.own_paste_line_delay;
         let displayed = if own {
             self.paste_line_delay.clone()
@@ -428,26 +473,47 @@ impl Draft {
         };
         let toggle = Edit::UseOwnPasteLineDelay(!own, default);
         let edit = own.then_some(Edit::OwnPasteLineDelay as fn(String) -> Edit);
+        let toggle_label = format!("Own pause instead of the default ({default} ms)");
+        let bounds = 0..=i64::from(crate::connection_store::MAX_PASTE_LINE_DELAY_MS);
+        let delay_id = self.paste_delay_input.clone();
+        let input = dialog_design::number_input(
+            text_input("0", &displayed)
+                .id(delay_id.clone())
+                .on_input_maybe(edit),
+            &displayed,
+            bounds.clone(),
+            DELAY_STEP,
+            edit,
+            100.0,
+        );
         row![
             text("Pause after each pasted line").size(13).width(160),
             row![
-                keyboard_table::action(
+                accessibility::keyboard_press(
                     checkbox(own)
-                        .label(format!("Own pause instead of the default ({default} ms)"))
+                        .label(toggle_label.clone())
                         .text_size(13)
                         .on_toggle(move |own| Edit::UseOwnPasteLineDelay(own, default))
                         .into(),
+                    321,
+                    accessibility::checked(Role::CheckBox, &toggle_label, own),
+                    self.paste_delay_override.clone(),
                     Some(toggle),
                     false,
                 ),
                 row![
-                    dialog_design::number_input(
-                        text_input("0", &displayed).size(13).on_input_maybe(edit),
+                    accessibility::spin(
+                        input,
+                        322,
+                        "Pause after each pasted line (ms)",
+                        delay_id,
                         &displayed,
-                        0..=i64::from(crate::connection_store::MAX_PASTE_LINE_DELAY_MS),
-                        10,
+                        accessibility::SpinRange {
+                            bounds,
+                            step: DELAY_STEP,
+                            allow_empty: false,
+                        },
                         edit,
-                        100.0,
                     ),
                     text("ms (0 = off)").size(13),
                 ]
@@ -478,7 +544,9 @@ impl Draft {
         })
         .width(Length::Fill);
         if let Some(id) = keyboard {
-            picker.keyboard_navigation(id).into()
+            super::form::PickerControl::Encoding
+                .bind(picker.keyboard_navigation(id))
+                .into()
         } else {
             picker.into()
         }
@@ -489,6 +557,8 @@ impl Draft {
         view: &ViewChoices<'_>,
         ssh_profile: Option<u64>,
     ) -> Element<'_, Edit> {
+        use super::form::PickerControl;
+
         let ssh = ssh_profile.is_some();
         let (mut ai_choices, mut selected) =
             ai_profile_choices(view.ai_profiles, self.options.ai_profile.as_ref());
@@ -529,15 +599,31 @@ impl Draft {
             };
             let use_profile = button("Use imported profile").on_press_maybe(adopt.clone());
             let dismiss = button("Dismiss").on_press(Edit::DismissJavaAiProfile);
-            let (use_profile, dismiss) = if ssh {
+            let (label, use_profile, dismiss) = if ssh {
+                let node = accessibility::named(Role::Label, &label);
                 (
-                    keyboard_table::action(use_profile.into(), adopt, true),
-                    keyboard_table::action(dismiss.into(), Some(Edit::DismissJavaAiProfile), true),
+                    control(
+                        text(label).width(Length::Fill).into(),
+                        NodeId(296),
+                        node,
+                        None,
+                        |_| None,
+                    ),
+                    self.ai_button(AiControl::Adopt, use_profile.into(), adopt),
+                    self.ai_button(
+                        AiControl::Dismiss,
+                        dismiss.into(),
+                        Some(Edit::DismissJavaAiProfile),
+                    ),
                 )
             } else {
-                (use_profile.into(), dismiss.into())
+                (
+                    text(label).width(Length::Fill).into(),
+                    use_profile.into(),
+                    dismiss.into(),
+                )
             };
-            row![text(label).width(Length::Fill), use_profile, dismiss].spacing(8)
+            row![label, use_profile, dismiss].spacing(8)
         });
         let mut designs = view.ai_agent_designs.to_vec();
         let design_id = self.options.ai_agent_design.as_deref().unwrap_or_default();
@@ -557,8 +643,9 @@ impl Draft {
                 Some(unavailable)
             });
         let design: Element<'_, Edit> = if ssh && self.options.ai_agent_disabled {
-            container(row![
-                text(selected_design.map_or_else(|| "Use default".into(), |choice| choice.name))
+            let value = selected_design.map_or_else(|| "Use default".into(), |choice| choice.name);
+            let display = container(row![
+                text(value.clone())
                     .width(Length::Fill)
                     .size(13)
                     .style(text::secondary),
@@ -567,7 +654,8 @@ impl Draft {
             .padding(6)
             .width(Length::Fill)
             .style(container::bordered_box)
-            .into()
+            .into();
+            PickerControl::AiDesign.disabled(display, &value)
         } else {
             let picker = pick_list(designs, selected_design, |choice| {
                 Edit::AiAgentDesign((!choice.id.is_empty()).then_some(choice.id))
@@ -575,8 +663,12 @@ impl Draft {
             .width(Length::Fill)
             .text_size(13);
             if ssh {
-                picker
-                    .keyboard_navigation(self.ai_design_picker.clone())
+                PickerControl::AiDesign
+                    .bind(
+                        picker
+                            .keyboard_navigation(self.ai_design_picker.clone())
+                            .accessibility_key(|choice| choice.id.clone()),
+                    )
                     .into()
             } else {
                 picker.into()
@@ -587,34 +679,41 @@ impl Draft {
         })
         .width(Length::Fill);
         let agent_disabled = checkbox(self.options.ai_agent_disabled)
-            .label("Disable terminal AI agent execution for this connection")
+            .label(AiControl::AgentDisabled.label())
             .on_toggle(Edit::AiAgentDisabled);
         let choices = if let Some(id) = ssh_profile {
             let memory_action = (id != 0).then_some(Edit::OpenMemory);
-            let memory = dialog_design::secondary_action("Edit connection memory…")
+            let memory = dialog_design::secondary_action(AiControl::Memory.label())
                 .on_press_maybe(memory_action.clone());
+            let focus = self.ai_controls[AiControl::AgentDisabled as usize].clone();
+            let agent_action = Some(Edit::AiAgentDisabled(!self.options.ai_agent_disabled));
             column![
                 text("AI profile").size(13),
-                profile.text_size(13).keyboard_navigation(self.ai_profile_picker.clone()),
+                PickerControl::AiProfile.bind(profile.text_size(13).keyboard_navigation(self.ai_profile_picker.clone())
+                    .accessibility_key(|choice| match &choice.0 {
+                        Some(ProfileRef::Numeric(id)) => id.to_string(),
+                        Some(ProfileRef::Policy(id)) => id.clone(),
+                        None => String::new(),
+                    })),
                 java_ai_profile,
-                ai_hint("A stored profile assignment is kept if the profile becomes unavailable."),
-                keyboard_table::action(
-                    agent_disabled.text_size(13).into(),
-                    Some(Edit::AiAgentDisabled(!self.options.ai_agent_disabled)),
-                    false
+                ai_hint(297, "A stored profile assignment is kept if the profile becomes unavailable."),
+                accessibility::press(
+                    keyboard_table::action_with_id(agent_disabled.text_size(13).into(), agent_action.clone(), false, Some(focus.clone())),
+                    AiControl::AgentDisabled.node(), accessibility::checked(Role::CheckBox, AiControl::AgentDisabled.label(), self.options.ai_agent_disabled),
+                    Some(focus), agent_action,
                 ),
-                ai_hint("Ask and other AI chat features remain available when agent execution is disabled."),
-                keyboard_table::action(memory.into(), memory_action, true),
+                ai_hint(298, "Ask and other AI chat features remain available when agent execution is disabled."),
+                self.ai_button(AiControl::Memory, memory.into(), memory_action),
                 if id == 0 {
-                    ai_hint("Save the connection to open its memory.")
+                    ai_hint(299, "Save the connection to open its memory.")
                 } else {
-                    ai_hint("Connection memory provides rules for AI requests on this connection.")
+                    ai_hint(299, "Connection memory provides rules for AI requests on this connection.")
                 },
                 text("AI agent design").size(13),
                 design,
-                ai_hint("Choose how agent runs appear in this connection."),
+                ai_hint(300, "Choose how agent runs appear in this connection."),
                 text("Connection skills").size(13),
-                ai_hint("Assign skills to this connection. Skills scoped to connections only apply where assigned."),
+                ai_hint(301, "Assign skills to this connection. Skills scoped to connections only apply where assigned."),
             ]
             .spacing(8)
         } else {
@@ -630,6 +729,22 @@ impl Draft {
         self.ai_skill_list(choices, view.ai_skills, ssh)
     }
 
+    fn ai_button<'a>(
+        &self,
+        field: AiControl,
+        content: Element<'a, Edit>,
+        action: Option<Edit>,
+    ) -> Element<'a, Edit> {
+        let focus = self.ai_controls[field as usize].clone();
+        accessibility::press(
+            keyboard_table::action_with_id(content, action.clone(), true, Some(focus.clone())),
+            field.node(),
+            accessibility::named(Role::Button, field.label()),
+            Some(focus),
+            action,
+        )
+    }
+
     fn ai_skill_list<'a>(
         &'a self,
         choices: iced::widget::Column<'a, Edit>,
@@ -640,18 +755,28 @@ impl Draft {
             .iter()
             .filter(|choice| ssh || choice.available_to_quick_connect());
         if skills.clone().next().is_none() && self.options.ai_skills.is_empty() {
-            return choices
-                .push(text("No skills available").style(text::secondary))
-                .into();
+            return choices.push(ai_hint(302, "No skills available")).into();
         }
         let query = self.ai_skill_search.trim().to_lowercase();
         let matches = |name: &str| name.to_lowercase().contains(&query);
-        let choices = choices.push(
-            text_input("Find skills", &self.ai_skill_search)
-                .on_input(Edit::AiSkillSearch)
-                .width(Length::Fill),
-        );
+        let search = text_input(AiControl::Search.label(), &self.ai_skill_search)
+            .on_input(Edit::AiSkillSearch)
+            .width(Length::Fill);
+        let choices = choices.push(if ssh {
+            let focus = self.ai_controls[AiControl::Search as usize].clone();
+            accessibility::text_value(
+                search.id(focus.clone()).into(),
+                AiControl::Search.node(),
+                AiControl::Search.label(),
+                focus,
+                &self.ai_skill_search,
+                Some(Edit::AiSkillSearch),
+            )
+        } else {
+            search.into()
+        });
         let mut visible = Vec::new();
+        let can_assign = self.options.ai_skills.len() < MAX_ASSIGNED_SKILLS;
         for choice in skills.clone().filter(|choice| {
             if ssh {
                 choice.matches(&query)
@@ -664,10 +789,12 @@ impl Draft {
             } else {
                 choice.name().to_owned()
             };
+            let checked = self.options.ai_skills.contains(&choice.id);
             visible.push(skills::Row {
                 id: choice.id,
                 name,
-                checked: self.options.ai_skills.contains(&choice.id),
+                checked,
+                enabled: checked || can_assign,
             });
         }
         for &id in &self.options.ai_skills {
@@ -678,12 +805,18 @@ impl Draft {
                         id,
                         name: label,
                         checked: true,
+                        enabled: true,
                     });
                 }
             }
         }
         if ssh {
-            let list = skills::ssh(self.ai_skill_list.clone(), visible, self.ai_skill_cursor);
+            let list = skills::ssh(
+                self.ai_skill_list.clone(),
+                &self.ai_skill_nodes,
+                visible,
+                self.ai_skill_cursor,
+            );
             choices
                 .push(keyed_column![(self.ai_skill_search_revision, list)])
                 .into()
@@ -692,8 +825,8 @@ impl Draft {
         }
     }
 
-    pub(super) fn reveal_ai_skill<Message>(&self, id: u64) -> Task<Message> {
-        skills::reveal(self.ai_skill_list.clone(), id)
+    pub(super) fn reveal_ai_skill<Message: 'static>(&self, page: Id, id: u64) -> Task<Message> {
+        skills::reveal(page, self.ai_skill_list.clone(), id)
     }
 
     pub(super) fn view(&self, view: &ViewChoices<'_>, combined: bool) -> Element<'_, Edit> {
@@ -896,7 +1029,11 @@ fn highlight_picker_with_keyboard<'a, Message: Clone + 'a>(
     .text_size(13)
     .width(Length::Fill);
     if let Some(id) = keyboard {
-        control = control.keyboard_navigation(id);
+        control = super::form::PickerControl::KeywordHighlighting.bind(
+            control
+                .keyboard_navigation(id)
+                .accessibility_key(|choice| choice.id.clone()),
+        );
     }
     let mut picker = column![control].spacing(4);
     if !catalog.enabled {
@@ -1087,8 +1224,14 @@ fn labeled<'a>(label: &'static str, control: impl Into<Element<'a, Edit>>) -> El
         .into()
 }
 
-fn ai_hint(label: &'static str) -> iced::widget::Text<'static> {
-    text(label).size(13).style(text::secondary)
+fn ai_hint(id: u64, label: &'static str) -> Element<'static, Edit> {
+    control(
+        text(label).size(13).style(text::secondary).into(),
+        NodeId(id),
+        accessibility::named(Role::Label, label),
+        None,
+        |_| None,
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1157,6 +1300,7 @@ pub(super) fn parse_paste_line_delay(value: &str) -> Result<Option<u16>, String>
 pub(super) fn strict_terminal_mode<'a, M: Clone + 'a>(
     selected: Option<bool>,
     edit: fn(Option<bool>) -> M,
+    keyboard: Option<Id>,
 ) -> Element<'a, M> {
     #[derive(Clone, Copy, Eq, PartialEq)]
     struct Strict(Option<bool>);
@@ -1170,12 +1314,18 @@ pub(super) fn strict_terminal_mode<'a, M: Clone + 'a>(
         }
     }
     let choices = [Strict(None), Strict(Some(true)), Strict(Some(false))];
-    pick_list(choices, Some(Strict(selected)), move |choice| {
+    let picker = pick_list(choices, Some(Strict(selected)), move |choice| {
         edit(choice.0)
     })
     .width(Length::Fill)
-    .text_size(13)
-    .into()
+    .text_size(13);
+    if let Some(id) = keyboard {
+        super::form::PickerControl::StrictTerminalMode
+            .bind(picker.keyboard_navigation(id))
+            .into()
+    } else {
+        picker.into()
+    }
 }
 
 #[cfg(test)]

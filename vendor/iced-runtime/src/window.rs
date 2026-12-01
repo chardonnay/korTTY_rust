@@ -167,6 +167,9 @@ pub enum Action {
     /// Runs the closure with a reference to the [`Window`] with the given [`Id`].
     Run(Id, Box<dyn FnOnce(&dyn Window) + Send>),
 
+    /// Routes an assistive technology action to a live control in this window.
+    Accessibility(Id, accesskit::ActionRequest),
+
     /// Operate on the exact window at a given native position.
     OperateAt(Id, NativePosition, PositionedOperation),
 

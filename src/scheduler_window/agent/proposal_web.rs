@@ -30,6 +30,7 @@ enum OptionKind {
 
 pub(in crate::scheduler_window) struct Review {
     pub(in crate::scheduler_window) state: web::State,
+    pub(in crate::scheduler_window) revision: u64,
     scope: web::Scope,
     vault_revision: Option<Weak<()>>,
 }
@@ -152,20 +153,27 @@ impl SchedulerView {
         (current == ticket && destination.is_some()).then_some(review.unattended_web_topic.as_str())
     }
 
-    pub(crate) fn proposal_web_scope(&self, preview: &str) -> Option<&web::Scope> {
+    pub(crate) fn proposal_web_scope(&self, preview: &str, revision: u64) -> Option<&web::Scope> {
         if !self.skill_preview_closed(preview) {
             return None;
         }
         let (review, model) = self.proposal_review()?;
         let web = model.web.as_ref()?;
-        (review.knowledge_ready()
+        (web.revision == revision
+            && review.knowledge_ready()
             && !review.unattended_web_draft_pending()
             && !review.approval.requires_fresh_web())
         .then_some(&web.scope)
     }
 
-    pub(crate) fn proposal_web_state_mut(&mut self) -> Option<&mut web::State> {
-        Some(&mut self.preview_model_mut()?.0.web.as_mut()?.state)
+    pub(crate) fn proposal_web_state_mut(&mut self) -> Option<(&mut web::State, &mut u64)> {
+        let review = self.preview_model_mut()?.0.web.as_mut()?;
+        Some((&mut review.state, &mut review.revision))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn proposal_web_revision(&self) -> Option<u64> {
+        Some(self.proposal_review()?.1.web.as_ref()?.revision)
     }
 
     pub(crate) fn bind_proposal_web_vault(&mut self, revision: Option<Weak<()>>) {
@@ -509,6 +517,7 @@ impl SchedulerWindow {
         if let Some((model, _)) = view.preview_model_mut() {
             model.web = Some(Review {
                 state: web::State::default(),
+                revision: 0,
                 scope,
                 vault_revision: None,
             });

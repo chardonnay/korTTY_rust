@@ -2,7 +2,12 @@ package com.sithtermfx.core.emulator;
 
 import com.sithtermfx.core.ArrayTerminalDataStream;
 import com.sithtermfx.core.RequestOrigin;
+import com.sithtermfx.core.Terminal;
 import com.sithtermfx.core.TextStyle;
+import com.sithtermfx.core.model.StyleState;
+import com.sithtermfx.core.model.TerminalTextBuffer;
+import com.sithtermfx.core.util.BackBufferTerminal;
+import com.sithtermfx.core.util.PixelSize;
 import com.sithtermfx.core.util.TestSession;
 import com.sithtermfx.core.util.TermSize;
 import org.junit.jupiter.api.Test;
@@ -11,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
@@ -22,6 +28,239 @@ class DecTabReferenceReplayTest {
             EmulationType.XTERM, EmulationType.VT100, EmulationType.VT102,
             EmulationType.VT220, EmulationType.VT320, EmulationType.VT420, EmulationType.VT520,
             EmulationType.SUN_CDE, EmulationType.SCOANSI, EmulationType.CTERM);
+
+    @Test
+    void heightShrinkRetainsTextAndHeightGrowthKeepsHistoryInPlace() throws IOException {
+        for (var profile : PROFILES) {
+            for (var last : List.of("", "tail")) {
+                int moved = last.isEmpty() ? 1 : 2;
+                var rows = List.of("top", "second", "cursor", "lower", "last", last);
+                var session = new TestSession(10, 6);
+                replay(profile, session, String.join("\r\n", rows) + "\033[3;4H");
+                var terminal = session.getTerminal();
+                var buffer = session.getTerminalTextBuffer();
+                terminal.resize(new TermSize(10, 4), RequestOrigin.User);
+                assertEquals(rows.subList(0, moved), buffer.getHistoryBuffer().getLineTexts(), profile.name());
+                assertEquals(rows.subList(moved, moved + 4), buffer.getScreenLines().lines()
+                        .map(String::stripTrailing).toList(), profile.name());
+                session.assertCursorPosition(4, 3 - moved);
+
+                terminal.resize(new TermSize(10, 6), RequestOrigin.User);
+                assertEquals(rows.subList(0, moved), buffer.getHistoryBuffer().getLineTexts(), profile.name());
+                var expected = new ArrayList<>(rows.subList(moved, moved + 4));
+                expected.addAll(List.of("", ""));
+                assertEquals(expected, buffer.getScreenLines().lines().map(String::stripTrailing).toList(),
+                        profile.name());
+                session.assertCursorPosition(4, 3 - moved);
+            }
+        }
+    }
+
+    @Test
+    void widthReflowRetainsRowsAfterTheCursor() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        for (var line : Files.readAllLines(fixtures.resolve("ansi-width-resize.tsv"))) {
+            var fields = line.split("\t", -1);
+            var source = fields[2].split("\\|", -1);
+            for (var profile : PROFILES) {
+                var session = new TestSession(10, source.length);
+                replay(profile, session, String.join("\r\n", source) + "\033[2;3H");
+                session.getTerminal().resize(new TermSize(Integer.parseInt(fields[0]), Integer.parseInt(fields[1])),
+                        RequestOrigin.User);
+                var buffer = session.getTerminalTextBuffer();
+                var history = fields[3].isEmpty() ? List.of() : List.of(fields[3].split("\\|", -1));
+                var context = profile + " " + line;
+                assertEquals(history, buffer.getHistoryBuffer().getLineTexts(), context);
+                assertEquals(List.of(fields[4].split("\\|", -1)),
+                        buffer.getScreenLines().lines().map(String::stripTrailing).toList(), context);
+                session.assertCursorPosition(3, Integer.parseInt(fields[5]));
+            }
+        }
+    }
+
+    @Test
+    void legacyResizeRetainsTextAndScrollRegions() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var expected = fixtures.resolve("legacy-resize.expected.txt");
+        var results = new StringBuilder();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(fixtures.resolve("legacy-resize.tsv"))) {
+            var fields = line.split("\t");
+            var profiles = switch (fields[1]) {
+                case "wyse" -> List.of(EmulationType.WY50, EmulationType.WY60, EmulationType.WY160);
+                case "wy160" -> List.of(EmulationType.WY160);
+                case "tvi-region" -> List.of(EmulationType.TVI920, EmulationType.TVI925);
+                case "all" -> List.of(EmulationType.WY50, EmulationType.WY60, EmulationType.WY160,
+                        EmulationType.TVI910, EmulationType.TVI920, EmulationType.TVI925);
+                default -> throw new IllegalArgumentException(fields[1]);
+            };
+            var input = new String(hex.parseHex(fields[7]), StandardCharsets.US_ASCII);
+            int columns = Integer.parseInt(fields[4]);
+            int rows = Integer.parseInt(fields[5]);
+            for (var profile : profiles) {
+                var session = new TestSession(Integer.parseInt(fields[2]), Integer.parseInt(fields[3]));
+                replay(profile, session, input);
+                var terminal = session.getTerminal();
+                if (fields[6].equals("desktop")) {
+                    terminal.resize(new TermSize(columns, rows), RequestOrigin.User);
+                }
+                if (!fields[8].equals("-")) {
+                    replay(profile, session, new String(hex.parseHex(fields[8]), StandardCharsets.US_ASCII));
+                }
+                var buffer = session.getTerminalTextBuffer();
+                assertEquals(columns, buffer.getWidth(), fields[0]);
+                assertEquals(rows, buffer.getHeight(), fields[0]);
+                results.append('[').append(fields[0]).append('-').append(profile.getTermName()).append("]\n");
+                results.append("cursor=").append(terminal.getCursorX() - 1)
+                        .append(',').append(terminal.getCursorY() - 1).append('\n');
+                results.append("history=").append(String.join("|",
+                        buffer.getHistoryBuffer().getLineTexts().stream().map(String::stripTrailing).toList())).append('\n');
+                results.append("visible=").append(String.join("|",
+                        buffer.getScreenLines().lines().map(String::stripTrailing).toList())).append('\n');
+            }
+        }
+        if (Boolean.getBoolean("dec.reference.record")) {
+            Files.writeString(expected, results);
+        }
+        assertEquals(Files.readString(expected).replace("\r\n", "\n"), results.toString());
+    }
+
+    @Test
+    void graphicDesignationsCoverThePrintableRange() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var expected = fixtures.resolve("ansi-charset-designations.tsv");
+        var printable = new StringBuilder();
+        for (char ch = ' '; ch <= '~'; ch++) {
+            printable.append(ch);
+        }
+        var record = new ArrayList<String>();
+        for (char selector : "BA4C5RQ9KYE6ZH7=02".toCharArray()) {
+            var input = "\033(" + selector + printable;
+            var baseline = graphicText(EmulationType.VT220, input);
+            record.add(selector + "\t" + baseline);
+            for (var profile : PROFILES) {
+                assertEquals(baseline, graphicText(profile, input), profile + " designation " + selector);
+            }
+        }
+        if (Boolean.getBoolean("dec.reference.record")) {
+            Files.write(expected, record);
+        }
+        assertEquals(Files.readAllLines(expected), record);
+    }
+
+    @Test
+    void singleShiftsAndCursorRestoreMatchTheReferenceRecord() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var path = fixtures.resolve("ansi-single-shifts.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var results = new ArrayList<String>();
+        for (var line : Files.readAllLines(path)) {
+            var fields = line.split("\t", -1);
+            var input = new String(HexFormat.of().parseHex(fields[1]), StandardCharsets.US_ASCII);
+            var baseline = record ? graphicText(EmulationType.VT220, input) : fields[2];
+            for (var profile : PROFILES) {
+                if (profile != EmulationType.VT100 && profile != EmulationType.VT102) {
+                    assertEquals(baseline, graphicText(profile, input), profile + " " + fields[0]);
+                }
+            }
+            results.add(String.join("\t", fields[0], fields[1], baseline, fields[3]));
+        }
+        if (record) {
+            Files.write(path, results);
+        }
+    }
+
+    private static String graphicText(EmulationType profile, String input) throws IOException {
+        var session = new TestSession(100, 2);
+        replay(profile, session, input);
+        return session.getTerminalTextBuffer().getScreenLines().lines()
+                .findFirst().orElseThrow().stripTrailing();
+    }
+
+    @Test
+    void windowQueriesReportKnownMetricsAndTheCurrentGrid() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var file = fixtures.resolve("ansi-window-queries.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var output = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(file)) {
+            var fields = line.split("\t", -1);
+            int columns = Integer.parseInt(fields[1]);
+            int rows = Integer.parseInt(fields[2]);
+            var cell = fields[3].equals("measured") ? new PixelSize(9, 18) : null;
+            var input = new String(hex.parseHex(fields[4]), StandardCharsets.US_ASCII);
+            var expected = fields[5];
+            for (var profile : PROFILES) {
+                var style = new StyleState();
+                var buffer = new TerminalTextBuffer(columns, rows, style);
+                var terminal = new BackBufferTerminal(buffer, style) {
+                    @Override
+                    public PixelSize getCellPixelSize() {
+                        return cell;
+                    }
+                };
+                replay(profile, terminal, input);
+                var bytes = terminal.getOutputAndClear().getBytes(StandardCharsets.US_ASCII);
+                var response = bytes.length == 0 ? "-" : hex.formatHex(bytes);
+                if (record && profile == EmulationType.XTERM) {
+                    expected = response;
+                }
+                assertEquals(expected, response, profile + " " + fields[0]);
+            }
+            fields[5] = expected;
+            output.add(String.join("\t", fields));
+        }
+        if (record) {
+            Files.write(file, output);
+        }
+    }
+
+    @Test
+    void attributeQueriesUseTheProfileIdentity() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(fixtures.resolve("ansi-attribute-queries.tsv"))) {
+            var fields = line.split("\t", -1);
+            var input = new String(hex.parseHex(fields[1]), StandardCharsets.US_ASCII);
+            for (var profile : PROFILES) {
+                var session = new TestSession(16, 5);
+                var terminal = session.getTerminal();
+                replay(profile, session, "\033[c");
+                var identity = terminal.getOutputAndClear();
+                replay(profile, session, input);
+                assertEquals(identity.repeat(Integer.parseInt(fields[2])), terminal.getOutputAndClear(),
+                        profile + " " + fields[0]);
+            }
+        }
+    }
+
+    @Test
+    void modeQueriesMatchThePinnedJavaReplies() throws IOException {
+        var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
+        var file = fixtures.resolve("ansi-mode-queries.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var results = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(file)) {
+            var fields = line.split("\t", -1);
+            var input = new String(hex.parseHex(fields[1]), StandardCharsets.US_ASCII);
+            for (var profile : PROFILES) {
+                var session = new TestSession(16, 5);
+                replay(profile, session, input);
+                var bytes = session.getTerminal().getOutputAndClear().getBytes(StandardCharsets.US_ASCII);
+                var reply = bytes.length == 0 ? "-" : hex.formatHex(bytes);
+                if (record && profile == EmulationType.XTERM) {
+                    fields[2] = reply;
+                }
+                assertEquals(fields[2], reply, profile + " " + fields[0]);
+            }
+            results.add(String.join("\t", fields));
+        }
+        if (record) {
+            Files.write(file, results);
+        }
+    }
 
     @Test
     void horizontalTabsUseTheActiveStyleAndPreserveExistingCells() throws IOException {
@@ -208,8 +447,12 @@ class DecTabReferenceReplayTest {
     }
 
     private static void replay(EmulationType profile, TestSession session, String input) throws IOException {
+        replay(profile, session.getTerminal(), input);
+    }
+
+    private static void replay(EmulationType profile, Terminal terminal, String input) throws IOException {
         var emulator = EmulatorFactory.createEmulator(profile,
-                new ArrayTerminalDataStream(input.toCharArray()), session.getTerminal());
+                new ArrayTerminalDataStream(input.toCharArray()), terminal);
         while (emulator.hasNext()) {
             emulator.next();
         }

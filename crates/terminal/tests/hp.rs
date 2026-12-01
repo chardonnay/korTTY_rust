@@ -84,6 +84,41 @@ fn hp70092_switches_ansi_mode_and_answers_device_status() {
 }
 
 #[test]
+fn hp70092_ansi_private_modes_use_the_first_parameter() {
+    let streams = include_str!("fixtures/hp/hp70092-private-modes.tsv");
+    let expected = include_str!("fixtures/hp/hp70092-private-modes.after.txt");
+    assert_eq!(streams.lines().count(), expected.lines().count());
+    for (stream, expected) in streams.lines().zip(expected.lines()) {
+        let (label, commands) = stream.split_once('\t').unwrap();
+        let mut input = b"\x1b)".to_vec();
+        for command in commands.split(',') {
+            input.extend_from_slice(b"\x1b[?");
+            input.extend_from_slice(command.as_bytes());
+        }
+        input.extend_from_slice(b"0123456789abXY\x1b[6n");
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Hp70092);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            let screen = terminal.snapshot();
+            let visible = (0..screen.rows)
+                .map(|row| line(&screen, row).trim_end().to_owned())
+                .collect::<Vec<_>>()
+                .join("|");
+            let actual = format!(
+                "{label} visible={} cursor={},{} reply={} screen=[{visible}]",
+                screen.cursor.visible,
+                screen.cursor.row,
+                screen.cursor.column,
+                hex(&terminal.take_responses())
+            );
+            assert_eq!(actual, expected, "chunk size {chunk_size}");
+        }
+    }
+}
+
+#[test]
 fn hp2392_memory_lock_limits_scrolling_and_unlock_resets_it() {
     let mut terminal = Terminal::with_profile(6, 4, TerminalProfile::Hp2392);
     feed(

@@ -7,12 +7,12 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use async_channel::{Sender, TryRecvError};
-use iced::widget::{button, column, row, text};
-use iced::{Element, Length, Task};
+use iced::Task;
 use kortty_jobs::{RunId, RunRequest};
 
 use crate::clipboard_policy::ClipboardPolicy;
-use crate::scheduler_window::{SshCommand, agent};
+use crate::scheduled_agent_review::Ticket;
+use crate::scheduler_window::{RunningWebKind, RunningWebReview, SshCommand, agent};
 use crate::terminal_logging::Redactor;
 use crate::workspace::terminal_ai::web;
 
@@ -44,6 +44,17 @@ impl fmt::Debug for Event {
     }
 }
 
+impl Event {
+    pub(in crate::workspace) fn is_review_action(&self) -> bool {
+        matches!(
+            self,
+            Self::View(..)
+                | Self::Cancel(..)
+                | Self::Round(round::Event::View(..) | round::Event::Skip(..))
+        )
+    }
+}
+
 #[derive(Default)]
 pub(in crate::workspace) struct State {
     entries: BTreeMap<RunId, Entry>,
@@ -61,6 +72,37 @@ struct Entry {
     approved: Option<Arc<web::Evidence>>,
     review_revision: u64,
     unattended: Option<unattended::Lookup>,
+}
+
+#[derive(Clone)]
+pub(super) enum Binding {
+    Fresh(RunId),
+    Round(Ticket),
+}
+
+pub(super) struct Panel<'a> {
+    pub(super) review: RunningWebReview<'a>,
+    pub(super) binding: Binding,
+    pub(super) revision: u64,
+}
+
+impl Binding {
+    pub(super) fn action(&self, revision: u64, message: web::Message) -> Message {
+        let event = match self {
+            Self::Fresh(id) => Event::View(*id, revision, message),
+            Self::Round(ticket) => Event::Round(if matches!(message, web::Message::Close) {
+                round::Event::Skip(ticket.clone(), revision)
+            } else {
+                round::Event::View(ticket.clone(), revision, message)
+            }),
+        };
+        Message::ScheduledFiringWeb(event)
+    }
+
+    pub(super) fn cancel_run(&self, revision: u64) -> Option<Message> {
+        let Self::Fresh(id) = self else { return None };
+        Some(Message::ScheduledFiringWeb(Event::Cancel(*id, revision)))
+    }
 }
 
 impl Entry {
@@ -180,37 +222,33 @@ impl Workspace {
         }
     }
 
-    pub(super) fn firing_web_view(&self) -> Option<Element<'_, Message>> {
+    pub(super) fn firing_web_panel(&self) -> Option<Panel<'_>> {
         let waiting = self
             .scheduler_firing_web
             .entries
             .iter()
             .find(|(_, entry)| entry.approved.is_none() && entry.unattended.is_none());
         let Some((&id, entry)) = waiting else {
-            return self.swarm_round_web_view();
+            return self.swarm_round_web_panel();
         };
         let name = self
             .scheduler
             .as_ref()?
             .automation_job_name(&entry.request.job)
             .unwrap_or(entry.request.job.as_str());
-        let revision = entry.review_revision;
-        let action = move |message| Message::ScheduledFiringWeb(Event::View(id, revision, message));
-        let review = entry
-            .review
-            .view()
-            .map(|view| row![view.map(action)].height(Length::Fixed(255.0)));
-        Some(column![
-            row![
-                text(format!("Web evidence for {name} · run {id}")).size(19).width(Length::Fill),
-                button("Cancel run").on_press(Message::ScheduledFiringWeb(Event::Cancel(id, revision))),
-            ].spacing(8),
-            text("Review a search or webpage and its excerpts for this run before its model requests start.").size(13),
-            entry.status.as_ref().map(|status| text(status).size(13)),
-            review,
-            (!entry.review.active()).then(|| button("Review fresh web request…")
-                .on_press(action(web::Message::Open))),
-        ].spacing(10).padding(12).into())
+        Some(Panel {
+            review: RunningWebReview {
+                kind: RunningWebKind::Fresh,
+                stamp: format!("{id}/{}", entry.review_revision),
+                title: format!("Web evidence for {name} · run {id}"),
+                target: None,
+                topic: None,
+                status: entry.status.as_deref(),
+                state: &entry.review,
+            },
+            binding: Binding::Fresh(id),
+            revision: entry.review_revision,
+        })
     }
 
     pub(in crate::workspace) fn update_firing_web(&mut self, event: Event) -> Task<Message> {

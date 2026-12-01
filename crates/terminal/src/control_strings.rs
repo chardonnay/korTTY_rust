@@ -30,6 +30,7 @@ enum State {
     Escape,
     CsiEntry {
         leading_empty: usize,
+        at_start: bool,
     },
     String {
         kind: StringKind,
@@ -38,8 +39,8 @@ enum State {
 }
 
 /// Frames control strings before they reach vte and retains CSI parameter
-/// presence for line edits. Bytes inside an opaque string do not become
-/// terminal commands.
+/// presence for commands that skip leading empty fields. Bytes inside an
+/// opaque string do not become terminal commands.
 #[derive(Default)]
 pub(crate) struct ControlStrings {
     state: State,
@@ -115,10 +116,23 @@ impl ControlStrings {
                         self.state = State::Ground;
                     }
                 }
-                State::CsiEntry { leading_empty } => match bytes[0] {
+                State::CsiEntry {
+                    leading_empty,
+                    at_start,
+                } => match bytes[0] {
+                    // Device Attributes and private mode queries prefix their parameters.
+                    b'>' | b'?' if at_start => {
+                        self.state = State::CsiEntry {
+                            leading_empty,
+                            at_start: false,
+                        };
+                        parser.advance(model, &bytes[..1]);
+                        bytes = &bytes[1..];
+                    }
                     b';' => {
                         self.state = State::CsiEntry {
                             leading_empty: leading_empty.saturating_add(1),
+                            at_start: false,
                         };
                         parser.advance(model, &bytes[..1]);
                         bytes = &bytes[1..];
@@ -151,7 +165,10 @@ impl ControlStrings {
     fn start_csi(&mut self, parser: &mut Parser, model: &mut Model) {
         model.first_csi_parameter = None;
         parser.advance(model, b"\x1b[");
-        self.state = State::CsiEntry { leading_empty: 0 };
+        self.state = State::CsiEntry {
+            leading_empty: 0,
+            at_start: true,
+        };
     }
 
     fn advance_string(

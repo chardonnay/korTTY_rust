@@ -331,9 +331,16 @@ fn verify_run_journal_routing(target_count: usize) {
         view,
         SchedulerMessage::Page(Page::Journal),
     ));
-    let select = || Desktop::Scheduler(view, SchedulerMessage::SelectRecord(run));
-    let bulk = || Desktop::Scheduler(view, SchedulerMessage::OpenSessionJournals(run));
     let large = target_count > crate::session_journal::automation::run_links::MAX_BULK_OPEN;
+    let select = || {
+        let selection = if large {
+            SchedulerMessage::BrowseJournalRecord(run)
+        } else {
+            SchedulerMessage::SelectRecord(run)
+        };
+        Desktop::Scheduler(view, selection)
+    };
+    let bulk = || Desktop::Scheduler(view, SchedulerMessage::OpenSessionJournals(run));
     let single = |id| Desktop::Scheduler(view, SchedulerMessage::OpenSessionJournal(run, id));
     let open = || {
         if large {
@@ -345,12 +352,18 @@ fn verify_run_journal_routing(target_count: usize) {
     let opened_count = if large { 1 } else { target_count };
     let complete_lookup = |task| {
         let mut events = iced_runtime::task::into_stream(task).unwrap();
-        let Some(iced_runtime::Action::Output(event @ Desktop::AutomationJournal(_))) =
-            block_on(events.next())
-        else {
-            panic!("expected a journal lookup result");
-        };
-        event
+        loop {
+            match block_on(events.next()) {
+                Some(iced_runtime::Action::Output(event @ Desktop::AutomationJournal(_))) => {
+                    break event;
+                }
+                Some(
+                    iced_runtime::Action::Widget(_)
+                    | iced_runtime::Action::Window(iced_runtime::window::Action::Accessibility(..)),
+                ) => {}
+                _ => panic!("expected a journal lookup result"),
+            }
+        }
     };
     let preview = workspace.update(select());
     assert!(matches!(
@@ -375,7 +388,19 @@ fn verify_run_journal_routing(target_count: usize) {
     assert!(iced_runtime::task::into_stream(workspace.update(open())).is_none());
     workspace.clipboard.policy.session_journal_allowed = true;
 
-    let found = complete_lookup(workspace.update(select()));
+    let opening = complete_lookup(workspace.update(open()));
+    let _ = workspace.update(Desktop::Scheduler(
+        view,
+        SchedulerMessage::MarkRecord(run, true),
+    ));
+    let _ = workspace.update(Desktop::Scheduler(view, SchedulerMessage::DeleteRecord));
+    let _ = workspace.update(opening);
+    assert!(
+        workspace.journals.is_empty(),
+        "a late lookup cannot open through the confirmation"
+    );
+    let found =
+        complete_lookup(workspace.update(Desktop::Scheduler(view, SchedulerMessage::Dismiss)));
     let Desktop::AutomationJournal(Message::RunJournalsLoaded(_, Ok(report))) = &found else {
         panic!("expected both exact retained target journals");
     };

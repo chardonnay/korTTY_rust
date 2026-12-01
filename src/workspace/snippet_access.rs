@@ -933,7 +933,11 @@ impl Workspace {
             Update::Diagram {
                 source,
                 render_locally,
-            } => self.open_diagram(Some((&source, render_locally))),
+            } => self.open_diagram(Some((
+                &source,
+                crate::diagram_window::SourceMode::Shell,
+                render_locally,
+            ))),
             Update::DiagramLibrary(request) => self.open_library_diagram(id, request),
             Update::Compare(request) => self.open_snippet_comparison(id, request),
             Update::ExchangeVariables(action) => file_task(

@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver as CompletionReceiver;
-use kortty_jobs::{Cancellation, JournalRecording, RunId, RunOutcome, RunRequest};
+use kortty_jobs::{Cancellation, RunId, RunOutcome, RunRecordings, RunRequest};
 use kortty_ssh::{ConnectError, SshSession, TrustStore};
 
 use crate::clipboard_policy::{ClipboardPolicy, ServerAccess};
@@ -113,7 +113,7 @@ pub struct Completion {
     pub outcome: RunOutcome,
     pub detail: Option<String>,
     pub(crate) output: Option<CapturedOutput>,
-    pub recording: Option<JournalRecording>,
+    pub recording: Option<RunRecordings>,
     pub swarm_report: Option<Box<kortty_jobs::SwarmReport>>,
 }
 
@@ -231,7 +231,7 @@ pub(crate) fn spawn(
                 let single = |saved| {
                     run(
                         &request,
-                        recording_directory,
+                        recording_directory.as_deref(),
                         snippets_path.as_deref(),
                         &policy,
                         saved,
@@ -245,6 +245,7 @@ pub(crate) fn spawn(
                     JobAuth::Batch(saved) => batch::run(
                         &request,
                         snippets_path.as_deref(),
+                        recording_directory.as_deref(),
                         &policy,
                         saved,
                         archive_password,
@@ -335,7 +336,7 @@ fn check_cancelled(cancellation: &Cancellation) -> Result<(), Failure> {
 
 fn run(
     request: &RunRequest<SshCommand>,
-    recording_directory: Option<PathBuf>,
+    recording_directory: Option<&Path>,
     snippets_path: Option<&Path>,
     policy: &ExecutionPolicy,
     saved_auth: SavedAuth,
@@ -365,7 +366,7 @@ fn run(
 
 fn run_with_output(
     request: &RunRequest<SshCommand>,
-    recording_directory: Option<PathBuf>,
+    recording_directory: Option<&Path>,
     snippets_path: Option<&Path>,
     (policy, output): (&ExecutionPolicy, Option<&output::Scope>),
     saved_auth: SavedAuth,
@@ -455,7 +456,7 @@ fn run_with_output(
 
 fn run_command(
     request: &RunRequest<SshCommand>,
-    recording_directory: Option<PathBuf>,
+    recording_directory: Option<&Path>,
     snippets_path: Option<&Path>,
     policy: &ExecutionPolicy,
     saved_auth: SavedAuth,
@@ -486,7 +487,7 @@ fn run_command(
     let options = action.virtual_terminal;
     let capture = options
         .map(|_| {
-            let directory = recording_directory.as_deref().ok_or_else(|| {
+            let directory = recording_directory.ok_or_else(|| {
                 Failure::blocked("Application policy forbids virtual terminal recordings")
             })?;
             match virtual_terminal::Capture::create(directory, request.id) {

@@ -23,8 +23,8 @@ pub(crate) enum Message {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-struct Choice {
-    index: usize,
+pub(crate) struct Choice {
+    pub(crate) index: usize,
     label: String,
 }
 
@@ -42,6 +42,7 @@ pub(crate) struct Review {
     limit: usize,
     pending: Option<(u64, local_ai::Cancel)>,
     retrieved: Option<Arc<RetrievedKnowledge>>,
+    revision: u64,
 }
 
 #[derive(Clone)]
@@ -137,10 +138,11 @@ impl Review {
             limit,
             pending: None,
             retrieved: None,
+            revision: 0,
         })
     }
 
-    fn plan(&self) -> Option<&KnowledgePlan> {
+    pub(crate) fn plan(&self) -> Option<&KnowledgePlan> {
         self.selected
             .checked_sub(1)
             .and_then(|index| self.plans.get(index))
@@ -150,12 +152,21 @@ impl Review {
         &self.query
     }
 
+    pub(crate) fn choices(&self) -> (&[Choice], &Choice) {
+        (&self.choices, &self.choices[self.selected])
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
     pub(crate) fn select(&mut self, index: usize) -> bool {
         if index >= self.choices.len() || index == self.selected || self.busy() {
             return false;
         }
         self.selected = index;
         self.retrieved = None;
+        self.revision += 1;
         true
     }
 
@@ -168,7 +179,11 @@ impl Review {
     }
 
     pub(crate) fn cancel(&mut self) -> bool {
-        self.pending.take().is_some()
+        if self.pending.take().is_none() {
+            return false;
+        }
+        self.revision += 1;
+        true
     }
 
     pub(crate) fn retrieved(&self) -> Option<Arc<RetrievedKnowledge>> {
@@ -194,6 +209,7 @@ impl Review {
             authorize,
         )?;
         self.pending = Some((token, worker.cancel));
+        self.revision += 1;
         Ok(Task::perform(
             async move {
                 worker
@@ -216,6 +232,7 @@ impl Review {
             return None;
         }
         self.pending = None;
+        self.revision += 1;
         Some(result)
     }
 

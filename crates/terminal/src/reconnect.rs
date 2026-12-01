@@ -81,7 +81,7 @@ impl Terminal {
         // Use normal width reflow with a separate blank grid, so the old last
         // row cannot join or overwrite the replacement's first row.
         older.scrollback_config = model.primary.scrollback_config;
-        older.resize(model.columns, 1);
+        older.resize(model.columns, 1, false, true);
         let mut placements_left = MAX_IMAGE_PLACEMENTS.saturating_sub(
             image_lines(&model.primary)
                 .chain(image_lines(&model.alternate))

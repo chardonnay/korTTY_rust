@@ -11,7 +11,7 @@ use crate::connection_store::teamwork::{
 use crate::connection_store::{Auth, Connection, SavedLogin, Store};
 use crate::ssh_dialog::LoginTarget;
 
-pub(crate) const MAX_TARGETS: usize = 8;
+pub(crate) use kortty_jobs::MAX_JOB_TARGETS as MAX_TARGETS;
 pub(super) const GROUP_TARGETS_CHANGED: &str =
     "Saved connection group targets changed. Refresh the targets and review the job again.";
 pub(crate) const MAX_SELECTED_GROUPS: usize = 32;

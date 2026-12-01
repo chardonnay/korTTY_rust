@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -5,16 +6,28 @@ use iced::widget::{
     Id, button, column, container, mouse_area, row, rule, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task, Theme};
+use iced_runtime::accessibility::{AccessibleNode, Action, Live, NodeId, Role};
 use sha2::{Digest, Sha256};
 
 use super::{ConnectionChoice, ConnectionGroup, connection::MAX_SELECTED_GROUPS};
 use crate::workspace::dialog_design::{
-    self,
+    self, accessibility,
     keyboard_table::{self, TableKey},
 };
 
 mod tree;
 const MAX_SELECTION: usize = kortty_jobs::MAX_SWARM_TARGETS + MAX_SELECTED_GROUPS;
+const TREE: NodeId = NodeId(2);
+const SEARCH_NODE: u64 = 3;
+const SUMMARY: NodeId = NodeId(4);
+const EMPTY: NodeId = NodeId(5);
+const STATUS: NodeId = NodeId(6);
+pub(super) const OPENER_NODE: u64 = 700;
+pub(super) const OPENER_LABEL: &str = "Choose multiple saved targets…";
+
+pub(super) fn opener_id() -> Id {
+    Id::from("scheduler-target-picker-opener")
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Choice {
@@ -63,6 +76,7 @@ pub(crate) struct Picker {
     scroll: Id,
     search: Id,
     pending_focus: Option<Id>,
+    accessible_rows: RefCell<BTreeMap<String, NodeId>>,
 }
 
 impl Default for Picker {
@@ -77,6 +91,7 @@ impl Default for Picker {
             scroll: Id::unique(),
             search: Id::unique(),
             pending_focus: None,
+            accessible_rows: RefCell::default(),
         }
     }
 }
@@ -277,6 +292,83 @@ impl Picker {
         tree::rows(self, connections, groups, paths)
     }
 
+    fn row_node(&self, key: &str) -> NodeId {
+        let mut rows = self.accessible_rows.borrow_mut();
+        let next = NodeId(16 + 2 * rows.len() as u64);
+        *rows.entry(key.into()).or_insert(next)
+    }
+
+    fn accessible_row<'a>(
+        &self,
+        element: Element<'a, Event>,
+        item: tree::Row,
+        parent: NodeId,
+        id: NodeId,
+        selected: bool,
+        allowed: bool,
+    ) -> Element<'a, Event> {
+        let mut node = accessibility::named(Role::TreeItem, &item.label);
+        node.set_level(item.depth);
+        node.add_action(Action::Focus);
+        if let Some(detail) = item.detail {
+            node.set_description(detail);
+        } else if let Some(count) = item.count {
+            node.set_description(format!("{count} saved SSH targets"));
+        }
+        let toggle = item.choice.map(|choice| {
+            node.set_selected(selected);
+            if allowed {
+                node.add_action(Action::Click);
+            }
+            Event::Select(choice, !selected)
+        });
+        #[cfg(target_os = "macos")]
+        let element = {
+            let mut cell = accessibility::named(Role::Cell, &item.label);
+            let action = toggle.clone().filter(|_| allowed);
+            if action.is_some() {
+                cell.add_action(Action::Click);
+            }
+            AccessibleNode::new(NodeId(id.0 + 1), cell, None)
+                .with_parent(id)
+                .wrap(element, move |request| {
+                    if request.action == Action::Click {
+                        action.clone()
+                    } else {
+                        None
+                    }
+                })
+        };
+        if item.branch {
+            let filtered = !self.query.trim().is_empty();
+            let expanded = filtered || !self.collapsed.contains(&item.key);
+            node.set_expanded(expanded);
+            if allowed && !filtered {
+                node.add_action(if expanded {
+                    Action::Collapse
+                } else {
+                    Action::Expand
+                });
+            }
+        }
+        let focus = Id::from(item.key.clone());
+        AccessibleNode::new(id, node, Some(focus))
+            .with_parent(parent)
+            .wrap(element, move |request| match request.action {
+                Action::Click => toggle.clone(),
+                Action::Expand | Action::Collapse => Some(Event::RowKey(
+                    item.key.clone(),
+                    if request.action == Action::Expand {
+                        Named::ArrowRight
+                    } else {
+                        Named::ArrowLeft
+                    },
+                    Modifiers::empty(),
+                )),
+                _ => None,
+            })
+    }
+
     pub(super) fn view(
         &self,
         connections: &[ConnectionChoice],
@@ -288,14 +380,25 @@ impl Picker {
         let rows = self.rows(connections, groups, paths);
         let mut list = column![].spacing(1);
         if rows.is_empty() {
-            list = list.push(text("No matching saved targets").size(13));
+            let message = "No matching saved targets";
+            list = list.push(
+                AccessibleNode::new(EMPTY, accessibility::named(Role::Label, message), None)
+                    .wrap(text(message).size(13).into(), |_| None),
+            );
         }
+        let mut parents = vec![TREE];
         for item in rows {
+            parents.truncate(item.depth + 1);
+            let parent = *parents.last().expect("target picker root");
+            let id = self.row_node(&item.key);
+            if item.branch {
+                parents.push(id);
+            }
             let selected = item
                 .choice
                 .as_ref()
                 .is_some_and(|choice| self.selected.contains(choice));
-            let mut title = text(item.label).size(13);
+            let mut title = text(item.label.clone()).size(13);
             if item.branch {
                 title = title.font(dialog_design::ui_font(iced::font::Weight::Bold));
             }
@@ -307,6 +410,7 @@ impl Picker {
                 ]
                 .spacing(8),
                 item.detail
+                    .clone()
                     .map(|value| text(value).size(12).style(text::secondary))
             ]
             .spacing(2);
@@ -361,7 +465,7 @@ impl Picker {
             }
             let element = keyboard_table::view_with_id(
                 clickable.into(),
-                Id::from(item.key),
+                Id::from(item.key.clone()),
                 move |key_event, modifiers, repeat| {
                     if repeat && matches!(key_event, Key::Named(Named::Enter | Named::Space)) {
                         return TableKey::Handled(None);
@@ -398,10 +502,10 @@ impl Picker {
                     }
                 },
             );
-            list = list.push(element);
+            list = list.push(self.accessible_row(element, item, parent, id, selected, allowed));
         }
         let apply = (allowed && !self.selected.is_empty()).then_some(Event::Apply);
-        let action = |label, message: Option<Event>| {
+        let action = |label, id, message: Option<Event>| {
             let control = button(text(label).size(13).width(Length::Fill).center())
                 .width(if label == "Clear selection" { 110 } else { 70 })
                 .on_press_maybe(message.clone());
@@ -410,37 +514,69 @@ impl Picker {
             } else {
                 control.style(dialog_design::secondary_button)
             };
-            keyboard_table::action(control.into(), message, true)
+            accessibility::keyboard_press(
+                control.into(),
+                id,
+                accessibility::named(Role::Button, label),
+                Id::from(format!("{:?}/action/{id}", self.scope)),
+                message,
+                true,
+            )
         };
-        let body = column![
-            text("Select servers or server groups from the Connection Manager.").size(14),
-            rule::horizontal(1),
-            row![
-                text("Search:").size(13),
-                text_input("Search by name, host or group", &self.query)
-                    .size(13)
-                    .style(dialog_design::form_input)
-                    .id(self.search.clone())
-                    .vertical_steps(None, Some(Event::FirstRow))
-                    .on_submit_maybe((allowed && !self.selected.is_empty()).then_some(Event::Apply))
-                    .on_input(Event::Search)
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+        let search = text_input("Search by name, host or group", &self.query)
+            .size(13)
+            .style(dialog_design::form_input)
+            .id(self.search.clone())
+            .vertical_steps(None, Some(Event::FirstRow))
+            .on_submit_maybe((allowed && !self.selected.is_empty()).then_some(Event::Apply))
+            .on_input(Event::Search);
+        let search = accessibility::text_value(
+            search.into(),
+            SEARCH_NODE,
+            "Search saved targets",
+            self.search.clone(),
+            &self.query,
+            Some(Event::Search),
+        );
+        let mut tree = accessibility::named(Role::Tree, "Saved SSH targets");
+        tree.set_multiselectable();
+        #[cfg(target_os = "macos")]
+        tree.set_column_count(1);
+        let list = AccessibleNode::new(TREE, tree, None).wrap(
             scrollable(list)
                 .id(self.scroll.clone())
                 .height(Length::Fill)
-                .width(Length::Fill),
-            status.map(|value| text(value.to_owned()).size(13)),
+                .width(Length::Fill)
+                .into(),
+            |_| None,
+        );
+        let summary = format!("{} selected", self.selected.len());
+        let mut summary_node = accessibility::named(Role::Label, &summary);
+        summary_node.set_live(Live::Polite);
+        let body = column![
+            text("Select servers or server groups from the Connection Manager.").size(14),
+            rule::horizontal(1),
+            row![text("Search:").size(13), search]
+                .spacing(10)
+                .align_y(Alignment::Center),
+            list,
+            status.map(|value| {
+                let mut node = accessibility::named(Role::Label, value);
+                node.set_live(Live::Polite);
+                AccessibleNode::new(STATUS, node, None)
+                    .wrap(text(value.to_owned()).size(13).into(), |_| None)
+            }),
             row![
-                text(format!("{} selected", self.selected.len())).size(12),
+                AccessibleNode::new(SUMMARY, summary_node, None)
+                    .wrap(text(summary).size(12).into(), |_| None),
                 space::horizontal(),
                 action(
                     "Clear selection",
+                    7,
                     (!self.selected.is_empty()).then_some(Event::Clear)
                 ),
-                action("Cancel", Some(Event::Close)),
-                action("Select", apply)
+                action("Cancel", 8, Some(Event::Close)),
+                action("Select", 9, apply)
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -448,7 +584,7 @@ impl Picker {
         .spacing(10)
         .padding(10)
         .height(Length::Fill);
-        dialog_design::on_key_press(
+        let body = dialog_design::on_key_press(
             container(body).id(self.scope.clone()).into(),
             |key, modifiers| {
                 if key == &Key::Named(Named::Escape) {
@@ -461,11 +597,17 @@ impl Picker {
                     None
                 }
             },
-        )
+        );
+        dialog_design::focus::reveal_native_focus(body, self.scope.clone(), self.scroll.clone())
     }
 }
 
 impl super::SchedulerWindow {
+    pub(super) fn can_open_target_picker(&self) -> bool {
+        self.can_edit()
+            && (self.connection_choices.len() > 1 || !self.connection_group_choices.is_empty())
+    }
+
     pub(crate) fn target_picker_view<'a>(
         &'a self,
         view: &'a super::SchedulerView,
@@ -499,6 +641,173 @@ mod keyboard_tests {
     use crate::settings_search::test_input;
     use iced::{Font, Renderer, Size};
     use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[test]
+    fn native_target_tree_exposes_hierarchy_and_toggles_without_replacing_selection() {
+        use iced::advanced::clipboard;
+        use iced::mouse;
+        use iced_runtime::accessibility::{
+            ActionData, ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId,
+        };
+
+        let mut alpha = crate::scheduler_window::tests::grouped_connection("alpha.example");
+        let mut beta = crate::scheduler_window::tests::grouped_connection("beta.example");
+        alpha.id = 1;
+        beta.id = alpha.id + 1;
+        let connections = [
+            ConnectionChoice::Saved {
+                reference: (&alpha).into(),
+                name: "Alpha target".into(),
+            },
+            ConnectionChoice::Saved {
+                reference: (&beta).into(),
+                name: "Beta target".into(),
+            },
+        ];
+        let paths = BTreeMap::from([(alpha.id, "Fleet".into()), (beta.id, "Fleet".into())]);
+        let groups = [ConnectionGroup::from("Fleet")];
+        let first = Choice::Connection(connections[0].clone());
+        let second = Choice::Connection(connections[1].clone());
+        let mut picker = Picker::new(vec![first.clone()]);
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            picker.view(&connections, &groups, &paths, true, None),
+            Size::new(500.0, 340.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let snapshot = |ui: &mut UserInterface<'_, Event, iced::Theme, Renderer>,
+                        renderer: &Renderer| {
+            let mut probe = Snapshot::default();
+            ui.operate(renderer, &mut probe);
+            probe.finish("JobScheduler targets", 1.0)
+        };
+        let tree = snapshot(&mut ui, &renderer);
+        let find = |name| {
+            tree.nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(name) && node.role() != Role::Cell)
+                .unwrap()
+        };
+        let root = find("Saved SSH targets");
+        let group = find("Fleet");
+        let alpha_row = find("Alpha target");
+        let beta_row = find("Beta target");
+        assert_eq!(root.1.role(), Role::Tree);
+        assert!(root.1.is_multiselectable());
+        assert_eq!(root.1.children(), [group.0]);
+        let nested_rows = group.1.children().iter().copied().filter(|id| {
+            tree.nodes
+                .iter()
+                .any(|(candidate, node)| candidate == id && node.role() == Role::TreeItem)
+        });
+        assert!(nested_rows.eq([alpha_row.0, beta_row.0]));
+        assert_eq!(group.1.is_expanded(), Some(true));
+        assert_eq!(beta_row.1.role(), Role::TreeItem);
+        assert_eq!(beta_row.1.level(), Some(1));
+        assert_eq!(alpha_row.1.is_selected(), Some(true));
+        assert_eq!(beta_row.1.is_selected(), Some(false));
+        let request = |ui: &mut UserInterface<'_, Event, iced::Theme, Renderer>,
+                       renderer: &mut Renderer,
+                       node,
+                       action,
+                       data| {
+            let mut dispatch = Dispatch::new(ActionRequest {
+                target_tree: TreeId::ROOT,
+                target_node: node,
+                action,
+                data,
+            });
+            ui.operate(renderer, &mut dispatch);
+            let (matched, focus) = dispatch.finish();
+            if let Some(focus) = focus {
+                ui.operate(renderer, &mut NativeFocus::new(focus));
+            }
+            let mut events = Vec::new();
+            let _ = ui.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    std::time::Instant::now(),
+                ))],
+                mouse::Cursor::Unavailable,
+                renderer,
+                &mut clipboard::Null,
+                &mut events,
+            );
+            (matched, events)
+        };
+        let (matched, events) = request(&mut ui, &mut renderer, beta_row.0, Action::Focus, None);
+        assert!(matched && events.is_empty());
+        assert_eq!(snapshot(&mut ui, &renderer).focus, beta_row.0);
+        let (matched, events) = request(&mut ui, &mut renderer, beta_row.0, Action::Click, None);
+        assert!(matched);
+        assert!(matches!(events.as_slice(), [Event::Select(choice, true)] if choice == &second));
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(root.1.column_count(), Some(1));
+            let cell = NodeId(beta_row.0.0 + 1);
+            assert_eq!(beta_row.1.children(), [cell]);
+            assert!(tree.nodes.iter().any(|(id, node)| *id == cell
+                && node.role() == Role::Cell
+                && node.label() == Some("Beta target")));
+            let (matched, events) = request(&mut ui, &mut renderer, cell, Action::Click, None);
+            assert!(matched);
+            assert!(
+                matches!(events.as_slice(), [Event::Select(choice, true)] if choice == &second)
+            );
+        }
+        let (matched, events) = request(&mut ui, &mut renderer, group.0, Action::Collapse, None);
+        assert!(matched);
+        assert!(
+            matches!(events.as_slice(), [Event::RowKey(_, Named::ArrowLeft, modifiers)]
+            if modifiers.is_empty())
+        );
+        let (matched, events) = request(
+            &mut ui,
+            &mut renderer,
+            NodeId(SEARCH_NODE),
+            Action::SetValue,
+            Some(ActionData::Value("beta".into())),
+        );
+        assert!(matched);
+        assert!(matches!(events.as_slice(), [Event::Search(query)] if query == "beta"));
+        let cache = ui.into_cache();
+        picker.select(second.clone(), true);
+        picker.search("beta".into());
+        assert_eq!(picker.selected(), [first, second]);
+        let mut filtered = UserInterface::build(
+            picker.view(&connections, &groups, &paths, true, None),
+            Size::new(500.0, 340.0),
+            cache,
+            &mut renderer,
+        );
+        let filtered_tree = snapshot(&mut filtered, &renderer);
+        assert!(
+            filtered_tree
+                .nodes
+                .iter()
+                .any(|(id, node)| { *id == beta_row.0 && node.is_selected() == Some(true) })
+        );
+        assert!(
+            !request(
+                &mut filtered,
+                &mut renderer,
+                alpha_row.0,
+                Action::Click,
+                None
+            )
+            .0
+        );
+        assert!(
+            !request(
+                &mut filtered,
+                &mut renderer,
+                group.0,
+                Action::Collapse,
+                None
+            )
+            .0
+        );
+    }
 
     #[test]
     fn down_leaves_search_then_moves_within_the_tree() {

@@ -50,6 +50,7 @@ fn openssh_scheduled_rsync_routes_publish_at_distinct_reviewed_destinations() {
         batch::run(
             &request,
             None,
+            None,
             &policy,
             Credentials::resolve_batch(
                 &request.action,

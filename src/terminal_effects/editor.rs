@@ -2,13 +2,16 @@ use std::fmt;
 
 use iced::widget::{Id, column, pick_list, row, slider, text, text_input};
 use iced::{Alignment, Element, Length};
+use iced_runtime::accessibility::{self as native, Action, ActionData, NodeId, Role};
 
 use crate::terminal_effects::{Effect, Selection, Speed};
+use crate::workspace::dialog_design::accessibility;
 
 pub(crate) struct EffectDraft {
     pub(crate) effect: Option<Effect>,
     speed: Speed,
     speed_input: String,
+    speed_input_focus: Id,
 }
 
 impl Default for EffectDraft {
@@ -28,6 +31,7 @@ impl EffectDraft {
             effect: selection.map(|selection| selection.effect),
             speed,
             speed_input: speed.to_string(),
+            speed_input_focus: Id::unique(),
         }
     }
 
@@ -65,18 +69,24 @@ impl EffectDraft {
         let choices: Vec<_> = std::iter::once(EffectChoice(None))
             .chain(available.iter().map(|&effect| EffectChoice(Some(effect))))
             .collect();
+        const EFFECT_PICKER: u64 = 1 << 47;
         let picker = pick_list(choices, Some(EffectChoice(self.effect)), move |choice| {
             select(choice.0)
         })
         .text_size(13)
         .width(220)
-        .keyboard_navigation(picker_id);
+        .keyboard_navigation(picker_id)
+        .accessibility(
+            NodeId(EFFECT_PICKER),
+            "Terminal effect",
+            NodeId(EFFECT_PICKER + 1),
+            NodeId(EFFECT_PICKER + 2),
+        );
         let speed = self.speed;
-        let scale = slider(
-            1.0..=10.0,
-            speed.multiplier().min(10.0),
-            move |value: f64| set_speed(value.to_string()),
-        )
+        let slider_value = speed.multiplier().min(10.0);
+        let scale = slider(1.0..=10.0, slider_value, move |value: f64| {
+            set_speed(value.to_string())
+        })
         .width(180)
         .disabled(!enabled)
         .style(move |theme: &iced::Theme, status| {
@@ -89,22 +99,31 @@ impl EffectDraft {
             }
             style
         });
+        let scale = speed_slider(scale.into(), slider_value, enabled.then_some(set_speed));
+        let speed_edit = enabled.then_some(set_speed);
+        let speed_input = accessibility::text_value(
+            text_input("1–99", &self.speed_input)
+                .id(self.speed_input_focus.clone())
+                .size(13)
+                .on_input_maybe(speed_edit)
+                .on_submit_maybe(enabled.then(|| set_speed(speed.to_string())))
+                .width(68)
+                .into(),
+            369,
+            "Animation speed multiplier",
+            self.speed_input_focus.clone(),
+            &self.speed_input,
+            speed_edit,
+        );
         let controls = column![
             text(format!("Animation Speed: {speed:.2}x"))
                 .size(12)
                 .style(text::secondary),
-            row![
-                scale,
-                text_input("1–99", &self.speed_input)
-                    .size(13)
-                    .on_input_maybe(enabled.then_some(set_speed))
-                    .on_submit_maybe(enabled.then(|| set_speed(speed.to_string())))
-                    .width(68)
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            row![scale, speed_input,]
+                .spacing(8)
+                .align_y(Alignment::Center),
             (enabled && parse_speed(&self.speed_input).is_none())
-                .then(|| text("Enter a speed from 1 to 99.").size(12)),
+                .then(|| effect_notice(370, "Enter a speed from 1 to 99.")),
         ]
         .spacing(5);
         column![
@@ -116,7 +135,7 @@ impl EffectDraft {
                 .align_y(Alignment::Center),
             self.effect
                 .filter(|effect| !available.contains(effect))
-                .map(|_| text("This saved effect is disabled.").size(12)),
+                .map(|_| effect_notice(371, "This saved effect is disabled.")),
         ]
         .spacing(10)
         .into()
@@ -167,6 +186,50 @@ impl EffectDraft {
     }
 }
 
+fn effect_notice<M: 'static>(id: u64, label: &'static str) -> Element<'static, M> {
+    native::control(
+        text(label).size(12).into(),
+        NodeId(id),
+        accessibility::named(Role::Label, label),
+        None,
+        |_| None,
+    )
+}
+
+fn speed_slider<'a, M: 'a>(
+    content: Element<'a, M>,
+    value: f64,
+    edit: Option<fn(String) -> M>,
+) -> Element<'a, M> {
+    let mut node = accessibility::named(Role::Slider, "Animation speed slider");
+    node.set_numeric_value(value);
+    node.set_min_numeric_value(1.0);
+    node.set_max_numeric_value(10.0);
+    node.set_numeric_value_step(1.0);
+    if edit.is_some() {
+        node.add_action(Action::SetValue);
+        if value < 10.0 {
+            node.add_action(Action::Increment);
+        }
+        if value > 1.0 {
+            node.add_action(Action::Decrement);
+        }
+    } else {
+        node.set_disabled();
+    }
+    native::control(content, NodeId(368), node, None, move |request| {
+        let next = match (request.action, request.data) {
+            (Action::Increment, _) => (value + 1.0).min(10.0),
+            (Action::Decrement, _) => (value - 1.0).max(1.0),
+            (Action::SetValue, Some(ActionData::NumericValue(value))) => value,
+            (Action::SetValue, Some(ActionData::Value(value))) => value.parse().ok()?,
+            _ => return None,
+        };
+        let edit = edit?;
+        (1.0..=10.0).contains(&next).then(|| edit(next.to_string()))
+    })
+}
+
 fn parse_speed(value: &str) -> Option<Speed> {
     Speed::try_from(value.parse::<f64>().ok()?).ok()
 }
@@ -186,6 +249,76 @@ mod tests {
     use iced::advanced::clipboard;
     use iced::{Event, Font, Point, Renderer, Size, mouse};
     use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[test]
+    fn native_speed_controls_require_an_available_effect_and_keep_distinct_ranges() {
+        use iced_runtime::accessibility::{ActionRequest, Dispatch, Snapshot, TreeId};
+
+        let draft = EffectDraft {
+            effect: Some(Effect::DigitalRain),
+            ..EffectDraft::default()
+        };
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        for allowed in [false, true] {
+            let effects: &[_] = if allowed { &[Effect::DigitalRain] } else { &[] };
+            let mut interface = UserInterface::build(
+                draft.connection_view(effects, Id::unique(), |_| String::new(), |value| value),
+                Size::new(490.0, 190.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            let mut snapshot = Snapshot::default();
+            interface.operate(&renderer, &mut snapshot);
+            let nodes = snapshot.finish("Terminal effect", 1.0).nodes;
+            let slider = nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Animation speed slider"))
+                .unwrap();
+            let value = nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Animation speed multiplier"))
+                .unwrap();
+            assert_eq!(slider.1.max_numeric_value(), Some(10.0));
+            assert_eq!(slider.1.is_disabled(), !allowed);
+            assert_eq!(value.1.is_disabled(), !allowed);
+            let notice = nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("This saved effect is disabled."));
+            assert_eq!(
+                notice.and_then(|(_, node)| node.value()),
+                (!allowed).then_some("This saved effect is disabled.")
+            );
+
+            for (target_node, data, expected) in [
+                (slider.0, ActionData::NumericValue(8.0), Some("8")),
+                (slider.0, ActionData::NumericValue(11.0), None),
+                (value.0, ActionData::Value("42.5".into()), Some("42.5")),
+            ] {
+                let mut dispatch = Dispatch::new(ActionRequest {
+                    action: Action::SetValue,
+                    target_node,
+                    data: Some(data),
+                    target_tree: TreeId::ROOT,
+                });
+                interface.operate(&renderer, &mut dispatch);
+                assert_eq!(dispatch.finish().0, allowed);
+                let mut messages = Vec::new();
+                interface.update(
+                    &[Event::Window(iced::window::Event::RedrawRequested(
+                        std::time::Instant::now(),
+                    ))],
+                    mouse::Cursor::Unavailable,
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                assert_eq!(
+                    messages.first().map(String::as_str),
+                    if allowed { expected } else { None }
+                );
+            }
+        }
+    }
 
     #[test]
     fn disabled_speed_slider_ignores_input_and_enabled_slider_changes_value() {

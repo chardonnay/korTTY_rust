@@ -88,6 +88,21 @@ fn windows_release_requires_the_matching_worker_and_archives_it_with_the_app() {
     let mut data = Vec::new();
     colors.read_to_end(&mut data).unwrap();
     assert_eq!(data, fs::read(notices.join("dvipsnames.tsv")).unwrap());
+    drop(colors);
+
+    let accesskit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/accesskit-windows");
+    for (source, bundled) in [
+        ("LICENSE-APACHE", "license-apache.txt"),
+        ("LICENSE-MIT", "license-mit.txt"),
+        ("LICENSE.chromium", "license.chromium"),
+    ] {
+        let mut notice = archive
+            .by_name(&format!("{stem}/licenses/accesskit-windows/{bundled}"))
+            .unwrap();
+        let mut bytes = Vec::new();
+        notice.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, fs::read(accesskit.join(source)).unwrap());
+    }
 }
 
 fn package(binaries: &Path, output: &Path) -> Output {
