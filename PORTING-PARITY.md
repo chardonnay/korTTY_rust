@@ -37696,3 +37696,81 @@ overflows, and Fedora's signed LLD linked the same Rust object files.
 The resulting binary passed the full AI Manager filter. The private
 source, profile, desktop tools and build artifacts were removed.
 [Final Fedora tests](target/verification/ai-manager-provider-feedback/fedora-lld-checks.log) · [GNU linker log](target/verification/ai-manager-provider-feedback/fedora-final-tests.log) · [Source hashes](target/verification/ai-manager-provider-feedback/source-digests.log) · [Cleanup](target/verification/ai-manager-provider-feedback/fedora-cleanup.log)
+
+## December 2 AI Manager runtime inventory and repair
+
+The runtime table now uses verified llama.cpp receipts for the installed
+version, backend, first-launch and pin states. A withdrawn package and
+an unreadable receipt have separate states. The planned backend follows
+the existing installer preference order when a runtime is missing.
+MLX displays its Metal backend, first-launch state and signed release
+pin. A signed withdrawal that leaves MLX without a usable fallback
+persists the revoked state across restart. Older profile records without
+that state still load.
+
+Install or Update, Other versions, signed package import and removal
+follow the selected runtime row. Selecting a row keeps each runtime's
+import draft. An action carries the originating row and is rejected if
+the selection has changed. The MLX install action opens a review of
+the newest compatible signed release. Its approval is shown directly
+under the runtime toolbar. Existing signature verification and explicit
+installation or removal approvals apply to both rows.
+
+The llama.cpp repair checks the activated package ID as well as the
+required backend. Returning after a successful repair restores the
+original model and focuses Start selected when available. Starting or
+testing the model remains a separate action.
+[Tagged Java runtime reference](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/LocalModelManagerPane.java#L2677) · [Rust runtime inventory](src/ai_manager/local.rs) · [Signed receipt state](src/local_ai/runtime_package/install.rs)
+
+### Apple Silicon desktop
+
+The 983 × 672 client imported the release-signed Apple MLX 0.31.3 and
+llama.cpp CPU packages in one private profile. Each row showed its own
+backend and first-launch state. A managed Metal model then opened a
+matching-runtime repair. The repair rejected the signed CPU package and
+preserved its activation until the matching Metal package was installed.
+Return to model restored the original stopped model and focused Start
+selected. A separate Test model action produced a real response from the
+managed loopback runtime and cleared `pending_first_launch` in the Metal
+activation receipt. The MLX activation remained pending.
+[MLX and CPU rows](target/verification/ai-runtime-inventory/mac-llama-cpu-signed-pending.png) · [CPU mismatch](target/verification/ai-runtime-inventory/mac-matching-runtime-cpu-rejected.png) · [Metal activation](target/verification/ai-runtime-inventory/mac-matching-runtime-metal-activated.png) · [Restored model focus](target/verification/ai-runtime-inventory/mac-matching-runtime-return-to-model.png) · [Model response](target/verification/ai-runtime-inventory/mac-matching-runtime-test-completed.png) · [Receipt](target/verification/ai-runtime-inventory/mac-matching-runtime-test.json)
+
+A restart with the final binary showed Metal as Installed and MLX as First
+launch pending. The signed MLX review appeared directly below the toolbar
+with the import fields hidden. Cancel and Escape with the review focused
+each restored the original draft and preserved the activation byte for byte.
+[Final MLX review](target/verification/ai-runtime-inventory/mac-latest-mlx-review.png) · [Keyboard cancellation](target/verification/ai-runtime-inventory/mac-latest-mlx-review-keyboard.png) · [Activation checksums](target/verification/ai-runtime-inventory/mac-mlx-cancel-activation.log)
+
+The preview harness terminated both private app processes after its Quit
+timeout. It stopped the test model's remaining sidecar separately and
+waited for it to exit. Normal application shutdown was outside the check.
+[Desktop process record](target/verification/ai-runtime-inventory/mac-runtime-desktop.json) · [Sidecar cleanup](target/verification/ai-runtime-inventory/mac-native-sidecar-cleanup.log)
+
+### Fedora ARM64 desktop
+
+The 983 × 640 X11 client showed CPU as the planned backend. It installed
+the checksum-verified, release-signed llama.cpp CPU package, displayed
+First launch pending, and verified cancellation and separate confirmation
+of removal. The private configuration was byte-identical after the run.
+The 760 × 480 Wayland client read a private copy of that installation,
+recognized the pending first launch after startup, and kept the exact
+activation receipt after Escape from removal review.
+[X11 planned backend](target/verification/ai-runtime-inventory/fedora-x11-initial.png) · [X11 verified activation](target/verification/ai-runtime-inventory/fedora-x11-signed-installed.png) · [X11 after removal](target/verification/ai-runtime-inventory/fedora-x11-after-removal.png) · [Wayland removal review](target/verification/ai-runtime-inventory/fedora-wayland-removal-review.png) · [Wayland after Escape](target/verification/ai-runtime-inventory/fedora-wayland-after-cancel.png)
+
+### Final-source regressions and cleanup
+
+The AI Manager, llama.cpp package and MLX package filters passed 624 tests
+on Apple Silicon with 19 ignored and 625 on Fedora ARM64 with 12 ignored.
+There were zero failures on either platform. Apple Silicon also passed
+workspace formatting, strict application Clippy and the desktop preview
+build. Fedora linked the application test binary with LLD and disabled
+that binary's debug symbols to fit the VM. The changed Rust files have
+matching hashes on the two machines. Pin, withdrawal and fallback cases
+in these runs use signed test fixtures. Online selection of an older
+published package and broader native release verification remain open.
+[Mac checks](target/verification/ai-runtime-inventory/mac-exact-checks.log) · [Fedora checks](target/verification/ai-runtime-inventory/fedora-exact-tests.log) · [Source hashes](target/verification/ai-runtime-inventory/fedora-source-digests.log)
+
+The disposable profiles, preview processes and development caches were
+removed. The release-signed Fedora CPU archive, catalog, signature and
+archive checksum are retained in `target/dist/` on the Mac.
+[Mac cleanup](target/verification/ai-runtime-inventory/mac-cleanup.log) · [Fedora cleanup](target/verification/ai-runtime-inventory/fedora-cleanup.log) · [Fedora archive verification](target/verification/ai-runtime-inventory/fedora-retained-package.log)

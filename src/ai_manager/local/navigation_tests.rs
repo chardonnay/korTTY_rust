@@ -389,21 +389,33 @@ fn local_models_tab_cycles_every_enabled_control_and_scrolls_at_both_sizes() {
                     Setting::Control(Control::HideSignedPackage),
                     Setting::Managed(ManagedSetting::OpenImport),
                     Setting::Managed(ManagedSetting::Refresh),
-                    Setting::Mlx(MlxSetting::CheckOnline),
                     Setting::Hub(HubSetting::Access),
                     Setting::Hub(HubSetting::RecommendationRole),
                     Setting::Hub(HubSetting::RecommendedModel),
                     Setting::Hub(HubSetting::Search),
                 ] {
-                    if matches!(setting, Setting::Mlx(_))
-                        && !crate::local_ai::mlx_runtime::supported()
-                    {
-                        continue;
-                    }
                     assert!(
                         visited.contains(&Some(manager.revealed.control_id(setting))),
                         "missing {setting:?}"
                     );
+                }
+            }
+            if kind == "selected" && crate::local_ai::mlx_runtime::supported() {
+                let check = Setting::Mlx(MlxSetting::CheckOnline);
+                ui.reveal(&mut manager, check);
+                assert_eq!(manager.local.runtime_selection, super::RuntimeKind::Mlx);
+                for backwards in [false, true] {
+                    let visited = ui.cycle(&manager, backwards);
+                    for setting in [
+                        check,
+                        Setting::Control(Control::InstallStableRuntime),
+                        Setting::Control(Control::OpenSignedPackage),
+                    ] {
+                        assert!(
+                            visited.contains(&Some(manager.revealed.control_id(setting))),
+                            "missing {setting:?}"
+                        );
+                    }
                 }
             }
             assert!(!manager.local.busy() && !manager.dirty());
@@ -542,13 +554,22 @@ fn runtime_and_managed_actions_emit_only_their_explicit_messages_without_repeat(
                 (setting, messages.as_slice()),
                 (
                     Setting::Control(Control::InstallStableRuntime),
-                    [M::Local(Message::OpenStableRuntimeReview)]
+                    [M::Local(Message::RuntimeAction(
+                        super::RuntimeKind::Llama,
+                        Control::InstallStableRuntime
+                    ))]
                 ) | (
                     Setting::Control(Control::RuntimeVersionsEntry),
-                    [M::Local(Message::OpenRuntimeVersions)]
+                    [M::Local(Message::RuntimeAction(
+                        super::RuntimeKind::Llama,
+                        Control::RuntimeVersionsEntry
+                    ))]
                 ) | (
                     Setting::Control(Control::OpenSignedPackage),
-                    [M::Local(Message::ToggleOfflineRuntime)]
+                    [M::Local(Message::RuntimeAction(
+                        super::RuntimeKind::Llama,
+                        Control::OpenSignedPackage
+                    ))]
                 ) | (
                     Setting::Control(Control::DiscardRuntimeDownload),
                     [M::Local(Message::ReviewRuntimeDownloadDiscard(true))]
@@ -560,7 +581,10 @@ fn runtime_and_managed_actions_emit_only_their_explicit_messages_without_repeat(
                     [M::Local(Message::Managed(managed::Message::Refresh))]
                 ) | (
                     Setting::Mlx(MlxSetting::CheckOnline),
-                    [M::Local(Message::Mlx(mlx::Action::CheckOnline))]
+                    [M::Local(Message::RuntimeAction(
+                        super::RuntimeKind::Mlx,
+                        Control::RuntimeVersionsEntry
+                    ))]
                 )
             ),
             "wrong action for {setting:?}: {messages:?}"

@@ -427,7 +427,7 @@ impl Models {
         };
         let mut draft = Configuration::new(model);
         draft.name.clone_from(&hint.name);
-        if backend.available(self.active_backend) {
+        if backend.available(self.active_backend()) {
             draft.backend = backend;
         }
         if context != 0 {
@@ -460,8 +460,7 @@ pub(super) struct Models {
     selected: Option<Choice>,
     selected_ids: BTreeSet<String>,
     default: Option<SavedDefault>,
-    active_backend: Option<PackageBackend>,
-    active_runtime_version: Option<String>,
+    pub(super) runtime: runtime_package::PackageInventory,
     status: Option<ModelStatus>,
     can_reattach: bool,
     action: Option<Action>,
@@ -751,19 +750,21 @@ impl Models {
         self.default = Some(SavedDefault::Stored(id));
     }
 
-    pub(super) fn set_active_package(&mut self, package: Option<(String, PackageBackend)>) {
-        (self.active_runtime_version, self.active_backend) = package.unzip();
+    pub(super) fn runtime_summary(&self) -> (Option<&str>, Option<PackageBackend>) {
+        self.runtime.active().map_or((None, None), |package| {
+            (Some(package.id.as_str()), Some(package.backend))
+        })
     }
 
-    pub(super) fn runtime_summary(&self) -> (Option<&str>, Option<PackageBackend>) {
-        (self.active_runtime_version.as_deref(), self.active_backend)
+    fn active_backend(&self) -> Option<PackageBackend> {
+        self.runtime.active().map(|package| package.backend)
     }
 
     fn backend_repair(&self) -> Option<(&Model, PackageBackend)> {
         let model = &self.selected.as_ref()?.model;
         if self.has_action()
             || !model.backend.supported()
-            || model.backend.available(self.active_backend)
+            || model.backend.available(self.active_backend())
         {
             return None;
         }
@@ -775,7 +776,7 @@ impl Models {
     }
 
     pub(super) fn offer_matching_backend(&mut self) {
-        if let Some(active) = self.active_backend
+        if let Some(active) = self.active_backend()
             && let Some((model, required)) = self.backend_repair()
         {
             self.action = Some(Action::ConfirmBackend {
@@ -1128,14 +1129,14 @@ impl Dialog {
                         "llama.cpp · {} · {} backend · {} bytes · {} context tokens · {idle_timeout}",
                         model.purpose, model.backend, model.bytes, model.context_tokens
                     )).size(13),
-                    unavailable_backend(model.backend, models.active_backend).map(|reason| text(reason).size(13)),
+                    unavailable_backend(model.backend, models.active_backend()).map(|reason| text(reason).size(13)),
                     models.backend_repair().map(|_| reveal_action(Target::RepairBackend, button("Install matching runtime…")
                         .style(button::secondary), enabled.then_some(Managed(Message::RepairBackend)))),
                     row![
                         models.can_reattach.then(|| reveal_action(Target::Reattach, button("Reattach local GGUF…"), (enabled && idle && models.single_source().is_some()
                                     && model.projector_bytes.is_some() != models.projector_path.trim().is_empty())
                                     .then_some(Managed(Message::AskReattachment)))),
-                        reveal_action(Target::Test, button("Test model"), (enabled && idle && !models.can_reattach && model.backend.available(models.active_backend))
+                        reveal_action(Target::Test, button("Test model"), (enabled && idle && !models.can_reattach && model.backend.available(models.active_backend()))
                                 .then_some(Managed(Message::Test))),
                     ]
                     .spacing(8)
@@ -1322,7 +1323,7 @@ impl Dialog {
                 let fields = configuration.fields(
                     self.configured_gguf_path()?,
                     enabled,
-                    self.managed.active_backend,
+                    self.managed.active_backend(),
                     reveal,
                 );
                 let save = reveal.button(
@@ -1778,9 +1779,11 @@ impl Dialog {
             self.status = Some("The selected GGUF models require different runtime backends. Select models with compatible backends.".into());
             return Task::none();
         }
-        let install = !gguf.is_empty()
-            && (self.managed.active_runtime_version.is_none()
-                || backend.is_some_and(|required| Some(required) != self.managed.active_backend));
+        let install =
+            !gguf.is_empty()
+                && self.managed.runtime.active().is_none_or(|active| {
+                    backend.is_some_and(|required| required != active.backend)
+                });
         let models = gguf
             .into_iter()
             .cloned()
@@ -1898,9 +1901,7 @@ impl Dialog {
                     .list()
                     .map_err(|error| format!("Could not list managed models ({error})"))?;
                 let default = preference::load(&profile).map_err(|error| error.to_string());
-                let active_package = runtime_package::active_package_summary(&profile)
-                    .ok()
-                    .flatten();
+                let active_package = runtime_package::PackageInventory::read(&profile);
                 let mlx = include_mlx.then(|| super::mlx::snapshot(&profile, String::new()));
                 Ok(Output::ManagedModels {
                     models,
@@ -2122,7 +2123,7 @@ mod tests {
                     ))
                 }),
                 default: preference::load(root).map_err(|error| error.to_string()),
-                active_package: None,
+                active_package: runtime_package::PackageInventory::Missing,
                 notice: Some("Models loaded.".into()),
             }),
         ))
@@ -2814,10 +2815,8 @@ mod tests {
         ));
         let selected = manager.local.managed.choices[0].clone();
         let _ = manager.update(select_gguf(&selected));
-        manager
-            .local
-            .managed
-            .set_active_package(Some(("fixture".into(), PackageBackend::Cpu)));
+        manager.local.managed.runtime =
+            runtime_package::PackageInventory::fixture("fixture", PackageBackend::Cpu);
 
         let event = |event| ManagerMessage::Local(event);
         let reviewed = || {
@@ -2838,7 +2837,7 @@ mod tests {
         );
         assert!(runtime.has_entry("activation.json").unwrap());
         assert_eq!(
-            manager.local.managed.active_backend,
+            manager.local.managed.active_backend(),
             Some(PackageBackend::Cpu)
         );
 
@@ -2848,7 +2847,7 @@ mod tests {
             Ok(Output::RuntimeRemoved(None)),
         )));
         assert!(manager.local.runtime_removal.is_none());
-        assert_eq!(manager.local.managed.active_backend, None);
+        assert_eq!(manager.local.managed.active_backend(), None);
         assert_eq!(manager.local.managed.selected.as_ref(), Some(&selected));
         assert_eq!(
             manager.local.status.as_deref(),
@@ -2894,7 +2893,10 @@ mod tests {
                 Ok(Output::ManagedModels {
                     models: vec![saved.clone()],
                     default: Ok(SavedDefault::Missing),
-                    active_package: Some(("fixture-cpu".into(), PackageBackend::Cpu)),
+                    active_package: runtime_package::PackageInventory::fixture(
+                        "fixture-cpu",
+                        PackageBackend::Cpu,
+                    ),
                     mlx: None,
                     notice: Some("Saved settings.".into()),
                 }),
@@ -3054,7 +3056,12 @@ mod tests {
                 0,
                 Ok(Output::RuntimeActivated(
                     "installed fixture package".into(),
-                    backend,
+                    backend.map_or(runtime_package::PackageInventory::Missing, |backend| {
+                        runtime_package::PackageInventory::fixture(
+                            "installed fixture package",
+                            backend,
+                        )
+                    }),
                     false,
                 )),
             )));
@@ -3073,7 +3080,7 @@ mod tests {
             0,
             Ok(Output::RuntimeActivated(
                 "verified test package".into(),
-                Some(required),
+                runtime_package::PackageInventory::fixture("verified test package", required),
                 false,
             )),
         )));

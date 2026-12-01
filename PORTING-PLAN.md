@@ -25,16 +25,25 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, Security and Keyboard settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact clients verified Java security adoption, focus-scoped shortcut recording, conflict handling and activation after restart on Apple Silicon, Fedora X11 and Wayland. [Security and Keyboard settings](PORTING-PARITY.md#december-1-security-and-keyboard-settings) |
 | December 1, AI Manager model controls, Apple Silicon and Fedora ARM64 | The compact clients verified model discovery, keyboard Save and restart on Apple Silicon, X11 and Wayland. The Mac passed 589 AI Manager tests on the profile-focus revision, then all 12 focused tests and strict application Clippy with the final wizard search change. Fedora passed 588 AI Manager tests with that final change. [Model controls and focus](PORTING-PARITY.md#december-1-ai-manager-model-controls-and-profile-keyboard-focus) |
 | December 2, AI Manager connection-test results, Apple Silicon and Fedora ARM64 | Native loopback checks verified progress, success, failure and cancellation on the Mac, X11 and Wayland. The Mac passed 590 AI Manager tests, formatting and strict application Clippy. Fedora passed 589 AI Manager tests with the test binary linked by LLD. [Connection-test results and runtime comparison](PORTING-PARITY.md#december-2-ai-manager-connection-test-results-and-runtime-comparison) |
+| December 2, AI Manager runtime inventory and repair, Apple Silicon and Fedora ARM64 | The final source passed 624 focused tests on the Mac and 625 on Fedora, with zero failures. Formatting and strict application Clippy passed on the Mac. Apple Silicon verified signed MLX and llama.cpp imports, CPU rejection for a Metal repair, return to the original model and its first successful reply. Fedora verified signed CPU installation, removal cancellation and explicit removal on X11, plus pending-state retention and Escape cancellation on Wayland. [Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
 Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
 
-Continue the AI Manager comparison with the runtime inventory and repair.
-Show the preferred backend before installation and preserve the signed
-package's first-launch, pin and revocation states in the inventory.
-Compare the runtime actions for the selected row and the repair return to
-the model. [AI Manager runtime comparison and connection-test results](PORTING-PARITY.md#december-2-ai-manager-connection-test-results-and-runtime-comparison)
+The AI Manager now shows the planned backend and verified runtime states.
+The selected row owns the package actions, and a successful repair returns
+to the original model for a separate Start or Test. The remaining runtime
+checks include signed version selection, withdrawal and fallback on the
+native desktops, Linux Vulkan and x64 packages, and Windows when available.
+[Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair)
+
+Continue the primary-dialog comparison with Quick Connect and the Connection
+Editor. Compare the remaining conditional SSH forms, including the saved
+profile picker, key and agent authentication choices, and nested decisions
+at Normal and compact sizes on Apple Silicon and Fedora. Verify field focus,
+Save, Cancel and retained values after restart where the workflow saves a
+profile. [Dialog acceptance](#gui-dialog-design-parity)
 
 <a id="confirmed-implementation-work"></a>
 

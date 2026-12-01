@@ -56,6 +56,8 @@ struct State {
     pending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pinned_runtime_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    revoked: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -117,6 +119,7 @@ impl State {
                 .as_deref()
                 .is_some_and(|id| !identifier(id))
             || state.pending && state.active.is_none()
+            || state.revoked && (state.active.is_some() || accepted.revoked.is_empty())
             || state.previous.is_some() && state.active.is_none()
             || state
                 .active
@@ -231,6 +234,7 @@ impl State {
             active: active.map(|entry| (entry.installation_id.clone(), entry.runtime_id.clone())),
             pending: active.is_some() && self.pending,
             pinned_runtime_id: self.pinned_runtime_id.clone(),
+            revoked: self.revoked || active.is_none() && self.active.is_some(),
         }
     }
 
@@ -349,6 +353,7 @@ fn install_verified(
         index_sha256: receipt.index.sha256.clone(),
     });
     state.pending = true;
+    state.revoked = false;
     {
         let _permission = options
             .commit_guard
@@ -493,6 +498,7 @@ pub(super) fn accept_catalog(
         .is_some_and(|entry| state.withdrawn(&entry.runtime_id, &entry.installation_id))
     {
         restore_previous(profile, &installations, &mut state, host, key, cancelled)?;
+        state.revoked = state.active.is_none();
     }
     state.publish(&root, prior.as_ref(), cancelled)?;
     root.sync()?;
@@ -505,6 +511,7 @@ pub(crate) struct InstallationState {
     active: Option<(String, String)>,
     pending: bool,
     pinned_runtime_id: Option<String>,
+    revoked: bool,
 }
 
 impl InstallationState {
@@ -513,6 +520,7 @@ impl InstallationState {
             active: Some((id, package.runtime_id.clone())),
             pending: true,
             pinned_runtime_id: pin.then(|| package.runtime_id.clone()),
+            revoked: false,
         }
     }
 
@@ -530,6 +538,10 @@ impl InstallationState {
 
     pub(crate) fn pinned_runtime_id(&self) -> Option<&str> {
         self.pinned_runtime_id.as_deref()
+    }
+
+    pub(crate) fn revoked(&self) -> bool {
+        self.revoked
     }
 }
 
@@ -688,7 +700,11 @@ fn removal_plan(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    if state.active.is_none() && state.pinned_runtime_id.is_none() && packages.is_empty() {
+    if state.active.is_none()
+        && state.pinned_runtime_id.is_none()
+        && !state.revoked
+        && packages.is_empty()
+    {
         return Ok(None);
     }
     packages.sort_unstable_by(|left, right| left.0.cmp(&right.0));
@@ -745,9 +761,10 @@ fn uninstall_locked(
     check_cancelled(cancelled)?;
     let had_active = state.active.take().is_some();
     let had_pin = state.pinned_runtime_id.take().is_some();
-    if had_active || had_pin {
+    if had_active || had_pin || state.revoked {
         state.previous = None;
         state.pending = false;
+        state.revoked = false;
         // The same record carries the accepted catalog and withdrawals.
         state.publish(root, stamp.as_ref(), cancelled)?;
     }

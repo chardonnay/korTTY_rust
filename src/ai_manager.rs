@@ -4171,6 +4171,11 @@ impl Dialog {
                     && self.local.backend_repair_open()
                     && matches!(&event, local::Message::CheckRuntimeOnline)
                     && !self.local.busy();
+                let returning_from_repair = self.page == Page::LocalModels
+                    && backend_repair
+                    && matches!(&event, local::Message::CloseBackendRepair);
+                let repair_installed =
+                    returning_from_repair && self.local.backend_repair_installed();
                 let finishes_repair_check = match &event {
                     local::Message::Finished(generation, result)
                         if self.local.active_request_generation() == Some(*generation) =>
@@ -4283,6 +4288,22 @@ impl Dialog {
                     self.search_selection = 0;
                     self.revealed.setting = None;
                     self.pending_local_search_focus = None;
+                }
+                if returning_from_repair && !self.local.backend_repair_open() {
+                    let start = search::ManagedSetting::Start;
+                    let setting = if repair_installed
+                        && self.local.can_reveal_managed_setting(
+                            start,
+                            self.editable(),
+                            self.general.features_enabled,
+                            &self.local_state,
+                        ) {
+                        start
+                    } else {
+                        search::ManagedSetting::Select
+                    };
+                    self.revealed.setting = Some(search::Setting::Managed(setting));
+                    return Task::batch([task, self.apply_search_focus()]);
                 }
                 if !embedding_inventory_ready
                     && self.local.embedding_inventory_ready()

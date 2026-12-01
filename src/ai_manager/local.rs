@@ -561,6 +561,7 @@ pub(super) struct Dialog {
     hf: huggingface::State,
     runtime_removal: Option<runtime_package::RemovalPlan>,
     offline_runtime_open: bool,
+    runtime_selection: RuntimeKind,
     backend_repair: Option<BackendRepair>,
     managed: managed::Models,
     installed_selection: managed::InventorySelection,
@@ -705,6 +706,19 @@ enum Request {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RuntimeKind {
+    #[default]
+    Llama,
+    Mlx,
+}
+
+impl RuntimeKind {
+    fn supported(self) -> bool {
+        self == Self::Llama || crate::local_ai::mlx_runtime::supported()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Message {
     OpenModelSetup,
@@ -712,6 +726,8 @@ pub(crate) enum Message {
     Discover,
     Model(String),
     TestModel,
+    SelectRuntime(RuntimeKind),
+    RuntimeAction(RuntimeKind, super::search::Control),
     RuntimePath(RuntimeFile, String),
     ImportRuntime,
     CheckRuntimeOnline,
@@ -734,6 +750,7 @@ pub(crate) enum Message {
     HubSizeResolved(u64, managed_models::huggingface::Repository, Option<u64>),
     ReviewRuntimeRemoval,
     ToggleOfflineRuntime,
+    ToggleOfflineMlxRuntime,
     ConfirmRuntimeRemoval,
     CancelRuntimeRemoval,
     CloseBackendRepair,
@@ -841,7 +858,11 @@ pub(crate) enum Message {
     Search,
     Cancel,
     Finished(u64, Result<Output, String>),
-    ManagedBackendLoaded(u64, Option<(String, PackageBackend)>),
+    ManagedBackendLoaded(
+        u64,
+        runtime_package::PackageInventory,
+        Option<local_ai::mlx_runtime::InstallationState>,
+    ),
     SourceResults(
         u64,
         Arc<BTreeMap<knowledge::SourceKey, knowledge::SourceResult>>,
@@ -858,7 +879,7 @@ impl fmt::Debug for Message {
 pub(crate) enum Output {
     Models(Vec<String>),
     ModelTest,
-    RuntimeActivated(String, Option<PackageBackend>, bool),
+    RuntimeActivated(String, runtime_package::PackageInventory, bool),
     RuntimeDownloadPaused {
         received: u64,
         interrupted: bool,
@@ -872,7 +893,7 @@ pub(crate) enum Output {
     ManagedModels {
         models: Vec<managed_models::Model>,
         default: Result<managed::SavedDefault, String>,
-        active_package: Option<(String, PackageBackend)>,
+        active_package: runtime_package::PackageInventory,
         mlx: Option<Result<mlx::ResultValue, String>>,
         notice: Option<String>,
     },
@@ -1080,6 +1101,12 @@ impl Dialog {
         self.backend_repair.is_some()
     }
 
+    pub(super) fn backend_repair_installed(&self) -> bool {
+        self.backend_repair
+            .as_ref()
+            .is_some_and(|repair| repair.installed)
+    }
+
     pub(super) fn models_escape_message(&self) -> Option<Message> {
         if self.default_menu_open() {
             return Some(Message::Managed(managed::Message::CloseDefaultMenu));
@@ -1090,6 +1117,13 @@ impl Dialog {
         if self.request.is_some() {
             return None;
         }
+        if self.mlx.runtime_review_open() {
+            return Some(if self.mlx.runtime_removal_open() {
+                Message::CancelRuntimeRemoval
+            } else {
+                Message::Mlx(mlx::Action::Discard)
+            });
+        }
         self.managed
             .escape_message()
             .map(Message::Managed)
@@ -1099,8 +1133,11 @@ impl Dialog {
                     .then_some(Message::Mlx(mlx::Action::CancelConfiguration))
             })
             .or_else(|| {
-                self.offline_runtime_open
-                    .then_some(Message::ToggleOfflineRuntime)
+                self.selected_runtime_import_open()
+                    .then(|| {
+                        self.runtime_toolbar_message(super::search::Control::HideSignedPackage)
+                    })
+                    .flatten()
             })
     }
 
@@ -1232,6 +1269,25 @@ impl Dialog {
         use super::search::MlxSetting;
         if matches!(
             setting,
+            MlxSetting::CheckOnline
+                | MlxSetting::ReviewRuntimeRemoval
+                | MlxSetting::OnlineChoice
+                | MlxSetting::ReviewOnline
+                | MlxSetting::Unpin
+        ) {
+            self.select_runtime(RuntimeKind::Mlx);
+        } else if matches!(
+            setting,
+            MlxSetting::RuntimeIndex
+                | MlxSetting::RuntimeSignature
+                | MlxSetting::RuntimeArchive
+                | MlxSetting::ReviewRuntime
+        ) {
+            self.select_runtime(RuntimeKind::Mlx);
+            self.mlx.offline_runtime_open = true;
+        }
+        if matches!(
+            setting,
             MlxSetting::Name | MlxSetting::Idle | MlxSetting::NeverUnload
         ) && !self.managed.has_action()
             && self.mlx.begin_configuration()
@@ -1266,10 +1322,10 @@ impl Dialog {
             _ if control.runtime_toolbar() => {
                 self.model_toolbar_visible()
                     && match control {
-                        InstallStableRuntime => self.managed.runtime_summary().0.is_none(),
-                        UpdateStableRuntime => self.managed.runtime_summary().0.is_some(),
-                        OpenSignedPackage => !self.offline_runtime_open,
-                        HideSignedPackage => self.offline_runtime_open,
+                        InstallStableRuntime => !self.selected_runtime_installed(),
+                        UpdateStableRuntime => self.selected_runtime_installed(),
+                        OpenSignedPackage => !self.selected_runtime_import_open(),
+                        HideSignedPackage => self.selected_runtime_import_open(),
                         _ => true,
                     }
             }
@@ -1278,7 +1334,7 @@ impl Dialog {
             CloseRuntimeRepair => repair.is_some(),
             _ if repair.is_some_and(|repair| repair.installed) => false,
             SignedIndex | IndexSignature | RuntimePackage | InstallRuntime => true,
-            RemoveRuntime => repair.is_none() && self.runtime_removal.is_none(),
+            RemoveRuntime => self.model_toolbar_visible(),
             ConfirmRuntimeRemoval | CancelRuntimeRemoval => {
                 repair.is_none() && self.runtime_removal.is_some()
             }
@@ -1298,6 +1354,7 @@ impl Dialog {
     fn model_toolbar_visible(&self) -> bool {
         self.backend_repair.is_none()
             && self.online.review.is_none()
+            && !self.mlx.has_review()
             && !self.runtime_removal_review_open()
             && self.model_configuration_kind().is_none()
             && self.model_review_title().is_none()
@@ -1348,7 +1405,62 @@ impl Dialog {
     }
 
     pub(super) fn reveal_offline_runtime(&mut self) {
+        self.select_runtime(RuntimeKind::Llama);
         self.offline_runtime_open = true;
+    }
+
+    fn select_runtime(&mut self, kind: RuntimeKind) {
+        if self.request.is_none() && self.model_toolbar_visible() && kind.supported() {
+            self.runtime_selection = kind;
+        }
+    }
+
+    fn selected_runtime_installed(&self) -> bool {
+        match self.runtime_selection {
+            RuntimeKind::Llama => self.managed.runtime.active().is_some(),
+            RuntimeKind::Mlx => self.mlx.runtime.active_installation_id().is_some(),
+        }
+    }
+
+    fn selected_runtime_removable(&self) -> bool {
+        match self.runtime_selection {
+            RuntimeKind::Llama => !matches!(
+                self.managed.runtime,
+                runtime_package::PackageInventory::Missing
+            ),
+            RuntimeKind::Mlx => self.selected_runtime_installed() || self.mlx.runtime.revoked(),
+        }
+    }
+
+    fn selected_runtime_import_open(&self) -> bool {
+        match self.runtime_selection {
+            RuntimeKind::Llama => self.offline_runtime_open,
+            RuntimeKind::Mlx => self.mlx.offline_runtime_open,
+        }
+    }
+
+    fn runtime_toolbar_message(&self, control: super::search::Control) -> Option<Message> {
+        use super::search::Control::*;
+
+        Some(match (self.runtime_selection, control) {
+            (RuntimeKind::Llama, InstallStableRuntime | UpdateStableRuntime) => {
+                Message::OpenStableRuntimeReview
+            }
+            (RuntimeKind::Llama, RuntimeVersionsEntry) => Message::OpenRuntimeVersions,
+            (RuntimeKind::Llama, OpenSignedPackage | HideSignedPackage) => {
+                Message::ToggleOfflineRuntime
+            }
+            (RuntimeKind::Llama, RemoveRuntime) => Message::ReviewRuntimeRemoval,
+            (RuntimeKind::Mlx, InstallStableRuntime | UpdateStableRuntime) => {
+                Message::Mlx(mlx::Action::CheckStable)
+            }
+            (RuntimeKind::Mlx, RuntimeVersionsEntry) => Message::Mlx(mlx::Action::CheckOnline),
+            (RuntimeKind::Mlx, OpenSignedPackage | HideSignedPackage) => {
+                Message::ToggleOfflineMlxRuntime
+            }
+            (RuntimeKind::Mlx, RemoveRuntime) => Message::Mlx(mlx::Action::ReviewRuntimeRemoval),
+            _ => return None,
+        })
     }
 
     pub(super) fn stage_java_model(&mut self, hint: &Hint) {
@@ -1663,7 +1775,28 @@ impl Dialog {
             }
             return Task::none();
         }
+        let message = if let Message::RuntimeAction(kind, control) = message {
+            if kind != self.runtime_selection
+                || self.request.is_some()
+                || !self.model_toolbar_visible()
+                || !self.can_reveal_runtime_control(control, true, ai_allowed)
+                || control == super::search::Control::RemoveRuntime
+                    && !self.selected_runtime_removable()
+            {
+                return Task::none();
+            }
+            let Some(message) = self.runtime_toolbar_message(control) else {
+                return Task::none();
+            };
+            message
+        } else {
+            message
+        };
         match message {
+            Message::SelectRuntime(kind) => self.select_runtime(kind),
+            Message::ToggleOfflineMlxRuntime => {
+                self.mlx.offline_runtime_open = !self.mlx.offline_runtime_open;
+            }
             Message::KnowledgeSettings(action) => {
                 let create = matches!(action, knowledge_settings::Action::Open { create: true });
                 self.update_knowledge_settings(action, state, vault);
@@ -2883,8 +3016,13 @@ impl Dialog {
             Message::HubSizeResolved(revision, repository, bytes) if ai_allowed => {
                 return self.resolve_hub_size(revision, repository, bytes, vault);
             }
-            Message::ManagedBackendLoaded(generation, package) if generation == self.generation => {
-                self.managed.set_active_package(package);
+            Message::ManagedBackendLoaded(generation, package, mlx)
+                if generation == self.generation =>
+            {
+                self.managed.runtime = package;
+                if let Some(mlx) = mlx {
+                    self.mlx.runtime = mlx;
+                }
             }
             Message::Finished(generation, result) if generation == self.generation => {
                 let request = self.request.take();
@@ -2892,8 +3030,14 @@ impl Dialog {
                 self.online.pause = None;
                 self.hf.pause = None;
                 self.hf.progress = None;
-                let refresh_backend =
-                    matches!(&request, Some(Request::Runtime { .. })) && result.is_err();
+                let refresh_backend = matches!(&request, Some(Request::Runtime { .. }))
+                    && (result.is_err()
+                        || matches!(
+                            &result,
+                            Ok(Output::RuntimeCatalog(_)
+                                | Output::RuntimeUnpinned
+                                | Output::ManagedNotice(_))
+                        ));
                 let allowed_without_ai = matches!(
                     request,
                     Some(
@@ -3019,13 +3163,16 @@ impl Dialog {
                     Ok(Output::RuntimeDownloadDiscarded(false)) => {
                         "There is no saved runtime download.".into()
                     }
-                    Ok(Output::RuntimeActivated(id, backend, cleanup_failed)) => {
+                    Ok(Output::RuntimeActivated(id, package, cleanup_failed)) => {
+                        let backend = package
+                            .active()
+                            .filter(|active| active.id == id)
+                            .map(|active| active.backend);
                         let reviewed = self.online.selected.as_ref().is_some_and(|choice| {
                             choice.id == id && Some(choice.backend) == backend
                         });
                         self.online.selected = None;
-                        self.managed
-                            .set_active_package(backend.map(|backend| (id.clone(), backend)));
+                        self.managed.runtime = package;
                         if reviewed
                             && let Some(online::Review::Stable {
                                 approved: true,
@@ -3043,6 +3190,11 @@ impl Dialog {
                                 format!(
                                     "Could not confirm the required signed {} runtime as active. Check the package and try again.",
                                     repair.required
+                                )
+                            }
+                            None if backend.is_none() => {
+                                format!(
+                                    "Could not confirm {id} as the active signed runtime. Refresh the runtime inventory."
                                 )
                             }
                             repair => {
@@ -3071,7 +3223,7 @@ impl Dialog {
                     }
                     Ok(Output::RuntimeRemoved(warning)) => {
                         self.runtime_removal = None;
-                        self.managed.set_active_package(None);
+                        self.managed.runtime = runtime_package::PackageInventory::Missing;
                         self.refresh_managed_model_status();
                         warning.unwrap_or_else(|| "Removed the installed llama.cpp runtime.".into())
                     }
@@ -3084,7 +3236,7 @@ impl Dialog {
                     }) => {
                         self.managed_embedding_inventory_loaded = true;
                         let offer_backend = self.managed.configuring();
-                        self.managed.set_active_package(active_package);
+                        self.managed.runtime = active_package;
                         let (default, default_error) = match default {
                             Ok(default) => (Some(default), None),
                             Err(error) => (None, Some(error)),
@@ -3281,15 +3433,7 @@ impl Dialog {
                     }
                 });
                 if refresh_backend {
-                    let profile = self.profile_dir.clone();
-                    return Task::perform(
-                        async move {
-                            runtime_package::active_package_summary(&profile)
-                                .ok()
-                                .flatten()
-                        },
-                        move |package| Message::ManagedBackendLoaded(generation, package),
-                    );
+                    return self.refresh_llama_runtime();
                 }
             }
             _ => {}
@@ -3350,12 +3494,23 @@ impl Dialog {
             move |id| {
                 Output::RuntimeActivated(
                     id,
-                    runtime_package::active_package_backend(&profile)
-                        .ok()
-                        .flatten(),
+                    runtime_package::PackageInventory::read(&profile),
                     false,
                 )
             },
+        )
+    }
+
+    fn refresh_llama_runtime(&self) -> Task<Message> {
+        let profile = self.profile_dir.clone();
+        let generation = self.generation;
+        Task::perform(
+            async move {
+                let llama = runtime_package::PackageInventory::read(&profile);
+                let mlx = local_ai::mlx_runtime::installed(&profile).ok();
+                (llama, mlx)
+            },
+            move |(llama, mlx)| Message::ManagedBackendLoaded(generation, llama, mlx),
         )
     }
 
@@ -3376,6 +3531,7 @@ impl Dialog {
         required: Option<PackageBackend>,
         start: Vec<managed::ReviewedModel>,
     ) {
+        self.runtime_selection = RuntimeKind::Llama;
         self.online.reset_catalog();
         self.online.review = Some(online::Review::Stable {
             upgrade: self.managed.runtime_summary().0.is_some(),
@@ -3438,9 +3594,7 @@ impl Dialog {
                 runtime_package::online::InstallOutcome::Installed { id, cleanup_failed } => {
                     Output::RuntimeActivated(
                         id,
-                        runtime_package::active_package_backend(&profile)
-                            .ok()
-                            .flatten(),
+                        runtime_package::PackageInventory::read(&profile),
                         cleanup_failed,
                     )
                 }
@@ -4231,32 +4385,52 @@ impl Dialog {
         ]
         .spacing(8);
         let show_offline = self.offline_runtime_open;
-        let installed = self.managed.runtime_summary().0.is_some();
+        let installed = self.selected_runtime_installed();
         let (runtime_action, runtime_label) = if installed {
             (UpdateStableRuntime, "Update runtime…")
         } else {
             (InstallStableRuntime, "Install runtime…")
         };
-        let (package_action, package_label) = if show_offline {
+        let (package_action, package_label) = if self.selected_runtime_import_open() {
             (HideSignedPackage, "Hide package import")
         } else {
             (OpenSignedPackage, "Import signed package…")
         };
+        let enabled = self.model_toolbar_visible() && can_edit;
+        let online = enabled && can_request && self.runtime_downloads_allowed;
+        let mlx_selected = self.runtime_selection == RuntimeKind::Mlx;
+        let toolbar = |control, label, active: bool| {
+            let setting =
+                match reveal.setting {
+                    Some(setting @ Setting::Mlx(super::search::MlxSetting::CheckOnline))
+                        if mlx_selected && control == RuntimeVersionsEntry =>
+                    {
+                        setting
+                    }
+                    Some(
+                        setting @ Setting::Mlx(super::search::MlxSetting::ReviewRuntimeRemoval),
+                    ) if mlx_selected && control == RemoveRuntime => setting,
+                    _ => Setting::Control(control),
+                };
+            reveal.button(
+                setting,
+                dialog_design::secondary_action(label),
+                active.then_some(Message::RuntimeAction(self.runtime_selection, control)),
+            )
+        };
         column![
             text("Install a runtime and register local models to use AI on this computer.").size(13),
             text("Local runtimes").size(17),
-            self.runtime_table(),
+            self.runtime_table(state.runtime_update.backend, enabled),
             row![
-                action(runtime_action, dialog_design::secondary_action(runtime_label), (can_request && self.runtime_removal.is_none()).then_some(Message::OpenStableRuntimeReview)),
-                action(RuntimeVersionsEntry, dialog_design::secondary_action("Other versions…"), (can_request && self.runtime_downloads_allowed && self.runtime_removal.is_none())
-                        .then_some(Message::OpenRuntimeVersions)),
-                action(package_action, dialog_design::secondary_action(package_label), can_edit.then_some(Message::ToggleOfflineRuntime)),
-                action(RemoveRuntime, dialog_design::secondary_action("Remove installed runtime…"), (can_edit && installed && self.runtime_removal.is_none() && !self.mlx.runtime_removal_open())
-                            .then_some(Message::ReviewRuntimeRemoval)),
+                toolbar(runtime_action, runtime_label, online || enabled && can_request && !mlx_selected),
+                toolbar(RuntimeVersionsEntry, "Other versions…", online),
+                toolbar(package_action, package_label, enabled),
+                toolbar(RemoveRuntime, "Remove installed runtime…", enabled && self.selected_runtime_removable()),
             ]
             .spacing(8)
             .wrap(),
-            show_offline.then(|| column![
+            (show_offline && !mlx_selected).then(|| column![
                 text("Offline llama.cpp runtime package").size(17),
                 text("Enter the absolute paths to the stable runtime index, its detached signature and the package ZIP.").size(13),
                 self.runtime_fields(can_edit, reveal),
@@ -4278,6 +4452,13 @@ impl Dialog {
                 .spacing(8),
             ]
             .spacing(8)),
+            (mlx_selected || self.mlx.runtime_review_open()).then(|| self.mlx.view(
+                can_edit,
+                can_request,
+                self.runtime_downloads_allowed,
+                true,
+                reveal,
+            )).flatten(),
             self.managed_models_view(
                 can_edit, can_request, state.default_managed_model.as_deref(),
                 setup_available, reveal,
@@ -4285,8 +4466,8 @@ impl Dialog {
             self.mlx.view(
                 can_edit,
                 can_request,
-                self.runtime_removal.is_none(),
                 self.runtime_downloads_allowed,
+                false,
                 reveal,
             ),
             self.java_models_view(hints, can_request, reveal),
@@ -4309,16 +4490,64 @@ impl Dialog {
         .into()
     }
 
-    fn runtime_table(&self) -> Element<'_, Message> {
-        const WIDTHS: [u16; 4] = [2, 2, 2, 3];
+    fn runtime_table(
+        &self,
+        preferred: runtime_policy::Backend,
+        enabled: bool,
+    ) -> Element<'_, Message> {
         use knowledge_inventory::cells;
-        let (version, backend) = self.managed.runtime_summary();
-        let backend_name = backend.map_or_else(|| "—".to_owned(), |backend| backend.to_string());
-        let state = if version.is_some() {
-            "Installed"
-        } else {
-            "Not installed"
+        use runtime_package::PackageInventory;
+        const WIDTHS: [u16; 4] = [2, 3, 2, 4];
+        let planned = |backend: Option<PackageBackend>| {
+            backend.map_or_else(
+                || "—".to_owned(),
+                |backend| format!("{backend} (on install)"),
+            )
         };
+        let status = |label, pin: Option<&str>| {
+            pin.map_or_else(
+                || String::from(label),
+                |pin| format!("{label} · Pinned ({pin})"),
+            )
+        };
+        let row = |kind, values| {
+            let selected = kind == self.runtime_selection;
+            let select = enabled.then_some(Message::SelectRuntime(kind));
+            let content = knowledge_inventory::inventory_row(
+                values,
+                WIDTHS,
+                selected,
+                kind == RuntimeKind::Mlx,
+                select.clone(),
+            );
+            dialog_design::keyboard_table::action(content, select, true)
+        };
+        let (version, backend, llama_status) = match &self.managed.runtime {
+            PackageInventory::Missing => {
+                ("—", planned(preferred.planned()), "Not installed".into())
+            }
+            PackageInventory::Unavailable => (
+                "—",
+                planned(preferred.planned()),
+                "Could not read runtime state".into(),
+            ),
+            PackageInventory::Package(package) if package.revoked => {
+                ("—", planned(preferred.planned()), "Revoked".into())
+            }
+            PackageInventory::Package(package) => (
+                package.version.as_str(),
+                package.backend.to_string(),
+                status(
+                    if package.pending_first_launch {
+                        "First launch pending"
+                    } else {
+                        "Installed"
+                    },
+                    package.pinned.then_some(package.version.as_str()),
+                ),
+            ),
+        };
+        let mlx = &self.mlx.runtime;
         column![
             container(cells(
                 ["Runtime", "Version", "Backend", "State"].map(str::to_owned),
@@ -4327,31 +4556,34 @@ impl Dialog {
             ))
             .padding([5, 8])
             .style(crate::workspace::dialog_design::header),
-            container(cells(
-                [
-                    "llama.cpp".into(),
-                    version.unwrap_or("—").into(),
-                    backend_name,
-                    state.into()
-                ],
-                WIDTHS,
-                false
-            ))
-            .padding([5, 8])
-            .style(dialog_design::sidebar),
-            self.mlx
-                .runtime_summary()
-                .map(|(version, state)| container(cells(
+            row(
+                RuntimeKind::Llama,
+                ["llama.cpp".into(), version.into(), backend, llama_status]
+            ),
+            RuntimeKind::Mlx.supported().then(|| {
+                let version = mlx.active_runtime_id();
+                let label = if mlx.revoked() {
+                    "Revoked"
+                } else if mlx.pending_first_launch() {
+                    "First launch pending"
+                } else if version.is_some() {
+                    "Installed"
+                } else {
+                    "Not installed"
+                };
+                row(
+                    RuntimeKind::Mlx,
                     [
                         "Apple MLX".into(),
-                        version.into(),
-                        "Metal".into(),
-                        state.into(),
+                        version.unwrap_or("—").into(),
+                        version.map_or_else(
+                            || planned(Some(PackageBackend::Metal)),
+                            |_| "Metal".into(),
+                        ),
+                        status(label, mlx.pinned_runtime_id()),
                     ],
-                    WIDTHS,
-                    false
-                ))
-                .padding([5, 8])),
+                )
+            }),
             iced::widget::rule::horizontal(1),
         ]
         .into()
@@ -6678,6 +6910,64 @@ mod tests {
     }
 
     #[test]
+    fn runtime_toolbar_rejects_stale_row_actions_and_keeps_each_import_draft() {
+        use crate::ai_manager::search::Control::OpenSignedPackage;
+
+        let profile = crate::snippets::tests::Profile::new();
+        let mut dialog = Dialog::new(profile.0.clone());
+        let saved = State::default();
+        let mut draft = saved.clone();
+        let _ = dialog.update(
+            Message::RuntimeAction(RuntimeKind::Llama, OpenSignedPackage),
+            &mut draft,
+            &saved,
+            true,
+        );
+        assert!(dialog.offline_runtime_open);
+        let _ = dialog.update(
+            Message::RuntimePath(RuntimeFile::Index, "llama-index.json".into()),
+            &mut draft,
+            &saved,
+            true,
+        );
+        let _ = dialog.update(
+            Message::SelectRuntime(RuntimeKind::Mlx),
+            &mut draft,
+            &saved,
+            true,
+        );
+        if !RuntimeKind::Mlx.supported() {
+            assert_eq!(dialog.runtime_selection, RuntimeKind::Llama);
+            return;
+        }
+        assert_eq!(dialog.runtime_selection, RuntimeKind::Mlx);
+        let _ = dialog.update(
+            Message::RuntimeAction(RuntimeKind::Llama, OpenSignedPackage),
+            &mut draft,
+            &saved,
+            true,
+        );
+        assert!(dialog.offline_runtime_open);
+        assert!(!dialog.mlx.offline_runtime_open);
+        let _ = dialog.update(
+            Message::RuntimeAction(RuntimeKind::Mlx, OpenSignedPackage),
+            &mut draft,
+            &saved,
+            true,
+        );
+        assert!(dialog.mlx.offline_runtime_open);
+        let _ = dialog.update(
+            Message::SelectRuntime(RuntimeKind::Llama),
+            &mut draft,
+            &saved,
+            true,
+        );
+        assert_eq!(dialog.runtime_paths()[0], "llama-index.json");
+        assert!(dialog.selected_runtime_import_open());
+        assert!(!dialog.busy());
+    }
+
+    #[test]
     fn runtime_toolbar_search_preserves_review_state_and_offline_paths() {
         use crate::ai_manager::search::{Control, Setting, Target};
         use crate::ai_manager::{Dialog as Manager, Message as ManagerMessage};
@@ -6699,10 +6989,8 @@ mod tests {
         assert!(!manager.local.offline_runtime_open);
         assert!(!manager.local.busy());
 
-        manager
-            .local
-            .managed
-            .set_active_package(Some(("fixture runtime".into(), PackageBackend::Cpu)));
+        manager.local.managed.runtime =
+            runtime_package::PackageInventory::fixture("fixture runtime", PackageBackend::Cpu);
         let update = Setting::Control(Control::UpdateStableRuntime);
         let _ = manager.update(ManagerMessage::Search(
             "check install runtime update".into(),
