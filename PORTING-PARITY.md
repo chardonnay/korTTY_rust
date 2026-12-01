@@ -36936,3 +36936,24 @@ column parser that failed in the first preview. Development cleanup removed
 3.7 GiB after the tests and preview exited. The checkout and target directory
 each measured 1.2 GiB afterward.
 [Focused tests](target/verification/20261201-terminal-file-links/mac-exact.log) · [Cleanup](target/verification/20261201-terminal-file-links/cleanup.log)
+
+## December 1 Editor cursor settings
+
+The signed Java v2.26.0 macOS package supplied the Editor and Resources
+reference forms at 1120 × 1080 Normal and 1000 × 960 Primer Light. The
+native preview used those client sizes and 620 × 450 in Primer Light.
+The Editor follows the Java field order and keeps direct hex entry and
+Reset color alongside the palette. The first compact capture showed a
+clipped Custom Color action. A scrollable palette and focus reveal keep
+that action available in the final compact capture.
+[Java Normal](target/verification/20261201-settings-editor-color/java-normal/editor.png) · [Rust Normal](target/verification/20261201-settings-editor-color/rust-normal-editor-final.png) · [Java Primer Light](target/verification/20261201-settings-editor-color/java-light/editor.png) · [Rust Primer Light](target/verification/20261201-settings-editor-color/rust-light-editor-final.png) · [Compact palette](target/verification/20261201-settings-editor-color/rust-compact-palette-final.png)
+
+In Normal, the preset blue and Line cursor survived Save and restart.
+In the compact window, Custom Color added `#34568A` to the Settings draft.
+Settings Save persisted the color, and a restart reopened the same value.
+Reset color returned the draft to red, and Cancel preserved `#34568A`.
+All nine app processes exited normally and their private profiles were
+removed. The recorded source passed formatting, strict Clippy, its native
+preview build, all 151 Settings tests, two custom color tests and five
+Editor caret tests.
+[Snapshot](target/verification/20261201-settings-editor-color/source.json) · [Native results](target/verification/20261201-settings-editor-color/native-results.json) · [Compact custom color](target/verification/20261201-settings-editor-color/rust-compact-custom-color.png) · [Compact after restart](target/verification/20261201-settings-editor-color/rust-compact-after-restart.png) · [Checks](target/verification/20261201-settings-editor-color/mac-final.log) · [Cleanup](target/verification/20261201-settings-editor-color/cleanup.log)

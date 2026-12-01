@@ -30,6 +30,7 @@ pub(crate) enum Target {
     Background,
     Tab,
     Watermark,
+    EditorCursor,
 }
 
 impl Target {
@@ -39,6 +40,7 @@ impl Target {
             Self::Background => "Background color",
             Self::Tab => "Tab color",
             Self::Watermark => "Watermark color",
+            Self::EditorCursor => "Cursor color",
         }
     }
 
@@ -48,6 +50,10 @@ impl Target {
 
     fn can_inherit(self) -> bool {
         matches!(self, Self::Foreground | Self::Background)
+    }
+
+    pub(super) fn allows_opacity(self) -> bool {
+        matches!(self, Self::Foreground | Self::Background | Self::Tab)
     }
 }
 
@@ -80,10 +86,11 @@ impl Draft {
 
 pub(crate) struct Picker {
     open: Option<Draft>,
-    triggers: [Id; 4],
+    triggers: [Id; 5],
     panel: Id,
+    scroll: Id,
     custom: Id,
-    saved: [Vec<Rgb>; 4],
+    saved: [Vec<Rgb>; 5],
 }
 
 impl Default for Picker {
@@ -92,11 +99,13 @@ impl Default for Picker {
             open: None,
             triggers: std::array::from_fn(|_| Id::unique()),
             panel: Id::unique(),
+            scroll: Id::unique(),
             custom: Id::unique(),
             saved: [
                 Vec::new(),
                 Vec::new(),
                 TabColor::PRESETS.map(|(color, _)| color.rgb()).into(),
+                Vec::new(),
                 Vec::new(),
             ],
         }
@@ -151,23 +160,42 @@ impl Picker {
         )))
     }
 
-    pub(crate) fn focus<Message>(&self, edit: &Edit) -> Task<Message> {
+    pub(crate) fn focus<Message: 'static>(&self, edit: &Edit) -> Task<Message> {
         let operation = match edit {
-            Edit::Open(..) => {
-                return task::effect(Action::widget(focusable::focus(self.custom.clone())));
+            Edit::Open(target, _) => {
+                let focus = task::effect(Action::widget(focusable::focus(self.custom.clone())));
+                return self.reveal_palette_focus(*target, focus);
             }
-            Edit::Focus(backward) if self.open.is_some() => {
+            Edit::Focus(backward) => {
+                let Some(draft) = self.open.as_ref() else {
+                    return Task::none();
+                };
                 let advance = if *backward {
                     Action::widget(scope(self.panel.clone(), focusable::focus_previous()))
                 } else {
                     Action::widget(scope(self.panel.clone(), focusable::focus_next()))
                 };
-                return task::effect(advance);
+                return self.reveal_palette_focus(draft.target, task::effect(advance));
             }
             Edit::Close | Edit::Select(_) => self.open.as_ref(),
             _ => None,
         };
         operation.map_or_else(Task::none, |draft| self.focus_trigger(draft.target))
+    }
+
+    fn reveal_palette_focus<Message: 'static>(
+        &self,
+        target: Target,
+        focus: Task<Message>,
+    ) -> Task<Message> {
+        if target == Target::EditorCursor {
+            focus.chain(dialog_design::scroll::reveal_focused(
+                self.panel.clone(),
+                self.scroll.clone(),
+            ))
+        } else {
+            focus
+        }
     }
 
     pub(crate) fn view(
@@ -200,7 +228,11 @@ impl Picker {
                 .align_y(Alignment::Center),
             )
             .padding([5, 8])
-            .width(122)
+            .width(if target == Target::EditorCursor {
+                150
+            } else {
+                122
+            })
             .style(dialog_design::secondary_button)
             .on_press_maybe(press.clone())
             .into(),
@@ -272,9 +304,14 @@ impl Picker {
             .align_y(Alignment::Center),
         ]
         .spacing(6);
+        let (panel, width) = if draft.target == Target::EditorCursor {
+            (scrollable(panel).id(self.scroll.clone()).into(), 278)
+        } else {
+            (Element::from(panel), 268)
+        };
         let content = container(panel)
             .id(self.panel.clone())
-            .width(268)
+            .width(width)
             .padding(8)
             .style(|theme| {
                 dialog_design::sidebar(theme)

@@ -1119,7 +1119,7 @@ impl Draft {
             && match target {
                 ColorTarget::Foreground | ColorTarget::Background => self.own_terminal_settings,
                 ColorTarget::Tab => self.tab_color.enabled(),
-                ColorTarget::Watermark => false,
+                ColorTarget::Watermark | ColorTarget::EditorCursor => false,
             }
     }
 
@@ -1133,7 +1133,7 @@ impl Draft {
                 .terminal
                 .update(terminal_overrides::Edit::Color(target as usize, value)),
             ColorTarget::Tab => color.is_some() && self.tab_color.set_input(value),
-            ColorTarget::Watermark => false,
+            ColorTarget::Watermark | ColorTarget::EditorCursor => false,
         };
     }
 

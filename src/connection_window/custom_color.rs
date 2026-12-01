@@ -210,7 +210,7 @@ impl Editor {
                 self.hsb.brightness = brightness.clamp(0.0, 1.0);
                 self.update_from_hsb();
             }
-            Change::Opacity(value) if self.target != Target::Watermark => {
+            Change::Opacity(value) if self.target.allows_opacity() => {
                 self.opacity = value.min(100);
             }
             Change::Opacity(_) => {}
@@ -357,7 +357,7 @@ impl Editor {
             preview,
             modes,
             channels,
-            (self.target != Target::Watermark).then(|| row![
+            self.target.allows_opacity().then(|| row![
                 text("Opacity").size(13).width(78),
                 opacity_input(self.opacity),
                 text(format!("{}%", self.opacity)).size(13).width(57),

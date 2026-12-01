@@ -3700,12 +3700,15 @@ before the final heading font and slider width refinements. This run used
 the native ARM64 toolchain and the repository's isolated test profile.
 [Windows tests](target/verification/20261201-settings-messaging-updates-windows/settings-tests.log) · [Windows source snapshot](target/verification/20261201-settings-messaging-updates-windows/source.json) · [Windows cleanup](target/verification/20261201-settings-messaging-updates-windows/cleanup.log)
 
-Fedora 44 ARM64 key-based SSH is working. The first build exceeded the guest's
-memory and the kernel terminated `rustc`. The retry uses the final Rust
-source, one Cargo job and debug information disabled for the development
-and test profiles. It reached the native linker. Record the test result
-and cleanup status after the retry exits.
-[Fedora kernel log](target/verification/20261201-settings-messaging-updates-fedora/kernel-oom.log) · [Fedora retry snapshot](target/verification/20261201-settings-messaging-updates-fedora-retry/source.json) · [Fedora retry log](target/verification/20261201-settings-messaging-updates-fedora-retry/settings-tests.log)
+Fedora 44 ARM64 key-based SSH is working. The first build exceeded the
+guest's memory and the kernel terminated `rustc`. With one Cargo job and
+debug information disabled, GNU `ld` rejected the resulting test binary
+with `R_AARCH64_CALL26` relocation overflows before any test ran. Both
+failed runs removed their guest scratch files. A Rust smoke test passed
+with Fedora's signed LLD 22.1.8 packages extracted in a private directory.
+The newer Settings and terminal file-link snapshot is building with that
+linker on the same VM.
+[Fedora kernel log](target/verification/20261201-settings-messaging-updates-fedora/kernel-oom.log) · [GNU linker retry](target/verification/20261201-settings-messaging-updates-fedora-retry/settings-tests.log) · [Retry cleanup](target/verification/20261201-settings-messaging-updates-fedora-retry/cleanup.log) · [LLD smoke test](target/verification/20261201-settings-messaging-updates-fedora-retry/lld-smoke.log) · [LLD source snapshot](target/verification/20261201-settings-editor-color/fedora-lld/source.json)
 
 Native desktop walkthroughs of these two pages remain open on Windows ARM64
 and Fedora. Replay the invalid-duration focus recovery and the compact
@@ -3777,6 +3780,32 @@ The final layout still needs native desktop checks on Windows ARM64 and
 Fedora.
 [Windows snapshot](target/verification/20261201-settings-terminal-windows/source.json) · [Windows tests](target/verification/20261201-settings-terminal-windows/settings-tests.log) · [Windows cleanup](target/verification/20261201-settings-terminal-windows/cleanup.log)
 
+#### December 1 Editor settings
+
+Java puts the inherited font and color explanation above the 150-pixel
+cursor-style and cursor-color controls. The native form uses the same order,
+aligns the controls and provides a standard color palette and a separate
+custom color dialog. Hex entry and Reset color are available in the color
+row. The palette scrolls when the window cannot fit all the swatches and
+the custom color action together. Standard and custom colors change the
+Settings draft. Save applies the selected cursor style and color to the
+File Editor.
+[Java Normal](target/verification/20261201-settings-editor-color/java-normal/editor.png) · [Java Primer Light](target/verification/20261201-settings-editor-color/java-light/editor.png) · [Native Editor settings](src/workspace/settings_window/editor_settings.rs)
+
+Apple Silicon verified the form at the Java reference client sizes and
+the palette at 620 × 450 in Primer Light. The compact custom color survived
+Save and restart, and Cancel discarded a later Reset color. The Settings,
+custom color and Editor caret suites passed 158 tests. Repeat the native
+desktop workflow on the other platforms.
+[Native Editor verification](PORTING-PARITY.md#december-1-editor-cursor-settings)
+
+The next Snippet Editor comparison should cover the editable font-size
+and analysis-history spinners, the three color pickers and inherited values.
+Keep the native version-history limit, pending history impact and managed
+content allowance in the comparison. The tagged Java prewarm switch
+controls its embedded Monaco WebView.
+[Java Snippet Editor tab](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2593-L2749) · [Native Snippet Editor settings](src/workspace/settings_window/snippet_editor_settings.rs)
+
 #### Other Settings pages
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
@@ -3787,18 +3816,26 @@ executable settings acceptance, followed by real macOS editor writeback and
 reviewed rsync transfer. Linux desktop comparison remains under V2.
 [SFTP Settings evidence](PORTING-PARITY.md#november-24-sftp-settings-layout-and-search)
 
-Resources exposes a JVM launch profile and its heap limit. Rust already
-detects physical memory for local-model recommendations and provides a
-terminal scrollback memory limit. Compare those native controls before
-specifying a Resources page. [Host memory](src/host_memory.rs)
-· [Settings controls](src/workspace/settings_window.rs).
+Java Resources selects a packaged JVM launch profile. Balanced uses a
+2 GiB G1 heap. High sizes the heap to 50% of detected physical memory and
+Maximum uses 75% with ZGC, subject to the 2 GiB floor. The native port
+handles memory at the workloads that consume it. Terminal Settings has a
+scrollback memory limit and idle compression, which apply to existing and
+new streams. Local AI Setup uses detected physical memory in its model
+recommendations, and AI Manager warns before starting a managed model whose
+estimated memory use approaches available physical RAM. These controls are
+the native disposition for JVM Resources under the recorded port scope.
+[Java Resources](target/verification/20261201-settings-editor-color/java-normal/resources.png) · [Java profile calculation](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/JvmResourceProfile.java) · [Native host detection](src/host_memory.rs) · [AI Setup](src/ai_manager/setup.rs) · [Managed model warnings](src/ai_manager/local/managed.rs)
 
 The Security page offers the imported global isolation and Quick Connect
 temporary-key choices for explicit adoption. Windows ARM64 verified the
 managed display, below-minimum rejection and folder review presentation.
 This Mac also verified search, keyboard activation, Save, Cancel and restart
-for the native isolation and temporary-key options. Exercise adoption of the
-imported values and the remaining platform cases. [macOS Security checks](PORTING-PARITY.md#november-25-security-search-and-ssh-editor-navigation)
+for the native isolation and temporary-key options. The tagged Java backup
+fixture verified that both imported suggestions take effect after explicit
+adoption and Save in a fresh profile. Cancel retained local values in the
+colliding profile. Repeat the import adoption on the remaining platforms.
+[macOS Security checks](PORTING-PARITY.md#november-25-security-search-and-ssh-editor-navigation) · [Tagged backup adoption](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore)
 
 Java Privacy manages analytics consent and the date and version of that
 decision. Rust validates the shared `allow-telemetry` policy field, and

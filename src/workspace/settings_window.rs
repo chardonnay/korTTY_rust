@@ -76,6 +76,7 @@ mod search_toggle;
 mod search_toggle_tests;
 mod section_tabs;
 mod security_settings;
+mod settings_palette;
 pub(super) mod sftp_settings;
 mod snippet_editor_settings;
 mod startup_settings;
@@ -944,7 +945,8 @@ pub enum Message {
     ChatColorProfile(window::Id, super::chat_appearance::Profile),
     AgentDesignCatalog(window::Id, agent_design_settings::Edit),
     AgentDesignName(window::Id, agent_design_name::Action),
-    WatermarkCustomColor(window::Id, crate::connection_window::custom_color::Event),
+    Palette(window::Id, crate::connection_window::color_picker::Edit),
+    CustomColor(window::Id, crate::connection_window::custom_color::Event),
     ApplicationUpdates(window::Id, bool),
     ApplicationUpdateInterval(window::Id, u8),
     PasteWarning(window::Id, WarningMode),
@@ -1398,6 +1400,8 @@ struct Dialog {
     folder_picker: Option<folder_picker::Pending>,
     logging: logging_settings::Editor,
     export: export_settings::Editor,
+    palette: crate::connection_window::color_picker::Picker,
+    custom_color: Option<settings_palette::CustomColor>,
     quick_select: quick_select_settings::Editor,
     video: video_settings::Editor,
 }
@@ -1441,7 +1445,7 @@ impl Dialog {
 
     fn select_section(&mut self, section: Section) {
         self.section = section;
-        self.export.close_palette();
+        self.palette.close();
         if section == Section::Sftp {
             self.installed_sftp_conflict_policy = SftpConflictPolicy::load();
         }
@@ -1649,13 +1653,12 @@ impl Settings {
 
     pub(super) fn title(&self, id: window::Id) -> Option<&'static str> {
         let dialog = self.0.as_ref()?;
-        if dialog
-            .export
-            .custom
+        if let Some(prompt) = dialog
+            .custom_color
             .as_ref()
-            .is_some_and(|prompt| prompt.id == id)
+            .filter(|prompt| prompt.id == id)
         {
-            return Some(export_settings::COLOR_TITLE);
+            return Some(prompt.title());
         }
         if dialog
             .agent_design_name
@@ -1722,10 +1725,10 @@ impl Workspace {
         if let Some(close) = self.close_agent_design_name(id) {
             return Some(close);
         }
-        if let Some(close) = self.close_watermark_color(id) {
+        if let Some(close) = self.close_settings_color(id) {
             return Some(close);
         }
-        if let Some(child) = self.watermark_color_for(id) {
+        if let Some(child) = self.settings_color_for(id) {
             return Some(window::gain_focus(child));
         }
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
@@ -1828,7 +1831,7 @@ impl Workspace {
                         self.openpgp_for_source(id)
                             .or_else(|| self.highlight_rules_for_settings(id))
                             .or_else(|| self.agent_design_name_for(id))
-                            .or_else(|| self.watermark_color_for(id))
+                            .or_else(|| self.settings_color_for(id))
                             .unwrap_or(id),
                     )
                 });
@@ -1883,7 +1886,7 @@ impl Workspace {
             Message::Save(id) => {
                 return if let Some(prompt) = self
                     .agent_design_name_for(id)
-                    .or_else(|| self.watermark_color_for(id))
+                    .or_else(|| self.settings_color_for(id))
                 {
                     window::gain_focus(prompt)
                 } else {
@@ -1891,14 +1894,14 @@ impl Workspace {
                 };
             }
             Message::AgentDesignName(id, edit) => return self.update_agent_design_name(id, edit),
-            Message::WatermarkCustomColor(id, event) => {
-                return self.update_watermark_custom_color(id, event);
+            Message::CustomColor(id, event) => {
+                return self.update_settings_custom_color(id, event);
             }
-            Message::Export(id, export_settings::Edit::ColorPicker(edit)) => {
-                return if let Some(child) = self.watermark_color_for(id) {
+            Message::Palette(id, edit) => {
+                return if let Some(child) = self.settings_color_for(id) {
                     window::gain_focus(child)
                 } else {
-                    self.update_watermark_palette(id, edit)
+                    self.update_settings_palette(id, edit)
                 };
             }
             Message::ToolbarIconSizeSaved(id, result) => {
@@ -2057,7 +2060,7 @@ impl Workspace {
         if let Some(child) = self.highlight_rules_for_settings(id) {
             return window::gain_focus(child);
         }
-        if let Some(child) = self.watermark_color_for(id) {
+        if let Some(child) = self.settings_color_for(id) {
             return window::gain_focus(child);
         }
         if let Some(prompt) = self.agent_design_name_for(id)
@@ -2187,6 +2190,9 @@ impl Workspace {
                 return task;
             }
             Message::Export(_, edit) if dialog.section == Section::Export => {
+                if matches!(edit, export_settings::Edit::Watermark(false)) {
+                    dialog.palette.close();
+                }
                 dialog.export.update(&mut dialog.draft.preferences, edit);
                 dialog.problem = None;
             }
@@ -2841,7 +2847,7 @@ impl Workspace {
             if let Some(prompt) = &dialog.agent_design_name {
                 return window::gain_focus(prompt.id);
             }
-            if let Some(prompt) = &dialog.export.custom {
+            if let Some(prompt) = &dialog.custom_color {
                 return window::gain_focus(prompt.id);
             }
             let id = dialog.id;
@@ -2956,6 +2962,8 @@ impl Workspace {
             folder_picker: None,
             logging: logging_settings::Editor::default(),
             export: export_settings::Editor::default(),
+            palette: crate::connection_window::color_picker::Picker::default(),
+            custom_color: None,
             quick_select,
             video: video_settings::Editor::new(self.video.preferences()),
         });
@@ -3746,8 +3754,7 @@ impl Workspace {
     pub(super) fn settings_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
         let dialog = self.settings.0.as_ref()?;
         if let Some(custom) = dialog
-            .export
-            .custom
+            .custom_color
             .as_ref()
             .filter(|prompt| prompt.id == id)
         {
@@ -4115,8 +4122,8 @@ impl Workspace {
             .map(|id| Desktop::Highlight(highlight::Message::Focus(id)))
             .or(naming_modal)
             .or_else(|| {
-                self.watermark_color_for(id).map(|child| {
-                    Desktop::Settings(Message::WatermarkCustomColor(
+                self.settings_color_for(id).map(|child| {
+                    Desktop::Settings(Message::CustomColor(
                         child,
                         crate::connection_window::custom_color::Event::Focus,
                     ))
@@ -4144,14 +4151,14 @@ impl Workspace {
         if let Some(close) = self.close_agent_design_name(id) {
             return close;
         }
-        if let Some(close) = self.close_watermark_color(id) {
+        if let Some(close) = self.close_settings_color(id) {
             return close;
         }
         if let Some(child) = self
             .openpgp_for_source(id)
             .or_else(|| self.highlight_rules_for_settings(id))
             .or_else(|| self.agent_design_name_for(id))
-            .or_else(|| self.watermark_color_for(id))
+            .or_else(|| self.settings_color_for(id))
         {
             return window::gain_focus(child);
         }
@@ -4165,8 +4172,8 @@ impl Workspace {
             Message::SearchClear(id)
         } else {
             match dialog.section {
-                Section::Export => {
-                    if let Some(close) = dialog.export.dismiss_palette() {
+                Section::Export | Section::Editor => {
+                    if let Some(close) = dialog.dismiss_palette() {
                         return close;
                     }
                     Message::Cancel(id)

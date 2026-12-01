@@ -1,18 +1,14 @@
-use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{self, column, container, row, rule, text, text_input};
-use iced::{Alignment, Element, Length, Padding, Size, Task, font, window};
+use iced::{Alignment, Element, Length, Padding, font};
 
-use crate::connection_window::{color_picker, custom_color};
+use crate::connection_window::color_picker;
 use crate::session_journal::export_branding::{
     DEFAULT_FOOTER, DEFAULT_WATERMARK, Preferences, brand_input,
 };
 use crate::terminal_theme::Rgb;
-use crate::workspace::{dialog_design, dialog_placement::escape::on_key_press};
+use crate::workspace::dialog_design;
 
-use super::{
-    Desktop, Dialog, DialogKind, Message, Section, Setting, WindowSettings, Workspace,
-    highlight_setting,
-};
+use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlight_setting};
 
 const LABEL_WIDTH: f32 = 97.0;
 const FIELD_WIDTH: f32 = 360.0;
@@ -28,7 +24,6 @@ pub enum Edit {
     Watermark(bool),
     WatermarkText(String),
     WatermarkColor(String),
-    ColorPicker(color_picker::Edit),
     Footer(bool),
     FooterText(String),
     IncludeScriptByDefault(bool),
@@ -37,46 +32,12 @@ pub enum Edit {
 #[derive(Default)]
 pub(super) struct Editor {
     color_input: Option<String>,
-    picker: color_picker::Picker,
-    pub(super) custom: Option<CustomColor>,
-}
-
-pub(super) const COLOR_TITLE: &str = "Custom Watermark Color";
-
-pub(super) struct CustomColor {
-    pub(super) id: window::Id,
-    editor: custom_color::Editor,
-}
-
-impl CustomColor {
-    pub(super) fn view(&self) -> Element<'_, Desktop> {
-        let id = self.id;
-        on_key_press(self.editor.view(), |key, modifiers| match key {
-            Key::Named(Named::Escape) if modifiers.is_empty() => Some(custom_color::Event::Cancel),
-            Key::Named(Named::Tab) if (modifiers - Modifiers::SHIFT).is_empty() => {
-                Some(custom_color::Event::Traverse(modifiers.shift()))
-            }
-            _ => None,
-        })
-        .map(move |action| Desktop::Settings(Message::WatermarkCustomColor(id, action)))
-    }
 }
 
 impl Editor {
-    pub(super) fn close_palette(&mut self) {
-        self.picker.close();
-    }
-
-    pub(super) fn dismiss_palette(&mut self) -> Option<Task<Desktop>> {
-        self.picker.is_open().then(|| {
-            self.picker.close();
-            self.picker.focus_trigger(color_picker::Target::Watermark)
-        })
-    }
-
-    fn select_color(&mut self, settings: &mut WindowSettings, color: Rgb) {
+    pub(super) fn select_color(&mut self, preferences: &mut Preferences, color: Rgb) {
         self.color_input = None;
-        settings.export_branding.watermark_color = color;
+        preferences.watermark_color = color;
     }
 
     pub(super) fn valid(&self, preferences: &Preferences) -> bool {
@@ -93,12 +54,7 @@ impl Editor {
             Edit::IncludeScriptByDefault(enabled) => {
                 settings.snippet_analysis_export_include_code = enabled
             }
-            Edit::Watermark(enabled) => {
-                preferences.watermark_enabled = enabled;
-                if !enabled {
-                    self.picker.close();
-                }
-            }
+            Edit::Watermark(enabled) => preferences.watermark_enabled = enabled,
             Edit::Footer(enabled) => preferences.footer_enabled = enabled,
             Edit::WatermarkText(text) if preferences.watermark_enabled => {
                 preferences.watermark_text = brand_input(&text);
@@ -115,126 +71,6 @@ impl Editor {
             }
             _ => {}
         }
-    }
-}
-
-impl Workspace {
-    pub(super) fn watermark_color_for(&self, owner: window::Id) -> Option<window::Id> {
-        let dialog = self
-            .settings
-            .0
-            .as_ref()
-            .filter(|dialog| dialog.id == owner)?;
-        Some(dialog.export.custom.as_ref()?.id)
-    }
-
-    pub(super) fn update_watermark_palette(
-        &mut self,
-        owner: window::Id,
-        edit: color_picker::Edit,
-    ) -> Task<Desktop> {
-        use color_picker::{Edit, Target};
-        let Some(dialog) = self.settings.dialog_mut(owner).filter(|dialog| {
-            dialog.section == Section::Export
-                && dialog.draft.preferences.export_branding.watermark_enabled
-        }) else {
-            return Task::none();
-        };
-        let color = dialog.draft.preferences.export_branding.watermark_color;
-        let edit = match edit {
-            Edit::Open(Target::Watermark, _) => Edit::Open(Target::Watermark, Some(color)),
-            Edit::Open(_, _) | Edit::Select(None) => return Task::none(),
-            edit => edit,
-        };
-        if matches!(edit, Edit::Custom) {
-            let Some((target, current)) = dialog.export.picker.begin_custom() else {
-                return Task::none();
-            };
-            let (id, opened) = self.open_owned_placed_dialog(
-                owner,
-                DialogKind::WatermarkColor,
-                window::Settings {
-                    size: Size::new(572.0, 294.0),
-                    resizable: false,
-                    exit_on_close_request: false,
-                    ..window::Settings::default()
-                },
-                None,
-            );
-            if let Some(dialog) = self.settings.dialog_mut(owner) {
-                dialog.export.custom = Some(CustomColor {
-                    id,
-                    editor: custom_color::Editor::new(target, current),
-                });
-            }
-            return opened;
-        }
-        let focus = dialog.export.picker.focus(&edit);
-        if let Some((_, Some(color))) = dialog.export.picker.update(edit) {
-            dialog
-                .export
-                .select_color(&mut dialog.draft.preferences, color);
-            dialog.problem = None;
-        }
-        focus
-    }
-
-    pub(super) fn update_watermark_custom_color(
-        &mut self,
-        id: window::Id,
-        event: custom_color::Event,
-    ) -> Task<Desktop> {
-        use custom_color::Event;
-        let Some(dialog) = self.settings.0.as_mut() else {
-            return Task::none();
-        };
-        let Some(prompt) = dialog
-            .export
-            .custom
-            .as_mut()
-            .filter(|prompt| prompt.id == id)
-        else {
-            return Task::none();
-        };
-        match event {
-            Event::Focus => return window::gain_focus(id),
-            Event::Traverse(backwards) => return prompt.editor.traverse(backwards),
-            Event::Change(edit) => {
-                prompt.editor.update(edit);
-                return Task::none();
-            }
-            Event::Apply { remember } => {
-                let Some(color) = prompt.editor.color() else {
-                    return Task::none();
-                };
-                if remember {
-                    dialog
-                        .export
-                        .picker
-                        .save_custom(color_picker::Target::Watermark, color);
-                }
-                dialog
-                    .export
-                    .select_color(&mut dialog.draft.preferences, color);
-                dialog.problem = None;
-            }
-            Event::Cancel => {}
-        }
-        self.close_watermark_color(id).unwrap_or_else(Task::none)
-    }
-
-    pub(super) fn close_watermark_color(&mut self, id: window::Id) -> Option<Task<Desktop>> {
-        let dialog = self.settings.0.as_mut()?;
-        if dialog.export.custom.as_ref()?.id != id {
-            return None;
-        }
-        dialog.export.custom = None;
-        let owner = dialog.id;
-        let focus = dialog
-            .export
-            .picker
-            .focus_trigger(color_picker::Target::Watermark);
-        Some(self.close_placed_dialog_and_focus(id, owner).chain(focus))
     }
 }
 
@@ -306,14 +142,13 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
             ),
     );
     let palette = dialog
-        .export
-        .picker
+        .palette
         .view(
             color_picker::Target::Watermark,
             Some(color),
             preferences.watermark_enabled,
         )
-        .map(move |edit| send(Edit::ColorPicker(edit)));
+        .map(move |edit| Desktop::Settings(Message::Palette(id, edit)));
     column![
         text("Exported documents").size(14).font(dialog_design::ui_font(font::Weight::Bold)),
         container(text("Applies to supported session journal and snippet analysis exports.").size(12).style(text::secondary)).max_width(560),
@@ -393,15 +228,15 @@ mod tests {
 
     #[test]
     fn watermark_palette_and_custom_color_edit_only_the_active_settings_draft() {
+        use crate::connection_window::custom_color::{Change, Event, Mode};
         use color_picker::{Edit as PaletteEdit, Target};
-        use custom_color::{Change, Event, Mode};
 
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.update_settings(Message::OpenAt(owner, Section::Export));
         let id = workspace.settings.0.as_ref().unwrap().id;
         let palette = |workspace: &mut Workspace, edit| {
-            let _ = workspace.update_settings(Message::Export(id, Edit::ColorPicker(edit)));
+            let _ = workspace.update_settings(Message::Palette(id, edit));
         };
         let open = || PaletteEdit::Open(Target::Watermark, None);
         let original = workspace.window_settings.export_branding.watermark_color;
@@ -438,36 +273,35 @@ mod tests {
 
         palette(&mut workspace, open());
         palette(&mut workspace, PaletteEdit::Custom);
-        let child = workspace.watermark_color_for(id).unwrap();
+        let child = workspace.settings_color_for(id).unwrap();
         let _ = workspace.update_settings(Message::Section(id, Section::Video));
         assert_eq!(
             workspace.settings.0.as_ref().unwrap().section,
             Section::Export
         );
-        let _ = workspace.update_settings(Message::WatermarkCustomColor(child, Event::Cancel));
-        assert!(workspace.watermark_color_for(id).is_none());
+        let _ = workspace.update_settings(Message::CustomColor(child, Event::Cancel));
+        assert!(workspace.settings_color_for(id).is_none());
         palette(&mut workspace, open());
         palette(&mut workspace, PaletteEdit::Custom);
-        let replacement = workspace.watermark_color_for(id).unwrap();
+        let replacement = workspace.settings_color_for(id).unwrap();
         assert_ne!(replacement, child);
         let change = |workspace: &mut Workspace, control, edit| {
-            let _ = workspace
-                .update_settings(Message::WatermarkCustomColor(control, Event::Change(edit)));
+            let _ = workspace.update_settings(Message::CustomColor(control, Event::Change(edit)));
         };
         change(&mut workspace, replacement, Change::Mode(Mode::Web));
         change(&mut workspace, child, Change::Hex("#445566".into()));
         change(&mut workspace, replacement, Change::Hex("#12".into()));
         let apply = |workspace: &mut Workspace| {
-            let _ = workspace.update_settings(Message::WatermarkCustomColor(
+            let _ = workspace.update_settings(Message::CustomColor(
                 replacement,
                 Event::Apply { remember: true },
             ));
         };
         apply(&mut workspace);
-        assert!(workspace.watermark_color_for(id).is_some());
+        assert!(workspace.settings_color_for(id).is_some());
         change(&mut workspace, replacement, Change::Hex("#123456".into()));
         apply(&mut workspace);
-        assert!(workspace.watermark_color_for(id).is_none());
+        assert!(workspace.settings_color_for(id).is_none());
         assert_eq!(
             workspace
                 .settings
