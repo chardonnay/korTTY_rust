@@ -3899,18 +3899,36 @@ recolored the preview, and Save kept it through restart. Primer Light
 reopened with the selected font preference. Both Fedora backends reached
 the palette and theme actions at 620 × 450 and retained their ANSI changes
 after restart. The exact inventory styling, title fonts and separate Java
-theme editor layout remain open under V2.
+theme editor layout were the next V2 items after this comparison.
 Apple Silicon and Fedora ARM64 each passed all 154 Settings tests on the
-Themes revision. Windows ARM64 verification of this revision is pending.
+Themes revision.
 [Java comparison and native results](PORTING-PARITY.md#december-1-terminal-themes-settings)
 
-The packaged New Theme dialog opens as an owned 520 × 740 form. Its
-scrollable body orders name, font family, editable font size, the three
-terminal colors, cursor style and six Agent colors. Save and Cancel stay
-in the footer. The native editor still appears inline, uses a font size
-slider and exposes hex fields in place of swatches. Match the owned
-dialog and retain the existing preview, image and Settings draft behavior.
-[Java Normal New Theme](target/verification/20261201-settings-themes/java-normal/new-theme.png) · [Java Primer Light New Theme](target/verification/20261201-settings-themes/java-light/new-theme.png) · [Current native editor](target/verification/20261201-settings-themes/compact-add.png)
+#### December 1 owned theme editor
+
+Add, Edit and Duplicate open an owned theme form with the Java default
+client size of 520 × 740. The scrollable body orders name, font family,
+editable font size, the three terminal colors, cursor style and six
+Agent colors. The Rust live preview and background image editor follow
+those fields. Save and Cancel stay in the footer. The shared palettes
+open from the swatches and offer a separate custom color dialog. An Agent
+swatch can return to its derived value through Inherit. Saving the child
+updates the Settings draft. Settings Save persists the theme and Settings
+Cancel discards it.
+
+The Settings inventory uses the UI font, a distinct Primer Light
+selection surface, design-specific row density and centered actions.
+Apple Silicon, Fedora X11 and Fedora Wayland exercised keyboard focus at
+420 × 340. Tab revealed the focused Agent border swatch while the footer
+remained visible. macOS and Fedora passed 154 Settings tests each. The
+native runs covered the two Save steps, restart and cancellation.
+Windows ARM64 verified the native owner and input chain at 125% display
+scaling, including the custom color dialog and the return of input at
+each close. The final Windows form also passed the 420 × 340 keyboard
+check. The Settings suite passed 154 tests before the ownership
+follow-up, and all five focused Win32 tests passed after it.
+[Java Normal New Theme](target/verification/20261201-settings-themes/java-normal/new-theme.png) · [Java Primer Light New Theme](target/verification/20261201-settings-themes/java-light/new-theme.png)
+[Owned theme editor results](PORTING-PARITY.md#december-1-owned-theme-editor)
 
 #### Other Settings pages
 

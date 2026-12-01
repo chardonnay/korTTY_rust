@@ -210,7 +210,7 @@ fn settings_tab_wraps_between_search_save_and_cancel_without_losing_focus() {
 }
 
 #[test]
-fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
+fn owned_theme_forms_focus_name_without_moving_the_scrolled_settings_page() {
     use iced::advanced::widget::{Operation, operation};
     use iced::{Rectangle, Vector};
 
@@ -287,7 +287,7 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
             let before = serde_json::to_value(&dialog.draft.preferences).unwrap();
             let mut position = Position {
                 page: dialog.page_scroll.clone(),
-                name: theme_settings::form_name_id(dialog.input_target(Setting::Themes, true)),
+                name: widget::Id::unique(),
                 viewport: None,
                 focused_name: None,
             };
@@ -310,20 +310,39 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
                 ),
             );
             ui.operate(&renderer, &mut position);
-            assert!(position.viewport.unwrap().1.y > 0.0);
+            let parent_scroll = position.viewport.unwrap().1.y;
+            assert!(parent_scroll > 0.0);
             let cache = ui.into_cache();
 
-            let task = workspace.update_settings(Message::Theme(id, edit.clone()));
+            let _ = workspace.update_settings(Message::Theme(id, edit.clone()));
             let dialog = workspace.settings.0.as_ref().unwrap();
-            assert!(dialog.themes.form_open(), "{edit:?}, searched={searched}");
+            let child = dialog.theme_window.as_ref().unwrap();
+            let child_id = child.id;
+            assert_eq!(workspace.placed_dialog_owner(child_id), Some(id));
             assert_eq!(
                 serde_json::to_value(&dialog.draft.preferences).unwrap(),
                 before
             );
-            let mut ui = UserInterface::build(
+            let mut parent = UserInterface::build(
                 workspace.settings_view(id).unwrap(),
                 SIZE,
                 cache,
+                &mut renderer,
+            );
+            parent.operate(&renderer, &mut position);
+            assert_eq!(position.viewport.unwrap().1.y, parent_scroll);
+            drop(parent);
+            position.page = child.scroll.clone();
+            position.name = child.name.clone();
+            position.viewport = None;
+            let task = workspace.update_settings(Message::ThemeForm(
+                child_id,
+                theme_settings::form_window::Action::Focus,
+            ));
+            let mut ui = UserInterface::build(
+                workspace.settings_view(child_id).unwrap(),
+                Size::new(420.0, 340.0),
+                Cache::default(),
                 &mut renderer,
             );
             test_input::apply(&mut ui, &renderer, task);
@@ -341,11 +360,20 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
             );
             assert!(matches!(
                 messages.as_slice(),
-                [Desktop::Settings(Message::Theme(
-                    _,
-                    theme_settings::Edit::Name(_)
-                ))]
+                [Desktop::Settings(Message::ThemeForm(
+                    id,
+                    theme_settings::form_window::Action::Edit(theme_settings::Edit::Name(name))
+                ))] if *id == child_id && name == "x"
             ));
+            for _ in 0..8 {
+                let _ = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
+            }
+            position.viewport = None;
+            ui.operate(&renderer, &mut position);
+            assert!(
+                position.viewport.unwrap().1.y > 0.0,
+                "Tab should reveal the lower color fields"
+            );
         }
     }
 }

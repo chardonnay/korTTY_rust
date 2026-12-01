@@ -938,6 +938,7 @@ pub enum Message {
         Option<crate::snippet_analysis::store::RetentionPreview>,
     ),
     Theme(window::Id, theme_settings::Edit),
+    ThemeForm(window::Id, theme_settings::form_window::Action),
     Design(window::Id, Design),
     DesignAnimations(window::Id, bool),
     UiFontScaleStep(window::Id, bool),
@@ -1394,6 +1395,7 @@ struct Dialog {
     colors: color_settings::Editor,
     snippet_appearance: snippet_editor_settings::Editor,
     themes: theme_settings::Editor,
+    theme_window: Option<theme_settings::form_window::Window>,
     agent_design: agent_design_settings::Editor,
     agent_design_name: Option<agent_design_name::Prompt>,
     backup: backup::Editor,
@@ -1660,6 +1662,13 @@ impl Settings {
         {
             return Some(prompt.title());
         }
+        if let Some(prompt) = dialog
+            .theme_window
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            return Some(prompt.title());
+        }
         if dialog
             .agent_design_name
             .as_ref()
@@ -1729,6 +1738,12 @@ impl Workspace {
             return Some(close);
         }
         if let Some(child) = self.settings_color_for(id) {
+            return Some(window::gain_focus(child));
+        }
+        if let Some(close) = self.close_theme_form(id) {
+            return Some(close);
+        }
+        if let Some(child) = self.theme_form_for(id) {
             return Some(window::gain_focus(child));
         }
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
@@ -1832,6 +1847,10 @@ impl Workspace {
                             .or_else(|| self.highlight_rules_for_settings(id))
                             .or_else(|| self.agent_design_name_for(id))
                             .or_else(|| self.settings_color_for(id))
+                            .or_else(|| {
+                                self.theme_form_for(id)
+                                    .map(|child| self.settings_color_for(child).unwrap_or(child))
+                            })
                             .unwrap_or(id),
                     )
                 });
@@ -1887,6 +1906,7 @@ impl Workspace {
                 return if let Some(prompt) = self
                     .agent_design_name_for(id)
                     .or_else(|| self.settings_color_for(id))
+                    .or_else(|| self.theme_form_for(id))
                 {
                     window::gain_focus(prompt)
                 } else {
@@ -1894,6 +1914,7 @@ impl Workspace {
                 };
             }
             Message::AgentDesignName(id, edit) => return self.update_agent_design_name(id, edit),
+            Message::ThemeForm(id, action) => return self.update_theme_form(id, action),
             Message::CustomColor(id, event) => {
                 return self.update_settings_custom_color(id, event);
             }
@@ -2063,6 +2084,9 @@ impl Workspace {
         if let Some(child) = self.settings_color_for(id) {
             return window::gain_focus(child);
         }
+        if let Some(child) = self.theme_form_for(id) {
+            return window::gain_focus(self.settings_color_for(child).unwrap_or(child));
+        }
         if let Some(prompt) = self.agent_design_name_for(id)
             && !matches!(
                 message,
@@ -2172,8 +2196,15 @@ impl Workspace {
                 dialog.problem = None;
             }
             Message::Theme(_, edit) if dialog.section == Section::Themes => {
+                if matches!(
+                    edit,
+                    theme_settings::Edit::New
+                        | theme_settings::Edit::Modify
+                        | theme_settings::Edit::Duplicate
+                ) {
+                    return self.open_theme_form(id, edit);
+                }
                 let selected = dialog.draft.preferences.themes.selected();
-                let had_form = dialog.themes.form_open();
                 let task = dialog
                     .themes
                     .update(&mut dialog.draft.preferences.themes, edit);
@@ -2181,19 +2212,7 @@ impl Workspace {
                     dialog.colors.profile_changed();
                 }
                 dialog.problem = None;
-                let task = task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
-                if !had_form && dialog.themes.form_open() {
-                    let name =
-                        theme_settings::form_name_id(dialog.input_target(Setting::Themes, true));
-                    return task
-                        .chain(widget::operation::snap_to(
-                            dialog.page_scroll.clone(),
-                            widget::operation::RelativeOffset::START,
-                        ))
-                        .chain(widget::operation::focus(name.clone()))
-                        .chain(widget::operation::select_all(name));
-                }
-                return task;
+                return task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
             }
             Message::Export(_, edit) if dialog.section == Section::Export => {
                 if matches!(edit, export_settings::Edit::Watermark(false)) {
@@ -2860,6 +2879,9 @@ impl Workspace {
             if let Some(prompt) = &dialog.custom_color {
                 return window::gain_focus(prompt.id);
             }
+            if let Some(prompt) = &dialog.theme_window {
+                return window::gain_focus(prompt.id);
+            }
             let id = dialog.id;
             let reveal = section
                 .filter(|_| !dialog.standalone_agent_design)
@@ -2966,6 +2988,7 @@ impl Workspace {
             colors: color_settings::Editor::default(),
             snippet_appearance: snippet_editor_settings::Editor::default(),
             themes: theme_settings::Editor::default(),
+            theme_window: None,
             agent_design: agent_design_settings::Editor::default(),
             agent_design_name: None,
             backup: backup::Editor::default(),
@@ -3774,6 +3797,21 @@ impl Workspace {
             return Some(custom.view());
         }
         if let Some(prompt) = dialog
+            .theme_window
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            let content = dialog.themes.window_view(
+                prompt,
+                &dialog.draft.preferences,
+                &self.terminal_backgrounds,
+            )?;
+            let modal = self
+                .settings_color_for(id)
+                .map(|child| Desktop::Settings(Message::Focus(child)));
+            return Some(super::profile_tools::vault_modal::gate(content, modal));
+        }
+        if let Some(prompt) = dialog
             .agent_design_name
             .as_ref()
             .filter(|prompt| prompt.id == id)
@@ -4134,6 +4172,10 @@ impl Workspace {
             .map(|id| Desktop::Highlight(highlight::Message::Focus(id)))
             .or(naming_modal)
             .or_else(|| {
+                self.theme_form_for(id)
+                    .map(|child| Desktop::Settings(Message::Focus(child)))
+            })
+            .or_else(|| {
                 self.settings_color_for(id).map(|child| {
                     Desktop::Settings(Message::CustomColor(
                         child,
@@ -4171,8 +4213,12 @@ impl Workspace {
             .or_else(|| self.highlight_rules_for_settings(id))
             .or_else(|| self.agent_design_name_for(id))
             .or_else(|| self.settings_color_for(id))
+            .or_else(|| self.theme_form_for(id))
         {
             return window::gain_focus(child);
+        }
+        if let Some(close) = self.close_theme_form(id) {
+            return close;
         }
         if self.capture_settings_shortcut(id, &Key::Named(Named::Escape), Modifiers::empty()) {
             return Task::none();
@@ -5268,8 +5314,10 @@ mod tests {
 
     #[test]
     fn theme_editor_validates_drafts_and_save_updates_application_palette() {
+        use crate::connection_window::color_picker::{Edit as PaletteEdit, Target, ThemeColor};
+        use crate::connection_window::custom_color::{Change, Event};
         use crate::terminal_theme::{Rgb, Scheme};
-        use theme_settings::{Channel, Edit as ThemeEdit};
+        use theme_settings::{Edit as ThemeEdit, form_window::Action};
 
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
@@ -5277,23 +5325,74 @@ mod tests {
         let _ = workspace.update_settings(Message::OpenAt(owner, Section::Themes));
         let id = workspace.settings.0.as_ref().unwrap().id;
         assert!(workspace.settings_view(id).is_some());
-        let mut edit = |message| workspace.update_settings(Message::Theme(id, message));
-        let _ = edit(ThemeEdit::New);
-        let _ = edit(ThemeEdit::Name("My theme".into()));
-        let _ = edit(ThemeEdit::Color(Channel::Background, "invalid".into()));
-        let _ = edit(ThemeEdit::Apply);
+        let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::New));
+        let child = workspace.theme_form_for(id).unwrap();
+        assert_eq!(workspace.placed_dialog_owner(child), Some(id));
+        assert_eq!(workspace.settings.title(child), Some("New Theme"));
+        let edit = |workspace: &mut Workspace, edit| {
+            workspace.update_settings(Message::ThemeForm(child, Action::Edit(edit)))
+        };
+        let _ = edit(&mut workspace, ThemeEdit::Name("My theme".into()));
+        let _ = edit(&mut workspace, ThemeEdit::FontSize("invalid".into()));
+        let _ = edit(&mut workspace, ThemeEdit::Apply);
         let _ = workspace.save_settings_to(id, |_| panic!("an invalid theme reached persistence"));
-        assert!(workspace.settings.title(id).is_some());
+        assert!(workspace.settings.title(child).is_some());
         assert!(workspace.window_settings.themes.appearance().is_none());
-        let _ = workspace.update_settings(Message::Theme(
-            id,
-            ThemeEdit::Color(Channel::Background, "#F5F6F7".into()),
-        ));
-        let _ = workspace.update_settings(Message::Theme(
-            id,
-            ThemeEdit::Color(Channel::Foreground, "#202122".into()),
-        ));
-        let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::Apply));
+        let _ = edit(&mut workspace, ThemeEdit::FontSize("16".into()));
+        let palette = |workspace: &mut Workspace, edit| {
+            workspace.update_settings(Message::ThemeForm(child, Action::Palette(edit)))
+        };
+        let background = Target::Theme(ThemeColor::Background);
+        for keep in [false, true] {
+            let _ = palette(&mut workspace, PaletteEdit::Open(background, None));
+            let _ = palette(&mut workspace, PaletteEdit::Custom);
+            let custom = workspace.settings_color_for(child).unwrap();
+            assert_eq!(workspace.placed_dialog_owner(custom), Some(child));
+            let _ = workspace.update_settings(Message::CustomColor(
+                custom,
+                Event::Change(Change::Hex("#F5F6F7".into())),
+            ));
+            let _ = workspace.update_settings(Message::Cancel(child));
+            assert_eq!(workspace.settings_color_for(child), Some(custom));
+            let _ = workspace.update_settings(Message::CustomColor(
+                custom,
+                if keep {
+                    Event::Apply { remember: true }
+                } else {
+                    Event::Cancel
+                },
+            ));
+            let dialog = workspace.settings.0.as_ref().unwrap();
+            assert_eq!(
+                dialog.themes.form_color(ThemeColor::Background),
+                Some(if keep {
+                    Rgb::from_hex(0xF5F6F7)
+                } else {
+                    Scheme::default().background
+                })
+            );
+            assert_eq!(workspace.settings_color_for(child), None);
+        }
+        for (channel, rgb) in [
+            (ThemeColor::Text, 0x202122),
+            (ThemeColor::AgentAccent, 0xAA88CC),
+        ] {
+            let _ = palette(
+                &mut workspace,
+                PaletteEdit::Open(Target::Theme(channel), None),
+            );
+            let _ = palette(
+                &mut workspace,
+                PaletteEdit::Select(Some(Rgb::from_hex(rgb))),
+            );
+        }
+        let _ = palette(
+            &mut workspace,
+            PaletteEdit::Open(Target::Theme(ThemeColor::AgentAccent), None),
+        );
+        let _ = palette(&mut workspace, PaletteEdit::Select(None));
+        let _ = edit(&mut workspace, ThemeEdit::Apply);
+        assert!(workspace.settings.title(child).is_none());
         let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::ApplyFont(true)));
         assert!(workspace.window_settings.themes.appearance().is_none());
 
@@ -5310,9 +5409,17 @@ mod tests {
         let scheme = Scheme {
             foreground: Rgb::from_hex(0x202122),
             background: Rgb::from_hex(0xF5F6F7),
+            font_size: 16,
             ..Scheme::default()
         };
         assert_eq!(persisted.themes.appearance(), Some(scheme));
+        assert_eq!(
+            persisted
+                .themes
+                .agent_panel_colors(persisted.themes.selected().unwrap())
+                .unwrap_or_default()[4],
+            None
+        );
         assert!(persisted.themes.apply_font);
         let palette = workspace.window_theme(owner).palette();
         assert_eq!(palette.background, scheme.background.color());
@@ -6186,15 +6293,16 @@ mod tests {
         let _ = workspace.update_settings(Message::FontSize(id, edited_font_size));
         let _ = workspace.update_settings(Message::Section(id, Section::Themes));
         let _ = workspace.update_settings(Message::Theme(id, theme_settings::Edit::New));
+        let theme = workspace.theme_form_for(id).unwrap();
 
-        let type_and_escape = |workspace: &mut Workspace| {
+        let type_and_escape = |workspace: &mut Workspace, window| {
             let dialog = workspace.settings.0.as_mut().unwrap();
-            dialog.revealed = Some(if dialog.section == Section::Themes {
-                Setting::Themes
+            let target = if window == theme {
+                dialog.theme_window.as_ref().unwrap().name.clone()
             } else {
-                Setting::FontSize
-            });
-            let target = dialog.revealed_input.clone();
+                dialog.revealed = Some(Setting::FontSize);
+                dialog.revealed_input.clone()
+            };
             let key_press = |key: Key, text: Option<&str>| {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     modified_key: key.clone(),
@@ -6208,7 +6316,7 @@ mod tests {
             };
             let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
             let mut interface = UserInterface::build(
-                workspace.settings_view(id).unwrap(),
+                workspace.settings_view(window).unwrap(),
                 Size::new(800.0, 550.0),
                 Cache::default(),
                 &mut renderer,
@@ -6229,11 +6337,11 @@ mod tests {
             messages
         };
 
-        let messages = type_and_escape(&mut workspace);
+        let messages = type_and_escape(&mut workspace, theme);
         assert!(matches!(messages.as_slice(),
-                [Desktop::Settings(Message::Theme(theme, theme_settings::Edit::Name(name))),
-                    Desktop::Settings(Message::Escape(escape))]
-                if *theme == id && *escape == id && name == "x"));
+                [Desktop::Settings(Message::ThemeForm(field, theme_settings::form_window::Action::Edit(theme_settings::Edit::Name(name)))),
+                    Desktop::Settings(Message::ThemeForm(escape, theme_settings::form_window::Action::Edit(theme_settings::Edit::Cancel)))]
+                if *field == theme && *escape == theme && name == "x"));
         for message in messages {
             let _ = workspace.update(message);
         }
@@ -6242,7 +6350,7 @@ mod tests {
         assert_eq!(dialog.draft.preferences.terminal_font, edited_font_size);
 
         let _ = workspace.update_settings(Message::Section(id, Section::Font));
-        let messages = type_and_escape(&mut workspace);
+        let messages = type_and_escape(&mut workspace, id);
         assert!(matches!(messages.as_slice(),
                 [Desktop::Settings(Message::FontSizeInput(font, _)),
                     Desktop::Settings(Message::Escape(escape))]

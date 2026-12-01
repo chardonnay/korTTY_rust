@@ -35,9 +35,55 @@ pub(crate) enum Target {
     SnippetBackground,
     SnippetCursor,
     Terminal(TerminalColor),
+    Theme(ThemeColor),
 }
 
-const TARGET_COUNT: usize = 8 + TerminalColor::COUNT;
+const TARGET_COUNT: usize = 8 + TerminalColor::COUNT + ThemeColor::ALL.len();
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ThemeColor {
+    Text,
+    Background,
+    Cursor,
+    AgentBackground,
+    AgentBorder,
+    AgentText,
+    AgentMutedText,
+    AgentAccent,
+    AgentError,
+}
+
+impl ThemeColor {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Text,
+        Self::Background,
+        Self::Cursor,
+        Self::AgentBackground,
+        Self::AgentBorder,
+        Self::AgentText,
+        Self::AgentMutedText,
+        Self::AgentAccent,
+        Self::AgentError,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text Color",
+            Self::Background => "Background",
+            Self::Cursor => "Cursor",
+            Self::AgentBackground => "Agent background",
+            Self::AgentBorder => "Agent border",
+            Self::AgentText => "Agent text",
+            Self::AgentMutedText => "Agent muted text",
+            Self::AgentAccent => "Agent accent",
+            Self::AgentError => "Agent error/cancel",
+        }
+    }
+
+    pub(crate) fn agent_index(self) -> Option<usize> {
+        (self as usize).checked_sub(Self::AgentBackground as usize)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct AnsiSlot(u8);
@@ -103,6 +149,7 @@ impl Target {
             Self::SnippetBackground => 6,
             Self::SnippetCursor => 7,
             Self::Terminal(channel) => 8 + channel.index(),
+            Self::Theme(channel) => 8 + TerminalColor::COUNT + channel as usize,
         }
     }
 
@@ -123,6 +170,7 @@ impl Target {
             }
             Self::Terminal(TerminalColor::Selection) => "Selection color",
             Self::Terminal(TerminalColor::Ansi(slot)) => slot.label(),
+            Self::Theme(channel) => channel.label(),
         }
     }
 
@@ -138,7 +186,7 @@ impl Target {
                 | Self::SnippetForeground
                 | Self::SnippetBackground
                 | Self::SnippetCursor
-        )
+        ) || matches!(self, Self::Theme(channel) if channel.agent_index().is_some())
     }
 
     pub(super) fn allows_opacity(self) -> bool {
@@ -153,6 +201,7 @@ impl Target {
                 | Self::SnippetBackground
                 | Self::SnippetCursor
                 | Self::Terminal(_)
+                | Self::Theme(_)
         )
     }
 }
@@ -318,8 +367,14 @@ impl Picker {
         inherited: Option<Rgb>,
         enabled: bool,
     ) -> Element<'_, Edit> {
-        let current = color.map_or_else(|| "Inherit".to_owned(), |color| color.to_string());
         let swatch = color.or(inherited);
+        let theme_color = matches!(target, Target::Theme(_));
+        let displayed = if theme_color { swatch } else { color };
+        let current = match displayed {
+            None => "Inherit".to_owned(),
+            Some(color) if theme_color && color == Rgb::from_hex(0xFFFFFF) => "White".to_owned(),
+            Some(color) => color.to_string(),
+        };
         let compact = matches!(target, Target::Terminal(TerminalColor::Ansi(_)));
         let palette = self
             .open
@@ -333,11 +388,17 @@ impl Picker {
         let mut node = accessibility::named(Role::ComboBox, target.label());
         node.set_value(&current);
         node.set_expanded(palette.is_some());
+        let value = text(current).size(13).width(Length::Fill);
+        let value = if theme_color {
+            value.font(dialog_design::ui_font(iced::font::Weight::Normal))
+        } else {
+            value
+        };
         let trigger = accessibility::keyboard_press(
             button(
                 row![
                     swatch.map(|color| swatch_with_state(color, enabled)),
-                    (!compact).then(|| text(current).size(13).width(Length::Fill)),
+                    (!compact).then_some(value),
                     text("▾").size(13),
                 ]
                 .spacing(if compact { 3 } else { 6 })
@@ -346,12 +407,20 @@ impl Picker {
             .padding(if compact { [5, 4] } else { [5, 8] })
             .width(if compact {
                 40
+            } else if theme_color {
+                142
             } else if target.scrolls() {
                 150
             } else {
                 122
             })
-            .style(dialog_design::secondary_button)
+            .style(move |theme, status| {
+                if theme_color {
+                    dialog_design::form_button(theme, status)
+                } else {
+                    dialog_design::secondary_button(theme, status)
+                }
+            })
             .on_press_maybe(press.clone())
             .into(),
             target.trigger_node(),

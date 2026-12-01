@@ -5,7 +5,9 @@ use iced::advanced::text::{self as layout_text, Paragraph as _};
 use iced::theme::Base as _;
 use iced::{
     Alignment, Color, Element, Font, Length, Pixels, Size, Theme, border,
-    widget::{button, checkbox, column, container, radio, row, rule, stack, text, text_input},
+    widget::{
+        button, checkbox, column, container, pick_list, radio, row, rule, stack, text, text_input,
+    },
 };
 use iced_tiny_skia::font_scale::Paragraph;
 
@@ -276,6 +278,39 @@ pub(crate) fn secondary_button(theme: &Theme, status: button::Status) -> button:
         } else {
             theme.palette().text
         };
+    }
+    style
+}
+
+pub(crate) fn form_button(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = secondary_button(theme, status);
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        style.background = Some(
+            match status {
+                button::Status::Active => colors.step,
+                button::Status::Hovered | button::Status::Pressed => colors.hover,
+                button::Status::Disabled => colors.inactive,
+            }
+            .into(),
+        );
+        style.border = border::rounded(4).width(1).color(colors.outline);
+        style.text_color = if status == button::Status::Disabled {
+            theme.palette().text.scale_alpha(0.42)
+        } else {
+            theme.palette().text
+        };
+    }
+    style
+}
+
+pub(crate) fn form_select(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
+    let mut style = pick_list::default(theme, status);
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        style.background = colors.surface.into();
+        style.border.radius = 4.0.into();
+        if status == pick_list::Status::Active {
+            style.border.color = colors.outline;
+        }
     }
     style
 }

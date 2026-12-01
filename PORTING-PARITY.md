@@ -37199,3 +37199,66 @@ Fedora ARM64 passed the same 154 Settings tests with zero failures and
 ignores. Development cleanup removed 3.9 GiB. The private run directory
 and its mounts were removed.
 [Fedora source and binary identity](target/verification/20261201-settings-themes/fedora-arm64/source.json) · [Fedora build and tests](target/verification/20261201-settings-themes/fedora-arm64/build-and-tests.log) · [Fedora cleanup](target/verification/20261201-settings-themes/fedora-arm64/cleanup.log)
+
+## December 1 owned theme editor
+
+The packaged v2.26.0 New Theme form measured 520 × 740 on Apple
+Silicon. The Rust form opens separately at the same default client
+size, focuses Name and keeps Save and Cancel outside its scrollable
+fields. The primary field order follows Java. The live preview and
+image preparation follow the Agent swatches. The shared palettes offer
+presets, custom RGB and inherited Agent colors. The inventory and labels
+use the UI font, with Primer Light row spacing and selection styling.
+[Java Normal form](target/verification/20261201-settings-themes/java-normal/new-theme.png) · [Java Primer Light form](target/verification/20261201-settings-themes/java-light/new-theme.png) · [Rust Primer Light form](target/verification/20261201-theme-editor/mac-light-edit-restart.png)
+
+The Apple Silicon fixture changed the default font size to 15 and the
+background to cyan. Saving the child updated the theme preview in
+Settings while the profile still contained no custom themes. Settings
+Save persisted the new record and Edit reloaded it after restart.
+Duplicate selected the proposed name. Escape discarded the duplicate.
+At a remembered 420 × 340 client size, the Normal form kept both actions
+visible while scrolled to the bottom. Saving the child and canceling
+Settings left the compact profile's saved theme list empty.
+[Draft before Settings Save](target/verification/20261201-theme-editor/mac-light-staged.png) · [Duplicate](target/verification/20261201-theme-editor/mac-light-duplicate.png) · [Compact footer](target/verification/20261201-theme-editor/mac-compact-footer.png)
+
+Apple Silicon passed formatting, strict application Clippy and all 154
+Settings tests on the final source. Eight Tab presses in the 420 × 340
+form revealed Agent border and kept both footer actions visible. The final
+native fixture exited normally and the private directories were removed.
+[Source and profile results](target/verification/20261201-theme-editor/mac-source-and-settings.json) · [Apple Silicon checks](target/verification/20261201-theme-editor/mac-keyboard.log) · [Keyboard reveal](target/verification/20261201-theme-editor/mac-keyboard-reveal.png) · [Apple Silicon cleanup](target/verification/20261201-theme-editor/mac-cleanup.log)
+
+Fedora ARM64 exercised the editor in private X11 and Mutter Wayland
+sessions. On both, the font-size step and cyan swatch updated the new
+theme. The profile remained unchanged until Settings Save. The X11
+session reopened Edit with the saved name, size and color.
+[X11 palette](target/verification/20261201-theme-editor/x11-palette.png) · [Wayland draft](target/verification/20261201-theme-editor/wayland-edited.png) · [X11 reopened editor](target/verification/20261201-theme-editor/x11-reopened-edit.png)
+
+Fedora ARM64 passed all 154 Settings tests after the presentation update.
+The aligned form kept the Agent labels on one line on both backends and
+reopened with the saved name, color and font size. The final keyboard
+build scrolled a 420 × 340 form to reveal the focused Agent border swatch
+on both X11 and Wayland while keeping the footer visible. Cleanup removed
+4.0 GiB of development files, the private run directory and its mounts.
+[X11 after restart](target/verification/20261201-theme-editor/x11-aligned-edit.png) · [Wayland after restart](target/verification/20261201-theme-editor/wayland-aligned-edit.png) · [X11 keyboard reveal](target/verification/20261201-theme-editor/x11-keyboard-reveal.png) · [Wayland keyboard reveal](target/verification/20261201-theme-editor/wayland-keyboard-reveal.png) · [Updated sources](target/verification/20261201-theme-editor/fedora-keyboard-update.log) · [Fedora test log](target/verification/20261201-theme-editor/fedora-build-and-tests.log) · [Fedora cleanup](target/verification/20261201-theme-editor/fedora-cleanup.log)
+
+The initial Windows ARM64 desktop run at 125% scaling staged a new
+theme with a cyan background and 15-point font, then persisted it with
+Settings Save. The Settings suite passed 154 tests at that stage. Win32
+reported a missing native owner on the editor, so the follow-up allows a
+dialog to own another dialog and tracks each input lock independently.
+Windows ARM64 passed all five focused Win32 tests on the corrected
+source, including the three-level ownership and release regression.
+Strict Clippy passed for the windowing crate.
+[Windows Settings build and tests](target/verification/20261201-theme-editor/windows-build-and-tests.log) · [Win32 ownership checks](target/verification/20261201-theme-editor/windows-ownership-checks.log)
+
+The final Windows ARM64 desktop build restored the saved theme and
+reported the immediate native owner at every level from the main window
+through Settings, Edit Theme and Custom Theme Color. With the custom
+dialog open, the three owners had input disabled. Closing each dialog
+enabled its direct owner while the outer owner remained blocked. The
+420 × 340 compact form measured 525 × 425 device pixels at 125% scaling.
+Eight Tab presses revealed Agent border and kept both footer actions
+visible. Cancel kept the compact profile's custom theme catalog empty.
+Cleanup removed 6.0 GiB of development files, the private run directory
+and the interactive scheduled task.
+[Native owner and input results](target/verification/20261201-theme-editor/windows-native-results.json) · [Saved theme and palette](target/verification/20261201-theme-editor/windows-final-palette.png) · [Compact keyboard reveal](target/verification/20261201-theme-editor/windows-compact-keyboard-reveal.png) · [Windows cleanup](target/verification/20261201-theme-editor/windows-cleanup.log)

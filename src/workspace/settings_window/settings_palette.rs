@@ -10,6 +10,7 @@ use super::{Desktop, Dialog, DialogKind, Message, Section, Workspace, snippet_ed
 
 pub(super) struct CustomColor {
     pub(super) id: window::Id,
+    owner: window::Id,
     editor: custom_color::Editor,
 }
 
@@ -29,6 +30,7 @@ impl CustomColor {
             }
             color_picker::Target::Terminal(TerminalColor::Selection) => "Custom Selection Color",
             color_picker::Target::Terminal(TerminalColor::Ansi(_)) => "Custom ANSI Color",
+            color_picker::Target::Theme(_) => "Custom Theme Color",
             _ => "Custom Watermark Color",
         }
     }
@@ -118,12 +120,8 @@ impl Dialog {
 
 impl Workspace {
     pub(super) fn settings_color_for(&self, owner: window::Id) -> Option<window::Id> {
-        let dialog = self
-            .settings
-            .0
-            .as_ref()
-            .filter(|dialog| dialog.id == owner)?;
-        Some(dialog.custom_color.as_ref()?.id)
+        let prompt = self.settings.0.as_ref()?.custom_color.as_ref()?;
+        (prompt.owner == owner).then_some(prompt.id)
     }
 
     pub(super) fn update_settings_palette(
@@ -157,26 +155,7 @@ impl Workspace {
             if active != target {
                 return Task::none();
             }
-            let size = Size::new(572.0, 294.0);
-            let (id, opened) = self.open_owned_placed_dialog(
-                owner,
-                kind,
-                window::Settings {
-                    size,
-                    min_size: Some(size),
-                    resizable: false,
-                    exit_on_close_request: false,
-                    ..window::Settings::default()
-                },
-                None,
-            );
-            if let Some(dialog) = self.settings.dialog_mut(owner) {
-                dialog.custom_color = Some(CustomColor {
-                    id,
-                    editor: custom_color::Editor::new(target, current),
-                });
-            }
-            return opened;
+            return self.open_settings_custom_color(owner, kind, target, current);
         }
         let focus = dialog.palette.focus(&edit);
         if let Some((active, color)) = dialog.palette.update(edit)
@@ -185,6 +164,82 @@ impl Workspace {
             dialog.select_color(target, color);
         }
         focus
+    }
+
+    pub(super) fn update_theme_palette(
+        &mut self,
+        owner: window::Id,
+        edit: color_picker::Edit,
+    ) -> Task<Desktop> {
+        use color_picker::{Edit, Target};
+        let Some(dialog) = self.settings.0.as_mut() else {
+            return Task::none();
+        };
+        let Some(prompt) = dialog
+            .theme_window
+            .as_mut()
+            .filter(|prompt| prompt.id == owner)
+        else {
+            return Task::none();
+        };
+        let Some(Target::Theme(channel)) = (match edit {
+            Edit::Open(target, _) => Some(target),
+            _ => prompt.palette.active_target(),
+        }) else {
+            return Task::none();
+        };
+        let Some(color) = dialog.themes.form_color(channel) else {
+            return Task::none();
+        };
+        let target = Target::Theme(channel);
+        let edit = match edit {
+            Edit::Open(_, _) => Edit::Open(target, Some(color)),
+            Edit::Custom => {
+                prompt.palette.close();
+                return self.open_settings_custom_color(
+                    owner,
+                    DialogKind::ThemeColor,
+                    target,
+                    Some(color),
+                );
+            }
+            edit => edit,
+        };
+        let focus = prompt.palette.focus(&edit);
+        if let Some((_, color)) = prompt.palette.update(edit) {
+            dialog.themes.select_form_color(channel, color);
+        }
+        focus
+    }
+
+    fn open_settings_custom_color(
+        &mut self,
+        owner: window::Id,
+        kind: DialogKind,
+        target: color_picker::Target,
+        current: Option<Rgb>,
+    ) -> Task<Desktop> {
+        let size = Size::new(572.0, 294.0);
+        let (id, opened) = self.open_owned_placed_dialog(
+            owner,
+            kind,
+            window::Settings {
+                size,
+                min_size: Some(size),
+                resizable: false,
+                exit_on_close_request: false,
+                ..window::Settings::default()
+            },
+            None,
+        );
+        if let Some(dialog) = self.settings.0.as_mut() {
+            dialog.custom_color = Some(CustomColor {
+                id,
+                owner,
+                editor: custom_color::Editor::new(target, current),
+            });
+        }
+        opened
     }
 
     pub(super) fn update_settings_custom_color(
@@ -215,10 +270,23 @@ impl Workspace {
                     return Task::none();
                 };
                 let target = prompt.editor.target();
-                if remember {
-                    dialog.palette.save_custom(target, color);
+                if let color_picker::Target::Theme(channel) = target {
+                    if let Some(theme) = dialog
+                        .theme_window
+                        .as_mut()
+                        .filter(|theme| theme.id == prompt.owner)
+                    {
+                        if remember {
+                            theme.palette.save_custom(target, color);
+                        }
+                        dialog.themes.select_form_color(channel, Some(color));
+                    }
+                } else {
+                    if remember {
+                        dialog.palette.save_custom(target, color);
+                    }
+                    dialog.select_color(target, Some(color));
                 }
-                dialog.select_color(target, Some(color));
             }
             Event::Cancel => {}
         }
@@ -231,9 +299,14 @@ impl Workspace {
             .custom_color
             .as_ref()
             .filter(|prompt| prompt.id == id)?;
-        let focus = dialog.palette.focus_trigger(prompt.editor.target());
+        let owner = prompt.owner;
+        let palette = dialog
+            .theme_window
+            .as_ref()
+            .filter(|theme| theme.id == owner)
+            .map_or(&dialog.palette, |theme| &theme.palette);
+        let focus = palette.focus_trigger(prompt.editor.target());
         dialog.custom_color = None;
-        let owner = dialog.id;
         Some(self.close_placed_dialog_and_focus(id, owner).chain(focus))
     }
 }
