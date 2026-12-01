@@ -41,6 +41,55 @@ const MAX_RUN_OUTPUT_STORAGE_BYTES: usize = 2 * 1024 * 1024;
 /// Opaque name component for a recording stored beside the scheduler profile.
 pub type JournalRecording = [u8; 16];
 
+/// Maximum number of saved SSH connections in an ordinary job.
+pub const MAX_JOB_TARGETS: usize = 8;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetRecording {
+    pub profile: u64,
+    pub name: JournalRecording,
+}
+
+/// Replay files published by one firing. The single-file variant preserves
+/// the existing on-disk representation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum RunRecordings {
+    Single(JournalRecording),
+    Targets(Vec<TargetRecording>),
+}
+
+impl RunRecordings {
+    fn names(&self) -> impl Iterator<Item = JournalRecording> + '_ {
+        let (single, targets) = match self {
+            Self::Single(name) => (Some(*name), &[][..]),
+            Self::Targets(targets) => (None, targets.as_slice()),
+        };
+        single
+            .into_iter()
+            .chain(targets.iter().map(|item| item.name))
+    }
+
+    fn valid_for(&self, record: &RunRecord) -> bool {
+        match self {
+            Self::Single(_) => true,
+            Self::Targets(targets) => {
+                let mut profiles = HashSet::new();
+                let mut names = HashSet::new();
+                record.counted_as_run
+                    && record.blockers.is_empty()
+                    && (1..=MAX_JOB_TARGETS).contains(&targets.len())
+                    && targets.iter().all(|item| {
+                        item.profile != 0
+                            && profiles.insert(item.profile)
+                            && names.insert(item.name)
+                    })
+            }
+        }
+    }
+}
+
 /// Masked, display-safe output retained for a finished run.
 #[derive(Clone, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -163,7 +212,7 @@ pub struct FinishedRunMetadata<'a> {
     pub details: &'a [(RunId, String)],
     /// Optional masked output. Text can expire before its corresponding run.
     pub output: &'a [(RunId, RunOutput)],
-    pub recordings: &'a [(RunId, JournalRecording)],
+    pub recordings: &'a [(RunId, RunRecordings)],
     pub session_journals: &'a [(RunId, &'a [String])],
     pub swarm_reports: &'a [(RunId, SwarmReport)],
     pub swarm_chat_origins: &'a [(RunId, SwarmChatOrigin)],
@@ -308,7 +357,7 @@ struct StoreData {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     journal_output: BTreeMap<RunId, StoredRunOutput>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    journal_recordings: BTreeMap<RunId, JournalRecording>,
+    journal_recordings: BTreeMap<RunId, RunRecordings>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     session_journals: BTreeMap<RunId, Vec<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -580,7 +629,28 @@ impl SchedulerStore {
 
     /// Identifies the recording attached to a retained run.
     pub fn journal_recording(&self, id: RunId) -> Option<JournalRecording> {
-        self.data.journal_recordings.get(&id).copied()
+        match self.data.journal_recordings.get(&id)? {
+            RunRecordings::Single(name) => Some(*name),
+            RunRecordings::Targets(_) => None,
+        }
+    }
+
+    pub fn journal_target_recordings(&self, id: RunId) -> &[TargetRecording] {
+        match self.data.journal_recordings.get(&id) {
+            Some(RunRecordings::Targets(targets)) => targets,
+            _ => &[],
+        }
+    }
+
+    pub fn journal_recording_names(
+        &self,
+        id: RunId,
+    ) -> impl Iterator<Item = JournalRecording> + '_ {
+        self.data
+            .journal_recordings
+            .get(&id)
+            .into_iter()
+            .flat_map(RunRecordings::names)
     }
 
     /// Identifies the native per-target Session Journals attached to a retained run.
@@ -665,7 +735,7 @@ impl SchedulerStore {
         self.data
             .journal_recordings
             .iter()
-            .map(|(&id, &name)| (id, name))
+            .flat_map(|(&id, recordings)| recordings.names().map(move |name| (id, name)))
     }
 
     /// Builds a scheduler using execution data supplied by the caller.
@@ -786,12 +856,16 @@ impl SchedulerStore {
         swarm_reports: &[(RunId, SwarmReport)],
         chat_origins: &[(RunId, SwarmChatOrigin)],
     ) -> Result<(), StoreError> {
+        let recordings: Vec<_> = recordings
+            .iter()
+            .map(|&(id, name)| (id, RunRecordings::Single(name)))
+            .collect();
         self.commit_finished_runs(
             graph,
             records,
             FinishedRunMetadata {
                 details,
-                recordings,
+                recordings: &recordings,
                 swarm_reports,
                 swarm_chat_origins: chat_origins,
                 ..FinishedRunMetadata::default()
@@ -906,14 +980,17 @@ impl SchedulerStore {
             }
         }
         next.stage_output(metadata.output, &indices)?;
-        for &(id, recording) in metadata.recordings {
-            if !indices.contains_key(&id) {
+        for (id, recording) in metadata.recordings {
+            let Some(&index) = indices.get(id) else {
+                return Err(StoreError::InvalidRecord);
+            };
+            if !recording.valid_for(&next.journal[index]) {
                 return Err(StoreError::InvalidRecord);
             }
-            if let Some(previous) = next.journal_recordings.insert(id, recording)
-                && previous != recording
+            if let Some(previous) = next.journal_recordings.insert(*id, recording.clone())
+                && previous != *recording
             {
-                return Err(StoreError::ConflictingRecord(id));
+                return Err(StoreError::ConflictingRecord(*id));
             }
         }
         self.stage_session_journals(&mut next, records, metadata.session_journals)?;
@@ -1306,10 +1383,11 @@ impl StoreData {
                         .is_some_and(|output| !output.valid() || output.receipt() != stored.receipt)
             })
             || self.run_output_storage_bytes() > MAX_RUN_OUTPUT_STORAGE_BYTES
-            || self
-                .journal_recordings
-                .keys()
-                .any(|id| !known.contains_key(id))
+            || self.journal_recordings.iter().any(|(id, recordings)| {
+                !known
+                    .get(id)
+                    .is_some_and(|record| recordings.valid_for(record))
+            })
             || self.session_journals.iter().any(|(run, ids)| {
                 !known
                     .get(run)

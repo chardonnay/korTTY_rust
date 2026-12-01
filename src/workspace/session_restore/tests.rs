@@ -451,6 +451,152 @@ fn closing_a_window_preserves_its_tabs_but_closing_the_last_tab_clears_recovery(
 }
 
 #[test]
+fn quitting_preserves_local_file_tabs_after_the_close_review() -> io::Result<()> {
+    local_file_tabs_survive_close(true)
+}
+
+#[test]
+fn closing_the_last_window_preserves_local_file_tabs_after_the_close_review() -> io::Result<()> {
+    local_file_tabs_survive_close(false)
+}
+
+fn local_file_tabs_survive_close(quit: bool) -> io::Result<()> {
+    use crate::editor_window::{Message as Editor, ReviewChoice};
+    use crate::profile::LocalFileTool;
+    use crate::workspace::project_access::local_files::Message as File;
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced::widget::text_editor::{Action, Edit, Motion};
+
+    fn finish_file_task(
+        workspace: &mut Workspace,
+        task: Task<WorkspaceMessage>,
+    ) -> Task<WorkspaceMessage> {
+        let mut actions = iced_runtime::task::into_stream(task).expect("file operation");
+        while let Some(action) = block_on(actions.next()) {
+            if let iced_runtime::Action::Output(message @ WorkspaceMessage::ProjectFile(..)) =
+                action
+            {
+                return workspace.update(message);
+            }
+        }
+        panic!("file operation did not complete");
+    }
+
+    for choice in [None, Some(ReviewChoice::Save), Some(ReviewChoice::Discard)] {
+        let scratch = Scratch::new()?;
+        let path = scratch.0.join("draft.txt");
+        fs::write(&path, "original\n")?;
+        let mut layout = single(13);
+        layout.windows[0].tabs.push(PaneLayout::LocalFile {
+            path: path.clone(),
+            tool: LocalFileTool::Editor,
+        });
+        layout.windows[0].tab_titles.insert(0, "Terminal".into());
+        layout.windows[0].tab_titles.insert(1, "Notes".into());
+        if quit {
+            layout.windows.push(single(19).windows.remove(0));
+        }
+        let windows = layout.windows.len();
+        let store = scratch.open()?;
+        store.save_mode(RestoreMode::Auto)?;
+        store.write(Some(&written(layout)))?;
+        let mut workspace = Workspace {
+            session_restore: Restore::load_from(store, None, false)?,
+            ..Workspace::default()
+        };
+        workspace.window_settings.startup.use_fixed_geometry = true;
+        workspace.window_settings.startup.remember_dashboard = false;
+        let (owner, _) = workspace.startup_session_window();
+        let terminal = workspace.windows[&owner].active_tab_id().unwrap();
+        let editor = workspace.hosted_tools_in(owner)[0];
+        let load = workspace.update(WorkspaceMessage::SelectTab(owner, editor.id));
+        let _ = finish_file_task(&mut workspace, load);
+        let send = |message| WorkspaceMessage::ProjectFile(editor.instance, File::Editor(message));
+        if choice.is_some() {
+            let _ = workspace.update(send(Editor::Edit(Action::Move(Motion::DocumentStart))));
+            let _ = workspace.update(send(Editor::Edit(Action::Edit(Edit::Insert('!')))));
+            assert!(workspace.project_file_needs_close(editor.instance));
+        }
+        let _ = workspace.update(WorkspaceMessage::SelectTab(owner, terminal));
+        let (expected, _) = workspace.capture_session_layout().unwrap();
+        let request_close = |workspace: &mut Workspace| {
+            if quit {
+                workspace.quit()
+            } else {
+                workspace.update(WorkspaceMessage::Window(
+                    owner,
+                    window::Event::CloseRequested,
+                ))
+            }
+        };
+        let mut task = request_close(&mut workspace);
+        if let Some(choice) = choice {
+            assert_eq!(
+                workspace.hosted_close_prompt(owner).map(|tool| tool.id),
+                Some(editor.id)
+            );
+            let _ = workspace.update(send(Editor::ReviewChoice(1, ReviewChoice::KeepEditing)));
+            assert!(!workspace.exiting);
+            assert!(workspace.windows.contains_key(&owner));
+            assert!(!workspace.hosted_close_locks(editor.instance));
+            assert!(workspace.project_file_needs_close(editor.instance));
+            assert_eq!(fs::read_to_string(&path)?, "original\n");
+            let _ = workspace.update(WorkspaceMessage::SelectTab(owner, terminal));
+            let _ = request_close(&mut workspace);
+            task = workspace.update(send(Editor::ReviewChoice(2, choice)));
+            if matches!(choice, ReviewChoice::Save) {
+                task = finish_file_task(&mut workspace, task);
+            }
+        }
+        if workspace.exit_placement_pending {
+            task = workspace.update(WorkspaceMessage::ExitPlacementChecked(vec![]));
+        }
+        assert!(workspace.exiting);
+        if !quit {
+            assert!(!workspace.windows.contains_key(&owner));
+            assert!(!workspace.project_files.contains_key(&editor.instance));
+        }
+        let mut actions = iced_runtime::task::into_stream(task).expect("quit task");
+        let mut ready = false;
+        while let Some(action) = block_on(actions.next()) {
+            ready |= matches!(
+                action,
+                iced_runtime::Action::Output(WorkspaceMessage::ExitReady)
+            );
+        }
+        assert!(ready);
+        assert_eq!(
+            fs::read_to_string(&path)?,
+            if matches!(choice, Some(ReviewChoice::Save)) {
+                "!original\n"
+            } else {
+                "original\n"
+            }
+        );
+        let store = scratch.open()?;
+        let snapshot = store.previous()?.unwrap();
+        assert!(snapshot.clean_exit);
+        assert_eq!(snapshot.layout, expected);
+
+        let mut reopened = Workspace {
+            session_restore: Restore::load_from(store, None, false)?,
+            ..Workspace::default()
+        };
+        let (owner, _) = reopened.startup_session_window();
+        assert_eq!(reopened.windows.len(), windows);
+        assert_eq!(reopened.hosted_tools_in(owner).len(), 1);
+        assert_eq!(reopened.capture_session_layout(), Some((expected, None)));
+        reopened
+            .session_restore
+            .finish(None, None)
+            .unwrap()
+            .recv_blocking()
+            .unwrap();
+    }
+    Ok(())
+}
+
+#[test]
 fn a_pending_recovery_checkpoint_is_still_taken_during_scheduler_drain() -> io::Result<()> {
     let scratch = Scratch::new()?;
     let store = scratch.open()?;

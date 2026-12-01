@@ -974,7 +974,7 @@ impl Fixture {
                 &policy.server_access,
                 |_, _, _| Err("unexpected credential prompt"),
             );
-            batch::run(request, None, &policy, saved, Ok(None), || {
+            batch::run(request, None, None, &policy, saved, Ok(None), || {
                 Ok(self.trust.clone())
             })
         };

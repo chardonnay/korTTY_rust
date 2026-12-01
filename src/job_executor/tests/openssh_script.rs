@@ -91,6 +91,10 @@ struct Sshd {
 
 impl Sshd {
     fn new() -> Self {
+        Self::with_log_level("DEBUG2")
+    }
+
+    fn with_log_level(log_level: &str) -> Self {
         let profile = Profile::new();
         let host = profile.0.join("host");
         let user_key = profile.0.join("user");
@@ -128,7 +132,7 @@ impl Sshd {
             format!(
                 "HostKey {}\n{authorized}AllowUsers {user}\n\
              PasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
-             UsePAM no\nStrictModes yes\nLogLevel DEBUG2\nPrintMotd no\nPrintLastLog no\nPermitTTY yes\nSubsystem sftp internal-sftp\n",
+             UsePAM no\nStrictModes yes\nLogLevel {log_level}\nPrintMotd no\nPrintLastLog no\nPermitTTY yes\nSubsystem sftp internal-sftp\n",
                 quote_path(&host),
             ),
         )
@@ -757,10 +761,181 @@ fn openssh_scheduled_privileged_binary_transfer_checks_creation_and_reviewed_rep
 
 #[test]
 #[ignore = "requires installed OpenSSH sshd and ssh-keygen and a local account"]
-fn openssh_scheduled_batch_runs_in_order_and_aggregates_failed_and_unpinned_targets() {
+fn openssh_scheduled_batch_reopens_each_target_recording_and_journal() {
+    use kortty_jobs::{Job, JobGraph, RunRecordings, SchedulerStore};
+
+    use crate::scheduler_window::Page;
+    use crate::session_journal::automation::{Caps, CaptureSettings, Kind, Options, Run};
+
     let first = Sshd::new();
+    let second = Sshd::new();
+    let root = &first.profile.0;
+    let (_, request, connections) = scheduled_batch(
+        root,
+        &[&first, &second],
+        r#"test -t 1 || exit 81; printf 'Recorded port %s\n' "${SSH_CONNECTION##* }""#,
+        Vec::new(),
+    );
+    let mut action = request.action.as_ref().clone();
+    action.virtual_terminal = Some(virtual_terminal::Options::default());
+    let options = Options {
+        enabled: true,
+        ..Options::default()
+    };
+    action.automation_journal = Some(options.clone());
+    let profile_ids: Vec<_> = action.targets().map(|target| target.id).collect();
+    let path = root.join("recording-jobs.json");
+    let graph = JobGraph::new(vec![
+        Job::new(request.job, "Recorded batch", action).unwrap(),
+    ])
+    .unwrap();
+    {
+        let mut store = SchedulerStore::open(&path).unwrap();
+        store.commit_with_actions(&graph, &[], &[]).unwrap();
+    }
+    let mut runtime = SchedulerWindow::open(path.clone()).unwrap();
+    runtime.set_execution_allowed(true);
+    runtime.set_recording_allowed(true);
+    let mut view = runtime.new_view();
+    let request = runtime
+        .update_view(&mut view, Message::Run(false))
+        .pop()
+        .unwrap();
+    let credentials = Credentials::resolve_batch(
+        &request.action,
+        &connections,
+        &ServerAccess::default(),
+        |_, _, _| panic!("plain fixture key unexpectedly required the vault"),
+    );
+    let plan = super::automation::Plan::new(
+        CaptureSettings {
+            root: root.join("journals"),
+            format: Default::default(),
+            max_parts: None,
+            markers: Default::default(),
+            stopped: Arc::default(),
+        },
+        Run::new(
+            Kind::Job,
+            request.job.as_str().into(),
+            "Recorded batch".into(),
+            "COMMAND",
+            request.started_at.try_into().unwrap(),
+            options,
+            Caps::default(),
+        )
+        .unwrap(),
+        crate::clipboard_policy::ClipboardPolicy::load().terminal_logging,
+    );
+    let daemons = [first.spawn(), second.spawn()];
+    let trust = TrustStore::from_pins(vec![first.pin(), second.pin()]).unwrap();
+    let completion = batch::run(
+        &request,
+        None,
+        runtime.capture_directory().as_deref(),
+        &ExecutionPolicy {
+            automation: Some(plan.clone()),
+            ..ExecutionPolicy::unrestricted(true)
+        },
+        credentials,
+        Ok(None),
+        || Ok(trust),
+    );
+    for daemon in daemons {
+        let output = daemon.join().unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(log.contains("Accepted publickey"), "{log}");
+    }
+    assert_eq!(completion.outcome, RunOutcome::Success, "{completion:?}");
+    let Some(RunRecordings::Targets(recordings)) = &completion.recording else {
+        panic!("the run did not publish target recordings: {completion:?}");
+    };
+    let recordings = recordings.clone();
+    assert_eq!(
+        recordings
+            .iter()
+            .map(|entry| entry.profile)
+            .collect::<Vec<_>>(),
+        profile_ids
+    );
+    assert_ne!(recordings[0].name, recordings[1].name);
+    let journals = plan.take_completed();
+    assert_eq!(journals.len(), 2);
+    let journal_ids: Vec<_> = journals
+        .iter()
+        .map(|item| item.source.id().to_owned())
+        .collect();
+    assert_ne!(journal_ids[0], journal_ids[1]);
+    runtime.update_runtime(Message::FinishedWithSessionJournals(
+        completion,
+        journal_ids.clone(),
+    ));
+    drop(runtime);
+
+    let mut runtime = SchedulerWindow::open(path).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Page(Page::Journal));
+    runtime.update_view(&mut view, Message::SelectRecord(request.id));
+    assert_eq!(
+        runtime.selected_session_journals(&view, request.id),
+        Some((&request.job, journal_ids.as_slice()))
+    );
+    let mut paths = Vec::new();
+    for ((recording, journal), port) in recordings
+        .iter()
+        .zip(journals)
+        .zip([first.port, second.port])
+    {
+        let expected = format!("Recorded port {port}");
+        let path = runtime
+            .selected_recording_path(&view, request.id, Some(*recording))
+            .unwrap();
+        let mut replay = kortty_recording::Replay::open(&path).unwrap();
+        assert!(replay.is_complete());
+        let frame = replay.frame(replay.frame_count() - 1).unwrap().unwrap();
+        let text: String = frame
+            .screen
+            .cells
+            .iter()
+            .map(|cell| cell.text.as_str())
+            .collect();
+        assert!(text.contains(&expected), "{text:?}");
+        assert!(journal.complete);
+        let capture = journal.source.capture_page(None, None, None).unwrap();
+        assert!(
+            capture.records.iter().any(|record| {
+                record.kind == crate::session_journal::CaptureKind::Output
+                    && record.text.contains(&expected)
+            }),
+            "{:?}",
+            capture.records
+        );
+        paths.push(path);
+    }
+    let mismatched = kortty_jobs::TargetRecording {
+        profile: recordings[0].profile,
+        name: recordings[1].name,
+    };
+    assert!(
+        runtime
+            .selected_recording_path(&view, request.id, Some(mismatched))
+            .is_none()
+    );
+    runtime.update_view(&mut view, Message::DeleteRecord);
+    runtime.update_view(&mut view, Message::Confirm);
+    for path in paths {
+        assert!(!path.exists());
+        assert!(!crate::recording_window::screenshots::attachment_dir(&path).exists());
+    }
+}
+
+#[test]
+#[ignore = "requires installed OpenSSH sshd and ssh-keygen and a local account"]
+fn openssh_scheduled_batch_runs_in_order_and_aggregates_failed_and_unpinned_targets() {
+    // OpenSSH's debug messages for inherited TMPDIR otherwise travel with exec stderr.
+    let first = Sshd::with_log_level("VERBOSE");
     let unpinned = Sshd::new();
-    let last = Sshd::new();
+    let last = Sshd::with_log_level("VERBOSE");
     let working_directory = first.profile.0.join("batch ' directory");
     fs::create_dir(&working_directory).unwrap();
     let order = working_directory.join("target order");
@@ -792,6 +967,7 @@ esac"#,
     let trust = TrustStore::from_pins(vec![first.pin(), last.pin()]).unwrap();
     let completed = batch::run(
         &request,
+        None,
         None,
         &ExecutionPolicy::unrestricted(true),
         credentials,
@@ -853,6 +1029,7 @@ esac"#,
     let completed = batch::run(
         &sftp,
         None,
+        None,
         &ExecutionPolicy::unrestricted(false),
         credentials,
         Ok(None),
@@ -906,6 +1083,7 @@ fn openssh_scheduled_batch_cancels_current_target_and_never_starts_the_next() {
     let worker = thread::spawn(move || {
         let result = batch::run(
             &request,
+            None,
             None,
             &ExecutionPolicy::unrestricted(true),
             credentials,
@@ -1365,7 +1543,7 @@ exit 23"#;
         request.action = Arc::new(serde_json::from_value::<SshCommand>(action).unwrap());
         let completed = run(
             &request,
-            Some(recording.clone()),
+            Some(&recording),
             Some(&snippets_path),
             &ExecutionPolicy::unrestricted(true),
             Ok(None),
@@ -1402,7 +1580,7 @@ exit 23"#;
             assert_eq!(captured.stdout, "scheduler-script-output\n");
             assert_eq!(captured.stderr, "scheduler-script-error\n");
         }
-        if let Some(token) = completed.recording {
+        if let Some(kortty_jobs::RunRecordings::Single(token)) = completed.recording {
             let path = virtual_terminal::path_for(&recording, request.id, token);
             assert!(kortty_recording::Replay::open(&path).unwrap().is_complete());
         }
@@ -2007,7 +2185,8 @@ fn openssh_scheduled_swarm_diagnostics_reports_masked_advice_and_blocked_target(
     runtime
         .finish_agent_review(&mut view, review, profile, targets)
         .unwrap();
-    runtime.update_view(&mut view, Message::ApproveAgent);
+    let instance = view.agent_review_instance().unwrap();
+    runtime.update_view(&mut view, Message::ApproveAgent(instance));
     runtime.update_view(&mut view, Message::Save);
     drop(runtime);
 

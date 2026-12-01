@@ -53,7 +53,10 @@ fn discovery_choices_and_load_review_have_separate_visible_keyboard_actions() {
                 true,
                 None,
             );
-            let path = root.0.join("native-lms-fixture");
+            let path = root.0.join(format!(
+                "native-lms-fixture{}",
+                std::env::consts::EXE_SUFFIX
+            ));
             manager
                 .profiles
                 .selected_mut()

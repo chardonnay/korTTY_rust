@@ -1,5 +1,14 @@
 use super::*;
+use crate::settings_search::test_input;
 use crate::workspace::terminal_ai::web;
+use iced::advanced::widget::operation::Outcome;
+use iced::keyboard::{Key, key::Named};
+use iced::{Font, Renderer, Size};
+use iced_runtime::accessibility::{
+    Action as NativeAction, ActionRequest, Dispatch, NativeFocus, Role, Snapshot, Toggled, TreeId,
+    TreeUpdate,
+};
+use iced_runtime::{UserInterface, user_interface::Cache};
 
 const ROOT: &str = "KORTTY_SCHEDULER_WEB_TEST_ROOT";
 const TEST: &str = "workspace::scheduler_access::firing::tests::proposal_web::scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_another_search";
@@ -14,6 +23,146 @@ const QUERY: &str = "RFC HTTP status code registry";
 const GOAL: &str = "Inspect the local deployment";
 const PUBLIC_NOTE: &str = "Public deployments use a versioned manifest.";
 const VAULT_NOTE: &str = "scheduler-web-unrelated-vault-value";
+
+type Ui<'a> = UserInterface<'a, Message, iced::Theme, Renderer>;
+
+fn render<'a>(
+    workspace: &'a Workspace,
+    id: window::Id,
+    cache: Cache,
+    renderer: &mut Renderer,
+) -> Ui<'a> {
+    UserInterface::build(
+        workspace.scheduler_view(id).unwrap(),
+        Size::new(700.0, 440.0),
+        cache,
+        renderer,
+    )
+}
+
+fn focused(ui: &mut Ui<'_>, renderer: &Renderer, label: &str) -> TreeUpdate {
+    let mut snapshot = Snapshot::default();
+    ui.operate(renderer, &mut snapshot);
+    let tree = snapshot.finish("JobScheduler", 1.0);
+    assert!(
+        tree.nodes.iter().any(|(id, node)| {
+            *id == tree.focus
+                && node.label() == Some(label)
+                && node.bounds().is_some_and(|bounds| bounds.height() > 0.0)
+        }),
+        "expected visible focus on {label}"
+    );
+    tree
+}
+
+fn web_key(ui: &mut Ui<'_>, renderer: &mut Renderer, key: Named) -> SchedulerMessage {
+    let messages = test_input::press(ui, renderer, Key::Named(key), None);
+    let [Message::Scheduler(_, message @ SchedulerMessage::ProposalWeb(..))] = messages.as_slice()
+    else {
+        panic!("expected a web review action");
+    };
+    message.clone()
+}
+
+fn press_control(
+    ui: &mut Ui<'_>,
+    renderer: &mut Renderer,
+    label: &str,
+    key: Named,
+) -> SchedulerMessage {
+    let Message::Scheduler(_, message) = keyboard_control(ui, renderer, label, key) else {
+        panic!("expected a Scheduler action from {label}");
+    };
+    message
+}
+
+fn keyboard_control(ui: &mut Ui<'_>, renderer: &mut Renderer, label: &str, key: Named) -> Message {
+    focus_control(ui, renderer, label);
+    let messages = test_input::press(ui, renderer, Key::Named(key), None);
+    let [message] = messages.as_slice() else {
+        panic!("expected an action from {label}");
+    };
+    message.clone()
+}
+
+fn focus_control(ui: &mut Ui<'_>, renderer: &Renderer, label: &str) {
+    let mut snapshot = Snapshot::default();
+    ui.operate(renderer, &mut snapshot);
+    let tree = snapshot.finish("JobScheduler", 1.0);
+    let (id, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(label))
+        .unwrap();
+    let mut operation = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: *id,
+        action: NativeAction::Focus,
+        data: None,
+    });
+    ui.operate(renderer, &mut operation);
+    let (matched, widget) = operation.finish();
+    assert!(matched);
+    test_input::apply(
+        ui,
+        renderer,
+        iced_runtime::task::effect(Action::widget(NativeFocus::new(widget.unwrap()))),
+    );
+    focused(ui, renderer, label);
+}
+
+pub(super) fn running_control(
+    workspace: &Workspace,
+    id: window::Id,
+    label: &str,
+) -> crate::workspace::scheduler_access::firing_web::Event {
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(workspace, id, Cache::default(), &mut renderer);
+    let Message::ScheduledFiringWeb(event) =
+        keyboard_control(&mut ui, &mut renderer, label, Named::Enter)
+    else {
+        panic!("expected a running web review action from {label}");
+    };
+    event
+}
+
+pub(super) fn running_web_focus(
+    workspace: &Workspace,
+    id: window::Id,
+    task: Task<Message>,
+    label: &str,
+) -> TreeUpdate {
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(workspace, id, Cache::default(), &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    focused(&mut ui, &renderer, label)
+}
+
+pub(super) fn select_web_option(workspace: &mut Workspace, id: window::Id, label: &str) {
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(workspace, id, Cache::default(), &mut renderer);
+    let action = press_control(&mut ui, &mut renderer, label, Named::Space);
+    let cache = ui.into_cache();
+    let focus = workspace.update_scheduler(id, action);
+    let mut ui = render(workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, focus);
+    let tree = focused(&mut ui, &renderer, label);
+    assert!(tree.nodes.iter().any(|(id, node)| {
+        *id == tree.focus && node.role() == Role::CheckBox && node.toggled() == Some(Toggled::True)
+    }));
+}
+
+fn current_web(
+    workspace: &Workspace,
+    id: window::Id,
+    preview: &str,
+    action: web::Message,
+) -> SchedulerMessage {
+    let revision = workspace.scheduler_views[&id]
+        .proposal_web_revision()
+        .unwrap();
+    SchedulerMessage::ProposalWeb(preview.to_owned(), revision, action)
+}
 
 #[test]
 fn scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_another_search() {
@@ -98,18 +247,78 @@ fn scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_anothe
         .firing_review_ticket()
         .unwrap()
         .to_owned();
-    {
-        let mut search = |message| {
-            workspace.update_scheduler(id, SchedulerMessage::ProposalWeb(original.clone(), message))
-        };
-        let _ = search(web::Message::Open);
-        let _ = search(web::Message::Edit(format!(
+    let before_search = std::fs::read(&jobs).unwrap();
+    let open = current_web(&workspace, id, &original, web::Message::Open);
+    let task = workspace.update_scheduler(id, open);
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(&workspace, id, Cache::default(), &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    focused(&mut ui, &renderer, "Web search query");
+    let cache = ui.into_cache();
+    let edit = current_web(
+        &workspace,
+        id,
+        &original,
+        web::Message::Edit(format!(
             "Find deployment notes for {PASSWORD} and {VAULT_NOTE}"
-        )));
-        assert_eq!(search(web::Message::Send).units(), 0);
-        assert_no_connection(&model);
-        let _ = search(web::Message::Review);
+        )),
+    );
+    let _ = workspace.update_scheduler(id, edit);
+    let early = current_web(&workspace, id, &original, web::Message::Send);
+    assert_eq!(workspace.update_scheduler(id, early).units(), 0);
+    assert_no_connection(&model);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    let review = web_key(&mut ui, &mut renderer, Named::Enter);
+    assert!(matches!(
+        review,
+        SchedulerMessage::ProposalWeb(_, _, web::Message::Review)
+    ));
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, review);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    let tree = focused(&mut ui, &renderer, "Review web request");
+    assert!(tree.nodes.iter().any(|(_, node)| node.role() == Role::Label
+        && node.label() == Some("Find deployment notes for *** and ***")));
+    assert!(!tree.nodes.iter().any(|(_, node)| {
+        node.label()
+            .is_some_and(|label| label.contains(PASSWORD) || label.contains(VAULT_NOTE))
+    }));
+    let stale_send = current_web(&workspace, id, &original, web::Message::Send);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.scheduler_views[&id].traverse(false),
+    );
+    focused(&mut ui, &renderer, "Edit");
+    let back = web_key(&mut ui, &mut renderer, Named::Enter);
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, back);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    focused(&mut ui, &renderer, "Web search query");
+    let review = web_key(&mut ui, &mut renderer, Named::Enter);
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, review);
+    assert_eq!(workspace.update_scheduler(id, stale_send).units(), 0);
+    assert_no_connection(&model);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    focused(&mut ui, &renderer, "Review web request");
+    for label in ["Edit", "Send search"] {
+        test_input::apply(
+            &mut ui,
+            &renderer,
+            workspace.scheduler_views[&id].traverse(false),
+        );
+        focused(&mut ui, &renderer, label);
     }
+    let send = web_key(&mut ui, &mut renderer, Named::Enter);
+    assert!(matches!(
+        send,
+        SchedulerMessage::ProposalWeb(_, _, web::Message::Send)
+    ));
+    let cache = ui.into_cache();
     assert!(
         workspace.scheduler_views[&id]
             .firing_review_ticket()
@@ -117,10 +326,22 @@ fn scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_anothe
     );
     let _ =
         workspace.update_scheduler(id, SchedulerMessage::ApproveFiringRequest(original.clone()));
-    let task = workspace.update_scheduler(
-        id,
-        SchedulerMessage::ProposalWeb(original.clone(), web::Message::Send),
-    );
+    let task = workspace.update_scheduler(id, send);
+    let mut actions = iced_runtime::task::into_stream(task).unwrap();
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    for _ in 0..2 {
+        let Some(Action::Widget(mut operation)) = block_on(actions.next()) else {
+            panic!("expected focus and reveal before a web result");
+        };
+        loop {
+            ui.operate(&renderer, operation.as_mut());
+            let Outcome::Chain(next) = operation.finish() else {
+                break;
+            };
+            operation = next;
+        }
+    }
+    focused(&mut ui, &renderer, "Cancel web request");
     let mut socket = test_support::accept(&model);
     let search_wire: serde_json::Value = serde_json::from_slice(&test_support::wire_request(
         &mut socket,
@@ -153,13 +374,24 @@ fn scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_anothe
         )
         .unwrap();
     drop(socket);
-    let mut actions = iced_runtime::task::into_stream(task).unwrap();
     let Some(Action::Output(Message::Scheduler(window, finished))) = block_on(actions.next())
     else {
         panic!("Web search should return to the Scheduler review");
     };
     assert_eq!(window, id);
-    let _ = workspace.update_scheduler(id, finished);
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, finished);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    let tree = focused(&mut ui, &renderer, "Review web excerpts");
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| node.label().is_some_and(
+                |label| label.contains(PUBLIC_NOTE) && label.contains("Returned *** and ***")
+            ))
+    );
+    assert_eq!(std::fs::read(&jobs).unwrap(), before_search);
     assert!(
         workspace.scheduler_views[&id]
             .firing_review_ticket()
@@ -168,10 +400,24 @@ fn scheduled_web_review_saves_exact_masked_evidence_and_reuses_it_without_anothe
     assert_no_connection(&model);
     assert_no_connection(&ssh);
 
-    let _ = workspace.update_scheduler(
-        id,
-        SchedulerMessage::ProposalWeb(original.clone(), web::Message::Include),
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.scheduler_views[&id].traverse(false),
     );
+    focused(&mut ui, &renderer, "Use excerpts in next AI review");
+    let include = web_key(&mut ui, &mut renderer, Named::Enter);
+    assert!(matches!(
+        include,
+        SchedulerMessage::ProposalWeb(_, _, web::Message::Include)
+    ));
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, include);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, task);
+    focused(&mut ui, &renderer, "Remove web excerpts");
+    drop(ui);
+    assert_eq!(std::fs::read(&jobs).unwrap(), before_search);
     let ticket = workspace.scheduler_views[&id]
         .firing_review_ticket()
         .unwrap()
@@ -354,9 +600,21 @@ fn fresh_scheduled_web_evidence_is_reviewed_and_bound_to_one_firing() {
     workspace.scheduler = Some(scheduler);
 
     let start = |workspace: &mut Workspace| {
+        let before = workspace.running_web_stamp();
         let _ = workspace.update_scheduler(id, SchedulerMessage::Run(false));
         let run = workspace.scheduler_queue.back().unwrap().id;
         assert!(workspace.scheduler_firing_web.waiting(run));
+        let tree = running_web_focus(
+            workspace,
+            id,
+            workspace.focus_changed_running_web(before.as_deref(), true),
+            "Web search query",
+        );
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(node_id, node)| *node_id == tree.focus && node.role() == Role::TextInput)
+        );
         run
     };
     let edit = |workspace: &mut Workspace, run, message| {
@@ -371,8 +629,28 @@ fn fresh_scheduled_web_evidence_is_reviewed_and_bound_to_one_firing() {
         );
         let _ = edit(workspace, run, web::Message::Send);
         assert_no_connection(&model);
-        let _ = edit(workspace, run, web::Message::Review);
-        let task = edit(workspace, run, web::Message::Send);
+        let before = workspace.running_web_stamp();
+        let review = running_control(workspace, id, "Review search");
+        let _ = workspace.update_firing_web(review);
+        let tree = running_web_focus(
+            workspace,
+            id,
+            workspace.focus_changed_running_web(before.as_deref(), true),
+            "Review web request",
+        );
+        assert!(
+            tree.nodes.iter().any(|(_, node)| node.role() == Role::Label
+                && node.label() == Some("Find public notes ***"))
+        );
+        let send = running_control(workspace, id, "Send search");
+        let before = workspace.running_web_stamp();
+        let task = workspace.update_firing_web(send);
+        running_web_focus(
+            workspace,
+            id,
+            workspace.focus_changed_running_web(before.as_deref(), true),
+            "Cancel web request",
+        );
         let mut stream = iced_runtime::task::into_stream(task).unwrap();
         let Some(Action::Output(Message::ScheduledFiringWeb(WebEvent::Authorize(
             current,
@@ -434,17 +712,45 @@ fn fresh_scheduled_web_evidence_is_reviewed_and_bound_to_one_firing() {
     let _ = workspace.update_firing_web(WebEvent::Worker(expired, old_reply));
     let _ = edit(&mut workspace, run, web::Message::Include);
     assert!(workspace.scheduler_firing_web.waiting(run));
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(&workspace, id, Cache::default(), &mut renderer);
+    focus_control(&mut ui, &renderer, "Journal");
+    let cache = ui.into_cache();
+    let before = workspace.running_web_stamp();
     let _ = workspace.update_firing_web(WebEvent::Worker(run, intermediate));
-    let old_revision = workspace.scheduler_firing_web.review_revision(run).unwrap();
-    let outdated_include = WebEvent::View(run, old_revision, web::Message::Include);
-    let _ = edit(&mut workspace, run, web::Message::Close);
-    let _ = edit(&mut workspace, run, web::Message::Open);
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.focus_changed_running_web(before.as_deref(), false),
+    );
+    focused(&mut ui, &renderer, "Journal");
+    drop(ui);
+    running_web_focus(
+        &workspace,
+        id,
+        workspace.focus_changed_running_web(before.as_deref(), false),
+        "Review web excerpts",
+    );
+    let outdated_include = running_control(&workspace, id, "Use excerpts in next AI review");
+    let close = running_control(&workspace, id, "Close web search");
+    let before = workspace.running_web_stamp();
+    let _ = workspace.update_firing_web(close);
+    running_web_focus(
+        &workspace,
+        id,
+        workspace.focus_changed_running_web(before.as_deref(), true),
+        "Review fresh web request…",
+    );
+    let open = running_control(&workspace, id, "Review fresh web request…");
+    let _ = workspace.update_firing_web(open);
     let finished = lookup(&mut workspace, run, "Fresh second excerpt.");
     let _ = workspace.update_firing_web(WebEvent::Worker(run, finished));
     let _ = workspace.update_firing_web(outdated_include);
     assert!(workspace.scheduler_firing_web.waiting(run));
     assert_no_connection(&model);
-    let task = edit(&mut workspace, run, web::Message::Include);
+    let include = running_control(&workspace, id, "Use excerpts in next AI review");
+    let task = workspace.update_firing_web(include);
     let mut stream = iced_runtime::task::into_stream(task).unwrap();
     let Some(Action::Output(Message::ScheduledAgent(Event(Progress::ModelDispatch(
         ticket,
@@ -555,20 +861,96 @@ fn unattended_scheduled_web_search_is_bound_to_reviewed_topic_and_run() {
             .unwrap()
             .to_owned()
     };
+    const FRESH: &str = "Review a fresh web lookup at each start";
+    const FOLLOWUPS: &str = "Allow follow-up lookups";
+    const FIELD: &str = "Public research topic (up to 400 bytes)";
+    let baseline = std::fs::read(&jobs).unwrap();
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(&workspace, id, Cache::default(), &mut renderer);
+    for (label, on) in [
+        (FRESH, true),
+        (FRESH, false),
+        (FOLLOWUPS, true),
+        (FOLLOWUPS, false),
+    ] {
+        let before = review_ticket(&workspace);
+        let action = press_control(&mut ui, &mut renderer, label, Named::Space);
+        match (&action, label) {
+            (SchedulerMessage::RequireFreshWeb(ticket, value), FRESH)
+            | (SchedulerMessage::EditUnattendedWebFollowups(ticket, value), FOLLOWUPS) => {
+                assert_eq!((ticket, *value), (&before, on));
+            }
+            _ => panic!("unexpected toggle action for {label}"),
+        }
+        let queued = action.clone();
+        let cache = ui.into_cache();
+        let focus = workspace.update_scheduler(id, action);
+        assert_ne!(before, review_ticket(&workspace));
+        assert_eq!(workspace.update_scheduler(id, queued).units(), 0);
+        ui = render(&workspace, id, cache, &mut renderer);
+        test_input::apply(&mut ui, &renderer, focus);
+        let tree = focused(&mut ui, &renderer, label);
+        let (_, toggle) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+        assert_eq!(toggle.role(), Role::CheckBox);
+        assert_eq!(
+            toggle.toggled(),
+            Some(if on { Toggled::True } else { Toggled::False })
+        );
+        if label == FRESH {
+            assert_eq!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some(FIELD)),
+                !on
+            );
+        }
+    }
     let old = review_ticket(&workspace);
+    let mut cache = ui.into_cache();
     for topic in [PASSWORD, TOPIC] {
         let _ = workspace.update_scheduler(
             id,
             SchedulerMessage::EditUnattendedWebTopic(old.clone(), topic.into()),
         );
-        let _ = workspace.update_scheduler(
-            id,
-            SchedulerMessage::ReviewUnattendedWeb(old.clone(), topic.into()),
+        let mut ui = render(&workspace, id, cache, &mut renderer);
+        let review = press_control(
+            &mut ui,
+            &mut renderer,
+            "Review research topic",
+            Named::Enter,
         );
+        assert!(
+            matches!(&review, SchedulerMessage::ReviewUnattendedWeb(ticket, draft)
+            if ticket == &old && draft == topic)
+        );
+        let previous = ui.into_cache();
+        let focus = workspace.update_scheduler(id, review);
+        let mut ui = render(&workspace, id, previous, &mut renderer);
+        test_input::apply(&mut ui, &renderer, focus);
         if topic == PASSWORD {
             assert_eq!(review_ticket(&workspace), old);
+            focused(&mut ui, &renderer, FIELD);
+        } else {
+            let tree = focused(
+                &mut ui,
+                &renderer,
+                &format!("Reviewed public topic · {TOPIC}"),
+            );
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(id, node)| *id == tree.focus && node.role() == Role::Heading)
+            );
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Approve model requests")
+                        && !node.is_disabled())
+            );
         }
+        cache = ui.into_cache();
     }
+    assert_eq!(std::fs::read(&jobs).unwrap(), baseline);
     let current = review_ticket(&workspace);
     assert_ne!(current, old);
     let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveFiringRequest(old));
@@ -581,6 +963,19 @@ fn unattended_scheduled_web_search_is_bound_to_reviewed_topic_and_run() {
     let _ = workspace.update_scheduler(id, SchedulerMessage::ApproveFiringRequest(current));
     let _ = workspace.update_scheduler(id, SchedulerMessage::Save);
     assert!(std::fs::read_to_string(&jobs).unwrap().contains(TOPIC));
+    let mut ui = render(&workspace, id, cache, &mut renderer);
+    let mut snapshot = Snapshot::default();
+    ui.operate(&renderer, &mut snapshot);
+    assert!(
+        snapshot
+            .finish("JobScheduler", 1.0)
+            .nodes
+            .iter()
+            .any(|(_, node)| {
+                node.label() == Some(&format!("Automatic web lookup at each start · {TOPIC}"))
+            })
+    );
+    drop(ui);
     assert_no_connection(&model);
 
     let authorize = |workspace: &mut Workspace, message| {

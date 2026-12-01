@@ -59,6 +59,338 @@ const CAPTURES: &[Capture] = &[
 ];
 
 #[test]
+fn height_shrink_keeps_text_below_the_cursor_and_growth_restores_history() {
+    for profile in ANSI_PROFILES {
+        for (last, moved) in [("", 1), ("tail", 2)] {
+            let rows = ["top", "second", "cursor", "lower", "last", last];
+            let input = format!("{}\x1b[3;4H", rows.join("\r\n"));
+            for chunk_size in [1, 7, input.len()] {
+                let context = format!("{profile:?}, moved={moved}, chunk={chunk_size}");
+                let mut terminal = Terminal::with_profile(10, 6, profile);
+                for chunk in input.as_bytes().chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                terminal.resize(10, 4);
+                let screen = terminal.snapshot();
+                assert_eq!(screen.scrollback_lines, moved, "{context}");
+                for (index, expected) in rows[..moved].iter().enumerate() {
+                    let cells = terminal.history_line(index).unwrap();
+                    assert_eq!(row_text(&cells).trim_end(), *expected, "{context}");
+                }
+                for (index, expected) in rows[moved..moved + 4].iter().enumerate() {
+                    let cells = screen.row(index as u16).unwrap();
+                    assert_eq!(row_text(cells).trim_end(), *expected, "{context}");
+                }
+                assert_eq!(screen.cursor.column, 3, "{context}");
+                assert_eq!(screen.cursor.row, (2 - moved) as u16, "{context}");
+
+                terminal.resize(10, 6);
+                let screen = terminal.snapshot();
+                assert_eq!(screen.scrollback_lines, 0, "{context}");
+                for (index, expected) in rows.iter().enumerate() {
+                    let cells = screen.row(index as u16).unwrap();
+                    assert_eq!(row_text(cells).trim_end(), *expected, "{context}");
+                }
+                assert_eq!(screen.cursor.column, 3, "{context}");
+                assert_eq!(screen.cursor.row, 2, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn width_reflow_retains_rows_after_the_cursor() {
+    for line in include_str!("fixtures/sithtermfx/ansi-width-resize.tsv").lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [columns, rows, source, history, visible, cursor_row] = fields.try_into().unwrap();
+        let columns = columns.parse().unwrap();
+        let rows = rows.parse().unwrap();
+        let cursor_row = cursor_row.parse::<u16>().unwrap();
+        let source: Vec<_> = source.split('|').collect();
+        let input = format!("{}\x1b[2;3H", source.join("\r\n"));
+        let history: Vec<_> = if history.is_empty() {
+            Vec::new()
+        } else {
+            history.split('|').collect()
+        };
+        let expected: Vec<_> = visible.split('|').collect();
+        for profile in ANSI_PROFILES {
+            for chunk_size in [1, 7, input.len()] {
+                let context = format!("{profile:?}, chunk={chunk_size}, {line}");
+                let mut terminal = Terminal::with_profile(10, source.len() as u16, profile);
+                for chunk in input.as_bytes().chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                terminal.resize(columns, rows);
+                let screen = terminal.snapshot();
+                assert_eq!(screen.scrollback_lines, history.len(), "{context}");
+                for (index, text) in history.iter().enumerate() {
+                    let cells = terminal.history_line(index).unwrap();
+                    assert_eq!(row_text(&cells).trim_end(), *text, "{context}");
+                }
+                for (index, text) in expected.iter().enumerate() {
+                    let cells = screen.row(index as u16).unwrap();
+                    assert_eq!(row_text(cells).trim_end(), *text, "{context}");
+                }
+                assert_eq!(screen.cursor.column, 2, "{context}");
+                assert_eq!(screen.cursor.row + 1, cursor_row, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_profiles_keep_display_rows_and_scroll_regions_when_resizing() {
+    const LEGACY: [TerminalProfile; 6] = [
+        TerminalProfile::Wy50,
+        TerminalProfile::Wy60,
+        TerminalProfile::Wy160,
+        TerminalProfile::Tvi910,
+        TerminalProfile::Tvi920,
+        TerminalProfile::Tvi925,
+    ];
+    let expected =
+        include_str!("fixtures/sithtermfx/legacy-resize.expected.txt").replace("\r\n", "\n");
+    let native_widen =
+        include_str!("fixtures/sithtermfx/legacy-resize-rust.expected.txt").replace("\r\n", "\n");
+    for line in include_str!("fixtures/sithtermfx/legacy-resize.tsv").lines() {
+        let [
+            name,
+            group,
+            columns,
+            rows,
+            width,
+            height,
+            route,
+            input,
+            after,
+        ] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let profiles = match group {
+            "wyse" => &LEGACY[..3],
+            "wy160" => &LEGACY[2..3],
+            "tvi-region" => &LEGACY[4..],
+            "all" => &LEGACY[..],
+            _ => panic!("Unknown profile group {group}"),
+        };
+        let grid = (columns.parse().unwrap(), rows.parse().unwrap());
+        let target = (width.parse().unwrap(), height.parse().unwrap());
+        let input = decode_fixture_hex(input);
+        let after = if after == "-" {
+            Vec::new()
+        } else {
+            decode_fixture_hex(after)
+        };
+        for &profile in profiles {
+            let label = format!("[{name}-{}]\n", profile.term_name());
+            let capture = if name == "native-widen" {
+                // The pinned capture is missing the first glyph after the wrap.
+                native_widen.trim_end()
+            } else {
+                expected
+                    .split_once(&label)
+                    .unwrap()
+                    .1
+                    .split("\n[")
+                    .next()
+                    .unwrap()
+                    .trim_end()
+            };
+            for chunk_size in [1, 7, input.len()] {
+                let mut terminal = Terminal::with_profile(grid.0, grid.1, profile);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                if route == "desktop" {
+                    terminal.resize(target.0, target.1);
+                }
+                for chunk in after.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let screen = terminal.snapshot();
+                assert_eq!((screen.columns, screen.rows), target, "{label}");
+                let history = (0..screen.scrollback_lines)
+                    .map(|row| {
+                        row_text(&terminal.history_line(row).unwrap())
+                            .trim_end()
+                            .to_owned()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|");
+                let visible = (0..screen.rows)
+                    .map(|row| row_text(screen.row(row).unwrap()).trim_end().to_owned())
+                    .collect::<Vec<_>>()
+                    .join("|");
+                assert_eq!(
+                    format!(
+                        "cursor={},{}\nhistory={history}\nvisible={visible}",
+                        screen.cursor.column, screen.cursor.row
+                    ),
+                    capture,
+                    "{name} {profile:?}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_graphic_designations_cover_the_printable_range() {
+    let reference = include_str!("fixtures/sithtermfx/ansi-charset-designations.tsv");
+    let french_canadian = reference
+        .lines()
+        .find_map(|line| line.strip_prefix("Q\t"))
+        .unwrap();
+    for entry in reference.lines() {
+        let (selector, reference) = entry.split_once('\t').unwrap();
+        let mut input = b"\x1b(".to_vec();
+        input.extend_from_slice(selector.as_bytes());
+        input.extend(b' '..=b'~');
+        // Keep the DEC Finnish glyph and the second French Canadian designator.
+        let expected = match selector {
+            "C" | "5" => reference.replace('Ô', "Ö"),
+            "9" => french_canadian.to_owned(),
+            _ => reference.to_owned(),
+        };
+        for profile in ANSI_PROFILES {
+            assert_graphic_text(profile, &input, &expected, selector);
+        }
+    }
+}
+
+#[test]
+fn ansi_cursor_restore_preserves_the_pending_single_shift() {
+    for line in include_str!("fixtures/sithtermfx/ansi-single-shifts.tsv").lines() {
+        let mut fields = line.split('\t');
+        let label = fields.next().unwrap();
+        let hex = fields.next().unwrap();
+        let _java_reference = fields.next().unwrap();
+        let expected = fields.next().unwrap();
+        let input = decode_fixture_hex(hex);
+        for profile in ANSI_PROFILES {
+            if !matches!(profile, TerminalProfile::Vt100 | TerminalProfile::Vt102) {
+                assert_graphic_text(profile, &input, expected, label);
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_window_query_replies_match_the_pinned_reference() {
+    for line in include_str!("fixtures/sithtermfx/ansi-window-queries.tsv").lines() {
+        let [label, columns, rows, metrics, request, reply] =
+            line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let columns: u16 = columns.parse().unwrap();
+        let rows: u16 = rows.parse().unwrap();
+        let request = decode_fixture_hex(request);
+        let reply = if reply == "-" {
+            Vec::new()
+        } else {
+            decode_fixture_hex(reply)
+        };
+        for profile in ANSI_PROFILES {
+            for chunk_size in [1, 7, request.len()] {
+                let mut terminal = Terminal::with_profile(columns, rows, profile);
+                if metrics == "measured" {
+                    terminal.set_pixel_size(9, 18, columns * 9, rows * 18);
+                }
+                for chunk in request.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    reply,
+                    "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_attribute_replies_use_the_first_numeric_parameter() {
+    for line in include_str!("fixtures/sithtermfx/ansi-attribute-queries.tsv").lines() {
+        let [label, request, _java_count, count] =
+            line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let request = decode_fixture_hex(request);
+        let count = count.parse().unwrap();
+        for profile in ANSI_PROFILES {
+            for chunk_size in [1, 7, request.len()] {
+                let mut terminal = Terminal::with_profile(16, 5, profile);
+                terminal.advance(b"\x1b[c");
+                let identity = terminal.take_responses();
+                assert!(!identity.is_empty(), "{profile:?}");
+                for chunk in request.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    identity.repeat(count),
+                    "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_mode_queries_report_the_active_state_and_profile_support() {
+    for line in include_str!("fixtures/sithtermfx/ansi-mode-queries.tsv").lines() {
+        let [label, request, _java_reply, supported, legacy] =
+            line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let request = decode_fixture_hex(request);
+        for profile in ANSI_PROFILES {
+            let reply = match profile {
+                TerminalProfile::Xterm
+                | TerminalProfile::Vt320
+                | TerminalProfile::Vt420
+                | TerminalProfile::Vt520
+                | TerminalProfile::Cterm => supported,
+                _ => legacy,
+            };
+            let reply = if reply == "-" {
+                Vec::new()
+            } else {
+                decode_fixture_hex(reply)
+            };
+            for chunk_size in [1, 7, request.len()] {
+                let mut terminal = Terminal::with_profile(16, 5, profile);
+                for chunk in request.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    reply,
+                    "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+fn decode_fixture_hex(hex: &str) -> Vec<u8> {
+    let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+    assert!(remainder.is_empty());
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn assert_graphic_text(profile: TerminalProfile, input: &[u8], expected: &str, case: &str) {
+    for chunk_size in [1, 7, input.len()] {
+        let mut terminal = Terminal::with_profile(100, 2, profile);
+        for chunk in input.chunks(chunk_size) {
+            terminal.advance(chunk);
+        }
+        assert_eq!(
+            row_text(terminal.snapshot().row(0).unwrap()).trim_end(),
+            expected,
+            "{profile:?}, chunk size {chunk_size}, {case}"
+        );
+    }
+}
+
+#[test]
 fn split_reference_streams_match_java_screen_cursor_modes_and_replies() {
     for capture in CAPTURES {
         let input = capture.input.replace("\r\n", "\n").replace('\n', "\r\n");
@@ -240,6 +572,234 @@ fn check_ansi_screen_and_history(input: &[u8], expected: &str) {
 }
 
 #[test]
+fn ansi_navigation_and_function_keys_use_profile_modifier_bindings() {
+    let standard = [
+        (TerminalKey::Up, "A"),
+        (TerminalKey::Down, "B"),
+        (TerminalKey::Right, "C"),
+        (TerminalKey::Left, "D"),
+        (TerminalKey::Insert, "2~"),
+        (TerminalKey::Delete, "3~"),
+        (TerminalKey::PageUp, "5~"),
+        (TerminalKey::PageDown, "6~"),
+    ];
+    let functions = [
+        "P", "Q", "R", "S", "15~", "17~", "18~", "19~", "20~", "21~", "23~", "24~",
+    ];
+    let keys = standard
+        .into_iter()
+        .chain((1..=12).map(TerminalKey::Function).zip(functions));
+    for profile in ANSI_PROFILES {
+        let supports_c1 = !matches!(
+            profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt100 | TerminalProfile::Vt102
+        );
+        for eight_bit in [false, true].into_iter().take(1 + usize::from(supports_c1)) {
+            let mut terminal = Terminal::with_profile(12, 4, profile);
+            if eight_bit {
+                terminal.advance(b"\x1b G");
+            }
+            for application in [false, true] {
+                terminal.advance(if application {
+                    b"\x1b[?1h"
+                } else {
+                    b"\x1b[?1l"
+                });
+                let snapshot = terminal.snapshot();
+                for (key, standard_body) in keys.clone() {
+                    let (ss3, body) = match (profile, key) {
+                        (TerminalProfile::SunCde, TerminalKey::Function(n)) => {
+                            (false, format!("{}z", 223 + u16::from(n)))
+                        }
+                        (TerminalProfile::ScoAnsi, TerminalKey::Function(n)) => {
+                            (false, char::from(b'M' + n - 1).to_string())
+                        }
+                        (TerminalProfile::ScoAnsi, TerminalKey::Insert) => (false, "L".to_owned()),
+                        (_, TerminalKey::Function(n)) => (n <= 4, standard_body.to_owned()),
+                        (
+                            _,
+                            TerminalKey::Up
+                            | TerminalKey::Down
+                            | TerminalKey::Left
+                            | TerminalKey::Right,
+                        ) => (application, standard_body.to_owned()),
+                        _ => (false, standard_body.to_owned()),
+                    };
+                    for mask in 0..8 {
+                        let modifiers = KeyModifiers {
+                            shift: mask & 1 != 0,
+                            alt: mask & 2 != 0,
+                            control: mask & 4 != 0,
+                        };
+                        let horizontal = matches!(key, TerminalKey::Left | TerminalKey::Right);
+                        let word_motion = horizontal && mask == 2 && cfg!(target_os = "macos");
+                        let explicit =
+                            horizontal && matches!(mask, 2 | 4) && !cfg!(target_os = "macos");
+                        let (prefix, body) = if word_motion {
+                            (
+                                0,
+                                if key == TerminalKey::Left { "b" } else { "f" }.to_owned(),
+                            )
+                        } else if explicit || (mask != 0 && !modifiers.alt) {
+                            let (parameter, suffix) = body.split_at(body.len() - 1);
+                            (
+                                b'[',
+                                format!(
+                                    "{};{}{suffix}",
+                                    if parameter.is_empty() { "1" } else { parameter },
+                                    mask + 1
+                                ),
+                            )
+                        } else {
+                            (if ss3 { b'O' } else { b'[' }, body.clone())
+                        };
+                        let mut expected = Vec::new();
+                        if modifiers.alt && !explicit && !word_motion {
+                            expected.push(0x1b);
+                        }
+                        if prefix == 0 {
+                            expected.push(0x1b);
+                        } else if eight_bit {
+                            expected.push(prefix + 0x40);
+                        } else {
+                            expected.extend([0x1b, prefix]);
+                        }
+                        expected.extend_from_slice(body.as_bytes());
+                        assert_eq!(
+                            snapshot.encode_key(key, modifiers),
+                            Some(expected),
+                            "{profile:?}, {key:?}, {modifiers:?}, eight-bit={eight_bit}, app={application}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_home_and_end_follow_explicit_keypad_selection() {
+    for profile in ANSI_PROFILES {
+        let dec_navigation = matches!(
+            profile,
+            TerminalProfile::Vt220
+                | TerminalProfile::Vt320
+                | TerminalProfile::Vt420
+                | TerminalProfile::Vt520
+                | TerminalProfile::Cterm
+        );
+        let c1_supported =
+            dec_navigation || matches!(profile, TerminalProfile::SunCde | TerminalProfile::ScoAnsi);
+        for eight_bit in [false, true]
+            .into_iter()
+            .take(1 + usize::from(c1_supported))
+        {
+            let mut terminal = Terminal::with_profile(12, 4, profile);
+            if eight_bit {
+                terminal.advance(b"\x1b G");
+            }
+            let inputs: &[&[u8]] = &[b"", b"\x1b[?1h", b"\x1b=", b"\x1b[?1l", b"\x1b>"];
+            for (stage, input) in inputs.iter().enumerate() {
+                terminal.advance(input);
+                let screen = terminal.snapshot();
+                for (key, letter, number) in [
+                    (TerminalKey::Home, b'H', b'1'),
+                    (TerminalKey::End, b'F', b'4'),
+                ] {
+                    let dec_default = dec_navigation && stage < 2;
+                    for mask in 0..8 {
+                        let modifiers = KeyModifiers {
+                            shift: mask & 1 != 0,
+                            alt: mask & 2 != 0,
+                            control: mask & 4 != 0,
+                        };
+                        let modified = !modifiers.alt && mask != 0;
+                        let ss3 = matches!(stage, 2 | 3) && !modified;
+                        let mut expected = Vec::new();
+                        if modifiers.alt {
+                            expected.push(0x1b);
+                        }
+                        if eight_bit {
+                            expected.push(if ss3 { 0x8f } else { 0x9b });
+                        } else {
+                            expected.extend([0x1b, if ss3 { b'O' } else { b'[' }]);
+                        }
+                        if dec_default {
+                            expected.push(number);
+                        } else if modified {
+                            expected.push(b'1');
+                        }
+                        if modified {
+                            expected.extend([b';', b'0' + 1 + mask]);
+                        }
+                        expected.push(if dec_default { b'~' } else { letter });
+                        assert_eq!(
+                            screen.encode_key(key, modifiers),
+                            Some(expected),
+                            "{profile:?} {key:?} {modifiers:?}, eight-bit={eight_bit}, stage={stage}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_keypad_arrows_follow_keypad_mode_with_modifiers() {
+    let arrows = [
+        (TerminalKey::KeypadUp, b'A'),
+        (TerminalKey::KeypadDown, b'B'),
+        (TerminalKey::KeypadRight, b'C'),
+        (TerminalKey::KeypadLeft, b'D'),
+    ];
+    for profile in ANSI_PROFILES {
+        let eight_bit_supported = !matches!(
+            profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt100 | TerminalProfile::Vt102
+        );
+        for eight_bit in [false, true]
+            .into_iter()
+            .take(1 + usize::from(eight_bit_supported))
+        {
+            let mut terminal = Terminal::with_profile(12, 4, profile);
+            if eight_bit {
+                terminal.advance(b"\x1b G");
+            }
+            for (cursor, keypad) in [(false, false), (false, true), (true, true), (true, false)] {
+                terminal.advance(if cursor { b"\x1b[?1h" } else { b"\x1b[?1l" });
+                terminal.advance(if keypad { b"\x1b=" } else { b"\x1b>" });
+                let screen = terminal.snapshot();
+                for (key, suffix) in arrows {
+                    for mask in 0..8 {
+                        let modifiers = KeyModifiers {
+                            shift: mask & 1 != 0,
+                            alt: mask & 2 != 0,
+                            control: mask & 4 != 0,
+                        };
+                        let mut expected = Vec::new();
+                        if modifiers.alt {
+                            expected.push(0x1b);
+                        }
+                        if eight_bit {
+                            expected.push(if keypad { 0x8f } else { 0x9b });
+                        } else {
+                            expected.extend([0x1b, if keypad { b'O' } else { b'[' }]);
+                        }
+                        expected.push(suffix);
+                        assert_eq!(
+                            screen.encode_key(key, modifiers),
+                            Some(expected),
+                            "{profile:?} {key:?} {modifiers:?}, eight-bit={eight_bit}, cursor={cursor}, keypad={keypad}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn legacy_keypad_arrows_have_independent_modifier_bindings() {
     let ansi = [
         TerminalProfile::Hp2392,
@@ -279,6 +839,56 @@ fn legacy_keypad_arrows_have_independent_modifier_bindings() {
             append_hex(&mut actual, &screen.encode_key(key, modifiers).unwrap());
             assert_eq!(actual, expected, "{profile:?}: {line}");
         }
+    }
+}
+
+#[test]
+fn legacy_navigation_and_function_keys_match_the_pinned_reference() {
+    for line in include_str!("fixtures/sithtermfx/legacy-navigation-keys.tsv").lines() {
+        let mut fields = line.split('\t');
+        let profile = TerminalProfile::from_term_name(fields.next().unwrap()).unwrap();
+        let label = fields.next().unwrap();
+        let key = match label {
+            "up" => TerminalKey::Up,
+            "down" => TerminalKey::Down,
+            "left" => TerminalKey::Left,
+            "right" => TerminalKey::Right,
+            "home" => TerminalKey::Home,
+            "end" => TerminalKey::End,
+            "insert" => TerminalKey::Insert,
+            "delete" => TerminalKey::Delete,
+            "page-up" => TerminalKey::PageUp,
+            "page-down" => TerminalKey::PageDown,
+            "enter" => TerminalKey::Enter,
+            "backspace" => TerminalKey::Backspace,
+            "tab" => TerminalKey::Tab,
+            _ => TerminalKey::Function(label.strip_prefix('f').unwrap().parse().unwrap()),
+        };
+        let common = fields.next().unwrap();
+        let mac = fields.next().unwrap_or(common);
+        assert!(fields.next().is_none(), "{line}");
+        let expected = if cfg!(target_os = "macos") {
+            mac
+        } else {
+            common
+        };
+        let mut expected = expected.split(',');
+        let screen = Terminal::with_profile(12, 4, profile).snapshot();
+        for mask in 0..8 {
+            let modifiers = KeyModifiers {
+                shift: mask & 1 != 0,
+                alt: mask & 2 != 0,
+                control: mask & 4 != 0,
+            };
+            let hex = expected.next().unwrap();
+            let bytes = (hex != "-").then(|| decode_fixture_hex(hex));
+            assert_eq!(
+                screen.encode_key(key, modifiers),
+                bytes,
+                "{profile:?} {key:?} {modifiers:?}"
+            );
+        }
+        assert!(expected.next().is_none(), "{line}");
     }
 }
 

@@ -1,6 +1,9 @@
 use std::borrow::Cow;
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use iced::widget::{
@@ -8,6 +11,7 @@ use iced::widget::{
     scrollable, svg, text, text_input,
 };
 use iced::{Alignment, Element, Length};
+use iced_runtime::accessibility::{self as native, Action, Live, NodeId, Role};
 use kortty_diagram::{Direction, Scene, Theme};
 use kortty_jobs::{
     BlockReason, Blocker, DiagramScope, JobId, RunId, RunOutcome, RunRecord, RunTrigger, Scheduler,
@@ -20,29 +24,48 @@ use super::{
 };
 use crate::diagram_window::Format;
 use crate::workspace::dialog_design::{
-    self,
+    self, accessibility,
     keyboard_table::{self, TableKey},
 };
 
+pub(super) mod action_controls;
 pub(super) mod journal_details;
+mod journal_links;
+mod knowledge_review;
 #[cfg(test)]
 mod layout_tests;
+pub(in crate::scheduler_window) mod review_controls;
 mod run_proposal;
 mod swarm_report;
+mod unattended_web;
+pub(super) mod web_review;
+
+use review_controls::Heading;
+
+const OPEN_COMPARISON: &str = "Review scheduled comparison…";
+const REMOVE_COMPARISON: &str = "Remove comparison approval";
 
 pub(super) fn journal_detail_view<'a>(
+    scope: &Id,
     value: JournalDetail,
     virtual_terminal: bool,
     allowed: bool,
 ) -> Element<'a, Message> {
-    let control: Element<'a, Message> = if !allowed {
-        text("Application policy disables output capture.")
-            .size(12)
-            .into()
+    let disabled_reason = if !allowed {
+        Some("Application policy disables output capture.")
     } else if virtual_terminal {
-        text("A virtual terminal combines stdout and stderr. The terminal recording contains the visible output.")
-            .size(12)
-            .into()
+        Some(
+            "A virtual terminal combines stdout and stderr. The terminal recording contains the visible output.",
+        )
+    } else {
+        None
+    };
+    let control: Element<'a, Message> = if let Some(reason) = disabled_reason {
+        action_controls::Picker::JournalOutput.read_only(
+            "Journal output",
+            reason,
+            text(reason).size(12).into(),
+        )
     } else {
         let help = match value {
             JournalDetail::Off => "Keeps the run status without saving stdout and stderr.",
@@ -50,7 +73,11 @@ pub(super) fn journal_detail_view<'a>(
             JournalDetail::Full => "Saves redacted stdout and stderr up to the capture limit.",
         };
         column![
-            pick_list(JournalDetail::ALL, Some(value), Message::JournalDetail),
+            action_controls::Picker::JournalOutput.bind(
+                scope,
+                "Journal output",
+                pick_list(JournalDetail::ALL, Some(value), Message::JournalDetail),
+            ),
             text(help).size(12),
         ]
         .spacing(4)
@@ -64,28 +91,6 @@ pub(super) fn journal_detail_view<'a>(
     ]
     .spacing(10)
     .width(Length::Fill)
-    .into()
-}
-
-pub(in crate::scheduler_window) fn reviewed_cli_payload<'a>(
-    request: &crate::local_ai::cli::Request,
-) -> Element<'a, Message> {
-    let (label, payload) = request.primary();
-    let payload_text = |value: String| {
-        text(value)
-            .font(iced::Font::MONOSPACE)
-            .wrapping(text::Wrapping::WordOrGlyph)
-    };
-    column![
-        text(label).size(13),
-        payload_text(payload.to_owned()),
-        request.secondary().map(|input| column![
-            text("Exact UTF-8 user-prompt.txt").size(13),
-            payload_text(input.to_owned())
-        ]
-        .spacing(4)),
-    ]
-    .spacing(4)
     .into()
 }
 
@@ -138,19 +143,39 @@ impl JournalSort {
         self.column = column;
     }
 
-    fn header(&self, column: JournalSortColumn) -> Element<'static, Message> {
-        let direction = if self.column != column {
-            ""
+    fn header(&self, layout: &Layout, column: JournalSortColumn) -> Element<'static, Message> {
+        let (arrow, direction) = if self.column != column {
+            ("", None)
         } else if self.descending {
-            " ↓"
+            (" ↓", Some("Descending"))
         } else {
-            " ↑"
+            (" ↑", Some("Ascending"))
         };
-        button(text(format!("{}{direction}", column.label())).size(12))
+        let control = match column {
+            JournalSortColumn::Started => Control::JournalStarted,
+            JournalSortColumn::Status => Control::JournalStatus,
+            JournalSortColumn::Job => Control::JournalJob,
+            JournalSortColumn::SessionJournal => Control::JournalLinked,
+            JournalSortColumn::Summary => Control::JournalSummary,
+        };
+        let message = Message::JournalSort(column);
+        let content = button(text(format!("{}{arrow}", column.label())).size(12))
             .style(button::subtle)
             .padding([2, 0])
-            .on_press(Message::JournalSort(column))
-            .into()
+            .on_press(message.clone())
+            .into();
+        let mut node = accessibility::named(Role::Button, &format!("Sort by {}", column.label()));
+        if let Some(direction) = direction {
+            node.set_description(direction);
+        }
+        accessibility::keyboard_press(
+            content,
+            control as u64,
+            node,
+            control.focus(layout),
+            Some(message),
+            true,
+        )
     }
 
     fn order(&self, rows: &mut [JournalRow<'_>]) {
@@ -191,7 +216,7 @@ pub(super) struct JournalRow<'a> {
     active: Option<Vec<RunProposalView<'a>>>,
 }
 
-fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
+fn agent_review<'a>(layout: &Layout, review: &'a super::agent::Review) -> Element<'a, Message> {
     use super::agent::{
         ModelState, checked_proposal, invocation,
         proposal::{MAX_SWARM_COMMAND_ROUNDS, MAX_SWARM_STREAM_BYTES},
@@ -199,17 +224,15 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
     };
 
     let profile = &review.approval.profile;
+    let markup = review_controls::Markup::new(layout, review.instance);
     if let Some(comparison) = &review.comparison_review {
-        return comparison.view(profile);
+        return comparison.view(profile, &markup);
     }
     if let Some(model) = review.model.as_ref()
         && let Some(skills) = model.skills.as_ref()
-        && let Some(panel) = model.web.as_ref().and_then(|web| web.state.view())
+        && let Some(web) = model.web.as_ref().filter(|web| web.state.active())
     {
-        let preview = &skills.preview;
-        return container(panel.map(|message| Message::ProposalWeb(preview.clone(), message)))
-            .height(Length::Fixed(190.0))
-            .into();
+        return web_review::view(&markup, &web.state, &skills.preview, web.revision);
     }
     let initial_probe = review
         .model
@@ -217,21 +240,23 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
         .and_then(|model| model.prompts.first())
         .and_then(|prompt| prompt.swarm_probe_command());
     let mut details = column![
-        text(if review.swarm_iterative() {
-            "Review scheduled iterative AI Swarm requests"
-        } else if review.per_firing() {
-            "Review scheduled AI Agent proposal requests"
-        } else if review.advisory() {
-            "Review read-only AI diagnostic requests"
-        } else if review.model.is_some() {
-            "Review one-use SSH workflow"
-        } else {
-            "Review scheduled diagnostics"
-        })
-        .size(17),
-        text(format!("AI profile · {profile}")),
-        text(format!("AI destination · {}", profile.destination)).size(12),
-        text(&review.command).font(iced::Font::MONOSPACE),
+        markup.heading(
+            if review.swarm_iterative() {
+                "Review scheduled iterative AI Swarm requests"
+            } else if review.per_firing() {
+                "Review scheduled AI Agent proposal requests"
+            } else if review.advisory() {
+                "Review read-only AI diagnostic requests"
+            } else if review.model.is_some() {
+                "Review one-use SSH workflow"
+            } else {
+                "Review scheduled diagnostics"
+            },
+            Heading::Review
+        ),
+        markup.paragraph(format!("AI profile · {profile}"), 14),
+        markup.paragraph(format!("AI destination · {}", profile.destination), 12),
+        markup.code(review.command.as_str(), 14),
     ]
     .spacing(5);
     if let Some(command) = review
@@ -240,64 +265,65 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
         .and_then(|model| model.prompts.first())
         .and_then(|prompt| prompt.transport.cli_command_review())
     {
-        details = details.push(
-            text(command)
-                .size(12)
-                .font(iced::Font::MONOSPACE)
-                .wrapping(text::Wrapping::WordOrGlyph),
-        );
+        details = details.push(markup.code(command, 12));
     }
     if let Some(parallelism) = review.swarm_parallelism {
-        details = details.push(text(format!("Target parallelism limit · {parallelism}")));
+        details =
+            details.push(markup.paragraph(format!("Target parallelism limit · {parallelism}"), 14));
     }
     if let Some(summary) = &review.dependency_summary {
-        details = details.push(text(summary).size(13).wrapping(text::Wrapping::WordOrGlyph));
+        details = details.push(markup.paragraph(summary.as_str(), 13));
     }
     if review.swarm_iterative() {
         details = if let Some(probe) = initial_probe {
             details
-                .push(text("This approval allows the fixed SSH probe to run once on each target before its first model request. The model receives the masked probe result.").size(13))
-                .push(
-                    text(probe)
-                        .font(iced::Font::MONOSPACE)
-                        .wrapping(text::Wrapping::WordOrGlyph),
-                )
-                .push(text(format!(
+                .push(markup.paragraph("This approval allows the fixed SSH probe to run once on each target before its first model request. The model receives the masked probe result.", 13))
+                .push(markup.code(probe, 14))
+                .push(markup.paragraph(format!(
                     "The probe contributes up to {MAX_SWARM_STREAM_BYTES} bytes each of masked standard output and standard error for its own target."
-                )).size(13))
+                ), 13))
         } else {
-            details.push(text("Each target starts with empty SSH evidence.").size(13))
+            details.push(markup.paragraph("Each target starts with empty SSH evidence.", 13))
         };
         details = details
-            .push(text("Approve the exact commands for every model round in the Journal before they run.").size(13))
-            .push(text(format!(
+            .push(markup.paragraph("Approve the exact commands for every model round in the Journal before they run.", 13))
+            .push(markup.paragraph(format!(
                 "Each target can use up to {MAX_SWARM_COMMAND_ROUNDS} command rounds and one final request for a conclusion. Follow-up requests use that target's command results, including up to {MAX_SWARM_STREAM_BYTES} bytes each of masked standard output and standard error per command."
-            )).size(13));
+            ), 13));
     }
     for target in &review.approval.targets {
-        details = details.push(text(format!(
-            "Target {} · {}",
-            target.reference.id,
-            target.reference.target.label()
-        )));
+        details = details.push(markup.paragraph(
+            format!(
+                "Target {} · {}",
+                target.reference.id,
+                target.reference.target.label()
+            ),
+            14,
+        ));
         if let Some(jump) = &target.reference.jump {
-            details = details.push(text(format!("Via {}", jump.label())).size(12));
+            details = details.push(markup.paragraph(format!("Via {}", jump.label()), 12));
         }
         for pin in &target.pins {
-            details = details.push(text(pin).size(12));
+            details = details.push(markup.paragraph(pin.as_str(), 12));
         }
     }
-    let mut actions =
-        row![button("Discard review").on_press(Message::DiscardAgentReview)].spacing(6);
+    let mut actions = row![markup.decision(
+        "Discard review",
+        None,
+        Some(Message::DiscardAgentReview(review.instance)),
+    )]
+    .spacing(6);
     let approve_model_requests = |preview_ready: bool| {
-        button(if initial_probe.is_some() || review.advisory() {
+        let label = if initial_probe.is_some() || review.advisory() {
             "Approve probe and model requests"
         } else {
             "Approve model requests"
-        })
-        .on_press_maybe(
-            review
-                .firing_review_ticket()
+        };
+        let ticket = review.firing_review_ticket();
+        markup.decision(
+            label,
+            ticket,
+            ticket
                 .filter(|_| preview_ready && !review.unattended_web_draft_pending())
                 .map(str::to_owned)
                 .map(Message::ApproveFiringRequest),
@@ -306,160 +332,7 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
     let model = review.model.as_ref();
     let skills = model.and_then(|model| model.skills.as_ref());
     let classification = skills.map(|skills| &skills.classification);
-    let fresh_web = review
-        .fresh_web_choice()
-        .filter(|_| !review.unattended_web_draft_pending())
-        .map(|(ticket, enabled)| {
-            checkbox(enabled)
-                .label("Review a fresh web lookup at each start")
-                .on_toggle(move |enabled| Message::RequireFreshWeb(ticket.to_owned(), enabled))
-        });
-    // Keep the following topic field at the same widget index when typing hides this option.
-    details = details.push(column![fresh_web]);
-    if review.approval.requires_fresh_web() && review.approval.web_lookup().is_none() {
-        details = details.push(
-            text("Each run waits in JobScheduler for you to review the web lookup and approve the excerpts before the model request.")
-                .size(13),
-        );
-    }
-    if let Some((ticket, destination)) = review.unattended_web_review() {
-        use super::agent::web_lookup::MAX_FOLLOWUP_LOOKUPS;
-
-        let topic = review.unattended_web_topic.as_str();
-        let grant = review.approval.web_lookup();
-        let reviewed = grant.is_some() && !review.unattended_web_draft_pending();
-        let mut lookup = column![text("Automatic web lookup").size(15)].spacing(6);
-        if let Some(destination) = destination {
-            lookup = lookup
-                .push(text("Enter only public information. At each start this profile uses the topic below to choose one query for the search integration. For LM Studio MCP, LM Studio carries out the allowed tool calls. Masked excerpts are reused in this run’s reviewed model requests, including its comparison if enabled.").size(13))
-                .push(text(format!("Query planner · {} · {}", review.approval.profile.model, review.approval.profile.destination)).size(13))
-                .push(text(destination).size(13))
-                .push(text_input("Public research topic (up to 400 bytes)", topic)
-                    .on_input(move |topic| Message::EditUnattendedWebTopic(ticket.to_owned(), topic)))
-                .push(checkbox(review.unattended_web_followups)
-                    .label(format!("Allow up to {MAX_FOLLOWUP_LOOKUPS} follow-up lookups per run"))
-                    .on_toggle(move |enabled| Message::EditUnattendedWebFollowups(ticket.to_owned(), enabled)));
-            if review.unattended_web_followups {
-                let page = review.unattended_web_page_destination();
-                lookup = lookup.push(text(if page.is_some() {
-                    "After the first search, the planner receives only the public topic and masked excerpts from this run’s web results. It can search again, read a page linked in a search result from this run, or finish."
-                } else {
-                    "After the first search, the planner receives only the public topic and masked excerpts from this run’s web results. It can search again or finish."
-                }).size(13));
-                if let Some(page) = page {
-                    lookup = lookup.push(text(page).size(13));
-                }
-            }
-            if review.supports_unattended_web_environment() {
-                lookup = lookup.push(
-                    checkbox(review.unattended_web_environment)
-                        .label("Search once for each target after its SSH probe")
-                        .on_toggle(move |enabled| {
-                            Message::EditUnattendedWebEnvironment(ticket.to_owned(), enabled)
-                        }),
-                );
-                if review.unattended_web_environment {
-                    lookup = lookup.push(text("After a successful reviewed SSH probe, the planner uses the public topic, operating system family, and kernel major and minor version to choose one search query for that target. The query goes to the search provider shown above. SSH identities, paths, raw command output, and other targets’ data are excluded.").size(13));
-                }
-            }
-            if review.supports_unattended_web_rounds() {
-                lookup = lookup.push(
-                    checkbox(review.unattended_web_rounds)
-                        .label("Allow reviewed web searches after command batches")
-                        .on_toggle(move |enabled| {
-                            Message::EditUnattendedWebRounds(ticket.to_owned(), enabled)
-                        }),
-                );
-                if review.unattended_web_rounds {
-                    lookup = lookup.push(text("After a completed command batch, the diagnostic model can propose one lookup for that target in the next round. Review the exact query or page URL before sending it and approve the returned excerpts before the model uses them.").size(13));
-                    let page = review.unattended_web_page_destination();
-                    if page.is_some() || review.unattended_web_round_pages {
-                        lookup = lookup.push(
-                            checkbox(review.unattended_web_round_pages)
-                                .label("Allow reviewed webpage requests in these rounds")
-                                .on_toggle(move |enabled| {
-                                    Message::EditUnattendedWebRoundPages(ticket.to_owned(), enabled)
-                                }),
-                        );
-                    }
-                    if review.unattended_web_round_pages {
-                        lookup = lookup.push(text(page.unwrap_or_else(|| "The reviewed webpage reader is unavailable. Restore its settings or clear the webpage option.".into())).size(13));
-                    }
-                }
-            }
-            if review.supports_unattended_web_model_tools() || review.unattended_web_model_tools {
-                lookup = lookup.push(
-                    checkbox(review.unattended_web_model_tools)
-                        .label("Allow reviewed model web tools during a firing")
-                        .on_toggle(move |enabled| {
-                            Message::EditUnattendedWebModelTools(ticket.to_owned(), enabled)
-                        }),
-                );
-                if review.unattended_web_model_tools {
-                    lookup = lookup.push(text(format!(
-                        "Up to {} Tavily searches or webpage requests per target and firing. Review each exact request and then its excerpts.",
-                        super::agent::web_lookup::MAX_MODEL_LOOKUPS_PER_TARGET,
-                    )).size(13));
-                }
-            }
-            lookup = lookup.push(
-                button(if reviewed {
-                    "Review research topic again"
-                } else {
-                    "Review research topic"
-                })
-                .on_press_maybe(
-                    (!topic.is_empty())
-                        .then(|| Message::ReviewUnattendedWeb(ticket.to_owned(), topic.to_owned())),
-                ),
-            );
-        } else {
-            lookup = lookup.push(text("The approved search provider is unavailable. Restore its settings or remove automatic web lookup.").size(13));
-        }
-        if let Some(grant) = grant {
-            lookup = lookup
-                .push(text(format!("Reviewed public topic · {}", grant.public_topic())).size(13));
-            if grant.allows_followups() {
-                lookup = lookup.push(text(format!("Reviewed scope · Initial search and up to {MAX_FOLLOWUP_LOOKUPS} follow-up lookups")).size(13));
-            }
-            if grant.allows_environment_lookup() {
-                lookup = lookup.push(
-                    text("Reviewed scope · One additional search per target after its SSH probe")
-                        .size(13),
-                );
-            }
-            if grant.allows_round_lookup() {
-                lookup = lookup.push(
-                    text(if grant.allows_round_page() {
-                        "Reviewed scope · One search or webpage proposal per target in a later round after a command batch"
-                    } else {
-                        "Reviewed scope · One search proposal per target in a later round after a command batch"
-                    })
-                        .size(13),
-                );
-            }
-            if grant.allows_model_tools() {
-                lookup = lookup.push(
-                    text("Reviewed scope · Model web tools require approval of each request and its excerpts")
-                        .size(13),
-                );
-            }
-        }
-        if grant.is_some()
-            || !topic.is_empty()
-            || review.unattended_web_followups
-            || review.unattended_web_environment
-            || review.unattended_web_rounds
-            || review.unattended_web_round_pages
-            || review.unattended_web_model_tools
-        {
-            lookup = lookup.push(
-                button("Remove automatic lookup")
-                    .on_press(Message::RemoveUnattendedWeb(ticket.to_owned())),
-            );
-        }
-        details = details.push(lookup);
-    }
+    details = details.push(unattended_web::view(&markup, review));
     if let (Some(model), Some(skills), Some(Classification::Closed)) =
         (model, skills, classification)
         && matches!(model.state, ModelState::Preview)
@@ -467,13 +340,14 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
         && let Some(knowledge) = &model.knowledge
     {
         if review.standing() {
-            details = details.push(text("Approved excerpts are saved with this job. Changes to the index, its sources, or a linked Qdrant vault require a new review.").size(13));
+            details = details.push(markup.paragraph("Approved excerpts are saved with this job. Changes to the index, its sources, or a linked Qdrant vault require a new review.", 13));
         }
-        details = details.push(
-            knowledge
-                .view(true)
-                .map(|message| Message::ProposalKnowledge(skills.preview.clone(), message)),
-        );
+        details = details.push(knowledge_review::view(
+            layout,
+            &markup,
+            knowledge,
+            &skills.preview,
+        ));
     }
     if let (Some(ModelState::Preview), Some(skills), Some(Classification::Closed)) =
         (model.map(|model| &model.state), skills, classification)
@@ -484,41 +358,34 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
             && review.comparison_review.is_none()
             && !review.approval.requires_fresh_web()
         {
-            use crate::workspace::terminal_ai::web::Message as Web;
-
-            let preview = &skills.preview;
-            if web.state.included().is_some() {
-                if review.standing() {
-                    details = details.push(text("These reviewed web excerpts are saved with this job and reused for its model requests.").size(13));
-                }
-                actions = actions.push(
-                    button("Remove web excerpts")
-                        .on_press(Message::ProposalWeb(preview.clone(), Web::Close)),
-                );
-            } else {
-                actions = actions.push(
-                    button("Web search…")
-                        .on_press(Message::ProposalWeb(preview.clone(), Web::Open)),
-                );
+            if web.state.included().is_some() && review.standing() {
+                details = details.push(markup.paragraph("These reviewed web excerpts are saved with this job and reused for its model requests.", 13));
             }
+            actions = actions.push(web_review::trigger(
+                &markup,
+                &web.state,
+                &skills.preview,
+                web.revision,
+            ));
         }
         if let Some(forecast) = skills.quota.label() {
             if review.standing() {
-                details = details.push(text(if review.advisory() {
+                details = details.push(markup.paragraph(if review.advisory() {
                     "Quota forecast for all read-only target requests per firing. Actual input includes masked probe output."
                 } else if review.swarm_iterative() {
                     "Quota forecast for all starting target requests per firing. Probe results and later rounds affect actual usage."
                 } else {
                     "Quota forecast for all target requests per firing."
-                }).size(13));
+                }, 13));
             }
-            details = details.push(text(forecast).size(13));
+            details = details.push(markup.paragraph(forecast, 13));
         }
         if skills.has_classifier() && review.model_sources_ready() {
-            actions = actions.push(
-                button("Review skill classification…")
-                    .on_press(Message::ReviewProposalSkills(skills.preview.clone())),
-            );
+            actions = actions.push(markup.decision(
+                "Review skill classification…",
+                Some(&skills.preview),
+                Some(Message::ReviewProposalSkills(skills.preview.clone())),
+            ));
         }
     }
     if review.supports_comparison()
@@ -527,15 +394,17 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
         if review.approval.comparison.is_some() {
             details =
                 details.push(text("AI comparison approved for each completed firing.").size(13));
-            actions = actions.push(
-                button("Remove comparison approval")
-                    .on_press(Message::CancelSwarmComparison(ticket.to_owned())),
-            );
+            actions = actions.push(markup.decision(
+                REMOVE_COMPARISON,
+                Some(ticket),
+                Some(Message::CancelSwarmComparison(ticket.to_owned())),
+            ));
         } else {
-            actions = actions.push(
-                button("Review scheduled comparison…")
-                    .on_press(Message::ReviewSwarmComparison(ticket.to_owned())),
-            );
+            actions = actions.push(markup.decision(
+                OPEN_COMPARISON,
+                Some(ticket),
+                Some(Message::ReviewSwarmComparison(ticket.to_owned())),
+            ));
         }
     }
     match (
@@ -551,66 +420,69 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
                 quota,
             }),
         ) => {
-            details = details.push(text("Review masked skill classification request").size(13));
+            details =
+                details.push(markup.paragraph("Review masked skill classification request", 13));
             if let Some(forecast) = quota.label() {
-                details = details.push(text(forecast).size(13));
+                details = details.push(markup.paragraph(forecast, 13));
             }
-            details = details.push(
-                text(preview.as_str())
-                    .font(iced::Font::MONOSPACE)
-                    .wrapping(text::Wrapping::WordOrGlyph),
-            );
+            details = details.push(markup.code(preview.as_str(), 14));
             actions = actions
+                .push(markup.decision(
+                    "Back to model review",
+                    Some(&skills.preview),
+                    Some(Message::CancelProposalSkills(skills.preview.clone())),
+                ))
                 .push(
-                    button("Back to model review")
-                        .on_press(Message::CancelProposalSkills(skills.preview.clone())),
-                )
-                .push(
-                    button("Classify skills").on_press_maybe(
+                    markup.decision(
+                        "Classify skills",
+                        Some(&skills.preview),
                         (!quota.loading())
                             .then(|| Message::ClassifyProposalSkills(skills.preview.clone())),
                     ),
                 );
         }
         (Some((ModelState::Preview, _)), Some(skills), Some(Classification::Pending { .. })) => {
-            details = details.push(text("Waiting for the reviewed skill classification…"));
-            actions = actions.push(
-                button("Cancel classification")
-                    .on_press(Message::CancelProposalSkills(skills.preview.clone())),
-            );
+            details = details
+                .push(markup.paragraph("Waiting for the reviewed skill classification…", 14));
+            actions = actions.push(markup.decision(
+                "Cancel classification",
+                Some(&skills.preview),
+                Some(Message::CancelProposalSkills(skills.preview.clone())),
+            ));
         }
         (Some((ModelState::Preview, prompts)), Some(skills), _) if !review.standing() => {
             let mut preview_ready = !prompts.is_empty();
             for (target, prompt) in review.approval.targets.iter().zip(prompts) {
                 if prompts.len() > 1 {
-                    details = details.push(text(format!(
-                        "Model request for target {} · {}",
-                        target.reference.id,
-                        target.reference.target.label()
-                    )));
+                    details = details.push(markup.paragraph(
+                        format!(
+                            "Model request for target {} · {}",
+                            target.reference.id,
+                            target.reference.target.label()
+                        ),
+                        14,
+                    ));
                 }
                 match prompt.cli_review_input(false) {
-                    Ok(Some(request)) => details = details.push(reviewed_cli_payload(&request)),
+                    Ok(Some(request)) => details = details.push(markup.cli_payload(&request)),
                     Ok(None) => {
                         let [system, input] = prompt.messages();
                         details = details
-                            .push(text("System instructions").size(13))
-                            .push(text(system).size(12).wrapping(text::Wrapping::WordOrGlyph))
-                            .push(text("Masked request").size(13))
-                            .push(
-                                text(input)
-                                    .font(iced::Font::MONOSPACE)
-                                    .wrapping(text::Wrapping::WordOrGlyph),
-                            );
+                            .push(markup.paragraph("System instructions", 13))
+                            .push(markup.paragraph(system, 12))
+                            .push(markup.paragraph("Masked request", 13))
+                            .push(markup.code(input, 14));
                     }
                     Err(error) => {
-                        details = details.push(text(error).size(13));
+                        details = details.push(markup.paragraph(error, 13));
                         preview_ready = false;
                     }
                 }
             }
             actions = actions.push(
-                button("Ask model for proposal").on_press_maybe(
+                markup.decision(
+                    "Ask model for proposal",
+                    Some(&skills.preview),
                     (skills.ready() && review.model_sources_ready() && preview_ready)
                         .then(|| Message::RequestAgentProposal(skills.preview.clone())),
                 ),
@@ -624,35 +496,37 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
                 .first()
                 .is_some_and(|prompt| prompt.transport.is_cli());
             details = details.push(
-                text(if review.advisory() {
+                markup.paragraph(if review.advisory() {
                     "Each target runs the fixed SSH probe before its read-only model request. Only masked output from that target fills the placeholder."
                 } else if review.swarm_iterative() {
                     "These model instructions and masked inputs form the starting requests."
                 } else {
                     "The model receives the following instructions and masked input."
-                })
-                .size(13),
+                }, 13),
             );
             if !cli
                 && !show_target_instructions
                 && let Some(prompt) = prompts.first()
             {
-                details = details.push(text(prompt.firing_system()).size(12));
+                details = details.push(markup.paragraph(prompt.firing_system(), 12));
             }
             let mut preview_ready = true;
             for (target, prompt) in review.approval.targets.iter().zip(prompts) {
                 if cli {
-                    details = details.push(text(format!(
-                        "CLI input for target {} · {}",
-                        target.reference.id,
-                        target.reference.target.label()
-                    )));
+                    details = details.push(markup.paragraph(
+                        format!(
+                            "CLI input for target {} · {}",
+                            target.reference.id,
+                            target.reference.target.label()
+                        ),
+                        14,
+                    ));
                     match prompt.cli_review_input(true) {
-                        Ok(Some(request)) => details = details.push(reviewed_cli_payload(&request)),
+                        Ok(Some(request)) => details = details.push(markup.cli_payload(&request)),
                         Ok(None) => preview_ready = false,
                         Err(error) => {
                             preview_ready = false;
-                            details = details.push(text(error).size(13));
+                            details = details.push(markup.paragraph(error, 13));
                         }
                     }
                     continue;
@@ -664,106 +538,204 @@ fn agent_review(review: &super::agent::Review) -> Element<'_, Message> {
                         None => "System instructions",
                     };
                     details = details
-                        .push(text(format!(
-                            "Model request for target {} · {}",
+                        .push(markup.paragraph(
+                            format!(
+                                "Model request for target {} · {}",
+                                target.reference.id,
+                                target.reference.target.label()
+                            ),
+                            14,
+                        ))
+                        .push(markup.paragraph(instructions, 13))
+                        .push(markup.paragraph(prompt.firing_system(), 12))
+                        .push(markup.paragraph(
+                            if prompt.is_advisory() || prompt.swarm_probe_command().is_some() {
+                                "Initial masked request template (placeholder probe result)"
+                            } else if review.swarm_iterative() {
+                                "Initial masked request"
+                            } else {
+                                "Masked request"
+                            },
+                            13,
+                        ));
+                    prompt.firing_input_preview()
+                } else {
+                    details = details.push(markup.paragraph(
+                        format!(
+                            "Masked request for target {} · {}",
                             target.reference.id,
                             target.reference.target.label()
-                        )))
-                        .push(text(instructions).size(13))
-                        .push(
-                            text(prompt.firing_system())
-                                .size(12)
-                                .wrapping(text::Wrapping::WordOrGlyph),
-                        )
-                        .push(
-                            text(
-                                if prompt.is_advisory() || prompt.swarm_probe_command().is_some() {
-                                    "Initial masked request template (placeholder probe result)"
-                                } else if review.swarm_iterative() {
-                                    "Initial masked request"
-                                } else {
-                                    "Masked request"
-                                },
-                            )
-                            .size(13),
-                        );
-                    prompt.firing_input_preview().map(text)
-                } else {
-                    details = details.push(text(format!(
-                        "Masked request for target {} · {}",
-                        target.reference.id,
-                        target.reference.target.label()
-                    )));
-                    Ok(text(prompt.input.as_str()))
+                        ),
+                        14,
+                    ));
+                    Ok(prompt.input.clone())
                 };
                 match input {
                     Ok(input) => {
-                        details = details.push(
-                            input
-                                .font(iced::Font::MONOSPACE)
-                                .wrapping(text::Wrapping::WordOrGlyph),
-                        )
+                        details = details.push(markup.code(input, 14));
                     }
                     Err(error) => {
                         preview_ready = false;
-                        details = details.push(text(error).size(13));
+                        details = details.push(markup.paragraph(error, 13));
                     }
                 }
             }
             if review.per_firing() && !review.swarm_iterative() {
-                details = details.push(text("Each firing asks the model for a new proposal per target. Review the exact commands in the Journal before allowing them to run.").size(13));
+                details = details.push(markup.paragraph("Each firing asks the model for a new proposal per target. Review the exact commands in the Journal before allowing them to run.", 13));
             }
             actions = actions.push(approve_model_requests(preview_ready));
         }
         (Some((ModelState::Pending { .. }, _)), _, _) => {
-            details = details.push(text("Waiting for the reviewed model proposal…"));
+            details =
+                details.push(markup.paragraph("Waiting for the reviewed model proposal…", 14));
         }
         (Some((ModelState::Ready { items, ticket }, _)), _, _) => {
-            details = details.push(text("These commands can change the remote systems under the listed SSH accounts. Approval is consumed before the first command starts.").size(13));
+            details = details.push(markup.paragraph("These commands can change the remote systems under the listed SSH accounts. Approval is consumed before the first command starts.", 13));
             for item in items.iter() {
                 let checked = checked_proposal(&item.command, &review.directory);
                 details = details
-                    .push(text(format!("Target {} · {}", item.target, item.purpose)))
-                    .push(text(&item.command).font(iced::Font::MONOSPACE))
                     .push(
-                        text(invocation(&review.directory, &checked))
-                            .font(iced::Font::MONOSPACE)
-                            .size(12),
-                    );
+                        markup.paragraph(format!("Target {} · {}", item.target, item.purpose), 14),
+                    )
+                    .push(markup.code(item.command.as_str(), 14))
+                    .push(markup.code(invocation(&review.directory, &checked), 12));
             }
-            actions = actions.push(
-                button("Approve one run")
-                    .on_press(Message::ApproveProposalCommands(ticket.clone())),
-            );
+            actions = actions.push(markup.decision(
+                "Approve one run",
+                Some(ticket),
+                Some(Message::ApproveProposalCommands(ticket.clone())),
+            ));
         }
         (None, _, _) => {
             if let Some(question) = &review.advisory_question {
                 details = details
-                    .push(text("Each model request contains this masked question and the fixed probe output for one target.").size(13))
-                    .push(text(question).font(iced::Font::MONOSPACE).wrapping(text::Wrapping::WordOrGlyph));
+                    .push(markup.paragraph("Each model request contains this masked question and the fixed probe output for one target.", 13))
+                    .push(markup.code(question.as_str(), 14));
                 actions = actions.push(approve_model_requests(true));
             } else {
-                actions =
-                    actions.push(button("Approve diagnostics").on_press(Message::ApproveAgent));
+                actions = actions.push(markup.decision(
+                    "Approve diagnostics",
+                    None,
+                    Some(Message::ApproveAgent(review.instance)),
+                ));
             }
         }
     }
-    column![
-        scrollable(details).height(Length::Fixed(190.0)),
-        actions.wrap(),
-    ]
-    .spacing(6)
-    .into()
+    column![details, actions.wrap(),].spacing(6).into()
 }
 
 pub(super) struct Layout {
     pub(super) jobs: pane_grid::State<bool>,
     pub(super) journal: pane_grid::State<bool>,
+    compact_journal: pane_grid::State<bool>,
+    compact_review_journal: pane_grid::State<bool>,
     scope: Id,
     job_table: Id,
     job_scroll: Id,
     action_scroll: Id,
+    action_form_scope: Id,
+    action_form_scroll: Id,
+    agent_review_nodes: RefCell<review_controls::Nodes>,
+    running_web_root: Id,
+    running_web_panel: Id,
+    running_web_scroll: Id,
+    running_web_nodes: RefCell<review_controls::Nodes>,
     form_scroll: Id,
+    journal_table: Id,
+    journal_table_scope: Id,
+    journal_rows: Id,
+    journal_tools: Id,
+    journal_actions: Id,
+    journal_detail: Id,
+    journal_detail_scope: Id,
+    job_nodes: RefCell<BTreeMap<JobId, NodeId>>,
+    journal_nodes: RefCell<BTreeMap<RunId, NodeId>>,
+    journal_link_nodes: RefCell<journal_links::Nodes>,
+    proposal_nodes: RefCell<run_proposal::Nodes>,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u64)]
+enum Control {
+    New = 710,
+    Save,
+    Delete,
+    Run,
+    RunSuccessors,
+    Chain,
+    Diagram,
+    MenuStatus,
+    Close,
+    JobTab,
+    ActionTab,
+    JournalTab,
+    DeleteJournal,
+    JournalStarted,
+    JournalStatus,
+    JournalJob,
+    JournalLinked,
+    JournalSummary,
+    JournalColumns = 746,
+    JournalRetention,
+    ApplyRetention,
+}
+
+pub(crate) struct ConfirmationFocus {
+    id: u64,
+    origin: Control,
+}
+
+impl Control {
+    fn focus(self, layout: &Layout) -> Id {
+        Id::from(format!("{:?}/control/{}", layout.scope, self as u64))
+    }
+
+    fn button<'a>(
+        self,
+        layout: &Layout,
+        label: &str,
+        content: Element<'a, Message>,
+        message: Option<Message>,
+    ) -> Element<'a, Message> {
+        accessibility::keyboard_press(
+            content,
+            self as u64,
+            accessibility::named(Role::Button, label),
+            self.focus(layout),
+            message,
+            true,
+        )
+    }
+}
+
+const PAGE_TABS: NodeId = NodeId(730);
+const JOB_STATUS: NodeId = NodeId(731);
+const JOB_DRAFT_STATUS: NodeId = NodeId(732);
+const JOB_LIST: NodeId = NodeId(733);
+const JOB_POLICY_STATUS: NodeId = NodeId(734);
+const JOB_WEB_STATUS: NodeId = NodeId(735);
+const JOB_WEB_ROUND_STATUS: NodeId = NodeId(736);
+const JOURNAL_LIST: NodeId = NodeId(740);
+const JOURNAL_SEARCH: u64 = 741;
+const JOURNAL_SEARCH_MODE: NodeId = NodeId(742);
+const JOURNAL_SEARCH_MODE_POPUP: NodeId = NodeId(743);
+// The picker allocates fresh consecutive option IDs every time it opens.
+const JOURNAL_SEARCH_MODE_OPTIONS: NodeId = NodeId(1 << 49);
+const JOURNAL_RETENTION_INVALID: NodeId = NodeId(750);
+const JOURNAL_RETENTION_ERROR: NodeId = NodeId(751);
+const JOURNAL_SEARCH_COLUMNS: u64 = 760;
+const JOURNAL_ROW_REVEAL_MARGIN: f32 = 1.0;
+
+pub(super) fn polite_status<'a, Message: 'a>(id: NodeId, value: &str) -> Element<'a, Message> {
+    let mut node = accessibility::named(Role::Label, value);
+    node.set_live(Live::Polite);
+    native::control(
+        text(value.to_owned()).size(13).into(),
+        id,
+        node,
+        None,
+        |_| None,
+    )
 }
 
 impl Default for Layout {
@@ -774,11 +746,31 @@ impl Default for Layout {
                 pane_grid::Axis::Horizontal,
                 f32::from(super::DEFAULT_JOURNAL_DIVIDER) / 1000.0,
             ),
+            compact_journal: split(pane_grid::Axis::Horizontal, 0.72),
+            compact_review_journal: split(pane_grid::Axis::Horizontal, 0.40),
             scope: Id::unique(),
             job_table: Id::unique(),
             job_scroll: Id::unique(),
             action_scroll: Id::unique(),
+            action_form_scope: Id::unique(),
+            action_form_scroll: Id::unique(),
+            agent_review_nodes: RefCell::default(),
+            running_web_root: Id::unique(),
+            running_web_panel: Id::unique(),
+            running_web_scroll: Id::unique(),
+            running_web_nodes: RefCell::default(),
             form_scroll: Id::unique(),
+            journal_table: Id::unique(),
+            journal_table_scope: Id::unique(),
+            journal_rows: Id::unique(),
+            journal_tools: Id::unique(),
+            journal_actions: Id::unique(),
+            journal_detail: Id::unique(),
+            journal_detail_scope: Id::unique(),
+            job_nodes: RefCell::default(),
+            journal_nodes: RefCell::default(),
+            journal_link_nodes: RefCell::default(),
+            proposal_nodes: RefCell::default(),
         }
     }
 }
@@ -980,8 +972,154 @@ impl DiagramView {
 }
 
 impl SchedulerView {
+    pub(crate) fn focus_journal_retention<Message: Send + 'static>(
+        &self,
+        surface: iced::window::Id,
+    ) -> iced::Task<Message> {
+        Self::focus_node(surface, NodeId(Control::JournalRetention as u64))
+    }
+
+    pub(super) fn focus_journal_interchange<Message: Send + 'static>(
+        &self,
+        surface: iced::window::Id,
+        control: super::journal_retention_java::Control,
+        only_if_vacant: bool,
+    ) -> iced::Task<Message> {
+        if only_if_vacant {
+            dialog_design::focus::restore_if_vacant(
+                self.layout.scope.clone(),
+                control.widget_id(&self.layout.scope),
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            )
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.scope.clone(),
+                self.layout.journal_tools.clone(),
+            ))
+        } else {
+            Self::focus_node(surface, NodeId(control as u64))
+        }
+    }
+
+    pub(crate) fn confirmation_focus(&self) -> Option<ConfirmationFocus> {
+        let origin = match self.confirm.as_ref()? {
+            Confirmation::Close => Control::Close,
+            Confirmation::Run(_, false, _) => Control::Run,
+            Confirmation::Run(_, true, _) | Confirmation::SyncCascade(..) => Control::RunSuccessors,
+            Confirmation::Delete(..) => Control::Delete,
+            Confirmation::SwitchChain(..) => Control::Chain,
+            Confirmation::DeleteRecord(_) => Control::DeleteJournal,
+        };
+        Some(ConfirmationFocus {
+            id: self.confirmation_id,
+            origin,
+        })
+    }
+
+    pub(crate) fn focus_confirmation<Message: Send + 'static>(
+        &self,
+        surface: iced::window::Id,
+    ) -> iced::Task<Message> {
+        if self.confirm.is_none() {
+            return iced::Task::none();
+        }
+        Self::focus_node(surface, NodeId(self.confirmation_id + 2))
+    }
+
+    pub(crate) fn focus_close_control<Message: Send + 'static>(
+        &self,
+        surface: iced::window::Id,
+    ) -> iced::Task<Message> {
+        Self::focus_node(surface, NodeId(Control::Close as u64))
+    }
+
+    pub(crate) fn focus_after_confirmation<Message: Send + 'static>(
+        &self,
+        surface: iced::window::Id,
+        runtime: &SchedulerWindow,
+        before: Option<ConfirmationFocus>,
+    ) -> iced::Task<Message> {
+        self.focus_after_confirmation_target(runtime, before)
+            .map_or_else(iced::Task::none, |target| Self::focus_node(surface, target))
+    }
+
+    fn focus_after_confirmation_target(
+        &self,
+        runtime: &SchedulerWindow,
+        before: Option<ConfirmationFocus>,
+    ) -> Option<NodeId> {
+        if self.confirm.is_some() {
+            return before
+                .is_none_or(|before| before.id != self.confirmation_id)
+                .then_some(NodeId(self.confirmation_id + 2));
+        }
+        let origin = match before?.origin {
+            Control::Run | Control::RunSuccessors if !runtime.can_request_run(self) => {
+                Control::JobTab
+            }
+            Control::Delete | Control::Chain
+                if !runtime.can_edit() || runtime.selected_job(self).is_none() =>
+            {
+                Control::New
+            }
+            Control::DeleteJournal if !runtime.can_edit() || self.marked_records.is_empty() => {
+                Control::JournalTab
+            }
+            control => control,
+        };
+        Some(NodeId(origin as u64))
+    }
+
+    fn focus_node<Message: Send + 'static>(
+        surface: iced::window::Id,
+        target_node: NodeId,
+    ) -> iced::Task<Message> {
+        iced_runtime::task::effect(iced_runtime::Action::Window(
+            iced_runtime::window::Action::Accessibility(
+                surface,
+                native::ActionRequest {
+                    target_tree: native::TreeId::ROOT,
+                    target_node,
+                    action: Action::Focus,
+                    data: None,
+                },
+            ),
+        ))
+    }
+
+    fn review_widget(&self, part: &str) -> Id {
+        Id::from(format!("scheduler-review-{}-{part}", self.confirmation_id))
+    }
+
     fn job_row_id(&self, id: &JobId) -> Id {
         Id::from(format!("{:?}/job/{}", self.layout.scope, id.as_str()))
+    }
+
+    fn journal_row_id(&self, id: RunId) -> Id {
+        Id::from(format!("{:?}/journal/{id}", self.layout.scope))
+    }
+
+    pub(crate) fn reveal_selected_journal<Message: Send + 'static>(&self) -> iced::Task<Message> {
+        if let Some(id) = self.selected_run.filter(|_| self.page == Page::Journal) {
+            dialog_design::scroll::reveal_row_with_margin(
+                self.layout.journal_rows.clone(),
+                self.journal_row_id(id),
+                JOURNAL_ROW_REVEAL_MARGIN,
+            )
+        } else {
+            iced::Task::none()
+        }
+    }
+
+    pub(crate) fn focus_active_journal_review<Message: Send + 'static>(
+        &self,
+        runtime: &SchedulerWindow,
+        run: RunId,
+    ) -> iced::Task<Message> {
+        if self.selected_run == Some(run) && self.journal_active_visible(runtime, run) {
+            run_proposal::focus_review(&self.layout, run)
+        } else {
+            iced::Task::none()
+        }
     }
 
     pub(crate) fn reveal_selected_job<Message: Send + 'static>(&self) -> iced::Task<Message> {
@@ -990,7 +1128,48 @@ impl SchedulerView {
         })
     }
 
+    pub(crate) fn focus_target_picker_opener<Message: Send + 'static>(
+        &self,
+        runtime: &SchedulerWindow,
+    ) -> iced::Task<Message> {
+        use iced::advanced::widget::operation::{focusable, scope};
+
+        if self.page != Page::Job
+            || !self.draft.can_choose_saved_targets()
+            || !runtime.can_open_target_picker()
+        {
+            return iced::Task::none();
+        }
+        iced_runtime::task::effect(iced_runtime::Action::widget(scope(
+            self.layout.scope.clone(),
+            focusable::focus(super::target_picker::opener_id()),
+        )))
+        .chain(dialog_design::scroll::reveal_focused(
+            self.layout.scope.clone(),
+            self.layout.form_scroll.clone(),
+        ))
+    }
+
     pub(crate) fn traverse<Message: Send + 'static>(&self, backwards: bool) -> iced::Task<Message> {
+        self.traverse_with_scope(backwards, &self.layout.scope)
+    }
+
+    pub(crate) fn traverse_running_web<Message: Send + 'static>(
+        &self,
+        backwards: bool,
+    ) -> iced::Task<Message> {
+        self.traverse_with_scope(backwards, &self.layout.running_web_root)
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.running_web_panel.clone(),
+                self.layout.running_web_scroll.clone(),
+            ))
+    }
+
+    fn traverse_with_scope<Message: Send + 'static>(
+        &self,
+        backwards: bool,
+        root: &Id,
+    ) -> iced::Task<Message> {
         use iced::advanced::widget::operation::{focusable, scope};
         if self.confirm.is_some()
             || self.directory_browser.is_some()
@@ -999,12 +1178,9 @@ impl SchedulerView {
             return iced::Task::none();
         }
         let traversal = if backwards {
-            iced_runtime::Action::widget(scope(
-                self.layout.scope.clone(),
-                focusable::focus_previous(),
-            ))
+            iced_runtime::Action::widget(scope(root.clone(), focusable::focus_previous()))
         } else {
-            iced_runtime::Action::widget(scope(self.layout.scope.clone(), focusable::focus_next()))
+            iced_runtime::Action::widget(scope(root.clone(), focusable::focus_next()))
         };
         iced_runtime::task::effect(traversal)
             .chain(dialog_design::scroll::reveal_focused(
@@ -1012,9 +1188,81 @@ impl SchedulerView {
                 self.layout.action_scroll.clone(),
             ))
             .chain(dialog_design::scroll::reveal_focused(
+                self.layout.action_form_scope.clone(),
+                self.layout.action_form_scroll.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_focused(
                 self.layout.scope.clone(),
                 self.layout.form_scroll.clone(),
             ))
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.scope.clone(),
+                self.layout.journal_tools.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.scope.clone(),
+                self.layout.journal_actions.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.journal_table_scope.clone(),
+                self.layout.journal_rows.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_focused(
+                self.layout.journal_detail_scope.clone(),
+                self.layout.journal_detail.clone(),
+            ))
+    }
+
+    pub(crate) fn focus_agent_review<Message: Send + 'static>(&self) -> iced::Task<Message> {
+        self.agent_review_instance()
+            .map_or_else(iced::Task::none, |instance| {
+                let heading = if self.swarm_comparison_review_ticket().is_some() {
+                    Heading::Comparison
+                } else {
+                    Heading::Review
+                };
+                self.focus_action_form(heading.focus(&self.layout, instance))
+            })
+    }
+
+    pub(crate) fn focus_swarm_comparison_trigger<Message: Send + 'static>(
+        &self,
+    ) -> iced::Task<Message> {
+        let Some(review) = &self.agent_review else {
+            return iced::Task::none();
+        };
+        let Some(ticket) = review.firing_review_ticket() else {
+            return iced::Task::none();
+        };
+        let label = if review.approval.comparison.is_some() {
+            REMOVE_COMPARISON
+        } else {
+            OPEN_COMPARISON
+        };
+        let markup = review_controls::Markup::new(&self.layout, review.instance);
+        self.focus_action_form(markup.decision_focus(label, ticket))
+    }
+
+    pub(crate) fn focus_agent_review_trigger<Message: Send + 'static>(
+        &self,
+    ) -> iced::Task<Message> {
+        self.focus_action_form(action_controls::Control::ReviewAi.focus(&self.layout.scope))
+    }
+
+    fn focus_action_form<Message: Send + 'static>(&self, widget: Id) -> iced::Task<Message> {
+        use iced::advanced::widget::operation::{focusable, scope};
+
+        if self.page != Page::Action || self.confirm.is_some() || self.hosted_close.is_some() {
+            return iced::Task::none();
+        }
+        iced_runtime::task::effect(iced_runtime::Action::widget(scope(
+            self.layout.scope.clone(),
+            focusable::focus(widget),
+        )))
+        .chain(dialog_design::scroll::reveal_focused(
+            self.layout.action_form_scope.clone(),
+            self.layout.action_form_scroll.clone(),
+        ))
     }
 
     /// Renders the scheduler as native Iced controls.
@@ -1024,13 +1272,11 @@ impl SchedulerView {
         menu_status_visible: bool,
         privileged_allowed: bool,
         session_journal_root: Option<&Path>,
+        swarm_chat_allowed: bool,
         summary_profiles: Vec<super::AutomationSummaryProvider>,
     ) -> Element<'a, Message> {
-        if let Some(confirm @ Confirmation::Close) = &self.confirm {
-            return container(self.confirm_view(runtime, confirm))
-                .padding(12)
-                .center(Length::Fill)
-                .into();
+        if let Some(confirm) = &self.confirm {
+            return self.confirm_view(runtime, confirm);
         }
         if let Some(browser) = &self.directory_browser {
             return browser.view();
@@ -1046,6 +1292,7 @@ impl SchedulerView {
                     runtime,
                     privileged_allowed,
                     session_journal_root,
+                    swarm_chat_allowed,
                     summary_profiles.clone(),
                 )
             })
@@ -1059,13 +1306,14 @@ impl SchedulerView {
             rule::horizontal(1),
             row![
                 iced::widget::space::horizontal(),
-                keyboard_table::action(
+                Control::Close.button(
+                    &self.layout,
+                    "Close",
                     button("Close")
                         .style(button::secondary)
                         .on_press(Message::Close)
                         .into(),
                     Some(Message::Close),
-                    true,
                 ),
             ],
         ]
@@ -1107,6 +1355,8 @@ impl SchedulerView {
         available: iced::Size,
     ) -> Element<'a, Message> {
         let graph = runtime.scheduler.graph();
+        let mut job_nodes = self.layout.job_nodes.borrow_mut();
+        job_nodes.retain(|id, _| graph.job(id).is_some());
         let journal_stats =
             session_journal_root.and_then(|root| runtime.journal_stats.result(root));
         let mut entries = column![].spacing(1);
@@ -1137,7 +1387,25 @@ impl SchedulerView {
                             .is_some_and(|options| options.enabled),
                     )
                 });
-            entries = entries.push(
+            let mut description = if job.enabled() { "Enabled" } else { "Disabled" }.to_owned();
+            for (label, value) in [
+                ("Next run", &next),
+                ("Depends on", &dependencies),
+                ("Journal AI", &journal_tokens),
+            ] {
+                if !value.is_empty() {
+                    description.push_str(&format!(". {label}: {value}"));
+                }
+            }
+            let mut node = accessibility::named(Role::ListBoxOption, job.name());
+            node.set_selected(selected);
+            node.set_description(description);
+            static NEXT_JOB_NODE: AtomicU64 = AtomicU64::new(1 << 46);
+            let id = job_nodes
+                .entry(job.id().clone())
+                .or_insert_with(|| NodeId(NEXT_JOB_NODE.fetch_add(1, Ordering::Relaxed)));
+            let select = Message::Select(job.id().clone());
+            entries = entries.push(accessibility::press_in(
                 container(
                     button(job_row([
                         table_text(job.name()),
@@ -1150,10 +1418,16 @@ impl SchedulerView {
                     .width(Length::Fill)
                     .padding([5, 7])
                     .clip(true)
-                    .on_press(Message::Select(job.id().clone())),
+                    .on_press(select.clone()),
                 )
-                .id(self.job_row_id(job.id())),
-            );
+                .id(self.job_row_id(job.id()))
+                .into(),
+                id.0,
+                node,
+                None,
+                Some(select),
+                Some(JOB_LIST),
+            ));
         }
         let table = keyboard_table::view_with_id(
             scrollable(
@@ -1197,54 +1471,93 @@ impl SchedulerView {
                 TableKey::Handled(jobs.get(index).map(|job| Message::Select(job.id().clone())))
             },
         );
+        let mut job_list = accessibility::named(Role::ListBox, "Scheduled jobs");
+        job_list.add_action(Action::Focus);
+        let table = native::control(
+            table,
+            JOB_LIST,
+            job_list,
+            Some(self.layout.job_table.clone()),
+            |_| None,
+        );
         let selected = runtime.selected_job(self);
         let runnable = runtime.can_request_run(self);
-        let action = |label: &'static str, message: Option<Message>| {
-            keyboard_table::action(
-                container(
-                    button(text(label).wrapping(text::Wrapping::Word))
-                        .style(button::secondary)
-                        .on_press_maybe(message.clone()),
+        let action =
+            |control: Control, symbol: &str, label: &'static str, message: Option<Message>| {
+                control.button(
+                    &self.layout,
+                    label,
+                    container(
+                        button(text(format!("{symbol}  {label}")).wrapping(text::Wrapping::Word))
+                            .style(button::secondary)
+                            .on_press_maybe(message.clone()),
+                    )
+                    .max_width(available.width)
+                    .into(),
+                    message,
                 )
-                .max_width(available.width)
-                .into(),
-                message,
-                true,
-            )
-        };
+            };
         let toolbar = row![
-            action("➕  New", Some(Message::New)),
-            action("✓  Save", runtime.can_edit().then_some(Message::Save)),
+            action(Control::New, "➕", "New", Some(Message::New)),
             action(
-                "✕  Delete",
+                Control::Save,
+                "✓",
+                "Save",
+                runtime.can_edit().then_some(Message::Save)
+            ),
+            action(
+                Control::Delete,
+                "✕",
+                "Delete",
                 (runtime.can_edit() && selected.is_some()).then_some(Message::Delete)
             ),
-            action("▶  Run now", runnable.then_some(Message::Run(false))),
             action(
-                "⏩  Run with successors",
+                Control::Run,
+                "▶",
+                "Run now",
+                runnable.then_some(Message::Run(false))
+            ),
+            action(
+                Control::RunSuccessors,
+                "⏩",
+                "Run with successors",
                 runnable.then_some(Message::Run(true))
             ),
             action(
+                Control::Chain,
+                "⏻",
                 if selected.is_some_and(|job| job.enabled()) {
-                    "⏻  Disable chain"
+                    "Disable chain"
                 } else {
-                    "⏻  Enable chain"
+                    "Enable chain"
                 },
                 (runtime.can_edit() && selected.is_some()).then_some(Message::SwitchChain)
             ),
-            action("🔀  Dependency diagram", Some(Message::Page(Page::Diagram))),
+            action(
+                Control::Diagram,
+                "🔀",
+                "Dependency diagram",
+                Some(Message::Page(Page::Diagram))
+            ),
         ]
         .spacing(8)
         .wrap();
         let mut panel = column![
             toolbar,
-            keyboard_table::action(
+            accessibility::keyboard_press(
                 checkbox(menu_status_visible)
                     .label("Show Jobs status in menu bar")
                     .width(Length::Fill)
                     .text_wrapping(text::Wrapping::Word)
                     .on_toggle(Message::MenuStatusVisible)
                     .into(),
+                Control::MenuStatus as u64,
+                accessibility::checked(
+                    Role::CheckBox,
+                    "Show Jobs status in menu bar",
+                    menu_status_visible
+                ),
+                Control::MenuStatus.focus(&self.layout),
                 Some(Message::MenuStatusVisible(!menu_status_visible)),
                 false,
             ),
@@ -1262,30 +1575,39 @@ impl SchedulerView {
             }
         }
         if !runtime.execution_allowed {
-            panel =
-                panel.push(text("SSH job execution is disabled by application policy.").size(13));
+            panel = panel.push(polite_status(
+                JOB_POLICY_STATUS,
+                "SSH job execution is disabled by application policy.",
+            ));
         } else if runtime.has_active_runs() {
-            panel =
-                panel.push(text("Definitions can be saved when the current runs finish.").size(13));
+            panel = panel.push(polite_status(
+                JOB_POLICY_STATUS,
+                "Definitions can be saved when the current runs finish.",
+            ));
         }
         if self.dirty {
             panel = panel.push(text("Unsaved changes").size(13));
         }
         if let Some(status) = &runtime.status {
-            panel = panel.push(text(status).size(13));
+            panel = panel.push(polite_status(JOB_STATUS, status));
         }
         if let Some(status) = &self.status {
-            panel = panel.push(text(status).size(13));
+            panel = panel.push(polite_status(JOB_DRAFT_STATUS, status));
         }
         // Keep the job list usable when a narrow pane wraps its controls or
         // status messages. Short control sections still use their natural height.
-        let controls = container(
-            scrollable(panel)
-                .id(self.layout.action_scroll.clone())
-                .spacing(4)
-                .height(Length::Shrink),
-        )
-        .max_height((available.height * 0.45).max(0.0));
+        let controls = dialog_design::focus::reveal_native_focus(
+            container(
+                scrollable(panel)
+                    .id(self.layout.action_scroll.clone())
+                    .spacing(4)
+                    .height(Length::Shrink),
+            )
+            .max_height((available.height * 0.45).max(0.0))
+            .into(),
+            self.layout.scope.clone(),
+            self.layout.action_scroll.clone(),
+        );
         column![table, controls]
             .spacing(10)
             .height(Length::Fill)
@@ -1297,30 +1619,56 @@ impl SchedulerView {
         runtime: &'a SchedulerWindow,
         privileged_allowed: bool,
         session_journal_root: Option<&Path>,
+        swarm_chat_allowed: bool,
         summary_profiles: Vec<super::AutomationSummaryProvider>,
     ) -> Element<'a, Message> {
         let mut tabs = row![].spacing(4).align_y(Alignment::Center);
-        for (page, label) in [
-            (Page::Job, "Job"),
-            (Page::Action, "Action"),
-            (Page::Journal, "Journal"),
+        for (control, page, label) in [
+            (Control::JobTab, Page::Job, "Job"),
+            (Control::ActionTab, Page::Action, "Action"),
+            (Control::JournalTab, Page::Journal, "Journal"),
         ] {
-            tabs = tabs.push(keyboard_table::action(
+            let selected = self.page == page;
+            let mut node = accessibility::named(Role::Tab, label);
+            node.set_selected(selected);
+            let focus = control.focus(&self.layout);
+            let message = Some(Message::Page(page));
+            let content = keyboard_table::action_with_id(
                 button(label)
-                    .style(tab_style(self.page == page))
+                    .style(tab_style(selected))
                     .on_press(Message::Page(page))
                     .into(),
-                Some(Message::Page(page)),
+                message.clone(),
                 true,
+                Some(focus.clone()),
+            );
+            tabs = tabs.push(accessibility::press_in(
+                content,
+                control as u64,
+                node,
+                Some(focus),
+                message,
+                Some(PAGE_TABS),
             ));
         }
+        let tabs = native::control(
+            tabs.into(),
+            PAGE_TABS,
+            accessibility::named(Role::TabList, "Scheduler pages"),
+            None,
+            |_| None,
+        );
         let content: Element<'_, Message> = match self.page {
-            Page::Job => scrollable(self.draft.job_view(runtime))
-                .id(self.layout.form_scroll.clone())
-                .spacing(6)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
+            Page::Job => dialog_design::focus::reveal_native_focus(
+                scrollable(self.draft.job_view(runtime))
+                    .id(self.layout.form_scroll.clone())
+                    .spacing(6)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .into(),
+                self.layout.scope.clone(),
+                self.layout.form_scroll.clone(),
+            ),
             Page::Action => {
                 let fresh_web = self.saved_fresh_web_requirement();
                 let unattended = self.saved_unattended_web_lookup();
@@ -1338,30 +1686,50 @@ impl SchedulerView {
                                 .is_some_and(|options| options.enabled),
                         )
                 });
+                let review = self.agent_review.as_ref().map(|review| {
+                    container(agent_review(&self.layout, review))
+                        .width(Length::Fill)
+                        .padding(8)
+                });
                 let action = column![
+                    review,
                     journal_activity.map(|activity| container(text(activity).size(13)).padding(8)),
                     fresh_web.then(|| {
-                        container(text("Fresh web lookup review required at every start.").size(13))
-                            .padding(8)
+                        container(polite_status(
+                            JOB_WEB_STATUS,
+                            "Fresh web lookup review required at every start.",
+                        ))
+                        .padding(8)
                     }),
                     unattended.map(|grant| {
-                        container(column![
-                            text(format!(
-                                "Automatic web lookup at each start · {}",
-                                grant.public_topic()
-                            ))
-                            .size(13),
-                            grant.allows_round_lookup().then(|| {
-                                text("Review each proposed search after a Swarm command batch.").size(13)
-                            }),
-                        ].spacing(4))
+                        container(
+                            column![
+                                polite_status(
+                                    JOB_WEB_STATUS,
+                                    &format!(
+                                        "Automatic web lookup at each start · {}",
+                                        grant.public_topic()
+                                    )
+                                ),
+                                grant.allows_round_lookup().then(|| {
+                                    polite_status(
+                                        JOB_WEB_ROUND_STATUS,
+                                        "Review each proposed search after a Swarm command batch.",
+                                    )
+                                }),
+                            ]
+                            .spacing(4),
+                        )
                         .padding(8)
                     }),
                     self.draft.action_view(
-                        &runtime.snippet_choices,
-                        &runtime.archive_passwords,
-                        &runtime.webhook_choices,
-                        &runtime.agent_profiles,
+                        &self.layout.scope,
+                        super::form::ActionSources {
+                            snippets: &runtime.snippet_choices,
+                            archive_passwords: &runtime.archive_passwords,
+                            webhook_choices: &runtime.webhook_choices,
+                            agent_profiles: &runtime.agent_profiles,
+                        },
                         summary_profiles,
                         super::form::ActionPermissions {
                             browse: runtime.can_browse_directory(),
@@ -1371,33 +1739,34 @@ impl SchedulerView {
                         },
                     ),
                 ];
-                scrollable(action)
-                    .spacing(6)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into()
+                let viewport = self.layout.action_form_scroll.clone();
+                let scope = self.layout.action_form_scope.clone();
+                dialog_design::focus::reveal_native_focus(
+                    container(
+                        scrollable(action)
+                            .id(viewport.clone())
+                            .spacing(6)
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                    )
+                    .id(scope.clone())
+                    .into(),
+                    scope,
+                    viewport,
+                )
             }
-            Page::Journal => self.journal_view(runtime, session_journal_root),
+            Page::Journal => self.journal_view(runtime, session_journal_root, swarm_chat_allowed),
             Page::Diagram => column![text("Dependency diagram").size(17), self.diagram.view(),]
                 .spacing(8)
                 .height(Length::Fill)
                 .into(),
         };
         let mut body = column![tabs, rule::horizontal(1)].spacing(8);
-        if let Some(confirm) = &self.confirm {
-            body = body.push(self.confirm_view(runtime, confirm));
-        } else if self.page == Page::Action
-            && let Some(review) = self
-                .agent_review
-                .as_ref()
-                .map(agent_review)
-                .or_else(|| {
-                    if privileged_allowed {
-                        self.privileged_review.view()
-                    } else {
-                        None
-                    }
-                })
+        if self.page == Page::Action
+            && self.agent_review.is_none()
+            && let Some(review) = privileged_allowed
+                .then(|| self.privileged_review.view())
+                .flatten()
                 .or_else(|| self.sync_review.view(runtime.scheduler.graph()))
                 .or_else(|| self.rsync_review.view())
         {
@@ -1409,103 +1778,273 @@ impl SchedulerView {
             .into()
     }
 
+    fn delete_journal_button<'a>(&'a self, runtime: &SchedulerWindow) -> Element<'a, Message> {
+        let label = if self.marked_records.len() > 1 {
+            format!("Delete selected ({})", self.marked_records.len())
+        } else {
+            "Delete selected".into()
+        };
+        let action = (runtime.can_edit() && !self.marked_records.is_empty())
+            .then_some(Message::DeleteRecord);
+        Control::DeleteJournal.button(
+            &self.layout,
+            &label,
+            button(text(format!("✕  {label}")))
+                .style(button::secondary)
+                .on_press_maybe(action.clone())
+                .into(),
+            action,
+        )
+    }
+
     fn journal_view<'a>(
         &'a self,
         runtime: &'a SchedulerWindow,
         session_journal_root: Option<&Path>,
+        swarm_chat_allowed: bool,
     ) -> Element<'a, Message> {
-        let records: Vec<_> = runtime
-            .store
-            .journal()
+        let journal_root = session_journal_root.map(Path::to_path_buf);
+        responsive(move |size| {
+            self.journal_panel(
+                runtime,
+                journal_root.clone(),
+                swarm_chat_allowed,
+                size.height,
+            )
+        })
+        .into()
+    }
+
+    fn journal_panel<'a>(
+        &'a self,
+        runtime: &'a SchedulerWindow,
+        session_journal_root: Option<PathBuf>,
+        swarm_chat_allowed: bool,
+        height: f32,
+    ) -> Element<'a, Message> {
+        let selected = self
+            .selected_run
+            .filter(|&id| self.journal_record_visible(runtime, id))
+            .and_then(|id| runtime.store.journal_record(id));
+        let linked_journals_available = session_journal_root.is_some();
+        self.layout.journal_link_nodes.borrow_mut().select(
+            selected.map(|record| record.id),
+            session_journal_root.as_deref(),
+        );
+        let active = self
+            .selected_run
+            .filter(|&id| self.journal_active_visible(runtime, id));
+        self.layout.proposal_nodes.borrow_mut().select(active);
+        let reviewing =
+            active.is_some_and(|id| runtime.firing_reviews.for_run(id).next().is_some());
+        let records = runtime.store.journal();
+        let live_ids: BTreeSet<_> = records
+            .iter()
+            .map(|record| record.id)
+            .chain(runtime.active.keys().copied())
+            .collect();
+        self.layout
+            .journal_nodes
+            .borrow_mut()
+            .retain(|id, _| live_ids.contains(id));
+        let records: Vec<_> = records
             .into_iter()
             .filter(|record| self.matches_journal(runtime, record))
             .collect();
-        let selected = records
-            .iter()
-            .copied()
-            .find(|record| self.selected_run == Some(record.id));
-        let contents = pane_grid(&self.layout.journal, |_, first, _| {
-            let pane = if *first {
-                self.journal_table(runtime, &records)
+        let contents = responsive(move |space| {
+            let compact = space.height < 168.0;
+            let state = if compact && reviewing {
+                &self.layout.compact_review_journal
+            } else if compact {
+                &self.layout.compact_journal
             } else {
-                let detail = self
-                    .selected_run
-                    .filter(|&id| self.journal_active_visible(runtime, id))
-                    .and_then(|id| {
-                        let active = runtime.active.get(&id)?;
-                        let proposals = runtime.active_proposals(id);
-                        let name = runtime
-                            .scheduler
-                            .graph()
-                            .job(&active.job)
-                            .map_or(active.job.as_str(), |job| job.name());
-                        (!proposals.is_empty())
-                            .then(|| run_proposal::view(runtime, self, name, proposals))
-                    })
-                    .unwrap_or_else(|| {
-                        let detail = selected.map_or_else(
-                            || text("Select a run to see details or review a proposal.").into(),
-                            |record| self.record_view(runtime, record, session_journal_root),
-                        );
-                        scrollable(detail).height(Length::Fill).into()
-                    });
-                container(detail)
-                    .style(container::bordered_box)
-                    .padding(8)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into()
+                &self.layout.journal
             };
-            pane_grid::Content::new(pane)
-        })
-        .spacing(8)
-        .min_size(80)
-        .on_resize(6, Message::ResizeJournal);
-        column![
-            self.journal_retention_view(runtime),
-            self.journal_search_view(),
-            contents,
-            row![
-                button(text(if self.marked_records.len() > 1 {
-                    format!("✕  Delete selected ({})", self.marked_records.len())
+            // Both states use the same pane identities so resizing retains focus.
+            let panes = pane_grid(state, |_, first, _| {
+                pane_grid::Content::new(if *first {
+                    self.journal_table(runtime, &records)
                 } else {
-                    "✕  Delete selected".into()
-                }))
-                .style(button::secondary)
-                .on_press_maybe(
-                    (runtime.can_edit() && !self.marked_records.is_empty())
-                        .then_some(Message::DeleteRecord)
-                ),
-                button("📓  Open session journals")
-                    .style(button::secondary)
-                    .on_press_maybe(selected.and_then(|record| {
-                        (session_journal_root.is_some()
-                            && runtime.store.session_journals(record.id).is_some_and(|ids| {
-                                ids.len() <= crate::session_journal::automation::run_links::MAX_BULK_OPEN
-                            }))
-                        .then_some(Message::OpenSessionJournals(record.id))
-                    })),
-                button("Open virtual terminal recording")
-                    .style(button::secondary)
-                    .on_press_maybe(
-                        selected
-                            .filter(|record| runtime.store.journal_recording(record.id).is_some())
-                            .map(|record| Message::OpenRecording(record.id))
-                    ),
-                button("Open Swarm conversation")
-                    .style(button::secondary)
-                    .on_press_maybe(selected.and_then(|record| {
-                        runtime
-                            .selected_swarm_chat(self, record.id)
-                            .map(|_| Message::OpenSwarmChat(record.id))
-                    })),
-            ]
-            .spacing(8)
-            .wrap(),
+                    self.journal_detail(runtime, selected, session_journal_root.as_deref())
+                })
+            })
+            .spacing(8);
+            if compact {
+                let available = (space.height - 8.0).max(0.0);
+                // Leave room for a complete row above a reachable detail action.
+                let minimum = (available - 64.0).clamp(0.0, 40.0);
+                panes.min_size(minimum.max(available * 0.2)).into()
+            } else {
+                panes
+                    .min_size(80)
+                    .on_resize(6, Message::ResizeJournal)
+                    .into()
+            }
+        });
+        let tools = column![
+            self.journal_search_view(),
+            self.journal_retention_view(runtime)
         ]
-        .spacing(10)
-        .height(Length::Fill)
+        .spacing(6);
+        let panel = |content: Element<'a, Message>, id: &Id, limit| {
+            let area = container(scrollable(content).id(id.clone()).height(Length::Shrink))
+                .max_height(limit)
+                .width(Length::Fill);
+            dialog_design::focus::reveal_native_focus(
+                area.into(),
+                self.layout.scope.clone(),
+                id.clone(),
+            )
+        };
+        // A short review takes precedence over browsing and retention tools.
+        let review_tools_hidden = reviewing && height < 150.0;
+        let tools_share = if reviewing && height < 240.0 {
+            0.20
+        } else {
+            0.30
+        };
+        let tools = if review_tools_hidden {
+            iced::widget::space::vertical().height(0).into()
+        } else {
+            panel(
+                tools.into(),
+                &self.layout.journal_tools,
+                height * tools_share,
+            )
+        };
+        let footer = (!reviewing || !self.marked_records.is_empty()).then(|| {
+            panel(
+                self.journal_footer(
+                    runtime,
+                    selected,
+                    linked_journals_available,
+                    swarm_chat_allowed,
+                ),
+                &self.layout.journal_actions,
+                height * 0.18,
+            )
+        });
+        // Retain the tools slot so the review can keep focus when it disappears.
+        let mut panels = vec![tools, contents.into()];
+        panels.extend(footer);
+        iced::widget::Column::from_vec(panels)
+            .spacing(8)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+
+    fn journal_footer<'a>(
+        &'a self,
+        runtime: &'a SchedulerWindow,
+        selected: Option<&RunRecord>,
+        linked_journals_available: bool,
+        swarm_chat_allowed: bool,
+    ) -> Element<'a, Message> {
+        use crate::session_journal::automation::run_links::MAX_BULK_OPEN;
+        use journal_links::Link;
+
+        let journals = selected.and_then(|record| {
+            (linked_journals_available
+                && runtime
+                    .store
+                    .session_journals(record.id)
+                    .is_some_and(|ids| ids.len() <= MAX_BULK_OPEN))
+            .then_some(Message::OpenSessionJournals(record.id))
+        });
+        let replay = selected.and_then(|record| {
+            let name = runtime.store.journal_recording(record.id)?;
+            let label = "Open virtual terminal recording";
+            Some(journal_links::action(
+                &self.layout,
+                Link::Recording(name),
+                label,
+                label,
+                None,
+                Some(Message::OpenRecording(record.id, None)),
+            ))
+        });
+        let swarm = selected.and_then(|record| {
+            if swarm_chat_allowed {
+                runtime
+                    .selected_swarm_chat(self, record.id)
+                    .map(|_| Message::OpenSwarmChat(record.id))
+            } else {
+                None
+            }
+        });
+        row![
+            self.delete_journal_button(runtime),
+            journal_links::action(
+                &self.layout,
+                Link::SessionJournals,
+                "Open session journals",
+                "📓  Open session journals",
+                None,
+                journals,
+            ),
+            replay,
+            journal_links::action(
+                &self.layout,
+                Link::SwarmConversation,
+                "Open Swarm conversation",
+                "Open Swarm conversation",
+                None,
+                swarm,
+            ),
+        ]
+        .spacing(8)
+        .wrap()
         .into()
+    }
+
+    fn journal_detail<'a>(
+        &'a self,
+        runtime: &'a SchedulerWindow,
+        selected: Option<&'a RunRecord>,
+        session_journal_root: Option<&Path>,
+    ) -> Element<'a, Message> {
+        let active = self
+            .selected_run
+            .filter(|&id| self.journal_active_visible(runtime, id))
+            .and_then(|id| {
+                let active = runtime.active.get(&id)?;
+                let proposals = runtime.active_proposals(id);
+                let name = runtime
+                    .scheduler
+                    .graph()
+                    .job(&active.job)
+                    .map_or(active.job.as_str(), |job| job.name());
+                Some(run_proposal::view(
+                    runtime,
+                    self,
+                    id,
+                    name,
+                    active.started_at,
+                    proposals,
+                ))
+            });
+        let detail = active.unwrap_or_else(|| {
+            selected.map_or_else(
+                || text("Select a run to see details or review a proposal.").into(),
+                |record| self.record_view(runtime, record, session_journal_root),
+            )
+        });
+        dialog_design::focus::reveal_native_focus(
+            container(
+                scrollable(detail)
+                    .id(self.layout.journal_detail.clone())
+                    .height(Length::Fill),
+            )
+            .id(self.layout.journal_detail_scope.clone())
+            .style(container::bordered_box)
+            .padding([4, 8])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+            self.layout.journal_detail_scope.clone(),
+            self.layout.journal_detail.clone(),
+        )
     }
 
     fn journal_retention_view(&self, runtime: &SchedulerWindow) -> Element<'_, Message> {
@@ -1517,14 +2056,30 @@ impl SchedulerView {
         let apply = self
             .journal_retention_change(runtime)
             .map(|_| Message::SaveJournalRetention);
+        let edit = (!runtime.draining).then_some(Message::EditJournalRetention);
+        let id = Control::JournalRetention.focus(&self.layout);
         let controls = row![
             text("Run journal retention"),
-            text_input("Days", input)
-                .on_input(Message::EditJournalRetention)
-                .on_submit_maybe(apply.clone())
-                .width(66),
+            accessibility::text_value(
+                text_input("Days", input)
+                    .id(id.clone())
+                    .on_input_maybe(edit)
+                    .on_submit_maybe(apply.clone())
+                    .width(66)
+                    .into(),
+                Control::JournalRetention as u64,
+                "Run journal retention in days",
+                id,
+                input,
+                edit,
+            ),
             text("days (0 disables age-based deletion)"),
-            button("Apply").on_press_maybe(apply),
+            Control::ApplyRetention.button(
+                &self.layout,
+                "Apply journal retention",
+                button("Apply").on_press_maybe(apply.clone()).into(),
+                apply,
+            ),
         ]
         .align_y(Alignment::Center)
         .spacing(8)
@@ -1532,15 +2087,13 @@ impl SchedulerView {
         let mut contents = column![controls].spacing(4);
         if self.journal_retention_draft.is_some() && self.edited_journal_retention_days().is_none()
         {
-            contents = contents.push(
-                text(format!(
-                    "Enter a whole number from 0 to {MAX_JOURNAL_RETENTION_DAYS}."
-                ))
-                .size(13),
-            );
+            contents = contents.push(polite_status(
+                JOURNAL_RETENTION_INVALID,
+                &format!("Enter a whole number from 0 to {MAX_JOURNAL_RETENTION_DAYS}."),
+            ));
         }
         if let Some(error) = &runtime.journal_retention_error {
-            contents = contents.push(text(error.clone()).size(13));
+            contents = contents.push(polite_status(JOURNAL_RETENTION_ERROR, error));
         }
         contents
             .push(
@@ -1548,6 +2101,7 @@ impl SchedulerView {
                     .view(
                         runtime.journal_retention_days,
                         self.confirm.is_none() && !runtime.draining,
+                        &self.layout.scope,
                     )
                     .map(Message::JournalRetentionJava),
             )
@@ -1557,23 +2111,56 @@ impl SchedulerView {
     fn journal_search_view(&self) -> Element<'_, Message> {
         let search = &self.journal_search;
         let mode = search.mode();
+        let focus = Id::from(format!("{:?}/journal/search", self.layout.scope));
+        let input = text_input("Search terms with * as wildcard", search.text())
+            .id(focus.clone())
+            .on_input(Message::JournalSearch);
+        let columns =
+            (mode == JournalSearchMode::SelectedColumns).then_some(Message::JournalColumns);
+        let mut columns_node = accessibility::named(Role::DisclosureTriangle, "Search columns");
+        columns_node.set_expanded(search.expanded());
+        if columns.is_some() {
+            columns_node.set_description(format!("{} selected", search.column_count()));
+        }
         let controls = row![
             text("Search"),
-            text_input("Search terms with * as wildcard", search.text())
-                .on_input(Message::JournalSearch),
+            accessibility::text_value(
+                input.into(),
+                JOURNAL_SEARCH,
+                "Search scheduled runs",
+                focus,
+                search.text(),
+                Some(Message::JournalSearch),
+            ),
             pick_list(
                 JournalSearchMode::ALL,
                 Some(mode),
                 Message::JournalSearchMode
+            )
+            .keyboard_navigation(Id::from(format!(
+                "{:?}/journal/search-mode",
+                self.layout.scope
+            )))
+            .accessibility(
+                JOURNAL_SEARCH_MODE,
+                "Run journal search mode",
+                JOURNAL_SEARCH_MODE_POPUP,
+                JOURNAL_SEARCH_MODE_OPTIONS,
             ),
-            button(text(if mode == JournalSearchMode::SelectedColumns {
-                format!("Columns ({})", search.column_count())
-            } else {
-                "Columns".into()
-            }))
-            .style(button::secondary)
-            .on_press_maybe(
-                (mode == JournalSearchMode::SelectedColumns).then_some(Message::JournalColumns)
+            accessibility::keyboard_press(
+                button(text(if columns.is_some() {
+                    format!("Columns ({})", search.column_count())
+                } else {
+                    "Columns".into()
+                }))
+                .style(button::secondary)
+                .on_press_maybe(columns.clone())
+                .into(),
+                Control::JournalColumns as u64,
+                columns_node,
+                Control::JournalColumns.focus(&self.layout),
+                columns,
+                true,
             ),
         ]
         .spacing(8)
@@ -1583,11 +2170,23 @@ impl SchedulerView {
             let columns = JournalColumn::ALL
                 .into_iter()
                 .fold(row![].spacing(12), |row, column| {
-                    row.push(
-                        checkbox(search.includes(column))
+                    let checked = search.includes(column);
+                    let id = JOURNAL_SEARCH_COLUMNS + column as u64;
+                    row.push(accessibility::keyboard_press(
+                        checkbox(checked)
                             .label(column.label())
-                            .on_toggle(move |enabled| Message::JournalColumn(column, enabled)),
-                    )
+                            .on_toggle(move |enabled| Message::JournalColumn(column, enabled))
+                            .into(),
+                        id,
+                        accessibility::checked(
+                            Role::CheckBox,
+                            &format!("Search in {}", column.label()),
+                            checked,
+                        ),
+                        Id::from(format!("{:?}/journal/column/{id}", self.layout.scope)),
+                        Some(Message::JournalColumn(column, !checked)),
+                        false,
+                    ))
                 });
             content = content.push(
                 container(columns.wrap())
@@ -1701,8 +2300,18 @@ impl SchedulerView {
         runtime: &'a SchedulerWindow,
         records: &[&'a RunRecord],
     ) -> Element<'a, Message> {
-        let mut entries = column![].spacing(1);
-        for row in self.journal_rows(runtime, records) {
+        // The scroll offset is rounded to pixels, so leave a margin at the last row.
+        let mut entries = column![].spacing(1).padding(iced::Padding {
+            bottom: JOURNAL_ROW_REVEAL_MARGIN,
+            ..iced::Padding::ZERO
+        });
+        let rows = self.journal_rows(runtime, records);
+        let order: Vec<_> = rows
+            .iter()
+            .map(|row| (row.id, row.active.is_none()))
+            .collect();
+        let mut nodes = self.layout.journal_nodes.borrow_mut();
+        for row in rows {
             let JournalRow {
                 id,
                 started,
@@ -1714,12 +2323,23 @@ impl SchedulerView {
                 ..
             } = row;
             let selected = self.selected_run == Some(id);
+            let marked = self.marked_records.contains(&id);
+            let label = format!("{name}, {status}, {started}");
+            let mut node = accessibility::named(Role::ListBoxOption, &label);
+            node.set_selected(selected);
+            if session_journals > 0 {
+                node.set_description(format!("Linked session journals: {session_journals}"));
+            }
+            static NEXT_RUN_NODE: AtomicU64 = AtomicU64::new(1 << 48);
+            let node_id = *nodes
+                .entry(id)
+                .or_insert_with(|| NodeId(NEXT_RUN_NODE.fetch_add(4, Ordering::Relaxed)));
             let journals = if session_journals == 0 {
                 String::new()
             } else {
                 format!("{session_journals} linked")
             };
-            let [started, status, name, journals] = [
+            let [started, status, job, journals] = [
                 table_text(started),
                 table_text(status),
                 table_text(name),
@@ -1736,34 +2356,56 @@ impl SchedulerView {
                     } else {
                         "Details"
                     };
-                    actions = actions.push(
+                    let review = Message::SelectActiveRun(id);
+                    actions = actions.push(journal_press(
+                        &self.layout,
                         button(text(label).size(12))
                             .padding([2, 5])
                             .style(table_row_style(selected))
-                            .on_press(Message::SelectActiveRun(id)),
-                    );
+                            .on_press(review.clone())
+                            .into(),
+                        NodeId(node_id.0 + 2),
+                        accessibility::named(Role::Button, &format!("{label} {name}")),
+                        Some(review),
+                        node_id,
+                    ));
                 }
-                let actions = actions.push(
+                let cancel = Message::CancelRun(id);
+                let actions = actions.push(journal_press(
+                    &self.layout,
                     button(text("Cancel").size(12))
                         .padding([2, 5])
                         .style(button::secondary)
-                        .on_press(Message::CancelRun(id)),
-                );
+                        .on_press(cancel.clone())
+                        .into(),
+                    NodeId(node_id.0 + 3),
+                    accessibility::named(Role::Button, &format!("Cancel {name}")),
+                    Some(cancel),
+                    node_id,
+                ));
                 journal_row(
                     text("").into(),
-                    journal_cells([started, status, name, journals, actions.into()]),
+                    journal_cells([started, status, job, journals, actions.into()]),
                 )
             } else {
                 let summary = match summary {
                     Cow::Borrowed(summary) => table_text(summary),
                     Cow::Owned(summary) => table_text(summary),
                 };
-                journal_row(
-                    checkbox(self.marked_records.contains(&id))
+                let mark = accessibility::press_in(
+                    checkbox(marked)
                         .size(14)
                         .on_toggle(move |marked| Message::MarkRecord(id, marked))
                         .into(),
-                    button(journal_cells([started, status, name, journals, summary]))
+                    node_id.0 + 1,
+                    accessibility::checked(Role::CheckBox, &format!("Mark {label}"), marked),
+                    None,
+                    Some(Message::MarkRecord(id, !marked)),
+                    Some(node_id),
+                );
+                journal_row(
+                    mark,
+                    button(journal_cells([started, status, job, journals, summary]))
                         .style(table_row_style(selected))
                         .width(Length::Fill)
                         .padding(0)
@@ -1772,16 +2414,86 @@ impl SchedulerView {
                         .into(),
                 )
             };
-            entries = entries.push(container(entry).padding([5, 7]));
+            entries = entries.push(accessibility::press_in(
+                container(entry)
+                    .id(self.journal_row_id(id))
+                    .padding([5, 7])
+                    .into(),
+                node_id.0,
+                node,
+                None,
+                Some(Message::BrowseJournalRecord(id)),
+                Some(JOURNAL_LIST),
+            ));
         }
-        table(
+        let table = table_with_scroll(
             journal_row(
                 text("").into(),
                 journal_cells(
-                    JournalSortColumn::ALL.map(|column| self.journal_sort.header(column)),
+                    JournalSortColumn::ALL
+                        .map(|column| self.journal_sort.header(&self.layout, column)),
                 ),
             ),
             entries.into(),
+            Some(self.layout.journal_rows.clone()),
+        );
+        let table = keyboard_table::view_with_id(
+            table,
+            self.layout.journal_table.clone(),
+            move |key, modifiers, repeat| {
+                use iced::keyboard::{Key, key::Named};
+                if !modifiers.is_empty() {
+                    return TableKey::Ignored;
+                }
+                let selected = self
+                    .selected_run
+                    .and_then(|id| order.iter().position(|&(candidate, _)| candidate == id));
+                let last = order.len().saturating_sub(1);
+                let index = match *key {
+                    Key::Named(Named::Home) => 0,
+                    Key::Named(Named::End) => last,
+                    Key::Named(Named::ArrowUp) => selected.unwrap_or(1).saturating_sub(1),
+                    Key::Named(Named::ArrowDown) => selected.map_or(0, |i| (i + 1).min(last)),
+                    Key::Named(Named::Enter) => {
+                        let review = selected
+                            .and_then(|index| order.get(index))
+                            .filter(|&&(_, retained)| !retained && !repeat)
+                            .map(|&(id, _)| Message::SelectActiveRun(id));
+                        return TableKey::Handled(review);
+                    }
+                    Key::Named(Named::Space) => {
+                        let mark = selected
+                            .and_then(|index| order.get(index))
+                            .filter(|&&(_, retained)| retained && !repeat)
+                            .map(|&(id, _)| {
+                                Message::MarkRecord(id, !self.marked_records.contains(&id))
+                            });
+                        return TableKey::Handled(mark);
+                    }
+                    _ => return TableKey::Ignored,
+                };
+                TableKey::Handled(
+                    order
+                        .get(index)
+                        .map(|&(id, _)| Message::BrowseJournalRecord(id)),
+                )
+            },
+        );
+        let mut list = accessibility::named(Role::ListBox, "Scheduled runs");
+        list.add_action(Action::Focus);
+        let table = native::control(
+            container(table)
+                .id(self.layout.journal_table_scope.clone())
+                .into(),
+            JOURNAL_LIST,
+            list,
+            Some(self.layout.journal_table.clone()),
+            |_| None,
+        );
+        dialog_design::focus::reveal_native_focus(
+            table,
+            self.layout.journal_table_scope.clone(),
+            self.layout.journal_rows.clone(),
         )
     }
 
@@ -1906,6 +2618,17 @@ impl SchedulerView {
         if let Some(report) = runtime.store.journal_swarm_report(record.id) {
             details = details.push(swarm_report::view(report));
         }
+        for target in runtime.store.journal_target_recordings(record.id) {
+            let label = format!("Replay recording for profile {}", target.profile);
+            details = details.push(journal_links::action(
+                &self.layout,
+                journal_links::Link::TargetRecording(target.profile, target.name),
+                &label,
+                format!("Replay recording · Profile {}", target.profile),
+                None,
+                Some(Message::OpenRecording(record.id, Some(*target))),
+            ));
+        }
         if let Some(editor) = self
             .run_detail
             .as_ref()
@@ -1920,6 +2643,7 @@ impl SchedulerView {
                 self.journal_details(record.id, root),
                 runtime,
                 record.id,
+                &self.layout,
             ));
         }
         if let Some(results) = runtime.store.webhook_results(record.id) {
@@ -1942,65 +2666,48 @@ impl SchedulerView {
         runtime: &'a SchedulerWindow,
         confirm: &Confirmation,
     ) -> Element<'a, Message> {
-        let (accept, cancel) = match confirm {
+        let graph = runtime.scheduler.graph();
+        let name = |id| graph.job(id).map(|job| job.name());
+        let mut details = Vec::new();
+        let (title, approve, cancel, destructive) = match confirm {
             Confirmation::Close => (
-                button("Discard changes").on_press(
-                    self.hosted_close.map_or(Message::CloseConfirmed, |token| {
-                        Message::HostedClose(token, true)
-                    }),
-                ),
-                button("Keep editing").on_press(
-                    self.hosted_close
-                        .map_or(Message::Dismiss, |token| Message::HostedClose(token, false)),
-                ),
+                "Discard unsaved job changes?".into(),
+                "Discard changes",
+                "Keep editing",
+                true,
             ),
-            Confirmation::SyncCascade(_, _) => (
-                button("Start reviewed cascade").on_press(Message::Confirm),
-                button("Cancel").on_press(Message::Dismiss),
-            ),
-            Confirmation::DeleteRecord(_) => (
-                button("Delete selected")
-                    .style(button::danger)
-                    .on_press(Message::Confirm),
-                button("Cancel").on_press(Message::Dismiss),
-            ),
-            _ => (
-                button("Continue").on_press(Message::Confirm),
-                button("Cancel").on_press(Message::Dismiss),
-            ),
-        };
-        let body = match confirm {
-            Confirmation::Close => column![text("Discard unsaved job changes?")],
-            Confirmation::Run(_, cascade, blockers) => {
-                let mut body = column![text(if *cascade {
-                    "Start this job despite these conditions and continue to eligible successors after success?"
+            Confirmation::Run(id, cascade, blockers) => {
+                details.extend(name(id).map(str::to_owned));
+                details.extend(
+                    blockers
+                        .iter()
+                        .map(|blocker| Self::blocker(runtime, blocker)),
+                );
+                let (title, approve) = if *cascade {
+                    (
+                        "Start this job despite these conditions and continue to eligible successors after success?",
+                        "Start with successors",
+                    )
                 } else {
-                    "Start this job despite these conditions?"
-                })];
-                for blocker in blockers {
-                    body = body.push(text(Self::blocker(runtime, blocker)));
-                }
-                body
+                    ("Start this job despite these conditions?", "Start job")
+                };
+                (title.into(), approve, "Cancel", false)
             }
             Confirmation::SyncCascade(review, blockers) => {
-                let graph = runtime.scheduler.graph();
-                let root = graph
-                    .job(review.root())
-                    .map_or(review.root().as_str(), |job| job.name());
-                let mut body = column![
-                    text(format!("Start {root} and its eligible successors?")),
-                    text("This confirmation applies to one cascade. Eligible SFTP copies use their existing one-use folder approvals.").size(13),
-                    text("Other jobs can still start through their own schedules or Chain approvals.").size(12),
-                ];
+                let root = name(review.root()).unwrap_or(review.root().as_str());
+                details.push("This confirmation applies to one cascade. Eligible SFTP copies use their existing one-use folder approvals.".into());
+                details.push(
+                    "Other jobs can still start through their own schedules or Chain approvals."
+                        .into(),
+                );
                 if !blockers.is_empty() {
-                    body = body.push(
-                        text("Only the selected start job may bypass these conditions.").size(13),
+                    details.push("Only the selected start job may bypass these conditions.".into());
+                    details.extend(
+                        blockers
+                            .iter()
+                            .map(|blocker| Self::blocker(runtime, blocker)),
                     );
-                    for blocker in blockers {
-                        body = body.push(text(Self::blocker(runtime, blocker)));
-                    }
                 }
-                let mut copies = column![].spacing(8);
                 for (id, available) in review.copies() {
                     let Some(job) = graph.job(id) else { continue };
                     let role = if id == review.root() {
@@ -2008,8 +2715,7 @@ impl SchedulerView {
                     } else {
                         "Successor"
                     };
-                    let mut details =
-                        column![text(format!("{role} · {} · {id}", job.name()))].spacing(2);
+                    details.push(format!("{role} · {} · {id}", job.name()));
                     let action = job.action().remote_action();
                     if let Ok(RemoteAction::Sync(copy)) = &action {
                         let direction = match copy.direction {
@@ -2020,60 +2726,142 @@ impl SchedulerView {
                             let target = route.target.label();
                             let route = route.jump.as_ref().map_or_else(
                                 || target.clone(),
-                                |jump| format!("{} via {}", target, jump.label()),
+                                |jump| format!("{target} via {}", jump.label()),
                             );
-                            details = details.push(text(format!("{direction} · {route}")).size(12));
+                            details.push(format!("{direction} · {route}"));
                         }
-                        details = details
-                            .push(text(format!("Local · {}", copy.local.display())).size(12))
-                            .push(text(format!("Server · {}", copy.remote.as_str())).size(12));
+                        details.push(format!("Local · {}", copy.local.display()));
+                        details.push(format!("Server · {}", copy.remote.as_str()));
                     }
-                    details = details.push(
-                        text(if available {
-                            "Ready to use the saved folder approval."
-                        } else if let Some(reason) = review.unavailable_reason(id) {
-                            reason
-                        } else if matches!(action, Ok(RemoteAction::PrivilegedTreeUpload(_) | RemoteAction::PrivilegedTreeDownload(_))) {
-                            "Start this privileged transfer separately. The branch stops if it reaches this job."
-                        } else {
-                            "Unavailable for this cascade. The branch stops if it reaches this job."
-                        })
-                        .size(12),
-                    );
-                    copies = copies.push(details);
+                    details.push(if available {
+                        "Ready to use the saved folder approval."
+                    } else if let Some(reason) = review.unavailable_reason(id) {
+                        reason
+                    } else if matches!(action, Ok(RemoteAction::PrivilegedTreeUpload(_) | RemoteAction::PrivilegedTreeDownload(_))) {
+                        "Start this privileged transfer separately. The branch stops if it reaches this job."
+                    } else {
+                        "Unavailable for this cascade. The branch stops if it reaches this job."
+                    }.into());
                 }
-                body.push(
-                    scrollable(copies)
-                        .width(Length::Fill)
-                        .height(Length::Fixed(164.0)),
+                (
+                    format!("Start {root} and its eligible successors?"),
+                    "Start reviewed cascade",
+                    "Cancel",
+                    false,
                 )
             }
-            Confirmation::Delete(_, dependents) => {
-                let mut body = column![text("Delete the job? Its run history will remain.")];
+            Confirmation::Delete(id, dependents) => {
+                details.extend(name(id).map(str::to_owned));
                 if !dependents.is_empty() {
-                    body = body.push(text(format!(
+                    details.push(format!(
                         "These jobs will drop the dependency ({})",
                         dependents.join(", ")
-                    )));
+                    ));
                 }
-                body
+                (
+                    "Delete the job? Its run history will remain.".into(),
+                    "Delete job",
+                    "Cancel",
+                    true,
+                )
             }
-            Confirmation::SwitchChain(_, enabled) => column![text(if *enabled {
-                "Enable the selected job and all of its successors?"
-            } else {
-                "Disable the selected job and all of its successors?"
-            })],
-            Confirmation::DeleteRecord(ids) => column![text(if ids.len() == 1 {
-                "Delete this journal entry?".into()
-            } else {
-                format!("Delete {} selected journal entries?", ids.len())
-            })],
+            Confirmation::SwitchChain(id, enabled) => {
+                details.extend(name(id).map(str::to_owned));
+                let (title, approve) = if *enabled {
+                    (
+                        "Enable the selected job and all of its successors?",
+                        "Enable chain",
+                    )
+                } else {
+                    (
+                        "Disable the selected job and all of its successors?",
+                        "Disable chain",
+                    )
+                };
+                (title.into(), approve, "Cancel", false)
+            }
+            Confirmation::DeleteRecord(ids) => {
+                let title = if ids.len() == 1 {
+                    "Delete this journal entry?".into()
+                } else {
+                    format!("Delete {} selected journal entries?", ids.len())
+                };
+                (title, "Delete selected", "Cancel", true)
+            }
         };
-        container(body.push(row![accept, cancel].spacing(7)).spacing(6))
-            .padding(8)
-            .style(container::bordered_box)
-            .width(Length::Fill)
-            .into()
+
+        let id = self.confirmation_id;
+        let parent = NodeId(id);
+        let scope = self.review_widget("scope");
+        let viewport = self.review_widget("scroll");
+        let lines = details.into_iter().enumerate().map(|(index, line)| {
+            let node = accessibility::named(Role::Label, &line);
+            native::AccessibleNode::new(NodeId(id + 4 + index as u64), node, None)
+                .with_parent(parent)
+                .wrap(text(line).size(14).into(), |_| None)
+        });
+        let decision = |label, approve| {
+            let message = Message::ConfirmationAnswer(id, approve);
+            let focus = self.review_widget(if approve { "approve" } else { "cancel" });
+            let content = button(label)
+                .style(if approve && destructive {
+                    button::danger
+                } else {
+                    button::secondary
+                })
+                .on_press(message.clone());
+            accessibility::press_in(
+                keyboard_table::action_with_id(
+                    content.into(),
+                    Some(message.clone()),
+                    true,
+                    Some(focus.clone()),
+                ),
+                id + if approve { 1 } else { 2 },
+                accessibility::named(Role::Button, label),
+                Some(focus),
+                Some(message),
+                Some(parent),
+            )
+        };
+        let mut node = accessibility::named(Role::AlertDialog, &title);
+        node.set_modal();
+        let body = column![
+            text(title).size(19),
+            scrollable(column(lines).spacing(8).width(Length::Fill))
+                .id(viewport.clone())
+                .height(Length::Fill),
+            self.status
+                .as_deref()
+                .map(|status| polite_status(NodeId(id + 3), status)),
+            row![decision(cancel, false), decision(approve, true)]
+                .spacing(8)
+                .wrap(),
+        ]
+        .spacing(12)
+        .height(Length::Fill);
+        let dialog = native::control(
+            container(body)
+                .id(scope.clone())
+                .padding(16)
+                .style(container::bordered_box)
+                .width(Length::Fill)
+                .max_width(720)
+                .into(),
+            parent,
+            node,
+            None,
+            |_| None,
+        );
+        let dialog = dialog_design::focus::on_tab_cycle(dialog, scope.clone(), scope, viewport);
+        dialog_design::on_key_press(
+            container(dialog).center(Length::Fill).padding(12).into(),
+            move |key, modifiers| {
+                (modifiers.is_empty()
+                    && *key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
+                .then_some(Message::ConfirmationAnswer(id, false))
+            },
+        )
     }
 
     pub(super) fn blocker(runtime: &SchedulerWindow, blocker: &Blocker) -> String {
@@ -2094,6 +2882,20 @@ impl SchedulerView {
 
 fn table_text<'a>(content: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(content).size(13).wrapping(text::Wrapping::None).into()
+}
+
+fn journal_press<'a>(
+    layout: &Layout,
+    content: Element<'a, Message>,
+    id: NodeId,
+    node: native::Node,
+    message: Option<Message>,
+    parent: NodeId,
+) -> Element<'a, Message> {
+    let focus = Id::from(format!("{:?}/journal/action/{}", layout.scope, id.0));
+    let content =
+        keyboard_table::action_with_id(content, message.clone(), true, Some(focus.clone()));
+    accessibility::press_in(content, id.0, node, Some(focus), message, Some(parent))
 }
 
 fn job_row(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
@@ -2136,10 +2938,6 @@ fn columns<const N: usize>(
         )
         .width(Length::Fill)
         .into()
-}
-
-fn table<'a>(header: Element<'a, Message>, entries: Element<'a, Message>) -> Element<'a, Message> {
-    table_with_scroll(header, entries, None)
 }
 
 fn table_with_scroll<'a>(

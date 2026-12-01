@@ -37,6 +37,7 @@ const SIDEBAR_WIDTH: u32 = 210;
 const INSPECTOR_WIDTH: u32 = 370;
 
 pub(crate) struct ViewChoices<'a> {
+    pub(crate) primer_light: bool,
     pub(crate) passwords: &'a [CredentialChoice],
     pub(crate) passphrases: &'a [CredentialChoice],
     pub(crate) keys: &'a [KeyChoice],
@@ -426,7 +427,8 @@ impl ConnectionWindow {
                     text("Strict terminal mode"),
                     super::terminal_overrides::strict_terminal_mode(
                         draft.strict_terminal_mode,
-                        Message::SerialStrictTerminalMode
+                        Message::SerialStrictTerminalMode,
+                        None,
                     ),
                 ]
                 .spacing(8)
@@ -499,28 +501,45 @@ impl ConnectionWindow {
             let save_action = (!self.draft_conflict && valid).then_some(Message::Save);
             default_save = save_action.clone();
             let save = button("Save").on_press_maybe(save_action.clone());
-            let cancel = button(if self.draft.as_ref().is_some_and(|draft| draft.changed) {
+            let cancel_label = if self.draft.as_ref().is_some_and(|draft| draft.changed) {
                 "Discard draft"
             } else {
                 "Cancel"
-            })
-            .style(button::secondary)
-            .on_press(Message::CancelEdit);
+            };
+            let cancel = button(cancel_label)
+                .style(button::secondary)
+                .on_press(Message::CancelEdit);
             let (save, cancel) = if focus_scope.is_some() {
+                use crate::workspace::dialog_design::accessibility;
                 use crate::workspace::dialog_design::keyboard_table::action_with_id;
+                use iced_runtime::accessibility::Role;
                 let draft = self.draft.as_ref().expect("connection editor focus scope");
+                let save_id = draft.action_id("Save");
+                let cancel_id = draft.action_id("Cancel");
                 (
-                    action_with_id(
-                        save.into(),
+                    accessibility::press(
+                        action_with_id(
+                            save.into(),
+                            save_action.clone(),
+                            true,
+                            Some(save_id.clone()),
+                        ),
+                        200,
+                        accessibility::named(Role::Button, "Save"),
+                        Some(save_id),
                         save_action,
-                        true,
-                        Some(draft.action_id("Save")),
                     ),
-                    action_with_id(
-                        cancel.into(),
+                    accessibility::press(
+                        action_with_id(
+                            cancel.into(),
+                            Some(Message::CancelEdit),
+                            true,
+                            Some(cancel_id.clone()),
+                        ),
+                        201,
+                        accessibility::named(Role::Button, cancel_label),
+                        Some(cancel_id),
                         Some(Message::CancelEdit),
-                        true,
-                        Some(draft.action_id("Cancel")),
                     ),
                 )
             } else {
@@ -539,9 +558,21 @@ impl ConnectionWindow {
             body = body.push(container(text(error).size(13)).padding([4, 16]));
         }
         if let Some(notice) = &self.notice {
+            use crate::workspace::dialog_design::accessibility;
+            use iced_runtime::accessibility::{self as native, Live, NodeId, Role};
+
+            let mut node = accessibility::named(Role::Label, notice);
+            node.set_live(Live::Polite);
+            let notice = native::control(
+                text(notice).size(13).into(),
+                NodeId(202),
+                node,
+                None,
+                |_| None,
+            );
             body = body
                 .push(rule::horizontal(1))
-                .push(container(text(notice).size(13)).padding([8, 16]));
+                .push(container(notice).padding([8, 16]));
         }
         let body = if let Some(root) = focus_scope {
             container(body).id(root).height(Length::Fill).into()
@@ -801,6 +832,9 @@ impl ConnectionWindow {
         .on_submit(Message::FocusTree)
         .on_input_maybe(browsing.then_some(Message::Search))
         .width(Length::Fill);
+        let search = self
+            .navigation
+            .accessible_search(search.into(), &self.query, browsing);
         row![
             tool_group(
                 "Connection",
@@ -1029,8 +1063,9 @@ impl ConnectionWindow {
                         })
                     });
                     chips.push(
-                        self.navigation.action(
+                        self.navigation.action_with_label(
                             &id,
+                            label,
                             button(chip(Icon::Tag, label))
                                 .style(selectable(self.scope == scope))
                                 .padding([3, 6])
@@ -1096,7 +1131,8 @@ impl ConnectionWindow {
         .clip(true)
         .on_press_maybe(message.clone())
         .into();
-        self.navigation.action(&key, content, message)
+        self.navigation
+            .action_with_label(&key, label, content, message)
     }
 
     fn results<'a>(
@@ -1187,27 +1223,28 @@ impl ConnectionWindow {
                 VisualRow::Group { path, .. } => (None, Some(*path)),
                 _ => (None, None),
             };
-            let row = match entry {
+            let row = match &entry {
                 VisualRow::Connection(connection, indent) => {
-                    self.connection_row(connection, indent)
+                    self.connection_row(connection, *indent)
                 }
-                VisualRow::Serial(profile, indent) => self.serial_row(profile, indent),
-                VisualRow::Local(profile, indent) => self.local_row(profile, indent),
-                VisualRow::Shared(entry, indent) => self.shared_row(entry, indent),
+                VisualRow::Serial(profile, indent) => self.serial_row(profile, *indent),
+                VisualRow::Local(profile, indent) => self.local_row(profile, *indent),
+                VisualRow::Shared(entry, indent) => self.shared_row(entry, *indent),
                 VisualRow::Group {
                     path,
                     indent,
                     count,
                     collapsed,
-                } => self.group_row(path, indent, count, collapsed),
+                } => self.group_row(path, *indent, *count, *collapsed),
                 VisualRow::SharedGroup {
                     path,
                     indent,
                     count,
                     collapsed,
-                } => self.shared_group_row(path, indent, count, collapsed),
+                } => self.shared_group_row(path, *indent, *count, *collapsed),
             };
             let row = self.navigation.row(&key, row);
+            let row = self.accessible_result(&entry, key, row);
             list = list.push(
                 if self.can_move_folders() && (source.is_some() || folder.is_some()) {
                     zone.item(row, source, folder)
@@ -1678,7 +1715,14 @@ impl ConnectionWindow {
             edit(choice.0)
         });
         if let Some(id) = keyboard {
-            picker.width(300).keyboard_navigation(id).into()
+            super::form::PickerControl::Folder
+                .bind(
+                    picker
+                        .width(300)
+                        .keyboard_navigation(id)
+                        .accessibility_key(|choice| choice.0.clone().unwrap_or_default()),
+                )
+                .into()
         } else {
             picker.width(Length::Fill).into()
         }
@@ -2431,6 +2475,7 @@ fn teamwork_auth_picker_displays_missing_references_without_offering_them() {
         name: "Team key".into(),
     }];
     let choices = ViewChoices {
+        primer_light: false,
         temporary_keys: false,
         vault_unlocked: false,
         temporary_key_vault: None,

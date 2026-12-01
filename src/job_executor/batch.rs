@@ -2,7 +2,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use kortty_jobs::{RunOutcome, RunRequest};
+use kortty_jobs::{RunOutcome, RunRecordings, RunRequest, TargetRecording};
 use kortty_ssh::TrustStore;
 
 use crate::scheduler_window::{RemoteAction, SshCommand};
@@ -20,6 +20,7 @@ const MAX_EXISTING_RSYNC_TARGET_DETAIL: usize = 4608;
 pub(super) fn run(
     request: &RunRequest<SshCommand>,
     snippets: Option<&Path>,
+    recording_directory: Option<&Path>,
     policy: &ExecutionPolicy,
     credentials: BatchAuth,
     archive_password: BorrowedArchivePassword<'_>,
@@ -28,6 +29,7 @@ pub(super) fn run(
     execute(
         request,
         snippets,
+        recording_directory,
         policy,
         credentials,
         archive_password,
@@ -39,6 +41,7 @@ pub(super) fn run(
 fn execute(
     request: &RunRequest<SshCommand>,
     snippets: Option<&Path>,
+    recording_directory: Option<&Path>,
     policy: &ExecutionPolicy,
     credentials: BatchAuth,
     archive_password: BorrowedArchivePassword<'_>,
@@ -123,6 +126,7 @@ fn execute(
             .map_err(|_| io::Error::other("Could not access SSH host-key trust store"))
     };
     let mut summary = Summary::default();
+    let mut recordings = Vec::new();
     for (index, (target, credentials)) in action.targets().zip(credentials).enumerate() {
         if request.cancellation.is_requested() {
             break;
@@ -156,7 +160,7 @@ fn execute(
         };
         let mut completed = super::run_with_output(
             &target_request,
-            None,
+            recording_directory,
             None,
             (&scoped_policy, output.as_ref()),
             credentials.map(Some),
@@ -166,12 +170,21 @@ fn execute(
         if let (Some(scope), Some(streams)) = (&output, completed.output.take()) {
             scope.append(&mut captured, target.id, streams);
         }
+        if let Some(RunRecordings::Single(name)) = completed.recording.take() {
+            recordings.push(TargetRecording {
+                profile: target.id,
+                name,
+            });
+        }
         summary.record(target.id, &completed, existing_rsync);
         if completed.outcome == RunOutcome::Cancelled {
             break;
         }
     }
     let mut completion = summary.finish(request, total, existing_rsync);
+    if !recordings.is_empty() {
+        completion.recording = Some(RunRecordings::Targets(recordings));
+    }
     if completion.outcome != RunOutcome::Cancelled {
         completion.output = output.and_then(|scope| scope.finish_combined(captured));
     }

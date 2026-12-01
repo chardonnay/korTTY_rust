@@ -3,10 +3,13 @@ use iced::widget::{Id, button, canvas, column, container, row, slider, space, te
 use iced::{
     Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme, mouse,
 };
+use iced_runtime::accessibility::{
+    self as native, Action as NativeAction, ActionData, NodeId, Role,
+};
 use iced_runtime::{Action, task};
 
 use crate::terminal_theme::Rgb;
-use crate::workspace::dialog_design::{self, keyboard_table};
+use crate::workspace::dialog_design::{self, accessibility};
 
 use super::color_picker::Target;
 
@@ -110,6 +113,10 @@ pub(crate) struct Editor {
     channels: [String; 3],
     hex: String,
     scope: Id,
+    mode_focus: [Id; 3],
+    channel_focus: [Id; 3],
+    hex_focus: Id,
+    actions: [Id; 3],
 }
 
 impl Editor {
@@ -125,6 +132,10 @@ impl Editor {
             channels: Default::default(),
             hex: current.to_string(),
             scope: Id::unique(),
+            mode_focus: std::array::from_fn(|_| Id::unique()),
+            channel_focus: std::array::from_fn(|_| Id::unique()),
+            hex_focus: Id::unique(),
+            actions: std::array::from_fn(|_| Id::unique()),
         };
         editor.sync_fields();
         editor
@@ -247,7 +258,9 @@ impl Editor {
             [(Mode::Hsb, "HSB"), (Mode::Rgb, "RGB"), (Mode::Web, "Web")].map(|(mode, name)| {
                 let event = Event::Change(Change::Mode(mode));
                 let selected = self.mode == mode;
-                keyboard_table::action(
+                let mut node = accessibility::named(Role::Tab, name);
+                node.set_selected(selected);
+                accessibility::keyboard_press(
                     button(text(name).size(13))
                         .padding([5, 14])
                         .style(move |theme, status| {
@@ -259,6 +272,9 @@ impl Editor {
                         })
                         .on_press(event.clone())
                         .into(),
+                    1 + mode as u64,
+                    node,
+                    self.mode_focus[mode as usize].clone(),
                     Some(event),
                     true,
                 )
@@ -266,22 +282,25 @@ impl Editor {
         )
         .spacing(2);
         let preview = row![
-            sample("Current Color", self.current.color()),
-            sample(
-                "New Color",
-                Color {
-                    a: f32::from(self.opacity) / 100.0,
-                    ..self.new_color.color()
-                }
-            ),
+            sample(4, "Current Color", self.current, 100),
+            sample(5, "New Color", self.new_color, self.opacity,),
         ]
         .spacing(2);
         let channels: Element<'_, Event> = match self.mode {
             Mode::Web => row![
                 text("Hex").size(13).width(78),
-                text_input("#RRGGBB", &self.hex)
-                    .on_input(|value| Event::Change(Change::Hex(value)))
-                    .style(dialog_design::form_input),
+                accessibility::text_value(
+                    text_input("#RRGGBB", &self.hex)
+                        .id(self.hex_focus.clone())
+                        .on_input(|value| Event::Change(Change::Hex(value)))
+                        .style(dialog_design::form_input)
+                        .into(),
+                    6,
+                    "Hex color",
+                    self.hex_focus.clone(),
+                    &self.hex,
+                    Some(|value| Event::Change(Change::Hex(value))),
+                ),
             ]
             .align_y(Alignment::Center)
             .into(),
@@ -298,17 +317,27 @@ impl Editor {
                         .into_iter()
                         .enumerate()
                         .map(|(index, (label, unit))| {
+                            let focus = self.channel_focus[index].clone();
+                            let edit = move |value| Event::Change(Change::Channel(index, value));
                             row![
                                 text(label).size(13).width(78),
                                 slider(0..=limits[index], displayed[index], move |value| {
                                     Event::Change(Change::Channel(index, value.to_string()))
                                 }),
-                                text_input("", &self.channels[index])
-                                    .width(50)
-                                    .style(dialog_design::form_input)
-                                    .on_input(move |value| Event::Change(Change::Channel(
-                                        index, value
-                                    ))),
+                                accessibility::spin(
+                                    text_input("", &self.channels[index])
+                                        .id(focus.clone())
+                                        .width(50)
+                                        .style(dialog_design::form_input)
+                                        .on_input(edit)
+                                        .into(),
+                                    20 + self.mode as u64 * 3 + index as u64,
+                                    label,
+                                    focus,
+                                    &self.channels[index],
+                                    0..=i64::from(limits[index]),
+                                    Some(edit),
+                                ),
                                 text(unit).size(12).width(14),
                             ]
                             .spacing(6)
@@ -327,9 +356,7 @@ impl Editor {
             channels,
             row![
                 text("Opacity").size(13).width(78),
-                slider(0..=100, self.opacity, |value| Event::Change(
-                    Change::Opacity(value)
-                )),
+                opacity_input(self.opacity),
                 text(format!("{}%", self.opacity)).size(13).width(57),
             ]
             .spacing(6)
@@ -354,9 +381,19 @@ impl Editor {
         .spacing(7);
         let buttons = row![
             space::horizontal(),
-            action("Save", can_apply.then_some(Event::Apply { remember: true })),
-            action("Use", can_apply.then_some(Event::Apply { remember: false })),
-            action("Cancel", Some(Event::Cancel)),
+            action(
+                40,
+                "Save",
+                self.actions[0].clone(),
+                can_apply.then_some(Event::Apply { remember: true })
+            ),
+            action(
+                41,
+                "Use",
+                self.actions[1].clone(),
+                can_apply.then_some(Event::Apply { remember: false })
+            ),
+            action(42, "Cancel", self.actions[2].clone(), Some(Event::Cancel)),
         ]
         .spacing(7);
         container(column![row![plane, controls].spacing(16), buttons].spacing(12))
@@ -369,18 +406,32 @@ impl Editor {
     }
 }
 
-fn action(label: &'static str, event: Option<Event>) -> Element<'static, Event> {
-    keyboard_table::action(
+fn action(
+    id: u64,
+    label: &'static str,
+    focus: Id,
+    event: Option<Event>,
+) -> Element<'static, Event> {
+    accessibility::keyboard_press(
         dialog_design::secondary_action(label)
             .on_press_maybe(event.clone())
             .into(),
+        id,
+        accessibility::named(Role::Button, label),
+        focus,
         event,
         true,
     )
 }
 
-fn sample(label: &'static str, color: Color) -> Element<'static, Event> {
-    column![
+fn sample(id: u64, label: &'static str, color: Rgb, opacity: u16) -> Element<'static, Event> {
+    let mut node = accessibility::named(Role::Label, label);
+    node.set_value(color.to_string());
+    let color = Color {
+        a: f32::from(opacity) / 100.0,
+        ..color.color()
+    };
+    let preview = column![
         text(label).size(13),
         container(canvas(ColorSample(color)).width(Length::Fill).height(30))
             .width(Length::Fill)
@@ -393,7 +444,44 @@ fn sample(label: &'static str, color: Color) -> Element<'static, Event> {
     ]
     .spacing(3)
     .width(Length::Fill)
-    .into()
+    .into();
+    native::control(preview, NodeId(id), node, None, |_| None)
+}
+
+fn opacity_input(opacity: u16) -> Element<'static, Event> {
+    let mut node = accessibility::named(Role::Slider, "Opacity");
+    node.set_numeric_value(f64::from(opacity));
+    node.set_min_numeric_value(0.0);
+    node.set_max_numeric_value(100.0);
+    node.set_numeric_value_step(1.0);
+    node.add_action(NativeAction::SetValue);
+    if opacity < 100 {
+        node.add_action(NativeAction::Increment);
+    }
+    if opacity > 0 {
+        node.add_action(NativeAction::Decrement);
+    }
+    let change = |value| Event::Change(Change::Opacity(value));
+    native::control(
+        slider(0..=100, opacity, change).into(),
+        NodeId(7),
+        node,
+        None,
+        move |request| {
+            let value = match (request.action, request.data) {
+                (NativeAction::Increment, _) => opacity.checked_add(1)?,
+                (NativeAction::Decrement, _) => opacity.checked_sub(1)?,
+                (NativeAction::SetValue, Some(ActionData::Value(value))) => value.parse().ok()?,
+                (NativeAction::SetValue, Some(ActionData::NumericValue(value)))
+                    if (0.0..=100.0).contains(&value) && value.fract() == 0.0 =>
+                {
+                    value as u16
+                }
+                _ => return None,
+            };
+            (value <= 100).then(|| change(value))
+        },
+    )
 }
 
 struct ColorSample(Color);
@@ -551,7 +639,73 @@ impl canvas::Program<Event> for Surface {
 
 #[cfg(test)]
 mod tests {
+    use iced::{Font, Size};
+    use iced_runtime::accessibility::Snapshot;
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
     use super::*;
+
+    #[test]
+    fn native_fields_follow_the_active_color_mode_and_disable_invalid_apply() {
+        let mut editor = Editor::new(Target::Tab, Some(Rgb::from_hex(0x123456)));
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let snapshot = |editor: &Editor, renderer: &mut Renderer| {
+            let mut ui = UserInterface::build(
+                editor.view(),
+                Size::new(572.0, 294.0),
+                Cache::default(),
+                renderer,
+            );
+            let mut snapshot = Snapshot::default();
+            ui.operate(renderer, &mut snapshot);
+            snapshot.finish("Custom Color", 1.0).nodes
+        };
+        let hsb = snapshot(&editor, &mut renderer);
+        assert!(hsb.iter().any(|(_, node)| node.label() == Some("Hue")
+            && node.role() == Role::SpinButton
+            && node.max_numeric_value() == Some(360.0)));
+        editor.update(Change::Mode(Mode::Rgb));
+        let rgb = snapshot(&editor, &mut renderer);
+        assert!(rgb.iter().any(
+            |(_, node)| node.label() == Some("Red") && node.max_numeric_value() == Some(255.0)
+        ));
+        assert!(rgb.iter().all(|(_, node)| node.label() != Some("Hue")));
+
+        editor.update(Change::Mode(Mode::Web));
+        editor.update(Change::Hex("#bad".into()));
+        let invalid = snapshot(&editor, &mut renderer);
+        assert!(
+            invalid
+                .iter()
+                .any(|(_, node)| node.label() == Some("Hex color")
+                    && node.supports_action(NativeAction::SetValue))
+        );
+        for label in ["Save", "Use"] {
+            let (_, node) = invalid
+                .iter()
+                .find(|(_, node)| node.label() == Some(label))
+                .unwrap();
+            assert!(node.is_disabled() && !node.supports_action(NativeAction::Click));
+        }
+        assert!(
+            invalid
+                .iter()
+                .any(|(_, node)| node.label() == Some("Cancel")
+                    && node.supports_action(NativeAction::Click))
+        );
+        editor.update(Change::Hex("#2987BA".into()));
+        let valid = snapshot(&editor, &mut renderer);
+        assert!(
+            valid
+                .iter()
+                .any(|(_, node)| node.label() == Some("New Color")
+                    && node.value() == Some("#2987BA"))
+        );
+        assert!(
+            valid.iter().any(|(_, node)| node.label() == Some("Use")
+                && node.supports_action(NativeAction::Click))
+        );
+    }
 
     #[test]
     fn picker_modes_share_a_color_and_invalid_fields_block_application() {

@@ -1,15 +1,20 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use iced::advanced::widget::operation::{focusable, scope};
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Id, button, column, container, row, rule, scrollable, space, text, tooltip};
 use iced::{Alignment, Color, Element, Length, Task, border};
+use iced_runtime::accessibility::{AccessibleNode, NodeId, Role};
 use iced_runtime::{Action, task};
 
 use crate::connection_store::TabColor;
 use crate::terminal_theme::Rgb;
-use crate::workspace::dialog_design::{self, keyboard_table};
+use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
 use crate::workspace::native_popup;
 
 const COLUMNS: usize = 12;
+const TINTS: [u8; 5] = [224, 176, 128, 72, 0];
+const SHADES: [u8; 4] = [56, 112, 168, 208];
 const PRESETS: [u32; COLUMNS] = [
     0x00FFFF, 0x008080, 0x0000FF, 0x000080, 0xFF00FF, 0x800080, 0xFF0000, 0x800000, 0xFFFF00,
     0x808000, 0x008000, 0x00FF00,
@@ -26,6 +31,20 @@ pub(crate) enum Target {
     Tab,
 }
 
+impl Target {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Foreground => "Text color",
+            Self::Background => "Background color",
+            Self::Tab => "Tab color",
+        }
+    }
+
+    fn trigger_node(self) -> u64 {
+        325 + self as u64
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Edit {
     Open(Target, Option<Rgb>),
@@ -38,6 +57,19 @@ pub(crate) enum Edit {
 struct Draft {
     target: Target,
     current: Option<Rgb>,
+    node: NodeId,
+}
+
+impl Draft {
+    fn new(target: Target, current: Option<Rgb>, saved_count: usize) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 46);
+        let count = 3 + COLUMNS * (1 + TINTS.len() + SHADES.len()) + saved_count;
+        Self {
+            target,
+            current,
+            node: NodeId(NEXT.fetch_add(count as u64, Ordering::Relaxed)),
+        }
+    }
 }
 
 pub(super) struct Picker {
@@ -71,7 +103,13 @@ impl Picker {
 
     pub(super) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
         match edit {
-            Edit::Open(target, current) => self.open = Some(Draft { target, current }),
+            Edit::Open(target, current) => {
+                self.open = Some(Draft::new(
+                    target,
+                    current,
+                    self.saved[target as usize].len(),
+                ));
+            }
             Edit::Close => self.close(),
             Edit::Select(color) => {
                 let draft = self.open.take()?;
@@ -128,8 +166,19 @@ impl Picker {
         enabled: bool,
     ) -> Element<'_, Edit> {
         let current = color.map_or_else(|| "Inherit".to_owned(), |color| color.to_string());
-        let open = enabled.then_some(Edit::Open(target, color));
-        let trigger = keyboard_table::action_with_id(
+        let palette = self
+            .open
+            .as_ref()
+            .filter(|draft| enabled && target == draft.target);
+        let press = enabled.then_some(if palette.is_some() {
+            Edit::Close
+        } else {
+            Edit::Open(target, color)
+        });
+        let mut node = accessibility::named(Role::ComboBox, target.label());
+        node.set_value(&current);
+        node.set_expanded(palette.is_some());
+        let trigger = accessibility::keyboard_press(
             button(
                 row![
                     color.map(|color| swatch_with_state(color, enabled)),
@@ -142,17 +191,15 @@ impl Picker {
             .padding([5, 8])
             .width(122)
             .style(dialog_design::secondary_button)
-            .on_press_maybe(open.clone())
+            .on_press_maybe(press.clone())
             .into(),
-            open,
+            target.trigger_node(),
+            node,
+            self.triggers[target as usize].clone(),
+            press,
             true,
-            Some(self.triggers[target as usize].clone()),
         );
-        let contents = self
-            .open
-            .as_ref()
-            .filter(|draft| enabled && target == draft.target)
-            .map(|draft| self.palette(draft, color));
+        let contents = palette.map(|draft| self.palette(draft, color));
         native_popup::popover_with_keyboard(trigger, contents, Edit::Close, |key, modifiers| {
             (*key == Key::Named(Named::Tab) && (modifiers - Modifiers::SHIFT).is_empty())
                 .then_some(Edit::Focus(modifiers.shift()))
@@ -160,24 +207,26 @@ impl Picker {
     }
 
     fn palette(&self, draft: &Draft, current: Option<Rgb>) -> Element<'_, Edit> {
-        let selection = |colors: [Rgb; COLUMNS]| {
-            row(colors.map(|color| choice(color, current == Some(color)))).spacing(2)
+        let mut next_node = draft.node.0 + 3;
+        let mut swatch = |color| {
+            let child = choice(color, current == Some(color), next_node, draft.node);
+            next_node += 1;
+            child
         };
-        let tints =
-            [224, 176, 128, 72, 0].map(|value| selection(HUES.map(|hue| mix(hue, 255, value))));
-        let shades = [56, 112, 168, 208].map(|value| selection(HUES.map(|hue| mix(hue, 0, value))));
+        let presets = row(PRESETS.map(Rgb::from_hex).map(&mut swatch)).spacing(2);
+        let tints = TINTS
+            .map(|value| row(HUES.map(|hue| mix(hue, 255, value)).map(&mut swatch)).spacing(2));
+        let shades =
+            SHADES.map(|value| row(HUES.map(|hue| mix(hue, 0, value)).map(&mut swatch)).spacing(2));
         let saved = &self.saved[draft.target as usize];
         let saved = (!saved.is_empty()).then(|| {
             column![
                 text("Custom colors").size(12),
                 scrollable(
                     column(saved.chunks(COLUMNS).map(|colors| {
-                        row(colors
-                            .iter()
-                            .copied()
-                            .map(|color| choice(color, current == Some(color))))
-                        .spacing(2)
-                        .into()
+                        row(colors.iter().copied().map(&mut swatch))
+                            .spacing(2)
+                            .into()
                     }))
                     .spacing(2)
                 )
@@ -187,20 +236,32 @@ impl Picker {
         });
         let panel = column![
             text("Standard colors").size(12),
-            selection(PRESETS.map(Rgb::from_hex)),
+            presets,
             rule::horizontal(1),
             column(tints.into_iter().chain(shades).map(Element::from)).spacing(2),
             saved,
             rule::horizontal(1),
             row![
-                action("Custom Color…", Edit::Custom, Some(self.custom.clone())),
-                (draft.target != Target::Tab).then(|| action("Inherit", Edit::Select(None), None)),
+                action(
+                    "Custom Color…",
+                    Edit::Custom,
+                    draft.node.0 + 1,
+                    self.custom.clone(),
+                    draft.node
+                ),
+                (draft.target != Target::Tab).then(|| action(
+                    "Inherit",
+                    Edit::Select(None),
+                    draft.node.0 + 2,
+                    choice_focus(draft.node.0 + 2),
+                    draft.node
+                )),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
         ]
         .spacing(6);
-        container(panel)
+        let content = container(panel)
             .id(self.panel.clone())
             .width(268)
             .padding(8)
@@ -208,22 +269,41 @@ impl Picker {
                 dialog_design::sidebar(theme)
                     .border(border::rounded(4).width(1).color(theme.palette().primary))
             })
-            .into()
+            .into();
+        AccessibleNode::new(
+            draft.node,
+            accessibility::named(Role::Group, &format!("{} palette", draft.target.label())),
+            None,
+        )
+        .with_parent(NodeId(draft.target.trigger_node()))
+        .wrap(content, |_| None)
     }
 }
 
-fn action(label: &'static str, edit: Edit, id: Option<Id>) -> Element<'static, Edit> {
-    keyboard_table::action_with_id(
+fn choice_focus(id: u64) -> Id {
+    Id::from(format!("color-choice-{id}"))
+}
+
+fn action(
+    label: &'static str,
+    edit: Edit,
+    id: u64,
+    focus: Id,
+    parent: NodeId,
+) -> Element<'static, Edit> {
+    accessible_choice(
         dialog_design::secondary_action(label)
             .on_press(edit.clone())
             .into(),
-        Some(edit),
-        true,
+        accessibility::named(Role::Button, label),
+        edit,
         id,
+        focus,
+        parent,
     )
 }
 
-fn choice(color: Rgb, selected: bool) -> Element<'static, Edit> {
+fn choice(color: Rgb, selected: bool, id: u64, parent: NodeId) -> Element<'static, Edit> {
     let edit = Edit::Select(Some(color));
     let button = button(swatch(color))
         .padding(2)
@@ -235,11 +315,27 @@ fn choice(color: Rgb, selected: bool) -> Element<'static, Edit> {
             style
         })
         .on_press(edit.clone());
-    keyboard_table::action(
+    accessible_choice(
         tooltip(button, text(color.to_string()), tooltip::Position::Top).into(),
-        Some(edit),
-        true,
+        accessibility::checked(Role::RadioButton, &color.to_string(), selected),
+        edit,
+        id,
+        choice_focus(id),
+        parent,
     )
+}
+
+fn accessible_choice(
+    content: Element<'static, Edit>,
+    node: iced_runtime::accessibility::Node,
+    edit: Edit,
+    id: u64,
+    focus: Id,
+    parent: NodeId,
+) -> Element<'static, Edit> {
+    let content =
+        keyboard_table::action_with_id(content, Some(edit.clone()), true, Some(focus.clone()));
+    accessibility::press_in(content, id, node, Some(focus), Some(edit), Some(parent))
 }
 
 fn swatch<'a>(color: Rgb) -> container::Container<'a, Edit> {
@@ -271,11 +367,123 @@ fn mix(hue: u32, target: u8, amount: u8) -> Rgb {
 #[cfg(test)]
 mod tests {
     use iced::{Font, Renderer, Size};
+    use iced_runtime::accessibility::{
+        Action as NativeAction, ActionRequest, Dispatch, Snapshot, TreeId,
+    };
     use iced_runtime::{UserInterface, user_interface::Cache};
 
     use crate::settings_search::test_input;
 
     use super::*;
+
+    #[test]
+    fn native_palette_owns_its_choices_and_rejects_actions_from_previous_openings() {
+        let mut picker = Picker::default();
+        let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        let current = Rgb::from_hex(0x123456);
+        let target = Target::Tab;
+        let trigger = NodeId(target.trigger_node());
+        let size = Size::new(500.0, 500.0);
+        let tree = |ui: &mut UserInterface<'_, Edit, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+            let mut snapshot = Snapshot::default();
+            ui.operate(renderer, &mut snapshot);
+            snapshot.finish("Tab color", 1.0).nodes
+        };
+        let action = |ui: &mut UserInterface<'_, Edit, iced::Theme, Renderer>,
+                      renderer: &mut Renderer,
+                      target_node,
+                      action| {
+            let mut dispatch = Dispatch::new(ActionRequest {
+                target_node,
+                action,
+                data: None,
+                target_tree: TreeId::ROOT,
+            });
+            ui.operate(renderer, &mut dispatch);
+            let matched = dispatch.finish().0;
+            let mut messages = Vec::new();
+            ui.update(
+                &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                    std::time::Instant::now(),
+                ))],
+                iced::mouse::Cursor::Unavailable,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (matched, messages)
+        };
+
+        let mut ui = UserInterface::build(
+            picker.view(target, Some(current), false),
+            size,
+            Cache::default(),
+            &mut renderer,
+        );
+        assert!(!action(&mut ui, &mut renderer, trigger, NativeAction::Expand).0);
+        let cache = ui.into_cache();
+        let mut ui = UserInterface::build(
+            picker.view(target, Some(current), true),
+            size,
+            cache,
+            &mut renderer,
+        );
+        let (matched, messages) = action(&mut ui, &mut renderer, trigger, NativeAction::Expand);
+        assert!(
+            matched
+                && matches!(messages.as_slice(), [Edit::Open(Target::Tab, Some(color))] if *color == current)
+        );
+        let cache = ui.into_cache();
+        picker.update(messages.into_iter().next().unwrap());
+
+        let mut ui = UserInterface::build(
+            picker.view(target, Some(current), true),
+            size,
+            cache,
+            &mut renderer,
+        );
+        let nodes = tree(&mut ui, &renderer);
+        let group = nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Tab color palette"))
+            .unwrap();
+        let cyan = nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("#00FFFF"))
+            .unwrap()
+            .0;
+        assert!(group.1.children().contains(&cyan));
+        assert!(
+            nodes
+                .iter()
+                .all(|(_, node)| node.label() != Some("Inherit"))
+        );
+        let (matched, messages) = action(&mut ui, &mut renderer, cyan, NativeAction::Click);
+        assert!(
+            matched
+                && matches!(messages.as_slice(), [Edit::Select(Some(color))] if *color == Rgb::from_hex(0x00FFFF))
+        );
+        let cache = ui.into_cache();
+        let selected = picker
+            .update(messages.into_iter().next().unwrap())
+            .unwrap()
+            .1;
+        picker.update(Edit::Open(target, selected));
+
+        let mut ui = UserInterface::build(
+            picker.view(target, selected, true),
+            size,
+            cache,
+            &mut renderer,
+        );
+        assert!(!action(&mut ui, &mut renderer, cyan, NativeAction::Click).0);
+        assert!(tree(&mut ui, &renderer).iter().any(|(id, node)| *id != cyan
+            && node.label() == Some("#00FFFF")
+            && node.toggled() == Some(iced_runtime::accessibility::Toggled::True)));
+        let (matched, messages) = action(&mut ui, &mut renderer, trigger, NativeAction::Collapse);
+        assert!(matched && matches!(messages.as_slice(), [Edit::Close]));
+    }
 
     #[test]
     fn popup_routes_tab_and_enter_and_consumes_escape() {

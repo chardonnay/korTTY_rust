@@ -1297,6 +1297,7 @@ pub(crate) struct ReviewRequest {
 }
 
 pub(super) struct Review {
+    pub(super) instance: u64,
     id: JobId,
     kind: Kind,
     action: Arc<SshCommand>,
@@ -1791,7 +1792,10 @@ impl SchedulerWindow {
         let unattended_web_model_tools = web_lookup
             .as_ref()
             .is_some_and(web_lookup::Grant::allows_model_tools);
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_REVIEW: AtomicU64 = AtomicU64::new(1);
         let review = Review {
+            instance: NEXT_REVIEW.fetch_add(1, Ordering::Relaxed),
             id: request.job.id().clone(),
             kind: agent.kind,
             action: Arc::new(request.job.action().clone()),
@@ -2602,6 +2606,10 @@ impl SchedulerView {
 
     pub(crate) fn firing_review_ticket(&self) -> Option<&str> {
         self.agent_review.as_ref()?.firing_review_ticket()
+    }
+
+    pub(crate) fn agent_review_instance(&self) -> Option<u64> {
+        self.agent_review.as_ref().map(|review| review.instance)
     }
 
     pub(crate) fn discard_proposal_review(&mut self) {

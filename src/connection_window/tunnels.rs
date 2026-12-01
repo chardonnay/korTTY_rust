@@ -1,22 +1,28 @@
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Id, button, checkbox, column, container, row, rule, scrollable, text};
 use iced::{Alignment, Element, Font, Length, Task};
+use iced_runtime::accessibility::{Role, Toggled};
 
 use crate::connection_store::{MAX_TUNNELS, TunnelConfig, TunnelTarget};
-use crate::workspace::dialog_design::{self, keyboard_table, scroll};
+use crate::workspace::dialog_design::{self, accessibility, keyboard_table, scroll};
 
 use super::{Edit, Message};
 
 mod editor;
+#[cfg(test)]
+pub(crate) use editor::Edit as TunnelEdit;
 pub(crate) use editor::{Editor, Event};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Request {
     Add,
     Edit,
+    EditFromList,
 }
 
 pub(super) const HELP: &str = "Local (-L) forwards a local port to a service through the SSH server.\nRemote (-R) forwards a port on the SSH server to a service from this computer.\nDynamic (-D) creates a local SOCKS proxy.";
+const ADD_NODE: u64 = 131;
+const EDIT_NODE: u64 = 132;
 
 pub(super) struct List {
     id: Id,
@@ -57,13 +63,30 @@ impl List {
     pub(super) fn begin(&self, request: Request, source: Id) -> Option<Editor> {
         let original = match request {
             Request::Add if self.rows.len() < MAX_TUNNELS => None,
-            Request::Edit => {
+            Request::Edit | Request::EditFromList => {
                 let index = self.selected?;
                 Some((index, self.rows[index].clone()))
             }
             Request::Add => return None,
         };
         Some(Editor::new(source, original))
+    }
+
+    pub(super) fn opener_focus(
+        &self,
+        editor: &Editor,
+        source: &Id,
+        request: Request,
+    ) -> Option<Id> {
+        if &editor.source != source {
+            return None;
+        }
+        match request {
+            Request::Add if self.rows.len() < MAX_TUNNELS => Some(self.action_focus(ADD_NODE)),
+            Request::Edit if self.selected.is_some() => Some(self.action_focus(EDIT_NODE)),
+            _ if !self.rows.is_empty() => Some(self.list_focus()),
+            _ => None,
+        }
     }
 
     pub(super) fn commit(&mut self, editor: &Editor, source: &Id) -> bool {
@@ -101,16 +124,25 @@ impl List {
         Id::from(format!("connection-tunnel/{:?}/{index}", self.id))
     }
 
+    fn list_focus(&self) -> Id {
+        Id::from(format!("connection-tunnel-table/{:?}", self.id))
+    }
+
+    fn action_focus(&self, node: u64) -> Id {
+        Id::from(format!("connection-tunnel-action/{:?}/{node}", self.id))
+    }
+
     pub(super) fn view(&self) -> Element<'_, Message> {
         use keyboard_table::TableKey;
 
         let enabled = self.rows.iter().filter(|tunnel| tunnel.enabled).count();
         let all = enabled != 0 && enabled == self.rows.len();
         let mixed = enabled != 0 && !all;
+        let aggregate_label = "Enable SSH tunnels";
         let toggle = (!self.rows.is_empty()).then_some(Message::Edit(Edit::EnableTunnels(!all)));
         let on_toggle = toggle.clone().map(|message| move |_| message.clone());
         let mut aggregate = checkbox(enabled != 0)
-            .label("Enable SSH tunnels")
+            .label(aggregate_label)
             .text_size(13)
             .on_toggle_maybe(on_toggle);
         if mixed {
@@ -122,13 +154,41 @@ impl List {
                 shaping: text::Shaping::Basic,
             });
         }
+        let mut aggregate_node = accessibility::checked(Role::CheckBox, aggregate_label, all);
+        if mixed {
+            aggregate_node.set_toggled(Toggled::Mixed);
+        }
+        let aggregate_id = Id::from(format!("connection-tunnel-enable/{:?}", self.id));
+        let aggregate = accessibility::press(
+            keyboard_table::action_with_id(
+                aggregate.into(),
+                toggle.clone(),
+                false,
+                Some(aggregate_id.clone()),
+            ),
+            130,
+            aggregate_node,
+            Some(aggregate_id),
+            toggle,
+        );
 
+        let list_focus = self.list_focus();
         let rows = column(self.rows.iter().enumerate().map(|(index, tunnel)| {
             let selected = self.selected == Some(index);
-            let entry = button(text(label(tunnel)).size(13))
+            let label = label(tunnel);
+            let mut node = accessibility::named(Role::ListBoxOption, &label);
+            node.set_selected(selected);
+            let entry = button(text(label).size(13))
                 .width(Length::Fill)
                 .style(super::view::selectable(selected))
                 .on_press(Message::SelectTunnel(index));
+            let entry = accessibility::press(
+                entry.into(),
+                160 + index as u64,
+                node,
+                selected.then(|| list_focus.clone()),
+                Some(Message::SelectTunnel(index)),
+            );
             container(entry).id(self.row_id(index)).into()
         }));
         let list = container(scrollable(rows).id(self.id.clone()))
@@ -138,46 +198,59 @@ impl List {
         let list = if self.rows.is_empty() {
             list.into()
         } else {
-            keyboard_table::view(list.into(), move |key, modifiers, repeat| {
-                if !modifiers.is_empty() {
-                    return TableKey::Ignored;
-                }
-                let last = self.rows.len() - 1;
-                let index = match key {
-                    Key::Named(Named::ArrowDown) => self.selected.map_or(0, |i| (i + 1).min(last)),
-                    Key::Named(Named::ArrowUp) => {
-                        self.selected.map_or(last, |i| i.saturating_sub(1))
+            keyboard_table::view_with_id(
+                list.into(),
+                list_focus.clone(),
+                move |key, modifiers, repeat| {
+                    if !modifiers.is_empty() {
+                        return TableKey::Ignored;
                     }
-                    Key::Named(Named::Home) => 0,
-                    Key::Named(Named::End) => last,
-                    Key::Named(Named::Enter) if self.selected.is_some() => {
-                        return TableKey::Handled(
-                            (!repeat).then_some(Message::OpenTunnelEditor(Request::Edit)),
-                        );
-                    }
-                    _ => return TableKey::Ignored,
-                };
-                TableKey::Handled(Some(Message::SelectTunnel(index)))
-            })
+                    let last = self.rows.len() - 1;
+                    let index = match key {
+                        Key::Named(Named::ArrowDown) => {
+                            self.selected.map_or(0, |i| (i + 1).min(last))
+                        }
+                        Key::Named(Named::ArrowUp) => {
+                            self.selected.map_or(last, |i| i.saturating_sub(1))
+                        }
+                        Key::Named(Named::Home) => 0,
+                        Key::Named(Named::End) => last,
+                        Key::Named(Named::Enter) if self.selected.is_some() => {
+                            return TableKey::Handled(
+                                (!repeat)
+                                    .then_some(Message::OpenTunnelEditor(Request::EditFromList)),
+                            );
+                        }
+                        _ => return TableKey::Ignored,
+                    };
+                    TableKey::Handled(Some(Message::SelectTunnel(index)))
+                },
+            )
         };
         let selected = self.selected.is_some();
         column![
-            keyboard_table::action(aggregate.into(), toggle, false),
+            aggregate,
             rule::horizontal(1),
             text("Configured tunnels").size(14),
             list,
             row![
-                action(
+                self.action(
                     "Add",
+                    "Add SSH tunnel",
+                    ADD_NODE,
                     (self.rows.len() < MAX_TUNNELS)
                         .then_some(Message::OpenTunnelEditor(Request::Add))
                 ),
-                action(
+                self.action(
                     "Edit",
+                    "Edit selected SSH tunnel",
+                    EDIT_NODE,
                     selected.then_some(Message::OpenTunnelEditor(Request::Edit))
                 ),
-                action(
+                self.action(
                     "Remove",
+                    "Remove selected SSH tunnel",
+                    133,
                     selected.then_some(Message::Edit(Edit::RemoveSelectedTunnel))
                 ),
             ]
@@ -188,13 +261,31 @@ impl List {
         .spacing(10)
         .into()
     }
-}
 
-fn action(label: &'static str, action: Option<Message>) -> Element<'static, Message> {
-    let control = button(label)
-        .style(dialog_design::secondary_button)
-        .on_press_maybe(action.clone());
-    keyboard_table::action(control.into(), action, true)
+    fn action(
+        &self,
+        caption: &'static str,
+        label: &'static str,
+        node: u64,
+        action: Option<Message>,
+    ) -> Element<'static, Message> {
+        let control = button(caption)
+            .style(dialog_design::secondary_button)
+            .on_press_maybe(action.clone());
+        let focus = self.action_focus(node);
+        accessibility::press(
+            keyboard_table::action_with_id(
+                control.into(),
+                action.clone(),
+                true,
+                Some(focus.clone()),
+            ),
+            node,
+            accessibility::named(Role::Button, label),
+            Some(focus),
+            action,
+        )
+    }
 }
 
 fn label(tunnel: &TunnelConfig) -> String {

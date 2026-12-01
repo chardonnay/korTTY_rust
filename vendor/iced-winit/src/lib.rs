@@ -29,6 +29,8 @@ pub use winit;
 pub mod clipboard;
 pub mod conversion;
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod accessibility;
 mod error;
 mod proxy;
 #[cfg(all(target_os = "linux", feature = "wayland"))]
@@ -151,6 +153,8 @@ where
         receiver: mpsc::UnboundedReceiver<Control>,
         error: Option<Error>,
         system_theme: Option<oneshot::Sender<theme::Mode>>,
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        action_proxy: Proxy<Message>,
 
         #[cfg(target_arch = "wasm32")]
         canvas: Option<web_sys::HtmlCanvasElement>,
@@ -164,6 +168,8 @@ where
         receiver: control_receiver,
         error: None,
         system_theme: Some(system_theme_sender),
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        action_proxy: proxy.clone(),
 
         #[cfg(target_arch = "wasm32")]
         canvas: None,
@@ -174,6 +180,7 @@ where
     impl<Message, F> winit::application::ApplicationHandler<Action<Message>> for Runner<Message, F>
     where
         F: Future<Output = ()>,
+        Message: futures::MaybeSend,
     {
         fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
             if let Some(sender) = self.system_theme.take() {
@@ -251,6 +258,7 @@ where
     impl<Message, F> Runner<Message, F>
     where
         F: Future<Output = ()>,
+        Message: futures::MaybeSend,
     {
         fn process_event(
             &mut self,
@@ -415,14 +423,32 @@ where
                                     };
                                 }
 
+                                let window = Arc::new(window);
+                                #[cfg(any(
+                                    target_os = "linux",
+                                    target_os = "macos",
+                                    target_os = "windows"
+                                ))]
+                                let accessibility = accessibility::Adapter::bind(
+                                    event_loop,
+                                    &window,
+                                    id,
+                                    self.action_proxy.clone(),
+                                );
                                 self.process_event(
                                     event_loop,
                                     Event::WindowCreated {
                                         id,
-                                        window: Arc::new(window),
+                                        window,
                                         exit_on_close_request,
                                         make_visible: visible,
                                         on_open,
+                                        #[cfg(any(
+                                            target_os = "linux",
+                                            target_os = "macos",
+                                            target_os = "windows"
+                                        ))]
+                                        accessibility,
                                     },
                                 );
                             }
@@ -481,6 +507,8 @@ enum Event<Message: 'static> {
         exit_on_close_request: bool,
         make_visible: bool,
         on_open: oneshot::Sender<window::Id>,
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        accessibility: accessibility::Adapter,
     },
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     WindowOpenCanceled {
@@ -600,6 +628,8 @@ async fn run_instance<P>(
                 exit_on_close_request,
                 make_visible,
                 on_open,
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                accessibility,
             } => {
                 if compositor.is_none() {
                     let (compositor_sender, compositor_receiver) = oneshot::channel();
@@ -684,6 +714,11 @@ async fn run_instance<P>(
                     system_theme,
                 );
 
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                {
+                    window.accessibility = Some(accessibility);
+                }
+
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 {
                     use desktop_drop::Event;
@@ -758,6 +793,13 @@ async fn run_instance<P>(
                 is_window_opening = false;
             }
             Event::EventLoopAwakened(event) => {
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                if let event::Event::WindowEvent { window_id, event } = &event
+                    && let Some((_, window)) = window_manager.get_mut_alias(*window_id)
+                    && let Some(adapter) = &mut window.accessibility
+                {
+                    adapter.process_event(&window.raw, event);
+                }
                 match event {
                     event::Event::NewEvents(event::StartCause::Init) => {
                         for (_id, window) in window_manager.iter_mut() {
@@ -955,6 +997,20 @@ async fn run_instance<P>(
                             }
                         };
                         interact_span.finish();
+
+                        #[cfg(any(
+                            target_os = "linux",
+                            target_os = "macos",
+                            target_os = "windows"
+                        ))]
+                        if let Some(adapter) = &mut window.accessibility {
+                            adapter.refresh(|| {
+                                let mut snapshot = runtime::accessibility::Snapshot::default();
+                                interface.operate(&window.renderer, &mut snapshot);
+                                let scale = f64::from(window.state.scale_factor());
+                                snapshot.finish(&program.title(id), scale)
+                            });
+                        }
 
                         let draw_span = debug::draw(id);
                         interface.draw(
@@ -1640,6 +1696,28 @@ fn run_action<'a, P, C>(
             window::Action::Run(id, f) => {
                 if let Some(window) = window_manager.get_mut(id) {
                     f(window);
+                }
+            }
+            window::Action::Accessibility(id, request) => {
+                if let Some((window, ui)) = window_manager.get_mut(id).zip(interfaces.get_mut(&id))
+                {
+                    let mut dispatch = runtime::accessibility::Dispatch::new(request);
+                    ui.operate(&window.renderer, &mut dispatch);
+                    let (matched, focus) = dispatch.finish();
+                    if let Some(widget) = focus {
+                        let mut current: Box<dyn operation::Operation> =
+                            Box::new(runtime::accessibility::NativeFocus::new(widget));
+                        loop {
+                            ui.operate(&window.renderer, current.as_mut());
+                            let operation::Outcome::Chain(next) = current.finish() else {
+                                break;
+                            };
+                            current = next;
+                        }
+                    }
+                    if matched {
+                        window.raw.request_redraw();
+                    }
                 }
             }
             window::Action::OperateAt(id, position, make) => {

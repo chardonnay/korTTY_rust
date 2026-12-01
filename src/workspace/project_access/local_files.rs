@@ -992,6 +992,15 @@ mod tests {
         let _ = workspace.host_tool(owner, tool_tabs::Kind::ProjectFile, id);
         let load = workspace.update(Desktop::ProjectFile(id, Message::Open));
         complete_file_task(workspace, load);
+        assert!(
+            workspace
+                .project_files
+                .get_mut(&id)
+                .and_then(FileTab::editor)
+                .and_then(|editor| editor.local_document_path())
+                .is_some(),
+            "the Editor fixture must be open before exercising its controls"
+        );
         for action in [
             Action::Move(Motion::DocumentStart),
             Action::Select(Motion::Right),

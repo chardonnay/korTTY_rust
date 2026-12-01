@@ -67,7 +67,8 @@ struct Ui {
 #[test]
 fn hiding_file_ai_access_keeps_current_editor_and_find_focus() {
     let scratch = crate::snippets::tests::Profile::new();
-    let source = scratch.0.canonicalize().unwrap().join("access-focus.lua");
+    let root = portable_editor_path(&scratch.0.canonicalize().unwrap()).unwrap();
+    let source = root.join("access-focus.lua");
     std::fs::write(&source, "-- DRAFT\n").unwrap();
     for standalone in [false, true] {
         let sizes = if standalone {
@@ -235,7 +236,8 @@ impl Ui {
 #[test]
 fn dismissing_lua_completion_returns_to_the_document_without_stealing_later_find_focus() {
     let scratch = crate::snippets::tests::Profile::new();
-    let source = scratch.0.canonicalize().unwrap().join("dismiss.lua");
+    let root = portable_editor_path(&scratch.0.canonicalize().unwrap()).unwrap();
+    let source = root.join("dismiss.lua");
     std::fs::write(&source, "pri\n").unwrap();
     for standalone in [false, true] {
         let sizes = if standalone {
@@ -353,7 +355,7 @@ fn dismissing_lua_completion_returns_to_the_document_without_stealing_later_find
 #[test]
 fn save_completion_retains_document_focus_and_respects_a_later_tab_choice() {
     let scratch = crate::snippets::tests::Profile::new();
-    let root = scratch.0.canonicalize().unwrap();
+    let root = portable_editor_path(&scratch.0.canonicalize().unwrap()).unwrap();
     let source = root.join("focus-a.txt");
     let peer = root.join("focus-b.txt");
     for size in [Size::new(520.0, 280.0), Size::new(1000.0, 640.0)] {

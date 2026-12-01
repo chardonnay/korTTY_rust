@@ -9,10 +9,10 @@ use iced::Task;
 use iced::widget::{pane_grid, text_editor};
 use jiff::{Span, Timestamp, tz::OffsetConflict};
 use kortty_jobs::{
-    Blocker, FinishedRunMetadata, JobGraph, JobId, JournalRecording, MAX_JOURNAL_RECORDS, RunBatch,
-    RunId, RunOutcome, RunRecord, RunRequest, RunTrigger, Scheduler, SchedulerStore, StoreError,
-    SwarmChatOrigin, SwarmChatSeed, SwarmReport, Time, TimeZone, Weekday,
-    valid_session_journal_ids,
+    Blocker, FinishedRunMetadata, JobGraph, JobId, MAX_JOURNAL_RECORDS, RunBatch, RunId,
+    RunOutcome, RunRecord, RunRecordings, RunRequest, RunTrigger, Scheduler, SchedulerStore,
+    StoreError, SwarmChatOrigin, SwarmChatSeed, SwarmReport, TargetRecording, Time, TimeZone,
+    Weekday, valid_session_journal_ids,
 };
 use kortty_ssh::Endpoint;
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,7 @@ mod standing_index;
 pub(crate) mod sync;
 pub(crate) mod target_picker;
 mod view;
+pub(crate) use view::web_review::{RunningWebKind, RunningWebReview};
 pub(crate) mod webhooks;
 mod working_directory;
 
@@ -520,18 +521,14 @@ impl SshCommand {
                 .ok_or("Reviewed rsync requires saved SSH connections.")?;
             transfer.validate_routes(primary, &self.additional_connections, upload)?;
         }
-        if !self.additional_connections.is_empty() {
-            if self.virtual_terminal.is_some() {
-                return Err("Virtual terminal recordings require one SSH connection");
-            }
-            if rsync.is_none()
-                && self
-                    .remote
-                    .as_ref()
-                    .is_some_and(RemoteAction::writes_local_file)
-            {
-                return Err("A local download destination requires one SSH connection");
-            }
+        if !self.additional_connections.is_empty()
+            && rsync.is_none()
+            && self
+                .remote
+                .as_ref()
+                .is_some_and(RemoteAction::writes_local_file)
+        {
+            return Err("A local download destination requires one SSH connection");
         }
         Ok(())
     }
@@ -828,6 +825,7 @@ pub enum Message {
     JournalColumns,
     JournalColumn(JournalColumn, bool),
     JournalSort(JournalSortColumn),
+    BrowseJournalRecord(RunId),
     EditJournalRetention(String),
     SaveJournalRetention,
     JournalRetentionJava(journal_retention_java::Action),
@@ -901,9 +899,10 @@ pub enum Message {
     ProposalSkillQuotaFinished(String, u64, String),
     ProposalKnowledge(
         String,
+        u64,
         crate::workspace::terminal_agent::knowledge_review::Message,
     ),
-    ProposalWeb(String, crate::workspace::terminal_ai::web::Message),
+    ProposalWeb(String, u64, crate::workspace::terminal_ai::web::Message),
     RequireFreshWeb(String, bool),
     EditUnattendedWebTopic(String, String),
     EditUnattendedWebFollowups(String, bool),
@@ -919,10 +918,10 @@ pub enum Message {
     SwarmComparisonQuotaFinished(String, String),
     AgentProposalProgress(String, agent::proposal::Progress),
     AgentProposed(String, Result<Arc<Vec<agent::proposal::Item>>, String>),
-    ApproveAgent,
+    ApproveAgent(u64),
     ApproveProposalCommands(String),
     ApproveFiringRequest(String),
-    DiscardAgentReview,
+    DiscardAgentReview(u64),
     ArchiveFormat(ArchiveFormat),
     ArchiveServerOnly(bool),
     ArchiveServerPath(bool),
@@ -973,6 +972,7 @@ pub enum Message {
     SwitchChain,
     Confirm,
     Dismiss,
+    ConfirmationAnswer(u64, bool),
     SelectRecord(RunId),
     MarkRecord(RunId, bool),
     SelectRunDetail(RunId, text_editor::Action),
@@ -981,7 +981,7 @@ pub enum Message {
     CopyRunDetail(RunId),
     OpenSessionJournals(RunId),
     OpenSessionJournal(RunId, String),
-    OpenRecording(RunId),
+    OpenRecording(RunId, Option<TargetRecording>),
     OpenSwarmChat(RunId),
     DeleteRecord,
     DiagramScope(Scope),
@@ -1055,7 +1055,7 @@ struct PendingRecord {
     record: RunRecord,
     detail: Option<String>,
     output: Option<CapturedOutput>,
-    recording: Option<JournalRecording>,
+    recording: Option<RunRecordings>,
     session_journals: Vec<String>,
     swarm_report: Option<Box<SwarmReport>>,
     swarm_chat_origin: Option<SwarmChatOrigin>,
@@ -1139,6 +1139,7 @@ pub(crate) struct SchedulerView {
     journal_retention_draft: Option<(u16, String)>,
     journal_retention_java: journal_retention_java::Editor,
     confirm: Option<Confirmation>,
+    confirmation_id: u64,
     diagram: DiagramView,
     directory_browser: Option<DirectoryBrowser>,
     ownership_review: Option<ownership::Review>,
@@ -1338,16 +1339,33 @@ impl SchedulerView {
         &mut self,
         runtime: &SchedulerWindow,
         action: journal_retention_java::Action,
+        surface: Option<iced::window::Id>,
     ) -> Task<Message> {
         if self.page != Page::Journal || self.confirm.is_some() || runtime.draining {
             return Task::none();
         }
         let saved = runtime.journal_retention_days;
+        let before = self.journal_retention_java.phase();
+        let finished = matches!(&action, journal_retention_java::Action::Finished(..));
         let (reviewed, task) = self.journal_retention_java.update(saved, action);
         if let Some(days) = reviewed {
             self.journal_retention_draft = Some((saved, days.to_string()));
         }
-        task.map(Message::JournalRetentionJava)
+        let task = task.map(Message::JournalRetentionJava);
+        let Some(surface) = surface else {
+            return task;
+        };
+        let focus = if reviewed.is_some() {
+            self.focus_journal_retention(surface)
+        } else {
+            self.journal_retention_java
+                .phase()
+                .focus_after(before)
+                .map_or_else(Task::none, |control| {
+                    self.focus_journal_interchange(surface, control, finished)
+                })
+        };
+        Task::batch([task, focus])
     }
 
     pub(crate) fn request_close(&mut self) -> bool {
@@ -1359,8 +1377,38 @@ impl SchedulerView {
         self.rsync_review = rsync::Editor::default();
         self.agent_review = None;
         self.agent_approval = None;
-        self.confirm = self.dirty.then_some(Confirmation::Close);
+        if self.dirty {
+            if !self.close_pending() {
+                self.show_confirmation(Confirmation::Close);
+            }
+        } else {
+            self.confirm = None;
+        }
         !self.dirty
+    }
+
+    fn show_confirmation(&mut self, confirmation: Confirmation) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT_CONFIRMATION: AtomicU64 = AtomicU64::new(1 << 47);
+        self.confirmation_id = NEXT_CONFIRMATION.fetch_add(1 << 16, Ordering::Relaxed);
+        self.confirm = Some(confirmation);
+    }
+
+    pub(crate) fn resolve_confirmation_answer(&self, message: Message) -> Option<Message> {
+        let Message::ConfirmationAnswer(id, approve) = message else {
+            return Some(message);
+        };
+        let confirmation = self
+            .confirm
+            .as_ref()
+            .filter(|_| id == self.confirmation_id)?;
+        Some(match (confirmation, self.hosted_close, approve) {
+            (Confirmation::Close, Some(token), _) => Message::HostedClose(token, approve),
+            (Confirmation::Close, None, true) => Message::CloseConfirmed,
+            (_, _, true) => Message::Confirm,
+            (_, _, false) => Message::Dismiss,
+        })
     }
 
     pub(crate) fn close_pending(&self) -> bool {
@@ -1942,14 +1990,7 @@ impl SchedulerWindow {
         view: &SchedulerView,
         id: RunId,
     ) -> Option<(&SwarmReport, &SwarmChatOrigin)> {
-        if view.page != Page::Journal
-            || view.selected_run != Some(id)
-            || view.confirm.is_some()
-            || view.hosted_close.is_some()
-            || !view.journal_record_visible(self, id)
-        {
-            return None;
-        }
+        self.selected_journal_record(view, id)?;
         let (_, report, origin) = self.committed_swarm_chat(id)?;
         Some((report, origin))
     }
@@ -1976,9 +2017,17 @@ impl SchedulerWindow {
         &self,
         view: &SchedulerView,
         id: RunId,
+        target: Option<TargetRecording>,
     ) -> Option<PathBuf> {
         self.selected_journal_record(view, id)?;
-        self.recording_path(id)
+        match target {
+            None => self.recording_path(id),
+            Some(target) => self
+                .store
+                .journal_target_recordings(id)
+                .contains(&target)
+                .then(|| virtual_terminal::path_for(&self.recording_directory, id, target.name)),
+        }
     }
 
     pub(crate) fn selected_session_journals(
@@ -1993,6 +2042,8 @@ impl SchedulerWindow {
     fn selected_journal_record(&self, view: &SchedulerView, id: RunId) -> Option<&RunRecord> {
         if view.page != Page::Journal
             || view.selected_run != Some(id)
+            || view.confirm.is_some()
+            || view.hosted_close.is_some()
             || !view.journal_record_visible(self, id)
         {
             return None;
@@ -2182,6 +2233,9 @@ impl SchedulerWindow {
         message: Message,
     ) -> Vec<RunRequest<SshCommand>> {
         self.sync_view(view);
+        let Some(message) = view.resolve_confirmation_answer(message) else {
+            return Vec::new();
+        };
         if view.close_pending() && !matches!(message, Message::Dismiss) {
             return Vec::new();
         }
@@ -2697,7 +2751,7 @@ impl SchedulerWindow {
                     view.status = Some(error);
                 }
             }
-            Message::ApproveAgent => {
+            Message::ApproveAgent(instance) if view.agent_review_instance() == Some(instance) => {
                 if let Err(error) = self.approve_agent_review(view, None) {
                     view.status = Some(error);
                 }
@@ -2707,7 +2761,11 @@ impl SchedulerWindow {
                     view.status = Some(error);
                 }
             }
-            Message::DiscardAgentReview => view.discard_proposal_review(),
+            Message::DiscardAgentReview(instance)
+                if view.agent_review_instance() == Some(instance) =>
+            {
+                view.discard_proposal_review();
+            }
             Message::ArchiveFormat(format) => {
                 if view.draft.select_archive_format(format) {
                     view.dirty = true;
@@ -2935,8 +2993,10 @@ impl SchedulerWindow {
             Message::Delete if self.can_edit() && self.draft_matches(view) => self.ask_delete(view),
             Message::SwitchChain if self.can_edit() && self.draft_matches(view) => {
                 if let Some(job) = self.selected_job(view) {
-                    view.confirm =
-                        Some(Confirmation::SwitchChain(job.id().clone(), !job.enabled()));
+                    view.show_confirmation(Confirmation::SwitchChain(
+                        job.id().clone(),
+                        !job.enabled(),
+                    ));
                 }
             }
             Message::CancelRun(id)
@@ -2960,6 +3020,13 @@ impl SchedulerWindow {
             {
                 view.selected_run = Some(id);
                 view.marked_records = BTreeSet::from([id]);
+            }
+            Message::BrowseJournalRecord(id)
+                if view.page == Page::Journal
+                    && (view.journal_record_visible(self, id)
+                        || view.journal_active_visible(self, id)) =>
+            {
+                view.selected_run = Some(id);
             }
             Message::MarkRecord(id, marked)
                 if view.page == Page::Journal && view.journal_record_visible(self, id) =>
@@ -2993,7 +3060,7 @@ impl SchedulerWindow {
             Message::DeleteRecord if view.page == Page::Journal && self.can_edit() => {
                 let ids: Vec<_> = view.marked_records.iter().copied().collect();
                 if view.journal_deletion_matches(self, &ids) {
-                    view.confirm = Some(Confirmation::DeleteRecord(ids));
+                    view.show_confirmation(Confirmation::DeleteRecord(ids));
                 }
             }
             Message::DiagramScope(scope) => {
@@ -3058,14 +3125,14 @@ impl SchedulerWindow {
                 return Err(reason.into());
             }
             if review.requires_confirmation() {
-                view.confirm = Some(Confirmation::SyncCascade(review, blockers));
+                view.show_confirmation(Confirmation::SyncCascade(review, blockers));
                 return Ok(RunBatch::default());
             }
         }
         if blockers.is_empty() {
             self.start(&id, cascade, &blockers, now)
         } else {
-            view.confirm = Some(Confirmation::Run(id, cascade, blockers));
+            view.show_confirmation(Confirmation::Run(id, cascade, blockers));
             Ok(RunBatch::default())
         }
     }
@@ -3186,7 +3253,7 @@ impl SchedulerWindow {
                 if current != reviewed
                     || (!current_blockers.is_empty() && current_blockers != blockers)
                 {
-                    view.confirm = Some(Confirmation::SyncCascade(current, current_blockers));
+                    view.show_confirmation(Confirmation::SyncCascade(current, current_blockers));
                     view.status =
                         Some("The cascade changed. Review it again before starting.".into());
                     return Ok(RunBatch::default());
@@ -3204,7 +3271,7 @@ impl SchedulerWindow {
                     .blockers(&id, now)
                     .map_err(|error| error.to_string())?;
                 if !current.is_empty() && current != reviewed {
-                    view.confirm = Some(Confirmation::Run(id, cascade, current));
+                    view.show_confirmation(Confirmation::Run(id, cascade, current));
                     return Ok(RunBatch::default());
                 }
                 return self.start(&id, cascade, &current, now);
@@ -3245,7 +3312,11 @@ impl SchedulerWindow {
             {
                 let recordings: Vec<_> = ids
                     .iter()
-                    .filter_map(|&id| self.store.journal_recording(id).map(|name| (id, name)))
+                    .flat_map(|&id| {
+                        self.store
+                            .journal_recording_names(id)
+                            .map(move |name| (id, name))
+                    })
                     .collect();
                 let count = self
                     .store
@@ -3293,7 +3364,7 @@ impl SchedulerWindow {
             .filter(|job| job.dependencies().contains(&id))
             .map(|job| job.name().to_owned())
             .collect();
-        view.confirm = Some(Confirmation::Delete(id, dependents));
+        view.show_confirmation(Confirmation::Delete(id, dependents));
     }
 
     fn approve_rsync(&self, view: &mut SchedulerView) -> Result<(), String> {
@@ -3750,7 +3821,7 @@ impl SchedulerWindow {
                 .collect();
             let recordings: Vec<_> = chunk
                 .clone()
-                .filter_map(|item| Some((item.record.id, item.recording?)))
+                .filter_map(|item| Some((item.record.id, item.recording.clone()?)))
                 .collect();
             let session_journals: Vec<_> = chunk
                 .clone()
@@ -3796,7 +3867,11 @@ impl SchedulerWindow {
                 self.record_webhook_result(ticket, kortty_jobs::WebhookOutcome::QueueFull);
             }
             for (id, name) in previous {
-                if self.store.journal_recording(id).is_none() {
+                if !self
+                    .store
+                    .journal_recording_names(id)
+                    .any(|retained| retained == name)
+                {
                     let _ = virtual_terminal::remove_recording(&self.recording_directory, id, name);
                 }
             }
@@ -3852,7 +3927,11 @@ impl SchedulerWindow {
         self.diagram_changed();
         let mut cleanup_failed = false;
         for (id, recording) in recordings {
-            if self.store.journal_recording(id).is_none() {
+            if !self
+                .store
+                .journal_recording_names(id)
+                .any(|retained| retained == recording)
+            {
                 cleanup_failed |=
                     virtual_terminal::remove_recording(&self.recording_directory, id, recording)
                         .is_err();

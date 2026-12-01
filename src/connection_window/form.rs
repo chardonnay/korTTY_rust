@@ -1,9 +1,9 @@
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::{borrow::Borrow, fmt};
 
 use iced::widget::{
-    Id, button, checkbox, column, pick_list, radio, row, rule, text, text_input, tooltip,
+    Id, PickList, button, checkbox, column, pick_list, radio, row, rule, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length};
 use kortty_terminal::TerminalProfile;
@@ -17,10 +17,12 @@ use crate::connection_store::{
 };
 use crate::session_security::{IsolationChoice, IsolationLevel, resolve_isolation};
 use crate::ssh_dialog::{
-    KeepAliveEdit, KeyChoice, LoginTarget, Password, StartupField, StartupFields, normalize_host,
+    KeepAliveEdit, KeyChoice, LoginTarget, Password, StartupEditorControls, StartupField,
+    StartupFields, normalize_host,
 };
 use crate::terminal_effects::{Effect, editor::EffectDraft};
-use crate::workspace::dialog_design::{self, keyboard_table};
+use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
+use iced_runtime::accessibility::{NodeId, Role};
 
 use super::color::ColorDraft;
 use super::color_picker::{self, Target as ColorTarget};
@@ -203,6 +205,7 @@ pub(super) struct Draft {
     os_badge: Option<String>,
     badge_picker_open: bool,
     badge_cursor: Option<String>,
+    badge_picker_generation: u64,
     paste_warning: Option<PasteWarningMode>,
     terminal: terminal_overrides::Draft,
     window_geometry: geometry::Draft,
@@ -216,6 +219,7 @@ pub(super) struct Draft {
 
 struct EditorIds {
     name: Id,
+    tag: Id,
     protocol: Id,
     menu: Id,
     focus_scope: Id,
@@ -224,18 +228,25 @@ struct EditorIds {
     emulation: Id,
     encoding: Id,
     folder: Id,
-    keepalive: Id,
+    startup: StartupEditorControls,
+    badge_trigger: Id,
     badge_list: Id,
+    behavior_tab_color: Id,
     behavior_highlight: Id,
+    terminal_settings_source: Id,
     behavior_paste: Id,
     behavior_isolation: Id,
     behavior_effect: Id,
+    behavior_incognito: Id,
+    behavior_additional: Id,
+    jump_toggle: Id,
 }
 
 impl EditorIds {
     fn new() -> Self {
         Self {
             name: Id::unique(),
+            tag: Id::unique(),
             protocol: Id::unique(),
             menu: Id::unique(),
             focus_scope: Id::unique(),
@@ -244,12 +255,18 @@ impl EditorIds {
             emulation: Id::unique(),
             encoding: Id::unique(),
             folder: Id::unique(),
-            keepalive: Id::unique(),
+            startup: StartupEditorControls::default(),
+            badge_trigger: Id::unique(),
             badge_list: Id::unique(),
+            behavior_tab_color: Id::unique(),
             behavior_highlight: Id::unique(),
+            terminal_settings_source: Id::unique(),
             behavior_paste: Id::unique(),
             behavior_isolation: Id::unique(),
             behavior_effect: Id::unique(),
+            behavior_incognito: Id::unique(),
+            behavior_additional: Id::unique(),
+            jump_toggle: Id::unique(),
         }
     }
 }
@@ -267,13 +284,128 @@ struct Login {
     inline_password: Password,
     inline_passphrase: Password,
     temporary: TemporaryDraft,
+    host_field: Id,
+    port_field: Id,
+    username_field: Id,
+    authentication_group: Id,
+    keyboard_follow_up: Id,
     method_picker: Id,
     credential_picker: Id,
     password_source_picker: Id,
     key_source_picker: Id,
     key_browse: Id,
+    key_path_field: Id,
     inline_password_field: Id,
     inline_passphrase_field: Id,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum PickerControl {
+    Protocol,
+    Emulation,
+    Encoding,
+    PasswordSource,
+    KeySource,
+    Passphrase,
+    JumpMethod,
+    JumpPassword,
+    JumpKey,
+    JumpPassphrase,
+    Folder,
+    LocalShell,
+    AiProfile,
+    AiDesign,
+    EditorTabs,
+    KeywordHighlighting,
+    PasteWarning,
+    SessionIsolation,
+    StrictTerminalMode,
+    TerminalTheme,
+    TerminalFont,
+    CursorShape,
+    BoldText,
+}
+
+impl PickerControl {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Protocol => "Protocol",
+            Self::Emulation => "Terminal emulation",
+            Self::Encoding => "Character encoding",
+            Self::PasswordSource => "Stored credentials",
+            Self::KeySource => "Stored SSH keys",
+            Self::Passphrase => "Stored passphrase",
+            Self::JumpMethod => "Jump server authentication",
+            Self::JumpPassword => "Jump server saved credentials",
+            Self::JumpKey => "Jump server registered SSH key",
+            Self::JumpPassphrase => "Jump server stored passphrase",
+            Self::Folder => "Folder",
+            Self::LocalShell => "Shell",
+            Self::AiProfile => "AI profile",
+            Self::AiDesign => "AI agent design",
+            Self::EditorTabs => "Editor tabs",
+            Self::KeywordHighlighting => "Keyword highlighting",
+            Self::PasteWarning => "Warn about multi-line pastes",
+            Self::SessionIsolation => "Session isolation",
+            Self::StrictTerminalMode => "Strict terminal mode",
+            Self::TerminalTheme => "Theme",
+            Self::TerminalFont => "Font family",
+            Self::CursorShape => "Cursor shape",
+            Self::BoldText => "Bold text",
+        }
+    }
+
+    fn node(self) -> u64 {
+        // Each picker owns a range for independent popup instances and their options.
+        (self as u64 + 1) << 32
+    }
+
+    pub(super) fn bind<'a, T, L, V, M>(
+        self,
+        picker: PickList<'a, T, L, V, M>,
+    ) -> PickList<'a, T, L, V, M>
+    where
+        T: Clone + ToString + PartialEq,
+        L: Borrow<[T]> + 'a,
+        V: Borrow<T> + 'a,
+        M: Clone,
+    {
+        let id = self.node();
+        picker.accessibility(NodeId(id), self.label(), NodeId(id + 1), NodeId(id + 2))
+    }
+
+    pub(super) fn disabled<'a, M: 'a>(
+        self,
+        content: Element<'a, M>,
+        value: &str,
+    ) -> Element<'a, M> {
+        let mut node = accessibility::named(Role::ComboBox, self.label());
+        node.set_value(value);
+        node.set_disabled();
+        iced_runtime::accessibility::control(content, NodeId(self.node()), node, None, |_| None)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum LoginControl {
+    Host,
+    Port,
+    Username,
+    Password,
+    Passphrase,
+    KeyPath,
+    KeyBrowse,
+    KeyboardFollowUp,
+}
+
+impl LoginControl {
+    fn node(self, jump: bool) -> u64 {
+        if jump {
+            60 + self as u64
+        } else {
+            30 + self as u64
+        }
+    }
 }
 
 struct TemporaryDraft {
@@ -282,6 +414,28 @@ struct TemporaryDraft {
     automatic: bool,
     pending: Option<u64>,
     key: Option<Password>,
+    lifetime_field: Id,
+    paste_button: Id,
+    remove_button: Id,
+    automatic_toggle: Id,
+    vault_button: Id,
+}
+
+#[derive(Clone, Copy)]
+enum TemporaryControl {
+    Status,
+    Lifetime,
+    Paste,
+    Remove,
+    Automatic,
+    Vault,
+    ReplacementHint,
+}
+
+impl TemporaryControl {
+    fn node(self, jump: bool) -> u64 {
+        420 + 8 * u64::from(jump) + self as u64
+    }
 }
 
 impl Default for TemporaryDraft {
@@ -292,6 +446,11 @@ impl Default for TemporaryDraft {
             automatic: false,
             pending: None,
             key: None,
+            lifetime_field: Id::unique(),
+            paste_button: Id::unique(),
+            remove_button: Id::unique(),
+            automatic_toggle: Id::unique(),
+            vault_button: Id::unique(),
         }
     }
 }
@@ -331,6 +490,7 @@ impl Draft {
             os_badge: None,
             badge_picker_open: false,
             badge_cursor: None,
+            badge_picker_generation: 0,
             paste_warning: None,
             terminal: terminal_overrides::Draft::new(&Default::default()),
             window_geometry: geometry::Draft::new(None),
@@ -387,6 +547,7 @@ impl Draft {
             os_badge: os_badge.map(str::to_owned),
             badge_picker_open: false,
             badge_cursor: None,
+            badge_picker_generation: 0,
             paste_warning: connection.paste_warning,
             terminal: terminal_overrides::Draft::new(&connection.terminal),
             window_geometry: geometry::Draft::new(if duplicate {
@@ -484,6 +645,7 @@ impl Draft {
             Edit::Page(page) => {
                 if self.page != page {
                     self.color_picker.close();
+                    self.close_badge_picker();
                 }
                 self.page = page;
                 return;
@@ -550,14 +712,17 @@ impl Draft {
                 }
                 return;
             }
-            Edit::ToggleOsBadgePicker => {
-                self.badge_picker_open = !self.badge_picker_open;
-                self.badge_cursor = None;
+            Edit::ToggleOsBadgePicker if self.page == Page::Connection => {
+                if self.badge_picker_open {
+                    self.close_badge_picker();
+                } else {
+                    self.badge_picker_open = true;
+                    self.badge_picker_generation += 1;
+                }
                 return;
             }
             Edit::OsBadge(badge) if self.badge_picker_open => {
-                self.badge_picker_open = false;
-                self.badge_cursor = None;
+                self.close_badge_picker();
                 if self.os_badge == badge {
                     return;
                 }
@@ -695,16 +860,26 @@ impl Draft {
                 .map(|edit| Message::Edit(Edit::Terminal(edit))),
             Page::WindowGeometry => self
                 .window_geometry
-                .view()
+                .view(choices.primer_light)
                 .map(|edit| Message::Edit(Edit::WindowGeometry(edit))),
             Page::Ai => self
                 .terminal
                 .ai_view(choices, Some(self.id))
                 .map(|edit| Message::Edit(Edit::Terminal(edit))),
         };
-        let mut scroll = scrollable(container(content).width(Length::Fill).padding(20))
-            .height(Length::Fill)
-            .width(Length::Fill);
+        let top = if self.page == Page::WindowGeometry && choices.primer_light {
+            27.0
+        } else {
+            20.0
+        };
+        let mut scroll = scrollable(container(content).width(Length::Fill).padding(
+            iced::Padding {
+                top,
+                ..iced::Padding::new(20.0)
+            },
+        ))
+        .height(Length::Fill)
+        .width(Length::Fill);
         if self.page.keyboard_navigation() {
             scroll = scroll.id(self.ids.page_scroll.clone());
         }
@@ -774,6 +949,24 @@ impl Draft {
         }
     }
 
+    pub(super) fn focus_tunnel_opener(
+        &self,
+        editor: &tunnels::Editor,
+        request: tunnels::Request,
+    ) -> iced::Task<Message> {
+        if self.page != Page::Tunnels || self.protocol() != ProtocolKind::Ssh {
+            return iced::Task::none();
+        }
+        self.tunnels
+            .opener_focus(editor, &self.ids.focus_scope, request)
+            .map_or_else(iced::Task::none, |id| {
+                iced::widget::operation::focus(id).chain(dialog_design::scroll::reveal_focused(
+                    self.ids.page_scope.clone(),
+                    self.ids.page_scroll.clone(),
+                ))
+            })
+    }
+
     pub(super) fn select_tunnel(&mut self, index: usize) -> iced::Task<Message> {
         if self.page == Page::Tunnels && self.protocol() == ProtocolKind::Ssh {
             self.tunnels.select(index)
@@ -794,20 +987,60 @@ impl Draft {
         &mut self,
         ticket: &Arc<()>,
         path: Option<&Path>,
-    ) {
-        let eligible = self.page == Page::Logging && !self.incognito;
+        can_focus: bool,
+    ) -> iced::Task<Message> {
+        let eligible = can_focus && self.page == Page::Logging && !self.incognito;
+        let focus = self.logging.folder_picker_return_focus(ticket, eligible);
         if let Some(edit) = self.logging.finish_folder_picker(ticket, eligible, path) {
             self.update(Edit::Logging(edit));
         }
+        focus.map_or_else(iced::Task::none, |id| {
+            iced::widget::operation::focus(id).chain(dialog_design::scroll::reveal_focused(
+                self.ids.page_scope.clone(),
+                self.ids.page_scroll.clone(),
+            ))
+        })
     }
 
     pub(super) fn navigate_badge_picker(&mut self, reference: String) -> iced::Task<Message> {
         if self.page != Page::Connection || !self.badge_picker_open {
             return iced::Task::none();
         }
-        let reveal = os_badge::reveal(self.ids.badge_list.clone(), &reference);
+        let reveal = os_badge::reveal(
+            self.ids.page_scroll.clone(),
+            self.ids.badge_list.clone(),
+            &reference,
+        );
         self.badge_cursor = Some(reference);
         reveal
+    }
+
+    pub(super) fn close_badge_picker(&mut self) {
+        self.badge_picker_open = false;
+        self.badge_cursor = None;
+    }
+
+    pub(super) fn edit_badge_picker(
+        &mut self,
+        edit: Edit,
+        catalog: &Catalog,
+    ) -> iced::Task<Message> {
+        if self.page != Page::Connection
+            || (!self.badge_picker_open && matches!(edit, Edit::OsBadge(_)))
+        {
+            return iced::Task::none();
+        }
+        self.update(edit);
+        if self.badge_picker_open {
+            let reference = os_badge::Badge::resolve(self.os_badge_id(), catalog)
+                .map_or("", |badge| badge.reference());
+            self.navigate_badge_picker(reference.to_owned())
+        } else {
+            dialog_design::scroll::reveal_focused(
+                self.ids.page_scope.clone(),
+                self.ids.page_scroll.clone(),
+            )
+        }
     }
 
     pub(super) fn focus_editor(&self, backwards: bool) -> iced::Task<Message> {
@@ -864,7 +1097,8 @@ impl Draft {
 
     pub(super) fn reveal_ai_skill(&self, id: u64) -> iced::Task<Message> {
         if self.page == Page::Ai {
-            self.terminal.reveal_ai_skill(id)
+            self.terminal
+                .reveal_ai_skill(self.ids.page_scroll.clone(), id)
         } else {
             iced::Task::none()
         }
@@ -935,29 +1169,39 @@ impl Draft {
         column![
             login_row(
                 "Name",
-                text_input("Connection name", &self.name)
-                    .id(self.ids.name.clone())
-                    .size(13)
-                    .on_input(|value| Message::Edit(Edit::Name(value)))
-                    .width(430),
+                accessibility::text_value(
+                    text_input("Connection name", &self.name)
+                        .id(self.ids.name.clone())
+                        .size(13)
+                        .on_input(|value| Message::Edit(Edit::Name(value)))
+                        .width(430)
+                        .into(),
+                    29,
+                    "Connection name",
+                    self.ids.name.clone(),
+                    &self.name,
+                    Some(|value| Message::Edit(Edit::Name(value))),
+                ),
             ),
             self.login
                 .endpoint_fields(false, self.protocol() == ProtocolKind::Ssh),
             login_row(
                 "Protocol",
-                pick_list(
-                    ProtocolKind::ALL
-                        .into_iter()
-                        .filter(|kind| *kind != ProtocolKind::Serial
-                            || choices.serial_allowed
-                            || self.protocol() == *kind)
-                        .collect::<Vec<_>>(),
-                    Some(self.protocol()),
-                    Message::Protocol,
+                PickerControl::Protocol.bind(
+                    pick_list(
+                        ProtocolKind::ALL
+                            .into_iter()
+                            .filter(|kind| *kind != ProtocolKind::Serial
+                                || choices.serial_allowed
+                                || self.protocol() == *kind)
+                            .collect::<Vec<_>>(),
+                        Some(self.protocol()),
+                        Message::Protocol,
+                    )
+                    .width(160)
+                    .text_size(13)
+                    .keyboard_navigation(self.ids.protocol.clone())
                 )
-                .width(160)
-                .text_size(13)
-                .keyboard_navigation(self.ids.protocol.clone())
             ),
             self.protocols
                 .local
@@ -969,12 +1213,14 @@ impl Draft {
                 .map(Message::Serial),
             login_row(
                 "Terminal emulation",
-                pick_list(TerminalProfile::ALL, Some(self.profile), |value| {
-                    Message::Edit(Edit::Emulation(value))
-                })
-                .width(430)
-                .text_size(13)
-                .keyboard_navigation(self.ids.emulation.clone()),
+                PickerControl::Emulation.bind(
+                    pick_list(TerminalProfile::ALL, Some(self.profile), |value| {
+                        Message::Edit(Edit::Emulation(value))
+                    })
+                    .width(430)
+                    .text_size(13)
+                    .keyboard_navigation(self.ids.emulation.clone())
+                ),
             ),
             login_row(
                 "Character encoding",
@@ -988,10 +1234,19 @@ impl Draft {
             login_row("Folder", group),
             login_row(
                 "Tag",
-                text_input("Tag (optional)", &self.tag)
-                    .size(13)
-                    .on_input(|value| Message::Edit(Edit::Tag(value)))
-                    .width(430),
+                accessibility::text_value(
+                    text_input("Tag (optional)", &self.tag)
+                        .id(self.ids.tag.clone())
+                        .size(13)
+                        .on_input(|value| Message::Edit(Edit::Tag(value)))
+                        .width(430)
+                        .into(),
+                    28,
+                    "Tag",
+                    self.ids.tag.clone(),
+                    &self.tag,
+                    Some(|value| Message::Edit(Edit::Tag(value))),
+                ),
             ),
             login_row(
                 "OS symbol",
@@ -1002,19 +1257,25 @@ impl Draft {
                     Some(Message::Edit(Edit::ToggleOsBadgePicker)),
                     |badge| Message::Edit(Edit::OsBadge(badge)),
                     Some(os_badge::KeyboardPicker {
+                        focus: self.ids.badge_trigger.clone(),
                         scroll: self.ids.badge_list.clone(),
                         cursor: self.badge_cursor.as_deref(),
+                        generation: self.badge_picker_generation,
                     }),
                 ))
                 .width(300),
             ),
             rule::horizontal(1),
             self.startup
-                .editor_view(LOGIN_LABEL_WIDTH, self.protocol() == ProtocolKind::Ssh)
+                .editor_view(
+                    LOGIN_LABEL_WIDTH,
+                    Some(&self.ids.startup),
+                    self.protocol() == ProtocolKind::Ssh
+                )
                 .map(|(field, value)| Message::Edit(Edit::Startup(field, value))),
             (self.protocol() == ProtocolKind::Ssh).then(|| self
                 .startup
-                .keepalive_view(LOGIN_LABEL_WIDTH, self.ids.keepalive.clone())
+                .keepalive_view(LOGIN_LABEL_WIDTH, &self.ids.startup)
                 .map(|edit| Message::Edit(Edit::KeepAlive(edit)))),
             login_row(
                 "Host key check",
@@ -1038,19 +1299,22 @@ impl Draft {
     }
 
     fn jump_page(&self, choices: &ViewChoices<'_>) -> Element<'_, Message> {
-        let enabled = self.jump_enabled && self.protocol() == ProtocolKind::Ssh;
+        let supported = self.protocol() == ProtocolKind::Ssh;
+        let enabled = self.jump_enabled && supported;
+        let label = "Enable Jump Server / Auto-Hop";
+        let change = supported.then_some(Message::Edit(Edit::UseJump(!self.jump_enabled)));
+        let id = self.ids.jump_toggle.clone();
         let toggle = checkbox(self.jump_enabled)
-            .label("Enable Jump Server / Auto-Hop")
+            .label(label)
             .text_size(13)
-            .on_toggle_maybe(
-                (self.protocol() == ProtocolKind::Ssh)
-                    .then_some(|value| Message::Edit(Edit::UseJump(value))),
-            );
+            .on_toggle_maybe(supported.then_some(|value| Message::Edit(Edit::UseJump(value))));
         column![
-            keyboard_table::action(
-                toggle.into(),
-                Some(Message::Edit(Edit::UseJump(!enabled))),
-                false
+            accessibility::press(
+                keyboard_table::action_with_id(toggle.into(), change.clone(), false, Some(id.clone())),
+                59,
+                accessibility::checked(Role::CheckBox, label, self.jump_enabled),
+                Some(id),
+                change,
             ),
             rule::horizontal(1),
             iced::widget::container(column![
@@ -1111,11 +1375,17 @@ impl Login {
             inline_password: Password::default(),
             inline_passphrase: Password::default(),
             temporary: TemporaryDraft::default(),
+            host_field: Id::unique(),
+            port_field: Id::unique(),
+            username_field: Id::unique(),
+            authentication_group: Id::unique(),
+            keyboard_follow_up: Id::unique(),
             method_picker: Id::unique(),
             credential_picker: Id::unique(),
             password_source_picker: Id::unique(),
             key_source_picker: Id::unique(),
             key_browse: Id::unique(),
+            key_path_field: Id::unique(),
             inline_password_field: Id::unique(),
             inline_passphrase_field: Id::unique(),
         }
@@ -1353,46 +1623,73 @@ impl Login {
 
     fn endpoint_fields(&self, jump: bool, enabled: bool) -> Element<'_, Message> {
         let edit = move |edit| Message::Edit(Edit::Login(jump, edit));
+        let host_label = if jump { "Jump server host" } else { "Host" };
+        let host_edit = enabled.then_some(move |value| edit(LoginEdit::Host(value)));
+        let host = accessibility::text_value(
+            text_input("Hostname or IP", &self.host)
+                .id(self.host_field.clone())
+                .size(13)
+                .width(if jump {
+                    Length::Fill
+                } else {
+                    Length::Fixed(156.0)
+                })
+                .on_input_maybe(host_edit)
+                .into(),
+            LoginControl::Host.node(jump),
+            host_label,
+            self.host_field.clone(),
+            &self.host,
+            host_edit,
+        );
         let port = dialog_design::number_input(
-            text_input("22", &self.port).on_input_maybe(enabled.then_some(LoginEdit::Port)),
+            text_input("22", &self.port)
+                .id(self.port_field.clone())
+                .on_input_maybe(enabled.then_some(LoginEdit::Port)),
             &self.port,
             1..=65535,
             1,
             enabled.then_some(LoginEdit::Port),
             54.0,
+        );
+        let port_label = if jump { "Jump server port" } else { "Port" };
+        let port = accessibility::spin(
+            port,
+            LoginControl::Port.node(jump),
+            port_label,
+            self.port_field.clone(),
+            &self.port,
+            1..=65535,
+            enabled.then_some(LoginEdit::Port),
         )
         .map(edit);
+        let username_edit = enabled.then_some(move |value| edit(LoginEdit::Username(value)));
+        let username = accessibility::text_value(
+            text_input("Username", &self.username)
+                .id(self.username_field.clone())
+                .size(13)
+                .width(if jump { 280 } else { 430 })
+                .on_input_maybe(username_edit)
+                .into(),
+            LoginControl::Username.node(jump),
+            if jump {
+                "Jump server username"
+            } else {
+                "Username"
+            },
+            self.username_field.clone(),
+            &self.username,
+            username_edit,
+        );
         column![
             login_field(
                 jump,
-                if jump { "Jump server host" } else { "Host" },
-                row![
-                    text_input("Hostname or IP", &self.host)
-                        .size(13)
-                        .width(if jump {
-                            Length::Fill
-                        } else {
-                            Length::Fixed(156.0)
-                        })
-                        .on_input_maybe(
-                            enabled.then_some(move |value| edit(LoginEdit::Host(value)))
-                        ),
-                    text("Port").size(13),
-                    port,
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
+                host_label,
+                row![host, text("Port").size(13), port]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
             ),
-            login_field(
-                jump,
-                "Username",
-                text_input("Username", &self.username)
-                    .size(13)
-                    .width(if jump { 280 } else { 430 })
-                    .on_input_maybe(
-                        enabled.then_some(move |value| edit(LoginEdit::Username(value)))
-                    ),
-            ),
+            login_field(jump, "Username", username),
         ]
         .spacing(10)
         .into()
@@ -1410,12 +1707,14 @@ impl Login {
         }
         let edit = move |edit| Message::Edit(Edit::Login(jump, edit));
         let method_picker = |methods: Vec<_>| {
-            pick_list(methods, Some(self.method), move |method| {
-                edit(LoginEdit::Method(method))
-            })
-            .width(if jump { 280 } else { 300 })
-            .text_size(13)
-            .keyboard_navigation(self.method_picker.clone())
+            PickerControl::JumpMethod.bind(
+                pick_list(methods, Some(self.method), move |method| {
+                    edit(LoginEdit::Method(method))
+                })
+                .width(if jump { 280 } else { 300 })
+                .text_size(13)
+                .keyboard_navigation(self.method_picker.clone()),
+            )
         };
         let method = if jump {
             let mut methods = vec![
@@ -1432,7 +1731,7 @@ impl Login {
         } else {
             login_row(
                 "Authentication",
-                self.authentication_options(choices.temporary_keys),
+                self.authentication_options(choices.temporary_keys, true),
             )
         };
         let mut fields = column![method].spacing(10);
@@ -1447,12 +1746,15 @@ impl Login {
                 fields = fields.push(login_field(
                     jump,
                     "Saved credentials",
-                    pick_list(choices, selected, move |choice| {
-                        edit(LoginEdit::Password(choice))
-                    })
-                    .placeholder("Unlock the vault to select a password")
-                    .width(300)
-                    .keyboard_navigation(self.credential_picker.clone()),
+                    PickerControl::JumpPassword.bind(
+                        pick_list(choices, selected, move |choice| {
+                            edit(LoginEdit::Password(choice))
+                        })
+                        .placeholder("Unlock the vault to select a password")
+                        .width(300)
+                        .keyboard_navigation(self.credential_picker.clone())
+                        .accessibility_key(|choice| choice.id.clone()),
+                    ),
                 ));
             }
             Method::Key if jump => {
@@ -1467,99 +1769,36 @@ impl Login {
                     .push(login_field(
                         jump,
                         "Key passphrase",
-                        pick_list(choices, selected, move |choice| {
-                            edit(LoginEdit::Passphrase(choice))
-                        })
-                        .width(300)
-                        .keyboard_navigation(self.credential_picker.clone()),
+                        PickerControl::JumpPassphrase.bind(
+                            pick_list(choices, selected, move |choice| {
+                                edit(LoginEdit::Passphrase(choice))
+                            })
+                            .width(300)
+                            .keyboard_navigation(self.credential_picker.clone())
+                            .accessibility_key(|choice| choice.id.clone()),
+                        ),
                     ));
             }
             Method::StoredKey if jump => {
                 fields = fields.push(login_field(
                     jump,
                     "Registered SSH key",
-                    pick_list(
-                        choices.keys.to_vec(),
-                        KeyChoice::selected(choices.keys, self.stored_key),
-                        move |key| edit(LoginEdit::StoredKey(key)),
-                    )
-                    .placeholder("Select a registered SSH key")
-                    .width(300)
-                    .keyboard_navigation(self.credential_picker.clone()),
+                    PickerControl::JumpKey.bind(
+                        pick_list(
+                            choices.keys.to_vec(),
+                            KeyChoice::selected(choices.keys, self.stored_key),
+                            move |key| edit(LoginEdit::StoredKey(key)),
+                        )
+                        .placeholder("Select a registered SSH key")
+                        .width(300)
+                        .keyboard_navigation(self.credential_picker.clone())
+                        .accessibility_key(|choice| choice.id.to_string()),
+                    ),
                 ));
             }
             Method::Vault | Method::Key | Method::StoredKey => {}
             Method::TemporaryKey => {
-                let key = &self.temporary;
-                let can_write = choices.temporary_keys && choices.vault_unlocked && !jump;
-                let can_set_options = can_write && (key.credential.is_none() || key.key.is_some());
-                let paste = can_write.then_some(Message::PasteTemporaryKey);
-                let remove = (choices.vault_unlocked
-                    && (key.credential.is_some() || key.key.is_some()))
-                .then_some(edit(LoginEdit::RemoveTemporaryKey));
-                let automatic = checkbox(key.automatic)
-                    .label("Select the saved key automatically until it expires")
-                    .on_toggle_maybe(
-                        can_set_options
-                            .then_some(move |enabled| edit(LoginEdit::TemporaryAutomatic(enabled))),
-                    );
-                fields = fields
-                    .push(login_row(
-                        "Temporary key",
-                        text(self.temporary_key_feedback(choices.temporary_key_vault)).size(13),
-                    ))
-                    .push(login_row(
-                        "Expiration",
-                        row![
-                            text_input("1–1440", &key.minutes).width(88).on_input_maybe(
-                                can_set_options.then_some(move |minutes| edit(
-                                    LoginEdit::TemporaryLifetime(minutes)
-                                ))
-                            ),
-                            text("minutes"),
-                            keyboard_table::action(
-                                button("Paste private key")
-                                    .on_press_maybe(paste.clone())
-                                    .into(),
-                                paste,
-                                true
-                            ),
-                            keyboard_table::action(
-                                button("Remove key").on_press_maybe(remove.clone()).into(),
-                                remove,
-                                true
-                            ),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .wrap(),
-                    ))
-                    .push(login_row(
-                        "",
-                        keyboard_table::action(
-                            automatic.into(),
-                            can_set_options
-                                .then_some(edit(LoginEdit::TemporaryAutomatic(!key.automatic))),
-                            false,
-                        ),
-                    ));
-                if !choices.vault_unlocked {
-                    fields = fields.push(login_row(
-                        "",
-                        keyboard_table::action(
-                            button("Open Credential Vault…")
-                                .on_press(Message::OpenVault)
-                                .into(),
-                            Some(Message::OpenVault),
-                            true,
-                        ),
-                    ));
-                } else if key.credential.is_some() && key.key.is_none() {
-                    fields = fields.push(login_row(
-                        "",
-                        text("Paste a replacement to change the key’s lifetime.").size(13),
-                    ));
-                }
+                fields = fields.push(self.temporary_key_fields(jump, choices));
             }
         }
         if jump && matches!(self.method, Method::Ask | Method::Vault) {
@@ -1590,21 +1829,7 @@ impl Login {
             ));
         }
         if self.method != Method::Interactive {
-            let follow_up = checkbox(self.keyboard_interactive)
-                .label("Also allow keyboard-interactive")
-                .text_size(13)
-                .on_toggle(move |enabled| edit(LoginEdit::KeyboardFollowUp(enabled)));
-            fields = fields.push(login_field(
-                jump,
-                "",
-                keyboard_table::action(
-                    follow_up.into(),
-                    Some(edit(LoginEdit::KeyboardFollowUp(
-                        !self.keyboard_interactive,
-                    ))),
-                    false,
-                ),
-            ));
+            fields = fields.push(login_field(jump, "", self.follow_up(jump, true)));
         }
         fields.into()
     }
@@ -1615,48 +1840,20 @@ impl Login {
         choices: &ViewChoices<'_>,
     ) -> Element<'a, Message> {
         if !jump {
-            let selected = match self.method {
-                Method::Vault => Method::Ask,
-                Method::StoredKey => Method::Key,
-                method => method,
-            };
-            let mut methods = vec![("Password", Method::Ask), ("SSH key", Method::Key)];
-            if choices.temporary_keys || selected == Method::TemporaryKey {
-                methods.push(("Temporary SSH key", Method::TemporaryKey));
-            }
-            methods.push(("Keyboard-interactive", Method::Interactive));
-            let options = iced::widget::row(methods.into_iter().map(|(label, method)| {
-                row![
-                    text(if method == selected { "◉" } else { "○" })
-                        .size(16)
-                        .style(text::secondary),
-                    text(label).size(13).style(text::secondary)
-                ]
-                .spacing(5)
-                .align_y(Alignment::Center)
-                .into()
-            }))
-            .spacing(12)
-            .wrap();
             return column![
-                login_row("Authentication", options),
-                self.saved_authentication_sources(choices, false, false),
                 login_row(
-                    "",
-                    checkbox(self.keyboard_interactive)
-                        .label("Also allow keyboard-interactive")
-                        .text_size(13)
+                    "Authentication",
+                    self.authentication_options(choices.temporary_keys, false)
                 ),
+                self.saved_authentication_sources(choices, false, false),
+                login_row("", self.follow_up(false, false)),
             ]
             .spacing(10)
             .into();
         }
-        let disabled = |label, value: &str| {
-            login_field(
-                jump,
-                label,
-                text_input("", value).width(if jump { 280 } else { 300 }),
-            )
+        let disabled = |label, control: PickerControl, value: &str| {
+            let field = text_input("", value).width(280);
+            login_field(jump, label, control.disabled(field.into(), value))
         };
         let credential = choices
             .passwords
@@ -1666,6 +1863,7 @@ impl Login {
         let fields = match self.method {
             Method::Ask | Method::Vault => Some(disabled(
                 "Saved credentials",
+                PickerControl::JumpPassword,
                 credential.map_or("Ask when connecting", |choice| choice.label.as_str()),
             )),
             Method::Key => Some(login_field(
@@ -1675,26 +1873,59 @@ impl Login {
             )),
             Method::StoredKey => Some(disabled(
                 "Registered SSH key",
+                PickerControl::JumpKey,
                 key.as_ref()
                     .map_or("Select a registered SSH key", |choice| choice.name.as_str()),
             )),
-            Method::TemporaryKey => Some(disabled("Expiration", &self.temporary.minutes)),
+            Method::TemporaryKey => Some(login_field(
+                jump,
+                "Expiration",
+                self.temporary_key_lifetime(jump, false, 280.0),
+            )),
             Method::Interactive => None,
         };
         column![
-            disabled("Authentication", &self.method.to_string()),
+            disabled(
+                "Authentication",
+                PickerControl::JumpMethod,
+                &self.method.to_string()
+            ),
             fields,
             (self.method != Method::Interactive).then(|| login_field(
                 jump,
                 "",
-                checkbox(self.keyboard_interactive).label("Also allow keyboard-interactive")
+                self.follow_up(jump, false)
             )),
         ]
         .spacing(10)
         .into()
     }
 
-    fn authentication_options(&self, temporary_keys: bool) -> Element<'_, Message> {
+    fn follow_up(&self, jump: bool, enabled: bool) -> Element<'_, Message> {
+        let label = "Also allow keyboard-interactive";
+        let id = self.keyboard_follow_up.clone();
+        let edit =
+            move |value| Message::Edit(Edit::Login(jump, LoginEdit::KeyboardFollowUp(value)));
+        let change = enabled.then_some(edit(!self.keyboard_interactive));
+        let checkbox = checkbox(self.keyboard_interactive)
+            .label(label)
+            .text_size(13)
+            .on_toggle_maybe(enabled.then_some(edit));
+        accessibility::press(
+            keyboard_table::action_with_id(
+                checkbox.into(),
+                change.clone(),
+                false,
+                Some(id.clone()),
+            ),
+            LoginControl::KeyboardFollowUp.node(jump),
+            accessibility::checked(Role::CheckBox, label, self.keyboard_interactive),
+            Some(id),
+            change,
+        )
+    }
+
+    fn authentication_options(&self, temporary_keys: bool, enabled: bool) -> Element<'_, Message> {
         use iced::keyboard::{Key, key::Named};
         use keyboard_table::TableKey;
 
@@ -1702,18 +1933,6 @@ impl Login {
             Method::Vault => Method::Ask,
             Method::StoredKey => Method::Key,
             method => method,
-        };
-        let option = |label, value, method| {
-            radio(label, value, Some(selected), |_| {
-                let next = if value == selected {
-                    self.method
-                } else {
-                    method
-                };
-                Message::Edit(Edit::Login(false, LoginEdit::Method(next)))
-            })
-            .text_size(13)
-            .size(16)
         };
         let password = if self.password.is_empty() {
             Method::Ask
@@ -1746,16 +1965,53 @@ impl Login {
             .iter()
             .position(|(_, family, _)| *family == selected)
             .unwrap_or(0);
-        let content = iced::widget::row(
-            methods
-                .iter()
-                .map(|&(label, family, method)| option(label, family, method).into()),
-        )
+        let group = self.authentication_group.clone();
+        let content = iced::widget::row(methods.iter().map(|&(label, family, method)| {
+            let active = family == selected;
+            let action = enabled.then_some(Message::Edit(Edit::Login(
+                false,
+                LoginEdit::Method(if active { self.method } else { method }),
+            )));
+            let option = if let Some(message) = &action {
+                let message = message.clone();
+                radio(label, family, Some(selected), move |_| message.clone())
+                    .text_size(13)
+                    .size(16)
+                    .into()
+            } else {
+                row![
+                    text(if active { "◉" } else { "○" })
+                        .size(16)
+                        .style(text::secondary),
+                    text(label).size(13).style(text::secondary),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center)
+                .into()
+            };
+            let mut node = accessibility::checked(Role::RadioButton, label, active);
+            node.set_radio_group(
+                methods
+                    .iter()
+                    .map(|(_, family, _)| NodeId(40 + *family as u64))
+                    .collect::<Vec<_>>(),
+            );
+            accessibility::press(
+                option,
+                40 + family as u64,
+                node,
+                active.then(|| group.clone()),
+                action,
+            )
+        }))
         .spacing(12)
         .align_y(Alignment::Center)
         .wrap()
         .into();
-        keyboard_table::view(content, move |key, modifiers, _| {
+        if !enabled {
+            return content;
+        }
+        keyboard_table::view_with_id(content, group, move |key, modifiers, _| {
             if !modifiers.is_empty() {
                 return TableKey::Ignored;
             }

@@ -1885,7 +1885,8 @@ mod tests {
                 vec![Target::capture(&reference, connection, &trust).unwrap()],
             )
             .unwrap();
-        runtime.update_view(&mut view, Message::ApproveAgent);
+        let instance = view.agent_review_instance().unwrap();
+        runtime.update_view(&mut view, Message::ApproveAgent(instance));
         runtime.update_view(&mut view, Message::Save);
         let request = runtime
             .update_view(&mut view, Message::Run(false))

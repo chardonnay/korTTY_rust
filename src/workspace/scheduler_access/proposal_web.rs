@@ -97,21 +97,23 @@ impl Workspace {
         &mut self,
         id: window::Id,
         preview: String,
+        revision: u64,
         message: web::Message,
     ) -> Task<Message> {
         let Some(scope) = self
             .scheduler_views
             .get(&id)
-            .and_then(|view| view.proposal_web_scope(&preview))
+            .and_then(|view| view.proposal_web_scope(&preview, revision))
             .cloned()
         else {
             return Task::none();
         };
-        match self.apply_scheduler_proposal_web(id, preview, message, scope) {
+        match self.apply_scheduler_proposal_web(id, preview, revision, message, scope) {
             Ok(task) => task,
             Err(error) => {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(error);
+                    return view.focus_proposal_web();
                 }
                 Task::none()
             }
@@ -122,6 +124,7 @@ impl Workspace {
         &mut self,
         id: window::Id,
         preview: String,
+        revision: u64,
         message: web::Message,
         scope: web::Scope,
     ) -> Result<Task<Message>, String> {
@@ -134,17 +137,23 @@ impl Workspace {
                 .scheduler_views
                 .get_mut(&id)
                 .expect("checked Scheduler review");
-            let state = view.proposal_web_state_mut().expect("checked web review");
+            let (state, current) = view.proposal_web_state_mut().expect("checked web review");
+            if matches!(state, web::State::Closed) {
+                return Ok(Task::none());
+            }
             let had_evidence = state.included().is_some();
             *state = web::State::default();
+            *current += 1;
             view.bind_proposal_web_vault(None);
-            if had_evidence {
-                return scheduler
+            let changed = if had_evidence {
+                scheduler
                     .replace_proposal_web(view, None)
-                    .inspect_err(|_| view.discard_proposal_review())
-                    .map(|task| task.map(move |message| Message::Scheduler(id, message)));
-            }
-            return Ok(Task::none());
+                    .inspect_err(|_| view.discard_proposal_review())?
+                    .map(move |message| Message::Scheduler(id, message))
+            } else {
+                Task::none()
+            };
+            return Ok(view.focus_proposal_web().chain(changed));
         }
         if !self.scheduler_web_allowed() {
             return Ok(self.discard_changed_scheduler_proposal(
@@ -187,25 +196,48 @@ impl Workspace {
             .scheduler_views
             .get_mut(&id)
             .expect("checked Scheduler review");
-        let state = view.proposal_web_state_mut().expect("checked web review");
+        let (state, current) = view.proposal_web_state_mut().expect("checked web review");
+        let before = web_phase(state);
         let task = state.update(message, scope, mask, token, guard, move |message| {
-            Message::Scheduler(id, scheduler_window::Message::ProposalWeb(preview, message))
-        })?;
+            Message::Scheduler(
+                id,
+                scheduler_window::Message::ProposalWeb(preview, revision + 1, message),
+            )
+        });
+        let moved = before != web_phase(state);
+        if moved {
+            *current += 1;
+        }
+        let task = task?;
         if include && let Some((scope, results)) = state.included() {
             let scheduler = self.scheduler.as_ref().expect("checked Scheduler model");
             let updated = web::Evidence::new(scope, results)
                 .and_then(|evidence| scheduler.replace_proposal_web(view, Some(Arc::new(evidence))))
                 .inspect_err(|_| view.discard_proposal_review())?;
-            return Ok(Task::batch([
-                task,
-                updated.map(move |message| Message::Scheduler(id, message)),
-            ]));
+            return Ok(view
+                .focus_proposal_web()
+                .chain(task)
+                .chain(updated.map(move |message| Message::Scheduler(id, message))));
         }
         if send && state.active() {
             view.bind_proposal_web_vault(Some(vault_revision));
         }
-        Ok(task)
+        if moved {
+            Ok(view.focus_proposal_web().chain(task))
+        } else {
+            Ok(task)
+        }
     }
+}
+
+fn web_phase(state: &web::State) -> (std::mem::Discriminant<web::State>, Option<web::Lookup>) {
+    (
+        std::mem::discriminant(state),
+        match state {
+            web::State::Draft(_, _, lookup) => Some(*lookup),
+            _ => None,
+        },
+    )
 }
 
 pub(super) fn require_current_vault_mask(

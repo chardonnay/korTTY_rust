@@ -207,6 +207,8 @@ impl Ui {
 #[test]
 fn logging_keyboard_edits_reveal_dynamic_fields_and_keep_connect_separate() {
     use crate::terminal_logging::{Edit, Format};
+    let log_folder = std::env::temp_dir().join("kortty-log-fixture");
+    let log_folder = log_folder.to_str().unwrap();
     for size in [Size::new(1000.0, 640.0), Size::new(640.0, 400.0)] {
         let mut form = dialog();
         let mut ui = Ui::new(size, false);
@@ -234,9 +236,7 @@ fn logging_keyboard_edits_reveal_dynamic_fields_and_keep_connect_separate() {
         }
         assert!(form.logging_config().is_err());
         assert!(!form.can_connect());
-        form.update(Message::Logging(Edit::Folder(
-            "/tmp/kortty-log-fixture".into(),
-        )));
+        form.update(Message::Logging(Edit::Folder(log_folder.into())));
         ui.tab(&form, false);
         let format = ui.probe(&form).focused[0].0.clone().unwrap();
         assert!(ui.press(&form, Named::Space).is_empty());
@@ -293,7 +293,7 @@ fn logging_keyboard_edits_reveal_dynamic_fields_and_keep_connect_separate() {
         ui.assert_focus(&form, &compress);
         assert!(form.can_connect());
         let saved = serde_json::to_value(form.logging_config().unwrap()).unwrap();
-        assert_eq!(saved["folder"], "/tmp/kortty-log-fixture");
+        assert_eq!(saved["folder"], log_folder);
         assert_eq!(saved["format"], "json");
         assert_eq!(saved["compress"], false);
         assert_eq!(form.target.password.as_str(), "target-draft");

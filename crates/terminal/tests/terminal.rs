@@ -740,6 +740,60 @@ fn reports_measured_pixel_sizes_without_inventing_unknown_values() {
 }
 
 #[test]
+fn grid_resize_keeps_cell_metrics_and_invalidates_the_old_pixel_area() {
+    let mut terminal = Terminal::new(80, 25);
+    terminal.set_pixel_size(9, 18, 725, 451);
+    terminal.resize(80, 25);
+    terminal.advance(b"\x1b[14t");
+    assert_eq!(terminal.take_responses(), b"\x1b[4;451;725t");
+
+    terminal.resize(81, 25);
+    terminal.advance(b"\x1b[14t\x1b[16t\x1b[18t");
+    assert_eq!(terminal.take_responses(), b"\x1b[6;18;9t\x1b[8;25;81t");
+
+    terminal.set_pixel_size(9, 18, 733, 451);
+    terminal.advance(b"\x1b[14t\x1b[18t");
+    assert_eq!(terminal.take_responses(), b"\x1b[4;451;733t\x1b[8;25;81t");
+}
+
+#[test]
+fn dec_window_and_attribute_queries_preserve_eight_bit_controls() {
+    let mut terminal = Terminal::with_profile(16, 5, TerminalProfile::Vt220);
+    terminal.set_pixel_size(9, 18, 145, 91);
+    for byte in b"\x1b G\x9b;14t\x9b>;;1;0c\x9b>;0;1c\x9b;18t" {
+        terminal.advance(std::slice::from_ref(byte));
+    }
+    assert_eq!(
+        terminal.take_responses(),
+        b"\x9b4;91;145t\x9b?62;1;2;6;7;8;9c\x9b8;5;16t"
+    );
+}
+
+#[test]
+fn dec_mode_reports_follow_conformance_and_are_read_only() {
+    let mut terminal = Terminal::with_profile(16, 5, TerminalProfile::Vt420);
+    terminal.advance(b"\x1b G\x9b?42;69h\x9b?12h");
+    terminal.set_cursor_blink_allowed(false);
+    let before = terminal.snapshot();
+    terminal.advance(b"\x9b?;42$p\x9b?69$p\x9b?12$p");
+    assert_eq!(
+        terminal.take_responses(),
+        b"\x9b?42;1$y\x9b?69;1$y\x9b?12;2$y"
+    );
+    assert_eq!(terminal.snapshot(), before);
+
+    terminal.advance(b"\x1b[61;1\"p\x1b[?42$p\x1b[?69$p\x1b[20$p\x1b[?9$p");
+    assert_eq!(terminal.take_responses(), b"\x1b[?9;2$y");
+
+    terminal.advance(b"\x1b[64;2\"p\x9b?42$p\x9b?69$p");
+    assert_eq!(terminal.take_responses(), b"\x9b?42;2$y\x9b?69;2$y");
+
+    let mut vt320 = Terminal::with_profile(16, 5, TerminalProfile::Vt320);
+    vt320.advance(b"\x1b[?42;69h\x1b[?42$p\x1b[?69$p");
+    assert_eq!(vt320.take_responses(), b"\x1b[?42;1$y\x1b[?69;0$y");
+}
+
+#[test]
 fn vt100_reports_its_identity_and_renders_dec_graphics_in_monochrome() {
     let profile = TerminalProfile::Vt100;
     let (columns, rows) = profile.default_size();
@@ -894,6 +948,49 @@ fn vt220_uses_dec_multinational_gl_gr_and_single_shifts() {
     terminal.advance(b"\xe4\xd7\x1b*0\x8eq\x1b+K\x1bO[\x1b}\xf1x\x1b)R\x0e[\x0f[");
     let snapshot = terminal.snapshot();
     assert_eq!(row(&snapshot, 0).trim_end(), "äŒ─Ä─x°[");
+}
+
+#[test]
+fn dec_restore_without_saved_cursor_restores_the_default_graphic_tables() {
+    let input = b"\x1b)K\x1b~\x1b(A\x1b*0\x8e\x1b8#\xd7\xe4";
+    for profile in [
+        TerminalProfile::Vt220,
+        TerminalProfile::Vt320,
+        TerminalProfile::Vt420,
+        TerminalProfile::Vt520,
+        TerminalProfile::SunCde,
+        TerminalProfile::ScoAnsi,
+        TerminalProfile::Cterm,
+    ] {
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(16, 2, profile);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                row(&terminal.snapshot(), 0).trim_end(),
+                "#Œä",
+                "{profile:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dec_cursor_restore_accepts_eight_bit_single_shifts() {
+    let input = b"\x1b*0\x1b+K\x8e\x1b7qq\x8f\x1b8qq\x1b[2;1H\x8f\x1b7ab\x1b8[[";
+    for chunk_size in [1, 7, input.len()] {
+        let mut terminal = Terminal::with_profile(16, 2, TerminalProfile::Vt220);
+        for chunk in input.chunks(chunk_size) {
+            terminal.advance(chunk);
+        }
+        let screen = terminal.snapshot();
+        assert_eq!(row(&screen, 0).trim_end(), "─q");
+        assert_eq!(row(&screen, 1).trim_end(), "Ä[");
+
+        terminal.advance(b"\x1b[61\"p\x1b8[[");
+        assert_eq!(row(&terminal.snapshot(), 1).trim_end(), "[[");
+    }
 }
 
 #[test]

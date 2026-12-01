@@ -19,7 +19,14 @@ pub(crate) fn on_tab_cycle<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     use iced::keyboard::{Key, Modifiers, key::Named};
 
-    super::on_key_operations(content, move |key, modifiers| {
+    let reveal = {
+        let page = page.clone();
+        let viewport = viewport.clone();
+        iced_runtime::accessibility::FocusReveal::new(move || {
+            super::scroll::focused_operation(page.clone(), viewport.clone())
+        })
+    };
+    super::on_key_operations(content, reveal, move |key, modifiers| {
         (*key == Key::Named(Named::Tab) && (modifiers - Modifiers::SHIFT).is_empty()).then(|| {
             vec![
                 cycle_operation(root.clone(), modifiers.shift()),
@@ -27,6 +34,17 @@ pub(crate) fn on_tab_cycle<'a, Message: 'a>(
             ]
         })
     })
+}
+
+pub(crate) fn reveal_native_focus<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    scope: Id,
+    viewport: Id,
+) -> Element<'a, Message> {
+    let reveal = iced_runtime::accessibility::FocusReveal::new(move || {
+        super::scroll::focused_operation(scope.clone(), viewport.clone())
+    });
+    super::on_key_operations(content, reveal, |_, _| None)
 }
 
 fn cycle_operation(root: Id, backwards: bool) -> Box<dyn Operation> {

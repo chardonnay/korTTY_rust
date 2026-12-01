@@ -292,7 +292,12 @@ impl Draft {
         self.changed = true;
         focus_edit
             .and_then(|edit| self.protocols.local.argument_focus(&edit))
-            .map_or_else(iced::Task::none, iced::widget::operation::focus)
+            .map_or_else(iced::Task::none, |id| {
+                iced::widget::operation::focus(id).chain(dialog_design::scroll::reveal_focused(
+                    self.ids.page_scope.clone(),
+                    self.ids.page_scroll.clone(),
+                ))
+            })
     }
 
     pub(in crate::connection_window) fn serial_edit(

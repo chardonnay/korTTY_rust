@@ -78,9 +78,11 @@ use crate::core::{
     Padding, Pixels, Point, Rectangle, Shell, Size, Theme, Vector, Widget,
 };
 use crate::overlay::menu::{self, Menu};
+use iced_runtime::accessibility::{AccessibleNode, Action, ActionData, Node, NodeId, Role};
 
 use std::borrow::Borrow;
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::f32;
 
 /// A widget for selecting a single value from a list of options.
@@ -181,6 +183,15 @@ pub struct PickList<
     menu_width: Option<Pixels>,
     focus_id: Option<Id>,
     show_value: bool,
+    accessibility: Option<Accessibility>,
+    accessibility_key: Option<fn(&T) -> String>,
+}
+
+struct Accessibility {
+    id: NodeId,
+    label: String,
+    popup: NodeId,
+    first_option: NodeId,
 }
 
 impl<'a, T, L, V, Message, Theme, Renderer>
@@ -222,6 +233,8 @@ where
             menu_width: None,
             focus_id: None,
             show_value: true,
+            accessibility: None,
+            accessibility_key: None,
         }
     }
 
@@ -267,6 +280,40 @@ where
         self
     }
 
+    /// Publish the trigger and its open options to native assistive technology.
+    ///
+    /// Use stable, window-unique IDs for the trigger, popup and consecutive option range.
+    pub fn accessibility(
+        mut self,
+        id: NodeId,
+        label: impl Into<String>,
+        popup: NodeId,
+        first_option: NodeId,
+    ) -> Self {
+        self.accessibility = Some(Accessibility { id, label: label.into(), popup, first_option });
+        self
+    }
+
+    /// Identify options whose display labels can be reused for different items.
+    pub fn accessibility_key(mut self, key: fn(&T) -> String) -> Self {
+        self.accessibility_key = Some(key);
+        self
+    }
+
+    fn accessible_option_keys(&self) -> Vec<String> {
+        self.options
+            .borrow()
+            .iter()
+            .map(|option| self.accessibility_key.map_or_else(
+                || option.to_string(), |key| key(option),
+            ))
+            .collect()
+    }
+
+    fn available(&self) -> bool {
+        self.accessibility.is_none() || self.options.borrow().iter().any(self.option_enabled)
+    }
+
     fn open_menu(
         &self,
         state: &mut State<Renderer::Paragraph>,
@@ -274,6 +321,13 @@ where
     ) {
         let selected = self.selected.as_ref().map(Borrow::borrow);
         let options = self.options.borrow();
+        state.menu.clear_accessible_options();
+        state.open_accessibility = self.accessibility.as_ref().map(|config| {
+            let next = state.next_accessible_option.entry(config.id).or_insert(config.first_option.0);
+            let first_option = *next;
+            *next = first_option.checked_add(options.len() as u64).unwrap_or(first_option);
+            OpenAccessibility { id: config.id, first_option: NodeId(first_option), keys: self.accessible_option_keys() }
+        });
         state.is_open.set(true);
         state.hovered_option = options.iter().position(|option| Some(option) == selected);
         if self.focus_id.is_some() {
@@ -405,6 +459,19 @@ where
         tree::State::new(State::<Renderer::Paragraph>::new())
     }
 
+    fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State<Renderer::Paragraph>>();
+        if state.is_open.get()
+            && let Some(open) = &state.open_accessibility
+            && (self.accessibility.as_ref().map(|config| config.id) != Some(open.id)
+                || self.accessible_option_keys() != open.keys)
+        {
+            state.is_open.set(false);
+            state.open_accessibility = None;
+            state.menu.clear_accessible_options();
+        }
+    }
+
     fn operate(
         &mut self,
         tree: &mut Tree,
@@ -412,11 +479,49 @@ where
         _renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if let Some(id) = &self.focus_id {
+        let state = tree.state.downcast_mut::<State<Renderer::Paragraph>>();
+        let available = self.available();
+        if let Some(accessibility) = &self.accessibility {
+            let mut node = Node::new(Role::ComboBox);
+            node.set_label(accessibility.label.as_str());
+            if let Some(value) = self.selected.as_ref() {
+                node.set_value(value.borrow().to_string());
+            } else if let Some(placeholder) = &self.placeholder {
+                node.set_value(placeholder.as_str());
+            }
+            node.set_expanded(state.is_open.get());
+            if available {
+                node.add_action(Action::Click);
+                node.add_action(Action::SetValue);
+                node.add_action(if state.is_open.get() { Action::Collapse } else { Action::Expand });
+                if self.focus_id.is_some() {
+                    node.add_action(Action::Focus);
+                }
+            } else {
+                node.set_disabled();
+            }
+            if state.is_open.get()
+                && let Some(open) = &state.open_accessibility
+                && let Some(index) = state.hovered_option {
+                node.set_active_descendant(NodeId(open.first_option.0 + index as u64));
+            }
+            let updated = AccessibleNode::new(accessibility.id, node, self.focus_id.clone())
+                .with_focus_on_open(!state.is_open.get());
+            match &mut state.accessibility {
+                Some(existing) => existing.update(updated),
+                None => state.accessibility = Some(updated),
+            }
+            if let Some(node) = &mut state.accessibility {
+                node.operate(operation, layout.bounds());
+            }
+        } else {
+            state.accessibility = None;
+        }
+        if available && let Some(id) = &self.focus_id {
             operation.focusable(
                 Some(id),
                 layout.bounds(),
-                tree.state.downcast_mut::<State<Renderer::Paragraph>>(),
+                state,
             );
         }
     }
@@ -520,6 +625,40 @@ where
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State<Renderer::Paragraph>>();
+        if !self.available() {
+            state.unfocus();
+            return;
+        }
+
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
+            && let Some(request) = state.accessibility.as_mut().and_then(AccessibleNode::take_action)
+        {
+            match (request.action, request.data) {
+                (Action::Click | Action::Expand, _) if !state.is_open.get() => {
+                    state.focused = self.focus_id.is_some();
+                    self.open_menu(state, shell);
+                }
+                (Action::Click | Action::Collapse, _) if state.is_open.get() => {
+                    state.is_open.set(false);
+                    if let Some(on_close) = &self.on_close {
+                        shell.publish(on_close.clone());
+                    }
+                    shell.request_redraw();
+                }
+                (Action::SetValue, Some(ActionData::Value(value))) => {
+                    let mut matches = self.options.borrow().iter().filter(|option|
+                        (self.option_enabled)(option) && option.to_string() == value.as_ref());
+                    if let Some(option) = matches.next()
+                        && matches.next().is_none()
+                    {
+                        state.is_open.set(false);
+                        shell.publish((self.on_select)(option.clone()));
+                        shell.request_redraw();
+                    }
+                }
+                _ => {}
+            }
+        }
 
         use keyboard::key::Named;
         let open_with_key = self.focus_id.is_some()
@@ -652,7 +791,7 @@ where
         let bounds = layout.bounds();
         let is_mouse_over = cursor.is_over(bounds);
 
-        if is_mouse_over {
+        if is_mouse_over && self.available() {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()
@@ -836,6 +975,14 @@ where
                 menu = menu.keyboard_navigation(is_open, move || on_close.clone());
             }
 
+            if let Some(accessibility) = &self.accessibility
+                && let Some(open) = &state.open_accessibility
+            {
+                let selected = self.options.borrow().iter()
+                    .position(|option| Some(option) == self.selected.as_ref().map(Borrow::borrow));
+                menu = menu.accessibility(accessibility.id, accessibility.popup, open.first_option, selected);
+            }
+
             if let Some(text_size) = self.text_size {
                 menu = menu.text_size(text_size);
             }
@@ -879,6 +1026,16 @@ struct State<P: text::Paragraph> {
     hovered_option: Option<usize>,
     options: Vec<paragraph::Plain<P>>,
     placeholder: paragraph::Plain<P>,
+    accessibility: Option<AccessibleNode>,
+    open_accessibility: Option<OpenAccessibility>,
+    next_accessible_option: HashMap<NodeId, u64>,
+}
+
+#[derive(Debug)]
+struct OpenAccessibility {
+    id: NodeId,
+    first_option: NodeId,
+    keys: Vec<String>,
 }
 
 impl<P: text::Paragraph> State<P> {
@@ -892,6 +1049,9 @@ impl<P: text::Paragraph> State<P> {
             hovered_option: Option::default(),
             options: Vec::new(),
             placeholder: paragraph::Plain::default(),
+            accessibility: None,
+            open_accessibility: None,
+            next_accessible_option: HashMap::new(),
         }
     }
 }

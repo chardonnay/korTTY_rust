@@ -1,56 +1,90 @@
 use std::time::SystemTime;
 
-use iced::widget::{button, column, row, text};
+use iced::widget::{column, row, text};
 use iced::{Alignment, Element, Length};
+use iced_runtime::accessibility::{self as native, NodeId, Role};
 use kortty_jobs::RunId;
 
 use crate::session_journal::automation::run_links::{LinkedJournal, MAX_BULK_OPEN, RunJournalRow};
 use crate::session_journal::tree::RunStatus;
+use crate::workspace::dialog_design::accessibility;
 
 use super::super::{JournalDetails, Message, SchedulerWindow};
+use super::{Layout, journal_links, polite_status};
+
+const TITLE: NodeId = NodeId(752);
+const LOOKUP_STATUS: NodeId = NodeId(753);
+const LOOKUP_LIMIT: NodeId = NodeId(754);
 
 pub(super) fn view<'a>(
     state: Option<&'a JournalDetails>,
     scheduler: &SchedulerWindow,
     run: RunId,
+    layout: &Layout,
 ) -> Element<'a, Message> {
-    let mut details = column![text("Session Journals").size(15)].spacing(4);
+    let heading = "Session Journals";
+    let mut details = column![native::control(
+        text(heading).size(15).into(),
+        TITLE,
+        accessibility::named(Role::Heading, heading),
+        None,
+        |_| None,
+    )]
+    .spacing(4);
     match state {
         Some(JournalDetails::Ready(report)) => {
             if report.rows.len() > MAX_BULK_OPEN {
-                details = details.push(text("Open an individual journal below.").size(13));
+                details = details.push(polite_status(
+                    LOOKUP_STATUS,
+                    "Open an individual journal below.",
+                ));
             }
-            for row in &report.rows {
-                let label = text(row_label(row, scheduler)).width(Length::Fill);
-                if row.journal.is_some() {
+            for (index, row) in report.rows.iter().enumerate() {
+                let label = row_label(row, scheduler);
+                let key = journal_links::Link::SessionJournal(row.id.clone());
+                if let Some(journal) = &row.journal {
+                    let name = format!("Open session journal {}, {}", index + 1, journal.title);
+                    let action = journal_links::action(
+                        layout,
+                        key,
+                        &name,
+                        "Open",
+                        Some(&label),
+                        Some(Message::OpenSessionJournal(run, row.id.clone())),
+                    );
                     details = details.push(
-                        row![
-                            label,
-                            button("Open")
-                                .style(button::secondary)
-                                .on_press(Message::OpenSessionJournal(run, row.id.clone())),
-                        ]
-                        .spacing(7)
-                        .align_y(Alignment::Center),
+                        row![text(label).width(Length::Fill), action]
+                            .spacing(7)
+                            .align_y(Alignment::Center),
                     );
                 } else {
-                    details = details.push(label);
+                    details = details.push(polite_status(
+                        layout.journal_link_nodes.borrow_mut().node(key),
+                        &label,
+                    ));
                 }
             }
             if report.limited {
-                details = details.push(text("The Session Journal lookup reached its scan limit."));
+                details = details.push(polite_status(
+                    LOOKUP_LIMIT,
+                    "The Session Journal lookup reached its scan limit.",
+                ));
             }
         }
         Some(JournalDetails::Failed(error)) => {
-            details = details.push(text(format!(
-                "Could not look up Session Journals ({error})."
-            )));
+            details = details.push(polite_status(
+                LOOKUP_STATUS,
+                &format!("Could not look up Session Journals ({error})."),
+            ));
         }
         Some(JournalDetails::Loading) => {
-            details = details.push(text("Looking up Session Journals…"));
+            details = details.push(polite_status(LOOKUP_STATUS, "Looking up Session Journals…"));
         }
         None => {
-            details = details.push(text("Select the run to load Session Journals."));
+            details = details.push(polite_status(
+                LOOKUP_STATUS,
+                "Select the run to load Session Journals.",
+            ));
         }
     }
     details.into()

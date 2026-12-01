@@ -149,7 +149,10 @@ fn disabling_hub_controls_preserves_the_viewport_and_newer_scroll_without_replay
     state.repository = Some(state.repositories[0].repository.clone());
     let selected = state.repository.clone();
     let reveal = Reveal::default();
-    for size in [Size::new(760.0, 480.0), Size::new(1120.0, 800.0)] {
+    for (size, horizontal_overflow) in [
+        (Size::new(760.0, 480.0), true),
+        (Size::new(1280.0, 800.0), false),
+    ] {
         for target in [
             SortColumn::Size.keyboard_id(),
             reveal.control_id(Setting::Hub(HubSetting::Repository)),
@@ -177,7 +180,12 @@ fn disabling_hub_controls_preserves_the_viewport_and_newer_scroll_without_replay
             let before = ui.probe(&state, true, &reveal);
             assert_eq!(before.focused, [Some(target)]);
             let (_, offset) = before.offset.unwrap();
-            assert!(offset.x > 5.0 && offset.y > 5.0);
+            if horizontal_overflow {
+                assert!(offset.x > 5.0);
+            } else {
+                assert_eq!(offset.x, 0.0);
+            }
+            assert!(offset.y > 5.0);
             let disabled = ui.probe(&state, false, &reveal);
             assert_eq!(
                 disabled.offset.unwrap().1,
@@ -202,7 +210,12 @@ fn disabling_hub_controls_preserves_the_viewport_and_newer_scroll_without_replay
             assert!(messages.is_empty());
             let newer = ui.probe(&state, false, &reveal).offset.unwrap().1;
             assert_ne!(newer, offset, "disabled metadata remains scrollable");
-            assert!(newer.x > 0.0 && newer.y > 0.0);
+            if horizontal_overflow {
+                assert_ne!(newer.x, offset.x);
+            } else {
+                assert_eq!(newer.x, 0.0);
+            }
+            assert_ne!(newer.y, offset.y);
             let enabled = ui.probe(&state, true, &reveal);
             assert_eq!(enabled.offset.unwrap().1, newer);
             assert!(

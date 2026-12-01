@@ -1,11 +1,14 @@
 //! Optional comparison approval for a standing Swarm review.
 
-use iced::widget::{button, column, row, scrollable, text};
-use iced::{Element, Length, Task};
+use iced::keyboard::{Key, key::Named};
+use iced::widget::{column, row};
+use iced::{Element, Task};
 
 use crate::local_ai;
+use crate::scheduler_window::view::review_controls::{Heading, Markup};
 use crate::terminal_agent::swarm::comparison::{self, ScheduledTemplate};
 use crate::workspace::ai_quota;
+use crate::workspace::dialog_design;
 
 use super::{Message, ProfileChoice, ProposalAuthority, SchedulerView, SchedulerWindow};
 
@@ -48,48 +51,46 @@ impl Review {
         )
     }
 
-    pub(in crate::scheduler_window) fn view<'a>(
-        &'a self,
-        profile: &'a ProfileChoice,
-    ) -> Element<'a, Message> {
+    pub(in crate::scheduler_window) fn view(
+        &self,
+        profile: &ProfileChoice,
+        markup: &Markup<'_>,
+    ) -> Element<'static, Message> {
         let [system, input] = self.template.messages();
         let mut details = column![
-            text("Review scheduled Swarm comparison").size(17),
-            text(format!("AI profile · {profile}")),
-            text(format!("AI destination · {}", profile.destination)).size(12),
-            text("After the target reports are complete, the model compares the masked results in the reviewed order.").size(13),
-            text(format!(
+            markup.heading("Review scheduled Swarm comparison", Heading::Comparison),
+            markup.paragraph(format!("AI profile · {profile}"), 14),
+            markup.paragraph(format!("AI destination · {}", profile.destination), 12),
+            markup.paragraph("After the target reports are complete, the model compares the masked results in the reviewed order.", 13),
+            markup.paragraph(format!(
                 "The status and result placeholders are filled for each target. The forecast allows up to {} JSON-encoded result characters per target.",
                 self.template.detail_limit(),
-            )).size(13),
-            self.quota.label().map(|forecast| text(forecast).size(13)),
+            ), 13),
+            self.quota.label().map(|forecast| markup.paragraph(forecast, 13)),
         ].spacing(5);
         if let Some((command, request)) = &self.cli {
             details = details
-                .push(
-                    text(command)
-                        .size(12)
-                        .font(iced::Font::MONOSPACE)
-                        .wrapping(text::Wrapping::WordOrGlyph),
-                )
-                .push(super::super::view::reviewed_cli_payload(request));
+                .push(markup.code(command, 12))
+                .push(markup.cli_payload(request));
         } else {
             details = details
-                .push(text("System instructions").size(13))
-                .push(text(system).size(12).wrapping(text::Wrapping::WordOrGlyph))
-                .push(text("Masked request template").size(13))
-                .push(
-                    text(input)
-                        .font(iced::Font::MONOSPACE)
-                        .wrapping(text::Wrapping::WordOrGlyph),
-                );
+                .push(markup.paragraph("System instructions", 13))
+                .push(markup.paragraph(system, 12))
+                .push(markup.paragraph("Masked request template", 13))
+                .push(markup.code(input, 14));
         }
-        column![
-            scrollable(details).height(Length::Fixed(190.0)),
+        let cancel = Message::CancelSwarmComparison(self.ticket.clone());
+        let content = column![
+            details,
             row![
-                button("Back to Swarm review")
-                    .on_press(Message::CancelSwarmComparison(self.ticket.clone())),
-                button("Approve scheduled comparison").on_press_maybe(
+                markup.decision(
+                    "Back to Swarm review",
+                    Some(&self.ticket),
+                    Some(cancel.clone())
+                ),
+                markup.decision(
+                    "Approve scheduled comparison",
+                    Some(&self.ticket),
                     (!self.quota.loading())
                         .then(|| Message::ApproveSwarmComparison(self.ticket.clone())),
                 ),
@@ -97,8 +98,23 @@ impl Review {
             .spacing(6)
             .wrap(),
         ]
-        .spacing(6)
-        .into()
+        .spacing(6);
+        dialog_design::on_unhandled_key_press(content.into(), move |key, modifiers| {
+            (*key == Key::Named(Named::Escape) && modifiers.is_empty()).then(|| cancel.clone())
+        })
+    }
+}
+
+impl SchedulerView {
+    pub(crate) fn swarm_comparison_review_ticket(&self) -> Option<&str> {
+        Some(
+            &self
+                .agent_review
+                .as_ref()?
+                .comparison_review
+                .as_ref()?
+                .ticket,
+        )
     }
 }
 
@@ -200,8 +216,10 @@ impl SchedulerWindow {
     ) -> Option<Task<Message>> {
         match message {
             Message::CancelSwarmComparison(ticket) => {
-                if let Err(error) = self.cancel_swarm_comparison(view, ticket) {
-                    view.status = Some(error);
+                match self.cancel_swarm_comparison(view, ticket) {
+                    Ok(true) => return Some(view.focus_swarm_comparison_trigger()),
+                    Ok(false) => {}
+                    Err(error) => view.status = Some(error),
                 }
             }
             Message::SwarmComparisonQuotaFinished(ticket, forecast) => {
@@ -223,13 +241,13 @@ impl SchedulerWindow {
         &self,
         view: &mut SchedulerView,
         ticket: &str,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let Some(review) = view
             .agent_review
             .as_ref()
             .filter(|review| review.supports_comparison())
         else {
-            return Ok(());
+            return Ok(false);
         };
         let current = match &review.comparison_review {
             Some(preview) => preview.ticket == ticket,
@@ -239,7 +257,7 @@ impl SchedulerWindow {
             }
         };
         if !current {
-            return Ok(());
+            return Ok(false);
         }
         self.agent_review_current(view, review)?;
         let review = view.agent_review.as_mut().expect("current Swarm review");
@@ -253,7 +271,7 @@ impl SchedulerWindow {
             }
             .into(),
         );
-        Ok(())
+        Ok(true)
     }
 }
 

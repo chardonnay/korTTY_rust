@@ -57,6 +57,13 @@ impl Line {
             && self.cells.iter().all(Cell::is_default_blank)
     }
 
+    fn is_blank_for_resize(&self) -> bool {
+        self.wrap_length.is_none()
+            && self.hp_form.is_none()
+            && self.marks.is_empty()
+            && self.is_empty_for_history()
+    }
+
     pub(crate) fn add_mark(&mut self, mark: LineMark) {
         if mark.kind == LineMarkKind::Annotation {
             if !self
@@ -1091,7 +1098,13 @@ impl Screen {
         }
     }
 
-    pub(crate) fn resize(&mut self, columns: usize, rows: usize) {
+    pub(crate) fn resize(
+        &mut self,
+        columns: usize,
+        rows: usize,
+        preserve_content: bool,
+        restore_history: bool,
+    ) {
         let old_columns = self.lines[0].cells.len();
         let old_rows = self.lines.len();
         if (old_columns, old_rows) == (columns, rows) {
@@ -1099,6 +1112,25 @@ impl Screen {
         }
         self.output_epoch = crate::output::next_epoch();
         self.prompt_epoch = self.prompt_epoch.wrapping_add(1);
+
+        // Collapse the blank suffix first, then scroll older rows into history.
+        if preserve_content && columns == old_columns && rows < old_rows {
+            let excess = old_rows - rows;
+            let blank = self
+                .lines
+                .iter()
+                .rev()
+                .take(excess.min(self.blank_tail()))
+                .take_while(|line| line.is_blank_for_resize())
+                .count();
+            self.lines.truncate(old_rows - blank);
+            let moved = excess - blank;
+            for _ in 0..moved {
+                let line = self.lines.pop_front().expect("row displaced by resize");
+                self.push_history(line);
+            }
+            self.cursor.row = self.cursor.row.saturating_sub(moved);
+        }
 
         if columns != old_columns {
             let mut mapping = self
@@ -1119,7 +1151,7 @@ impl Screen {
                 column: self.cursor.column,
                 pending: self.wrap_pending,
             };
-            let mut output = ReflowOutput::new(self, rows, pack_history);
+            let mut output = ReflowOutput::new(self, rows, pack_history, preserve_content);
             reflow(
                 history
                     .into_iter()
@@ -1148,7 +1180,7 @@ impl Screen {
             }
             self.cursor.row -= 1;
         }
-        if columns == old_columns {
+        if restore_history && columns == old_columns {
             while rows > self.lines.len() {
                 let Some(line) = self.history.pop_back_if(|line| !line.archived) else {
                     break;
@@ -1190,10 +1222,17 @@ struct ReflowOutput<'a> {
     visible_start: Option<usize>,
     cursor: Option<ReflowCursor>,
     pack_history: bool,
+    preserve_content: bool,
+    deferred_blank_rows: usize,
 }
 
 impl<'a> ReflowOutput<'a> {
-    fn new(screen: &'a mut Screen, rows: usize, pack_history: bool) -> Self {
+    fn new(
+        screen: &'a mut Screen,
+        rows: usize,
+        pack_history: bool,
+        preserve_content: bool,
+    ) -> Self {
         Self {
             screen,
             rows,
@@ -1201,23 +1240,32 @@ impl<'a> ReflowOutput<'a> {
             visible_start: None,
             cursor: None,
             pack_history,
+            preserve_content,
+            deferred_blank_rows: 0,
         }
     }
 
     fn push(&mut self, line: Line) {
         let row = self.next_row;
         self.next_row += 1;
-        if let Some(start) = self.visible_start {
+        if self.visible_start.is_some() {
             debug_assert!(!line.archived);
-            if self.screen.lines.len() == self.rows {
-                if self.cursor.is_some_and(|cursor| cursor.row < row) {
+            if self.screen.lines.len() == self.rows
+                && self.cursor.is_some_and(|cursor| cursor.row < row)
+            {
+                if !self.preserve_content {
                     return;
                 }
-                let previous = self.screen.lines.pop_front().expect("visible row");
-                self.screen.push_history(previous);
-                self.visible_start = Some(start + 1);
+                if line.is_blank_for_resize() {
+                    self.deferred_blank_rows += 1;
+                    return;
+                }
             }
-            self.screen.lines.push_back(line);
+            // Overflow blanks are discarded only if no later content needs them.
+            for _ in 0..std::mem::take(&mut self.deferred_blank_rows) {
+                self.push_visible(Line::blank(line.cells.len(), Style::default()));
+            }
+            self.push_visible(line);
         } else if self.screen.keeps_history {
             let mut line = HistoryLine::new(line);
             if self.pack_history {
@@ -1225,6 +1273,15 @@ impl<'a> ReflowOutput<'a> {
             }
             self.screen.push_history_line(line);
         }
+    }
+
+    fn push_visible(&mut self, line: Line) {
+        if self.screen.lines.len() == self.rows {
+            let previous = self.screen.lines.pop_front().expect("visible row");
+            self.screen.push_history(previous);
+            *self.visible_start.as_mut().expect("visible screen start") += 1;
+        }
+        self.screen.lines.push_back(line);
     }
 
     fn finish(self) -> (ReflowCursor, usize) {
@@ -1476,7 +1533,7 @@ mod tests {
         assert_eq!(screen.history_origin, 10);
         assert!(!screen.configure_scrollback(config));
         let before = screen.history.len();
-        screen.resize(64, 2);
+        screen.resize(64, 2, true, true);
         assert!(screen.history_bytes <= MIB);
         assert!(screen.history.len() >= before);
         screen.configure_scrollback(ScrollbackConfig {

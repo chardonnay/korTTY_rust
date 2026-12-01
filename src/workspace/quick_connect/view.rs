@@ -1,9 +1,11 @@
 use std::fmt;
 
+use iced::widget::Id;
 use iced::widget::{
     button, checkbox, column, container, pick_list, row, rule, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Color, Element, Length, Theme, window};
+use iced_runtime::accessibility::{NodeId, Role};
 
 use super::{
     Connection, Desktop, Dialog, IbmKind, Message, Protocol, Section, Store, TerminalProfile,
@@ -12,10 +14,64 @@ use super::{
 use crate::ssh_dialog::{self, LoginMessage};
 use crate::terminal_logging::EditorAction;
 use crate::vault_window::Kind;
+use crate::workspace::dialog_design::{accessibility, focus, keyboard_table};
 use crate::workspace::dialog_placement::escape::on_escape;
 
 const RECENT_COUNT: usize = 10;
 const LABEL_WIDTH: f32 = 220.0;
+const GROUP_LIST: NodeId = NodeId(525);
+
+#[derive(Clone, Copy, Debug)]
+enum Control {
+    Individual,
+    GroupTab,
+    LoadProject,
+    Cancel,
+    Connect,
+    SavedSearch,
+    Manage,
+    Vault,
+    Save,
+    Name,
+    Reset,
+}
+
+impl Control {
+    fn node(self) -> u64 {
+        510 + self as u64
+    }
+
+    fn widget(self) -> Id {
+        Id::from(format!("quick-connect-{self:?}"))
+    }
+
+    fn press<'a>(
+        self,
+        node: iced_runtime::accessibility::Node,
+        content: Element<'a, Message>,
+        message: Option<Message>,
+        repeat: bool,
+    ) -> Element<'a, Message> {
+        press_control(self.node(), self.widget(), node, content, message, repeat)
+    }
+}
+
+fn press_control<'a>(
+    id: u64,
+    focus: Id,
+    node: iced_runtime::accessibility::Node,
+    content: Element<'a, Message>,
+    message: Option<Message>,
+    repeat: bool,
+) -> Element<'a, Message> {
+    accessibility::press(
+        keyboard_table::action_with_id(content, message.clone(), repeat, Some(focus.clone())),
+        id,
+        node,
+        Some(focus),
+        message,
+    )
+}
 
 impl Workspace {
     pub(in crate::workspace) fn quick_connect_view(
@@ -29,9 +85,13 @@ impl Workspace {
         Some(
             crate::workspace::dialog_placement::escape::on_key_press(
                 on_escape(
-                    container(self.quick_view(dialog))
-                        .id(dialog.focus_scope.clone())
-                        .into(),
+                    focus::reveal_native_focus(
+                        container(self.quick_view(dialog))
+                            .id(dialog.focus_scope.clone())
+                            .into(),
+                        dialog.focus_scope.clone(),
+                        dialog.form_scroll.clone(),
+                    ),
                     Message::Cancel,
                 ),
                 |key, modifiers| {
@@ -66,7 +126,9 @@ impl Workspace {
         if !recent.is_empty() {
             let choices = row(recent.into_iter().map(|(id, label)| {
                 let message = (!dialog.saving).then_some(Message::Recent(id));
-                crate::workspace::dialog_design::keyboard_table::action(
+                dialog.choice_action(
+                    format!("recent-{id}"),
+                    accessibility::named(Role::Button, &label),
                     button(text(label).size(13).wrapping(text::Wrapping::None))
                         .width(140)
                         .clip(true)
@@ -74,7 +136,7 @@ impl Workspace {
                         .on_press_maybe(message.clone())
                         .into(),
                     message,
-                    true,
+                    None,
                 )
             }))
             .spacing(8)
@@ -90,11 +152,17 @@ impl Workspace {
         }
         let tabs = row![
             tab(
+                Control::Individual,
                 "Individual Connection",
                 !dialog.group_tab,
                 Message::GroupTab(false)
             ),
-            tab("Open Group", dialog.group_tab, Message::GroupTab(true)),
+            tab(
+                Control::GroupTab,
+                "Open Group",
+                dialog.group_tab,
+                Message::GroupTab(true)
+            ),
         ]
         .spacing(4);
         let split = dialog.split.is_some();
@@ -114,13 +182,24 @@ impl Workspace {
         let actions = row![
             space::horizontal(),
             (!split).then(|| footer_action(
+                Control::LoadProject,
                 "Load Project",
                 (!dialog.saving).then_some(Message::LoadProject),
                 false
             )),
             (!split).then(space::horizontal),
-            footer_action("Cancel", (!dialog.saving).then_some(Message::Cancel), false),
-            footer_action(connect, enabled.then_some(Message::Connect), true),
+            footer_action(
+                Control::Cancel,
+                "Cancel",
+                (!dialog.saving).then_some(Message::Cancel),
+                false
+            ),
+            footer_action(
+                Control::Connect,
+                connect,
+                enabled.then_some(Message::Connect),
+                true
+            ),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -160,8 +239,13 @@ impl Workspace {
                     .is_some_and(|sections| sections.contains(&kind));
                 let label = format!("{} {title}", if expanded { "▾" } else { "▸" });
                 let message = Message::ToggleSection(kind);
+                let mut node = accessibility::named(Role::Button, title);
+                node.set_expanded(expanded);
                 let header =
-                    crate::workspace::dialog_design::keyboard_table::action(
+                    press_control(
+                        530 + kind as u64,
+                        Id::from(format!("quick-connect-section-{kind:?}")),
+                        node,
                         button(text(label).size(13).font(
                             crate::workspace::dialog_design::ui_font(iced::font::Weight::Bold),
                         ))
@@ -194,6 +278,12 @@ impl Workspace {
             .width(180)
             .text_size(13)
             .keyboard_navigation(dialog.protocol_picker.clone())
+            .accessibility(
+                NodeId(24 << 32),
+                "Protocol",
+                NodeId((24 << 32) + 1),
+                NodeId((24 << 32) + 2),
+            )
             .on_open(Message::FocusWidget(dialog.protocol_picker.clone())),
         ));
         if dialog.protocol.ibm_models().is_none() {
@@ -212,6 +302,12 @@ impl Workspace {
                     .text_size(13)
                     .width(Length::Fill)
                     .keyboard_navigation(dialog.emulation_picker.clone())
+                    .accessibility(
+                        NodeId(25 << 32),
+                        "Terminal emulation",
+                        NodeId((25 << 32) + 1),
+                        NodeId((25 << 32) + 2),
+                    )
                     .on_open(Message::FocusWidget(dialog.emulation_picker.clone())),
                 ));
             }
@@ -243,25 +339,38 @@ impl Workspace {
                 .width(300)
                 .text_size(13)
                 .keyboard_navigation(dialog.credential_picker.clone())
+                .accessibility(
+                    NodeId(26 << 32),
+                    "Stored credentials",
+                    NodeId((26 << 32) + 1),
+                    NodeId((26 << 32) + 2),
+                )
+                .accessibility_key(|choice| choice.id.clone())
                 .on_open(Message::FocusWidget(dialog.credential_picker.clone()))
                 .into()
             } else {
-                button(
-                    text(
-                        selected
-                            .map_or_else(|| "Select a vault credential".into(), |v| v.to_string()),
-                    )
-                    .size(13),
+                let value =
+                    selected.map_or_else(|| "Select a vault credential".into(), |v| v.to_string());
+                let mut node = accessibility::named(Role::ComboBox, "Stored credentials");
+                node.set_disabled();
+                node.set_value(&value);
+                iced_runtime::accessibility::control(
+                    button(text(value).size(13))
+                        .width(300)
+                        .style(neutral_button)
+                        .into(),
+                    NodeId(26 << 32),
+                    node,
+                    None,
+                    |_| None,
                 )
-                .width(300)
-                .style(neutral_button)
-                .into()
             };
             body = body.push(labeled(
                 "Stored credentials",
                 row![
                     credentials,
                     action(
+                        Control::Vault,
                         "Vault…",
                         active.then_some(Message::Ssh(ssh_dialog::Message::OpenVault)),
                         false
@@ -298,7 +407,8 @@ impl Workspace {
             body = body
                 .push(labeled(
                     "",
-                    crate::workspace::dialog_design::keyboard_table::action(
+                    Control::Save.press(
+                        accessibility::checked(Role::CheckBox, "Save Connection", dialog.save),
                         checkbox(dialog.save)
                             .label("Save Connection")
                             .text_size(13)
@@ -310,11 +420,20 @@ impl Workspace {
                 ))
                 .push(labeled(
                     "Name",
-                    text_input("Connection name (optional)", &dialog.name)
-                        .size(13)
-                        .on_input_maybe(
-                            (save_allowed && dialog.save).then_some(Message::ConnectionName),
-                        ),
+                    accessibility::text_value(
+                        text_input("Connection name (optional)", &dialog.name)
+                            .size(13)
+                            .id(Control::Name.widget())
+                            .on_input_maybe(
+                                (save_allowed && dialog.save).then_some(Message::ConnectionName),
+                            )
+                            .into(),
+                        Control::Name.node(),
+                        "Connection name",
+                        Control::Name.widget(),
+                        &dialog.name,
+                        (save_allowed && dialog.save).then_some(Message::ConnectionName),
+                    ),
                 ));
             let (header, expanded) = section(Section::ConnectionSettings, "Connection Timeout");
             body = body.push(header);
@@ -386,6 +505,7 @@ impl Workspace {
         }
         if dialog.section_visible(Section::Appearance) {
             body = body.push(action(
+                Control::Reset,
                 "Reset to Global Defaults",
                 Some(Message::Reset),
                 false,
@@ -403,6 +523,32 @@ impl Workspace {
 }
 
 impl Dialog {
+    fn choice_action<'a>(
+        &self,
+        key: String,
+        node: iced_runtime::accessibility::Node,
+        content: Element<'a, Message>,
+        action: Option<Message>,
+        parent: Option<NodeId>,
+    ) -> Element<'a, Message> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 45);
+        let focus = Id::from(format!("quick-connect-{key}"));
+        let id = *self
+            .native_choices
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| NEXT.fetch_add(1, Ordering::Relaxed));
+        accessibility::press_in(
+            keyboard_table::action_with_id(content, action.clone(), true, Some(focus.clone())),
+            id,
+            node,
+            Some(focus),
+            action,
+            parent,
+        )
+    }
+
     fn saved_view(&self) -> Element<'_, Message> {
         let serial_choice = |profile: &crate::connection_store::SerialProfile| SavedChoice {
             id: profile.id,
@@ -441,25 +587,45 @@ impl Dialog {
             .find(|choice| Some(choice.id) == self.selected_profile_id())
             .cloned();
         let first = options.first().map(|choice| Message::Select(choice.id));
-        let mut fields = column![
-            text("Saved Connections:").size(13),
+        let search = accessibility::text_value(
             text_input(
                 "Search saved connections by name, host or tag (* wildcard)",
-                &self.query
+                &self.query,
             )
             .size(13)
+            .id(Control::SavedSearch.widget())
             .on_input(Message::Query)
-            .on_submit_maybe(first),
+            .on_submit_maybe(first)
+            .into(),
+            Control::SavedSearch.node(),
+            "Search saved connections",
+            Control::SavedSearch.widget(),
+            &self.query,
+            (!self.saving).then_some(Message::Query),
+        );
+        let mut fields = column![
+            text("Saved Connections:").size(13),
+            search,
             row![
                 pick_list(options, selected, |choice| Message::Select(choice.id))
                     .placeholder("Select a saved connection")
                     .width(400)
                     .text_size(13)
                     .keyboard_navigation(self.saved_picker.clone())
+                    .accessibility(
+                        NodeId(27 << 32),
+                        "Saved connections",
+                        NodeId((27 << 32) + 1),
+                        NodeId((27 << 32) + 2)
+                    )
+                    .accessibility_key(|choice| choice.id.to_string())
                     .on_open(Message::FocusWidget(self.saved_picker.clone())),
-                button(text("Manage Connections…").size(13))
-                    .style(neutral_button)
-                    .on_press_maybe(self.split.is_none().then_some(Message::Manage)),
+                action(
+                    Control::Manage,
+                    "Manage Connections…",
+                    self.split.is_none().then_some(Message::Manage),
+                    false
+                ),
             ]
             .spacing(7),
         ]
@@ -486,16 +652,26 @@ impl Dialog {
                 } else {
                     "connections"
                 };
+                let label = format!("{name} ({count} {label})");
+                let mut node = accessibility::named(Role::ListBoxOption, &label);
+                node.set_selected(selected);
+                let action = (!self.saving).then(|| Message::Group(name.to_owned()));
                 Some(
-                    button(text(format!("{name} ({count} {label})")))
-                        .style(if selected {
-                            button::primary
-                        } else {
-                            button::secondary
-                        })
-                        .on_press(Message::Group(name.to_owned()))
-                        .width(Length::Fill)
-                        .into(),
+                    self.choice_action(
+                        format!("group-{name}"),
+                        node,
+                        button(text(label))
+                            .style(if selected {
+                                button::primary
+                            } else {
+                                button::secondary
+                            })
+                            .on_press_maybe(action.clone())
+                            .width(Length::Fill)
+                            .into(),
+                        action,
+                        Some(GROUP_LIST),
+                    ),
                 )
             })
             .collect::<Vec<_>>();
@@ -506,9 +682,16 @@ impl Dialog {
         };
         column![
             text("Select a connection group").size(15),
-            scrollable(container(body).width(Length::Fill))
-                .id(self.form_scroll.clone())
-                .height(Length::Fill),
+            iced_runtime::accessibility::control(
+                scrollable(container(body).width(Length::Fill))
+                    .id(self.form_scroll.clone())
+                    .height(Length::Fill)
+                    .into(),
+                GROUP_LIST,
+                accessibility::named(Role::ListBox, "Connection groups"),
+                None,
+                |_| None,
+            ),
         ]
         .spacing(8)
         .padding(10)
@@ -576,11 +759,13 @@ impl fmt::Display for SavedChoice {
     }
 }
 
-fn tab(label: &str, selected: bool, message: Message) -> Element<'_, Message> {
+fn tab(id: Control, label: &str, selected: bool, message: Message) -> Element<'_, Message> {
     let control = button(text(label).size(13))
         .style(move |theme, status| tab_style(theme, status, selected))
         .on_press(message.clone());
-    crate::workspace::dialog_design::keyboard_table::action(control.into(), Some(message), true)
+    let mut node = accessibility::named(Role::Tab, label);
+    node.set_selected(selected);
+    id.press(node, control.into(), Some(message), true)
 }
 
 pub(super) fn labeled<'a>(
@@ -593,19 +778,26 @@ pub(super) fn labeled<'a>(
         .into()
 }
 
-fn action<'a>(label: &'a str, message: Option<Message>, primary: bool) -> Element<'a, Message> {
-    action_width(label, message, primary, Length::Shrink)
-}
-
-fn footer_action<'a>(
+fn action<'a>(
+    id: Control,
     label: &'a str,
     message: Option<Message>,
     primary: bool,
 ) -> Element<'a, Message> {
-    action_width(label, message, primary, Length::Fixed(100.0))
+    action_width(id, label, message, primary, Length::Shrink)
+}
+
+fn footer_action<'a>(
+    id: Control,
+    label: &'a str,
+    message: Option<Message>,
+    primary: bool,
+) -> Element<'a, Message> {
+    action_width(id, label, message, primary, Length::Fixed(100.0))
 }
 
 fn action_width<'a>(
+    id: Control,
     label: &'a str,
     message: Option<Message>,
     primary: bool,
@@ -619,7 +811,12 @@ fn action_width<'a>(
     } else {
         button.style(neutral_button)
     };
-    crate::workspace::dialog_design::keyboard_table::action(button.into(), message, true)
+    id.press(
+        accessibility::named(Role::Button, label),
+        button.into(),
+        message,
+        true,
+    )
 }
 
 fn form_panel(theme: &Theme) -> container::Style {

@@ -21,6 +21,12 @@ stream operations. The pinned HP 700/92 has native and ANSI command modes.
 Neither implements the local field editing and block submission described
 in the hardware documentation. [HP 2392A reference manual](https://www.bitsavers.org/pdf/hp/terminal/2392/02390-90001_2392A_Display_Terminal_Reference_Manual_Apr1984.pdf)
 
+`hp70092-private-modes.tsv` tests the ANSI parser's handling of the first
+private-mode parameter. It covers modes 7 and 25 in each order, an omitted
+or unsupported first parameter, and changes issued in separate sequences.
+The capture records cursor visibility, text across the right margin, and
+the cursor position reply. Rust repeats each stream with three chunk sizes.
+
 The shared `hp-stream-operations.bin` capture verifies both HP stream profiles.
 Horizontal tab extends the visible text with underlined blanks, and a tab at
 the right margin preserves the pending wrap. CSI 2 J and the native `ESC U`

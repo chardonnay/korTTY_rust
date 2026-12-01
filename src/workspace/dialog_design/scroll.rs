@@ -5,6 +5,12 @@ pub(crate) fn reveal_row<Message>(list: Id, row: Id) -> Task<Message> {
     iced_runtime::task::effect(iced_runtime::Action::widget(Reveal::new(list, Some(row))))
 }
 
+pub(crate) fn reveal_row_with_margin<Message>(list: Id, row: Id, margin: f32) -> Task<Message> {
+    let mut reveal = Reveal::new(list, Some(row));
+    reveal.focus_margin = margin;
+    iced_runtime::task::effect(iced_runtime::Action::widget(reveal))
+}
+
 pub(crate) fn reveal_row_above_horizontal_scrollbar<Message>(
     list: Id,
     row: Id,

@@ -94,13 +94,16 @@ impl Retrieve for Related {
         uri: &Uri<String>,
     ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
         let blocked = || io::Error::other("The reference is outside the selected schema folder.");
+        if uri.as_str().len() > 4096 {
+            return Err(blocked().into());
+        }
         let url = Url::parse(uri.as_str())?;
-        if url.origin() != self.scope.origin()
+        if !matches!(url.scheme(), "http" | "https")
+            || url.origin() != self.scope.origin()
             || url.query().is_some()
             || url.fragment().is_some()
             || !url.username().is_empty()
             || url.password().is_some()
-            || uri.as_str().len() > 4096
         {
             return Err(blocked().into());
         }
@@ -162,6 +165,7 @@ mod tests {
             "../outside.json",
             "https://other.example.invalid/catalog/outside.json",
             "file:///outside.json",
+            "ftp://schemas.example.invalid/catalog/outside.json",
         ] {
             let root = serde_json::json!({"$id":"https://schemas.example.invalid/catalog/entry.json", "$ref":reference});
             fs::write(&entry, root.to_string()).unwrap();

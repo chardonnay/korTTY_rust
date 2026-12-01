@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use iced::widget::{
-    button, checkbox, column, pick_list, row, scrollable, text, text_editor, text_input,
+    Id, button, checkbox, column, pick_list, row, scrollable, text, text_editor, text_input,
 };
 use iced::{Element, Length};
 use kortty::ssh_runtime::account_lookup::Kind as AccountKind;
@@ -30,6 +30,7 @@ use super::script::{
     Language, MAX_ARGUMENT_TEXT_BYTES, MAX_COMMAND_BYTES, Script, SnippetLink, arguments_from_lines,
 };
 use super::sync::standing::{Limits, MAX_BYTES, MAX_REPLACEMENT_BYTES, Settings};
+use super::view::action_controls::{Control as ActionControl, Picker as ActionPicker};
 use super::working_directory::parent_path;
 use super::{
     ConnectionChoice, ConnectionRef, DirectoryField, ImportedAiAction, JournalDetail, Message,
@@ -103,11 +104,19 @@ pub enum Field {
     TerminalLimit,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct ActionPermissions {
     pub(super) browse: bool,
     pub(super) privileged: bool,
     pub(super) automation_journal: bool,
     pub(super) journal_output: bool,
+}
+
+pub(super) struct ActionSources<'a> {
+    pub(super) snippets: &'a [SnippetChoice],
+    pub(super) archive_passwords: &'a [CredentialChoice],
+    pub(super) webhook_choices: &'a [super::webhooks::Choice],
+    pub(super) agent_profiles: &'a super::agent::ProfileChoices,
 }
 
 pub(super) struct Draft {
@@ -3261,6 +3270,9 @@ impl Draft {
         &'a self,
         runtime: &'a super::SchedulerWindow,
     ) -> Element<'a, Message> {
+        use crate::workspace::dialog_design::accessibility;
+        use iced_runtime::accessibility::Role;
+
         let connections = &runtime.connection_choices;
         let connection_groups = &runtime.connection_group_choices;
         let can_browse = runtime.can_browse_directory();
@@ -3295,20 +3307,41 @@ impl Draft {
                         .on_toggle(move |checked| Message::Weekday(day, checked)),
                 )
             });
+        let enabled = self.enabled && !self.requires_import_review();
+        let enable = (!self.requires_import_review()).then_some(Message::Enabled);
+        let name_focus = iced::widget::Id::from("scheduler-job-name");
         column![
-            checkbox(self.enabled && !self.requires_import_review())
-                .label("Enabled")
-                .on_toggle_maybe((!self.requires_import_review()).then_some(Message::Enabled)),
-            form_row("Name", input(Field::Name, "Job name", &self.name)),
+            accessibility::keyboard_press(
+                checkbox(enabled).label("Enabled").on_toggle_maybe(enable).into(),
+                735,
+                accessibility::checked(Role::CheckBox, "Enabled", enabled),
+                iced::widget::Id::from("scheduler-job-enabled"),
+                enable.map(|change| change(!enabled)),
+                false,
+            ),
+            form_row(
+                "Name",
+                accessibility::text_value(
+                    input(Field::Name, "Job name", &self.name).id(name_focus.clone()).into(),
+                    736,
+                    "Job name",
+                    name_focus,
+                    &self.name,
+                    Some(|value| Message::Edit(Field::Name, value)),
+                ),
+            ),
             form_row("Connection", self.connection_view(connections)),
             self.can_choose_saved_targets().then(|| {
-                use super::target_picker::Event;
-
-                let message = (runtime.can_edit() && (connections.len() > 1 || !connection_groups.is_empty()))
+                use super::target_picker::{Event, OPENER_LABEL, OPENER_NODE, opener_id};
+                let message = runtime.can_open_target_picker()
                     .then_some(Message::TargetPicker(Event::Open));
-                let control = crate::workspace::dialog_design::keyboard_table::action(
-                    button("Choose multiple saved targets…").on_press_maybe(message.clone()).into(),
-                    message, true,
+                let control = accessibility::keyboard_press(
+                    button(OPENER_LABEL).on_press_maybe(message.clone()).into(),
+                    OPENER_NODE,
+                    accessibility::named(Role::Button, OPENER_LABEL),
+                    opener_id(),
+                    message,
+                    true,
                 );
                 form_row("Saved targets", control)
             }),
@@ -3388,21 +3421,23 @@ impl Draft {
 
     pub(super) fn action_view<'a>(
         &'a self,
-        snippets: &'a [SnippetChoice],
-        archive_passwords: &'a [CredentialChoice],
-        webhook_choices: &'a [super::webhooks::Choice],
-        agent_profiles: &'a super::agent::ProfileChoices,
+        scope: &Id,
+        sources: ActionSources<'a>,
         summary_profiles: Vec<super::AutomationSummaryProvider>,
         permissions: ActionPermissions,
     ) -> Element<'a, Message> {
         if let Some(imported) = &self.imported_archive {
-            return self.imported_archive_view(imported, archive_passwords);
+            return self.imported_archive_view(imported, sources.archive_passwords);
         }
         if let Some(imported) = &self.imported_transfer {
             return self.imported_transfer_view(imported, permissions.privileged);
         }
         if let Some(imported) = &self.imported_privileged {
-            return self.imported_privileged_view(imported, snippets, permissions.privileged);
+            return self.imported_privileged_view(
+                imported,
+                sources.snippets,
+                permissions.privileged,
+            );
         }
         let ActionPermissions {
             browse: can_browse,
@@ -3413,7 +3448,10 @@ impl Draft {
         let capture: Element<'_, Message> = if self.regular_transfer() {
             let mut fields = column![].spacing(6);
             if privileged_allowed {
-                fields = fields.push(form_row("Privileged staging", self.sudo_view()));
+                fields = fields.push(form_row(
+                    "Privileged staging",
+                    self.sudo_view(scope, "Privileged staging"),
+                ));
             } else {
                 fields =
                     fields.push(text("Application policy forbids privileged staging.").size(12));
@@ -3465,7 +3503,7 @@ impl Draft {
         } else if self.privileged_tree() {
             if privileged_allowed {
                 column![
-                    form_row("Privileged staging", self.sudo_view()),
+                    form_row("Privileged staging", self.sudo_view(scope, "Privileged staging")),
                     text(if self.source == Source::PrivilegedTreeDownload && self.sync_replace_changed {
                         "Requires a pinned Linux SSH route, a protected source and an existing local folder. Review missing entries and changed regular files before publishing."
                     } else if self.source == Source::PrivilegedTreeDownload {
@@ -3489,7 +3527,10 @@ impl Draft {
         } else if self.privileged_archive() {
             let mut fields = column![].spacing(6);
             if privileged_allowed {
-                fields = fields.push(form_row("Archive execution", self.sudo_view()));
+                fields = fields.push(form_row(
+                    "Archive execution",
+                    self.sudo_view(scope, "Archive execution"),
+                ));
                 if self.sudo != SudoMode::Disabled {
                     fields = fields
                         .push(
@@ -3517,7 +3558,10 @@ impl Draft {
         } else if self.privileged_file_action() {
             let mut fields = column![].spacing(6);
             if privileged_allowed {
-                fields = fields.push(form_row("Privileged execution", self.sudo_view()));
+                fields = fields.push(form_row(
+                    "Privileged execution",
+                    self.sudo_view(scope, "Privileged execution"),
+                ));
             } else if self.sudo != SudoMode::Disabled {
                 fields = fields
                     .push(text("Application policy forbids privileged execution.").size(12))
@@ -3571,9 +3615,10 @@ impl Draft {
             .into()
         } else {
             column![
-                form_row("Run as", self.sudo_view()),
-                form_row("Virtual terminal", self.virtual_terminal.view()),
+                form_row("Run as", self.sudo_view(scope, "Run as")),
+                form_row("Virtual terminal", self.virtual_terminal.view(scope)),
                 super::view::journal_detail_view(
+                    scope,
                     self.journal_detail,
                     self.virtual_terminal.enabled,
                     journal_output,
@@ -3583,13 +3628,7 @@ impl Draft {
             .into()
         };
         column![
-            self.source_view(
-                snippets,
-                archive_passwords,
-                agent_profiles,
-                can_browse,
-                privileged_allowed
-            ),
+            self.source_view(scope, &sources, can_browse, privileged_allowed),
             capture,
             self.supports_automation_journal()
                 .then(|| self.automation_journal_view(automation_journal, summary_profiles)),
@@ -3598,7 +3637,7 @@ impl Draft {
                 self.desktop_notices.view(!self.webhook_targets.is_empty()),
             ),
             (!self.has_unresolved_imported_ai())
-                .then(|| { form_row("Webhooks", self.webhook_view(webhook_choices)) }),
+                .then(|| { form_row("Webhooks", self.webhook_view(sources.webhook_choices)) }),
         ]
         .spacing(8)
         .padding(8)
@@ -3695,13 +3734,18 @@ impl Draft {
             .into()
     }
 
-    fn sudo_view(&self) -> Element<'_, Message> {
+    fn sudo_view(&self, scope: &Id, label: &'static str) -> Element<'_, Message> {
         let choices = if self.connection.is_some() || self.sudo == SudoMode::Vault {
             &SudoMode::ALL[..]
         } else {
             &SudoMode::ALL[..2]
         };
-        let mut fields = column![pick_list(choices, Some(self.sudo), Message::Sudo),].spacing(6);
+        let mut fields = column![ActionPicker::Sudo.bind(
+            scope,
+            label,
+            pick_list(choices, Some(self.sudo), Message::Sudo)
+        )]
+        .spacing(6);
         if self.sudo == SudoMode::Vault {
             fields = fields.push(
                 row![
@@ -3783,7 +3827,7 @@ impl Draft {
             }
             if !self.additional_connections.is_empty() {
                 let help = if self.allows_additional_agent_targets() {
-                    "Targets run in the listed order. Rsync downloads use separate destinations. Virtual terminal recordings and ordinary SFTP downloads require one target."
+                    "Targets run in the listed order. Virtual terminal recordings and rsync download destinations are separate for each target. An ordinary SFTP download requires one target."
                 } else {
                     "Choose per-start proposals for these targets, or remove the additional targets."
                 };
@@ -4334,16 +4378,27 @@ impl Draft {
 
     fn source_view<'a>(
         &'a self,
-        snippets: &'a [SnippetChoice],
-        archive_passwords: &'a [CredentialChoice],
-        agent_profiles: &'a super::agent::ProfileChoices,
+        scope: &Id,
+        sources: &ActionSources<'a>,
         can_browse: bool,
         privileged_allowed: bool,
     ) -> Element<'a, Message> {
+        let ActionSources {
+            snippets,
+            archive_passwords,
+            agent_profiles,
+            ..
+        } = *sources;
         let script = self.source == Source::Script;
         let mut editor = column![form_row(
             "Action type",
-            pick_list(Source::ALL, Some(self.source), Message::CommandSource).width(Length::Fill),
+            ActionPicker::ActionType.bind(
+                scope,
+                "Action type",
+                pick_list(Source::ALL, Some(self.source), Message::CommandSource)
+                    .width(Length::Fill)
+                    .menu_height(240),
+            ),
         )]
         .spacing(8);
         if self.source.is_agent() {
@@ -4367,12 +4422,17 @@ impl Draft {
             };
             editor = editor.push(form_row(
                 "AI profile",
-                pick_list(
-                    agent_profiles.entries.as_slice(),
-                    profile,
-                    Message::AgentProfile,
-                )
-                .placeholder(placeholder),
+                ActionPicker::AiProfile.bind(
+                    scope,
+                    "AI profile",
+                    pick_list(
+                        agent_profiles.entries.as_slice(),
+                        profile,
+                        Message::AgentProfile,
+                    )
+                    .placeholder(placeholder)
+                    .accessibility_key(|profile| format!("{:?}", profile.id)),
+                ),
             ));
             if let Some(imported) = &self.imported_ai {
                 editor = editor.push(text("This imported job stays disabled when saved. Review the native workflow before enabling it.").size(12));
@@ -4399,36 +4459,54 @@ impl Draft {
             editor = editor.push(if self.can_edit_agent_workflow() {
                 form_row(
                     "Workflow",
-                    pick_list(workflows, workflow, Message::AgentProbe),
+                    ActionPicker::Workflow.bind(
+                        scope,
+                        "Workflow",
+                        pick_list(workflows, workflow, Message::AgentProbe),
+                    ),
                 )
             } else {
-                form_row("Workflow", text(self.agent_probe.to_string()))
+                let value = self.agent_probe.to_string();
+                let control = ActionPicker::Workflow.read_only(
+                    "Workflow",
+                    &value,
+                    text(value.clone()).into(),
+                );
+                form_row("Workflow", control)
             });
             if workflow.is_some_and(super::agent::Probe::supports_parallelism) {
                 let parallelism = self.swarm_parallelism.parse::<u8>().unwrap_or(1);
                 editor = editor.push(form_row(
                     "Target parallelism",
-                    pick_list(SWARM_PARALLELISM_CHOICES, Some(parallelism), |value| {
-                        Message::Edit(Field::SwarmParallelism, value.to_string())
-                    }),
+                    ActionPicker::Parallelism.bind(
+                        scope,
+                        "Target parallelism",
+                        pick_list(SWARM_PARALLELISM_CHOICES, Some(parallelism), |value| {
+                            Message::Edit(Field::SwarmParallelism, value.to_string())
+                        }),
+                    ),
                 ));
             }
             return editor
-                .push(form_row("Question", text_editor(&self.agent_goal)
+                .push(form_row("Question", ActionControl::Question.editor(scope, "Question", text_editor(&self.agent_goal)
                     .placeholder("What should this workflow address?")
                     .height(Length::Fixed(96.0))
-                    .on_action(Message::EditAgentGoal)))
+                    .on_action(Message::EditAgentGoal), &self.agent_goal)))
                 .push(text("Set an absolute SSH working directory in the Job tab. Review the selected profile and host keys before running.").size(12))
-                .push(button("Review AI workflow…").on_press_maybe((!self.has_unresolved_imported_ai()).then_some(Message::ReviewAgent)))
+                .push(ActionControl::ReviewAi.button(scope, "Review AI workflow…", (!self.has_unresolved_imported_ai()).then_some(Message::ReviewAgent)))
                 .into();
         }
         if script {
             editor = editor.push(form_row(
                 "Language",
-                pick_list(
-                    Language::ALL,
-                    Some(self.script_language),
-                    Message::ScriptLanguage,
+                ActionPicker::Language.bind(
+                    scope,
+                    "Language",
+                    pick_list(
+                        Language::ALL,
+                        Some(self.script_language),
+                        Message::ScriptLanguage,
+                    ),
                 ),
             ));
         }
@@ -4734,38 +4812,52 @@ impl Draft {
                 .find(|choice| Some(choice.id) == self.snippet_id);
             editor = editor.push(form_row(
                 "Snippet",
-                pick_list(snippets, choice, Message::SnippetSelected).placeholder(
-                    if self.snippet_id.is_some() && choice.is_none() {
-                        "Linked snippet unavailable"
-                    } else {
-                        "Choose a saved Bash, shell, Python, Perl or Ruby snippet"
-                    },
+                ActionPicker::Snippet.bind(
+                    scope,
+                    "Snippet",
+                    pick_list(snippets, choice, Message::SnippetSelected)
+                        .accessibility_key(|choice| format!("{:?}", choice.id))
+                        .placeholder(if self.snippet_id.is_some() && choice.is_none() {
+                            "Linked snippet unavailable"
+                        } else {
+                            "Choose a saved Bash, shell, Python, Perl or Ruby snippet"
+                        }),
                 ),
             ));
             editor = editor
                 .push(text("Runs use the latest saved version of the linked snippet.").size(12));
         } else {
+            let (field, label) = if script {
+                (ActionControl::Script, "Script")
+            } else {
+                (ActionControl::Command, "Command")
+            };
             editor = editor.push(form_row(
-                if script { "Script" } else { "Command" },
-                text_editor(&self.command)
-                    .font(iced::Font::MONOSPACE)
-                    .height(120)
-                    .placeholder(if script {
-                        "Script to run on the SSH server"
-                    } else {
-                        "Command to run on the SSH server"
-                    })
-                    .on_action(Message::EditCommand),
+                label,
+                field.editor(
+                    scope,
+                    label,
+                    text_editor(&self.command)
+                        .font(iced::Font::MONOSPACE)
+                        .height(120)
+                        .placeholder(if script {
+                            "Script to run on the SSH server"
+                        } else {
+                            "Command to run on the SSH server"
+                        })
+                        .on_action(Message::EditCommand),
+                    &self.command,
+                ),
             ));
         }
         if self.source != Source::Command {
             editor = editor.push(form_row(
                 "Arguments",
-                text_editor(&self.script_arguments)
+                ActionControl::Arguments.editor(scope, "Arguments", text_editor(&self.script_arguments)
                     .font(iced::Font::MONOSPACE)
                     .height(78)
                     .placeholder("Optional arguments, one per line")
-                    .on_action(Message::EditScriptArguments),
+                    .on_action(Message::EditScriptArguments), &self.script_arguments),
             )).push(text("Scripts use a POSIX login shell and the selected interpreter on the server.").size(12));
         }
         editor.into()
@@ -5201,28 +5293,25 @@ impl TerminalDraft {
         .map(Some)
     }
 
-    fn view(&self) -> Element<'_, Message> {
-        let mut settings = column![
-            checkbox(self.enabled)
-                .label("Use virtual terminal and save screen frames")
-                .on_toggle(Message::VirtualTerminal)
-        ]
+    fn view(&self, scope: &Id) -> Element<'_, Message> {
+        let mut settings = column![ActionControl::VirtualTerminal.toggle(
+            scope,
+            "Use virtual terminal and save screen frames",
+            self.enabled,
+            Message::VirtualTerminal
+        )]
         .spacing(6);
         if self.enabled {
             settings = settings
                 .push(row![
-                    terminal_field(Field::TerminalColumns, "Columns", &self.columns),
-                    terminal_field(Field::TerminalRows, "Rows", &self.rows),
-                    terminal_field(Field::TerminalInterval, "Frame interval (seconds)", &self.interval),
-                    terminal_field(Field::TerminalMaxFrames, "Maximum frames", &self.frames),
-                    terminal_field(Field::TerminalLimit, "Runtime limit (seconds)", &self.limit),
+                    terminal_field(scope, ActionControl::TerminalColumns, Field::TerminalColumns, "Columns", &self.columns),
+                    terminal_field(scope, ActionControl::TerminalRows, Field::TerminalRows, "Rows", &self.rows),
+                    terminal_field(scope, ActionControl::TerminalInterval, Field::TerminalInterval, "Frame interval (seconds)", &self.interval),
+                    terminal_field(scope, ActionControl::TerminalFrames, Field::TerminalMaxFrames, "Maximum frames", &self.frames),
+                    terminal_field(scope, ActionControl::TerminalLimit, Field::TerminalLimit, "Runtime limit (seconds)", &self.limit),
                 ].spacing(8).wrap())
-                .push(checkbox(self.capture_changes)
-                    .label("Capture changed screens")
-                    .on_toggle(Message::CaptureChanges))
-                .push(checkbox(self.limit_is_success)
-                    .label("Count reaching the runtime limit as success")
-                    .on_toggle(Message::LimitIsSuccess))
+                .push(ActionControl::CaptureChanges.toggle(scope, "Capture changed screens", self.capture_changes, Message::CaptureChanges))
+                .push(ActionControl::LimitIsSuccess.toggle(scope, "Count reaching the runtime limit as success", self.limit_is_success, Message::LimitIsSuccess))
                 .push(text("An interval of zero disables periodic frames. The runtime limit is capped at one hour, including when set to zero. The journal stores visible output, which can contain sensitive data.").size(12));
         }
         settings.into()
@@ -5236,11 +5325,22 @@ fn parse_count<T: std::str::FromStr>(value: &str, label: &str) -> Result<T, Stri
         .map_err(|_| format!("Virtual terminal: enter a number for {label}"))
 }
 
-fn terminal_field<'a>(field: Field, label: &'static str, value: &'a str) -> Element<'a, Message> {
-    column![text(label).size(12), input(field, label, value)]
-        .width(145)
-        .spacing(3)
-        .into()
+fn terminal_field<'a>(
+    scope: &Id,
+    control: ActionControl,
+    field: Field,
+    label: &'static str,
+    value: &'a str,
+) -> Element<'a, Message> {
+    column![
+        text(label).size(12),
+        control.input(scope, label, value, move |value| Message::Edit(
+            field, value
+        ))
+    ]
+    .width(145)
+    .spacing(3)
+    .into()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

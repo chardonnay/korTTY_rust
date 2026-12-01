@@ -784,6 +784,97 @@ fn java_scheduler_restore_keeps_disabled_command_and_snippet_virtual_terminals()
 }
 
 #[test]
+fn java_scheduler_restore_replays_explicit_and_grouped_virtual_terminal_jobs() {
+    let mut scheduler = String::new();
+    for entry in std::str::from_utf8(SCHEDULER)
+        .unwrap()
+        .split_inclusive("</job>")
+    {
+        let explicit = entry.contains("<id>3f9bab16-184b-4e13-bf71-e37331b8843a</id>");
+        let grouped = entry.contains("<id>7ec12ac5-5d6e-496b-947c-deb608c9f11d</id>");
+        if explicit || grouped {
+            let entry = entry.replace(
+                "<ptyEnabled>false</ptyEnabled>",
+                "<ptyEnabled>true</ptyEnabled>",
+            );
+            if explicit {
+                scheduler.push_str(
+                    &entry
+                        .replace(
+                            "<connectionId>b04d413f-9ee5-4b56-bc12-c72da52d4b3e</connectionId>",
+                            "<targetConnectionIds>
+                    <connectionId>b04d413f-9ee5-4b56-bc12-c72da52d4b3e</connectionId>
+                    <connectionId>9c0719d8-dfa7-4468-a1d9-4149cb8fa01e</connectionId>
+                    </targetConnectionIds>",
+                        )
+                        .replace("<targetConnectionIds/>", ""),
+                );
+            } else {
+                scheduler.push_str(&entry);
+            }
+        } else {
+            scheduler.push_str(entry);
+        }
+    }
+    verify_multi_target_virtual_terminal_restore(Fixture::with_connections(
+        &scheduler,
+        GROUP_CONNECTIONS.as_bytes(),
+        None,
+    ));
+}
+
+#[test]
+#[ignore = "requires the owned backup from the signed Java v2.26.0 BackupManager"]
+fn java_tagged_backup_restores_explicit_and_grouped_virtual_terminal_jobs() {
+    let run = std::env::temp_dir().canonicalize().unwrap();
+    let archive = run
+        .join("archive/kortty-backup.zip")
+        .canonicalize()
+        .unwrap();
+    assert_eq!(archive, run.join("archive/kortty-backup.zip"));
+    let scratch = crate::snippets::tests::Profile::new();
+    verify_multi_target_virtual_terminal_restore(Fixture {
+        root: scratch.0.join("profile"),
+        _scratch: scratch,
+        archive,
+        password: Secret::new("fixture backup password".into()),
+    });
+}
+
+fn verify_multi_target_virtual_terminal_restore(fixture: Fixture) {
+    fixture.queue();
+    fixture.apply();
+    let path = fixture.root.join(JOBS);
+    let store = SchedulerStore::open(&path).unwrap();
+    let restored = store.restore_with_actions::<SshCommand>().unwrap();
+    let connections = Store::open(fixture.root.join(CONNECTIONS)).unwrap();
+    for (id, grouped, expected) in [
+        (COMMAND, false, ["primary.example", "secondary.example"]),
+        (GROUP_JOB, true, ["secondary.example", "primary.example"]),
+    ] {
+        let job = restored.graph().job(&JobId::new(id).unwrap()).unwrap();
+        assert!(!job.enabled());
+        let action = job.action();
+        assert_eq!(action.virtual_terminal, Some(Default::default()));
+        assert_eq!(action.target_groups.is_some(), grouped);
+        assert!(
+            action
+                .targets()
+                .map(|entry| entry.target.host.as_str())
+                .eq(expected)
+        );
+        assert!(action.require_current_target_groups(&connections).is_ok());
+    }
+    assert!(store.journal().is_empty());
+    drop(store);
+    let paths = [path, fixture.root.join(CONNECTIONS)];
+    let initial = paths.each_ref().map(|path| fs::read(path).unwrap());
+    fixture.queue();
+    fixture.apply();
+    assert_eq!(paths.map(|path| fs::read(path).unwrap()), initial);
+}
+
+#[test]
 fn java_scheduler_restore_keeps_a_disabled_journal_job_with_an_unresolved_profile() {
     use crate::session_journal::automation::{Closing, Keep, Retention};
 

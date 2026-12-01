@@ -58,6 +58,10 @@ impl Ticket {
     pub(crate) fn round(&self) -> u8 {
         self.round
     }
+
+    pub(crate) fn identity(&self) -> &str {
+        &self.nonce
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,0 +1,10 @@
+wrap-before-cursor	7;25l
+cursor-before-wrap	25;7l
+unknown-first	1;7l
+omitted-first	;25l
+wrap-enable-with-hidden-cursor	25l,7;25h
+cursor-enable-with-wrap-disabled	7l,25;7h
+both-disabled-separately	7l,25l
+both-restored-separately	7l,25l,7h,25h
+only-wrap-restored	7l,25l,7;25h
+only-cursor-restored	7l,25l,25;7h

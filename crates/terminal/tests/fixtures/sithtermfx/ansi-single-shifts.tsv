@@ -1,0 +1,7 @@
+locking-and-single-shifts	1b2a301b2b4b1b6e711b4f5b711b6f5b0f5b	─Ä─Ä[	─Ä─Ä[
+restore-designations	1b2a301b6e1b371b2a421b6f1b387171	──	──
+ss2-survives-save	1b2a301b4e1b377171	qq	─q
+ss2-survives-restore	1b2a301b4e1b377a7a1b387171	──	─q
+ss3-survives-restore	1b2b4b1b4f1b3761621b385b5b	ÄÄ	Ä[
+restore-discards-later-ss3	1b2b4b1b371b4f1b385b5b	Ä[	[[
+restore-without-save-clears-shift	1b2a301b4e1b381b2a307171	qq	qq

@@ -20,6 +20,13 @@ effect of left, delete, insert and vertical movement on the next printed glyph.
 Text input conversion, remaining PC keys and graphical desktop behavior
 are outside this core replay.
 
+`resize.tsv` records the original and requested grid sizes, followed by
+the hexadecimal input before and after each resize. The corresponding
+`resize.expected.txt` captures the resulting grid, cursor, colors,
+character mode and scrollback text. The cases include a populated screen
+with the cursor above the bottom rows, growth with existing scrollback,
+and width reflow to and from the usual 40-column grid.
+
 Run the Rust replay with `cargo test --locked -p kortty-terminal --test petscii`.
 It feeds each stream whole, in seven-byte chunks and byte by byte.
 
@@ -45,6 +52,6 @@ bash scripts/with-scratch.sh bash -euc '
 ```
 
 On Windows use the same Maven options with an isolated checkout and private
-`TEMP` and `TMP` under `try/finally`. To regenerate the snapshot, copy
-`streams.txt` to the private run directory, point
+`TEMP` and `TMP` under `try/finally`. To regenerate the snapshots, copy
+`streams.txt` and `resize.tsv` to the private run directory, point
 `petscii.reference.fixtures` there and add `-Dpetscii.reference.record=true`.

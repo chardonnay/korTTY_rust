@@ -282,6 +282,24 @@ pub(crate) struct StartupFields {
     keepalive_seconds: String,
 }
 
+pub(crate) struct StartupEditorControls {
+    timeout: widget::Id,
+    attempts: widget::Id,
+    keepalive: widget::Id,
+    interval: widget::Id,
+}
+
+impl Default for StartupEditorControls {
+    fn default() -> Self {
+        Self {
+            timeout: widget::Id::unique(),
+            attempts: widget::Id::unique(),
+            keepalive: widget::Id::unique(),
+            interval: widget::Id::unique(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeepAliveMode(Option<bool>);
 
@@ -362,8 +380,11 @@ impl StartupFields {
     pub(crate) fn keepalive_view(
         &self,
         label_width: f32,
-        picker_id: widget::Id,
+        controls: &StartupEditorControls,
     ) -> Element<'_, KeepAliveEdit> {
+        use crate::workspace::dialog_design::accessibility;
+        use iced_runtime::accessibility::NodeId;
+
         let modes = [
             KeepAliveMode(None),
             KeepAliveMode(Some(true)),
@@ -375,15 +396,25 @@ impl StartupFields {
                 "SSH keepalive",
                 pick_list(modes, Some(self.keepalive), KeepAliveEdit::Mode)
                     .text_size(13)
-                    .keyboard_navigation(picker_id)
+                    .keyboard_navigation(controls.keepalive.clone())
+                    .accessibility(NodeId(213), "SSH keepalive", NodeId(214), NodeId(1 << 40))
             ),
             self.keepalive.0.is_some().then(|| labeled(
                 label_width,
                 "Keepalive interval",
                 row![
-                    text_input("5–600", &self.keepalive_seconds)
-                        .width(72)
-                        .on_input(KeepAliveEdit::Interval),
+                    accessibility::text_value(
+                        text_input("5–600", &self.keepalive_seconds)
+                            .id(controls.interval.clone())
+                            .width(72)
+                            .on_input(KeepAliveEdit::Interval)
+                            .into(),
+                        212,
+                        "Keepalive interval in seconds",
+                        controls.interval.clone(),
+                        &self.keepalive_seconds,
+                        Some(KeepAliveEdit::Interval),
+                    ),
                     text("seconds").size(13),
                 ]
                 .spacing(6)
@@ -411,31 +442,49 @@ impl StartupFields {
     pub(crate) fn editor_view(
         &self,
         label_width: f32,
+        controls: Option<&StartupEditorControls>,
         enabled: bool,
     ) -> Element<'_, (StartupField, String)> {
-        use crate::workspace::dialog_design::number_input;
-
-        let timeout = |value| (StartupField::Timeout, value);
-        let retry = |value| (StartupField::Attempts, value);
         Self::startup_view(
             label_width,
-            number_input(
-                text_input("1–300", &self.seconds).on_input_maybe(enabled.then_some(timeout)),
+            Self::startup_number(
+                StartupField::Timeout,
                 &self.seconds,
-                1..=300,
-                1,
-                enabled.then_some(timeout),
-                54.0,
+                enabled,
+                controls.map(|controls| &controls.timeout),
             ),
-            number_input(
-                text_input("0–20", &self.attempts).on_input_maybe(enabled.then_some(retry)),
+            Self::startup_number(
+                StartupField::Attempts,
                 &self.attempts,
-                0..=20,
-                1,
-                enabled.then_some(retry),
-                54.0,
+                enabled,
+                controls.map(|controls| &controls.attempts),
             ),
         )
+    }
+
+    fn startup_number<'a>(
+        field: StartupField,
+        value: &'a str,
+        enabled: bool,
+        focus: Option<&widget::Id>,
+    ) -> Element<'a, (StartupField, String)> {
+        use crate::workspace::dialog_design::{accessibility, number_input};
+
+        let (bounds, placeholder, label, id) = match field {
+            StartupField::Timeout => (1..=300, "1–300", "Timeout in seconds", 210),
+            StartupField::Attempts => (0..=20, "0–20", "Connection attempts", 211),
+        };
+        let edit = enabled.then_some(move |value| (field, value));
+        let mut input = text_input(placeholder, value).on_input_maybe(edit);
+        if let Some(focus) = focus {
+            input = input.id(focus.clone());
+        }
+        let number = number_input(input, value, bounds.clone(), 1, edit, 54.0);
+        if let Some(focus) = focus {
+            accessibility::spin(number, id, label, focus.clone(), value, bounds, edit)
+        } else {
+            number
+        }
     }
 
     fn startup_view<'a>(

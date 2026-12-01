@@ -5,9 +5,12 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Id, Responsive, button, pick_list, row, space, text, tooltip};
 use iced::{Alignment, Element, Length};
 
-use crate::workspace::dialog_design::{self, TAB_LABEL_SIZE, tab_label, tab_label_width};
+use crate::workspace::dialog_design::{
+    self, TAB_LABEL_SIZE, accessibility, tab_label, tab_label_width,
+};
+use iced_runtime::accessibility::Role;
 
-use super::{Edit, Message, Page};
+use super::{Edit, Message, Page, PickerControl};
 
 const TAB_PADDING_X: u16 = 12;
 const MENU_WIDTH: f32 = 34.0;
@@ -42,12 +45,19 @@ pub(super) fn view(active: Page, menu: Id) -> Element<'static, Message> {
         let mut tabs = row![].align_y(Alignment::Center).width(Length::Fill);
         for &page in &Page::ALL[visible] {
             let selected = page == active;
-            tabs = tabs.push(
+            let mut node = accessibility::named(Role::Tab, page.label());
+            node.set_selected(selected);
+            tabs = tabs.push(accessibility::press(
                 button(tab_label(page.label()))
                     .padding([8, TAB_PADDING_X])
                     .style(move |theme, status| dialog_design::tab(theme, status, selected))
-                    .on_press(select(page)),
-            );
+                    .on_press(select(page))
+                    .into(),
+                100 + self::index(page) as u64,
+                node,
+                None,
+                Some(select(page)),
+            ));
         }
         if overflow {
             let entries = Page::ALL.map(|page| MenuEntry {
@@ -61,7 +71,9 @@ pub(super) fn view(active: Page, menu: Id) -> Element<'static, Message> {
                 .menu_width(210)
                 .text_size(TAB_LABEL_SIZE)
                 .padding([8, 9]);
-            tabs = tabs.push(space::horizontal()).push(trigger);
+            tabs = tabs
+                .push(space::horizontal())
+                .push(PickerControl::EditorTabs.bind(trigger));
         }
         tabs.into()
     })
@@ -86,25 +98,31 @@ fn visible_tabs(widths: &[f32], selected: usize, available: f32) -> Range<usize>
 
 pub(super) fn arrows(active: Page) -> Element<'static, Message> {
     let index = index(active);
-    let arrow = |symbol, label, page: Option<Page>| {
-        tooltip(
+    let arrow = |id, symbol, label: &'static str, page: Option<Page>| {
+        let action = page.map(select);
+        let button = accessibility::press(
             button(text(symbol).size(13))
                 .style(button::secondary)
                 .padding([4, 8])
-                .on_press_maybe(page.map(select)),
-            text(label).size(13),
-            tooltip::Position::Bottom,
-        )
+                .on_press_maybe(action.clone())
+                .into(),
+            id,
+            accessibility::named(Role::Button, label),
+            None,
+            action,
+        );
+        tooltip(button, text(label).size(13), tooltip::Position::Bottom)
     };
     row![
         space::horizontal(),
         text(format!("{} / {}", index + 1, Page::ALL.len())).size(13),
         arrow(
+            110,
             "◂",
             "Previous tab",
             index.checked_sub(1).map(|index| Page::ALL[index])
         ),
-        arrow("▸", "Next tab", Page::ALL.get(index + 1).copied()),
+        arrow(111, "▸", "Next tab", Page::ALL.get(index + 1).copied()),
     ]
     .align_y(Alignment::Center)
     .spacing(MENU_GAP)

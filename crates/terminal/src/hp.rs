@@ -599,12 +599,9 @@ impl Hp {
     fn csi_command(&self, model: &mut Model, csi: &Csi, byte: u8) {
         let first = csi.values[0];
         if csi.private {
-            if matches!(byte, b'h' | b'l') {
-                for &mode in &csi.values[..csi.count] {
-                    if matches!(mode, 7 | 25) {
-                        model.set_private_mode(mode, byte == b'h');
-                    }
-                }
+            // The HP 700/92 ANSI parser dispatches only the first private mode.
+            if matches!(byte, b'h' | b'l') && matches!(first, 7 | 25) {
+                model.set_private_mode(first, byte == b'h');
             }
             return;
         }

@@ -67,6 +67,7 @@ fn strict_mode_revokes_pending_clipboard_operations_and_blocks_sensitive_control
     terminal.advance(b"\x1b[?25;5522h\x1b[?25l");
     terminal.advance(READ);
     terminal.advance(QUERY);
+    terminal.advance(b"\x1b[?;5522$p");
     terminal.advance(b"\x1b_Ga=T,f=24,s=1,v=1,C=1;/wAA\x1b\\");
     terminal.advance(b"\x1b]8;;file:///tmp/test\x1b\\a\x1b]8;;HTTPS://example.org\x1b\\b");
     let screen = terminal.snapshot();

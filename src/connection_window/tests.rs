@@ -1266,6 +1266,7 @@ fn ssh_editor_journal_and_ai_tabs_keep_their_drafts_when_terminal_defaults_are_r
     let themes = crate::terminal_theme::Themes::default();
     let mut view = window
         .editor_view(ViewChoices {
+            primer_light: false,
             passwords: &[],
             passphrases: &[],
             keys: &[],
@@ -1529,8 +1530,18 @@ fn keyboard_editor_view<'a>(
     themes: &crate::terminal_theme::Themes,
     designs: &[crate::terminal_agent::design::Choice],
 ) -> iced::Element<'a, Message> {
+    keyboard_editor_view_with_incognito(window, themes, designs, true)
+}
+
+fn keyboard_editor_view_with_incognito<'a>(
+    window: &'a ConnectionWindow,
+    themes: &crate::terminal_theme::Themes,
+    designs: &[crate::terminal_agent::design::Choice],
+    incognito_allowed: bool,
+) -> iced::Element<'a, Message> {
     window
         .editor_view(ViewChoices {
+            primer_light: false,
             passwords: &[],
             passphrases: &[],
             keys: &[],
@@ -1546,7 +1557,7 @@ fn keyboard_editor_view<'a>(
             journal_policy: JournalEditorPolicy::default(),
             terminal_style: Default::default(),
             logging_policy: Default::default(),
-            incognito_allowed: true,
+            incognito_allowed,
             serial_allowed: true,
             terminal_effects: None,
             default_paste_warning: Default::default(),
@@ -1822,6 +1833,7 @@ fn connection_manager_pointer_drags_accept_local_folders_and_refuse_teamwork_sou
     let row_index = |key: &RowKey| keys.iter().position(|row| row == key).unwrap();
     let themes = crate::terminal_theme::Themes::default();
     let mut view = manager.view(ViewChoices {
+        primer_light: false,
         temporary_keys: false,
         vault_unlocked: false,
         temporary_key_vault: None,
@@ -1967,6 +1979,7 @@ fn native_workbench_keeps_reference_side_widths_at_default_and_minimum_size() {
     ] {
         let _ = window.update(Message::Scope(scope.clone()));
         let mut view = window.view(ViewChoices {
+            primer_light: false,
             temporary_keys: false,
             vault_unlocked: false,
             temporary_key_vault: None,
@@ -2042,6 +2055,7 @@ fn long_scope_titles_keep_list_and_map_visible_at_minimum_width() {
     let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
     let switch_widths = |window: &ConnectionWindow| {
         let mut view = window.view(ViewChoices {
+            primer_light: false,
             temporary_keys: false,
             vault_unlocked: false,
             temporary_key_vault: None,

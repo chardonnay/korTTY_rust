@@ -72,6 +72,8 @@ where
         let _ = self.entries.insert(
             id,
             Window {
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                accessibility: None,
                 #[cfg(target_os = "windows")]
                 desktop_drop: None,
                 #[cfg(target_os = "linux")]
@@ -167,6 +169,8 @@ where
     C: Compositor<Renderer = P::Renderer>,
     P::Theme: theme::Base,
 {
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    pub accessibility: Option<crate::accessibility::Adapter>,
     #[cfg(target_os = "windows")]
     pub desktop_drop: Option<kortty_windowing::windows_desktop_drop::Target>,
     #[cfg(target_os = "linux")]

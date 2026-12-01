@@ -60,6 +60,7 @@ pub enum Message {
     FocusTree,
     FocusNext(bool),
     NavigateSelection(RowKey, Modifiers, bool),
+    FocusAccessibleRow(RowKey, bool),
     Search(String),
     Scope(Scope),
     MapView(bool),
@@ -471,6 +472,19 @@ impl ConnectionWindow {
         }
     }
 
+    pub(crate) fn focus_tunnel_opener(
+        &self,
+        editor: &tunnels::Editor,
+        request: tunnels::Request,
+    ) -> Task<Message> {
+        if self.busy || self.confirming_close {
+            return Task::none();
+        }
+        self.draft.as_ref().map_or_else(Task::none, |draft| {
+            draft.focus_tunnel_opener(editor, request)
+        })
+    }
+
     pub(crate) fn start_terminal_log_folder_picker(&mut self) -> Option<(Arc<()>, PathBuf)> {
         if self.busy || self.confirming_close {
             return None;
@@ -580,6 +594,9 @@ impl ConnectionWindow {
     }
 
     pub(crate) fn replace_custom_badges(&mut self, catalog: Arc<Catalog>) {
+        if let Some(draft) = &mut self.draft {
+            draft.close_badge_picker();
+        }
         self.custom_badges = catalog;
     }
 
@@ -1289,10 +1306,11 @@ impl ConnectionWindow {
         }
         if let Message::TerminalLogFolderPicked(ticket, path) = &message {
             if let Some(draft) = &mut self.draft {
-                let path = path
-                    .as_deref()
-                    .filter(|_| !self.busy && !self.confirming_close);
-                draft.finish_terminal_log_folder_picker(ticket, path);
+                return draft.finish_terminal_log_folder_picker(
+                    ticket,
+                    path.as_deref(),
+                    !self.busy && !self.confirming_close,
+                );
             }
             return Task::none();
         }
@@ -1354,6 +1372,9 @@ impl ConnectionWindow {
             }
             Message::NavigateSelection(row, modifiers, toggle) => {
                 return self.navigate_selection(row, modifiers, toggle);
+            }
+            Message::FocusAccessibleRow(row, focus) => {
+                return self.focus_accessible_row(row, focus);
             }
             Message::Search(query) if self.can_browse() && query.len() <= 240 => {
                 self.badge_picker = None;
@@ -1549,6 +1570,14 @@ impl ConnectionWindow {
                 }
             }
             Message::Edit(Edit::OsBadge(Some(ref id))) if !self.valid_os_badge(Some(id)) => {}
+            Message::Edit(edit @ (Edit::ToggleOsBadgePicker | Edit::OsBadge(_))) => {
+                if let Some(draft) = &mut self.draft {
+                    if !self.draft_conflict {
+                        self.notice = None;
+                    }
+                    return draft.edit_badge_picker(edit, &self.custom_badges);
+                }
+            }
             Message::Edit(Edit::Page(page)) => {
                 if let Some(draft) = &mut self.draft {
                     let task = draft.select_page(page);

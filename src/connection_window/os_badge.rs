@@ -3,12 +3,15 @@ use std::sync::OnceLock;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::{Id, button, column, container, image, row, scrollable, svg, text};
 use iced::{Alignment, Element, Length, Task};
+use iced_runtime::accessibility::{AccessibleNode, Action, MENU_OPTION_ROLE, Node, NodeId, Role};
 
 use crate::connection_store::OsBadge;
 use crate::connection_store::custom_os_badges::{Catalog, CustomBadge};
 use crate::workspace::dialog_design::{keyboard_table, scroll};
 
 use super::Message;
+
+const PICKER_NODE: NodeId = NodeId(215);
 
 #[derive(Clone, Copy)]
 pub(super) enum Badge<'a> {
@@ -24,7 +27,7 @@ impl<'a> Badge<'a> {
             .or_else(|| catalog.find(reference).map(Self::Custom))
     }
 
-    fn reference(self) -> &'a str {
+    pub(super) fn reference(self) -> &'a str {
         match self {
             Self::BuiltIn(badge) => badge.id(),
             Self::Custom(badge) => badge.reference(),
@@ -98,8 +101,21 @@ pub(super) fn picker<'a>(
 }
 
 pub(super) struct KeyboardPicker<'a> {
+    pub focus: Id,
     pub scroll: Id,
     pub cursor: Option<&'a str>,
+    pub generation: u64,
+}
+
+impl KeyboardPicker<'_> {
+    fn popup(&self) -> NodeId {
+        // One range per opening, with room for the built-ins and the custom catalog.
+        NodeId((1 << 41) + self.generation * 256)
+    }
+
+    fn option(&self, index: usize) -> NodeId {
+        NodeId(self.popup().0 + index as u64 + 1)
+    }
 }
 
 pub(super) fn picker_control<'a>(
@@ -124,32 +140,51 @@ pub(super) fn picker_control<'a>(
     .width(Length::Fill)
     .style(button::secondary)
     .on_press_maybe(toggle.clone());
-    let trigger = if keyboard.is_some() {
-        keyboard_table::action(toggle_button.into(), toggle.clone(), true)
+    let options = if open { options(catalog) } else { Vec::new() };
+    let cursor = keyboard
+        .as_ref()
+        .and_then(|navigation| navigation.cursor)
+        .and_then(|reference| {
+            options
+                .iter()
+                .position(|&badge| reference_of(badge) == reference)
+        })
+        .unwrap_or(0);
+    let trigger = if let Some(navigation) = &keyboard {
+        let mut node = Node::new(Role::ComboBox);
+        node.set_label("OS symbol");
+        node.set_value(selected.map_or("No symbol", Badge::name));
+        node.set_expanded(open);
+        if toggle.is_some() {
+            node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+            node.add_action(if open {
+                Action::Collapse
+            } else {
+                Action::Expand
+            });
+        } else {
+            node.set_disabled();
+        }
+        if open {
+            node.set_active_descendant(navigation.option(cursor));
+        }
+        let action = toggle.clone();
+        AccessibleNode::new(PICKER_NODE, node, Some(navigation.focus.clone()))
+            .with_focus_on_open(!open)
+            .wrap(toggle_button.into(), move |request| {
+                matches!(
+                    request.action,
+                    Action::Click | Action::Expand | Action::Collapse
+                )
+                .then(|| action.clone())
+                .flatten()
+            })
     } else {
         toggle_button.into()
     };
     let mut content = column![trigger].spacing(5);
     if open {
-        let mut custom: Vec<_> = catalog
-            .entries()
-            .iter()
-            .filter(|badge| !badge.png().is_empty())
-            .map(Badge::Custom)
-            .collect();
-        custom.sort_by_key(|badge| (badge.family(), badge.name()));
-        let options: Vec<_> = std::iter::once(None)
-            .chain(OsBadge::all().map(Badge::BuiltIn).chain(custom).map(Some))
-            .collect();
-        let cursor = keyboard
-            .as_ref()
-            .and_then(|navigation| navigation.cursor)
-            .and_then(|reference| {
-                options
-                    .iter()
-                    .position(|&option| reference_of(option) == reference)
-            })
-            .unwrap_or(0);
         let mut choices = column![].spacing(2);
         let mut family = "";
         for (index, &badge) in options.iter().enumerate() {
@@ -159,54 +194,102 @@ pub(super) fn picker_control<'a>(
                 family = badge.family();
                 choices = choices.push(text(family).size(12).style(text::secondary));
             }
+            let message = select(badge.map(|badge| badge.reference().to_owned()));
             let item = choice(
                 badge,
                 selected,
                 keyboard.is_some() && index == cursor,
-                select(badge.map(|badge| badge.reference().to_owned())),
+                message.clone(),
             );
             choices = choices.push(if let Some(navigation) = &keyboard {
-                container(item)
-                    .id(row_id(&navigation.scroll, reference_of(badge)))
-                    .into()
+                let reference = reference_of(badge);
+                let mut node = Node::new(MENU_OPTION_ROLE);
+                node.set_label(badge.map_or("No symbol", Badge::name));
+                if let Some(badge) = badge {
+                    node.set_description(badge.family());
+                }
+                node.set_selected(badge.map(Badge::reference) == selected.map(Badge::reference));
+                node.add_action(Action::Click);
+                node.add_action(Action::Focus);
+                node.add_action(Action::ScrollIntoView);
+                let row = container(item).id(row_id(&navigation.scroll, reference));
+                AccessibleNode::new(navigation.option(index), node, None)
+                    .with_parent(navigation.popup())
+                    .wrap(row.into(), move |request| match request.action {
+                        Action::Click => Some(message.clone()),
+                        Action::Focus | Action::ScrollIntoView => {
+                            Some(Message::NavigateOsBadge(reference.to_owned()))
+                        }
+                        _ => None,
+                    })
             } else {
                 item
             });
         }
         let list = scrollable(choices).height(228);
-        content = content.push(if let Some(navigation) = keyboard {
-            keyboard_table::view(
-                list.id(navigation.scroll).into(),
-                move |key, modifiers, repeat| {
-                    use keyboard_table::TableKey;
-                    if !modifiers.is_empty() {
-                        return TableKey::Ignored;
-                    }
-                    let index = match key {
-                        Key::Named(Named::ArrowDown) => (cursor + 1).min(options.len() - 1),
-                        Key::Named(Named::ArrowUp) => cursor.saturating_sub(1),
-                        Key::Named(Named::Home) => 0,
-                        Key::Named(Named::End) => options.len() - 1,
-                        Key::Named(Named::Enter | Named::Space) => {
-                            return TableKey::Handled((!repeat).then(|| {
-                                select(options[cursor].map(|badge| badge.reference().to_owned()))
-                            }));
-                        }
-                        Key::Named(Named::Escape) => return TableKey::Handled(toggle.clone()),
-                        _ => return TableKey::Ignored,
-                    };
-                    TableKey::Handled(
-                        (index != cursor).then(|| {
-                            Message::NavigateOsBadge(reference_of(options[index]).to_owned())
-                        }),
-                    )
-                },
-            )
+        content = content.push(if let Some(navigation) = &keyboard {
+            AccessibleNode::new(navigation.popup(), Node::new(Role::MenuListPopup), None)
+                .with_parent(PICKER_NODE)
+                .wrap(list.id(navigation.scroll.clone()).into(), |_| None)
         } else {
             list.into()
         });
     }
-    content.into()
+    let Some(navigation) = keyboard else {
+        return content.into();
+    };
+    keyboard_table::view_with_id(
+        content.into(),
+        navigation.focus,
+        move |key, modifiers, repeat| {
+            use keyboard_table::TableKey;
+            if !modifiers.is_empty() {
+                return TableKey::Ignored;
+            }
+            match key {
+                Key::Named(Named::Enter | Named::Space) => {
+                    return TableKey::Handled(if repeat {
+                        None
+                    } else if open {
+                        Some(select(
+                            options[cursor].map(|badge| badge.reference().to_owned()),
+                        ))
+                    } else {
+                        toggle.clone()
+                    });
+                }
+                Key::Named(Named::Escape) if open => return TableKey::Handled(toggle.clone()),
+                _ => {}
+            }
+            if !open {
+                return TableKey::Ignored;
+            }
+            let index = match key {
+                Key::Named(Named::ArrowDown) => (cursor + 1).min(options.len() - 1),
+                Key::Named(Named::ArrowUp) => cursor.saturating_sub(1),
+                Key::Named(Named::Home) => 0,
+                Key::Named(Named::End) => options.len() - 1,
+                _ => return TableKey::Ignored,
+            };
+            TableKey::Handled(
+                (index != cursor)
+                    .then(|| Message::NavigateOsBadge(reference_of(options[index]).to_owned())),
+            )
+        },
+    )
+}
+
+fn options(catalog: &Catalog) -> Vec<Option<Badge<'_>>> {
+    let mut custom: Vec<_> = catalog
+        .entries()
+        .iter()
+        .filter(|badge| !badge.png().is_empty())
+        .map(Badge::Custom)
+        .collect();
+    custom.sort_by_key(|badge| (badge.family(), badge.name()));
+    std::iter::once(None)
+        .chain(OsBadge::all().map(Badge::BuiltIn).chain(custom).map(Some))
+        .collect()
 }
 
 fn reference_of(badge: Option<Badge<'_>>) -> &str {
@@ -217,9 +300,9 @@ fn row_id(list: &Id, reference: &str) -> Id {
     Id::from(format!("connection-os-badge/{list:?}/{reference}"))
 }
 
-pub(super) fn reveal(list: Id, reference: &str) -> Task<Message> {
+pub(super) fn reveal(page: Id, list: Id, reference: &str) -> Task<Message> {
     let row = row_id(&list, reference);
-    scroll::reveal_row(list, row)
+    scroll::reveal_row(list.clone(), row.clone()).chain(scroll::reveal_nested_row(page, list, row))
 }
 
 fn choice<'a>(

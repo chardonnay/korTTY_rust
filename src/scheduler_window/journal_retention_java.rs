@@ -3,12 +3,17 @@
 use std::io::{self, Read as _};
 use std::path::Path;
 
-use iced::widget::{button, column, row, text, text_input};
+use iced::widget::{Id, button, column, row, text, text_input};
 use iced::{Element, Task};
+use iced_runtime::accessibility::{self as native, Live, NodeId, Role};
 use roxmltree::{Document, ParsingOptions};
 
-use super::MAX_JOURNAL_RETENTION_DAYS;
-use crate::{profile, ssh_dialog::unsafe_text};
+use super::{MAX_JOURNAL_RETENTION_DAYS, view::polite_status};
+use crate::{
+    profile,
+    ssh_dialog::unsafe_text,
+    workspace::dialog_design::{self, accessibility},
+};
 
 const FIELD: &str = "jobSchedulerJournalRetentionDays";
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -18,6 +23,67 @@ const MAX_PATH_BYTES: usize = 4096;
 pub enum Mode {
     Import,
     Export,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u64)]
+pub(super) enum Control {
+    Import = 780,
+    Export,
+    Path,
+    Start,
+    Cancel,
+    Stage,
+}
+
+impl Control {
+    pub(super) fn widget_id(self, scope: &Id) -> Id {
+        Id::from(format!("{scope:?}/retention/{}", self as u64))
+    }
+
+    fn button<'a>(
+        self,
+        scope: &Id,
+        label: &'static str,
+        action: Option<Action>,
+    ) -> Element<'a, Action> {
+        accessibility::keyboard_press(
+            button(label).on_press_maybe(action.clone()).into(),
+            self as u64,
+            accessibility::named(Role::Button, label),
+            self.widget_id(scope),
+            action,
+            true,
+        )
+    }
+}
+
+const RETENTION_HELP: NodeId = NodeId(786);
+const RETENTION_NOTICE: NodeId = NodeId(787);
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Phase {
+    Closed,
+    Location(Mode),
+    Working(Mode),
+    Review,
+}
+
+impl Phase {
+    pub(super) fn focus_after(self, previous: Self) -> Option<Control> {
+        if self == previous {
+            return None;
+        }
+        match self {
+            Self::Location(_) => Some(Control::Path),
+            Self::Working(Mode::Import) | Self::Review => Some(Control::Cancel),
+            Self::Working(Mode::Export) => None,
+            Self::Closed => match previous {
+                Self::Location(Mode::Export) | Self::Working(Mode::Export) => Some(Control::Export),
+                _ => Some(Control::Import),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +122,15 @@ pub(super) struct Editor {
 }
 
 impl Editor {
+    pub(super) fn phase(&self) -> Phase {
+        match &self.page {
+            None => Phase::Closed,
+            Some(Page::Location(location)) => Phase::Location(location.mode),
+            Some(Page::Working { location, .. }) => Phase::Working(location.mode),
+            Some(Page::Review { .. }) => Phase::Review,
+        }
+    }
+
     pub(super) fn close(&mut self) {
         self.page = None;
         self.notice = None;
@@ -159,21 +234,28 @@ impl Editor {
         )
     }
 
-    pub(super) fn view(&self, current: u16, enabled: bool) -> Element<'_, Action> {
+    pub(super) fn view(&self, current: u16, enabled: bool, scope: &Id) -> Element<'_, Action> {
+        let cancel = || Control::Cancel.button(scope, "Cancel", Some(Action::Cancel));
         let content = match &self.page {
             None => {
                 let mut controls = column![
                     row![
-                        button("Import Java Retention…")
-                            .on_press_maybe(enabled.then_some(Action::Open(Mode::Import))),
-                        button("Export Java Retention…")
-                            .on_press_maybe(enabled.then_some(Action::Open(Mode::Export))),
+                        Control::Import.button(
+                            scope,
+                            "Import Java Retention…",
+                            enabled.then_some(Action::Open(Mode::Import)),
+                        ),
+                        Control::Export.button(
+                            scope,
+                            "Export Java Retention…",
+                            enabled.then_some(Action::Open(Mode::Export)),
+                        ),
                     ]
                     .spacing(8)
                     .wrap()
                 ];
                 if let Some(notice) = &self.notice {
-                    controls = controls.push(text(notice).size(13));
+                    controls = controls.push(polite_status(RETENTION_NOTICE, notice));
                 }
                 controls
             }
@@ -185,51 +267,72 @@ impl Editor {
                         "Export Saved Retention",
                     ),
                 };
+                let focus = Control::Path.widget_id(scope);
+                let edit = enabled.then_some(Action::Path);
+                let start = (enabled && !location.path.is_empty()).then_some(Action::Start);
                 let mut contents = column![
-                    text(help).size(13),
-                    text_input("Absolute XML file path", &location.path)
-                        .on_input(Action::Path)
-                        .on_submit(Action::Start),
+                    polite_status(RETENTION_HELP, help),
+                    accessibility::text_value(
+                        text_input("Absolute XML file path", &location.path)
+                            .id(focus.clone())
+                            .on_input_maybe(edit)
+                            .on_submit_maybe(enabled.then_some(Action::Start))
+                            .into(),
+                        Control::Path as u64,
+                        "Java retention XML file",
+                        focus,
+                        &location.path,
+                        edit,
+                    ),
                 ];
                 if let Some(problem) = &location.problem {
-                    contents = contents.push(text(problem).size(13).style(text::danger));
+                    let mut node = accessibility::named(Role::Label, problem);
+                    node.set_live(Live::Polite);
+                    contents = contents.push(native::control(
+                        text(problem).size(13).style(text::danger).into(),
+                        RETENTION_NOTICE,
+                        node,
+                        None,
+                        |_| None,
+                    ));
                 }
                 contents.push(
-                    row![
-                        button("Cancel").on_press(Action::Cancel),
-                        button(submit).on_press_maybe(
-                            (enabled && !location.path.is_empty()).then_some(Action::Start)
-                        ),
-                    ]
-                    .spacing(8)
-                    .wrap(),
+                    row![cancel(), Control::Start.button(scope, submit, start),]
+                        .spacing(8)
+                        .wrap(),
                 )
             }
             Some(Page::Working { location, .. }) => match location.mode {
                 Mode::Import => column![
-                    text("Reading Java retention…").size(13),
-                    button("Cancel").on_press(Action::Cancel),
+                    polite_status(RETENTION_HELP, "Reading Java retention…"),
+                    cancel(),
                 ],
-                Mode::Export => column![text("Writing Java retention…").size(13)],
+                Mode::Export => column![polite_status(RETENTION_HELP, "Writing Java retention…")],
             },
             Some(Page::Review { imported, saved }) => column![
-                text(format!(
-                    "Saved retention: {}. Java retention: {}.",
-                    label(current),
-                    label(*imported),
-                ))
-                .size(13),
-                text(if current != *saved {
-                    "Saved retention changed. Review the Java file again."
-                } else if current == *imported {
-                    "The Java preference matches the saved retention."
-                } else {
-                    "Use the reviewed value, then select Apply. A positive retention can remove older runs."
-                })
-                .size(13),
+                polite_status(
+                    RETENTION_HELP,
+                    &format!(
+                        "Saved retention: {}. Java retention: {}.",
+                        label(current),
+                        label(*imported)
+                    ),
+                ),
+                polite_status(
+                    RETENTION_NOTICE,
+                    if current != *saved {
+                        "Saved retention changed. Review the Java file again."
+                    } else if current == *imported {
+                        "The Java preference matches the saved retention."
+                    } else {
+                        "Use the reviewed value, then select Apply. A positive retention can remove older runs."
+                    }
+                ),
                 row![
-                    button("Cancel").on_press(Action::Cancel),
-                    button("Use Reviewed Value").on_press_maybe(
+                    cancel(),
+                    Control::Stage.button(
+                        scope,
+                        "Use Reviewed Value",
                         (enabled && current == *saved && current != *imported)
                             .then_some(Action::Stage)
                     ),
@@ -238,7 +341,16 @@ impl Editor {
                 .wrap(),
             ],
         };
-        content.spacing(6).into()
+        let content = content.spacing(6).into();
+        if self.page.is_some() {
+            dialog_design::on_key_press(content, |key, modifiers| {
+                (*key == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    && modifiers.is_empty())
+                .then_some(Action::Cancel)
+            })
+        } else {
+            content
+        }
     }
 }
 
@@ -385,29 +497,30 @@ mod tests {
         let mut runtime = SchedulerWindow::open_with_journal_retention(profile.file(), 0).unwrap();
         let mut view = runtime.new_view();
         let _ = runtime.update_view(&mut view, Message::Page(SchedulerPage::Journal));
-        let _ = view.update_journal_retention_java(&runtime, Action::Open(Mode::Import));
+        let _ = view.update_journal_retention_java(&runtime, Action::Open(Mode::Import), None);
         let _ = view.update_journal_retention_java(
             &runtime,
             Action::Path(source.to_string_lossy().into_owned()),
+            None,
         );
-        let task = view.update_journal_retention_java(&runtime, Action::Start);
+        let task = view.update_journal_retention_java(&runtime, Action::Start, None);
         let mut stream = iced_runtime::task::into_stream(task).unwrap();
         let Some(iced_runtime::Action::Output(Message::JournalRetentionJava(result))) =
             block_on(stream.next())
         else {
             panic!("expected a Java retention review result");
         };
-        let _ = view.update_journal_retention_java(&runtime, result.clone());
+        let _ = view.update_journal_retention_java(&runtime, result.clone(), None);
         assert_eq!(runtime.journal_retention_days, 0);
         assert_eq!(view.journal_retention_change(&runtime), None);
 
-        let _ = view.update_journal_retention_java(&runtime, Action::Stage);
+        let _ = view.update_journal_retention_java(&runtime, Action::Stage, None);
         assert_eq!(runtime.journal_retention_days, 0);
         assert_eq!(view.journal_retention_change(&runtime), Some(30));
 
         let _ = runtime.update_view(&mut view, Message::Page(SchedulerPage::Job));
         let _ = runtime.update_view(&mut view, Message::Page(SchedulerPage::Journal));
-        let _ = view.update_journal_retention_java(&runtime, result);
+        let _ = view.update_journal_retention_java(&runtime, result, None);
         assert!(view.journal_retention_java.page.is_none());
         assert_eq!(decode(&fs::read(&source).unwrap()).unwrap(), 30);
     }

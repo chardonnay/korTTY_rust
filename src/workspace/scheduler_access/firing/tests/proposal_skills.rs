@@ -98,16 +98,147 @@ fn model_reply(socket: &mut std::io::BufReader<std::net::TcpStream>, content: &s
 }
 
 fn approve_swarm_comparison(workspace: &mut Workspace, id: window::Id, main: &str) -> String {
-    let task = workspace.update_scheduler(id, SchedulerMessage::ReviewSwarmComparison(main.into()));
-    let mut actions = iced_runtime::task::into_stream(task).unwrap();
-    let Some(Action::Output(Message::Scheduler(
-        window,
-        SchedulerMessage::SwarmComparisonQuotaFinished(ticket, forecast),
-    ))) = block_on(actions.next())
-    else {
-        panic!("the reviewed comparison must produce a quota forecast");
+    use crate::settings_search::test_input;
+    use iced::advanced::widget::operation::Outcome;
+    use iced::keyboard::{Key, key::Named};
+    use iced::{Font, Renderer, Size};
+    use iced_runtime::accessibility::{
+        Action as NativeAction, ActionRequest, Dispatch, NativeFocus, Node, NodeId, Role, Snapshot,
+        TreeId, TreeUpdate,
     };
-    assert_eq!(window, id);
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    const HEADING: &str = "Review scheduled Swarm comparison";
+    const OPEN: &str = "Review scheduled comparison…";
+    const APPROVE: &str = "Approve scheduled comparison";
+    const BACK: &str = "Back to Swarm review";
+
+    type Interface<'a> = UserInterface<'a, Message, iced::Theme, Renderer>;
+
+    fn render<'a>(
+        workspace: &'a Workspace,
+        id: window::Id,
+        renderer: &mut Renderer,
+        cache: Cache,
+    ) -> Interface<'a> {
+        UserInterface::build(
+            workspace.scheduler_view(id).unwrap(),
+            Size::new(700.0, 440.0),
+            cache,
+            renderer,
+        )
+    }
+
+    fn snapshot(ui: &mut Interface<'_>, renderer: &Renderer) -> TreeUpdate {
+        let mut operation = Snapshot::default();
+        ui.operate(renderer, &mut operation);
+        operation.finish("JobScheduler", 1.0)
+    }
+
+    fn node<'a>(tree: &'a TreeUpdate, label: &str) -> (NodeId, &'a Node) {
+        tree.nodes
+            .iter()
+            .find_map(|(id, node)| (node.label() == Some(label)).then_some((*id, node)))
+            .unwrap_or_else(|| panic!("missing {label}"))
+    }
+
+    fn open_task(
+        task: iced::Task<Message>,
+        ui: &mut Interface<'_>,
+        renderer: &Renderer,
+        surface: window::Id,
+    ) -> (String, String) {
+        let mut actions = iced_runtime::task::into_stream(task).unwrap();
+        let mut receipt = None;
+        while let Some(action) = block_on(actions.next()) {
+            match action {
+                Action::Output(Message::Scheduler(
+                    id,
+                    SchedulerMessage::SwarmComparisonQuotaFinished(ticket, forecast),
+                )) => {
+                    assert_eq!(id, surface);
+                    assert!(receipt.replace((ticket, forecast)).is_none());
+                }
+                Action::Widget(mut operation) => loop {
+                    ui.operate(renderer, operation.as_mut());
+                    let Outcome::Chain(next) = operation.finish() else {
+                        break;
+                    };
+                    operation = next;
+                },
+                _ => panic!("unexpected comparison review task action"),
+            }
+        }
+        let tree = snapshot(ui, renderer);
+        let (heading, title) = node(&tree, HEADING);
+        assert_eq!(title.role(), Role::Heading);
+        assert_eq!(tree.focus, heading);
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, node)| { node.label() == Some("Approve probe and model requests") })
+        );
+        assert!(node(&tree, APPROVE).1.is_disabled());
+        assert!(node(&tree, BACK).1.supports_action(NativeAction::Click));
+        let _ = node(&tree, "Masked request template");
+        assert!(tree.nodes.iter().any(|(_, node)| {
+            node.role() == Role::Label
+                && node
+                    .label()
+                    .is_some_and(|label| label.contains("Inspect disk usage. token=***"))
+        }));
+        receipt.expect("the reviewed comparison must produce a quota forecast")
+    }
+
+    let task = workspace.update_scheduler(id, SchedulerMessage::ReviewSwarmComparison(main.into()));
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = render(workspace, id, &mut renderer, Cache::default());
+    let (initial, _) = open_task(task, &mut ui, &renderer, id);
+    let old_back = node(&snapshot(&mut ui, &renderer), BACK).0;
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Escape), None);
+    let [Message::Scheduler(owner, cancel @ SchedulerMessage::CancelSwarmComparison(ticket))] =
+        messages.as_slice()
+    else {
+        panic!("Escape must return to the primary Swarm review");
+    };
+    assert_eq!((*owner, ticket), (id, &initial));
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, cancel.clone());
+    let mut ui = render(workspace, id, &mut renderer, cache);
+    test_input::apply(&mut ui, &renderer, task);
+    let tree = snapshot(&mut ui, &renderer);
+    assert_eq!(tree.focus, node(&tree, OPEN).0);
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    let [Message::Scheduler(owner, reopen @ SchedulerMessage::ReviewSwarmComparison(_))] =
+        messages.as_slice()
+    else {
+        panic!("Enter must reopen the comparison");
+    };
+    assert_eq!(*owner, id);
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, reopen.clone());
+    let mut ui = render(workspace, id, &mut renderer, cache);
+    let (ticket, forecast) = open_task(task, &mut ui, &renderer, id);
+    assert_ne!(ticket, initial);
+    let mut stale = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: old_back,
+        action: NativeAction::Click,
+        data: None,
+    });
+    ui.operate(&renderer, &mut stale);
+    assert!(!stale.finish().0);
+    let cache = ui.into_cache();
+    send(
+        workspace,
+        id,
+        SchedulerMessage::ApproveSwarmComparison(initial),
+    );
+    assert_eq!(
+        workspace.scheduler_views[&id].swarm_comparison_review_ticket(),
+        Some(ticket.as_str())
+    );
     assert!(
         forecast.contains("26 of 9000 tokens reported"),
         "{forecast}"
@@ -133,12 +264,38 @@ fn approve_swarm_comparison(workspace: &mut Workspace, id: window::Id, main: &st
         id,
         SchedulerMessage::SwarmComparisonQuotaFinished(ticket.clone(), forecast),
     );
-    send(
-        workspace,
-        id,
-        SchedulerMessage::ApproveSwarmComparison(ticket),
+    let mut ui = render(workspace, id, &mut renderer, cache);
+    let (approve, _) = node(&snapshot(&mut ui, &renderer), APPROVE);
+    let mut focus = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: approve,
+        action: NativeAction::Focus,
+        data: None,
+    });
+    ui.operate(&renderer, &mut focus);
+    let (matched, widget) = focus.finish();
+    assert!(matched);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced_runtime::task::effect(Action::widget(NativeFocus::new(widget.unwrap()))),
     );
-    assert!(block_on(actions.next()).is_none());
+    let tree = snapshot(&mut ui, &renderer);
+    assert_eq!(tree.focus, approve);
+    assert!(node(&tree, APPROVE).1.bounds().unwrap().height() >= 24.0);
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    let [Message::Scheduler(owner, approve @ SchedulerMessage::ApproveSwarmComparison(actual))] =
+        messages.as_slice()
+    else {
+        panic!("Enter must approve the current comparison");
+    };
+    assert_eq!((*owner, actual), (id, &ticket));
+    let cache = ui.into_cache();
+    let task = workspace.update_scheduler(id, approve.clone());
+    let mut ui = render(workspace, id, &mut renderer, cache);
+    test_input::apply(&mut ui, &renderer, task);
+    let tree = snapshot(&mut ui, &renderer);
+    assert_eq!(tree.focus, node(&tree, "Remove comparison approval").0);
     let approved = workspace
         .scheduler
         .as_ref()
@@ -464,7 +621,10 @@ fn scheduler_proposal_skills_require_separate_confirmations_and_current_pins() {
         .proposal_command_ticket()
         .unwrap()
         .to_owned();
-    send(&mut workspace, id, SchedulerMessage::ApproveAgent);
+    let instance = workspace.scheduler_views[&id]
+        .agent_review_instance()
+        .unwrap();
+    send(&mut workspace, id, SchedulerMessage::ApproveAgent(instance));
     send(
         &mut workspace,
         id,

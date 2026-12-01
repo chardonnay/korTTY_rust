@@ -244,6 +244,10 @@ impl Scope {
                 .is_none_or(|settings| settings.mode != web_search::McpMode::Toolpack)
     }
 
+    pub(crate) fn search_uses_server_default_model(&self) -> bool {
+        self.mcp.is_some() && self.transport.uses_server_default_model()
+    }
+
     pub(crate) fn profile_revision(&self) -> [u8; 32] {
         self.vault_credential
             .as_ref()
@@ -507,6 +511,17 @@ pub struct Results {
 }
 
 impl Results {
+    pub(crate) fn review_rows(&self) -> impl Iterator<Item = (String, &str)> {
+        self.hits
+            .iter()
+            .map(|(source, excerpt)| (source.label(), excerpt.as_str()))
+            .chain(
+                self.tools
+                    .iter()
+                    .map(|(tool, excerpt)| (tool.clone(), excerpt.as_str())),
+            )
+    }
+
     #[cfg(test)]
     pub(super) fn checked(hits: Vec<web_search::Hit>, redactor: &Redactor) -> Self {
         Self::checked_with(hits, &|text| mask::prompt(redactor, text))
@@ -1193,7 +1208,7 @@ impl State {
                 };
                 column![
                     text(destination),
-                    (!is_page && scope.mcp.is_some() && scope.transport.uses_server_default_model()).then(|| text("The server selects the model for this search.").size(13)),
+                    (!is_page && scope.search_uses_server_default_model()).then(|| text("The server selects the model for this search.").size(13)),
                     is_page.then(|| text("The provider may follow redirects when retrieving the page.").size(13)),
                     (!is_page && scope.mcp.is_some()).then(|| text("LM Studio can call the listed tools with model-generated arguments from this query. Installed plugins use their LM Studio configuration.").size(13)),
                     text(if is_page { "Exact webpage URL sent to the provider" } else { "Exact masked query" }),
@@ -1210,12 +1225,8 @@ impl State {
             Self::Pending { .. } => text("Waiting for web results…").into(),
             Self::Results(_, results) => {
                 let mut list = column![].spacing(12);
-                for (source, excerpt) in &results.hits {
-                    list =
-                        list.push(column![text(source.label()).size(14), text(excerpt)].spacing(4));
-                }
-                for (tool, excerpt) in &results.tools {
-                    list = list.push(column![text(tool).size(14), text(excerpt)].spacing(4));
+                for (source, excerpt) in results.review_rows() {
+                    list = list.push(column![text(source).size(14), text(excerpt)].spacing(4));
                 }
                 if results.is_empty() {
                     list = list.push(text("No usable excerpts were returned."));

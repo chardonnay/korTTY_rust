@@ -129,7 +129,7 @@ fn scheduled_virtual_terminal_publishes_automation_journal_screenshots() {
         let recordings = profile.0.join("recordings");
         let completion = run(
             &request,
-            Some(recordings.clone()),
+            Some(&recordings),
             None,
             &ExecutionPolicy {
                 automation: plan.clone(),
@@ -140,7 +140,9 @@ fn scheduled_virtual_terminal_publishes_automation_journal_screenshots() {
             || TrustStore::from_pins(vec![(endpoint.clone(), host_key.clone())]),
         );
         assert_eq!(completion.outcome, RunOutcome::Success, "{completion:?}");
-        let recording = completion.recording.expect("the replay was saved");
+        let Some(kortty_jobs::RunRecordings::Single(recording)) = completion.recording else {
+            panic!("the single-target replay was not saved");
+        };
         let replay = kortty_recording::Replay::open(virtual_terminal::path_for(
             &recordings,
             request.id,

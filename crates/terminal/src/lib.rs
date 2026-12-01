@@ -320,6 +320,24 @@ pub enum TerminalKey {
     Function(u8),
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum KeypadMode {
+    #[default]
+    ProfileDefault,
+    Numeric,
+    Application,
+}
+
+impl KeypadMode {
+    fn sequence_prefix(self) -> u8 {
+        if self == Self::Application {
+            b'O'
+        } else {
+            b'['
+        }
+    }
+}
+
 /// A detached view of the visible grid. The history stays in the terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenSnapshot {
@@ -344,7 +362,7 @@ pub struct ScreenSnapshot {
     dec_mode: DecMode,
     text_encoding: Option<TextEncoding>,
     application_cursor_keys: bool,
-    application_keypad: bool,
+    keypad_mode: KeypadMode,
     mouse: MouseState,
     newline_mode: bool,
 }
@@ -471,12 +489,13 @@ impl ScreenSnapshot {
                 }
                 return Some(bytes);
             }
-            if modifiers == KeyModifiers::default()
-                && (self.profile == TerminalProfile::Xterm || self.dec_mode.level != 0)
-            {
-                // DECKPAM/DECKPNM apply to keypad arrows independently of DECCKM.
-                let prefix = if self.application_keypad { b'O' } else { b'[' };
-                let mut bytes = Vec::with_capacity(3);
+            if self.profile == TerminalProfile::Xterm || self.dec_mode.level != 0 {
+                // Shift and Control leave the DECKPAM/DECKPNM binding intact.
+                let prefix = self.keypad_mode.sequence_prefix();
+                let mut bytes = Vec::with_capacity(3 + usize::from(modifiers.alt));
+                if modifiers.alt {
+                    bytes.push(0x1b);
+                }
                 self.dec_mode
                     .append_controls(&mut bytes, &[0x1b, prefix, suffix]);
                 return Some(bytes);
@@ -525,7 +544,7 @@ fn ordinary_enter(key: TerminalKey) -> TerminalKey {
     }
 }
 
-// The legacy profiles inherit these exact modifier bindings from the common key encoder.
+// Exact platform bindings take precedence over the profile's base key sequences.
 fn legacy_modified_key(key: TerminalKey, modifiers: KeyModifiers) -> Option<&'static [u8]> {
     match (key, modifiers.shift, modifiers.alt, modifiers.control) {
         (TerminalKey::Tab, true, false, false) => Some(b"\x1b[Z"),
@@ -711,9 +730,13 @@ impl Terminal {
         let bottom = (rows + self.model.scroll_bottom)
             .checked_sub(self.model.rows)
             .filter(|&bottom| bottom >= top);
-        self.model.resize(columns, rows);
+        let preserve_text = matches!(
+            self.input,
+            Input::Xterm(_) | Input::Petscii(_) | Input::Wyse(_) | Input::Tvi(_)
+        );
+        self.model.resize(columns, rows, preserve_text);
         match &mut self.input {
-            Input::Xterm(_) if let Some(bottom) = bottom => {
+            _ if preserve_text && let Some(bottom) = bottom => {
                 self.model.scroll_top = top;
                 self.model.scroll_bottom = bottom;
             }
@@ -728,6 +751,7 @@ impl Terminal {
     /// Sets the measured character cell and text area dimensions in physical pixels.
     ///
     /// An incomplete or zero pair makes the corresponding report unavailable.
+    /// A grid size change invalidates the area until the renderer measures it again.
     pub fn set_pixel_size(&mut self, cell_width: u16, cell_height: u16, width: u16, height: u16) {
         self.model.pixel_metrics = PixelMetrics {
             cell: (cell_width, cell_height),
@@ -897,10 +921,7 @@ impl Terminal {
                 visible: model.cursor_visible && scroll_offset == 0,
             },
             cursor_shape: model.cursor_shape.unwrap_or(model.default_cursor_style.0),
-            cursor_blinking: model.cursor_blink_allowed
-                && model
-                    .cursor_blinking
-                    .unwrap_or(model.default_cursor_style.1),
+            cursor_blinking: model.cursor_blinks(),
             alternate_screen: model.alternate_screen,
             reverse_video: model.reverse_video,
             title: model.title.clone(),
@@ -912,7 +933,7 @@ impl Terminal {
             dec_mode: model.dec_mode,
             text_encoding: model.text_encoding,
             application_cursor_keys: model.application_cursor_keys,
-            application_keypad: model.application_keypad,
+            keypad_mode: model.keypad_mode,
             mouse: model.mouse,
             newline_mode: model.newline_mode,
         }
@@ -1042,7 +1063,7 @@ impl Terminal {
 
     /// Whether keypad keys should use application sequences (DECKPAM).
     pub fn application_keypad(&self) -> bool {
-        self.model.application_keypad
+        self.model.keypad_mode == KeypadMode::Application
     }
 
     /// Whether a paste must be delimited using bracketed paste mode.
@@ -1188,6 +1209,7 @@ struct SavedCursor {
     charsets: [CharacterSet; 4],
     charset: usize,
     right_charset: usize,
+    single_shift: Option<usize>,
     origin_mode: bool,
     auto_wrap: bool,
     wrap_pending: bool,
@@ -1233,7 +1255,7 @@ struct Model {
     cursor_shape: Option<CursorShape>,
     cursor_blinking: Option<bool>,
     application_cursor_keys: bool,
-    application_keypad: bool,
+    keypad_mode: KeypadMode,
     mouse: MouseState,
     bracketed_paste: bool,
     tabs: Vec<bool>,
@@ -1269,6 +1291,10 @@ struct Model {
 }
 
 impl Model {
+    fn cursor_blinks(&self) -> bool {
+        self.cursor_blink_allowed && self.cursor_blinking.unwrap_or(self.default_cursor_style.1)
+    }
+
     fn new(columns: usize, rows: usize, profile: TerminalProfile) -> Self {
         let dec_mode = DecMode::for_profile(profile);
         Self {
@@ -1304,7 +1330,7 @@ impl Model {
             cursor_shape: None,
             cursor_blinking: None,
             application_cursor_keys: false,
-            application_keypad: false,
+            keypad_mode: KeypadMode::ProfileDefault,
             mouse: MouseState::default(),
             bracketed_paste: false,
             tabs: (0..columns).map(is_default_tab).collect(),
@@ -1356,17 +1382,21 @@ impl Model {
         }
     }
 
-    fn resize(&mut self, columns: usize, rows: usize) {
+    fn resize(&mut self, columns: usize, rows: usize, preserve_content: bool) {
         if (self.columns, self.rows) == (columns, rows) {
             return;
         }
-        self.primary.resize(columns, rows);
-        self.alternate.resize(columns, rows);
+        // PETSCII appends blank rows when the display grows at the same width.
+        let restore_history = self.profile != TerminalProfile::Petscii;
+        self.primary
+            .resize(columns, rows, preserve_content, restore_history);
+        self.alternate.resize(columns, rows, false, true);
         self.tabs
             .extend((self.columns..columns).map(is_default_tab));
         self.tabs.truncate(columns);
         self.columns = columns;
         self.rows = rows;
+        self.pixel_metrics.area = (0, 0);
         self.scroll_top = 0;
         self.scroll_bottom = rows - 1;
         self.scroll_left = 0;
@@ -1635,6 +1665,7 @@ impl Model {
             charsets: self.charsets,
             charset: self.charset,
             right_charset: self.right_charset,
+            single_shift: self.single_shift,
             origin_mode: self.origin_mode,
             auto_wrap: self.auto_wrap,
             wrap_pending: self.screen().wrap_pending,
@@ -1647,12 +1678,15 @@ impl Model {
         let saved = self.saved.unwrap_or_else(|| SavedCursor {
             // DECRC before the first save leaves the active autowrap mode alone.
             auto_wrap: self.auto_wrap,
+            charsets: default_character_sets(self.dec_mode.level),
+            right_charset: 2,
             ..SavedCursor::default()
         });
         self.style = saved.style;
         self.charsets = saved.charsets;
         self.charset = saved.charset;
         self.right_charset = saved.right_charset;
+        self.single_shift = saved.single_shift.filter(|_| self.allows_four_sets());
         self.protected = saved.protected;
         self.origin_mode = saved.origin_mode;
         self.auto_wrap = saved.auto_wrap;
@@ -1810,7 +1844,13 @@ impl Model {
                 }
                 self.switch_screen(enabled);
             }
-            66 => self.application_keypad = enabled,
+            66 => {
+                self.keypad_mode = if enabled {
+                    KeypadMode::Application
+                } else {
+                    KeypadMode::Numeric
+                };
+            }
             69 if self.dec_mode.level >= 4 => self.set_horizontal_margins(enabled),
             1048 if enabled => self.save_cursor(),
             1048 => self.restore_cursor(),
@@ -1818,6 +1858,36 @@ impl Model {
             5522 if !self.strict => self.clipboard.set_paste_events(enabled),
             _ => self.mouse.set_mode(mode, enabled),
         }
+    }
+
+    fn report_mode(&mut self, mode: u16, private: bool) {
+        let value = match (private, mode) {
+            (true, 5522) if self.strict => return,
+            (true, 5522) => self.clipboard.mode(),
+            (true, mode) if let Some(value) = self.mouse.mode_value(mode) => value,
+            _ if self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 3 => {
+                let enabled = match (private, mode) {
+                    (false, 4) => Some(self.insert_mode),
+                    (false, 20) => Some(self.newline_mode),
+                    (true, 1) => Some(self.application_cursor_keys),
+                    (true, 5) => Some(self.reverse_video),
+                    (true, 6) => Some(self.origin_mode),
+                    (true, 7) => Some(self.auto_wrap),
+                    (true, 12) => Some(self.cursor_blinks()),
+                    (true, 25) => Some(self.cursor_visible),
+                    (true, 42) if self.dec_mode.level >= 2 => Some(self.national_mode),
+                    (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
+                    (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
+                    (true, 69) if self.dec_mode.level >= 4 => Some(self.horizontal_margins),
+                    (true, 2004) => Some(self.bracketed_paste),
+                    _ => None,
+                };
+                enabled.map_or(0, |enabled| if enabled { 1 } else { 2 })
+            }
+            _ => return,
+        };
+        let prefix = if private { "?" } else { "" };
+        self.reply(format!("\x1b[{prefix}{mode};{value}$y").as_bytes());
     }
 
     fn switch_screen(&mut self, enabled: bool) {
@@ -1994,8 +2064,8 @@ impl Perform for Model {
                     self.right_charset = 1;
                 }
             }
-            ([], b'=') => self.application_keypad = true,
-            ([], b'>') => self.application_keypad = false,
+            ([], b'=') => self.keypad_mode = KeypadMode::Application,
+            ([], b'>') => self.keypad_mode = KeypadMode::Numeric,
             ([], b'Z') if self.dec_mode.level != 0 => self.report_device_attributes(),
             ([], b'c') => self.reset_ansi(false),
             ([b'#'], b'8') => {
@@ -2245,16 +2315,13 @@ impl Perform for Model {
             },
             // DEC private cursor reports are retained for the horizontal margin extension.
             ([b'?'], 'n') if first == 6 && self.horizontal_margins => self.report_cursor(true),
-            ([b'?', b'$'], 'p') if first == 5522 && !self.strict => {
-                let response = format!("\x1b[?5522;{}$y", self.clipboard.mode());
-                self.reply(response.as_bytes());
-            }
-            ([b'?', b'$'], 'p') if let Some(value) = self.mouse.mode_value(first) => {
-                let response = format!("\x1b[?{first};{value}$y");
-                self.reply(response.as_bytes());
+            ([b'$'] | [b'?', b'$'], 'p') if let Some(mode) = first_numeric() => {
+                self.report_mode(mode, intermediates.starts_with(b"?"));
             }
             // The pinned SithTermFX profiles answer both forms with their device identity.
-            ([] | [b'>'], 'c') if first == 0 => self.report_device_attributes(),
+            ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
+                self.report_device_attributes();
+            }
             ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.dec_mode.level >= 4 => {
                 self.edit_rectangle(params, action);
             }
@@ -2284,8 +2351,8 @@ impl Perform for Model {
                 });
                 self.cursor_blinking = Some(first == 0 || first % 2 == 1);
             }
-            ([], 't') if matches!(first, 14 | 16) => {
-                let (code, (width, height)) = if first == 14 {
+            ([], 't') if let Some(request @ (14 | 16)) = first_numeric() => {
+                let (code, (width, height)) = if request == 14 {
                     (4, self.pixel_metrics.area)
                 } else {
                     (6, self.pixel_metrics.cell)
@@ -2295,7 +2362,7 @@ impl Perform for Model {
                     self.reply(response.as_bytes());
                 }
             }
-            ([], 't') if first == 18 => {
+            ([], 't') if first_numeric() == Some(18) => {
                 let response = format!("\x1b[8;{};{}t", self.rows, self.columns);
                 self.reply(response.as_bytes());
             }
@@ -2385,7 +2452,7 @@ impl Model {
         self.newline_mode = false;
         self.cursor_visible = true;
         self.application_cursor_keys = false;
-        self.application_keypad = false;
+        self.keypad_mode = KeypadMode::ProfileDefault;
         self.scroll_top = 0;
         self.scroll_bottom = self.rows - 1;
         self.set_horizontal_margins(false);

@@ -1,17 +1,37 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use iced::widget::{button, checkbox, column, pick_list, row, text, text_input};
+use iced::widget::{Id, button, checkbox, column, pick_list, row, text, text_input};
 use iced::{Element, Length, Task};
+use iced_runtime::accessibility::Role;
 use kortty_pty::{LocalShell, available_local_shells};
 use kortty_terminal::TerminalProfile;
 
 use crate::connection_store::LocalProfile;
 use crate::session_security::{IsolationLevel, LocalIsolation};
 use crate::terminal_effects::{Effect, editor::EffectDraft};
+use crate::workspace::dialog_design::{accessibility, keyboard_table};
 
 use super::{ConnectionWindow, Message, Persisted, Scope, terminal_overrides};
 
 const MAX_ARGUMENTS: usize = 127;
+
+struct ArgumentField {
+    input: Id,
+    remove: Id,
+    node: u64,
+}
+
+impl ArgumentField {
+    fn new() -> Self {
+        static NEXT_NODE: AtomicU64 = AtomicU64::new(1 << 42);
+        Self {
+            input: Id::unique(),
+            remove: Id::unique(),
+            node: NEXT_NODE.fetch_add(2, Ordering::Relaxed),
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 struct ShellChoice(Option<LocalShell>);
@@ -59,8 +79,11 @@ pub(super) struct Draft {
     custom: bool,
     program: String,
     program_field: iced::widget::Id,
+    directory_field: Id,
+    integration_field: Id,
+    add_argument: Id,
     arguments: Vec<String>,
-    argument_fields: Vec<iced::widget::Id>,
+    argument_fields: Vec<ArgumentField>,
     terminal: terminal_overrides::Draft,
     effect: EffectDraft,
 }
@@ -87,6 +110,9 @@ impl Draft {
             custom: false,
             program: String::new(),
             program_field: iced::widget::Id::unique(),
+            directory_field: Id::unique(),
+            integration_field: Id::unique(),
+            add_argument: Id::unique(),
             arguments: Vec::new(),
             argument_fields: Vec::new(),
             terminal: terminal_overrides::Draft::new(&Default::default()),
@@ -117,7 +143,7 @@ impl Draft {
                 draft.argument_fields = draft
                     .arguments
                     .iter()
-                    .map(|_| iced::widget::Id::unique())
+                    .map(|_| ArgumentField::new())
                     .collect();
             }
         }
@@ -160,94 +186,144 @@ impl Draft {
     }
 
     pub(super) fn protocol_fields(&self, enabled: bool) -> Element<'_, Edit> {
+        use super::form::PickerControl;
+
         let mut shells = available_local_shells();
         if !shells.contains(&self.shell) {
             shells.push(self.shell);
         }
         let selected = ShellChoice((!self.custom).then_some(self.shell));
         let shell: Element<'_, Edit> = if enabled {
-            pick_list(
-                shells
-                    .into_iter()
-                    .map(|shell| ShellChoice(Some(shell)))
-                    .chain(std::iter::once(ShellChoice(None)))
-                    .collect::<Vec<_>>(),
-                Some(selected),
-                |choice| Edit::SelectShell(choice.0),
-            )
-            .text_size(13)
-            .width(160)
-            .keyboard_navigation(self.shell_picker.clone())
-            .on_open(Edit::Focus(self.shell_picker.clone()))
-            .into()
+            PickerControl::LocalShell
+                .bind(
+                    pick_list(
+                        shells
+                            .into_iter()
+                            .map(|shell| ShellChoice(Some(shell)))
+                            .chain(std::iter::once(ShellChoice(None)))
+                            .collect::<Vec<_>>(),
+                        Some(selected),
+                        |choice| Edit::SelectShell(choice.0),
+                    )
+                    .text_size(13)
+                    .width(160)
+                    .keyboard_navigation(self.shell_picker.clone())
+                    .on_open(Edit::Focus(self.shell_picker.clone())),
+                )
+                .into()
         } else {
-            button(row![
-                text(selected.to_string()).size(13).width(Length::Fill),
-                text("▾").size(13)
-            ])
-            .style(crate::workspace::dialog_design::secondary_button)
-            .width(160)
-            .into()
+            PickerControl::LocalShell.disabled(
+                button(row![
+                    text(selected.to_string()).size(13).width(Length::Fill),
+                    text("▾").size(13)
+                ])
+                .style(crate::workspace::dialog_design::secondary_button)
+                .width(160)
+                .into(),
+                &selected.to_string(),
+            )
         };
+        let program_edit = (enabled && self.custom).then_some(Edit::Program);
         let mut content = column![
             protocol_row("Shell", shell),
             protocol_row(
                 "Custom command",
-                text_input("Executable path or name", &self.program)
-                    .id(self.program_field.clone())
-                    .size(13)
-                    .width(430)
-                    .on_input_maybe((enabled && self.custom).then_some(Edit::Program))
+                accessibility::text_value(
+                    text_input("Executable path or name", &self.program)
+                        .id(self.program_field.clone())
+                        .size(13)
+                        .width(430)
+                        .on_input_maybe(program_edit)
+                        .into(),
+                    220,
+                    "Custom command",
+                    self.program_field.clone(),
+                    &self.program,
+                    program_edit
+                )
             ),
         ]
         .spacing(10);
         if self.custom {
             for (index, value) in self.arguments.iter().enumerate() {
+                let field = &self.argument_fields[index];
+                let edit = enabled.then_some(move |value| Edit::Argument(index, value));
+                let label = format!("Argument {}", index + 1);
                 content = content.push(protocol_row(
                     "Argument",
                     row![
-                        text_input("Argument", value)
-                            .id(self.argument_fields[index].clone())
-                            .size(13)
-                            .on_input_maybe(
-                                enabled.then_some(move |value| Edit::Argument(index, value))
-                            ),
-                        protocol_button("Remove", enabled.then_some(Edit::RemoveArgument(index))),
+                        accessibility::text_value(
+                            text_input("Argument", value)
+                                .id(field.input.clone())
+                                .size(13)
+                                .on_input_maybe(edit)
+                                .into(),
+                            field.node,
+                            &label,
+                            field.input.clone(),
+                            value,
+                            edit
+                        ),
+                        accessible_protocol_button(
+                            "Remove",
+                            &format!("Remove argument {}", index + 1),
+                            field.node + 1,
+                            field.remove.clone(),
+                            enabled.then_some(Edit::RemoveArgument(index))
+                        ),
                     ]
                     .spacing(8),
                 ));
             }
             content = content.push(protocol_row(
                 "",
-                protocol_button(
+                accessible_protocol_button(
                     "Add argument",
+                    "Add argument",
+                    223,
+                    self.add_argument.clone(),
                     (enabled && self.arguments.len() < MAX_ARGUMENTS).then_some(Edit::AddArgument),
                 ),
             ));
         }
+        let integration = enabled && (self.integration || self.integration_support().is_ok());
+        let integration_action = integration.then_some(Edit::Integration(!self.integration));
+        let integration_label = "Add shell integration automatically";
         content
             .push(protocol_row(
                 "Start directory",
-                text_input("Absolute path (optional)", &self.directory)
-                    .size(13)
-                    .width(430)
-                    .on_input_maybe(enabled.then_some(Edit::Directory)),
+                accessibility::text_value(
+                    text_input("Absolute path (optional)", &self.directory)
+                        .id(self.directory_field.clone())
+                        .size(13)
+                        .width(430)
+                        .on_input_maybe(enabled.then_some(Edit::Directory))
+                        .into(),
+                    221,
+                    "Start directory",
+                    self.directory_field.clone(),
+                    &self.directory,
+                    enabled.then_some(Edit::Directory),
+                ),
             ))
             .push(protocol_row(
                 "Shell integration",
-                crate::workspace::dialog_design::keyboard_table::action(
-                    checkbox(self.integration)
-                        .label("Add shell integration automatically")
-                        .text_size(13)
-                        .style(crate::workspace::dialog_design::form_checkbox)
-                        .on_toggle_maybe(
-                            (enabled && (self.integration || self.integration_support().is_ok()))
-                                .then_some(Edit::Integration),
-                        )
-                        .into(),
-                    (enabled && (self.integration || self.integration_support().is_ok()))
-                        .then_some(Edit::Integration(!self.integration)),
-                    false,
+                accessibility::press(
+                    keyboard_table::action_with_id(
+                        checkbox(self.integration)
+                            .label(integration_label)
+                            .text_size(13)
+                            .style(crate::workspace::dialog_design::form_checkbox)
+                            .on_toggle_maybe(integration.then_some(Edit::Integration))
+                            .into(),
+                        integration_action.clone(),
+                        false,
+                        Some(self.integration_field.clone()),
+                    ),
+                    222,
+                    accessibility::checked(Role::CheckBox, integration_label, self.integration),
+                    Some(self.integration_field.clone()),
+                    integration_action,
                 ),
             ))
             .push(protocol_row(
@@ -289,7 +365,7 @@ impl Draft {
             }
             Edit::AddArgument if self.custom && self.arguments.len() < MAX_ARGUMENTS => {
                 self.arguments.push(String::new());
-                self.argument_fields.push(iced::widget::Id::unique());
+                self.argument_fields.push(ArgumentField::new());
             }
             Edit::Argument(index, argument) if self.custom && argument.len() <= 8192 => {
                 let Some(current) = self.arguments.get_mut(index) else {
@@ -317,12 +393,12 @@ impl Draft {
             return None;
         }
         match edit {
-            Edit::AddArgument => self.argument_fields.last().cloned(),
+            Edit::AddArgument => self.argument_fields.last().map(|field| field.input.clone()),
             Edit::RemoveArgument(index) => self
                 .argument_fields
                 .get(*index)
                 .or_else(|| self.argument_fields.last())
-                .cloned()
+                .map(|field| field.input.clone())
                 .or_else(|| Some(self.program_field.clone())),
             _ => None,
         }
@@ -426,13 +502,27 @@ impl Draft {
     }
 }
 
-fn protocol_button(label: &'static str, action: Option<Edit>) -> Element<'static, Edit> {
-    crate::workspace::dialog_design::keyboard_table::action(
-        button(text(label).size(13))
+fn accessible_protocol_button(
+    text_label: &'static str,
+    label: &str,
+    node: u64,
+    id: Id,
+    action: Option<Edit>,
+) -> Element<'static, Edit> {
+    let control = keyboard_table::action_with_id(
+        button(text(text_label).size(13))
             .on_press_maybe(action.clone())
             .into(),
-        action,
+        action.clone(),
         true,
+        Some(id.clone()),
+    );
+    accessibility::press(
+        control,
+        node,
+        accessibility::named(Role::Button, label),
+        Some(id),
+        action,
     )
 }
 

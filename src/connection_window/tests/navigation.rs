@@ -59,6 +59,7 @@ pub(super) fn view(window: &ConnectionWindow) -> Element<'_, Message> {
     static THEMES: std::sync::LazyLock<crate::terminal_theme::Themes> =
         std::sync::LazyLock::new(crate::terminal_theme::Themes::default);
     window.view(ViewChoices {
+        primer_light: false,
         passwords: &[],
         passphrases: &[],
         keys: &[],
@@ -189,6 +190,129 @@ impl Ui {
 }
 
 #[test]
+fn native_manager_actions_search_select_and_open_the_live_result() {
+    use iced_runtime::accessibility::{
+        Action as NativeAction, ActionData, ActionRequest, Dispatch, Role, Snapshot, TreeId,
+    };
+
+    let profile = Profile::new();
+    let mut store = Store::open(profile.path()).unwrap();
+    let first = store.save(connection("First fixture", "")).unwrap();
+    let second = store.save(connection("Second fixture", "")).unwrap();
+    let mut window = ConnectionWindow::open(profile.path()).unwrap();
+    let mut ui = Ui::new();
+    let snapshot = |ui: &mut Ui, window: &ConnectionWindow| {
+        let mut snapshot = Snapshot::default();
+        ui.operate(window, &mut snapshot);
+        snapshot.finish("Connection Manager", 1.0)
+    };
+    let initial = snapshot(&mut ui, &window);
+    let node = |label| {
+        let (id, node) = initial
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap();
+        (*id, node.clone())
+    };
+    let (search, search_node) = node("Search connections");
+    let (first_id, _) = node("First fixture");
+    let (second_id, row) = node("Second fixture");
+    let (new, _) = node("New connection");
+    let (edit, _) = node("Edit connection");
+    let (_, results) = node("Connection results");
+    assert_eq!(search_node.role(), Role::TextInput);
+    assert_eq!(row.role(), Role::ListItem);
+    assert!(results.children().contains(&second_id));
+
+    let dispatch = |ui: &mut Ui, window: &mut ConnectionWindow, target_node, action, data| {
+        let mut dispatch = Dispatch::new(ActionRequest {
+            action,
+            data,
+            target_node,
+            target_tree: TreeId::ROOT,
+        });
+        let mut interface = UserInterface::build(
+            view(window),
+            Size::new(940.0, 520.0),
+            std::mem::take(&mut ui.cache),
+            &mut ui.renderer,
+        );
+        interface.operate(&ui.renderer, &mut dispatch);
+        let (matched, _) = dispatch.finish();
+        let mut messages = Vec::new();
+        interface.update(
+            &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            ))],
+            iced::mouse::Cursor::Unavailable,
+            &mut ui.renderer,
+            &mut clipboard::Null,
+            &mut messages,
+        );
+        ui.cache = interface.into_cache();
+        for message in messages {
+            let task = window.update(message);
+            ui.apply(window, task);
+        }
+        matched
+    };
+    assert!(dispatch(
+        &mut ui,
+        &mut window,
+        search,
+        NativeAction::SetValue,
+        Some(ActionData::Value("Second".into())),
+    ));
+    assert_eq!(window.query, "Second");
+    assert!(!dispatch(
+        &mut ui,
+        &mut window,
+        first_id,
+        NativeAction::Click,
+        None
+    ));
+    assert!(dispatch(
+        &mut ui,
+        &mut window,
+        second_id,
+        NativeAction::Focus,
+        None
+    ));
+    assert_eq!(window.navigation.lead, Some(RowKey::Connection(second)));
+    assert!(!window.selection.contains(&RowKey::Connection(first)));
+    assert!(dispatch(
+        &mut ui,
+        &mut window,
+        second_id,
+        NativeAction::Click,
+        None
+    ));
+    let selected = snapshot(&mut ui, &window);
+    assert!(
+        selected
+            .nodes
+            .iter()
+            .any(|(id, node)| { *id == second_id && node.is_selected() == Some(true) })
+    );
+    assert!(dispatch(
+        &mut ui,
+        &mut window,
+        edit,
+        NativeAction::Click,
+        None
+    ));
+    assert_eq!(window.editor_title(), Some("Edit connection"));
+    assert!(!dispatch(
+        &mut ui,
+        &mut window,
+        new,
+        NativeAction::Click,
+        None
+    ));
+}
+
+#[test]
 fn tree_keys_follow_visible_folders_and_keep_connect_explicit() {
     let profile = Profile::new();
     let mut store = Store::open(profile.path()).unwrap();
@@ -237,6 +361,8 @@ fn tree_keys_follow_visible_folders_and_keep_connect_explicit() {
 
 #[test]
 fn tree_range_focus_only_and_space_preserve_selection_and_ignore_repeats() {
+    use iced_runtime::accessibility::Snapshot;
+
     let profile = Profile::new();
     let mut store = Store::open(profile.path()).unwrap();
     let ids: Vec<_> = (0..40)
@@ -248,6 +374,19 @@ fn tree_range_focus_only_and_space_preserve_selection_and_ignore_repeats() {
         .collect();
     let mut window = ConnectionWindow::open(profile.path()).unwrap();
     let mut ui = Ui::new();
+    let last_result = |ui: &mut Ui, window: &ConnectionWindow| {
+        let mut snapshot = Snapshot::default();
+        ui.operate(window, &mut snapshot);
+        let (id, node) = snapshot
+            .finish("Connection Manager", 1.0)
+            .nodes
+            .into_iter()
+            .find(|(_, node)| node.label() == Some("Host 39"))
+            .unwrap();
+        (id, node.bounds().unwrap())
+    };
+    let (last_id, bounds) = last_result(&mut ui, &window);
+    assert!(bounds.is_empty());
     ui.apply(&window, window.navigation.focus_tree());
     ui.press(&mut window, Named::Home, Modifiers::empty());
     ui.press(&mut window, Named::ArrowDown, Modifiers::SHIFT);
@@ -256,6 +395,9 @@ fn tree_range_focus_only_and_space_preserve_selection_and_ignore_repeats() {
         vec![ids[0], ids[1]]
     );
     ui.press(&mut window, Named::End, Modifiers::COMMAND);
+    let (revealed_id, bounds) = last_result(&mut ui, &window);
+    assert_eq!(last_id, revealed_id);
+    assert!(!bounds.is_empty());
     let mut geometry = Geometry {
         row_id: window.navigation.row.clone(),
         viewport_id: window.navigation.viewport.clone(),

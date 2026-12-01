@@ -32,6 +32,219 @@ impl Operation for Viewports {
 }
 
 #[test]
+fn action_form_exposes_source_editors_and_reveals_workflow_review() {
+    use crate::scheduler_window::form::Source;
+    use iced::keyboard::{Key, key::Named};
+    use iced::widget::text_editor;
+    use iced_runtime::accessibility::{
+        ActionData, ActionRequest, Dispatch, MENU_OPTION_ROLE, NativeFocus, Snapshot, TreeId,
+    };
+
+    fn find(tree: &native::TreeUpdate, label: &str, role: Role) -> (NodeId, native::Node) {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.role() == role && node.label() == Some(label))
+            .cloned()
+            .unwrap_or_else(|| panic!("missing {label} ({role:?})"))
+    }
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    runtime.set_journal_output_allowed(true);
+    let config = serde_json::from_value(serde_json::json!({"profiles": {
+        "profiles": [{"id": 1, "name": "Fixture model", "endpoint": "127.0.0.1:61002", "model": "fixture"}],
+        "default": 1, "last_id": 1
+    }}))
+    .unwrap();
+    runtime.set_agent_profiles(Some(&config), false);
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Page(Page::Action));
+    runtime.update_view(
+        &mut view,
+        Message::EditCommand(text_editor::Action::Edit(text_editor::Edit::Paste(
+            Arc::new("printf fixture\n".into()),
+        ))),
+    );
+    let size = Size::new(700.0, 440.0);
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut operation = Snapshot::default();
+        ui.operate(renderer, &mut operation);
+        operation.finish("JobScheduler", 1.0)
+    };
+    let dispatch = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer,
+                    node,
+                    action,
+                    data| {
+        let mut operation = Dispatch::new(ActionRequest {
+            target_node: node,
+            target_tree: TreeId::ROOT,
+            action,
+            data,
+        });
+        ui.operate(renderer, &mut operation);
+        operation.finish()
+    };
+    let focus =
+        |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>, renderer: &Renderer, node| {
+            let (matched, target) = dispatch(ui, renderer, node, Action::Focus, None);
+            assert!(matched);
+            test_input::apply(
+                ui,
+                renderer,
+                iced_runtime::task::effect(iced_runtime::Action::widget(NativeFocus::new(
+                    target.unwrap(),
+                ))),
+            );
+        };
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    let initial = snapshot(&mut ui, &renderer);
+    let (action_type, command) = find(&initial, "Action type", Role::ComboBox);
+    assert_eq!(command.value(), Some("Command"));
+    let command_text = find(&initial, "Command", Role::MultilineTextInput).1;
+    assert_eq!(command_text.value(), Some("printf fixture\n"));
+    let (terminal, toggle) = find(
+        &initial,
+        "Use virtual terminal and save screen frames",
+        Role::CheckBox,
+    );
+    assert_eq!(toggle.toggled(), Some(native::Toggled::False));
+    focus(&mut ui, &renderer, terminal);
+    let toggle = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+    assert!(matches!(
+        toggle.as_slice(),
+        [Message::VirtualTerminal(true)]
+    ));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, toggle.into_iter().next().unwrap());
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let terminal = snapshot(&mut ui, &renderer);
+    let output = find(&terminal, "Journal output", Role::ComboBox).1;
+    assert!(output.is_disabled());
+    assert!(output.value().unwrap().contains("terminal recording"));
+    assert!(
+        find(&terminal, "Columns", Role::TextInput)
+            .1
+            .supports_action(Action::SetValue)
+    );
+    assert!(
+        find(&terminal, "Capture changed screens", Role::CheckBox)
+            .1
+            .supports_action(Action::Click)
+    );
+    focus(&mut ui, &renderer, action_type);
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None).is_empty());
+    let popup = snapshot(&mut ui, &renderer);
+    let (old_script, _) = find(&popup, "Script", MENU_OPTION_ROLE);
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Escape), None).is_empty());
+    assert!(!dispatch(&mut ui, &renderer, old_script, Action::Click, None).0);
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None).is_empty());
+    assert!(
+        test_input::press(&mut ui, &mut renderer, Key::Named(Named::ArrowDown), None).is_empty()
+    );
+    let edits = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(
+        edits.as_slice(),
+        [Message::CommandSource(Source::Script)]
+    ));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, edits.into_iter().next().unwrap());
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let script = snapshot(&mut ui, &renderer);
+    assert!(
+        find(&script, "Language", Role::ComboBox)
+            .1
+            .supports_action(Action::Expand)
+    );
+    assert_eq!(
+        find(&script, "Script", Role::MultilineTextInput).1.value(),
+        command_text.value()
+    );
+    assert!(
+        find(&script, "Arguments", Role::MultilineTextInput)
+            .1
+            .supports_action(Action::Focus)
+    );
+    assert!(
+        dispatch(
+            &mut ui,
+            &renderer,
+            action_type,
+            Action::SetValue,
+            Some(ActionData::Value(
+                Source::SwarmDiagnostics.to_string().into_boxed_str()
+            ))
+        )
+        .0
+    );
+    let mut edits = Vec::new();
+    let _ = ui.update(
+        &[iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ))],
+        iced::mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut edits,
+    );
+    assert!(matches!(
+        edits.as_slice(),
+        [Message::CommandSource(Source::SwarmDiagnostics)]
+    ));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, edits.into_iter().next().unwrap());
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let swarm = snapshot(&mut ui, &renderer);
+    assert_eq!(
+        find(&swarm, "AI profile", Role::ComboBox).1.value(),
+        Some("Fixture model · fixture")
+    );
+    assert!(
+        find(&swarm, "Workflow", Role::ComboBox)
+            .1
+            .supports_action(Action::Expand)
+    );
+    let (question, _) = find(&swarm, "Question", Role::MultilineTextInput);
+    let (review, _) = find(&swarm, "Review AI workflow…", Role::Button);
+    focus(&mut ui, &renderer, question);
+    test_input::apply(&mut ui, &renderer, view.traverse(false));
+    let advanced = snapshot(&mut ui, &renderer);
+    assert_eq!(advanced.focus, review);
+    assert!(
+        find(&advanced, "Review AI workflow…", Role::Button)
+            .1
+            .bounds()
+            .is_some_and(|bounds| bounds.height() >= 26.0)
+    );
+    assert!(matches!(
+        test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
+        [Message::ReviewAgent]
+    ));
+}
+
+#[test]
 fn wrapped_controls_and_long_status_leave_room_for_job_rows() {
     let profile = crate::scheduler_window::tests::Profile::temporary();
     let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
@@ -74,7 +287,9 @@ fn wrapped_controls_and_long_status_leave_room_for_job_rows() {
 #[test]
 fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
     use iced::keyboard::{Key, key::Named};
+    use iced_runtime::accessibility::{ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId};
     let profile = crate::scheduler_window::tests::Profile::temporary();
+    let key = profile.file().with_file_name("unused-layout-fixture-key");
     let jobs: Vec<_> = ["first", "second"]
         .into_iter()
         .map(|name| {
@@ -83,7 +298,7 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
                 "host": "layout.example",
                 "port": 22,
                 "username": "operator",
-                "key_file": "/unused-layout-fixture-key",
+                "key_file": key,
             }))
             .unwrap();
             kortty_jobs::Job::new(JobId::new(name).unwrap(), name, action)
@@ -99,7 +314,7 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
     let view = runtime.new_view();
     let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
     let mut ui = UserInterface::build(
-        view.view(&runtime, true, false, None, Vec::new()),
+        view.view(&runtime, true, false, None, false, Vec::new()),
         Size::new(700.0, 440.0),
         Cache::default(),
         &mut renderer,
@@ -162,5 +377,641 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
     assert!(
         messages.is_empty(),
         "Ctrl+Tab belongs to window/tab navigation"
+    );
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>| {
+        let mut probe = Snapshot::default();
+        ui.operate(&renderer, &mut probe);
+        probe.finish("JobScheduler", 1.0)
+    };
+    let tree = snapshot(&mut ui);
+    let node = |id| {
+        &tree
+            .nodes
+            .iter()
+            .find(|(candidate, _)| *candidate == id)
+            .unwrap()
+            .1
+    };
+    let tabs = node(PAGE_TABS);
+    assert_eq!(tabs.role(), Role::TabList);
+    assert_eq!(
+        tabs.children(),
+        [Control::JobTab, Control::ActionTab, Control::JournalTab].map(|tab| NodeId(tab as u64))
+    );
+    assert_eq!(
+        node(NodeId(Control::JobTab as u64)).is_selected(),
+        Some(true)
+    );
+    let list = node(JOB_LIST);
+    assert_eq!(list.role(), Role::ListBox);
+    assert_eq!(list.children().len(), 2);
+    assert_eq!(node(list.children()[0]).is_selected(), Some(true));
+    assert_eq!(node(list.children()[1]).label(), Some("second"));
+    let save = NodeId(Control::Save as u64);
+    assert_eq!(tree.focus, save);
+    assert!(node(save).supports_action(Action::Click));
+    assert_eq!(node(save).label(), Some("Save"));
+    let run = NodeId(Control::Run as u64);
+    assert!(node(run).is_disabled());
+    assert!(!node(run).supports_action(Action::Click));
+    let request = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                   renderer: &mut Renderer,
+                   target_node,
+                   action| {
+        let mut dispatch = Dispatch::new(ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node,
+            action,
+            data: None,
+        });
+        ui.operate(renderer, &mut dispatch);
+        let (matched, focus) = dispatch.finish();
+        if let Some(focus) = focus {
+            ui.operate(renderer, &mut NativeFocus::new(focus));
+        }
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            ))],
+            iced::mouse::Cursor::Unavailable,
+            renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        (matched, messages)
+    };
+    assert!(matches!(
+        request(&mut ui, &mut renderer, run, Action::Click),
+        (false, messages) if messages.is_empty()
+    ));
+    assert!(matches!(
+        request(&mut ui, &mut renderer, save, Action::Click),
+        (true, messages) if matches!(messages.as_slice(), [Message::Save])
+    ));
+    assert!(matches!(
+        request(&mut ui, &mut renderer, list.children()[1], Action::Click),
+        (true, messages) if matches!(messages.as_slice(), [Message::Select(id)] if id.as_str() == "second")
+    ));
+    assert!(matches!(
+        request(&mut ui, &mut renderer, NodeId(Control::JournalTab as u64), Action::Click),
+        (true, messages) if matches!(messages.as_slice(), [Message::Page(Page::Journal)])
+    ));
+}
+
+#[test]
+fn compact_journal_keeps_runs_visible_and_browsing_separate_from_marking() {
+    use iced::keyboard::{Key, key::Named};
+    use iced_runtime::accessibility::{ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId};
+    use kortty_jobs::{JobGraph, SchedulerStore};
+
+    fn node(tree: &native::TreeUpdate, id: NodeId) -> &native::Node {
+        &tree
+            .nodes
+            .iter()
+            .find(|(candidate, _)| *candidate == id)
+            .unwrap()
+            .1
+    }
+
+    fn journal<'a>(view: &'a SchedulerView, runtime: &'a SchedulerWindow) -> Element<'a, Message> {
+        view.journal_view(runtime, None, false)
+    }
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let records: Vec<RunRecord> = (1..=24)
+        .map(|index| {
+            let time = format!("2026-01-01T00:00:{index:02}Z");
+            serde_json::from_value(serde_json::json!({
+                "id": index,
+                "job": "fixture",
+                "job_name": format!("Fixture run {index:02}"),
+                "trigger": "manual",
+                "started_at": time,
+                "finished_at": time,
+                "outcome": "success",
+                "blockers": [],
+                "counted_as_run": true
+            }))
+            .unwrap()
+        })
+        .collect();
+    let graph = JobGraph::<SshCommand>::new(Vec::new()).unwrap();
+    SchedulerStore::open(profile.file())
+        .unwrap()
+        .commit_with_actions(&graph, &records, &[])
+        .unwrap();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Page(Page::Journal));
+    let compact = Size::new(520.0, 235.0);
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut probe = Snapshot::default();
+        ui.operate(renderer, &mut probe);
+        probe.finish("JobScheduler", 1.0)
+    };
+    let request = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                   renderer: &mut Renderer,
+                   target_node,
+                   action| {
+        let mut dispatch = Dispatch::new(ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node,
+            action,
+            data: None,
+        });
+        ui.operate(renderer, &mut dispatch);
+        let (matched, focus) = dispatch.finish();
+        assert!(matched);
+        if let Some(focus) = focus {
+            ui.operate(renderer, &mut NativeFocus::new(focus));
+        }
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            ))],
+            iced::mouse::Cursor::Unavailable,
+            renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        messages
+    };
+    let mut ui = UserInterface::build(
+        journal(&view, &runtime),
+        compact,
+        Cache::default(),
+        &mut renderer,
+    );
+    let initial = snapshot(&mut ui, &renderer);
+    let list = node(&initial, JOURNAL_LIST);
+    assert_eq!(list.role(), Role::ListBox);
+    assert_eq!(list.children().len(), records.len());
+    let newest = list.children()[0];
+    let oldest = *list.children().last().unwrap();
+    assert_eq!(node(&initial, newest).role(), Role::ListBoxOption);
+    let bounds = node(&initial, newest).bounds().unwrap();
+    assert!(
+        bounds.height() >= 31.9,
+        "first row at {compact:?}: {bounds:?}"
+    );
+    assert_eq!(node(&initial, oldest).bounds().unwrap().height(), 0.0);
+    assert!(request(&mut ui, &mut renderer, JOURNAL_LIST, Action::Focus).is_empty());
+    assert_eq!(snapshot(&mut ui, &renderer).focus, JOURNAL_LIST);
+    let home = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Home), None);
+    assert!(matches!(home.as_slice(), [Message::BrowseJournalRecord(id)] if *id == records[23].id));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, home.into_iter().next().unwrap());
+    assert!(view.marked_records.is_empty());
+
+    let mut ui = UserInterface::build(journal(&view, &runtime), compact, cache, &mut renderer);
+    let mark = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+    assert!(matches!(mark.as_slice(), [Message::MarkRecord(id, true)] if *id == records[23].id));
+    let end = test_input::press(&mut ui, &mut renderer, Key::Named(Named::End), None);
+    assert!(matches!(end.as_slice(), [Message::BrowseJournalRecord(id)] if *id == records[0].id));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, mark.into_iter().next().unwrap());
+    runtime.update_view(&mut view, end.into_iter().next().unwrap());
+    assert_eq!(view.marked_records, BTreeSet::from([records[23].id]));
+    let mut ui = UserInterface::build(journal(&view, &runtime), compact, cache, &mut renderer);
+    test_input::apply(&mut ui, &renderer, view.reveal_selected_journal());
+    let revealed = snapshot(&mut ui, &renderer);
+    assert_eq!(revealed.focus, JOURNAL_LIST);
+    assert_eq!(node(&revealed, oldest).is_selected(), Some(true));
+    let bounds = node(&revealed, oldest).bounds().unwrap();
+    assert!(
+        bounds.height() >= 31.9,
+        "revealed row at {compact:?}: {bounds:?}"
+    );
+    let previous = request(&mut ui, &mut renderer, list.children()[22], Action::Click);
+    assert!(
+        matches!(previous.as_slice(), [Message::BrowseJournalRecord(id)] if *id == records[1].id)
+    );
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, previous.into_iter().next().unwrap());
+    runtime.update_view(&mut view, Message::JournalSort(JournalSortColumn::Started));
+    let mut ui = UserInterface::build(
+        journal(&view, &runtime),
+        Size::new(680.0, 440.0),
+        cache,
+        &mut renderer,
+    );
+    let expanded = snapshot(&mut ui, &renderer);
+    assert_eq!(expanded.focus, JOURNAL_LIST);
+    assert_eq!(node(&expanded, JOURNAL_LIST).children()[0], oldest);
+    assert_eq!(
+        node(&expanded, list.children()[22]).is_selected(),
+        Some(true)
+    );
+    assert_eq!(view.marked_records, BTreeSet::from([records[23].id]));
+    assert_eq!(
+        node(&expanded, NodeId(newest.0 + 1)).toggled(),
+        Some(native::Toggled::True)
+    );
+}
+
+#[test]
+fn journal_filter_and_retention_controls_keep_their_own_keyboard_actions() {
+    use iced::keyboard::{Key, key::Named};
+    use iced_runtime::accessibility::Snapshot;
+
+    fn control(tree: &native::TreeUpdate, id: u64) -> &native::Node {
+        &tree
+            .nodes
+            .iter()
+            .find(|(node, _)| *node == NodeId(id))
+            .unwrap()
+            .1
+    }
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Page(Page::Journal));
+    let columns = Control::JournalColumns as u64;
+    let retention = Control::JournalRetention as u64;
+    let apply = Control::ApplyRetention as u64;
+    let size = Size::new(560.0, 235.0);
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut probe = Snapshot::default();
+        ui.operate(renderer, &mut probe);
+        probe.finish("JobScheduler", 1.0)
+    };
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, None, false),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    let initial = snapshot(&mut ui, &renderer);
+    assert_eq!(
+        control(&initial, JOURNAL_SEARCH_MODE.0).value(),
+        Some("All fields")
+    );
+    assert!(control(&initial, columns).is_disabled());
+    assert!(control(&initial, apply).is_disabled());
+    assert_eq!(control(&initial, retention).role(), Role::TextInput);
+    assert!(control(&initial, retention).supports_action(Action::SetValue));
+
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced::widget::operation::focus(Id::from(format!(
+            "{:?}/journal/search-mode",
+            view.layout.scope
+        ))),
+    );
+    for _ in 0..3 {
+        assert!(
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None).is_empty()
+        );
+        let open = snapshot(&mut ui, &renderer);
+        let options = control(&open, JOURNAL_SEARCH_MODE_POPUP.0).children();
+        assert_eq!(options.len(), 2);
+        assert_eq!(
+            control(&open, options[1].0).label(),
+            Some("Selected columns")
+        );
+        assert!(control(&open, columns).is_disabled());
+        assert!(
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Escape), None).is_empty()
+        );
+        assert!(
+            !snapshot(&mut ui, &renderer)
+                .nodes
+                .iter()
+                .any(|(node, _)| *node == JOURNAL_SEARCH_MODE_POPUP)
+        );
+    }
+
+    let cache = ui.into_cache();
+    runtime.update_view(
+        &mut view,
+        Message::JournalSearchMode(JournalSearchMode::SelectedColumns),
+    );
+    runtime.update_view(&mut view, Message::JournalColumns);
+    runtime.update_view(&mut view, Message::EditJournalRetention("9999".into()));
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, None, false),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let expanded = snapshot(&mut ui, &renderer);
+    assert_eq!(control(&expanded, columns).role(), Role::DisclosureTriangle);
+    assert_eq!(control(&expanded, columns).is_expanded(), Some(true));
+    assert!(control(&expanded, apply).is_disabled());
+    assert_eq!(
+        control(&expanded, JOURNAL_RETENTION_INVALID.0).live(),
+        Some(Live::Polite)
+    );
+    let job = JOURNAL_SEARCH_COLUMNS + JournalColumn::Job as u64;
+    assert_eq!(
+        control(&expanded, job).toggled(),
+        Some(native::Toggled::True)
+    );
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced::widget::operation::focus(Id::from(format!(
+            "{:?}/journal/column/{job}",
+            view.layout.scope
+        ))),
+    );
+    let space = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None);
+    assert!(matches!(
+        space.as_slice(),
+        [Message::JournalColumn(JournalColumn::Job, false)]
+    ));
+
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, space.into_iter().next().unwrap());
+    runtime.update_view(&mut view, Message::EditJournalRetention("14".into()));
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, None, false),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let draft = snapshot(&mut ui, &renderer);
+    assert_eq!(control(&draft, job).toggled(), Some(native::Toggled::False));
+    assert_eq!(control(&draft, retention).value(), Some("14"));
+    assert!(control(&draft, apply).supports_action(Action::Click));
+    assert_eq!(runtime.journal_retention_days, 0);
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced::widget::operation::focus(Control::ApplyRetention.focus(&view.layout)),
+    );
+    assert!(matches!(
+        test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
+        [Message::SaveJournalRetention]
+    ));
+}
+
+#[test]
+fn native_journal_openers_discard_requests_for_an_earlier_selection() {
+    use iced::keyboard::{Key, key::Named};
+    use iced_runtime::accessibility::{ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId};
+    use kortty_jobs::{FinishedRunMetadata, JobGraph, RunRecordings, SchedulerStore};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let root = profile.file().with_file_name("session-journals");
+    let records: Vec<RunRecord> = (1..=2)
+        .map(|id| {
+            let time = format!("2026-01-01T00:00:0{id}Z");
+            serde_json::from_value(serde_json::json!({
+                "id": id, "job": "fixture", "job_name": "Shared job name",
+                "trigger": "manual", "started_at": time, "finished_at": time,
+                "outcome": "success", "blockers": [], "counted_as_run": true
+            }))
+            .unwrap()
+        })
+        .collect();
+    let first = records[0].id;
+    let second = records[1].id;
+    let receipt = ["00000000-0000-4000-8000-000000000001".to_string()];
+    SchedulerStore::open(profile.file())
+        .unwrap()
+        .commit_finished_runs(
+            &JobGraph::<SshCommand>::new(Vec::new()).unwrap(),
+            &records,
+            FinishedRunMetadata {
+                recordings: &[
+                    (first, RunRecordings::Single([1; 16])),
+                    (second, RunRecordings::Single([2; 16])),
+                ],
+                session_journals: &[(first, &receipt)],
+                ..FinishedRunMetadata::default()
+            },
+        )
+        .unwrap();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Page(Page::Journal));
+    runtime.update_view(&mut view, Message::BrowseJournalRecord(first));
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let size = Size::new(560.0, 245.0);
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut probe = Snapshot::default();
+        ui.operate(renderer, &mut probe);
+        probe.finish("JobScheduler", 1.0)
+    };
+    let lookup = |tree: native::TreeUpdate, label: &str| {
+        tree.nodes
+            .into_iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap()
+    };
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, Some(&root), true),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    let label = "Open virtual terminal recording";
+    let (old_id, old) = lookup(snapshot(&mut ui, &renderer), label);
+    assert!(old.supports_action(Action::Click));
+    let (_, bulk) = lookup(snapshot(&mut ui, &renderer), "Open session journals");
+    assert!(bulk.supports_action(Action::Click));
+    let mut pending = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: old_id,
+        action: Action::Click,
+        data: None,
+    });
+    ui.operate(&renderer, &mut pending);
+    assert!(pending.finish().0);
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, Message::BrowseJournalRecord(second));
+    assert!(
+        runtime
+            .selected_recording_path(&view, first, None)
+            .is_none()
+    );
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, Some(&root), true),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let (new_id, new) = lookup(snapshot(&mut ui, &renderer), label);
+    assert_ne!(new_id, old_id);
+    assert!(new.supports_action(Action::Click));
+    let (_, bulk) = lookup(snapshot(&mut ui, &renderer), "Open session journals");
+    assert!(bulk.is_disabled());
+
+    let mut messages = Vec::new();
+    let _ = ui.update(
+        &[iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ))],
+        iced::mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut messages,
+    );
+    assert!(messages.is_empty());
+    let mut stale = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: old_id,
+        action: Action::Click,
+        data: None,
+    });
+    ui.operate(&renderer, &mut stale);
+    assert!(!stale.finish().0);
+
+    let mut focus = Dispatch::new(ActionRequest {
+        target_tree: TreeId::ROOT,
+        target_node: new_id,
+        action: Action::Focus,
+        data: None,
+    });
+    ui.operate(&renderer, &mut focus);
+    ui.operate(&renderer, &mut NativeFocus::new(focus.finish().1.unwrap()));
+    assert!(matches!(
+        test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
+        [Message::OpenRecording(run, None)] if *run == second
+    ));
+    drop(ui);
+    runtime.update_view(&mut view, Message::SelectRecord(first));
+    runtime.update_view(&mut view, Message::DeleteRecord);
+    assert!(matches!(view.confirm, Some(Confirmation::DeleteRecord(_))));
+    assert!(
+        runtime
+            .selected_recording_path(&view, first, None)
+            .is_none()
+    );
+    assert!(runtime.selected_session_journals(&view, first).is_none());
+}
+
+#[test]
+fn confirmation_focus_and_input_are_bound_to_the_current_review() {
+    use iced::keyboard::{Key, key::Named};
+    use iced_runtime::accessibility::{ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId};
+    use kortty_jobs::{DependencyMode, Job, JobGraph, SchedulerStore};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let first = JobId::new("first").unwrap();
+    let command: SshCommand = serde_json::from_value(serde_json::json!({
+        "host": "layout.example",
+        "port": 22,
+        "username": "operator",
+        "key_file": profile.file().with_file_name("unused-review-key"),
+        "command": "true"
+    }))
+    .unwrap();
+    let jobs = [
+        Job::new(first.clone(), "First job", command.clone()).unwrap(),
+        Job::new(JobId::new("second").unwrap(), "Dependent job", command)
+            .unwrap()
+            .with_dependencies(DependencyMode::Gate, vec![first], None),
+    ];
+    SchedulerStore::open(profile.file())
+        .unwrap()
+        .commit_with_actions(&JobGraph::new(jobs.into()).unwrap(), &[], &[])
+        .unwrap();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Delete);
+    let id = view.confirmation_id;
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let snapshot = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                    renderer: &Renderer| {
+        let mut probe = Snapshot::default();
+        ui.operate(renderer, &mut probe);
+        probe.finish("JobScheduler", 1.0)
+    };
+    let focus = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                 renderer: &Renderer,
+                 target_node| {
+        let mut dispatch = Dispatch::new(ActionRequest {
+            target_tree: TreeId::ROOT,
+            target_node,
+            action: Action::Focus,
+            data: None,
+        });
+        ui.operate(renderer, &mut dispatch);
+        let (matched, target) = dispatch.finish();
+        assert!(matched);
+        ui.operate(renderer, &mut NativeFocus::new(target.unwrap()));
+    };
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, false, None, false, Vec::new()),
+        Size::new(700.0, 440.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    focus(&mut ui, &renderer, NodeId(id + 2));
+    let tree = snapshot(&mut ui, &renderer);
+    let dialog = tree
+        .nodes
+        .iter()
+        .find(|(node, _)| *node == NodeId(id))
+        .unwrap();
+    assert_eq!(dialog.1.role(), Role::AlertDialog);
+    assert!(dialog.1.is_modal());
+    assert_eq!(tree.focus, NodeId(id + 2));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(node, entry)| dialog.1.children().contains(node)
+                && entry.label() == Some("These jobs will drop the dependency (Dependent job)"))
+    );
+    assert!(
+        !tree
+            .nodes
+            .iter()
+            .any(|(id, _)| *id == NodeId(Control::Run as u64))
+    );
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None).is_empty());
+    assert_eq!(snapshot(&mut ui, &renderer).focus, NodeId(id + 1));
+    let approve = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(
+        matches!(approve.as_slice(), [Message::ConfirmationAnswer(current, true)] if *current == id)
+    );
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None).is_empty());
+    assert_eq!(snapshot(&mut ui, &renderer).focus, NodeId(id + 2));
+    let dismiss = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Escape), None);
+    assert!(
+        matches!(dismiss.as_slice(), [Message::ConfirmationAnswer(current, false)] if *current == id)
+    );
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, dismiss.into_iter().next().unwrap());
+    runtime.update_view(&mut view, Message::Delete);
+    assert_ne!(view.confirmation_id, id);
+    runtime.update_view(&mut view, approve.into_iter().next().unwrap());
+    assert!(matches!(view.confirm, Some(Confirmation::Delete(..))));
+    assert_eq!(runtime.scheduler.graph().jobs().len(), 2);
+
+    let before = view.confirmation_focus();
+    let id = view.confirmation_id;
+    runtime.update_view(&mut view, Message::ConfirmationAnswer(id, false));
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, false, None, false, Vec::new()),
+        Size::new(700.0, 440.0),
+        cache,
+        &mut renderer,
+    );
+    let restored = view
+        .focus_after_confirmation_target(&runtime, before)
+        .unwrap();
+    focus(&mut ui, &renderer, restored);
+    assert_eq!(snapshot(&mut ui, &renderer).focus, restored);
+    let mut rebuilt = UserInterface::build(
+        view.view(&runtime, true, false, None, false, Vec::new()),
+        Size::new(700.0, 440.0),
+        ui.into_cache(),
+        &mut renderer,
+    );
+    assert_eq!(
+        snapshot(&mut rebuilt, &renderer).focus,
+        NodeId(Control::Delete as u64)
     );
 }

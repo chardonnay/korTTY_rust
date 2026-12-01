@@ -155,12 +155,18 @@ impl State {
                     )
                 };
                 column![
-                    text(description).wrapping(text::Wrapping::WordOrGlyph),
-                    required.map(|backend| text(format!("Required backend: {backend}")).size(13)),
-                    permission,
-                    status,
-                    progress,
-                    space::vertical().height(Length::Fill),
+                    navigation.scroll(
+                        column![
+                            text(description).wrapping(text::Wrapping::WordOrGlyph),
+                            required.map(
+                                |backend| text(format!("Required backend: {backend}")).size(13)
+                            ),
+                            permission,
+                            status,
+                            progress,
+                        ]
+                        .spacing(10)
+                    ),
                     row![
                         action(
                             dialog_design::secondary_action("Use signed files…"),

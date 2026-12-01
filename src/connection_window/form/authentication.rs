@@ -49,6 +49,141 @@ impl Login {
         }
     }
 
+    pub(super) fn temporary_key_fields(
+        &self,
+        jump: bool,
+        choices: &ViewChoices<'_>,
+    ) -> Element<'_, Message> {
+        let key = &self.temporary;
+        let can_write = choices.temporary_keys && choices.vault_unlocked && !jump;
+        let can_set_options = can_write && (key.credential.is_none() || key.key.is_some());
+        let edit = move |edit| Message::Edit(Edit::Login(jump, edit));
+        let remove = (choices.vault_unlocked && (key.credential.is_some() || key.key.is_some()))
+            .then_some(edit(LoginEdit::RemoveTemporaryKey));
+        let automatic_label = "Select the saved key automatically until it expires";
+        let automatic = checkbox(key.automatic)
+            .label(automatic_label)
+            .on_toggle_maybe(
+                can_set_options.then_some(move |value| edit(LoginEdit::TemporaryAutomatic(value))),
+            );
+        let action = |control: TemporaryControl,
+                      label: &'static str,
+                      focus: &Id,
+                      message: Option<Message>| {
+            accessibility::keyboard_press(
+                button(label).on_press_maybe(message.clone()).into(),
+                control.node(jump),
+                accessibility::named(Role::Button, label),
+                focus.clone(),
+                message,
+                true,
+            )
+        };
+        let status = |control: TemporaryControl, label: &'static str| {
+            iced_runtime::accessibility::control(
+                text(label).size(13).into(),
+                NodeId(control.node(jump)),
+                accessibility::named(Role::Label, label),
+                None,
+                |_| None,
+            )
+        };
+        column![
+            login_row(
+                "Temporary key",
+                status(
+                    TemporaryControl::Status,
+                    self.temporary_key_feedback(choices.temporary_key_vault)
+                ),
+            ),
+            login_row(
+                "Expiration",
+                row![
+                    self.temporary_key_lifetime(jump, can_set_options, 88.0),
+                    text("minutes"),
+                    action(
+                        TemporaryControl::Paste,
+                        "Paste private key",
+                        &key.paste_button,
+                        can_write.then_some(Message::PasteTemporaryKey),
+                    ),
+                    action(
+                        TemporaryControl::Remove,
+                        "Remove key",
+                        &key.remove_button,
+                        remove
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .wrap(),
+            ),
+            login_row(
+                "",
+                accessibility::keyboard_press(
+                    automatic.into(),
+                    TemporaryControl::Automatic.node(jump),
+                    accessibility::checked(Role::CheckBox, automatic_label, key.automatic),
+                    key.automatic_toggle.clone(),
+                    can_set_options.then_some(edit(LoginEdit::TemporaryAutomatic(!key.automatic))),
+                    false,
+                ),
+            ),
+            if !choices.vault_unlocked {
+                Some(login_row(
+                    "",
+                    action(
+                        TemporaryControl::Vault,
+                        "Open Credential Vault…",
+                        &key.vault_button,
+                        Some(Message::OpenVault),
+                    ),
+                ))
+            } else if key.credential.is_some() && key.key.is_none() {
+                Some(login_row(
+                    "",
+                    status(
+                        TemporaryControl::ReplacementHint,
+                        "Paste a replacement to change the key’s lifetime.",
+                    ),
+                ))
+            } else {
+                None
+            },
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    pub(super) fn temporary_key_lifetime(
+        &self,
+        jump: bool,
+        enabled: bool,
+        width: f32,
+    ) -> Element<'_, Message> {
+        let key = &self.temporary;
+        let focus = key.lifetime_field.clone();
+        let edit = enabled.then_some(move |minutes| {
+            Message::Edit(Edit::Login(jump, LoginEdit::TemporaryLifetime(minutes)))
+        });
+        accessibility::text_value(
+            text_input(if jump && !enabled { "" } else { "1–1440" }, &key.minutes)
+                .id(focus.clone())
+                .width(width)
+                .on_input_maybe(edit)
+                .into(),
+            TemporaryControl::Lifetime.node(jump),
+            if jump {
+                "Jump server temporary key lifetime in minutes"
+            } else {
+                "Temporary key lifetime in minutes"
+            },
+            focus,
+            &key.minutes,
+            edit,
+        )
+    }
+
     pub(super) fn saved_authentication_sources(
         &self,
         choices: &ViewChoices<'_>,
@@ -63,23 +198,33 @@ impl Login {
             CredentialChoice::options(choices.passwords, &self.password, false);
         let password = PasswordSource(selected_password);
         let password_control = if password_enabled {
-            pick_list(
-                std::iter::once(PasswordSource(None))
-                    .chain(
-                        passwords
-                            .into_iter()
-                            .map(|choice| PasswordSource(Some(choice))),
+            PickerControl::PasswordSource
+                .bind(
+                    pick_list(
+                        std::iter::once(PasswordSource(None))
+                            .chain(
+                                passwords
+                                    .into_iter()
+                                    .map(|choice| PasswordSource(Some(choice))),
+                            )
+                            .collect::<Vec<_>>(),
+                        Some(password),
+                        move |source| edit(LoginEdit::PasswordSource(source.0)),
                     )
-                    .collect::<Vec<_>>(),
-                Some(password),
-                move |source| edit(LoginEdit::PasswordSource(source.0)),
-            )
-            .width(300)
-            .text_size(13)
-            .keyboard_navigation(self.password_source_picker.clone())
-            .into()
+                    .width(300)
+                    .text_size(13)
+                    .keyboard_navigation(self.password_source_picker.clone())
+                    .accessibility_key(|source| {
+                        source
+                            .0
+                            .as_ref()
+                            .map(|choice| choice.id.clone())
+                            .unwrap_or_default()
+                    }),
+                )
+                .into()
         } else {
-            read_only(password.to_string())
+            read_only(PickerControl::PasswordSource, password.to_string())
         };
         let selected_key = KeyChoice::selected(choices.keys, self.stored_key);
         let mut keys = choices.keys.to_vec();
@@ -90,32 +235,49 @@ impl Login {
         }
         let key = KeySource(selected_key);
         let key_control = if key_enabled {
-            pick_list(
-                std::iter::once(KeySource(None))
-                    .chain(keys.into_iter().map(|choice| KeySource(Some(choice))))
-                    .collect::<Vec<_>>(),
-                Some(key),
-                move |source| edit(LoginEdit::KeySource(source.0)),
-            )
-            .width(300)
-            .text_size(13)
-            .keyboard_navigation(self.key_source_picker.clone())
-            .into()
+            PickerControl::KeySource
+                .bind(
+                    pick_list(
+                        std::iter::once(KeySource(None))
+                            .chain(keys.into_iter().map(|choice| KeySource(Some(choice))))
+                            .collect::<Vec<_>>(),
+                        Some(key),
+                        move |source| edit(LoginEdit::KeySource(source.0)),
+                    )
+                    .width(300)
+                    .text_size(13)
+                    .keyboard_navigation(self.key_source_picker.clone())
+                    .accessibility_key(|source| {
+                        source
+                            .0
+                            .as_ref()
+                            .map(|choice| choice.id.to_string())
+                            .unwrap_or_default()
+                    }),
+                )
+                .into()
         } else {
-            read_only(key.to_string())
+            read_only(PickerControl::KeySource, key.to_string())
         };
         let (passphrases, passphrase) =
             CredentialChoice::options(choices.passphrases, &self.passphrase, true);
         let passphrase_control = if file_enabled {
-            pick_list(passphrases, passphrase, move |choice| {
-                edit(LoginEdit::Passphrase(choice))
-            })
-            .width(300)
-            .text_size(13)
-            .keyboard_navigation(self.credential_picker.clone())
-            .into()
+            PickerControl::Passphrase
+                .bind(
+                    pick_list(passphrases, passphrase, move |choice| {
+                        edit(LoginEdit::Passphrase(choice))
+                    })
+                    .width(300)
+                    .text_size(13)
+                    .keyboard_navigation(self.credential_picker.clone())
+                    .accessibility_key(|choice| choice.id.clone()),
+                )
+                .into()
         } else {
-            read_only(passphrase.map_or_else(String::new, |choice| choice.to_string()))
+            read_only(
+                PickerControl::Passphrase,
+                passphrase.map_or_else(String::new, |choice| choice.to_string()),
+            )
         };
         column![
             login_row("Stored credentials", password_control),
@@ -158,18 +320,28 @@ impl Login {
         } else {
             "Stored password (unchanged)"
         };
-        text_input(hint, self.inline_password.as_str())
-            .id(self.inline_password_field.clone())
-            .secure(true)
-            .size(13)
-            .width(300)
-            .on_input_maybe(enabled.then_some(move |value| {
-                Message::Edit(Edit::Login(
-                    jump,
-                    LoginEdit::InlinePassword(Password::new(value)),
-                ))
-            }))
-            .into()
+        accessibility::password(
+            text_input(hint, self.inline_password.as_str())
+                .id(self.inline_password_field.clone())
+                .secure(true)
+                .size(13)
+                .width(300)
+                .on_input_maybe(enabled.then_some(move |value| {
+                    Message::Edit(Edit::Login(
+                        jump,
+                        LoginEdit::InlinePassword(Password::new(value)),
+                    ))
+                }))
+                .into(),
+            LoginControl::Password.node(jump),
+            if jump {
+                "Jump server password"
+            } else {
+                "SSH password"
+            },
+            self.inline_password_field.clone(),
+            enabled,
+        )
     }
 
     pub(super) fn inline_passphrase_field(
@@ -182,34 +354,249 @@ impl Login {
         } else {
             "Stored passphrase (unchanged)"
         };
-        text_input(hint, self.inline_passphrase.as_str())
-            .id(self.inline_passphrase_field.clone())
-            .secure(true)
-            .size(13)
-            .width(300)
-            .on_input_maybe(enabled.then_some(move |value| {
-                Message::Edit(Edit::Login(
-                    jump,
-                    LoginEdit::InlinePassphrase(Password::new(value)),
-                ))
-            }))
-            .into()
+        accessibility::password(
+            text_input(hint, self.inline_passphrase.as_str())
+                .id(self.inline_passphrase_field.clone())
+                .secure(true)
+                .size(13)
+                .width(300)
+                .on_input_maybe(enabled.then_some(move |value| {
+                    Message::Edit(Edit::Login(
+                        jump,
+                        LoginEdit::InlinePassphrase(Password::new(value)),
+                    ))
+                }))
+                .into(),
+            LoginControl::Passphrase.node(jump),
+            if jump {
+                "Jump server key passphrase"
+            } else {
+                "SSH key passphrase"
+            },
+            self.inline_passphrase_field.clone(),
+            enabled,
+        )
     }
 }
 
-fn read_only(value: String) -> Element<'static, Message> {
-    button(row![
-        text(value).size(13).width(Length::Fill),
+fn read_only(control: PickerControl, value: String) -> Element<'static, Message> {
+    let content = button(row![
+        text(value.clone()).size(13).width(Length::Fill),
         text("▾").size(13)
     ])
     .width(300)
     .style(dialog_design::secondary_button)
-    .into()
+    .into();
+    control.disabled(content, &value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_choices(themes: &crate::terminal_theme::Themes) -> ViewChoices<'_> {
+        ViewChoices {
+            primer_light: false,
+            passwords: &[],
+            passphrases: &[],
+            keys: &[],
+            temporary_keys: false,
+            vault_unlocked: true,
+            temporary_key_vault: None,
+            ai_profiles: &[],
+            java_ai_profiles: &[],
+            ai_skills: &[],
+            ai_agent_designs: &[],
+            highlighting: Default::default(),
+            themes,
+            terminal_style: Default::default(),
+            journal_policy: Default::default(),
+            logging_policy: Default::default(),
+            incognito_allowed: true,
+            serial_allowed: true,
+            terminal_effects: None,
+            default_paste_warning: Default::default(),
+            default_paste_line_delay_ms: 0,
+            minimum_paste_warning: PasteWarningMode::Off,
+            isolation: Default::default(),
+            local_isolation_default: Default::default(),
+        }
+    }
+
+    #[test]
+    fn native_temporary_key_controls_follow_draft_and_vault_state() {
+        use iced_runtime::accessibility::{
+            Action, ActionData, ActionRequest, Dispatch, Snapshot, TreeId,
+        };
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        let mut login = login();
+        login.update(LoginEdit::Method(Method::TemporaryKey));
+        let themes = crate::terminal_theme::Themes::default();
+        let mut choices = ViewChoices {
+            temporary_keys: true,
+            vault_unlocked: false,
+            ..test_choices(&themes)
+        };
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let mut inspect =
+            |login: &Login,
+             choices: &ViewChoices<'_>,
+             jump,
+             active,
+             requests: &[(TemporaryControl, Action, Option<ActionData>)]| {
+                let mut interface = UserInterface::build(
+                    login.authentication_fields(jump, choices, active, true),
+                    iced::Size::new(760.0, 830.0),
+                    Cache::default(),
+                    &mut renderer,
+                );
+                let mut probe = Snapshot::default();
+                interface.operate(&renderer, &mut probe);
+                let nodes = probe.finish("Edit connection", 1.0).nodes;
+                let messages = requests
+                    .iter()
+                    .map(|&(control, action, ref data)| {
+                        let mut request = Dispatch::new(ActionRequest {
+                            action,
+                            target_tree: TreeId::ROOT,
+                            target_node: NodeId(control.node(jump)),
+                            data: data.clone(),
+                        });
+                        interface.operate(&renderer, &mut request);
+                        let mut messages = Vec::new();
+                        interface.update(
+                            &[iced::Event::Window(iced::window::Event::RedrawRequested(
+                                std::time::Instant::now(),
+                            ))],
+                            iced::mouse::Cursor::Unavailable,
+                            &mut renderer,
+                            &mut iced::advanced::clipboard::Null,
+                            &mut messages,
+                        );
+                        messages
+                    })
+                    .collect::<Vec<_>>();
+                (nodes, messages)
+            };
+        let set_lifetime = (
+            TemporaryControl::Lifetime,
+            Action::SetValue,
+            Some(ActionData::Value("75".into())),
+        );
+        let paste = (TemporaryControl::Paste, Action::Click, None);
+        let automatic = (TemporaryControl::Automatic, Action::Click, None);
+        let remove = (TemporaryControl::Remove, Action::Click, None);
+
+        let (locked, messages) = inspect(
+            &login,
+            &choices,
+            false,
+            true,
+            &[
+                set_lifetime.clone(),
+                paste.clone(),
+                automatic.clone(),
+                remove.clone(),
+                (TemporaryControl::Vault, Action::Click, None),
+            ],
+        );
+        for control in [
+            TemporaryControl::Lifetime,
+            TemporaryControl::Paste,
+            TemporaryControl::Automatic,
+            TemporaryControl::Remove,
+        ] {
+            let id = NodeId(control.node(false));
+            let node = &locked.iter().find(|(key, _)| *key == id).unwrap().1;
+            assert!(node.is_disabled() && !node.supports_action(Action::Focus));
+        }
+        assert!(messages[..4].iter().all(Vec::is_empty));
+        assert!(matches!(messages[4].as_slice(), [Message::OpenVault]));
+
+        choices.vault_unlocked = true;
+        let (_, messages) = inspect(
+            &login,
+            &choices,
+            false,
+            true,
+            &[set_lifetime.clone(), paste.clone(), automatic.clone()],
+        );
+        assert!(
+            matches!(messages[0].as_slice(), [Message::Edit(Edit::Login(false, LoginEdit::TemporaryLifetime(value)))] if value == "75")
+        );
+        assert!(matches!(
+            messages[1].as_slice(),
+            [Message::PasteTemporaryKey]
+        ));
+        assert!(matches!(
+            messages[2].as_slice(),
+            [Message::Edit(Edit::Login(
+                false,
+                LoginEdit::TemporaryAutomatic(true)
+            ))]
+        ));
+
+        login.temporary.credential = Some("private-vault-reference".into());
+        let (saved, messages) = inspect(
+            &login,
+            &choices,
+            false,
+            true,
+            &[set_lifetime.clone(), paste.clone(), remove.clone()],
+        );
+        assert!(
+            saved.iter().any(|(_, node)| node.label()
+                == Some("Paste a replacement to change the key’s lifetime."))
+        );
+        assert!(messages[0].is_empty());
+        assert!(matches!(
+            messages[1].as_slice(),
+            [Message::PasteTemporaryKey]
+        ));
+        assert!(matches!(
+            messages[2].as_slice(),
+            [Message::Edit(Edit::Login(
+                false,
+                LoginEdit::RemoveTemporaryKey
+            ))]
+        ));
+
+        login.temporary.key = Some(Password::new("private-key-payload-marker".into()));
+        let (pending, messages) = inspect(
+            &login,
+            &choices,
+            false,
+            true,
+            std::slice::from_ref(&set_lifetime),
+        );
+        assert!(
+            pending.iter().any(|(_, node)| node.label()
+                == Some("Private key pasted. Save to verify and store it."))
+        );
+        for (_, node) in pending {
+            for value in [node.label(), node.value()].into_iter().flatten() {
+                assert!(
+                    !value.contains("private-key-payload-marker")
+                        && !value.contains("private-vault-reference")
+                );
+            }
+        }
+        assert!(!messages[0].is_empty());
+        choices.temporary_keys = false;
+        let (_, denied) = inspect(
+            &login,
+            &choices,
+            false,
+            true,
+            &[set_lifetime.clone(), paste.clone(), automatic],
+        );
+        assert!(denied.iter().all(Vec::is_empty));
+        let (disabled_jump, messages) = inspect(&login, &choices, true, false, &[set_lifetime]);
+        assert!(disabled_jump.iter().any(|(_, node)| node.is_disabled()
+            && node.label() == Some("Jump server temporary key lifetime in minutes")));
+        assert!(messages[0].is_empty());
+    }
 
     #[test]
     fn saved_temporary_key_feedback_checks_the_current_vault_and_exact_account() {
@@ -508,28 +895,8 @@ mod tests {
         }];
         let choices = ViewChoices {
             passwords: &passwords,
-            passphrases: &[],
             keys: &keys,
-            temporary_keys: false,
-            vault_unlocked: true,
-            temporary_key_vault: None,
-            ai_profiles: &[],
-            java_ai_profiles: &[],
-            ai_skills: &[],
-            ai_agent_designs: &[],
-            highlighting: Default::default(),
-            themes: &themes,
-            terminal_style: Default::default(),
-            journal_policy: Default::default(),
-            logging_policy: Default::default(),
-            incognito_allowed: true,
-            serial_allowed: true,
-            terminal_effects: None,
-            default_paste_warning: Default::default(),
-            default_paste_line_delay_ms: 0,
-            minimum_paste_warning: PasteWarningMode::Off,
-            isolation: Default::default(),
-            local_isolation_default: Default::default(),
+            ..test_choices(&themes)
         };
         for method in [Method::Ask, Method::Key] {
             let mut login = login();

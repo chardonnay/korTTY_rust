@@ -18,6 +18,9 @@ use crate::core::{
 };
 use crate::core::{Element, Shell, Widget};
 use crate::scrollable::{self, Scrollable};
+use iced_runtime::accessibility::{
+    AccessibleNode, Action, MENU_OPTION_ROLE, Node, NodeId, Role,
+};
 use std::cell::Cell;
 
 /// A list of selectable options.
@@ -40,6 +43,7 @@ pub struct Menu<
     option_enabled: fn(&T) -> bool,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
     keyboard: Option<Keyboard<'a, Message>>,
+    accessibility: Option<Accessibility>,
     width: f32,
     padding: Padding,
     text_size: Option<Pixels>,
@@ -76,6 +80,7 @@ where
             option_enabled: |_| true,
             on_option_hovered,
             keyboard: None,
+            accessibility: None,
             width: 0.0,
             padding: Padding::ZERO,
             text_size: None,
@@ -98,6 +103,13 @@ where
         on_close: impl Fn() -> Option<Message> + 'a,
     ) -> Self {
         self.keyboard = Some(Keyboard { is_open, on_close: Box::new(on_close) });
+        self
+    }
+
+    pub(crate) fn accessibility(
+        mut self, parent: NodeId, popup: NodeId, first: NodeId, selected: Option<usize>,
+    ) -> Self {
+        self.accessibility = Some(Accessibility { parent, popup, first, selected });
         self
     }
 
@@ -168,6 +180,7 @@ where
 pub struct State {
     tree: Tree,
     reveal_option: Cell<Option<usize>>,
+    accessible_options: Vec<AccessibleNode>,
 }
 
 impl State {
@@ -176,11 +189,16 @@ impl State {
         Self {
             tree: Tree::empty(),
             reveal_option: Cell::default(),
+            accessible_options: Vec::new(),
         }
     }
 
     pub(crate) fn reveal(&self, index: Option<usize>) {
         self.reveal_option.set(index);
+    }
+
+    pub(crate) fn clear_accessible_options(&mut self) {
+        self.accessible_options.clear();
     }
 }
 
@@ -231,6 +249,7 @@ where
             option_enabled,
             on_option_hovered,
             keyboard,
+            accessibility,
             width,
             padding,
             font,
@@ -247,6 +266,8 @@ where
             option_enabled,
             on_option_hovered,
             keyboard,
+            accessibility,
+            accessible_options: &mut state.accessible_options,
             reveal_option: &state.reveal_option,
             font,
             text_size,
@@ -320,6 +341,15 @@ where
     Renderer: text::Renderer + 'a,
     'b: 'a,
 {
+    fn operate(
+        &mut self,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.list.operate(self.tree, layout, renderer, operation);
+    }
+
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         let space_below =
             bounds.height - (self.position.y + self.target_height);
@@ -416,6 +446,13 @@ struct Keyboard<'a, Message> {
     on_close: Box<dyn Fn() -> Option<Message> + 'a>,
 }
 
+struct Accessibility {
+    parent: NodeId,
+    popup: NodeId,
+    first: NodeId,
+    selected: Option<usize>,
+}
+
 struct List<'a, 'b, T, Message, Theme, Renderer>
 where
     Theme: Catalog,
@@ -427,6 +464,8 @@ where
     option_enabled: fn(&T) -> bool,
     on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
     keyboard: Option<Keyboard<'a, Message>>,
+    accessibility: Option<Accessibility>,
+    accessible_options: &'a mut Vec<AccessibleNode>,
     reveal_option: &'a Cell<Option<usize>>,
     padding: Padding,
     text_size: Option<Pixels>,
@@ -519,11 +558,53 @@ where
     Renderer: text::Renderer,
 {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<Option<bool>>()
+        tree::Tag::of::<ListState>()
     }
 
     fn state(&self) -> tree::State {
         tree::State::new(ListState { is_hovered: None })
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let Some(accessibility) = &self.accessibility else {
+            self.accessible_options.clear();
+            return;
+        };
+        let bounds = layout.bounds();
+        let height = self.option_height(renderer);
+        AccessibleNode::new(accessibility.popup, Node::new(Role::MenuListPopup), None)
+            .with_parent(accessibility.parent)
+            .operate(operation, bounds);
+        self.accessible_options.truncate(self.options.len());
+        for (index, option) in self.options.iter().enumerate() {
+            let mut node = Node::new(MENU_OPTION_ROLE);
+            node.set_label(option.to_string());
+            node.set_selected(accessibility.selected == Some(index));
+            if (self.option_enabled)(option) {
+                node.add_action(Action::Click);
+                node.add_action(Action::Focus);
+            } else {
+                node.set_disabled();
+            }
+            let node = AccessibleNode::new(NodeId(accessibility.first.0 + index as u64), node, None)
+                .with_parent(accessibility.popup);
+            match self.accessible_options.get_mut(index) {
+                Some(existing) => existing.update(node),
+                None => self.accessible_options.push(node),
+            }
+            self.accessible_options[index].operate(operation, Rectangle {
+                x: bounds.x,
+                y: bounds.y + height * index as f32,
+                width: bounds.width,
+                height,
+            });
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -570,6 +651,24 @@ where
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
+            && self.accessibility.is_some()
+            && let Some((index, request)) = self.accessible_options
+                .iter_mut().enumerate().find_map(|(index, node)| node.take_action().map(|request| (index, request)))
+            && let Some(option) = self.options.get(index)
+            && (self.option_enabled)(option)
+        {
+            match request.action {
+                Action::Click => shell.publish((self.on_selected)(option.clone())),
+                Action::Focus => {
+                    *self.hovered_option = Some(index);
+                    self.reveal_option.set(Some(index));
+                }
+                _ => {}
+            }
+            shell.request_redraw();
+            shell.capture_event();
+        }
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, repeat, .. }) => {
                 if self.key_pressed(key, *modifiers, *repeat, shell) {

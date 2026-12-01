@@ -1,6 +1,6 @@
 //! Owner-scoped native quick connection window.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -147,6 +147,7 @@ pub enum Message {
 pub(super) struct Dialog {
     focus_scope: iced::widget::Id,
     form_scroll: iced::widget::Id,
+    native_choices: std::cell::RefCell<BTreeMap<String, u64>>,
     protocol_picker: iced::widget::Id,
     emulation_picker: iced::widget::Id,
     saved_picker: iced::widget::Id,
@@ -201,6 +202,7 @@ impl Dialog {
         Self {
             focus_scope: iced::widget::Id::unique(),
             form_scroll: iced::widget::Id::unique(),
+            native_choices: Default::default(),
             protocol_picker: iced::widget::Id::unique(),
             emulation_picker: iced::widget::Id::unique(),
             saved_picker: iced::widget::Id::unique(),
@@ -946,11 +948,16 @@ impl Workspace {
                 });
             }
             Message::TerminalLogFolderPicked(ticket, path) => {
+                let can_focus = logging_available && !dialog.saving;
                 let logging = dialog.logging_form_mut();
+                let focus = logging.folder_picker_return_focus(&ticket, can_focus);
                 if let Some(edit) =
                     logging.finish_folder_picker(&ticket, logging_available, path.as_deref())
                 {
                     logging.update(edit);
+                }
+                if let Some(focus) = focus {
+                    return dialog.focus_widget(focus);
                 }
             }
             Message::Ssh(ssh_dialog::Message::Logging(edit)) => {

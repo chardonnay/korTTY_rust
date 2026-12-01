@@ -11,6 +11,7 @@ pub(crate) const CARD_HEADER_PAD: i32 = 8;
 pub(crate) const CARD_DIVIDER_PAD: i32 = 4;
 pub(crate) const CARD_BODY_PAD: i32 = 6;
 const LABEL_WIDTH: i32 = 210;
+const GROUP_PAD: i32 = 14;
 
 /// An integer point in scene coordinates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -270,6 +271,13 @@ pub(crate) enum Decoration {
     },
 }
 
+struct GroupLane {
+    members: Vec<usize>,
+    start: i32,
+    lines: Vec<String>,
+    source_range: SourceRange,
+}
+
 impl Scene {
     /// Returns the scene bounds, including edge labels and padding.
     pub fn bounds(&self) -> Rect {
@@ -399,23 +407,14 @@ impl Diagram {
             .unwrap_or_default()
             .saturating_add(24)
             .max(MIN_RANK_GAP);
-        let mut ranks_counts = vec![0; self.nodes().len()];
-        for &rank in &ranks {
-            ranks_counts[rank] += 1;
-        }
-        let widest_rank = ranks_counts.iter().copied().max().unwrap_or_default();
-        let mut seen = vec![0; ranks_counts.len()];
+        let (cross_positions, groups, outer) = cross_axis(self, &ranks, cross_size + COLUMN_GAP);
         let nodes: Vec<_> = self
             .nodes()
             .iter()
             .zip(&ranks)
             .zip(node_labels)
-            .map(|((node, &rank), labels)| {
-                let cross_stride = cross_size + COLUMN_GAP;
-                let cross = MARGIN
-                    + (widest_rank - ranks_counts[rank]) * cross_stride / 2
-                    + seen[rank] * cross_stride;
-                seen[rank] += 1;
+            .zip(cross_positions)
+            .map(|(((node, &rank), labels), cross)| {
                 let origin = project(
                     self.direction(),
                     primary_start(rank, primary_size, rank_gap),
@@ -459,7 +458,6 @@ impl Diagram {
                 }
             })
             .collect();
-        let outer = MARGIN + widest_rank * (cross_size + COLUMN_GAP);
         let mut lane = outer;
         let mut routed = HashSet::new();
         let edges: Vec<_> = self
@@ -524,7 +522,119 @@ impl Diagram {
                 }
             })
             .collect();
-        normalize_scene(nodes, edges)
+        let mut decorations = Vec::new();
+        for group in groups {
+            let origin = project(
+                self.direction(),
+                primary_start(0, primary_size, rank_gap),
+                group.start,
+            );
+            let body = group
+                .members
+                .iter()
+                .map(|&index| nodes[index].bounds)
+                .reduce(enclose)
+                .unwrap_or(Rect {
+                    x: origin.x,
+                    y: origin.y,
+                    width: node_width,
+                    height: node_height,
+                });
+            let (width, height) = label_size(&group.lines).unwrap_or_default();
+            let frame = Rect {
+                x: body.x - GROUP_PAD,
+                y: body.y - height - GROUP_PAD * 2,
+                width: body.width + GROUP_PAD * 2,
+                height: body.height + height + GROUP_PAD * 3,
+            };
+            decorations.push(Decoration::Frame(frame));
+            if !group.lines.is_empty() {
+                decorations.push(Decoration::Label {
+                    bounds: Rect {
+                        x: body.x,
+                        y: frame.y + GROUP_PAD,
+                        width,
+                        height,
+                    },
+                    lines: group.lines,
+                    source_range: Some(group.source_range),
+                });
+            }
+        }
+        normalize_scene(nodes, edges, decorations)
+    }
+}
+
+fn cross_axis(diagram: &Diagram, ranks: &[usize], stride: i32) -> (Vec<i32>, Vec<GroupLane>, i32) {
+    let mut groups: Vec<_> = diagram
+        .architecture_groups
+        .iter()
+        .map(|group| GroupLane {
+            members: Vec::new(),
+            start: 0,
+            lines: wrap(&group.label, LABEL_WIDTH),
+            source_range: group.source_range,
+        })
+        .collect();
+    let by_id: HashMap<_, _> = diagram
+        .architecture_groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| (group.id.as_str(), index))
+        .collect();
+    let mut ungrouped = Vec::new();
+    for (index, node) in diagram.nodes().iter().enumerate() {
+        if let Some(group) = node.architecture_group.as_deref() {
+            groups[by_id[group]].members.push(index);
+        } else {
+            ungrouped.push(index);
+        }
+    }
+    let mut positions = vec![0; ranks.len()];
+    let mut cross = MARGIN + place_lane(&ungrouped, ranks, MARGIN, stride, &mut positions) * stride;
+    // Separate lanes keep members of other groups outside each frame.
+    for group in &mut groups {
+        cross += match diagram.direction() {
+            Direction::LeftToRight => {
+                label_size(&group.lines).map_or(0, |(_, h)| h) + GROUP_PAD * 2
+            }
+            Direction::TopToBottom => GROUP_PAD,
+        };
+        group.start = cross;
+        cross += place_lane(&group.members, ranks, cross, stride, &mut positions).max(1) * stride;
+    }
+    (positions, groups, cross)
+}
+
+fn place_lane(
+    members: &[usize],
+    ranks: &[usize],
+    start: i32,
+    stride: i32,
+    positions: &mut [i32],
+) -> i32 {
+    let mut counts = vec![0; ranks.len()];
+    for &node in members {
+        counts[ranks[node]] += 1;
+    }
+    let width = counts.iter().copied().max().unwrap_or_default();
+    let mut seen = vec![0; ranks.len()];
+    for &node in members {
+        let rank = ranks[node];
+        positions[node] = start + (width - counts[rank]) * stride / 2 + seen[rank] * stride;
+        seen[rank] += 1;
+    }
+    width
+}
+
+fn enclose(left: Rect, right: Rect) -> Rect {
+    let x = left.x.min(right.x);
+    let y = left.y.min(right.y);
+    Rect {
+        x,
+        y,
+        width: left.right().max(right.right()) - x,
+        height: left.bottom().max(right.bottom()) - y,
     }
 }
 
@@ -780,7 +890,11 @@ fn wrap_lines(text: &str, max_width: i32, prefer_words: bool) -> Vec<String> {
     result
 }
 
-fn normalize_scene(mut nodes: Vec<SceneNode>, mut edges: Vec<SceneEdge>) -> Scene {
+fn normalize_scene(
+    mut nodes: Vec<SceneNode>,
+    mut edges: Vec<SceneEdge>,
+    mut decorations: Vec<Decoration>,
+) -> Scene {
     let (mut min_x, mut min_y) = (MARGIN, MARGIN);
     let (mut max_x, mut max_y) = (MARGIN, MARGIN);
     let mut include = |x, y| {
@@ -804,6 +918,18 @@ fn normalize_scene(mut nodes: Vec<SceneNode>, mut edges: Vec<SceneEdge>) -> Scen
         for label in edge.multiplicities.iter().flatten() {
             include(label.bounds.x, label.bounds.y);
             include(label.bounds.right(), label.bounds.bottom());
+        }
+    }
+    for decoration in &decorations {
+        match *decoration {
+            Decoration::Frame(bounds) | Decoration::Label { bounds, .. } => {
+                include(bounds.x, bounds.y);
+                include(bounds.right(), bounds.bottom());
+            }
+            Decoration::Line { start, end } => {
+                include(start.x, start.y);
+                include(end.x, end.y);
+            }
         }
     }
     let (dx, dy) = (MARGIN - min_x, MARGIN - min_y);
@@ -830,6 +956,20 @@ fn normalize_scene(mut nodes: Vec<SceneNode>, mut edges: Vec<SceneEdge>) -> Scen
                 label.bounds.y += dy;
             }
         }
+        for decoration in &mut decorations {
+            match decoration {
+                Decoration::Frame(bounds) | Decoration::Label { bounds, .. } => {
+                    bounds.x += dx;
+                    bounds.y += dy;
+                }
+                Decoration::Line { start, end } => {
+                    start.x += dx;
+                    start.y += dy;
+                    end.x += dx;
+                    end.y += dy;
+                }
+            }
+        }
     }
     Scene {
         bounds: Rect {
@@ -840,6 +980,60 @@ fn normalize_scene(mut nodes: Vec<SceneNode>, mut edges: Vec<SceneEdge>) -> Scen
         },
         nodes,
         edges,
-        decorations: Vec::new(),
+        decorations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn architecture_frames_separate_members_in_both_directions() {
+        let mut diagram = crate::parse_mermaid(concat!(
+            "architecture-beta\n",
+            "group api(cloud)[API]\n",
+            "group worker(server)[Worker]\n",
+            "group empty[Reserve]\n",
+            "service web(server)[Web] in api\n",
+            "service db(database)[Database] in api\n",
+            "junction hub in worker\n",
+            "service local(server)[Local]\n",
+            "web:R --> L:db\n",
+            "db:R --> L:hub\n",
+        ))
+        .unwrap();
+        for direction in [Direction::LeftToRight, Direction::TopToBottom] {
+            diagram.set_direction(direction);
+            let scene = diagram.layout();
+            let frames: Vec<_> = scene
+                .decorations
+                .iter()
+                .filter_map(|entry| match entry {
+                    Decoration::Frame(bounds) => Some(*bounds),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(frames.len(), 3);
+            for (index, frame) in frames.into_iter().enumerate() {
+                assert!(scene.bounds().contains(Point {
+                    x: frame.right(),
+                    y: frame.bottom()
+                }));
+                let inner: Vec<_> = scene
+                    .nodes()
+                    .iter()
+                    .filter_map(|node| {
+                        let bounds = node.bounds();
+                        (frame.x < bounds.right()
+                            && frame.right() > bounds.x
+                            && frame.y < bounds.bottom()
+                            && frame.bottom() > bounds.y)
+                            .then_some(node.id())
+                    })
+                    .collect();
+                assert_eq!(inner, [&["web", "db"][..], &["hub"][..], &[][..]][index]);
+            }
+        }
     }
 }

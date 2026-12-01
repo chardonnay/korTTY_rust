@@ -117,6 +117,7 @@ impl Actor {
         terminal: &mut Terminal,
         command: Command,
         prompt: Option<u64>,
+        input_enabled: &AtomicBool,
     ) {
         match command {
             Command::Attach {
@@ -131,12 +132,14 @@ impl Actor {
                 if result.is_ok() {
                     self.bind_existing_prompt(prompt);
                 }
+                input_enabled.store(self.captures_input(), Ordering::Release);
                 let _ = reply.try_send(result);
             }
             Command::Detach { id, reply } => {
                 if self.active.as_ref().is_some_and(|active| active.id == id) {
                     self.stop(terminal);
                 }
+                input_enabled.store(self.captures_input(), Ordering::Release);
                 let _ = reply.try_send(());
             }
         }
@@ -212,7 +215,7 @@ impl Actor {
         Ok(())
     }
 
-    pub(super) fn captures_input(&self) -> bool {
+    fn captures_input(&self) -> bool {
         self.active
             .as_ref()
             .is_some_and(|active| active.input.is_some())

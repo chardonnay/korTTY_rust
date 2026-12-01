@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use iced::futures::{StreamExt as _, executor::block_on};
 
 #[cfg(unix)]

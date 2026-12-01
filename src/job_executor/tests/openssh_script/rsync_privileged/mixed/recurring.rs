@@ -787,7 +787,7 @@ impl<'a> Recurring<'a> {
                 &policy.server_access,
                 |_, _, _| Err("unexpected credential"),
             );
-            batch::run(&request, None, &policy, saved, Ok(None), trust)
+            batch::run(&request, None, None, &policy, saved, Ok(None), trust)
         };
         runtime.update_runtime_at(Message::Finished(result.clone()), finished_at);
         result

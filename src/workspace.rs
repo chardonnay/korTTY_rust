@@ -10,8 +10,8 @@ use iced::event::{self, Status as EventStatus};
 use iced::futures::{StreamExt, stream::BoxStream};
 use iced::keyboard::{self, Key, Location, Modifiers, key::Named};
 use iced::widget::{
-    Column, button, checkbox, column, container, pane_grid, pick_list, row, scrollable, space,
-    text, text_input, tooltip,
+    button, checkbox, column, container, pane_grid, pick_list, row, scrollable, space, text,
+    text_input, tooltip,
 };
 use iced::{Alignment, Element, Event, Length, Size, Subscription, Task, window};
 use kortty_ibm::{DeviceName5250, Plaintext};
@@ -1585,7 +1585,23 @@ impl Workspace {
         let terminal_notifications_before = self.window_settings.terminal_notifications.clone();
         let terminal_notifications_enabled_before = self.terminal_notifications_enabled();
         let was_exiting = self.exiting;
+        let running_web_before = self.running_web_stamp();
+        let explicit_web_action = matches!(
+            &message,
+            Message::Scheduler(
+                _,
+                scheduler_window::Message::Run(_) | scheduler_window::Message::Confirm
+            )
+        ) || matches!(&message, Message::ScheduledFiringWeb(event) if event.is_review_action());
         let task = self.update_message(message);
+        let task = self
+            .focus_changed_running_web(running_web_before.as_deref(), explicit_web_action)
+            .chain(task);
+        let task = if let Some(id) = opened {
+            self.focus_opened_running_web(id).chain(task)
+        } else {
+            task
+        };
         #[cfg(target_os = "linux")]
         self.revalidate_wayland_file_drops();
         self.revalidate_terminal_uploads();
@@ -1730,7 +1746,7 @@ impl Workspace {
         if self.exiting && !matches!(message, Message::ExitReady) {
             return Task::none();
         }
-        if self.scheduler_draining
+        if (self.scheduler_draining || self.exit_placement_pending)
             && !matches!(
                 message,
                 Message::ExitReady
@@ -1960,6 +1976,9 @@ impl Workspace {
                 if let Some((mode, placement)) = inspected {
                     self.capture_final_main_placement(id, mode, placement);
                 }
+                if let Some(task) = self.resume_hosted_window_close(id) {
+                    return task;
+                }
                 return self.close_window_with_placement(id, user, true);
             }
             Message::ExitPlacementChecked(inspected) => {
@@ -1988,13 +2007,20 @@ impl Workspace {
                 self.remove_coding_agent_alias_dialogs(id);
                 self.journal_summary_progress_closed(id);
                 self.ai_manager_child_closed(id);
-                self.scheduler_target_closed(id);
+                let scheduler_targets = self.scheduler_target_closed(id);
                 let placed = self.finish_placed_dialog_closed(id);
                 let manager = self.connection_window_closed(id).unwrap_or_else(Task::none);
                 let memory = self.connection_memory_closed(id);
                 let teamwork = self.resume_teamwork_after_vault(id);
                 let control = self.resume_control_ssh_after_vault(id);
-                return Task::batch([placed, manager, memory, teamwork, control]);
+                return Task::batch([
+                    placed,
+                    manager,
+                    memory,
+                    teamwork,
+                    control,
+                    scheduler_targets,
+                ]);
             }
             Message::SaveLastWindow => return self.lifecycle.save_if_due(),
             Message::WindowPlacementPoll(id, request) => {
@@ -2930,7 +2956,10 @@ impl Workspace {
         (id, task)
     }
 
-    fn open_diagram(&mut self, script: Option<(&str, bool)>) -> Task<Message> {
+    fn open_diagram(
+        &mut self,
+        source: Option<(&str, diagram_window::SourceMode, bool)>,
+    ) -> Task<Message> {
         let size = Size::new(1050.0, 660.0);
         let (id, opened) = self.open_placed_dialog(
             dialog_placement::Kind::Diagram,
@@ -2942,10 +2971,11 @@ impl Workspace {
             },
         );
         let ai_allowed = self.ai_features_enabled();
-        let (mut diagram, render_locally) = match script {
-            Some((source, render)) => {
-                (DiagramWindow::with_script(size, ai_allowed, source), render)
-            }
+        let (mut diagram, render_locally) = match source {
+            Some((source, mode, render)) => (
+                DiagramWindow::with_source(size, ai_allowed, source, mode),
+                render,
+            ),
             None => (DiagramWindow::new(size, ai_allowed), false),
         };
         diagram.configure_ai(ai_allowed, self.ai_configuration());
@@ -4853,63 +4883,76 @@ impl Workspace {
         user: bool,
         inspected: bool,
     ) -> Task<Message> {
+        if let Some(task) = self.defer_window_close(id) {
+            return task;
+        }
+        if let Some(task) = self.guard_hosted_window_close(id, user, inspected) {
+            return task;
+        }
+        if !inspected && let Some(task) = self.inspect_closing_main_window(id, user) {
+            return task;
+        }
+        self.finish_window_close(id, user)
+    }
+
+    fn defer_window_close(&mut self, id: window::Id) -> Option<Task<Message>> {
         if let Some(close) = self.close_terminal_agent(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_ai_manager_child(id) {
-            return close;
+            return Some(close);
         }
         if self.main_placement_closing.contains(&id) {
-            return Task::none();
+            return Some(Task::none());
         }
         if self
             .diagrams
             .get(&id)
             .is_some_and(DiagramWindow::snippet_saving)
         {
-            return Task::none();
+            return Some(Task::none());
         }
         if let Some(manager) = self.connection_manager_for_owner(id) {
-            return self.focus_connection_manager(manager);
+            return Some(self.focus_connection_manager(manager));
         }
         if let Some(close) = self.close_connection_editor(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_connection_import(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_connection_export(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_os_badge_manager(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_manual(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_about(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_journal_edit(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_journal_summary_progress(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_ascii_art(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_terminal_effects(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_highlight(id, false) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_saved_chats(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_native_recording_manager(id) {
-            return close;
+            return Some(close);
         }
         if let Some(dialog) = self
             .openpgp_dialog_for_owner(id)
@@ -4918,79 +4961,88 @@ impl Workspace {
             .or_else(|| self.vault_unlock_for_owner(id))
             .or_else(|| self.teamwork_settings_for_owner(id))
         {
-            return window::gain_focus(dialog);
+            return Some(window::gain_focus(dialog));
         }
         if self.is_openpgp_standalone(id) {
-            return self.request_openpgp_close(id);
+            return Some(self.request_openpgp_close(id));
         }
         if let Some(task) = self.guard_native_ai_manager_close(id) {
-            return task;
+            return Some(task);
         }
         if let Some(task) = self.guard_native_logfile_close(id) {
-            return task;
+            return Some(task);
         }
         if let Some(close) = self.close_associated_logfile(id) {
-            return close;
+            return Some(close);
         }
         if let Some(task) = self.guard_native_journal_close(id) {
-            return task;
-        }
-        if let Some(task) = self.guard_hosted_window_close(id, user) {
-            return task;
+            return Some(task);
         }
         self.palette.dismiss(id);
         self.dismiss_terminal_context(id);
         if let Some(close) = self.close_rename_dialog(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_coding_agent_alias_dialog(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_tab_journal_note(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.cancel_close_all_dialog(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.cancel_remote_dialog(id) {
-            return close;
+            return Some(close);
         }
         if self.link_confirmation_title(id).is_some() {
-            return self.update_terminal_link(id, terminal_link_dialog::Message::Decide(false));
+            return Some(
+                self.update_terminal_link(id, terminal_link_dialog::Message::Decide(false)),
+            );
         }
         if let Some(close) = self.close_shell_integration(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_quick_connect(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_known_hosts(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_ssh_keys(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_session_process_window(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_backup(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_settings(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_teamwork_settings(id) {
-            return close;
+            return Some(close);
         }
         if let Some(close) = self.close_environment(id) {
-            return close;
+            return Some(close);
         }
-        if !inspected && self.needs_final_main_placement(id) {
-            self.main_placement_closing.insert(id);
-            return window_lifecycle::inspect_placement(id)
+        None
+    }
+
+    fn inspect_closing_main_window(&mut self, id: window::Id, user: bool) -> Option<Task<Message>> {
+        if !self.needs_final_main_placement(id) {
+            return None;
+        }
+        self.main_placement_closing.insert(id);
+        Some(
+            window_lifecycle::inspect_placement(id)
                 .collect()
-                .map(move |mut results| Message::MainPlacementClosing(id, user, results.pop()));
-        }
+                .map(move |mut results| Message::MainPlacementClosing(id, user, results.pop())),
+        )
+    }
+
+    fn finish_window_close(&mut self, id: window::Id, user: bool) -> Task<Message> {
         self.chrome.window_closed(id);
         let settings_dialog = self.settings.owner_closed(id);
         if self.is_snippet_window(id) {
@@ -5047,6 +5099,7 @@ impl Workspace {
         }
         self.flush_journal_dock_resize(id);
         self.flush_coding_agent_dock_resize(id);
+        let mut hosted_closes = Vec::new();
         if let Some(window) = self.windows.remove(&id) {
             #[cfg(target_os = "linux")]
             self.wayland_file_drop.forget(id);
@@ -5080,8 +5133,12 @@ impl Workspace {
                 .capture(&window, self.window_settings.startup, true);
             self.lifecycle.flush();
             for entry in window.tabs {
-                let TabEntry::Terminal(mut tab) = entry else {
-                    continue;
+                let mut tab = match entry {
+                    TabEntry::Terminal(tab) => tab,
+                    TabEntry::Tool(tool) => {
+                        hosted_closes.push(self.remove_hosted_tool(tool));
+                        continue;
+                    }
                 };
                 self.remove_tab_journal(tab.id);
                 self.dispose_remote_dock(&mut tab);
@@ -5097,6 +5154,7 @@ impl Workspace {
         let close_owner = self.close_placed_dialogs_for_owner_shutdown(id, owner_close);
         let close = Task::batch([
             close_owner,
+            Task::batch(hosted_closes),
             self.close_ssh_keys_owner(id),
             self.close_backup_owner(id),
             self.close_shell_integration_owner(id),
@@ -5278,27 +5336,38 @@ impl Workspace {
             .map(|(_, id, streams)| (id, streams))
     }
 
-    fn continue_quit(&mut self, approved: QuitTerminalApprovals) -> Task<Message> {
+    fn continue_quit(&mut self, mut approved: QuitTerminalApprovals) -> Task<Message> {
+        if let Some(task) = self.defer_quit(&mut approved) {
+            return task;
+        }
+        if let Some(task) = self.guard_hosted_quit(approved) {
+            return task;
+        }
+        self.begin_quit()
+    }
+
+    fn defer_quit(&mut self, approved: &mut QuitTerminalApprovals) -> Option<Task<Message>> {
         if self.exiting || self.scheduler_draining || self.exit_placement_pending {
-            return Task::none();
+            return Some(Task::none());
         }
         if let Some(id) = self.terminal_agents.running_window() {
             let cancelled = self.cancel_terminal_agent_activity(id);
             window_lifecycle::reply_to_native_quit(false);
-            return Task::batch([cancelled, self.focus_agent_surface(id, None)]);
+            return Some(Task::batch([cancelled, self.focus_agent_surface(id, None)]));
         }
         if let Some(task) = self.request_highlight_quit() {
-            return task;
+            return Some(task);
         }
         if let Some(id) = self.snippet_diagram_pending_window() {
             window_lifecycle::reply_to_native_quit(false);
-            return self
-                .focus_hosted_tool(id)
-                .unwrap_or_else(|| window::gain_focus(id));
+            return Some(
+                self.focus_hosted_tool(id)
+                    .unwrap_or_else(|| window::gain_focus(id)),
+            );
         }
         if let Some(task) = self.guard_teamwork_settings_quit() {
             window_lifecycle::reply_to_native_quit(false);
-            return task;
+            return Some(task);
         }
         if let Some(dialog) = self
             .connection_import_saving()
@@ -5306,7 +5375,7 @@ impl Workspace {
             .or_else(|| self.os_badge_manager_saving())
         {
             window_lifecycle::reply_to_native_quit(false);
-            return window::gain_focus(dialog);
+            return Some(window::gain_focus(dialog));
         }
         if let Some(id) = self
             .windows
@@ -5318,33 +5387,33 @@ impl Workspace {
             })
         {
             window_lifecycle::reply_to_native_quit(false);
-            return window::gain_focus(id);
+            return Some(window::gain_focus(id));
         }
         if let Some((_, id)) = self.settings.logging_preparing() {
             window_lifecycle::reply_to_native_quit(false);
-            return window::gain_focus(id);
+            return Some(window::gain_focus(id));
         }
         if let Some(task) = self.request_openpgp_quit() {
-            return task;
+            return Some(task);
         }
         for (id, editor) in &mut self.editors {
             if !editor.may_close() && !editor.request_close() {
                 self.quit_waiting_for = Some(*id);
-                return window::gain_focus(*id);
+                return Some(window::gain_focus(*id));
             }
         }
         self.quit_waiting_for = None;
         if let Some(task) = self.request_ssh_keys_quit() {
-            return task;
+            return Some(task);
         }
         if let Some(task) = self.request_backup_quit() {
-            return task;
+            return Some(task);
         }
         if let Some(task) = self.request_profile_quit() {
-            return task;
+            return Some(task);
         }
         if let Some(task) = self.request_toolbar_quit() {
-            return task;
+            return Some(task);
         }
         if let Some((&id, state)) = self.sftp.iter_mut().find(|(id, state)| {
             !self.project_files.contains_key(*id)
@@ -5352,13 +5421,13 @@ impl Workspace {
         }) {
             state.request_close();
             self.quit_sftp_waiting = Some(id);
-            return window::gain_focus(id);
+            return Some(window::gain_focus(id));
         }
         self.quit_sftp_waiting = None;
-        if let Some((owner, streams)) = self.next_quit_terminal_review(&approved) {
+        if let Some((owner, streams)) = self.next_quit_terminal_review(approved) {
             if let Some((dialog, _)) = self.owner_dialog(owner) {
                 window_lifecycle::reply_to_native_quit(false);
-                return window::gain_focus(dialog);
+                return Some(window::gain_focus(dialog));
             }
             let request = self.allocate();
             if let Some(window) = self.windows.get_mut(&owner) {
@@ -5369,15 +5438,17 @@ impl Workspace {
                 owner,
                 request,
                 streams,
-                approved,
+                approved: std::mem::take(approved),
             });
-            return self
-                .order_modeless_dialogs(owner, false)
-                .chain(window::gain_focus(owner));
+            return Some(
+                self.order_modeless_dialogs(owner, false)
+                    .chain(window::gain_focus(owner)),
+            );
         }
-        if let Some(task) = self.guard_hosted_quit(approved) {
-            return task;
-        }
+        None
+    }
+
+    fn begin_quit(&mut self) -> Task<Message> {
         for window in self.windows.values_mut() {
             window.pending_ssh = None;
         }
@@ -6664,9 +6735,10 @@ impl Workspace {
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
         if self.hosted_close_prompt(id).is_none()
             && !self.toolbar_customization_open(id)
-            && self
-                .active_hosted_tab(id)
-                .is_some_and(|tool| self.project_file_is_editor(tool.instance))
+            && self.active_hosted_tab(id).is_some_and(|tool| {
+                tool.kind == tool_tabs::Kind::Scheduler
+                    || self.project_file_is_editor(tool.instance)
+            })
         {
             return iced::widget::responsive(move |size| {
                 self.view_window_sized(id, size.height < 560.0)
@@ -6676,7 +6748,7 @@ impl Workspace {
         self.view_window_sized(id, false)
     }
 
-    fn view_window_sized(&self, id: window::Id, compact_editor: bool) -> Element<'_, Message> {
+    fn view_window_sized(&self, id: window::Id, compact_tool: bool) -> Element<'_, Message> {
         if let Some(view) = self.scheduler_target_view(id) {
             return view;
         }
@@ -7142,9 +7214,11 @@ impl Workspace {
             );
         }
         let drop_target = self.tab_drag.hover() == Some(id);
-        let mut frame = Column::new();
-        if compact_editor {
-            frame = frame.push(
+        // Keep the content at the same child index when the chrome changes size.
+        // This preserves the active tool's keyboard focus across a resize.
+        let empty = || space::vertical().height(0).into();
+        let (toolbar, menu) = if compact_tool {
+            (
                 container(
                     button(text("Commands…").size(13))
                         .padding([2, 6])
@@ -7156,14 +7230,16 @@ impl Workspace {
                                 ))),
                         ),
                 )
-                .padding([2, 7]),
-            );
+                .padding([2, 7])
+                .into(),
+                empty(),
+            )
         } else if !editor_close_review {
-            frame = frame
-                .push(self.icon_toolbar(id))
-                .push(self.menu_bar(id, window));
-        }
-        frame = frame.push(content);
+            (self.icon_toolbar(id), self.menu_bar(id, window))
+        } else {
+            (empty(), empty())
+        };
+        let frame = iced::widget::Column::from_vec(vec![toolbar, menu, content.into()]);
         container(frame.width(Length::Fill).height(Length::Fill))
             .style(move |theme: &iced::Theme| {
                 let style = container::Style::default();

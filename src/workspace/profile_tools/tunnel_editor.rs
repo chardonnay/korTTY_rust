@@ -8,6 +8,7 @@ use super::{Message, Workspace};
 pub(super) struct Window {
     pub(super) id: window::Id,
     editor: Editor,
+    request: Request,
     closing: bool,
 }
 
@@ -76,12 +77,32 @@ impl Workspace {
             .tunnel = Some(Window {
             id,
             editor,
+            request,
             closing: false,
         });
         open.chain(Task::done(Message::ConnectionTunnelEditor(
             id,
             Event::FocusFirst,
         )))
+    }
+
+    pub(super) fn tunnel_editor_closed(&mut self, manager_id: window::Id) -> Task<Message> {
+        let manager = self
+            .connection_managers
+            .get_mut(&manager_id)
+            .expect("current manager");
+        let Some(tunnel) = manager.tunnel.take() else {
+            return Task::none();
+        };
+        let Some(owner) = manager.editor.filter(|_| {
+            tunnel.closing && !manager.closing && !manager.editor_closing && !self.exiting
+        }) else {
+            return Task::none();
+        };
+        manager
+            .window
+            .focus_tunnel_opener(&tunnel.editor, tunnel.request)
+            .map(move |message| Message::ConnectionEditor(owner, message))
     }
 
     pub(super) fn tunnel_editor_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
@@ -116,12 +137,6 @@ impl Workspace {
                 return tunnel
                     .editor
                     .focus_first()
-                    .map(move |event| Message::ConnectionTunnelEditor(id, event));
-            }
-            Event::Traverse(backwards) => {
-                return tunnel
-                    .editor
-                    .traverse(backwards)
                     .map(move |event| Message::ConnectionTunnelEditor(id, event));
             }
             Event::Change(edit) => {

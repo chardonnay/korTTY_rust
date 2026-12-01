@@ -43,12 +43,7 @@ fn raw_streams_and_keys_match_the_pinned_petscii_core() {
 
     for line in STREAMS.lines() {
         let (name, hex) = line.split_once('\t').unwrap();
-        let (pairs, remaining) = hex.as_bytes().as_chunks::<2>();
-        assert!(remaining.is_empty(), "{name} has incomplete hex");
-        let bytes = pairs
-            .iter()
-            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-            .collect::<Vec<_>>();
+        let bytes = decode_hex(hex);
         let marker = format!("[{name}]\n");
         let (_, remainder) = expected.split_once(&marker).unwrap();
         let snapshot = remainder
@@ -67,6 +62,74 @@ fn raw_streams_and_keys_match_the_pinned_petscii_core() {
             );
         }
     }
+}
+
+#[test]
+fn resizing_keeps_petscii_text_in_the_grid_and_scrollback() {
+    let streams = include_str!("fixtures/petscii/resize.tsv");
+    let expected = include_str!("fixtures/petscii/resize.expected.txt");
+    for stream in streams.lines() {
+        let [name, columns, rows, new_columns, new_rows, before, after] =
+            <[_; 7]>::try_from(stream.split('\t').collect::<Vec<_>>()).unwrap();
+        let (columns, rows) = (columns.parse().unwrap(), rows.parse().unwrap());
+        let (new_columns, new_rows) = (new_columns.parse().unwrap(), new_rows.parse().unwrap());
+        let (before, after) = (decode_hex(before), decode_hex(after));
+        let mark = format!("[{name}]\n");
+        let remainder = expected.split_once(&mark).unwrap().1;
+        let expected = remainder
+            .split_once("\n[")
+            .map_or(remainder, |(case, _)| case);
+        for chunk_size in [1, 7, before.len().max(after.len())] {
+            let mut terminal = Terminal::with_profile(columns, rows, TerminalProfile::Petscii);
+            for chunk in before.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            terminal.resize(new_columns, new_rows);
+            for chunk in after.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            let screen = terminal.snapshot();
+            let history = (0..screen.scrollback_lines)
+                .map(|row| {
+                    terminal
+                        .history_line(row)
+                        .unwrap()
+                        .iter()
+                        .map(|cell| {
+                            if cell.text.is_empty() {
+                                " "
+                            } else {
+                                cell.text.as_str()
+                            }
+                        })
+                        .collect::<String>()
+                        .trim_end_matches(' ')
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join("|");
+            let actual = format!(
+                "size={}x{}\n{}history-text=[{history}]",
+                screen.columns,
+                screen.rows,
+                capture(&mut terminal)
+            );
+            assert_eq!(
+                actual,
+                expected.trim_end_matches('\n'),
+                "{name}, {chunk_size}-byte chunks"
+            );
+        }
+    }
+}
+
+fn decode_hex(hex: &str) -> Vec<u8> {
+    let (pairs, remaining) = hex.as_bytes().as_chunks::<2>();
+    assert!(remaining.is_empty(), "incomplete hex: {hex}");
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
 }
 
 fn capture(terminal: &mut Terminal) -> String {
