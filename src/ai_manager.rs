@@ -2984,12 +2984,14 @@ impl Dialog {
         self.refresh_focus.invalidate_intent();
         self.inventory_focus.invalidate_intent();
         self.repair_focus.invalidate_intent();
-        let profile_wizard = self.page == Page::Profiles && self.profile_wizard_open();
-        if !(matches!(
+        if !matches!(
             self.page,
-            Page::General | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
-        ) || profile_wizard)
-            || self.setup.is_some()
+            Page::General
+                | Page::Profiles
+                | Page::LocalModels
+                | Page::LocalPreferences
+                | Page::Knowledge
+        ) || self.setup.is_some()
             || (!self.search.is_empty() && self.close_token.is_none())
             || (self.close_token.is_none()
                 && (self.runtime_review_title().is_some()
@@ -3008,12 +3010,10 @@ impl Dialog {
             cycle
         };
         Some(
-            if profile_wizard
-                || matches!(
-                    self.page,
-                    Page::LocalModels | Page::LocalPreferences | Page::Knowledge
-                )
-            {
+            if matches!(
+                self.page,
+                Page::Profiles | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
+            ) {
                 cycle.chain(dialog_design::scroll::reveal_focused(
                     self.revealed.content_scope.clone(),
                     self.revealed.viewport.clone(),
@@ -4500,6 +4500,9 @@ impl Dialog {
             search::Target::Setting(search::Setting::Profile(
                 search::ProfileSetting::CloudProvider,
             )) => self.editable() && self.profile_form_lock().is_none(),
+            search::Target::Setting(search::Setting::Profile(search::ProfileSetting::Vision)) => {
+                self.profiles.can_reveal_profile_vision()
+            }
             search::Target::Setting(search::Setting::Profile(search::ProfileSetting::Web(
                 setting,
             ))) => self.profiles.can_reveal_web_setting(setting),

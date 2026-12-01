@@ -1731,13 +1731,13 @@ impl ProfileSetting {
             ) || profile.searchable_cli_setting(self);
         }
         match self {
-            Self::Endpoint | Self::Trust | Self::Credential | Self::ModelMode | Self::Vision => {
+            Self::Endpoint | Self::Trust | Self::Credential | Self::ModelMode => {
                 !profile.is_managed()
             }
             Self::AvailableModels => !profile.is_managed() && profile.supports_model_discovery(),
-            Self::Model => {
-                !profile.is_managed() && profile.model_mode == profiles::ModelMode::Manual
-            }
+            Self::Model => profile.shows_model_identifier(),
+            Self::Reasoning => !profile.uses_server_default_model(),
+            Self::Vision => true,
             Self::ManagedModel => profile.is_managed(),
             Self::CloudProvider => profile.has_cloud_provider_presets(),
             Self::ReviewedAgentHttps => profile.remote_protocol().is_some(),

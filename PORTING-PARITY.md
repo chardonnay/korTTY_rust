@@ -37551,3 +37551,80 @@ Fedora passed all 155 Settings tests using the signed distribution LLD
 packages. Both machines removed the private profiles and development
 build artifacts.
 [Fedora build and tests](target/verification/20261201-security-keyboard/fedora-build-and-tests.log) · [Fedora cleanup](target/verification/20261201-security-keyboard/fedora-cleanup.log) · [Mac cleanup](target/verification/20261201-security-keyboard/mac-cleanup.log)
+
+## December 1 AI Manager model controls and profile keyboard focus
+
+The Java v2.26.0 form uses the active connection and endpoint to decide
+which selection modes and refresh actions it offers. The Rust form and
+its update handler now share the model-mode rules. Exact Anthropic
+Messages routes show Manual. Exact OpenAI completion routes offer Manual
+and Server default. A canonical LM Studio route offers Automatic,
+including the optional preferred model identifier. If an endpoint edit
+leaves the saved mode unavailable, the form shows a prompt to choose a
+mode or review the endpoint. The draft keeps its preference during this
+review.
+[Java AI Manager model controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/AiManagerDialog.java#L1394) · [Rust profile form](src/ai_manager/profiles/view.rs)
+
+Finding Available models focuses the chooser when it has choices and
+Load models while the editable list is empty. The search also reaches the
+preferred model identifier for LM Studio Automatic. Server default hides
+the reasoning field from both the form and search. A registered managed
+model offers a Vision result when its inventory entry supports it.
+On an incompatible host, a saved Apple MLX profile shows its model
+selection and refresh state as read-only and explains which host is
+required.
+
+The first native pass showed that Tab was routed for the profile wizard
+while the ordinary Profiles page lacked a focus cycle. Tab and Shift+Tab
+now use the same scoped traversal in both forms. The ordinary profile
+footer offers keyboard Save. A widget regression verifies the cycle
+from Test connection through Delete to Save without dispatching
+a connection test.
+[Earlier Tab behavior](target/verification/20261201-ai-profile-form/mac-baseline-tab-stays-on-test.png)
+
+### Apple Silicon
+
+The checksum-verified Java application produced paired Connection and
+Model & capabilities captures at 1123 × 760 in Normal and 983 × 640
+in Primer Light. The Rust form keeps model mode and identifier in
+separate rows. The light header, list selection and some button styling
+still differ from the tagged Java form.
+
+At 760 × 480, search reached the empty Available models row and focused
+Load models. Enter sent one explicit request to the private OpenAI-
+compatible test server. The chooser listed two models. End and Enter
+selected `fixture-zulu`. Two Tabs moved from Test connection through
+Delete to Save. Enter saved the selected model, and a fresh process
+reopened it. The earlier discarded draft left `fixture-alpha` on disk.
+The same footer was reachable at 160% scale. Exact Anthropic and
+exact OpenAI fixtures displayed their respective Model selection modes.
+
+The reference and native fixtures used private loopback endpoints.
+The existing canonical LM Studio preview fetched its capability metadata
+on the Model page. The manual loopback profile sent its model-list request
+on the explicit Load action.
+[Java model form](target/verification/20261201-ai-profile-form/mac-java-atlantafx-primer-light-model.png) · [Rust model form](target/verification/20261201-ai-profile-form/mac-rust-light-model.png) · [Load focus](target/verification/20261201-ai-profile-form/mac-final-load-focused.png) · [Save focus](target/verification/20261201-ai-profile-form/mac-final-save-focused.png) · [Saved model after restart](target/verification/20261201-ai-profile-form/mac-final-restart.png) · [160% Save focus](target/verification/20261201-ai-profile-form/mac-final-scaled-save.png) · [Loopback requests](target/verification/20261201-ai-profile-form/mac-loopback-requests.log)
+
+The profile-focus revision passed 589 AI Manager tests, with 12 ignored.
+The final change uses the active wizard profile to determine whether
+search offers Vision. Formatting, strict application Clippy and all 12
+focused profile keyboard tests passed with that change. The Mac removed
+the private run directories and development build artifacts.
+[AI Manager suite](target/verification/20261201-ai-profile-form/mac-final-build-and-tests.log) · [Final formatted source, Clippy and focused tests](target/verification/20261201-ai-profile-form/mac-wizard-search-verification.log) · [Cleanup](target/verification/20261201-ai-profile-form/mac-cleanup.log)
+
+### Fedora ARM64
+
+The Fedora X11 Java reference and Rust snapshots used the same two
+client sizes as Apple Silicon. Both 760 × 480 native Rust clients focused
+Load models through search, sent one explicit model-list request,
+selected `fixture-zulu`, and saved it through the two-Tab footer path.
+Fresh processes reopened the saved identifier on X11 and Wayland.
+Both backends showed the saved MLX profile with the inactive refresh
+control and an Apple Silicon requirement.
+[Java X11 model form](target/verification/20261201-ai-profile-form/fedora-java-atlantafx-primer-light-model.png) · [Rust X11 model form](target/verification/20261201-ai-profile-form/fedora-rust-light-model.png) · [X11 Save focus](target/verification/20261201-ai-profile-form/x11-final-save-focused.png) · [Wayland restart](target/verification/20261201-ai-profile-form/wayland-final-restart.png) · [Wayland MLX status](target/verification/20261201-ai-profile-form/wayland-mlx-unavailable.png) · [Native results](target/verification/20261201-ai-profile-form/fedora-native-results.json)
+
+The paired previews and compact workflows used the profile-focus revision.
+Fedora passed 588 AI Manager tests with the final wizard search change,
+with 10 ignored. The source hashes match the final Mac check.
+The private run directory, test mounts and development artifacts were removed.
+[Final Fedora AI Manager suite](target/verification/20261201-ai-profile-form/fedora-final-build-and-tests.log) · [Source hashes](target/verification/20261201-ai-profile-form/exact-source-revision.log) · [Cleanup](target/verification/20261201-ai-profile-form/fedora-cleanup.log)

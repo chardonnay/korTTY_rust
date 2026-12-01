@@ -23,14 +23,15 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, SFTP presentation and validation, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light on Apple Silicon and Fedora X11. The compact error and recovery flows passed on Apple Silicon, X11 and Wayland. [SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation) |
 | December 1, Window settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light. The compact client passed encrypted output stepping, range validation, Save, restart and Cancel on Apple Silicon, Fedora X11 and Fedora Wayland. [Window settings](PORTING-PARITY.md#december-1-window-settings) |
 | December 1, Security and Keyboard settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact clients verified Java security adoption, focus-scoped shortcut recording, conflict handling and activation after restart on Apple Silicon, Fedora X11 and Wayland. [Security and Keyboard settings](PORTING-PARITY.md#december-1-security-and-keyboard-settings) |
+| December 1, AI Manager model controls, Apple Silicon and Fedora ARM64 | The compact clients verified model discovery, keyboard Save and restart on Apple Silicon, X11 and Wayland. The Mac passed 589 AI Manager tests on the profile-focus revision, then all 12 focused tests and strict application Clippy with the final wizard search change. Fedora passed 588 AI Manager tests with that final change. [Model controls and focus](PORTING-PARITY.md#december-1-ai-manager-model-controls-and-profile-keyboard-focus) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
 Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
 
-The next desktop comparison covers the conditional AI Manager controls,
-including the backend and model selectors, installed runtime states and
-the actions that become available after a connection or provider is set.
+Continue the conditional AI Manager comparison with the installed runtime,
+repair and provider result states. The model-mode and keyboard changes
+are recorded in the [AI Manager verification](PORTING-PARITY.md#december-1-ai-manager-model-controls-and-profile-keyboard-focus).
 
 <a id="confirmed-implementation-work"></a>
 
@@ -4180,7 +4181,14 @@ the Manager on macOS and Linux at the Java reference scale.
 The AI Manager now uses the Java window size, a search overlay, underlined
 primary tabs and General subpages. The profile form retains its four
 sections without a selection, and the empty and editable forms share
-field alignment. Budget & usage contains the tokenizer, quota, warning
+field alignment. Endpoint capabilities determine the model modes and
+discovery offered by the form and search. Tab traverses the ordinary
+profile form as well as the wizard. The selected model can be saved
+from the keyboard. Continue the light header, list selection and button
+comparison and the conditional runtime and provider-result cases.
+[Model controls and focus record](PORTING-PARITY.md#december-1-ai-manager-model-controls-and-profile-keyboard-focus)
+
+Budget & usage contains the tokenizer, quota, warning
 thresholds, reset and prices. Local AI separates
 profile roles, runtime settings and Hugging Face access. Local Models
 starts with runtime and GGUF inventories. Knowledge Stores stacks

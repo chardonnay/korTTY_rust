@@ -94,10 +94,7 @@ impl Editor {
     fn can_select_managed_model(&self, profile: &Profile, editable: bool) -> bool {
         editable
             && !self.managed_catalog(profile).loading
-            && (!profile.restore_review
-                || profile.java_embedded_model.is_none()
-                || !profile.is_mlx()
-                || mlx_runtime::supported())
+            && (!profile.is_mlx() || mlx_runtime::supported())
     }
 
     pub(in crate::ai_manager) fn view<'a>(
@@ -260,11 +257,10 @@ impl Editor {
             Section::Budget => self.budget(None, false, reveal),
         };
         let actions = row![
-            dialog_design::secondary_action("Test connection"),
+            dialog_design::secondary_action("Test connection").style(dialog_design::form_button),
             space::horizontal(),
-            dialog_design::secondary_action("Delete"),
-            dialog_design::secondary_action("Save")
-                .on_press_maybe(can_save.then_some(Message::Save)),
+            dialog_design::secondary_action("Delete").style(dialog_design::form_button),
+            profile_save_button(can_save),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -552,7 +548,7 @@ impl Editor {
                 text("Remove this profile from the draft?").width(Length::Fill),
                 reveal.button(
                     Setting::ProfileAction(ProfileAction::CancelDelete),
-                    button("Cancel").style(button::secondary),
+                    dialog_design::secondary_action("Cancel").style(dialog_design::form_button),
                     Some(Message::CancelDelete),
                 ),
                 reveal.button(
@@ -570,18 +566,17 @@ impl Editor {
             row![
                 reveal.button(
                     Setting::ProfileAction(target),
-                    dialog_design::secondary_action(label),
+                    dialog_design::secondary_action(label).style(dialog_design::form_button),
                     self.can_reveal_profile_action(target, editable)
                         .then_some(Message::Test),
                 ),
                 space::horizontal(),
                 reveal.button(
                     Setting::ProfileAction(ProfileAction::Delete),
-                    dialog_design::secondary_action("Delete"),
+                    dialog_design::secondary_action("Delete").style(dialog_design::form_button),
                     editable.then_some(Message::Delete),
                 ),
-                dialog_design::secondary_action("Save")
-                    .on_press_maybe(editable.then_some(Message::Save)),
+                profile_save_button(editable),
             ]
         }
         .spacing(8)
@@ -789,51 +784,38 @@ impl Editor {
         editable: bool,
         reveal: &Reveal,
     ) -> Element<'a, Message> {
-        let can_auto_select = profile.connection_mode.allows_automatic_model_selection()
-            && (!profile.connection_mode.uses_lm_studio_inventory()
-                || profile
-                    .lm_studio_endpoint()
-                    .is_ok_and(|endpoint| endpoint.supports_metadata()));
-        let selection = if profile.connection_mode == ConnectionMode::LoopbackAnthropic {
-            text(ModelMode::Manual.to_string()).into()
-        } else if profile.server_default_available() && !can_auto_select {
-            choice(
-                reveal,
-                ProfileSetting::ModelMode,
-                [ModelMode::Manual, ModelMode::ServerDefault],
-                profile.model_mode,
-                editable,
-                Message::ModelMode,
-            )
-        } else if profile.server_default_available() {
-            choice(
-                reveal,
-                ProfileSetting::ModelMode,
-                ModelMode::ALL,
-                profile.model_mode,
-                editable,
-                Message::ModelMode,
+        let modes = ModelMode::ALL
+            .into_iter()
+            .filter(|&mode| profile.can_choose_model_mode(mode))
+            .collect::<Vec<_>>();
+        let mode_supported = modes.contains(&profile.model_mode);
+        let mode_setting = Setting::Profile(ProfileSetting::ModelMode);
+        let selection: Element<'_, Message> = if editable && (modes.len() > 1 || !mode_supported) {
+            super::picker::escape_dismissible(
+                pick_list(
+                    modes,
+                    mode_supported.then_some(profile.model_mode),
+                    Message::ModelMode,
+                )
+                .text_size(13)
+                .style(dialog_design::form_select)
+                .placeholder("Choose a supported mode")
+                .keyboard_navigation(reveal.control_id(mode_setting)),
             )
         } else {
-            choice(
-                reveal,
-                ProfileSetting::ModelMode,
-                [ModelMode::Manual, ModelMode::Auto],
-                profile.model_mode,
-                editable,
-                Message::ModelMode,
-            )
+            text(profile.model_mode.to_string()).size(13).into()
         };
         let choices = cloud::model_choices(profile, &self.models);
-        let has_choices = !choices.is_empty();
+        let can_choose_model = editable && !choices.is_empty() && profile.shows_model_identifier();
+        let available = Setting::Profile(ProfileSetting::AvailableModels);
         let discovered = super::picker::escape_dismissible(
             pick_list(choices, None::<String>, |model| {
                 Message::Edit(Field::Model, model)
             })
             .placeholder("Choose a model")
-            .keyboard_navigation(
-                reveal.control_id(Setting::Profile(ProfileSetting::AvailableModels)),
-            ),
+            .text_size(13)
+            .style(dialog_design::form_select)
+            .keyboard_navigation(reveal.control_id(available)),
         );
         let automatic_lm_studio = profile.ordinary_lm_studio_auto();
         let model_input = text_input(
@@ -846,7 +828,7 @@ impl Editor {
         )
         .on_input_maybe(editable.then_some(|value| Message::Edit(Field::Model, value)));
         let mut model = column![field(reveal, ProfileSetting::ModelMode, selection)].spacing(10);
-        if profile.model_mode == ModelMode::Manual || automatic_lm_studio {
+        if profile.shows_model_identifier() {
             model = model.push(text_field(
                 reveal,
                 ProfileSetting::Model,
@@ -854,7 +836,13 @@ impl Editor {
                 model_input,
             ));
         }
-        if automatic_lm_studio {
+        if !mode_supported {
+            model = model.push(
+                text("The saved model selection mode requires a different endpoint. Choose a supported mode or review the endpoint.")
+                    .size(13)
+                    .style(text::danger),
+            );
+        } else if automatic_lm_studio {
             let status = match self.lm_studio_auto_preview(profile) {
                 Some(Ok(model)) => format!("Loaded model: {model}"),
                 Some(Err(problem)) => problem.to_owned(),
@@ -874,27 +862,34 @@ impl Editor {
             model = model.push(text(model_text).size(13));
         }
         if profile.uses_server_default_model() {
-            model = model.push(text("The server selects a model for each reviewed request. Use Manual or Automatic if the endpoint requires a model identifier.").size(13));
+            model = model.push(text("The server selects a model for each reviewed request. Choose Manual to enter a particular model identifier.").size(13));
         }
         let vision_status = self.lm_studio_vision_status(profile);
         model
             .push(profile.supports_model_discovery().then(|| {
+                let message = editable.then_some(Message::Discover);
+                let button = dialog_design::secondary_action("Load models")
+                    .style(dialog_design::form_button);
+                let load = if !can_choose_model && reveal.setting == Some(available) {
+                    reveal.keyboard_action(
+                        available,
+                        button.on_press_maybe(message.clone()),
+                        message,
+                        true,
+                    )
+                } else {
+                    reveal.button(
+                        Setting::ProfileAction(ProfileAction::LoadModels),
+                        button,
+                        message,
+                    )
+                };
                 field(
                     reveal,
                     ProfileSetting::AvailableModels,
-                    row![
-                        (editable
-                            && has_choices
-                            && (profile.model_mode == ModelMode::Manual || automatic_lm_studio))
-                            .then_some(discovered),
-                        reveal.button(
-                            Setting::ProfileAction(ProfileAction::LoadModels),
-                            button("Load models").style(button::secondary),
-                            editable.then_some(Message::Discover),
-                        ),
-                    ]
-                    .spacing(6)
-                    .wrap(),
+                    row![can_choose_model.then_some(discovered), load]
+                        .spacing(6)
+                        .wrap(),
                 )
             }))
             .push(
@@ -950,8 +945,8 @@ impl Editor {
         } else {
             text(selected.map_or_else(|| profile.model.clone(), ToString::to_string)).into()
         };
-        let status = if !backend_supported && imported.is_some() {
-            "Use korTTY on an Apple Silicon Mac to review this MLX profile."
+        let status = if !backend_supported {
+            "Use korTTY on an Apple Silicon Mac to select a model for this MLX profile."
         } else if models.loading {
             "Loading managed models…"
         } else if let Some(problem) = &models.problem {
@@ -978,7 +973,8 @@ impl Editor {
                     model,
                     reveal.button(
                         Setting::ProfileAction(ProfileAction::RefreshManagedModels),
-                        button("Refresh models").style(button::secondary),
+                        dialog_design::secondary_action("Refresh models")
+                            .style(dialog_design::form_button),
                         can_select.then_some(Message::RefreshManagedModels),
                     ),
                 ]
@@ -1255,6 +1251,19 @@ impl Editor {
     }
 }
 
+fn profile_save_button(editable: bool) -> Element<'static, Message> {
+    let message = editable.then_some(Message::Save);
+    dialog_design::keyboard_table::action_with_id(
+        dialog_design::secondary_action("Save")
+            .style(dialog_design::form_button)
+            .on_press_maybe(message.clone())
+            .into(),
+        message,
+        true,
+        Some(iced::widget::Id::new("ai-profile-save")),
+    )
+}
+
 fn profile_heading<'a>(
     name: impl Into<Element<'a, Message>>,
     default: Option<Element<'a, Message>>,
@@ -1412,6 +1421,7 @@ pub(super) fn choice<T: ToString + PartialEq + Clone + 'static, const N: usize>(
         super::picker::escape_dismissible(
             pick_list(options, Some(current), select)
                 .text_size(13)
+                .style(dialog_design::form_select)
                 .keyboard_navigation(reveal.control_id(Setting::Profile(setting))),
         )
     } else {

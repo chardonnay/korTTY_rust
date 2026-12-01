@@ -569,12 +569,31 @@ impl Profile {
     }
 
     pub(super) fn supports_model_discovery(&self) -> bool {
-        !self.uses_server_default_model()
-            && self.connection_mode.allows_automatic_model_selection()
+        !self.uses_server_default_model() && self.supports_automatic_model_selection()
+    }
+
+    fn supports_automatic_model_selection(&self) -> bool {
+        self.connection_mode.allows_automatic_model_selection()
             && (!self.connection_mode.uses_lm_studio_inventory()
                 || self
                     .lm_studio_endpoint()
                     .is_ok_and(|endpoint| endpoint.supports_metadata()))
+    }
+
+    fn can_choose_model_mode(&self, mode: ModelMode) -> bool {
+        !self.is_managed()
+            && !self.is_cli()
+            && match mode {
+                ModelMode::Manual => true,
+                ModelMode::Auto => self.supports_automatic_model_selection(),
+                ModelMode::ServerDefault => self.server_default_available(),
+            }
+    }
+
+    pub(super) fn shows_model_identifier(&self) -> bool {
+        !self.is_managed()
+            && !self.is_cli()
+            && (self.model_mode == ModelMode::Manual || self.ordinary_lm_studio_auto())
     }
 
     pub(super) fn lm_studio_auto_settings(&self) -> Option<Result<LmStudioAutoSettings, String>> {
@@ -2210,6 +2229,21 @@ impl Editor {
         }
     }
 
+    fn managed_vision_available(&self, profile: &Profile) -> bool {
+        self.managed_catalog(profile)
+            .choices
+            .iter()
+            .any(|choice| choice.id == profile.model && choice.vision)
+    }
+
+    pub(super) fn can_reveal_profile_vision(&self) -> bool {
+        self.selected().is_some_and(|profile| {
+            !profile.is_cli()
+                && profile.policy_definition().is_none()
+                && (!profile.is_managed() || self.managed_vision_available(profile))
+        })
+    }
+
     pub(super) fn managed_model_name(&self, profile: &Profile) -> Option<&str> {
         self.managed_catalog(profile)
             .choices
@@ -2420,16 +2454,8 @@ impl Editor {
             }
             Message::ModelMode(mode) => {
                 if let Some(profile) = self.selected_mut()
-                    && !profile.is_managed()
-                    && !profile.is_cli()
                     && profile.model_mode != mode
-                    && (mode != ModelMode::ServerDefault || profile.server_default_available())
-                    && (mode != ModelMode::Auto
-                        || profile.connection_mode.allows_automatic_model_selection()
-                            && (!profile.connection_mode.uses_lm_studio_inventory()
-                                || profile
-                                    .lm_studio_endpoint()
-                                    .is_ok_and(|endpoint| endpoint.supports_metadata())))
+                    && profile.can_choose_model_mode(mode)
                 {
                     if profile.uses_server_default_model() || mode == ModelMode::ServerDefault {
                         profile.reviewed_agent_https = false;
@@ -2449,12 +2475,7 @@ impl Editor {
                 let supported = self.selected().is_some_and(|profile| {
                     !profile.is_managed() && !profile.is_cli()
                         || vision == Vision::Disabled
-                        || (vision == Vision::Enabled
-                            && self
-                                .managed_catalog(profile)
-                                .choices
-                                .iter()
-                                .any(|choice| choice.id == profile.model && choice.vision))
+                        || (vision == Vision::Enabled && self.managed_vision_available(profile))
                 });
                 if supported && let Some(profile) = self.selected_mut() {
                     profile.vision = vision;
@@ -2610,11 +2631,7 @@ impl Editor {
             .selected()
             .and_then(|profile| {
                 let catalog = self.managed_catalog(profile);
-                if catalog.loading
-                    || (profile.java_embedded_model.is_some()
-                        && profile.is_mlx()
-                        && !mlx_runtime::supported())
-                {
+                if catalog.loading || (profile.is_mlx() && !mlx_runtime::supported()) {
                     return None;
                 }
                 catalog.choices.iter().find(|choice| choice.id == model)

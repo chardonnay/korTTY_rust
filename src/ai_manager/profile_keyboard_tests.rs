@@ -384,6 +384,139 @@ fn profile_action_search_focuses_without_starting_work_until_activation() {
 }
 
 #[test]
+fn model_form_search_and_keyboard_follow_the_selected_endpoint() {
+    use profiles::{Field, ModelMode};
+
+    let root = crate::snippets::tests::Profile::new();
+    let mut dialog = fixture(&root.0, true);
+    let model_mode = ProfileSetting::ModelMode;
+    let select_mode = |dialog: &mut Dialog, mode| {
+        let _ = dialog.update(Message::Profiles(profiles::Message::ConnectionMode(mode)));
+    };
+
+    select_mode(&mut dialog, ConnectionMode::AnthropicExact);
+    assert!(
+        search_and_press(
+            &mut dialog,
+            model_mode,
+            &[Named::Space, Named::End, Named::Enter]
+        )
+        .is_empty()
+    );
+    let _ = dialog.update(Message::Profiles(profiles::Message::ModelMode(
+        ModelMode::Auto,
+    )));
+    assert_eq!(
+        dialog.profiles.selected().unwrap().model_mode,
+        ModelMode::Manual
+    );
+
+    select_mode(&mut dialog, ConnectionMode::RemoteOpenAiExact);
+    let messages = search_and_press(
+        &mut dialog,
+        model_mode,
+        &[Named::Space, Named::End, Named::Enter],
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Profiles(profiles::Message::ModelMode(
+            ModelMode::ServerDefault
+        ))]
+    ));
+    for message in messages {
+        let _ = dialog.update(message);
+    }
+    let reasoning = Setting::Profile(ProfileSetting::Reasoning);
+    let _ = dialog.update(Message::Search(reasoning.title().into()));
+    assert!(
+        !dialog
+            .search_results()
+            .any(|target| target == search::Target::Setting(reasoning))
+    );
+
+    select_mode(&mut dialog, ConnectionMode::LmStudio);
+    let _ = dialog.update(Message::Profiles(profiles::Message::ModelMode(
+        ModelMode::Auto,
+    )));
+    let model = Setting::Profile(ProfileSetting::Model);
+    let _ = dialog.update(Message::Search(model.title().into()));
+    assert!(
+        dialog
+            .search_results()
+            .any(|target| target == search::Target::Setting(model))
+    );
+    let messages = search_and_press(
+        &mut dialog,
+        ProfileSetting::AvailableModels,
+        &[Named::Enter],
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Profiles(profiles::Message::Discover)]
+    ));
+    assert!(dialog.request.is_none());
+
+    let _ = dialog.update(Message::Profiles(profiles::Message::Edit(
+        Field::Endpoint,
+        "https://gateway.example.invalid/team/api/v1/chat".into(),
+    )));
+    let endpoint_changed = dialog.profiles.selected().unwrap();
+    assert_eq!(endpoint_changed.model_mode, ModelMode::Auto);
+    assert!(!endpoint_changed.supports_model_discovery());
+    let models = Setting::Profile(ProfileSetting::AvailableModels);
+    let _ = dialog.update(Message::Search(models.title().into()));
+    assert!(
+        !dialog
+            .search_results()
+            .any(|target| target == search::Target::Setting(models))
+    );
+    assert!(dialog.request.is_none());
+
+    let mut wizard = fixture(&root.0, true);
+    wizard.open_profile_wizard_for_test();
+    assert!(wizard.profile_wizard_open());
+    let vision = Setting::Profile(ProfileSetting::Vision);
+    let _ = wizard.update(Message::Search(vision.title().into()));
+    assert!(
+        wizard
+            .search_results()
+            .any(|target| target == search::Target::Setting(vision))
+    );
+}
+
+#[test]
+fn profile_editor_tabs_from_test_to_save_without_activating_either_action() {
+    let root = crate::snippets::tests::Profile::new();
+    let mut dialog = fixture(&root.0, true);
+    let test = Setting::ProfileAction(ProfileAction::TestConnection);
+    let _ = dialog.update(Message::Search(test.title().into()));
+    let reveal = dialog.update(Message::SearchChoose);
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        dialog.view(Vec::new(), Vec::new()),
+        Size::new(760.0, 480.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, reveal);
+    for _ in 0..2 {
+        test_input::apply(
+            &mut ui,
+            &renderer,
+            dialog
+                .focus_next(false)
+                .expect("profile editor handles Tab"),
+        );
+    }
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::Profiles(profiles::Message::Save)]
+    ));
+    assert!(dialog.request.is_none());
+}
+
+#[test]
 fn profile_removal_keyboard_review_cancels_or_changes_only_the_draft() {
     let root = crate::snippets::tests::Profile::new();
     let mut dialog = fixture(&root.0, true);
