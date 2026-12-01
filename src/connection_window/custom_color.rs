@@ -210,7 +210,10 @@ impl Editor {
                 self.hsb.brightness = brightness.clamp(0.0, 1.0);
                 self.update_from_hsb();
             }
-            Change::Opacity(value) => self.opacity = value.min(100),
+            Change::Opacity(value) if self.target != Target::Watermark => {
+                self.opacity = value.min(100);
+            }
+            Change::Opacity(_) => {}
             Change::Channel(index, value) => {
                 let Some(channel) = self.channels.get_mut(index) else {
                     return;
@@ -354,13 +357,13 @@ impl Editor {
             preview,
             modes,
             channels,
-            row![
+            (self.target != Target::Watermark).then(|| row![
                 text("Opacity").size(13).width(78),
                 opacity_input(self.opacity),
                 text(format!("{}%", self.opacity)).size(13).width(57),
             ]
             .spacing(6)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)),
         ]
         .spacing(10)
         .width(Length::Fill);

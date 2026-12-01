@@ -3540,20 +3540,46 @@ The next keystroke corrected the color in Export and Save persisted its
 value after restart. The 620 × 450 run verified Cancel and the persistence
 of both Video settings. [Rust Normal Export](target/verification/20261201-settings-export-video/normal-java-size-export.png) · [Rust Primer Light Export](target/verification/20261201-settings-export-video/compact-java-size-export.png) · [Compact validation](target/verification/20261201-settings-export-video/compact-invalid-save.png) · [Video after restart](target/verification/20261201-settings-export-video/compact-video-restart.png) · [Verification record](target/verification/20261201-settings-export-video/verified-results.json)
 
-The watermark still uses an editable hex value and a swatch. Match the
-reference's color selector and retain an exact-value entry. Repeat both
-pages on the remaining native desktops.
+The watermark uses the same standard and custom color palette as the
+Connection Editor. It retains direct hex entry and opens an owned
+custom editor with HSB, RGB and Web modes. Applying a color updates
+the Settings draft. Settings Save persists the draft. Repeat Video and
+Export on the remaining native desktops.
 [Java Normal Export](target/verification/20261201-settings-export-video/java-normal/export.png) · [Java Normal Video](target/verification/20261201-settings-export-video/java-normal/video.png) · [Java Primer Light Export](target/verification/20261201-settings-export-video/java-compact/export.png) · [Java Primer Light Video](target/verification/20261201-settings-export-video/java-compact/video.png)
+
+Apple Silicon verified the palette at 1120 × 700 and 620 × 450. Normal
+applied cyan, discarded a custom edit, saved a Web value and reopened
+with that value after restart. Primer Light opened the custom editor
+from the palette with Enter, closed the child with Escape and discarded
+the later preset change with Settings Cancel.
+[Normal palette](target/verification/20261201-settings-watermark-backup/normal-palette.png) · [Compact palette](target/verification/20261201-settings-watermark-backup/compact-palette.png) · [Custom draft](target/verification/20261201-settings-watermark-backup/normal-custom-code.png)
 
 #### Other Settings pages
 
-The December 1 paired Backup and Logging captures establish the next
-comparison. Java Backup keeps the password and GPG modes with their
-dependent selectors above the automatic schedule. The Rust form currently
-uses an encryption selector. Compare switching modes, disabled fields and
-the folder picker at the supported window sizes. For Logging, compare the
-application log and Session Journal groups and the associated folder and
-profile fields using the same profile defaults.
+The December 1 paired Backup and Logging captures establish the
+comparison. Rust Backup now presents both password and OpenPGP encryption
+modes, with the corresponding selectors before the automatic schedule.
+Only the selected mode accepts credential, recipient and management
+actions. The same radio group supports keyboard selection after Settings
+search. The Backup folder view gives its list an independent viewport
+with Back and Use This Folder available below it. On return, Settings
+reveals the folder field. Apple Silicon at 620 × 450 verified mode
+switching by keyboard, the initially visible list and folder actions,
+return focus after Escape, and persistence of the selected encryption
+mode and subfolder after Save and restart. The tagged Java application
+uses an owned platform directory chooser. The embedded Rust directory
+view remains a presentation difference.
+[Compact Backup](target/verification/20261201-settings-watermark-backup/compact-openpgp-keyboard.png) · [Folder chooser](target/verification/20261201-settings-watermark-backup/compact-folder-fixed.png) · [Return to the folder field](target/verification/20261201-settings-watermark-backup/compact-folder-back-focus.png) · [Verification record](target/verification/20261201-settings-watermark-backup/verified-results.json)
+
+The Apple Silicon suite passed 142 Settings tests and two existing
+keyboard and draft regressions for the shared connection palette.
+[Settings tests](target/verification/20261201-settings-watermark-backup/settings-final.log) · [Connection palette tests](target/verification/20261201-settings-watermark-backup/shared-palette.log)
+
+For Logging, compare the application log and
+Session Journal groups with the same profile defaults. Java puts the
+summary and clickable-link switches above the summary interval and
+profile fields. Include both folder entry points in the compact-window
+walkthrough.
 [Java Backup](target/verification/20261201-settings-backup-logging-reference/java-normal/backup.png) · [Rust Backup](target/verification/20261201-settings-export-video/normal-java-size-backup.png) · [Java Logging](target/verification/20261201-settings-backup-logging-reference/java-normal/logging.png) · [Rust Logging](target/verification/20261201-settings-export-video/normal-java-size-logging.png)
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and

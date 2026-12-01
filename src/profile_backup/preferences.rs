@@ -62,10 +62,6 @@ pub(crate) enum EncryptionMode {
     OpenPgp,
 }
 
-impl EncryptionMode {
-    pub(crate) const ALL: [Self; 2] = [Self::Password, Self::OpenPgp];
-}
-
 impl fmt::Display for EncryptionMode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {

@@ -140,7 +140,6 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
         Setting::SnippetVersionHistory,
         Setting::SnippetAlternativeCount,
         Setting::ApplicationUpdateInterval,
-        Setting::BackupCredential,
     ] {
         let (mut workspace, id) = workspace();
         let messages = activate(
@@ -201,12 +200,41 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
                         Setting::ApplicationUpdateInterval,
                         Message::ApplicationUpdateInterval(..)
                     )
-                    | (
-                        Setting::BackupCredential,
-                        Message::Backup(_, backup::Edit::Encryption(_))
-                    )
             ),
             "{setting:?}: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn backup_encryption_search_follows_the_selected_radio() {
+    use crate::profile_backup::preferences::EncryptionMode;
+
+    let (mut workspace, id) = workspace();
+    for mode in [EncryptionMode::OpenPgp, EncryptionMode::Password] {
+        let messages = activate(
+            &mut workspace,
+            id,
+            Setting::BackupCredential,
+            &[Named::ArrowDown],
+        );
+        let [Desktop::Settings(Message::Backup(target, backup::Edit::Encryption(next)))] =
+            messages.as_slice()
+        else {
+            panic!("expected an encryption choice, got {messages:?}");
+        };
+        assert_eq!((*target, *next), (id, mode));
+        let _ = workspace.update(messages.into_iter().next().unwrap());
+        assert_eq!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .draft
+                .backup
+                .encryption,
+            mode
         );
     }
 }

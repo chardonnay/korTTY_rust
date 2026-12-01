@@ -29,6 +29,7 @@ pub(crate) enum Target {
     Foreground,
     Background,
     Tab,
+    Watermark,
 }
 
 impl Target {
@@ -37,11 +38,16 @@ impl Target {
             Self::Foreground => "Text color",
             Self::Background => "Background color",
             Self::Tab => "Tab color",
+            Self::Watermark => "Watermark color",
         }
     }
 
     fn trigger_node(self) -> u64 {
         325 + self as u64
+    }
+
+    fn can_inherit(self) -> bool {
+        matches!(self, Self::Foreground | Self::Background)
     }
 }
 
@@ -72,12 +78,12 @@ impl Draft {
     }
 }
 
-pub(super) struct Picker {
+pub(crate) struct Picker {
     open: Option<Draft>,
-    triggers: [Id; 3],
+    triggers: [Id; 4],
     panel: Id,
     custom: Id,
-    saved: [Vec<Rgb>; 3],
+    saved: [Vec<Rgb>; 4],
 }
 
 impl Default for Picker {
@@ -91,17 +97,22 @@ impl Default for Picker {
                 Vec::new(),
                 Vec::new(),
                 TabColor::PRESETS.map(|(color, _)| color.rgb()).into(),
+                Vec::new(),
             ],
         }
     }
 }
 
 impl Picker {
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.open = None;
     }
 
-    pub(super) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(crate) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
         match edit {
             Edit::Open(target, current) => {
                 self.open = Some(Draft::new(
@@ -113,7 +124,7 @@ impl Picker {
             Edit::Close => self.close(),
             Edit::Select(color) => {
                 let draft = self.open.take()?;
-                if draft.target != Target::Tab || color.is_some() {
+                if draft.target.can_inherit() || color.is_some() {
                     return Some((draft.target, color));
                 }
             }
@@ -122,25 +133,25 @@ impl Picker {
         None
     }
 
-    pub(super) fn begin_custom(&mut self) -> Option<(Target, Option<Rgb>)> {
+    pub(crate) fn begin_custom(&mut self) -> Option<(Target, Option<Rgb>)> {
         let draft = self.open.take()?;
         Some((draft.target, draft.current))
     }
 
-    pub(super) fn save_custom(&mut self, target: Target, color: Rgb) {
+    pub(crate) fn save_custom(&mut self, target: Target, color: Rgb) {
         let colors = &mut self.saved[target as usize];
         if !colors.contains(&color) {
             colors.push(color);
         }
     }
 
-    pub(super) fn focus_trigger<Message>(&self, target: Target) -> Task<Message> {
+    pub(crate) fn focus_trigger<Message>(&self, target: Target) -> Task<Message> {
         task::effect(Action::widget(focusable::focus(
             self.triggers[target as usize].clone(),
         )))
     }
 
-    pub(super) fn focus<Message>(&self, edit: &Edit) -> Task<Message> {
+    pub(crate) fn focus<Message>(&self, edit: &Edit) -> Task<Message> {
         let operation = match edit {
             Edit::Open(..) => {
                 return task::effect(Action::widget(focusable::focus(self.custom.clone())));
@@ -159,7 +170,7 @@ impl Picker {
         operation.map_or_else(Task::none, |draft| self.focus_trigger(draft.target))
     }
 
-    pub(super) fn view(
+    pub(crate) fn view(
         &self,
         target: Target,
         color: Option<Rgb>,
@@ -249,7 +260,7 @@ impl Picker {
                     self.custom.clone(),
                     draft.node
                 ),
-                (draft.target != Target::Tab).then(|| action(
+                draft.target.can_inherit().then(|| action(
                     "Inherit",
                     Edit::Select(None),
                     draft.node.0 + 2,

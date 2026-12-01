@@ -905,6 +905,7 @@ pub enum Message {
     ChatColorProfile(window::Id, super::chat_appearance::Profile),
     AgentDesignCatalog(window::Id, agent_design_settings::Edit),
     AgentDesignName(window::Id, agent_design_name::Action),
+    WatermarkCustomColor(window::Id, crate::connection_window::custom_color::Event),
     ApplicationUpdates(window::Id, bool),
     ApplicationUpdateInterval(window::Id, u8),
     PasteWarning(window::Id, WarningMode),
@@ -1393,13 +1394,12 @@ impl Dialog {
 
     fn select_section(&mut self, section: Section) {
         self.section = section;
+        self.export.close_palette();
         if section == Section::Sftp {
             self.installed_sftp_conflict_policy = SftpConflictPolicy::load();
         }
         self.sftp_program_picker = None;
-        if section != Section::Backup {
-            self.backup.close_browser();
-        }
+        self.backup.close_browser();
         if section != Section::Logging {
             self.logging.close_browser();
         }
@@ -1594,6 +1594,14 @@ impl Settings {
     pub(super) fn title(&self, id: window::Id) -> Option<&'static str> {
         let dialog = self.0.as_ref()?;
         if dialog
+            .export
+            .custom
+            .as_ref()
+            .is_some_and(|prompt| prompt.id == id)
+        {
+            return Some(export_settings::COLOR_TITLE);
+        }
+        if dialog
             .agent_design_name
             .as_ref()
             .is_some_and(|prompt| prompt.id == id)
@@ -1657,6 +1665,12 @@ impl Workspace {
     pub(super) fn close_settings(&mut self, id: window::Id) -> Option<Task<Desktop>> {
         if let Some(close) = self.close_agent_design_name(id) {
             return Some(close);
+        }
+        if let Some(close) = self.close_watermark_color(id) {
+            return Some(close);
+        }
+        if let Some(child) = self.watermark_color_for(id) {
+            return Some(window::gain_focus(child));
         }
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
         if let Some(prompt) = &dialog.agent_design_name {
@@ -1734,6 +1748,7 @@ impl Workspace {
                         self.openpgp_for_source(id)
                             .or_else(|| self.highlight_rules_for_settings(id))
                             .or_else(|| self.agent_design_name_for(id))
+                            .or_else(|| self.watermark_color_for(id))
                             .unwrap_or(id),
                     )
                 });
@@ -1786,13 +1801,26 @@ impl Workspace {
             }
             Message::Cancel(id) => return self.close_settings(id).unwrap_or_else(Task::none),
             Message::Save(id) => {
-                return if let Some(prompt) = self.agent_design_name_for(id) {
+                return if let Some(prompt) = self
+                    .agent_design_name_for(id)
+                    .or_else(|| self.watermark_color_for(id))
+                {
                     window::gain_focus(prompt)
                 } else {
                     self.save_settings(id)
                 };
             }
             Message::AgentDesignName(id, edit) => return self.update_agent_design_name(id, edit),
+            Message::WatermarkCustomColor(id, event) => {
+                return self.update_watermark_custom_color(id, event);
+            }
+            Message::Export(id, export_settings::Edit::ColorPicker(edit)) => {
+                return if let Some(child) = self.watermark_color_for(id) {
+                    window::gain_focus(child)
+                } else {
+                    self.update_watermark_palette(id, edit)
+                };
+            }
             Message::ToolbarIconSizeSaved(id, result) => {
                 return self.toolbar_icon_size_saved(id, result);
             }
@@ -1925,6 +1953,9 @@ impl Workspace {
                     && self.windows.contains_key(&dialog.owner)
             });
         if let Some(child) = self.highlight_rules_for_settings(id) {
+            return window::gain_focus(child);
+        }
+        if let Some(child) = self.watermark_color_for(id) {
             return window::gain_focus(child);
         }
         if let Some(prompt) = self.agent_design_name_for(id)
@@ -2679,6 +2710,9 @@ impl Workspace {
         }
         if let Some(dialog) = &mut self.settings.0 {
             if let Some(prompt) = &dialog.agent_design_name {
+                return window::gain_focus(prompt.id);
+            }
+            if let Some(prompt) = &dialog.export.custom {
                 return window::gain_focus(prompt.id);
             }
             let id = dialog.id;
@@ -3528,6 +3562,14 @@ impl Workspace {
 
     pub(super) fn settings_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
         let dialog = self.settings.0.as_ref()?;
+        if let Some(custom) = dialog
+            .export
+            .custom
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            return Some(custom.view());
+        }
         if let Some(prompt) = dialog
             .agent_design_name
             .as_ref()
@@ -3868,20 +3910,28 @@ impl Workspace {
             footer
         ]
         .spacing(8);
+        let panel = if self.showing_backup_browser(dialog) {
+            container(page)
+                .padding(20)
+                .width(Length::Fill)
+                .height(Length::Fill)
+        } else {
+            container(
+                scrollable(container(page).width(Length::Fill).padding(20))
+                    .id(dialog.page_scroll.clone())
+                    .translate_cursor_moves(dialog.section == Section::AgentDesign)
+                    .height(Length::Fill)
+                    .width(Length::Fill),
+            )
+        };
         let page = column![
             navigation,
             column![
                 tabs,
                 rule::horizontal(1),
-                container(
-                    scrollable(container(page).width(Length::Fill).padding(20))
-                        .id(dialog.page_scroll.clone())
-                        .translate_cursor_moves(dialog.section == Section::AgentDesign)
-                        .height(Length::Fill)
-                        .width(Length::Fill)
-                )
-                .id(dialog.page_focus_scope.clone())
-                .style(dialog_design::page),
+                panel
+                    .id(dialog.page_focus_scope.clone())
+                    .style(dialog_design::page),
             ],
         ]
         .spacing(8)
@@ -3934,7 +3984,15 @@ impl Workspace {
         let modal = self
             .highlight_rules_for_settings(id)
             .map(|id| Desktop::Highlight(highlight::Message::Focus(id)))
-            .or(naming_modal);
+            .or(naming_modal)
+            .or_else(|| {
+                self.watermark_color_for(id).map(|child| {
+                    Desktop::Settings(Message::WatermarkCustomColor(
+                        child,
+                        crate::connection_window::custom_color::Event::Focus,
+                    ))
+                })
+            });
         let content = container(content)
             .id(dialog.focus_scope.clone())
             .width(Length::Fill)
@@ -3947,10 +4005,14 @@ impl Workspace {
         if let Some(close) = self.close_agent_design_name(id) {
             return close;
         }
+        if let Some(close) = self.close_watermark_color(id) {
+            return close;
+        }
         if let Some(child) = self
             .openpgp_for_source(id)
             .or_else(|| self.highlight_rules_for_settings(id))
             .or_else(|| self.agent_design_name_for(id))
+            .or_else(|| self.watermark_color_for(id))
         {
             return window::gain_focus(child);
         }
@@ -3964,13 +4026,19 @@ impl Workspace {
             Message::SearchClear(id)
         } else {
             match dialog.section {
+                Section::Export => {
+                    if let Some(close) = dialog.export.dismiss_palette() {
+                        return close;
+                    }
+                    Message::Cancel(id)
+                }
                 Section::Themes => dialog
                     .themes
                     .cancel_message()
                     .map_or(Message::Cancel(id), |edit| Message::Theme(id, edit)),
                 Section::Backup if dialog.backup.browsing() => {
                     dialog.backup.close_browser();
-                    return Task::none();
+                    return dialog.reveal_result(Setting::AutomaticBackup);
                 }
                 Section::Logging if dialog.logging.browsing() => {
                     dialog.logging.close_browser();

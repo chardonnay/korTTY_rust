@@ -5,8 +5,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{button, column, pick_list, row, rule, scrollable, text, text_input};
-use iced::{Alignment, Element, Length, Task, window};
+use iced::keyboard::{Key, key::Named};
+use iced::widget::{
+    self, button, column, container, pick_list, radio, row, rule, scrollable, text, text_input,
+};
+use iced::{Alignment, Element, Length, Task, font, window};
 
 use crate::connection_window::CredentialChoice;
 use crate::profile_backup::preferences::{
@@ -15,12 +18,14 @@ use crate::profile_backup::preferences::{
 use crate::sftp_window::{Directory, Entry, EntryKind, EntryName, list_local};
 use crate::snippets::recipients::Choice as Recipient;
 use crate::vault_window::{Kind, VaultWindow};
+use crate::workspace::dialog_design::{self, keyboard_table};
 
 use super::{Desktop, Dialog, Message, Section, Setting, Workspace, highlighted};
 
 const MAX_DIRECTORY_BYTES: usize = 4096;
 const PAGE_SIZE: usize = 60;
 const DIRECTORY_ERROR: &str = "Enter an absolute backup folder without parent path components.";
+const LABEL_WIDTH: f32 = 170.0;
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -55,6 +60,10 @@ struct Browser {
     folder: PathBuf,
     page: usize,
     listing: Option<Result<Arc<Directory>, String>>,
+}
+
+fn browser_back_id() -> widget::Id {
+    widget::Id::new("settings-backup-browser-back")
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -270,7 +279,11 @@ impl Workspace {
                 };
                 dialog.backup.retention = Some(next.to_string());
             }
-            Edit::Encryption(mode) => dialog.draft.backup.encryption = mode,
+            Edit::Encryption(mode) => {
+                dialog.draft.backup.encryption = mode;
+                dialog.problem = None;
+                return widget::operation::focus(encryption_id(dialog, mode));
+            }
             Edit::Interval(interval) if policy.interval.is_none() => {
                 dialog.draft.backup.interval = interval;
             }
@@ -289,18 +302,46 @@ impl Workspace {
                         .or_else(|| std::env::home_dir().filter(|path| path.is_absolute()));
                 if let Some(folder) = folder {
                     dialog.problem = None;
-                    return dialog.backup.browse(id, folder);
+                    return Task::batch([
+                        dialog.backup.browse(id, folder),
+                        widget::operation::focus(browser_back_id()),
+                    ]);
                 }
                 dialog.problem = Some("Enter an absolute backup folder path.".into());
                 return Task::none();
             }
             edit if policy.directory.is_none() => {
-                return dialog.backup.update_browser(id, edit);
+                let was_browsing = dialog.backup.browsing();
+                let reset_list = matches!(
+                    edit,
+                    Edit::BrowseParent | Edit::BrowseEntry(..) | Edit::BrowsePage(_)
+                );
+                let update = dialog.backup.update_browser(id, edit);
+                return if was_browsing && !dialog.backup.browsing() {
+                    update.chain(dialog.reveal_result(Setting::AutomaticBackup))
+                } else if was_browsing && reset_list {
+                    Task::batch([
+                        update,
+                        widget::operation::snap_to(
+                            dialog.page_scroll.clone(),
+                            widget::operation::RelativeOffset::START,
+                        ),
+                    ])
+                } else {
+                    update
+                };
             }
             _ => return Task::none(),
         }
         dialog.problem = None;
         Task::none()
+    }
+
+    pub(super) fn showing_backup_browser(&self, dialog: &Dialog) -> bool {
+        dialog.section == Section::Backup
+            && dialog.backup.browsing()
+            && self.clipboard.policy.problem.is_none()
+            && self.clipboard.policy.backup.directory.is_none()
     }
 
     pub(super) fn backup_settings_page<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Desktop> {
@@ -320,13 +361,15 @@ impl Workspace {
         if policy.directory.is_none()
             && let Some(browser) = &editor.browser
         {
-            return browser.view(id);
+            return browser.view(id, dialog.page_scroll.clone());
         }
 
         let retention = editor.retention_text(draft.retention);
         let retained = parse_retention(&retention).ok();
         let retention: Element<'_, Desktop> = row![
-            text("Maximum number of backups").width(225),
+            text("Maximum number of backups")
+                .size(13)
+                .width(LABEL_WIDTH),
             button("−").on_press_maybe(
                 (retained != Some(0)).then(|| wrap(id, Edit::StepRetention(false)))
             ),
@@ -361,7 +404,7 @@ impl Workspace {
             .into()
         };
         let schedule = row![
-            text("Schedule").width(225),
+            text("Schedule").size(13).width(LABEL_WIDTH),
             interval_control,
             policy
                 .interval
@@ -371,7 +414,7 @@ impl Workspace {
         .spacing(6)
         .align_y(Alignment::Center);
         let folder = row![
-            text("Folder").width(225),
+            text("Folder").size(13).width(LABEL_WIDTH),
             dialog.reveal_input(
                 Setting::AutomaticBackup,
                 policy.directory.is_none(),
@@ -401,7 +444,7 @@ impl Workspace {
             self.automatic_backup_status(draft, interval, &directory, credential_available)
         };
         let automatic: Element<'_, Desktop> = column![
-            text("Automatic backup").size(18),
+            heading("Automatic backup"),
             text("kortty writes an encrypted backup on this schedule when the folder and selected encryption are available.").size(14),
             schedule,
             folder,
@@ -416,11 +459,10 @@ impl Workspace {
             .as_deref()
             .map(|path| format!("Last backup folder: {}", path.display()));
         column![
-            text("Backup Settings").size(19),
+            heading("Backup Settings"),
             highlighted(dialog, Setting::BackupRetention, retention),
             text("0 = unlimited. Otherwise the oldest backups are automatically deleted.").size(13),
-            rule::horizontal(1),
-            text("Encryption (Required)").size(18),
+            heading("Encryption (Required)"),
             highlighted(dialog, Setting::BackupCredential, protection),
             rule::horizontal(1),
             highlighted(dialog, Setting::AutomaticBackup, automatic),
@@ -439,63 +481,46 @@ impl Workspace {
         dialog: &Dialog,
     ) -> (Element<'static, Desktop>, bool) {
         let id = dialog.id;
-        let (options, selected, label, manager, open, select, help) = match draft.encryption {
-            EncryptionMode::Password => {
-                let (options, selected) = credential_options(
-                    self.credential_choices(Kind::ArchivePassword),
-                    draft.credential.as_deref(),
-                );
-                (
-                    options,
-                    selected,
-                    "Backup password credential",
-                    "Open Vault…",
-                    Edit::OpenVault,
-                    Edit::Credential as fn(Option<String>) -> Edit,
-                    "Keep the ZIP password somewhere you can access without this backup.",
-                )
-            }
-            EncryptionMode::OpenPgp => {
-                let (options, selected) =
-                    recipient_options(self.backup_recipient_choices(), draft.recipient.as_deref());
-                (
-                    options,
-                    selected,
-                    "OpenPGP recipient",
-                    "Manage Recipients…",
-                    Edit::OpenRecipients,
-                    Edit::Recipient as fn(Option<String>) -> Edit,
-                    "Keep access to the recipient’s private key to restore this backup.",
-                )
-            }
+        let password = credential_options(
+            self.credential_choices(Kind::ArchivePassword),
+            draft.credential.as_deref(),
+        );
+        let recipients =
+            recipient_options(self.backup_recipient_choices(), draft.recipient.as_deref());
+        let use_password = draft.encryption == EncryptionMode::Password;
+        let (options, selected) = if use_password { &password } else { &recipients };
+        let available = selected.id.is_some() && options.contains(selected);
+        let help = if use_password {
+            "Keep the ZIP password somewhere you can access without this backup."
+        } else {
+            "Keep access to the recipient’s private key to restore this backup."
         };
-        let available = selected.id.is_some() && options.contains(&selected);
-        let encryption = row![
-            text("Backup Encryption").width(225),
-            pick_list(EncryptionMode::ALL, Some(draft.encryption), move |mode| {
-                wrap(id, Edit::Encryption(mode))
-            })
-            .keyboard_navigation(dialog.control_id(Setting::BackupCredential, true)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let selected = row![
-            text(label).width(225),
-            pick_list(options, Some(selected), move |choice| wrap(
-                id,
-                select(choice.id)
-            ))
-            .keyboard_navigation(iced::widget::Id::new("settings-backup-credential")),
-            button(manager)
-                .style(button::secondary)
-                .on_press(wrap(id, open)),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
         (
-            column![encryption, selected, text(help).size(13)]
-                .spacing(8)
-                .into(),
+            column![
+                encryption_radio(dialog, EncryptionMode::Password, "ZIP with Password"),
+                protection_field(
+                    id,
+                    use_password,
+                    "Password credential",
+                    password,
+                    Edit::Credential,
+                    "Open Vault…",
+                    Edit::OpenVault
+                ),
+                encryption_radio(dialog, EncryptionMode::OpenPgp, "OpenPGP Encryption"),
+                protection_field(
+                    id,
+                    !use_password,
+                    "OpenPGP recipient",
+                    recipients,
+                    Edit::Recipient,
+                    "Manage Recipients…",
+                    Edit::OpenRecipients
+                ),
+                text(help).size(12).style(text::secondary),
+            ]
+            .spacing(8)
+            .into(),
             available,
         )
     }
@@ -575,7 +600,7 @@ impl Browser {
         self.folders().len().saturating_sub(1) / PAGE_SIZE
     }
 
-    fn view(&self, id: window::Id) -> Element<'_, Desktop> {
+    fn view(&self, id: window::Id, scroll: widget::Id) -> Element<'_, Desktop> {
         let mut entries = column![].spacing(2);
         for (index, entry) in self
             .folders()
@@ -584,12 +609,16 @@ impl Browser {
             .skip(self.page * PAGE_SIZE)
             .take(PAGE_SIZE)
         {
-            entries = entries.push(
+            let open = wrap(id, Edit::BrowseEntry(self.revision, index));
+            entries = entries.push(keyboard_table::action(
                 button(entry.display.as_str())
                     .width(Length::Fill)
                     .style(button::text)
-                    .on_press(wrap(id, Edit::BrowseEntry(self.revision, index))),
-            );
+                    .on_press(open.clone())
+                    .into(),
+                Some(open),
+                true,
+            ));
         }
         let status = match &self.listing {
             None => Some("Loading folders…"),
@@ -599,24 +628,37 @@ impl Browser {
         };
         column![
             text("Select Backup Folder").size(19),
-            text(self.folder.to_string_lossy()),
+            text(self.folder.to_string_lossy())
+                .size(13)
+                .wrapping(text::Wrapping::WordOrGlyph),
             row![
-                button("Parent folder")
-                    .on_press_maybe(self.folder.parent().map(|_| wrap(id, Edit::BrowseParent))),
-                button("◀")
-                    .on_press_maybe((self.page > 0).then(|| wrap(id, Edit::BrowsePage(false)))),
-                button("▶").on_press_maybe(
+                folder_action(
+                    "Parent folder",
+                    self.folder.parent().map(|_| wrap(id, Edit::BrowseParent))
+                ),
+                folder_action(
+                    "◀",
+                    (self.page > 0).then(|| wrap(id, Edit::BrowsePage(false)))
+                ),
+                folder_action(
+                    "▶",
                     (self.page < self.last_page()).then(|| wrap(id, Edit::BrowsePage(true)))
                 ),
             ]
             .spacing(6),
             status.map(|status| text(status).size(14)),
-            scrollable(entries).height(Length::Fixed(250.0)),
+            scrollable(entries).id(scroll).height(Length::Fill),
             row![
-                button("Back")
-                    .style(button::secondary)
-                    .on_press(wrap(id, Edit::CloseBrowser)),
-                button("Use This Folder").on_press_maybe(
+                keyboard_table::action_with_id(
+                    dialog_design::secondary_action("Back")
+                        .on_press(wrap(id, Edit::CloseBrowser))
+                        .into(),
+                    Some(wrap(id, Edit::CloseBrowser)),
+                    true,
+                    Some(browser_back_id()),
+                ),
+                folder_action(
+                    "Use This Folder",
                     matches!(self.listing, Some(Ok(_)))
                         .then(|| wrap(id, Edit::UseFolder(self.revision)))
                 ),
@@ -624,8 +666,17 @@ impl Browser {
             .spacing(6),
         ]
         .spacing(10)
+        .height(Length::Fill)
         .into()
     }
+}
+
+fn folder_action(label: &'static str, action: Option<Desktop>) -> Element<'static, Desktop> {
+    keyboard_table::action(
+        button(label).on_press_maybe(action.clone()).into(),
+        action,
+        true,
+    )
 }
 
 fn list_folders(path: &Path) -> io::Result<Directory> {
@@ -634,6 +685,116 @@ fn list_folders(path: &Path) -> io::Result<Directory> {
         .entries
         .retain(|entry| entry.kind == EntryKind::Directory);
     Ok(directory)
+}
+
+fn heading(label: &'static str) -> widget::Text<'static> {
+    text(label)
+        .size(14)
+        .font(dialog_design::ui_font(font::Weight::Bold))
+}
+
+fn encryption_id(dialog: &Dialog, mode: EncryptionMode) -> widget::Id {
+    dialog
+        .input_target(
+            Setting::BackupCredential,
+            dialog.draft.backup.encryption == mode,
+        )
+        .cloned()
+        .unwrap_or_else(|| {
+            widget::Id::new(match mode {
+                EncryptionMode::Password => "settings-backup-password",
+                EncryptionMode::OpenPgp => "settings-backup-openpgp",
+            })
+        })
+}
+
+fn encryption_radio(
+    dialog: &Dialog,
+    mode: EncryptionMode,
+    label: &'static str,
+) -> Element<'static, Desktop> {
+    let id = dialog.id;
+    let selected = dialog.draft.backup.encryption;
+    let radio = radio(label, mode, Some(selected), move |mode| {
+        wrap(id, Edit::Encryption(mode))
+    })
+    .size(16)
+    .text_size(13)
+    .style(dialog_design::form_radio);
+    keyboard_table::control_with_id(
+        radio.into(),
+        encryption_id(dialog, mode),
+        move |key, modifiers, repeat| {
+            use keyboard_table::TableKey;
+            if !modifiers.is_empty() {
+                return TableKey::Ignored;
+            }
+            let other = match mode {
+                EncryptionMode::Password => EncryptionMode::OpenPgp,
+                EncryptionMode::OpenPgp => EncryptionMode::Password,
+            };
+            let next = match key {
+                Key::Named(Named::Space | Named::Enter) => mode,
+                Key::Named(
+                    Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight,
+                ) => other,
+                _ => return TableKey::Ignored,
+            };
+            TableKey::Handled(
+                (!repeat && next != selected).then(|| wrap(id, Edit::Encryption(next))),
+            )
+        },
+    )
+}
+
+fn protection_field(
+    id: window::Id,
+    enabled: bool,
+    label: &'static str,
+    (options, selected): (Vec<Choice>, Choice),
+    select: fn(Option<String>) -> Edit,
+    manage: &'static str,
+    manage_edit: Edit,
+) -> Element<'static, Desktop> {
+    let field: Element<'_, Desktop> = if enabled {
+        pick_list(options, Some(selected), move |choice| {
+            wrap(id, select(choice.id))
+        })
+        .width(Length::Fill)
+        .text_size(13)
+        .keyboard_navigation(widget::Id::new("settings-backup-credential"))
+        .into()
+    } else {
+        button(row![
+            text(selected.label)
+                .size(13)
+                .width(Length::Fill)
+                .wrapping(text::Wrapping::None),
+            text("▾").size(13),
+        ])
+        .width(Length::Fill)
+        .style(dialog_design::secondary_button)
+        .into()
+    };
+    let open = enabled.then(|| wrap(id, manage_edit));
+    row![
+        text(label).size(13).width(LABEL_WIDTH).style(if enabled {
+            text::default
+        } else {
+            text::secondary
+        }),
+        container(field).width(Length::Fill).max_width(300),
+        keyboard_table::action(
+            dialog_design::secondary_action(manage)
+                .on_press_maybe(open.clone())
+                .into(),
+            open,
+            true,
+        ),
+    ]
+    .align_y(Alignment::Center)
+    .spacing(8)
+    .into()
 }
 
 fn parse_retention(value: &str) -> Result<u8, &'static str> {
@@ -741,6 +902,99 @@ mod tests {
 
     fn edit(workspace: &mut Workspace, id: window::Id, edit: Edit) {
         let _ = workspace.update_settings(Message::Backup(id, edit));
+    }
+
+    #[test]
+    fn compact_folder_picker_opens_at_its_list_and_keeps_back_visible() {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::{Font, Rectangle, Renderer, Size, Vector};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        struct Bounds {
+            scroll: widget::Id,
+            list: Rectangle,
+            offset: f32,
+            back: Rectangle,
+        }
+
+        impl Operation for Bounds {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&widget::Id>,
+                bounds: Rectangle,
+                _: Rectangle,
+                translation: Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&self.scroll) {
+                    self.list = bounds;
+                    self.offset = translation.y;
+                }
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&widget::Id>,
+                bounds: Rectangle,
+                _: &mut dyn operation::Focusable,
+            ) {
+                if id == Some(&browser_back_id()) {
+                    self.back = bounds;
+                }
+            }
+        }
+
+        let (mut workspace, id) = settings();
+        let renderer = &mut Renderer::new(Font::DEFAULT, 16.0.into());
+        let size = Size::new(620.0, 450.0);
+        let scroll = workspace.settings.0.as_ref().unwrap().page_scroll.clone();
+        let mut ui = UserInterface::build(
+            workspace.settings_view(id).unwrap(),
+            size,
+            Cache::default(),
+            renderer,
+        );
+        let bottom = widget::operation::snap_to::<Desktop>(
+            scroll.clone(),
+            widget::operation::RelativeOffset::END,
+        );
+        crate::settings_search::test_input::apply(&mut ui, renderer, bottom);
+        let mut bounds = Bounds {
+            scroll,
+            list: Rectangle::default(),
+            offset: 0.0,
+            back: Rectangle::default(),
+        };
+        ui.operate(renderer, &mut bounds);
+        assert!(bounds.offset > 0.0);
+        let cache = ui.into_cache();
+
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("child")).unwrap();
+        let dialog = workspace.settings.dialog_mut(id).unwrap();
+        dialog.backup.browser = Some(Browser {
+            revision: 1,
+            folder: directory.path().into(),
+            page: 0,
+            listing: Some(Ok(Arc::new(list_folders(directory.path()).unwrap()))),
+        });
+        let mut ui =
+            UserInterface::build(workspace.settings_view(id).unwrap(), size, cache, renderer);
+        ui.operate(renderer, &mut bounds);
+        assert_eq!(bounds.offset, 0.0);
+        assert!(bounds.list.height >= 30.0);
+        assert!(bounds.back.y >= bounds.list.y + bounds.list.height);
+        assert!(bounds.back.height > 0.0 && bounds.back.y + bounds.back.height < size.height);
+        drop(ui);
+
+        let _ = workspace.update_settings(Message::Escape(id));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert!(!dialog.backup.browsing());
+        assert_eq!(dialog.revealed, Some(Setting::AutomaticBackup));
     }
 
     #[test]
