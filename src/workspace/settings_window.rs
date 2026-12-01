@@ -58,6 +58,7 @@ mod focus_tests;
 mod folder_picker;
 mod highlight_settings;
 mod logging_settings;
+mod messaging_settings;
 mod quick_select_settings;
 #[cfg(test)]
 mod remaining_focus_tests;
@@ -76,6 +77,7 @@ mod startup_settings;
 mod theme_settings;
 #[cfg(test)]
 mod transparency_tests;
+mod updates_settings;
 mod video_settings;
 mod window_page;
 
@@ -240,6 +242,7 @@ pub enum Setting {
     CodingAgentAppBadge,
     CodingAgentNotifications,
     TerminalNotifications,
+    CommandNotificationSeconds,
     CodingAgentDockAutomatic,
     BoldTextMode,
     SilenceThreshold,
@@ -363,6 +366,7 @@ impl Setting {
         Self::CodingAgentAppBadge,
         Self::CodingAgentNotifications,
         Self::TerminalNotifications,
+        Self::CommandNotificationSeconds,
         Self::CodingAgentDockAutomatic,
         Self::BoldTextMode,
         Self::SilenceThreshold,
@@ -498,6 +502,7 @@ impl Setting {
                 "Notify when a coding agent needs a decision or finishes in an unfocused pane"
             }
             Self::TerminalNotifications => "Terminal desktop notifications",
+            Self::CommandNotificationSeconds => "Minimum command runtime",
             Self::CodingAgentDockAutomatic => "Automatically show and hide the Coding Agents panel",
             Self::BoldTextMode => "Bold text",
             Self::SilenceThreshold => "Monitor for Silence reports after",
@@ -625,6 +630,7 @@ impl Setting {
             Self::TerminalDragDrop => Section::Terminal,
             Self::CodingAgentNotifications
             | Self::TerminalNotifications
+            | Self::CommandNotificationSeconds
             | Self::SilenceThreshold => Section::Messaging,
             Self::RecordingAfterRestart | Self::RecordingColors => Section::Video,
             Self::BackupRetention | Self::BackupCredential | Self::AutomaticBackup => {
@@ -771,6 +777,9 @@ impl Setting {
             }
             Self::TerminalNotifications => {
                 "desktop notifications bell BEL OSC 9 777 programs long commands duration AI approval"
+            }
+            Self::CommandNotificationSeconds => {
+                "long command duration minimum runtime finish notification seconds"
             }
             Self::CodingAgentDockAutomatic => {
                 "coding agents sidebar dock panel automatic visibility"
@@ -984,10 +993,10 @@ pub enum Message {
     CodingAgentAppBadge(window::Id, bool),
     CodingAgentNotifications(window::Id, bool),
     TerminalNotifications(window::Id, super::terminal_notifications::Edit),
+    CommandNotificationSeconds(window::Id, String),
     CodingAgentDockAutomatic(window::Id, bool),
     BoldTextMode(window::Id, BoldTextMode),
     SilenceSeconds(window::Id, String),
-    StepSilenceSeconds(window::Id, bool),
     ClipboardWrite(window::Id, bool),
     ClipboardRead(window::Id, bool),
     Restore(window::Id, RestoreMode),
@@ -1352,6 +1361,7 @@ struct Dialog {
     search_selection: usize,
     font_size_input: Option<String>,
     editor_cursor_color_input: Option<String>,
+    command_notification_seconds_input: Option<String>,
     silence_seconds_input: Option<String>,
     restore_output_lines_input: Option<String>,
     terminal_columns_input: Option<String>,
@@ -1543,12 +1553,15 @@ impl Dialog {
             self.problem = None;
             return Some(self.focus_quick_select(setting));
         }
-        if self.silence_seconds_input.is_some() {
-            self.select_section(Section::Messaging);
-            self.search.clear();
-            self.revealed = Some(Setting::SilenceThreshold);
+        if self.command_notification_seconds_input.is_some()
+            && messaging_settings::command_seconds_editable(&self.draft.preferences, policy)
+        {
             self.problem = None;
-            return Some(Task::none());
+            return Some(self.reveal_result(Setting::CommandNotificationSeconds));
+        }
+        if self.silence_seconds_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::SilenceThreshold));
         }
         if self.editor_cursor_color_input.is_some() {
             self.problem = None;
@@ -1988,10 +2001,10 @@ impl Workspace {
             | Message::CodingAgentAppBadge(id, _)
             | Message::CodingAgentNotifications(id, _)
             | Message::TerminalNotifications(id, _)
+            | Message::CommandNotificationSeconds(id, _)
             | Message::CodingAgentDockAutomatic(id, _)
             | Message::BoldTextMode(id, _)
             | Message::SilenceSeconds(id, _)
-            | Message::StepSilenceSeconds(id, _)
             | Message::ClipboardWrite(id, _)
             | Message::ClipboardRead(id, _)
             | Message::Restore(id, _)
@@ -2538,16 +2551,29 @@ impl Workspace {
             }
             Message::TerminalNotifications(_, edit)
                 if dialog.section == Section::Messaging
-                    && self.clipboard.policy.desktop_notifications_allowed
-                    && self.clipboard.policy.problem.is_none()
+                    && messaging_settings::notifications_allowed(&self.clipboard.policy)
                     && (dialog.draft.preferences.prompt_navigation_enabled
-                        || !matches!(
-                            edit,
-                            super::terminal_notifications::Edit::Seconds(_)
-                                | super::terminal_notifications::Edit::Commands(_)
-                        )) =>
+                        || !matches!(edit, super::terminal_notifications::Edit::Commands(_))) =>
             {
                 dialog.draft.preferences.terminal_notifications.edit(edit);
+            }
+            Message::CommandNotificationSeconds(_, value)
+                if dialog.section == Section::Messaging
+                    && messaging_settings::command_seconds_editable(
+                        &dialog.draft.preferences,
+                        &self.clipboard.policy,
+                    ) =>
+            {
+                messaging_settings::set_duration(
+                    &mut dialog
+                        .draft
+                        .preferences
+                        .terminal_notifications
+                        .command_seconds,
+                    &mut dialog.command_notification_seconds_input,
+                    super::terminal_notifications::Preferences::COMMAND_SECONDS,
+                    value,
+                );
             }
             Message::CodingAgentDockAutomatic(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_dock_automatic = value;
@@ -2676,25 +2702,13 @@ impl Workspace {
             {
                 dialog.draft.preferences.application_updates.interval_days = days;
             }
-            Message::SilenceSeconds(_, mut value) if dialog.section == Section::Messaging => {
-                if let Some(seconds) = value.trim().parse::<u16>().ok().filter(|seconds| {
-                    (MIN_TERMINAL_SILENCE_SECONDS..=MAX_TERMINAL_SILENCE_SECONDS).contains(seconds)
-                }) {
-                    dialog.draft.preferences.terminal_silence_seconds = seconds;
-                    dialog.silence_seconds_input = None;
-                } else {
-                    value.truncate(value.floor_char_boundary(8));
-                    dialog.silence_seconds_input = Some(value);
-                }
-            }
-            Message::StepSilenceSeconds(_, up) if dialog.section == Section::Messaging => {
-                let seconds = &mut dialog.draft.preferences.terminal_silence_seconds;
-                *seconds = if up {
-                    seconds.saturating_add(1).min(MAX_TERMINAL_SILENCE_SECONDS)
-                } else {
-                    seconds.saturating_sub(1).max(MIN_TERMINAL_SILENCE_SECONDS)
-                };
-                dialog.silence_seconds_input = None;
+            Message::SilenceSeconds(_, value) if dialog.section == Section::Messaging => {
+                messaging_settings::set_duration(
+                    &mut dialog.draft.preferences.terminal_silence_seconds,
+                    &mut dialog.silence_seconds_input,
+                    messaging_settings::SILENCE_SECONDS,
+                    value,
+                );
             }
             Message::ClipboardWrite(_, value) if self.clipboard.policy.write_allowed => {
                 dialog.draft.preferences.clipboard_write_enabled = value;
@@ -2866,6 +2880,7 @@ impl Workspace {
             search_selection: 0,
             font_size_input: None,
             editor_cursor_color_input: None,
+            command_notification_seconds_input: None,
             silence_seconds_input: None,
             restore_output_lines_input: None,
             terminal_columns_input: None,
@@ -3903,11 +3918,7 @@ impl Workspace {
             }
             Section::Terminal => self.terminal_settings_page(dialog),
             Section::Sftp => self.sftp_settings_page(dialog),
-            Section::Messaging => messaging_settings_page(
-                dialog,
-                self.clipboard.policy.desktop_notifications_allowed
-                    && self.clipboard.policy.problem.is_none(),
-            ),
+            Section::Messaging => messaging_settings::view(dialog, &self.clipboard.policy),
             Section::Video => video_settings::view(dialog, self.recording_allowed()),
             Section::Backup => self.backup_settings_page(dialog),
             Section::Logging => self.logging_settings_page(dialog),
@@ -3939,51 +3950,12 @@ impl Workspace {
                     dialog.agent_design.view(preferences, id),
                 )
             }
-            Section::Updates => {
-                let preferences = dialog.draft.preferences.application_updates;
-                let allowed = self.clipboard.policy.problem.is_none()
-                    && self.clipboard.policy.updates_allowed;
-                let interval: Element<'_, Desktop> = if allowed && preferences.enabled {
-                    pick_list(
-                        crate::application_update::Preferences::INTERVAL_DAYS.collect::<Vec<_>>(),
-                        Some(preferences.interval_days),
-                        move |days| msg(Message::ApplicationUpdateInterval(id, days)),
-                    )
-                    .keyboard_navigation(
-                        dialog.control_id(Setting::ApplicationUpdateInterval, true),
-                    )
-                    .into()
-                } else {
-                    text(preferences.interval_days.to_string()).into()
-                };
-                column![
-                    highlighted(
-                        dialog,
-                        Setting::ApplicationUpdates,
-                        dialog.toggle_maybe(Setting::ApplicationUpdates, preferences.enabled, allowed.then_some(move |enabled| {
-                                msg(Message::ApplicationUpdates(id, enabled))
-                            })),
-                    ),
-                    highlighted(
-                        dialog,
-                        Setting::ApplicationUpdateInterval,
-                        row![
-                            text(Setting::ApplicationUpdateInterval.label()),
-                            interval,
-                            text("days")
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    ),
-                    (allowed && !preferences.enabled && dialog.draft.preferences.java_update_opt_in)
-                        .then(|| text("Your Java backup enabled automatic update checks. Enable the checkbox and save to use automatic checks in Rust.").size(14)),
-                    text(self.application_update_channel()).size(14),
-                    text("Review available archives in Help → About kortty.").size(14),
-                    text(self.application_update_status()).size(14),
-                ]
-                .spacing(10)
-                .into()
-            }
+            Section::Updates => updates_settings::view(
+                dialog,
+                &self.clipboard.policy,
+                self.application_update_channel(),
+                self.application_update_status(),
+            ),
         };
         let save = dialog
             .folder_picker
@@ -4556,84 +4528,6 @@ fn initial_terminal_size(dialog: &Dialog) -> Element<'_, Desktop> {
         ]
         .spacing(5),
     )
-}
-
-fn messaging_settings_page(
-    dialog: &Dialog,
-    desktop_notifications_allowed: bool,
-) -> Element<'_, Desktop> {
-    let id = dialog.id;
-    let seconds = dialog.draft.preferences.terminal_silence_seconds;
-    let saved = seconds.to_string();
-    let value = dialog.silence_seconds_input.as_deref().unwrap_or(&saved);
-    column![
-        text("Notifications").size(18),
-        highlighted(
-            dialog,
-            Setting::TerminalNotifications,
-            dialog.draft.preferences.terminal_notifications.view(
-                id,
-                desktop_notifications_allowed,
-                dialog.draft.preferences.prompt_navigation_enabled,
-                dialog.input_target(Setting::TerminalNotifications, desktop_notifications_allowed),
-            ),
-        ),
-        highlighted(
-            dialog,
-            Setting::CodingAgentNotifications,
-            column![
-                dialog.toggle_maybe(Setting::CodingAgentNotifications, desktop_notifications_allowed
-                        && dialog.draft.preferences.coding_agent_notifications_enabled, desktop_notifications_allowed.then_some(move |enabled| {
-                    Desktop::Settings(Message::CodingAgentNotifications(id, enabled))
-                })),
-                text(if desktop_notifications_allowed {
-                    "Uses the system notification service. Private tabs stay out of desktop notifications."
-                } else {
-                    "Desktop notifications are disabled by managed policy."
-                })
-                .size(13),
-            ]
-            .spacing(5),
-        ),
-        highlighted(
-            dialog,
-            Setting::SilenceThreshold,
-            column![
-                row![
-                    text(Setting::SilenceThreshold.label()),
-                    button("−").on_press_maybe(
-                        (seconds > MIN_TERMINAL_SILENCE_SECONDS)
-                            .then_some(Desktop::Settings(Message::StepSilenceSeconds(id, false)))
-                    ),
-                    dialog.reveal_input(
-                        Setting::SilenceThreshold,
-                        true,
-                        text_input("30", value)
-                            .width(72)
-                            .on_input(move |value| Desktop::Settings(Message::SilenceSeconds(id, value))),
-                    ),
-                    button("+").on_press_maybe(
-                        (seconds < MAX_TERMINAL_SILENCE_SECONDS)
-                            .then_some(Desktop::Settings(Message::StepSilenceSeconds(id, true)))
-                    ),
-                    text("seconds without output"),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .wrap(),
-                dialog.silence_seconds_input.as_ref().map(|_| {
-                    text("Enter a duration between 5 and 3600 seconds.")
-                        .style(text::danger)
-                        .size(13)
-                }),
-                text("Applies to tabs watched with Monitor for Silence in the tab’s context menu.")
-                    .size(13),
-            ]
-            .spacing(5)
-        ),
-    ]
-    .spacing(12)
-    .into()
 }
 
 fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
@@ -7038,7 +6932,6 @@ mod tests {
         );
 
         let _ = workspace.update_settings(Message::SilenceSeconds(id, "5".into()));
-        let _ = workspace.update_settings(Message::StepSilenceSeconds(id, false));
         let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
         let bytes = std::fs::read(path)?;
         WindowSettings::validate_backup(&bytes)?;

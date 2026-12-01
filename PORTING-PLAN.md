@@ -3469,7 +3469,7 @@ records the broader comparison with the tagged Java release.
 | Area | Verified | Remaining acceptance |
 | --- | --- | --- |
 | D4 · SFTP executable settings | Both searchable fields and their owned file choosers passed Save, Cancel, restart and keyboard Browse on macOS and Windows ARM64. This Mac verified an external edit returned to its original SFTP path, a reviewed rsync transfer, and fresh review after either program changed. [Java Settings](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2464-L2540) · [Rust Settings](src/workspace/settings_window/sftp_settings.rs) · [Live transfers](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance) | This milestone is complete for its recorded desktop and live-transfer cases. |
-| D4 · Settings search | The default fixture declares 116 targets and offers 114. Of these, 104 transfer focus. Ten have explicit conditional or read-only dispositions. Native checks include first visits, switches, selectors, sliders, footer actions, Agent Design preview and Theme entry. [Inventory and ten exceptions](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) · [Preview and Theme](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) | Exercise restore and imported restore with their prerequisites, and remaining conditional pages and nested dialogs. Check the visible control, focus and Save/Cancel behavior at normal and compact sizes. |
+| D4 · Settings search | The November 26 fixture declared 116 targets and offered 114. Of these, 104 transferred focus. Ten had explicit conditional or read-only dispositions. Native checks include first visits, switches, selectors, sliders, footer actions, Agent Design preview and Theme entry. [Inventory and ten exceptions](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) · [Preview and Theme](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) | Exercise restore and imported restore with their prerequisites, and remaining conditional pages and nested dialogs. Check the visible control, focus and Save/Cancel behavior at normal and compact sizes. |
 | B4 · AI Manager search | The November 27 inventory exercised 351 search keys in 47 states. It observed 225 offered targets and 158 focused targets. Every offered row rendered, and every focused control was visible. [Recorded inventory](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) | Extend native first-visit, selection retention and keyboard activation checks to the remaining configured-provider and runtime states. [AI Manager workflows](#remaining-ai-manager-native-cases) |
 
 The [November 23 review](PORTING-PARITY.md#november-23-dialog-parity-review)
@@ -3660,6 +3660,40 @@ and Enter opened both profile pickers. Save and restart retained the
 six-minute interval and both local selections.
 
 [Windows final preferences](target/verification/20261201-settings-inline-summary-windows/final-state.jsonl) · [Windows automation review](target/verification/20261201-settings-inline-summary-windows/normal-automation-inherit-review.png) · [Windows compact selections](target/verification/20261201-settings-inline-summary-windows/compact-keyboard-draft.png) · [Windows cleanup](target/verification/20261201-settings-inline-summary-windows/cleanup.log) · [Fedora X11 after restart](target/verification/20261201-settings-inline-summary-fedora/x11-final-after-restart.png) · [Fedora Wayland after restart](target/verification/20261201-settings-inline-summary-fedora/wayland-final-after-restart.png) · [Fedora cleanup](target/verification/20261201-settings-inline-summary-fedora/cleanup.log)
+
+#### December 1 Messaging and Updates settings
+
+The tagged Java Messaging page groups coding agent and terminal notifications
+separately. Rust now follows that order and uses two editable duration
+spinners, with ranges of 1–3,600 seconds for command completion and
+5–3,600 seconds for silence. Search focuses each duration independently.
+Save switches to Messaging and focuses an invalid active draft. Command
+completion depends on command marks and desktop notification policy.
+
+The Updates page uses an integer slider from one to thirty days, with a
+visible cadence. Turning automatic checks off keeps the selected cadence
+visible and disables the slider. Managed policy also disables the controls.
+The installed release source and background-check status remain visible.
+New Rust profiles retain the explicit opt-in for automatic checks.
+[Java Messaging](target/verification/20261201-settings-messaging-updates/java-normal/messaging.png) · [Java Updates](target/verification/20261201-settings-messaging-updates/java-normal/updates.png)
+
+Apple Silicon passed 148 Settings tests, seven terminal notification tests
+and six background update tests. The Settings cases cover search and
+keyboard adjustment, invalid duration handling, policy changes during a
+draft and persistence after Save.
+[Settings tests](target/verification/20261201-settings-messaging-updates/settings-tests.log) · [Runtime tests](target/verification/20261201-settings-messaging-updates/runtime-tests.log)
+
+In the native Normal window, Save from Updates returned to the invalid
+3,601-second command runtime and focused its input. Correction and a second
+Save persisted 47 seconds for command completion and 55 for silence. The saved
+14-day update interval remained visible with automatic checks off. In
+Primer Light at 620 × 450, Settings search and the arrow keys adjusted both
+duration fields. End and Left moved the update slider to 29 days. Cancel
+preserved the saved values. Final captures at 1120 × 1080 Normal and
+1000 × 960 Primer Light verified the headings and slider width against the
+Java layout. Restart retained 47 seconds, 55 seconds and the inactive
+14-day cadence. Strict Clippy passed for the final native preview build.
+[Invalid draft and focus](target/verification/20261201-settings-messaging-updates/normal-invalid-save-returned-to-messaging.png) · [Compact command runtime](target/verification/20261201-settings-messaging-updates/compact-keyboard-draft.png) · [Compact silence duration](target/verification/20261201-settings-messaging-updates/compact-silence-keyboard-draft.png) · [Compact update slider](target/verification/20261201-settings-messaging-updates/compact-final-updates-enabled.png) · [Settings after restart](target/verification/20261201-settings-messaging-updates/normal-final-messaging.png) · [Saved update cadence](target/verification/20261201-settings-messaging-updates/normal-final-updates-disabled.png)
 
 #### Other Settings pages
 

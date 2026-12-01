@@ -64,6 +64,7 @@ fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
         Setting::ScrollbackLines => preferences.scrollback_lines,
         Setting::ScrollbackMemory => preferences.scrollback_memory_mib.into(),
         Setting::SshKeepAliveInterval => preferences.ssh_keepalive_interval.into(),
+        Setting::ApplicationUpdateInterval => preferences.application_updates.interval_days.into(),
         _ => panic!("not a slider"),
     }
 }
@@ -92,6 +93,7 @@ fn searched_sliders_accept_arrows_home_and_end_and_keep_changes_in_the_draft() {
             u32::from(KeepAlive::MIN_SECONDS),
             u32::from(KeepAlive::MAX_SECONDS),
         ),
+        (Setting::ApplicationUpdateInterval, 1, 30),
     ] {
         for key in [Named::Home, Named::End, Named::ArrowLeft, Named::ArrowRight] {
             let (mut workspace, id) = workspace();
@@ -139,7 +141,6 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
         Setting::SnippetAnalysisHistory,
         Setting::SnippetVersionHistory,
         Setting::SnippetAlternativeCount,
-        Setting::ApplicationUpdateInterval,
     ] {
         let (mut workspace, id) = workspace();
         let messages = activate(
@@ -196,13 +197,35 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
                         Setting::SnippetAlternativeCount,
                         Message::SnippetAlternativeCount(..)
                     )
-                    | (
-                        Setting::ApplicationUpdateInterval,
-                        Message::ApplicationUpdateInterval(..)
-                    )
             ),
             "{setting:?}: {messages:?}"
         );
+    }
+}
+
+#[test]
+fn searched_notification_durations_accept_up_and_down_on_the_input() {
+    for (setting, start) in [
+        (Setting::CommandNotificationSeconds, 30_u16),
+        (Setting::SilenceThreshold, 30),
+    ] {
+        let (mut workspace, id) = workspace();
+        for (key, expected) in [(Named::ArrowUp, start + 1), (Named::ArrowDown, start)] {
+            let messages = activate(&mut workspace, id, setting, &[key]);
+            let [Desktop::Settings(action)] = messages.as_slice() else {
+                panic!("{setting:?}: {messages:?}");
+            };
+            let value = match (setting, action) {
+                (
+                    Setting::CommandNotificationSeconds,
+                    Message::CommandNotificationSeconds(_, value),
+                )
+                | (Setting::SilenceThreshold, Message::SilenceSeconds(_, value)) => value,
+                _ => panic!("{setting:?}: {messages:?}"),
+            };
+            assert_eq!(value.parse::<u16>().unwrap(), expected);
+            let _ = workspace.update(messages.into_iter().next().unwrap());
+        }
     }
 }
 
