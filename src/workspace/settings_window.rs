@@ -221,7 +221,8 @@ pub enum Setting {
     SftpIdleMinutes,
     SftpExternalEditor,
     SftpRsyncProgram,
-    InitialTerminalSize,
+    TerminalColumns,
+    TerminalRows,
     SerialDefaultEncoding,
     SshDefaultEncoding,
     ConfirmBusyTerminalClose,
@@ -345,7 +346,8 @@ impl Setting {
         Self::SftpIdleMinutes,
         Self::SftpExternalEditor,
         Self::SftpRsyncProgram,
-        Self::InitialTerminalSize,
+        Self::TerminalColumns,
+        Self::TerminalRows,
         Self::SerialDefaultEncoding,
         Self::SshDefaultEncoding,
         Self::ConfirmBusyTerminalClose,
@@ -475,7 +477,8 @@ impl Setting {
             Self::SftpArchiveCompression => "Default ZIP compression (0–9)",
             Self::SftpIdle => "Auto-close SFTP tabs after inactivity",
             Self::SftpIdleMinutes => "SFTP timeout (minutes)",
-            Self::InitialTerminalSize => "Initial terminal size",
+            Self::TerminalColumns => "Initial terminal columns",
+            Self::TerminalRows => "Initial terminal rows",
             Self::SerialDefaultEncoding => "Default serial character encoding",
             Self::SshDefaultEncoding => "Default SSH character encoding",
             Self::ConfirmBusyTerminalClose => "Confirm before closing busy or split terminals",
@@ -607,7 +610,8 @@ impl Setting {
             | Self::AutomaticLocalShellIntegration
             | Self::CommandTimestamps
             | Self::RemoteSidebar
-            | Self::InitialTerminalSize
+            | Self::TerminalColumns
+            | Self::TerminalRows
             | Self::SerialDefaultEncoding
             | Self::SshDefaultEncoding
             | Self::ConfirmBusyTerminalClose
@@ -735,9 +739,10 @@ impl Setting {
             Self::SftpArchiveCompression => "sftp archive compression level zip",
             Self::SftpIdle => "sftp idle auto close inactive enable",
             Self::SftpIdleMinutes => "sftp auto close timeout duration minutes",
-            Self::InitialTerminalSize => {
-                "initial terminal grid dimensions columns rows pty shell ssh"
+            Self::TerminalColumns => {
+                "initial terminal size grid dimensions width columns pty shell ssh"
             }
+            Self::TerminalRows => "initial terminal size grid dimensions height rows pty shell ssh",
             Self::SerialDefaultEncoding => {
                 "serial device port character set charset utf-8 latin1 latin9 iso-8859 windows-1252"
             }
@@ -985,7 +990,7 @@ pub enum Message {
     QuickSelect(window::Id, quick_select_settings::Edit),
     TerminalScrollbar(window::Id, bool),
     ScrollbackCompression(window::Id, bool),
-    ScrollbackLines(window::Id, u32),
+    ScrollbackLines(window::Id, String),
     ScrollbackMemory(window::Id, u8),
     SshKeepAlive(window::Id, bool),
     SshKeepAliveInterval(window::Id, u16),
@@ -1366,6 +1371,7 @@ struct Dialog {
     restore_output_lines_input: Option<String>,
     terminal_columns_input: Option<String>,
     terminal_rows_input: Option<String>,
+    scrollback_lines_input: Option<String>,
     toolbar_icon_size: Option<u16>,
     saving_toolbar_icon_size: bool,
     saving_logging: bool,
@@ -1542,9 +1548,22 @@ impl Dialog {
             self.problem = None;
             return Some(self.reveal_result(Setting::RestoreOutputLines));
         }
-        if self.terminal_columns_input.is_some() || self.terminal_rows_input.is_some() {
+        if let Some(setting) = [
+            (
+                Setting::TerminalColumns,
+                self.terminal_columns_input.is_some(),
+            ),
+            (Setting::TerminalRows, self.terminal_rows_input.is_some()),
+            (
+                Setting::ScrollbackLines,
+                self.scrollback_lines_input.is_some(),
+            ),
+        ]
+        .into_iter()
+        .find_map(|(setting, invalid)| invalid.then_some(setting))
+        {
             self.problem = None;
-            return Some(self.reveal(Setting::InitialTerminalSize));
+            return Some(self.reveal_result(setting));
         }
         if let Some(setting) = self.quick_select.first_problem() {
             self.select_section(Section::Terminal);
@@ -2519,9 +2538,20 @@ impl Workspace {
             Message::ScrollbackCompression(_, value) => {
                 dialog.draft.preferences.scrollback_compression_enabled = value;
             }
-            Message::ScrollbackLines(_, value) if dialog.section == Section::Terminal => {
-                dialog.draft.preferences.scrollback_lines =
-                    value.clamp(ScrollbackConfig::MIN_LINES, ScrollbackConfig::MAX_LINES);
+            Message::ScrollbackLines(_, mut input) if dialog.section == Section::Terminal => {
+                input.truncate(input.floor_char_boundary(16));
+                let range = ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES;
+                if let Some(lines) = input
+                    .trim()
+                    .parse()
+                    .ok()
+                    .filter(|lines| range.contains(lines))
+                {
+                    dialog.draft.preferences.scrollback_lines = lines;
+                    dialog.scrollback_lines_input = None;
+                } else {
+                    dialog.scrollback_lines_input = Some(input);
+                }
             }
             Message::ScrollbackMemory(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.scrollback_memory_mib = value.clamp(
@@ -2885,6 +2915,7 @@ impl Workspace {
             restore_output_lines_input: None,
             terminal_columns_input: None,
             terminal_rows_input: None,
+            scrollback_lines_input: None,
             toolbar_icon_size: None,
             saving_toolbar_icon_size: false,
             saving_logging: false,
@@ -4212,50 +4243,57 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::ClipboardWrite,
-                dialog.toggle_maybe(
+                dialog.toggle_with(
                     Setting::ClipboardWrite,
                     settings.clipboard_write_enabled && policy.write_allowed,
                     policy.write_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardWrite(id, enabled))
-                    })
+                    }),
+                    true,
+                    Some(13),
                 ),
             ),
             highlighted(
                 dialog,
                 Setting::ClipboardRead,
-                dialog.toggle_maybe(
+                dialog.toggle_with(
                     Setting::ClipboardRead,
                     settings.clipboard_read_enabled && policy.read_allowed,
                     policy.read_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardRead(id, enabled))
-                    })
+                    }),
+                    true,
+                    Some(13),
                 ),
             ),
         ]
         .spacing(7);
         use super::ssh_access::DefaultEncoding;
         let mut page = column![
-            text("Terminal Settings").size(18),
-            initial_terminal_size(dialog),
+            terminal_size_and_scrollback(dialog),
             highlighted(
                 dialog,
-                Setting::ConfirmBusyTerminalClose,
-                dialog.toggle(Setting::ConfirmBusyTerminalClose, settings.confirm_busy_terminal_close, move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))),
-            ),
-            highlighted(
-                dialog,
-                Setting::SkipTerminalGroupCloseConfirmation,
-                dialog.toggle(Setting::SkipTerminalGroupCloseConfirmation, settings.skip_terminal_group_close_confirmation.unwrap_or_default(), move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))),
+                Setting::ScrollbackCompression,
+                terminal_help(
+                    dialog.toggle_with(Setting::ScrollbackCompression, settings.scrollback_compression_enabled, Some(move |enabled| {
+                            Desktop::Settings(Message::ScrollbackCompression(id, enabled))
+                        }), true, Some(13)),
+                    "Packs older scrollback lines while the terminal is idle. Applies to open panes when saved.",
+                ),
             ),
             highlighted(
                 dialog,
                 Setting::SshDefaultEncoding,
                 column![
-                    text(Setting::SshDefaultEncoding.label()),
-                    pick_list(DefaultEncoding::ALL, Some(settings.ssh_default_encoding.unwrap_or_default()), move |encoding| {
-                        Desktop::Settings(Message::SshDefaultEncoding(id, encoding))
-                    }).keyboard_navigation(dialog.control_id(Setting::SshDefaultEncoding, true)),
-                    text("Applies to SSH connections that use the default. Reconnect to apply changes.").size(13),
+                    terminal_control_row(
+                        "SSH encoding",
+                        terminal_help(
+                            pick_list(DefaultEncoding::ALL, Some(settings.ssh_default_encoding.unwrap_or_default()), move |encoding| {
+                                Desktop::Settings(Message::SshDefaultEncoding(id, encoding))
+                            }).text_size(13).width(180).keyboard_navigation(dialog.control_id(Setting::SshDefaultEncoding, true)).into(),
+                            "Applies to SSH connections that use the default. Reconnect to apply changes.",
+                        ),
+                    ),
                     settings.java_ssh_encoding_hint.filter(|_| settings.ssh_default_encoding.is_none()).map(|encoding| {
                         button(text(format!("Use Java encoding ({encoding})"))).on_press(
                             Desktop::Settings(Message::SshDefaultEncoding(id, DefaultEncoding::Text(encoding)))
@@ -4266,115 +4304,73 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::SerialDefaultEncoding,
-                column![
-                    text(Setting::SerialDefaultEncoding.label()),
-                    pick_list(TextEncoding::ALL, Some(settings.serial_default_encoding), move |encoding| {
-                        Desktop::Settings(Message::SerialDefaultEncoding(id, encoding))
-                    }).keyboard_navigation(dialog.control_id(Setting::SerialDefaultEncoding, true)),
-                    text("Applies when a serial connection uses the default. Reconnect to apply changes.").size(13),
-                ].spacing(5),
-            ),
-            text("Links").size(16),
-            highlighted(
-                dialog,
-                Setting::TerminalLinkDetection,
-                dialog.toggle(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, move |enabled| {
-                        Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
-                    }),
-            ),
-            dialog.quick_select.view(dialog),
-            rule::horizontal(1),
-            highlighted(
-                dialog,
-                Setting::TerminalScrollbar,
-                dialog.toggle(Setting::TerminalScrollbar, settings.show_terminal_scrollbar, move |enabled| {
-                        Desktop::Settings(Message::TerminalScrollbar(id, enabled))
-                    }),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackLines,
-                column![
-                    text(format!("{} · {}", Setting::ScrollbackLines.label(), settings.scrollback_lines)),
-                    dialog.slider(Setting::ScrollbackLines, ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES, settings.scrollback_lines, Length::Fill, move |lines| {
-                        Desktop::Settings(Message::ScrollbackLines(id, lines))
-                    }),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackMemory,
-                column![
-                    text(format!("{} · {} MiB", Setting::ScrollbackMemory.label(), settings.scrollback_memory_mib)),
-                    dialog.slider(Setting::ScrollbackMemory, ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB, settings.scrollback_memory_mib, Length::Fill, move |memory| {
-                        Desktop::Settings(Message::ScrollbackMemory(id, memory))
-                    }),
-                    text("The first limit reached removes the oldest lines. Applies to open panes when saved.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackCompression,
-                column![
-                    dialog.toggle(Setting::ScrollbackCompression, settings.scrollback_compression_enabled, move |enabled| {
-                            Desktop::Settings(Message::ScrollbackCompression(id, enabled))
-                        }),
-                    text("Packs older scrollback lines while the terminal is idle. Applies to open panes when saved.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::SshKeepAlive,
-                column![
-                    dialog.toggle(Setting::SshKeepAlive, settings.ssh_keepalive_enabled, move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
-                    text("Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::SshKeepAliveInterval,
-                column![
-                    text(format!("{} · {} seconds", Setting::SshKeepAliveInterval.label(), settings.ssh_keepalive_interval)),
-                    settings.ssh_keepalive_enabled.then(|| dialog.slider(Setting::SshKeepAliveInterval, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval, Length::Fill, move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)))),
-                ].spacing(3),
+                terminal_control_row(
+                    "Serial encoding",
+                    terminal_help(
+                        pick_list(TextEncoding::ALL, Some(settings.serial_default_encoding), move |encoding| {
+                            Desktop::Settings(Message::SerialDefaultEncoding(id, encoding))
+                        }).text_size(13).width(180).keyboard_navigation(dialog.control_id(Setting::SerialDefaultEncoding, true)).into(),
+                        "Applies when a serial connection uses the default. Reconnect to apply changes.",
+                    ),
+                ),
             ),
             highlighted(
                 dialog,
                 Setting::BoldTextMode,
-                column![
-                    row![
-                        text(Setting::BoldTextMode.label()),
+                terminal_control_row(
+                    Setting::BoldTextMode.label(),
+                    terminal_help(
                         pick_list(BoldTextMode::ALL, Some(settings.terminal_bold_text_mode), move |mode| {
                             Desktop::Settings(Message::BoldTextMode(id, mode))
-                        }).keyboard_navigation(dialog.control_id(Setting::BoldTextMode, true)),
-                    ].spacing(8).align_y(Alignment::Center),
-                    text("Bright colors uses the bright ANSI palette for bold text in the eight basic colors. Applies to open terminals and styled recordings when saved.").size(12),
-                ].spacing(4),
+                        }).text_size(13).width(190).keyboard_navigation(dialog.control_id(Setting::BoldTextMode, true)).into(),
+                        "Bright colors uses the bright ANSI palette for bold text in the eight basic colors. Applies to open terminals and styled recordings when saved.",
+                    ),
+                ),
+            ),
+            highlighted(
+                dialog,
+                Setting::TerminalScrollbar,
+                dialog.toggle_with(Setting::TerminalScrollbar, settings.show_terminal_scrollbar, Some(move |enabled| {
+                        Desktop::Settings(Message::TerminalScrollbar(id, enabled))
+                    }), true, Some(13)),
             ),
             highlighted(
                 dialog,
                 Setting::CommandTimestamps,
-                column![
-                    dialog.toggle(Setting::CommandTimestamps, settings.command_timestamps_enabled, move |enabled| {
+                terminal_help(
+                    dialog.toggle_with(Setting::CommandTimestamps, settings.command_timestamps_enabled, Some(move |enabled| {
                             Desktop::Settings(Message::CommandTimestamps(id, enabled))
-                        }),
-                    text("Default for new terminal tabs.").size(12),
-                ]
-                .spacing(3),
+                        }), true, Some(13)),
+                    "Default for new terminal tabs.",
+                ),
             ),
-            rule::horizontal(1),
-            self.highlight_settings_section(dialog),
-            rule::horizontal(1),
-            text("Paste Protection").size(16),
-            paste,
-            rule::horizontal(1),
-            text("Clipboard Access").size(16),
+            highlighted(
+                dialog,
+                Setting::TerminalDragDrop,
+                dialog.toggle_with(
+                    Setting::TerminalDragDrop,
+                    settings.terminal_drag_drop.unwrap_or(true),
+                    Some(move |enabled| Desktop::Settings(Message::TerminalDragDrop(id, enabled))),
+                    true,
+                    Some(13),
+                ),
+            ),
             highlighted(
                 dialog,
                 Setting::TerminalCopyOnSelect,
-                dialog.toggle(Setting::TerminalCopyOnSelect, settings.terminal_copy_on_select_enabled, move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))),
+                dialog.toggle_with(Setting::TerminalCopyOnSelect, settings.terminal_copy_on_select_enabled, Some(move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))), true, Some(13)),
             ),
             clipboard,
+            highlighted(
+                dialog,
+                Setting::ConfirmBusyTerminalClose,
+                dialog.toggle_with(Setting::ConfirmBusyTerminalClose, settings.confirm_busy_terminal_close, Some(move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))), true, Some(13)),
+            ),
+            highlighted(
+                dialog,
+                Setting::SkipTerminalGroupCloseConfirmation,
+                dialog.toggle_with(Setting::SkipTerminalGroupCloseConfirmation, settings.skip_terminal_group_close_confirmation.unwrap_or_default(), Some(move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))), true, Some(13)),
+            ),
         ];
         if !policy.read_allowed || !policy.write_allowed {
             page = page.push(
@@ -4387,16 +4383,24 @@ impl Workspace {
                 text("Terminal clipboard requests use the managed internal clipboard.").size(13),
             );
         }
-        let page = page.push(highlighted(
-            dialog,
-            Setting::TerminalDragDrop,
-            dialog.toggle(
-                Setting::TerminalDragDrop,
-                settings.terminal_drag_drop.unwrap_or(true),
-                move |enabled| Desktop::Settings(Message::TerminalDragDrop(id, enabled)),
+        page.extend([
+            rule::horizontal(1).into(),
+            self.highlight_settings_section(dialog),
+            rule::horizontal(1).into(),
+            text("Links").size(16).into(),
+            highlighted(
+                dialog,
+                Setting::TerminalLinkDetection,
+                dialog.toggle(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, move |enabled| {
+                        Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
+                    }),
             ),
-        ));
-        page.push(rule::horizontal(1))
+            dialog.quick_select.view(dialog),
+            rule::horizontal(1).into(),
+            text("Paste Protection").size(16).into(),
+            paste.into(),
+            rule::horizontal(1).into(),
+        ])
             .push(text("Shell Integration").size(16))
             .push(highlighted(
                 dialog,
@@ -4433,6 +4437,24 @@ impl Workspace {
                 .align_y(Alignment::Center),
             ))
             .push(rule::horizontal(1))
+            .push(text("SSH Keepalive").size(16))
+            .push(highlighted(
+                dialog,
+                Setting::SshKeepAlive,
+                column![
+                    dialog.toggle(Setting::SshKeepAlive, settings.ssh_keepalive_enabled, move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
+                    text("Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.").size(12),
+                ].spacing(3),
+            ))
+            .push(highlighted(
+                dialog,
+                Setting::SshKeepAliveInterval,
+                column![
+                    text(format!("{} · {} seconds", Setting::SshKeepAliveInterval.label(), settings.ssh_keepalive_interval)),
+                    settings.ssh_keepalive_enabled.then(|| dialog.slider(Setting::SshKeepAliveInterval, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval, Length::Fill, move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)))),
+                ].spacing(3),
+            ))
+            .push(rule::horizontal(1))
             .push(text("Coding agents").size(16))
             .push(highlighted(
                 dialog,
@@ -4459,7 +4481,7 @@ impl Workspace {
                         Desktop::Settings(Message::CodingAgentDockAutomatic(id, enabled))
                     }),
             ))
-            .spacing(12)
+            .spacing(9)
             .into()
     }
 }
@@ -4483,51 +4505,143 @@ fn update_grid_dimension(
     }
 }
 
-fn initial_terminal_size(dialog: &Dialog) -> Element<'_, Desktop> {
+fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
     let id = dialog.id;
     let settings = &dialog.draft.preferences;
-    let columns = settings
-        .terminal_columns
-        .map_or_else(String::new, |v| v.to_string());
-    let rows = settings
-        .terminal_rows
-        .map_or_else(String::new, |v| v.to_string());
+    let defaults = crate::session::GridSize::default();
+    let columns = settings.terminal_columns.map(|value| value.to_string());
+    let rows = settings.terminal_rows.map(|value| value.to_string());
+    let lines = settings.scrollback_lines.to_string();
+    let number_error = |invalid: &Option<String>, min: i64, max: i64| {
+        invalid.is_some().then(|| {
+            text(format!("Enter a whole number between {min} and {max}."))
+                .size(13)
+                .style(text::danger)
+        })
+    };
+    let column_bounds = i64::from(MIN_TERMINAL_COLUMNS)..=i64::from(MAX_TERMINAL_COLUMNS);
+    let row_bounds = i64::from(MIN_TERMINAL_ROWS)..=i64::from(MAX_TERMINAL_ROWS);
+    let line_bounds =
+        i64::from(ScrollbackConfig::MIN_LINES)..=i64::from(ScrollbackConfig::MAX_LINES);
+
+    column![
+        terminal_number_row(
+            dialog,
+            Setting::TerminalColumns,
+            text_input(
+                "Automatic",
+                dialog.terminal_columns_input.as_deref().or(columns.as_deref()).unwrap_or_default(),
+            ),
+            i64::from(settings.terminal_columns.unwrap_or(defaults.columns)),
+            column_bounds.clone(),
+            1,
+            move |value| Desktop::Settings(Message::TerminalColumns(id, value)),
+        ),
+        number_error(&dialog.terminal_columns_input, *column_bounds.start(), *column_bounds.end()),
+        terminal_number_row(
+            dialog,
+            Setting::TerminalRows,
+            text_input(
+                "Automatic",
+                dialog.terminal_rows_input.as_deref().or(rows.as_deref()).unwrap_or_default(),
+            ),
+            i64::from(settings.terminal_rows.unwrap_or(defaults.rows)),
+            row_bounds.clone(),
+            1,
+            move |value| Desktop::Settings(Message::TerminalRows(id, value)),
+        ),
+        number_error(&dialog.terminal_rows_input, *row_bounds.start(), *row_bounds.end()),
+        terminal_number_row(
+            dialog,
+            Setting::ScrollbackLines,
+            text_input("", dialog.scrollback_lines_input.as_deref().unwrap_or(&lines)),
+            i64::from(settings.scrollback_lines),
+            line_bounds.clone(),
+            1000,
+            move |value| Desktop::Settings(Message::ScrollbackLines(id, value)),
+        ),
+        number_error(&dialog.scrollback_lines_input, *line_bounds.start(), *line_bounds.end()),
+        highlighted(
+            dialog,
+            Setting::ScrollbackMemory,
+            terminal_control_row(
+                "Scrollback memory",
+                terminal_help(
+                    row![
+                        dialog.slider(
+                            Setting::ScrollbackMemory,
+                            ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB,
+                            settings.scrollback_memory_mib,
+                            260,
+                            move |value| Desktop::Settings(Message::ScrollbackMemory(id, value)),
+                        ),
+                        text(format!("{} MiB", settings.scrollback_memory_mib)).size(13),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .into(),
+                    "The first limit reached removes the oldest lines. Applies to open panes when saved.",
+                ),
+            ),
+        ),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn terminal_number_row<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    input: text_input::TextInput<'a, Desktop>,
+    value: i64,
+    bounds: RangeInclusive<i64>,
+    step: i64,
+    on_input: impl Fn(String) -> Desktop + Copy + 'a,
+) -> Element<'a, Desktop> {
+    let input = dialog.reveal_input(setting, true, input.on_input(on_input));
+    let control = dialog_design::number_input(
+        input,
+        &value.to_string(),
+        bounds,
+        step,
+        Some(on_input),
+        74.0,
+    );
+    let (label, help) = match setting {
+        Setting::TerminalColumns => (
+            "Columns",
+            "Leave blank to choose columns automatically when starting a local shell or SSH session.",
+        ),
+        Setting::TerminalRows => (
+            "Rows",
+            "Leave blank to choose rows automatically when starting a local shell or SSH session.",
+        ),
+        _ => (
+            "Scrollback",
+            "Set the maximum number of retained lines. Applies to open panes when saved.",
+        ),
+    };
     highlighted(
         dialog,
-        Setting::InitialTerminalSize,
-        column![
-            text(Setting::InitialTerminalSize.label()),
-            row![
-                column![
-                    text("Columns"),
-                    dialog.reveal_input(
-                        Setting::InitialTerminalSize,
-                        true,
-                        text_input("Automatic", dialog.terminal_columns_input.as_deref().unwrap_or(&columns))
-                            .on_input(move |value| Desktop::Settings(Message::TerminalColumns(id, value))),
-                    ),
-                ]
-                .spacing(3)
-                .width(120),
-                column![
-                    text("Rows"),
-                    text_input("Automatic", dialog.terminal_rows_input.as_deref().unwrap_or(&rows))
-                        .on_input(move |value| Desktop::Settings(Message::TerminalRows(id, value))),
-                ]
-                .spacing(3)
-                .width(120),
-            ]
-            .spacing(8)
-            .wrap(),
-            (dialog.terminal_columns_input.is_some() || dialog.terminal_rows_input.is_some())
-                .then(|| text("Enter 40 to 500 columns and 10 to 200 rows, or leave either field blank.")
-                    .style(text::danger)
-                    .size(13)),
-            text("Applies when starting local shells and SSH sessions. Blank fields use the terminal emulation’s default.")
-                .size(13),
-        ]
-        .spacing(5),
+        setting,
+        terminal_control_row(label, terminal_help(control, help)),
     )
+}
+
+fn terminal_control_row<'a>(
+    label: &'static str,
+    control: Element<'a, Desktop>,
+) -> Element<'a, Desktop> {
+    row![text(label).size(13).width(162), control]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .wrap()
+        .into()
+}
+
+fn terminal_help<'a>(control: Element<'a, Desktop>, help: &'static str) -> Element<'a, Desktop> {
+    tooltip(control, text(help).size(13), tooltip::Position::Bottom).into()
 }
 
 fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
@@ -6542,7 +6656,11 @@ mod tests {
         );
         assert_eq!(
             search_matches("initial columns").next(),
-            Some(Setting::InitialTerminalSize)
+            Some(Setting::TerminalColumns)
+        );
+        assert_eq!(
+            search_matches("initial rows").next(),
+            Some(Setting::TerminalRows)
         );
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
@@ -6556,7 +6674,7 @@ mod tests {
         let _ = workspace.save_settings_to(id, |_| panic!("invalid dimensions must not be saved"));
         assert_eq!(
             workspace.settings.0.as_ref().unwrap().revealed,
-            Some(Setting::InitialTerminalSize)
+            Some(Setting::TerminalRows)
         );
         let scratch = crate::snippets::tests::Profile::new();
         let path = scratch.0.join("window-settings.json");
@@ -6599,7 +6717,7 @@ mod tests {
         let existing = start_stream(&mut workspace);
         assert_eq!(requested(&workspace, existing), ScrollbackConfig::default());
         let edit = |workspace: &mut Workspace, id| {
-            let _ = workspace.update_settings(Message::ScrollbackLines(id, 125));
+            let _ = workspace.update_settings(Message::ScrollbackLines(id, "125".into()));
             let _ = workspace.update_settings(Message::ScrollbackMemory(id, 2));
             let _ = workspace.update_settings(Message::ScrollbackCompression(id, false));
         };
@@ -6609,6 +6727,15 @@ mod tests {
             compression: false,
         };
         let id = open(&mut workspace);
+        let _ = workspace.update_settings(Message::ScrollbackLines(id, "99".into()));
+        let _ = workspace.update_settings(Message::Section(id, Section::Font));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid scrollback must not be saved"));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert_eq!(dialog.revealed, Some(Setting::ScrollbackLines));
+        assert_eq!(
+            dialog.draft.preferences.scrollback_config(),
+            ScrollbackConfig::default()
+        );
         edit(&mut workspace, id);
         // Test double for a failed preference write. The live request stays unchanged.
         let _ = workspace.save_settings_to(id, |_| Err(std::io::Error::other("test write error")));

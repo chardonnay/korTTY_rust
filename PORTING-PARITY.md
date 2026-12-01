@@ -36867,3 +36867,22 @@ store. The diagram crate passed 36 tests. All 380 ran with zero failures.
 The preceding full macOS and Windows ARM64 runs and the later desktop
 Scheduler cases each have a separate source and platform scope.
 [Checkpoint results and remaining work](PORTING-PLAN.md#current-result-and-actionable-backlog)
+
+## December 1 native Terminal settings
+
+The Apple Silicon preview used macOS 27.2.1 (26B131), Rust 1.99.0 and the
+default development profile. The source record identifies the exact tree,
+preview checksum and Java v2.26.0 commit. The matched captures use 80 × 24,
+10,000 scrollback lines, 10 MiB and explicit UTF-8. The compact profile
+starts with automatic dimensions. The native result records the saved
+values across restart, the discarded compact draft and seven normal
+application exits. The scratch wrapper removed the native test profiles.
+[Source and binary identity](target/verification/20261201-settings-terminal/source.json) · [Native results](target/verification/20261201-settings-terminal/native-results.json) · [Layout and remaining checks](PORTING-PLAN.md#december-1-terminal-settings)
+
+The final Apple Silicon source passed all 149 Settings tests, formatting,
+strict Clippy and the native preview build. The test suite includes the
+spinner search and keyboard cases, validation and the application of
+saved scrollback limits to open and new streams.
+Development artifact cleanup removed 3.7 GiB after the checks. The
+checkout and its target directory measured 1.2 GiB each afterward.
+[Final layout checks](target/verification/20261201-settings-terminal/apple-silicon-layout-final.log) · [Cleanup](target/verification/20261201-settings-terminal/cleanup.log)

@@ -3711,21 +3711,36 @@ Native desktop walkthroughs of these two pages remain open on Windows ARM64
 and Fedora. Replay the invalid-duration focus recovery and the compact
 update slider flow on each desktop.
 
-#### Other Settings pages
+#### December 1 Terminal settings
 
 The December 1 tagged Java Terminal captures show separate Columns, Rows
 and Scrollback spinners before the scrollback memory slider. Encoding,
 bold text and the basic terminal switches precede Keyword highlighting,
-Links and Paste Protection. Rust currently combines the dimensions in one
-row, uses sliders for both scrollback limits and places several switches
-in different groups. Align the control order and input styles while
-retaining automatic sizing and the separate SSH and serial encodings.
-Check that invalid dimension or scrollback inputs keep the dialog open
-and return focus to the field that needs correction.
-The Java window expanded to 1446 pixels in Normal and 1449 pixels in
-Primer Light when Terminal opened. Check the revised Rust page at normal
-and compact widths.
+Links and Paste Protection. Rust uses these groups in the same order and
+has three separate editable spinners with independent search targets.
+Leave either dimension blank for automatic sizing. Scrollback accepts
+100 to 100,000 lines and steps by 1,000. The separate SSH and serial
+encodings and the clipboard policy controls remain available.
 [Java Normal Terminal](target/verification/20261201-settings-terminal-reference/java-normal/terminal-top.png) · [Java Primer Light Terminal](target/verification/20261201-settings-terminal-reference/java-light/terminal-top.png) · [Java Terminal groups](target/verification/20261201-settings-terminal-reference/java-normal/terminal-middle.png)
+
+The macOS comparison uses the Java client sizes of 1446 × 1080 Normal
+and 1449 × 960 Primer Light. The upper fields share a control column,
+and the explanatory text is available as tooltips. The native Normal
+dialog returned to the invalid Rows and Scrollback fields when Save was
+pressed from Messaging. Corrections made from the focused fields persisted
+81 columns, 48 rows and 12,500 lines across restart. In Primer Light at
+620 × 450, search and arrow keys adjusted all three spinners. Cancel
+retained automatic dimensions and the default scrollback after restart.
+[Normal](target/verification/20261201-settings-terminal/normal-terminal-top.png) · [Primer Light](target/verification/20261201-settings-terminal/light-terminal-top.png) · [Rows validation](target/verification/20261201-settings-terminal/normal-invalid-rows.png) · [Scrollback validation](target/verification/20261201-settings-terminal/normal-invalid-scrollback-final.png) · [Compact draft](target/verification/20261201-settings-terminal/compact-terminal-draft.png) · [Native results](target/verification/20261201-settings-terminal/native-results.json)
+
+Finish the lower-field alignment. The Default rule set selector spans the
+available page width and the Links and Paste Protection fields need the
+same label and control columns. Repeat the native desktop checks on Windows
+ARM64 and Fedora. The Windows focused regression run started from the
+functional snapshot before the final field alignment and density changes.
+[Lower groups](target/verification/20261201-settings-terminal/normal-terminal-links-and-paste.png) · [Windows snapshot](target/verification/20261201-settings-terminal-windows/source.json)
+
+#### Other Settings pages
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
 ZIP compression controls and search targets. The Windows ARM64 and Apple
