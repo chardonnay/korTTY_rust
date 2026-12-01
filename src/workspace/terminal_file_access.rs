@@ -1,8 +1,8 @@
-use std::collections::HashMap;
 #[cfg(unix)]
 use std::io;
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
+use std::{collections::HashMap, sync::LazyLock};
 
 use async_channel::bounded;
 use iced::{Task, window};
@@ -14,12 +14,14 @@ use crate::sftp_window::{
     Location,
     worker::{Connection, Operation, Reply, Worker},
 };
+use crate::terminal_links::{FileContext, FileLink};
 use crate::terminal_view::quick_select::FileTarget;
 
 use super::{Message, PaneSession, Workspace};
 
 const MAX_PENDING: usize = 4;
 const MAX_REMOTE_WORKERS: usize = 4;
+static LOCAL_HOST: LazyLock<Option<String>> = LazyLock::new(kortty_pty::local_hostname);
 
 #[derive(Default)]
 pub(super) struct TerminalFiles {
@@ -38,6 +40,49 @@ struct Pending {
 }
 
 impl Workspace {
+    pub(super) fn terminal_file_links(&self, session: SessionId) -> Option<FileContext<'_>> {
+        let pane = self.sessions.get(&session)?;
+        if pane.frame.status != Status::Running || pane.frame.password_prompt {
+            return None;
+        }
+        if let Some(ssh) = pane.ssh.as_ref() {
+            return Some(FileContext {
+                hosts: [Some(ssh.host()), self.observed_remote_shell_host(session)],
+                windows_paths: false,
+            });
+        }
+        pane.session.local_shell_running().then(|| FileContext {
+            hosts: [LOCAL_HOST.as_deref(), None],
+            windows_paths: cfg!(windows),
+        })
+    }
+
+    pub(super) fn open_terminal_file_link(
+        &mut self,
+        owner: window::Id,
+        session: SessionId,
+        link: &FileLink,
+    ) -> Task<Message> {
+        if !self.palette_can_open(owner) || self.palette.is_open(owner) {
+            return Task::none();
+        }
+        let Some(pane) = self.visible_pane(owner, session) else {
+            return Task::none();
+        };
+        if !self
+            .terminal_file_links(session)
+            .is_some_and(|context| context.accepts(link))
+        {
+            return Task::none();
+        }
+        if let Some(tab) = self.active_tab_mut(owner) {
+            tab.focused = pane;
+        }
+        self.dismiss_terminal_context(owner);
+        self.open_terminal_file(owner, session, link.file.clone())
+            .unwrap_or_else(Task::none)
+    }
+
     pub(super) fn open_terminal_file(
         &mut self,
         owner: window::Id,

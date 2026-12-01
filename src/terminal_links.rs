@@ -1,4 +1,4 @@
-//! Resolves inert OSC 8 targets and printed network addresses for an explicit user action.
+//! Resolves OSC 8 links and printed addresses and paths for an explicit user action.
 
 use std::fmt;
 use std::sync::LazyLock;
@@ -7,6 +7,9 @@ use kortty_terminal::ScreenSnapshot;
 use percent_encoding::{CONTROLS, percent_decode_str, utf8_percent_encode};
 use regex::Regex;
 use url::{Host, Url};
+
+use crate::connection_store::same_host;
+use crate::terminal_view::quick_select::{FileTarget, printed_file_at};
 
 const MAX_TARGET: usize = 8192;
 const MAX_VIEWPORT_BYTES: usize = 4096;
@@ -20,6 +23,54 @@ static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})+").unwrap()
 });
 static FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{Cf}\p{Cc}\s]").unwrap());
+static UNSAFE_PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\\]").unwrap());
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Network(Hit),
+    File(FileLink),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct FileLink {
+    pub(crate) file: FileTarget,
+    host: Option<String>,
+}
+
+impl fmt::Debug for FileLink {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TerminalFileLink")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FileContext<'a> {
+    pub(crate) hosts: [Option<&'a str>; 2],
+    pub(crate) windows_paths: bool,
+}
+
+impl FileContext<'_> {
+    pub(crate) fn accepts(self, link: &FileLink) -> bool {
+        link.host.as_deref().is_none_or(|host| {
+            let host = host.trim_end_matches('.');
+            host.eq_ignore_ascii_case("localhost")
+                || matches!(host, "127.0.0.1" | "::1")
+                || self.hosts.into_iter().flatten().any(|known| {
+                    if known
+                        .trim_end_matches('.')
+                        .eq_ignore_ascii_case("localhost")
+                    {
+                        host.eq_ignore_ascii_case("localhost")
+                    } else {
+                        same_host(host, known)
+                    }
+                })
+        })
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Hit {
@@ -95,19 +146,22 @@ pub(crate) fn parse_web_target(target: &str) -> Option<Url> {
     parse(target)
 }
 
-fn parse(target: &str) -> Option<Url> {
-    if target.is_empty()
-        || target.len() > MAX_TARGET
-        || FORBIDDEN.is_match(target)
-        || target.contains(['\\', '"', '<', '>', '`', '^', '|', '{', '}'])
-        || target.as_bytes().iter().enumerate().any(|(index, byte)| {
-            *byte == b'%'
-                && !target
+fn valid_target_syntax(target: &str) -> bool {
+    !target.is_empty()
+        && target.len() <= MAX_TARGET
+        && !FORBIDDEN.is_match(target)
+        && !target.contains(['\\', '"', '<', '>', '`', '^', '|', '{', '}'])
+        && target.as_bytes().iter().enumerate().all(|(index, byte)| {
+            *byte != b'%'
+                || target
                     .as_bytes()
                     .get(index + 1..index + 3)
                     .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_hexdigit))
         })
-    {
+}
+
+fn parse(target: &str) -> Option<Url> {
+    if !valid_target_syntax(target) {
         return None;
     }
 
@@ -147,6 +201,60 @@ fn parse(target: &str) -> Option<Url> {
     }
     uri.set_host(Some(&host.to_string())).ok()?;
     Some(uri)
+}
+
+fn file_uri(target: &str, windows_paths: bool) -> Option<FileLink> {
+    let (scheme, rest) = target.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") || !valid_target_syntax(target) {
+        return None;
+    }
+    // Keep the raw authority and path separate before decoding. A URL serializer
+    // can normalize a network path or Windows drive before we can reject it.
+    let (host, raw_path) = if let Some(authority) = rest.strip_prefix("//") {
+        let slash = authority.find('/')?;
+        let host = &authority[..slash];
+        let host = if host.is_empty() {
+            None
+        } else if let Some(ip) = host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+        {
+            Some(ip.parse::<std::net::Ipv6Addr>().ok()?.to_string())
+        } else if host
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_'))
+        {
+            Some(host.to_owned())
+        } else {
+            return None;
+        };
+        (host, &authority[slash..])
+    } else {
+        (None, rest)
+    };
+    let raw_path = raw_path.split(['?', '#']).next()?;
+    if !raw_path.starts_with('/') || raw_path.contains(['[', ']']) {
+        return None;
+    }
+    let path = percent_decode_str(raw_path).decode_utf8().ok()?;
+    if path.starts_with("//") || path.ends_with('/') || UNSAFE_PATH.is_match(&path) {
+        return None;
+    }
+    let path = if windows_paths
+        && matches!(path.as_bytes(), [b'/', drive, b':', b'/', ..] if drive.is_ascii_alphabetic())
+    {
+        &path[1..]
+    } else {
+        &path
+    };
+    Some(FileLink {
+        file: FileTarget {
+            path: path.into(),
+            line: None,
+            column: None,
+        },
+        host,
+    })
 }
 
 fn safe_mailto(uri: &Url) -> bool {
@@ -243,7 +351,21 @@ fn explicit(target: &str, visible: &str) -> Option<Hit> {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn at(screen: &ScreenSnapshot, row: u16, column: u16, plain_text: bool) -> Option<Hit> {
+    match target_at(screen, row, column, plain_text, None)? {
+        Target::Network(link) => Some(link),
+        Target::File(_) => None,
+    }
+}
+
+pub(crate) fn target_at(
+    screen: &ScreenSnapshot,
+    row: u16,
+    column: u16,
+    plain_text: bool,
+    files: Option<FileContext<'_>>,
+) -> Option<Target> {
     let hovered = screen.row(row)?.get(usize::from(column))?;
     if hovered.style.hidden || hovered.text.is_empty() && hovered.width != 0 {
         return None;
@@ -293,8 +415,16 @@ pub(crate) fn at(screen: &ScreenSnapshot, row: u16, column: u16, plain_text: boo
     }
     let offset = hovered_offset?;
     if let Some(target) = target {
+        if target
+            .split_once(':')
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+        {
+            let files = files?;
+            let link = file_uri(target, files.windows_paths)?;
+            return files.accepts(&link).then_some(Target::File(link));
+        }
         let visible = line.get(explicit_start..explicit_end.unwrap_or(line.len()))?;
-        return explicit(target, visible);
+        return explicit(target, visible).map(Target::Network);
     }
 
     for (candidate, start) in address_candidates(&line) {
@@ -302,15 +432,25 @@ pub(crate) fn at(screen: &ScreenSnapshot, row: u16, column: u16, plain_text: boo
         if (start..candidate_end).contains(&offset)
             && (candidate_end != line.len() || screen.wrapped_columns(end).is_none())
         {
-            return printed_link(candidate, false);
+            return printed_link(candidate, false).map(Target::Network);
         }
     }
     for (address, start) in email_candidates(&line) {
         if (start..start + address.len()).contains(&offset) {
-            return printed_link(address, true);
+            return printed_link(address, true).map(Target::Network);
         }
     }
-    None
+    let files = files?;
+    printed_file_at(
+        &line,
+        offset,
+        files.windows_paths,
+        start
+            .checked_sub(1)
+            .is_some_and(|row| screen.wrapped_columns(row).is_some()),
+        screen.wrapped_columns(end).is_some(),
+    )
+    .map(|file| Target::File(FileLink { file, host: None }))
 }
 
 fn email_part(byte: u8) -> bool {
@@ -414,5 +554,81 @@ mod tests {
         assert_eq!(hit.mismatch.as_deref(), Some("shown.example"));
         assert_eq!(hit.uri(), "https://target.example/");
         assert!(at(&screen, 0, 1, false).is_none());
+    }
+
+    #[test]
+    fn printed_paths_join_wraps_and_keep_the_editor_position() {
+        let files = FileContext {
+            hosts: [None, None],
+            windows_paths: false,
+        };
+        let mut terminal = kortty_terminal::Terminal::new(12, 6);
+        terminal.advance(b"/tmp/notes.txt:3:9");
+        let screen = terminal.snapshot();
+        let Some(Target::File(link)) = target_at(&screen, 1, 2, true, Some(files)) else {
+            panic!("expected a file link across the wrap");
+        };
+        assert_eq!(link.file.path, "/tmp/notes.txt");
+        assert_eq!((link.file.line, link.file.column), (Some(3), Some(9)));
+        assert!(target_at(&screen, 1, 2, false, Some(files)).is_none());
+        assert!(target_at(&screen, 1, 2, true, None).is_none());
+    }
+
+    #[test]
+    fn osc_file_links_resolve_only_for_the_pane_authority() {
+        let files = FileContext {
+            hosts: [Some("build.example"), Some("host-alias")],
+            windows_paths: false,
+        };
+        let mut terminal = kortty_terminal::Terminal::new(40, 4);
+        terminal.advance(
+            b"\x1b]8;;file://BUILD/docs/Meeting%20notes.txt?view=1#title\x07Notes\x1b]8;;\x07",
+        );
+        let screen = terminal.snapshot();
+        let Some(Target::File(link)) = target_at(&screen, 0, 2, false, Some(files)) else {
+            panic!("expected an explicit file link even with plain text detection off");
+        };
+        assert_eq!(link.file.path, "/docs/Meeting notes.txt");
+        assert_eq!((link.file.line, link.file.column), (None, None));
+        assert!(target_at(&screen, 0, 2, true, None).is_none());
+        assert!(
+            target_at(
+                &screen,
+                0,
+                2,
+                true,
+                Some(FileContext {
+                    hosts: [Some("other.example"), None],
+                    windows_paths: false
+                }),
+            )
+            .is_none()
+        );
+        assert!(files.accepts(&file_uri("file://host-alias/docs/notes.txt", false).unwrap()));
+        assert!(
+            !files.accepts(&file_uri("file://localhost.example/docs/notes.txt", false).unwrap())
+        );
+    }
+
+    #[test]
+    fn file_uri_paths_use_ordinary_absolute_file_syntax() {
+        for uri in [
+            "file:notes.txt",
+            "file://build.example:22/docs/notes.txt",
+            "file:////build/share/notes.txt",
+            "file:///",
+        ] {
+            assert!(file_uri(uri, false).is_none(), "{uri}");
+        }
+        let link = file_uri("file:///C:/Work/notes.txt", true).unwrap();
+        assert_eq!(link.file.path, "C:/Work/notes.txt");
+        let link = file_uri("file://[::1]/docs/notes.txt", false).unwrap();
+        assert!(
+            FileContext {
+                hosts: [None, None],
+                windows_paths: false
+            }
+            .accepts(&link)
+        );
     }
 }

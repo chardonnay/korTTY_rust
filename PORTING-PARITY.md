@@ -36905,3 +36905,34 @@ restart. The final layout passed all 150 Settings tests and strict Clippy
 on the recorded source tree. The preview and test scratch directories were
 removed after their processes exited.
 [Final source and preview](target/verification/20261201-terminal-lower-settings/source.json) · [Final checks](target/verification/20261201-terminal-lower-settings/mac-final-layout.log) · [Native layout recheck](target/verification/20261201-terminal-lower-settings/final-native-results.json) · [Plan and captures](PORTING-PLAN.md#december-1-terminal-settings) · [Development cleanup](target/verification/20261201-terminal-lower-settings/cleanup.log)
+
+## December 1 terminal file links
+
+Java v2.26.0 opens printed paths and explicit OSC 8 file links from local
+and SSH terminals. Rust now uses the same modifier gesture and routes
+those links through the pane's existing Quick Select file opener. Printed
+path detection follows the setting and preserves supported line and column
+suffixes. Explicit file links decode escaped paths and use the local or
+connected SSH authority. Remote reads use the pane's SFTP route and apply
+the existing Editor and shell policy checks.
+[Java link routing](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L7687-L7726) · [Rust link recognition](src/terminal_links.rs) · [Rust file opening](src/workspace/terminal_file_access.rs)
+
+The Apple Silicon preview opened the fixture files with Cmd-click. The
+local shell and pinned loopback OpenSSH connection each supplied a printed
+path with a line and column and an OSC 8 link to a file with a space in its
+name. The Editor displayed the separate fixture contents on all four opens.
+Both printed paths set the caret to line 2, column 3. Right-click displayed
+Open File and Copy Path, and Open File reopened the remote fixture. OpenSSH
+authenticated once and served the terminal and the three SFTP reads over
+that connection. The preview and SSH server exited normally, and the scratch
+wrapper removed the private profiles and fixtures.
+[Preview identity](target/verification/20261201-terminal-file-links/source.json) · [Native results](target/verification/20261201-terminal-file-links/native-results.json) · [Local printed path](target/verification/20261201-terminal-file-links/local-printed-editor.png) · [Local OSC 8](target/verification/20261201-terminal-file-links/local-osc-editor.png) · [SSH printed path](target/verification/20261201-terminal-file-links/ssh-printed-editor.png) · [SSH OSC 8](target/verification/20261201-terminal-file-links/ssh-osc-editor.png) · [OpenSSH log](target/verification/20261201-terminal-file-links/ssh-fixture.log)
+
+On the recorded preview source, formatting, strict Clippy and the native
+preview build passed. All 35 focused tests passed across link recognition,
+Quick Select, the terminal context menu, SSH shell identity, link review
+and projected terminal rows. The wrapped path test covers the line and
+column parser that failed in the first preview. Development cleanup removed
+3.7 GiB after the tests and preview exited. The checkout and target directory
+each measured 1.2 GiB afterward.
+[Focused tests](target/verification/20261201-terminal-file-links/mac-exact.log) · [Cleanup](target/verification/20261201-terminal-file-links/cleanup.log)

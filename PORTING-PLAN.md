@@ -3700,7 +3700,7 @@ before the final heading font and slider width refinements. This run used
 the native ARM64 toolchain and the repository's isolated test profile.
 [Windows tests](target/verification/20261201-settings-messaging-updates-windows/settings-tests.log) · [Windows source snapshot](target/verification/20261201-settings-messaging-updates-windows/source.json) · [Windows cleanup](target/verification/20261201-settings-messaging-updates-windows/cleanup.log)
 
-Fedora ARM64 key-based SSH is working. The first build exceeded the guest's
+Fedora 44 ARM64 key-based SSH is working. The first build exceeded the guest's
 memory and the kernel terminated `rustc`. The retry uses the final Rust
 source, one Cargo job and debug information disabled for the development
 and test profiles. It reached the native linker. Record the test result
@@ -3755,13 +3755,21 @@ At 620 × 450 it fits the available column. The final compact build returned
 focus to the malformed pattern and accepted its correction from the keyboard.
 [Normal](target/verification/20261201-terminal-lower-settings/normal-lower-settings-final.png) · [Primer Light](target/verification/20261201-terminal-lower-settings/light-lower-settings-final.png) · [Compact pattern focus](target/verification/20261201-terminal-lower-settings/compact-final-pattern-focus.png)
 
-Java opens printed paths and OSC 8 file links from supported terminal panes
-on Cmd/Ctrl-click. The native Quick Select alternate action already opens
-file targets through the active pane's local-file or SFTP editor route.
-Connect the click gesture and file-target recognition to that route. Compare
-Java's file-target authority handling and exercise local and SSH panes with
-the existing editor policies.
-[Java terminal link routing](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L7687-L7726) · [Native web and mail links](src/terminal_links.rs) · [Native terminal file opener](src/workspace/terminal_file_access.rs)
+Cmd/Ctrl-click on a printed path or an explicit OSC 8 file link now opens
+the file in the native Editor. The context menu offers Open File and Copy
+Path. Printed paths follow the detection setting and can retain a line and
+column across a terminal wrap. Explicit OSC 8 file links work with printed
+link detection disabled. Named file authorities are checked against the
+local or connected SSH pane, and file access uses the same local or SFTP
+editor route and policies as Quick Select.
+[Java terminal link routing](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L7687-L7726) · [Native link recognition](src/terminal_links.rs) · [Native terminal file opener](src/workspace/terminal_file_access.rs)
+
+Apple Silicon verified Cmd-click on both link types in a local shell and
+in a pinned OpenSSH connection. The SFTP editor showed the remote file
+contents, and both printed paths opened at line 2, column 3. The context
+menu also opened the remote file. Repeat these file-link gestures on Fedora
+Wayland and X11 and on Windows ARM64, including a Windows drive-letter path.
+[Native file-link results](PORTING-PARITY.md#december-1-terminal-file-links)
 
 Windows ARM64 passed 149 focused Settings tests on the upper-control
 functional snapshot. The scratch source and build were removed afterward.

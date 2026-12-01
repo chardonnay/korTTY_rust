@@ -153,6 +153,7 @@ pub struct TerminalView<'a> {
     pub typeahead_enabled: bool,
     pub owner: window::Id,
     pub plain_text_links: bool,
+    pub(crate) file_links: Option<terminal_links::FileContext<'a>>,
     pub selection: Option<Selection>,
     pub(crate) projected: Option<projected_selection::View<'a>>,
     pub search: Option<SearchHighlight<'a>>,
@@ -423,7 +424,7 @@ struct PointerState {
 
 struct LinkPress {
     point: Point,
-    link: Arc<terminal_links::Hit>,
+    link: terminal_links::Target,
     dragged: bool,
 }
 
@@ -604,7 +605,7 @@ impl canvas::Program<Message> for TerminalView<'_> {
                     {
                         state.pointer.link_press = Some(LinkPress {
                             point,
-                            link: Arc::new(link),
+                            link,
                             dragged: false,
                         });
                         state.selection_drag = self.start_selection(point, metrics, bounds);
@@ -629,14 +630,16 @@ impl canvas::Program<Message> for TerminalView<'_> {
                             && state.pointer.link_gesture
                             && cursor.position_in(bounds).is_some_and(|point| {
                                 point.distance(press.point) <= 3.0
-                                    && self.link_at(point, metrics).as_ref()
-                                        == Some(press.link.as_ref())
+                                    && self.link_at(point, metrics).as_ref() == Some(&press.link)
                             })
                         {
                             return Some(
                                 Action::publish(Message::TerminalLink(
                                     self.owner,
-                                    terminal_link_dialog::Message::Open(self.session, press.link),
+                                    terminal_link_dialog::Message::for_target(
+                                        self.session,
+                                        press.link,
+                                    ),
                                 ))
                                 .and_capture(),
                             );
@@ -854,17 +857,18 @@ impl canvas::Program<Message> for TerminalView<'_> {
 }
 
 impl TerminalView<'_> {
-    fn link_at(&self, point: Point, metrics: Metrics) -> Option<terminal_links::Hit> {
+    fn link_at(&self, point: Point, metrics: Metrics) -> Option<terminal_links::Target> {
         let column = ((point.x - INSET) / metrics.width).floor();
         let row = ((point.y - INSET) / metrics.height).floor();
         if column < 0.0 || row < 0.0 {
             return None;
         }
-        terminal_links::at(
+        terminal_links::target_at(
             &self.frame.screen,
             self.frame.display_raw_row(row as u16)?,
             column as u16,
             self.plain_text_links,
+            self.file_links,
         )
     }
 
@@ -1136,6 +1140,7 @@ fn projected_agent_rows_have_no_raw_hit_and_only_bound_keys_are_captured() {
         typeahead_enabled: false,
         owner,
         plain_text_links: true,
+        file_links: None,
         selection: None,
         projected: None,
         search: None,
@@ -1155,10 +1160,10 @@ fn projected_agent_rows_have_no_raw_hit_and_only_bound_keys_are_captured() {
         view.position(raw, metrics),
         Some(CellPosition { row: 1, column: 1 })
     );
-    assert_eq!(
-        view.link_at(raw, metrics).unwrap().uri(),
-        "https://visible.example/"
-    );
+    assert!(matches!(
+        view.link_at(raw, metrics),
+        Some(terminal_links::Target::Network(link)) if link.uri() == "https://visible.example/"
+    ));
     assert!(
         view.update(
             &mut State::default(),
@@ -1291,6 +1296,7 @@ fn terminal_copy_on_select_only_emits_completion_for_a_local_drag() {
         typeahead_enabled: false,
         owner,
         plain_text_links: false,
+        file_links: None,
         selection: None,
         projected: None,
         search: None,

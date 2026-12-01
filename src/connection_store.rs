@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use kortty_ssh::ConnectOptions;
@@ -46,6 +46,28 @@ const VERSION: u32 = 1;
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_PROFILES: usize = 512;
 pub const MAX_TUNNELS: usize = 16;
+
+pub(crate) fn same_host(reported: &str, expected: &str) -> bool {
+    let reported = reported.trim_matches(['[', ']']);
+    let expected = expected.trim_matches(['[', ']']);
+    match (reported.parse::<IpAddr>(), expected.parse::<IpAddr>()) {
+        (Ok(a), Ok(b)) => a == b,
+        (Err(_), Err(_)) => {
+            let a = reported.trim_end_matches('.');
+            let b = expected.trim_end_matches('.');
+            a.eq_ignore_ascii_case(b)
+                || (!a.contains('.')
+                    && b.split('.')
+                        .next()
+                        .is_some_and(|label| label.eq_ignore_ascii_case(a)))
+                || (!b.contains('.')
+                    && a.split('.')
+                        .next()
+                        .is_some_and(|label| label.eq_ignore_ascii_case(b)))
+        }
+        _ => false,
+    }
+}
 
 pub(crate) fn valid_os_badge_reference(value: &str) -> bool {
     OsBadge::find(value).is_some() || custom_os_badges::is_reference(value)

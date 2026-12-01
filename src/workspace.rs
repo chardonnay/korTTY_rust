@@ -7522,6 +7522,7 @@ impl Workspace {
                     }),
                     inline_agent: self.agent_inline_interaction(id, session_id, frame),
                     plain_text_links: self.window_settings.terminal_link_detection_enabled,
+                    file_links: self.terminal_file_links(session_id),
                     selection: session_state
                         .selection
                         .or_else(|| session_state.selected_output.as_ref()?.visible(frame)),
