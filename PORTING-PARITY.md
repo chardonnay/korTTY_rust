@@ -37017,3 +37017,8 @@ the saved foreground, and the File Editor's independent cursor settings
 survived. The test runner stopped its remaining fixture apps after checking
 persistence. All owned desktop processes exited.
 [X11 invalid history](target/verification/20261201-settings-snippet-editor/fedora-lld/x11-history-invalid.png) · [X11 after restart](target/verification/20261201-settings-snippet-editor/fedora-lld/x11-persisted-snippet.png) · [Wayland invalid history](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-history-invalid.png) · [Wayland palette](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-foreground-palette.png) · [Wayland after restart](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-persisted-snippet.png) · [Native results](target/verification/20261201-settings-snippet-editor/fedora-lld/native-results.json)
+
+All 153 Settings tests passed on Fedora with zero failures and ignores.
+Development cleanup removed 4.0 GiB. The guest source copy, test profiles
+and extracted packages were removed after the runs.
+[Fedora source](target/verification/20261201-settings-snippet-editor/fedora-lld/source.json) · [Fedora build and tests](target/verification/20261201-settings-snippet-editor/fedora-lld/build-and-tests.log) · [Guest cleanup](target/verification/20261201-settings-snippet-editor/fedora-lld/cleanup.log)

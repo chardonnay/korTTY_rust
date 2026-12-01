@@ -3831,7 +3831,8 @@ Inherit selection, and a subsequent Save restored inheritance.
 Fedora ARM64 repeated the compact workflow on X11 and Wayland. Both
 returned focus to the invalid field, persisted a four-report limit,
 17-point text and cyan foreground, and discarded a later Inherit draft.
-The Snippet Editor desktop walkthrough on Windows ARM64 remains open.
+All 153 focused Settings tests passed on Fedora. The Snippet Editor
+desktop walkthrough on Windows ARM64 remains open.
 [Fedora desktop results](PORTING-PARITY.md#fedora-native-snippet-editor-settings)
 
 #### Other Settings pages
