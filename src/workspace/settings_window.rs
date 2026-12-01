@@ -45,6 +45,11 @@ const MAX_SEARCH_BYTES: usize = 192;
 const SEARCH_MAX_WIDTH: f32 = 640.0;
 const SEARCH_RESULTS_MAX_HEIGHT: f32 = 380.0;
 const SEARCH_ROW_HEIGHT: f32 = 32.0;
+const TERMINAL_LABEL_WIDTH: f32 = 162.0;
+const PASTE_KIB_BOUNDS: RangeInclusive<u8> = 0..=MAX_PASTE_KIB;
+const PASTE_DELAY_BOUNDS: RangeInclusive<u16> =
+    0..=crate::connection_store::MAX_PASTE_LINE_DELAY_MS;
+const KEEPALIVE_BOUNDS: RangeInclusive<u16> = KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS;
 
 mod agent_design_name;
 mod agent_design_settings;
@@ -943,8 +948,8 @@ pub enum Message {
     ApplicationUpdates(window::Id, bool),
     ApplicationUpdateInterval(window::Id, u8),
     PasteWarning(window::Id, WarningMode),
-    LargePasteWarning(window::Id, u8),
-    PasteLineDelay(window::Id, u16),
+    LargePasteWarning(window::Id, String),
+    PasteLineDelay(window::Id, String),
     ToolbarIconSize(window::Id, u16),
     Transparency(window::Id, u8),
     ToolbarIconSizeSaved(window::Id, Result<(), String>),
@@ -993,7 +998,7 @@ pub enum Message {
     ScrollbackLines(window::Id, String),
     ScrollbackMemory(window::Id, u8),
     SshKeepAlive(window::Id, bool),
-    SshKeepAliveInterval(window::Id, u16),
+    SshKeepAliveInterval(window::Id, String),
     CodingAgentDetection(window::Id, bool),
     CodingAgentAppBadge(window::Id, bool),
     CodingAgentNotifications(window::Id, bool),
@@ -1372,6 +1377,9 @@ struct Dialog {
     terminal_columns_input: Option<String>,
     terminal_rows_input: Option<String>,
     scrollback_lines_input: Option<String>,
+    paste_large_warning_input: Option<String>,
+    paste_line_delay_input: Option<String>,
+    ssh_keepalive_interval_input: Option<String>,
     toolbar_icon_size: Option<u16>,
     saving_toolbar_icon_size: bool,
     saving_logging: bool,
@@ -1525,16 +1533,6 @@ impl Dialog {
         self.problem = Some(message);
     }
 
-    fn focus_quick_select(&self, setting: Setting) -> Task<Desktop> {
-        Task::batch([
-            widget::operation::snap_to(
-                self.page_scroll.clone(),
-                widget::operation::RelativeOffset::START,
-            ),
-            self.quick_select.focus(setting),
-        ])
-    }
-
     fn reveal_invalid_input(&mut self, policy: &ClipboardPolicy) -> Option<Task<Desktop>> {
         if let Some(setting) = self.startup.first_problem() {
             self.problem = None;
@@ -1566,11 +1564,20 @@ impl Dialog {
             return Some(self.reveal_result(setting));
         }
         if let Some(setting) = self.quick_select.first_problem() {
-            self.select_section(Section::Terminal);
-            self.search.clear();
-            self.revealed = Some(setting);
             self.problem = None;
-            return Some(self.focus_quick_select(setting));
+            return Some(self.reveal_result(setting));
+        }
+        if self.paste_large_warning_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::LargePasteWarning));
+        }
+        if self.paste_line_delay_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::PasteLineDelay));
+        }
+        if self.ssh_keepalive_interval_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::SshKeepAliveInterval));
         }
         if self.command_notification_seconds_input.is_some()
             && messaging_settings::command_seconds_editable(&self.draft.preferences, policy)
@@ -2303,12 +2310,21 @@ impl Workspace {
             {
                 dialog.draft.preferences.paste_warning = mode;
             }
-            Message::LargePasteWarning(_, value) => {
-                dialog.draft.preferences.paste_large_warning_kib = value.min(MAX_PASTE_KIB);
+            Message::LargePasteWarning(_, value) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.paste_large_warning_kib,
+                    &mut dialog.paste_large_warning_input,
+                    value,
+                    PASTE_KIB_BOUNDS,
+                );
             }
-            Message::PasteLineDelay(_, value) => {
-                dialog.draft.preferences.paste_line_delay_ms =
-                    value.min(crate::connection_store::MAX_PASTE_LINE_DELAY_MS);
+            Message::PasteLineDelay(_, value) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.paste_line_delay_ms,
+                    &mut dialog.paste_line_delay_input,
+                    value,
+                    PASTE_DELAY_BOUNDS,
+                );
             }
             Message::Transparency(_, percent)
                 if dialog.section == Section::Window
@@ -2538,20 +2554,13 @@ impl Workspace {
             Message::ScrollbackCompression(_, value) => {
                 dialog.draft.preferences.scrollback_compression_enabled = value;
             }
-            Message::ScrollbackLines(_, mut input) if dialog.section == Section::Terminal => {
-                input.truncate(input.floor_char_boundary(16));
-                let range = ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES;
-                if let Some(lines) = input
-                    .trim()
-                    .parse()
-                    .ok()
-                    .filter(|lines| range.contains(lines))
-                {
-                    dialog.draft.preferences.scrollback_lines = lines;
-                    dialog.scrollback_lines_input = None;
-                } else {
-                    dialog.scrollback_lines_input = Some(input);
-                }
+            Message::ScrollbackLines(_, input) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.scrollback_lines,
+                    &mut dialog.scrollback_lines_input,
+                    input,
+                    ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES,
+                );
             }
             Message::ScrollbackMemory(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.scrollback_memory_mib = value.clamp(
@@ -2561,10 +2570,20 @@ impl Workspace {
             }
             Message::SshKeepAlive(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.ssh_keepalive_enabled = value;
+                if !value {
+                    dialog.ssh_keepalive_interval_input = None;
+                }
             }
-            Message::SshKeepAliveInterval(_, value) if dialog.section == Section::Terminal => {
-                dialog.draft.preferences.ssh_keepalive_interval =
-                    value.clamp(KeepAlive::MIN_SECONDS, KeepAlive::MAX_SECONDS);
+            Message::SshKeepAliveInterval(_, value)
+                if dialog.section == Section::Terminal
+                    && dialog.draft.preferences.ssh_keepalive_enabled =>
+            {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.ssh_keepalive_interval,
+                    &mut dialog.ssh_keepalive_interval_input,
+                    value,
+                    KEEPALIVE_BOUNDS,
+                );
             }
             Message::CodingAgentDetection(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_detection_enabled = value;
@@ -2916,6 +2935,9 @@ impl Workspace {
             terminal_columns_input: None,
             terminal_rows_input: None,
             scrollback_lines_input: None,
+            paste_large_warning_input: None,
+            paste_line_delay_input: None,
+            ssh_keepalive_interval_input: None,
             toolbar_icon_size: None,
             saving_toolbar_icon_size: false,
             saving_logging: false,
@@ -4163,82 +4185,7 @@ impl Workspace {
         let id = dialog.id;
         let settings = &dialog.draft.preferences;
         let policy = &self.clipboard.policy;
-        let threshold = settings.paste_large_warning_kib;
-        let delay = settings.paste_line_delay_ms;
-        let paste_floor = policy.minimum_paste_warning;
-        let paste_modes: Vec<_> = WarningMode::ALL
-            .into_iter()
-            .filter(|mode| *mode >= paste_floor)
-            .collect();
-        let paste = column![
-            highlighted(
-                dialog,
-                Setting::PasteWarning,
-                column![
-                    text(Setting::PasteWarning.label()),
-                    pick_list(
-                        paste_modes,
-                        Some(settings.paste_warning.max(paste_floor)),
-                        move |mode| { Desktop::Settings(Message::PasteWarning(id, mode)) }
-                    )
-                    .keyboard_navigation(dialog.control_id(Setting::PasteWarning, true)),
-                ]
-                .spacing(5),
-            ),
-            highlighted(
-                dialog,
-                Setting::LargePasteWarning,
-                row![
-                    text(Setting::LargePasteWarning.label()),
-                    dialog.slider(
-                        Setting::LargePasteWarning,
-                        0..=MAX_PASTE_KIB,
-                        threshold,
-                        180,
-                        move |value| { Desktop::Settings(Message::LargePasteWarning(id, value)) }
-                    ),
-                    text(if threshold == 0 {
-                        "Off".to_owned()
-                    } else {
-                        format!("{threshold} KiB")
-                    }),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            ),
-            text(
-                "The size warning is independent of the line-break and control-character warning."
-            )
-            .size(13),
-            highlighted(
-                dialog,
-                Setting::PasteLineDelay,
-                column![
-                    row![
-                        text(Setting::PasteLineDelay.label()),
-                        dialog.slider(
-                            Setting::PasteLineDelay,
-                            0..=crate::connection_store::MAX_PASTE_LINE_DELAY_MS,
-                            delay,
-                            180,
-                            move |value| { Desktop::Settings(Message::PasteLineDelay(id, value)) }
-                        ),
-                        text(if delay == 0 {
-                            "Off".to_owned()
-                        } else {
-                            format!("{delay} ms")
-                        }),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                    text("Press Esc in the terminal to stop a paced paste.").size(13),
-                ]
-                .spacing(5),
-            ),
-            (paste_floor != WarningMode::Off)
-                .then(|| text("Your organization sets the minimum paste warning level.").size(13)),
-        ]
-        .spacing(7);
+        let paste = terminal_paste_protection(dialog, policy.minimum_paste_warning);
         let clipboard = column![
             highlighted(
                 dialog,
@@ -4387,73 +4334,57 @@ impl Workspace {
             rule::horizontal(1).into(),
             self.highlight_settings_section(dialog),
             rule::horizontal(1).into(),
-            text("Links").size(16).into(),
+            terminal_group_heading("Links").into(),
             highlighted(
                 dialog,
                 Setting::TerminalLinkDetection,
-                dialog.toggle(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, move |enabled| {
+                dialog.toggle_with(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, Some(move |enabled| {
                         Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
-                    }),
+                    }), true, Some(13)),
             ),
             dialog.quick_select.view(dialog),
             rule::horizontal(1).into(),
-            text("Paste Protection").size(16).into(),
-            paste.into(),
+            terminal_group_heading("Paste protection").into(),
+            paste,
             rule::horizontal(1).into(),
         ])
-            .push(text("Shell Integration").size(16))
+            .push(terminal_group_heading("Shell integration"))
             .push(highlighted(
                 dialog,
                 Setting::AutomaticLocalShellIntegration,
-                dialog.toggle(Setting::AutomaticLocalShellIntegration, settings.automatic_local_shell_integration(), move |enabled| {
+                dialog.toggle_with(Setting::AutomaticLocalShellIntegration, settings.automatic_local_shell_integration(), Some(move |enabled| {
                         Desktop::Settings(Message::AutomaticLocalShellIntegration(id, enabled))
-                    }),
+                    }), true, Some(13)),
             ))
             .push(highlighted(
                 dialog,
                 Setting::CommandMarks,
-                dialog.toggle(Setting::CommandMarks, settings.prompt_navigation_enabled, move |enabled| {
+                dialog.toggle_with(Setting::CommandMarks, settings.prompt_navigation_enabled, Some(move |enabled| {
                         Desktop::Settings(Message::CommandMarks(id, enabled))
-                    }),
+                    }), true, Some(13)),
             ))
             .push(
-                button("Set Up Shell Integration…").on_press(Desktop::ShellIntegration(
-                    id,
-                    super::shell_integration::Message::Open(None),
-                )),
+                button(text("Set Up Shell Integration…").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press(Desktop::ShellIntegration(
+                        id,
+                        super::shell_integration::Message::Open(None),
+                    )),
             )
             .push(highlighted(
                 dialog,
                 Setting::RemoteSidebar,
-                row![
-                    text(Setting::RemoteSidebar.label()),
+                terminal_control_row(
+                    Setting::RemoteSidebar.label(),
                     pick_list(
                         RemoteSidebarPosition::ALL,
                         Some(settings.remote_sidebar_position),
                         move |position| Desktop::Settings(Message::RemoteSidebar(id, position)),
-                    ).keyboard_navigation(dialog.control_id(Setting::RemoteSidebar, true)),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                    ).text_size(13).width(106).keyboard_navigation(dialog.control_id(Setting::RemoteSidebar, true)).into(),
+                ),
             ))
             .push(rule::horizontal(1))
-            .push(text("SSH Keepalive").size(16))
-            .push(highlighted(
-                dialog,
-                Setting::SshKeepAlive,
-                column![
-                    dialog.toggle(Setting::SshKeepAlive, settings.ssh_keepalive_enabled, move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
-                    text("Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.").size(12),
-                ].spacing(3),
-            ))
-            .push(highlighted(
-                dialog,
-                Setting::SshKeepAliveInterval,
-                column![
-                    text(format!("{} · {} seconds", Setting::SshKeepAliveInterval.label(), settings.ssh_keepalive_interval)),
-                    settings.ssh_keepalive_enabled.then(|| dialog.slider(Setting::SshKeepAliveInterval, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval, Length::Fill, move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)))),
-                ].spacing(3),
-            ))
+            .push(terminal_keepalive(dialog))
             .push(rule::horizontal(1))
             .push(text("Coding agents").size(16))
             .push(highlighted(
@@ -4505,6 +4436,38 @@ fn update_grid_dimension(
     }
 }
 
+fn update_bounded_number<T: std::str::FromStr + PartialOrd>(
+    value: &mut T,
+    invalid: &mut Option<String>,
+    mut input: String,
+    bounds: RangeInclusive<T>,
+) {
+    if let Some(number) = input
+        .trim()
+        .parse()
+        .ok()
+        .filter(|number| bounds.contains(number))
+    {
+        *value = number;
+        *invalid = None;
+    } else {
+        input.truncate(input.floor_char_boundary(16));
+        *invalid = Some(input);
+    }
+}
+
+fn terminal_number_error(
+    invalid: &Option<String>,
+    min: i64,
+    max: i64,
+) -> Option<text::Text<'static>> {
+    invalid.is_some().then(|| {
+        text(format!("Enter a whole number between {min} and {max}."))
+            .size(13)
+            .style(text::danger)
+    })
+}
+
 fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
     let id = dialog.id;
     let settings = &dialog.draft.preferences;
@@ -4512,13 +4475,6 @@ fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
     let columns = settings.terminal_columns.map(|value| value.to_string());
     let rows = settings.terminal_rows.map(|value| value.to_string());
     let lines = settings.scrollback_lines.to_string();
-    let number_error = |invalid: &Option<String>, min: i64, max: i64| {
-        invalid.is_some().then(|| {
-            text(format!("Enter a whole number between {min} and {max}."))
-                .size(13)
-                .style(text::danger)
-        })
-    };
     let column_bounds = i64::from(MIN_TERMINAL_COLUMNS)..=i64::from(MAX_TERMINAL_COLUMNS);
     let row_bounds = i64::from(MIN_TERMINAL_ROWS)..=i64::from(MAX_TERMINAL_ROWS);
     let line_bounds =
@@ -4535,9 +4491,9 @@ fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
             i64::from(settings.terminal_columns.unwrap_or(defaults.columns)),
             column_bounds.clone(),
             1,
-            move |value| Desktop::Settings(Message::TerminalColumns(id, value)),
+            Some(move |value| Desktop::Settings(Message::TerminalColumns(id, value))),
         ),
-        number_error(&dialog.terminal_columns_input, *column_bounds.start(), *column_bounds.end()),
+        terminal_number_error(&dialog.terminal_columns_input, *column_bounds.start(), *column_bounds.end()),
         terminal_number_row(
             dialog,
             Setting::TerminalRows,
@@ -4548,9 +4504,9 @@ fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
             i64::from(settings.terminal_rows.unwrap_or(defaults.rows)),
             row_bounds.clone(),
             1,
-            move |value| Desktop::Settings(Message::TerminalRows(id, value)),
+            Some(move |value| Desktop::Settings(Message::TerminalRows(id, value))),
         ),
-        number_error(&dialog.terminal_rows_input, *row_bounds.start(), *row_bounds.end()),
+        terminal_number_error(&dialog.terminal_rows_input, *row_bounds.start(), *row_bounds.end()),
         terminal_number_row(
             dialog,
             Setting::ScrollbackLines,
@@ -4558,9 +4514,9 @@ fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
             i64::from(settings.scrollback_lines),
             line_bounds.clone(),
             1000,
-            move |value| Desktop::Settings(Message::ScrollbackLines(id, value)),
+            Some(move |value| Desktop::Settings(Message::ScrollbackLines(id, value))),
         ),
-        number_error(&dialog.scrollback_lines_input, *line_bounds.start(), *line_bounds.end()),
+        terminal_number_error(&dialog.scrollback_lines_input, *line_bounds.start(), *line_bounds.end()),
         highlighted(
             dialog,
             Setting::ScrollbackMemory,
@@ -4597,43 +4553,172 @@ fn terminal_number_row<'a>(
     value: i64,
     bounds: RangeInclusive<i64>,
     step: i64,
-    on_input: impl Fn(String) -> Desktop + Copy + 'a,
+    on_input: Option<impl Fn(String) -> Desktop + Copy + 'a>,
 ) -> Element<'a, Desktop> {
-    let input = dialog.reveal_input(setting, true, input.on_input(on_input));
-    let control = dialog_design::number_input(
-        input,
-        &value.to_string(),
-        bounds,
-        step,
-        Some(on_input),
-        74.0,
-    );
-    let (label, help) = match setting {
+    let input = dialog.reveal_input(setting, on_input.is_some(), input.on_input_maybe(on_input));
+    let control =
+        dialog_design::number_input(input, &value.to_string(), bounds, step, on_input, 74.0);
+    let (label, help, unit) = match setting {
         Setting::TerminalColumns => (
             "Columns",
             "Leave blank to choose columns automatically when starting a local shell or SSH session.",
+            None,
         ),
         Setting::TerminalRows => (
             "Rows",
             "Leave blank to choose rows automatically when starting a local shell or SSH session.",
+            None,
+        ),
+        Setting::LargePasteWarning => (
+            "Large paste warning",
+            "Set 0 to turn off the size warning. The warning for line breaks and control characters is independent.",
+            Some("KiB (0 = off)"),
+        ),
+        Setting::PasteLineDelay => (
+            "Paste line delay",
+            "Set 0 to turn off pacing. Press Esc in the terminal to interrupt a paced paste.",
+            Some("ms (0 = off)"),
+        ),
+        Setting::SshKeepAliveInterval => (
+            "Keepalive interval",
+            "Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.",
+            Some("seconds"),
         ),
         _ => (
             "Scrollback",
             "Set the maximum number of retained lines. Applies to open panes when saved.",
+            None,
         ),
     };
-    highlighted(
-        dialog,
-        setting,
-        terminal_control_row(label, terminal_help(control, help)),
-    )
+    let control = terminal_help(control, help);
+    let control = if let Some(unit) = unit {
+        row![control, text(unit).size(13)]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        control
+    };
+    highlighted(dialog, setting, terminal_control_row(label, control))
+}
+
+fn terminal_paste_protection(dialog: &Dialog, floor: WarningMode) -> Element<'_, Desktop> {
+    let id = dialog.id;
+    let settings = &dialog.draft.preferences;
+    let modes: Vec<_> = WarningMode::ALL
+        .into_iter()
+        .filter(|mode| *mode >= floor)
+        .collect();
+    let threshold = settings.paste_large_warning_kib.to_string();
+    let delay = settings.paste_line_delay_ms.to_string();
+    let max_kib = i64::from(*PASTE_KIB_BOUNDS.end());
+    let max_delay = i64::from(*PASTE_DELAY_BOUNDS.end());
+    column![
+        highlighted(
+            dialog,
+            Setting::PasteWarning,
+            terminal_control_row(
+                "Paste warning",
+                pick_list(
+                    modes,
+                    Some(settings.paste_warning.max(floor)),
+                    move |mode| { Desktop::Settings(Message::PasteWarning(id, mode)) }
+                )
+                .text_size(13)
+                .width(270)
+                .keyboard_navigation(dialog.control_id(Setting::PasteWarning, true))
+                .into(),
+            ),
+        ),
+        terminal_number_row(
+            dialog,
+            Setting::LargePasteWarning,
+            text_input(
+                "",
+                dialog
+                    .paste_large_warning_input
+                    .as_deref()
+                    .unwrap_or(&threshold)
+            ),
+            i64::from(settings.paste_large_warning_kib),
+            0..=max_kib,
+            1,
+            Some(move |value| Desktop::Settings(Message::LargePasteWarning(id, value))),
+        ),
+        terminal_number_error(&dialog.paste_large_warning_input, 0, max_kib),
+        terminal_number_row(
+            dialog,
+            Setting::PasteLineDelay,
+            text_input(
+                "",
+                dialog.paste_line_delay_input.as_deref().unwrap_or(&delay)
+            ),
+            i64::from(settings.paste_line_delay_ms),
+            0..=max_delay,
+            10,
+            Some(move |value| Desktop::Settings(Message::PasteLineDelay(id, value))),
+        ),
+        terminal_number_error(&dialog.paste_line_delay_input, 0, max_delay),
+        (floor != WarningMode::Off)
+            .then(|| text("Your organization sets the minimum paste warning level.").size(13)),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn terminal_group_heading(label: &str) -> text::Text<'_> {
+    text(label)
+        .size(13)
+        .font(dialog_design::ui_font(iced::font::Weight::Bold))
+}
+
+fn terminal_keepalive(dialog: &Dialog) -> Element<'_, Desktop> {
+    let id = dialog.id;
+    let settings = &dialog.draft.preferences;
+    let interval = settings.ssh_keepalive_interval.to_string();
+    let min = i64::from(*KEEPALIVE_BOUNDS.start());
+    let max = i64::from(*KEEPALIVE_BOUNDS.end());
+    column![
+        terminal_group_heading("SSH keepalive"),
+        highlighted(
+            dialog,
+            Setting::SshKeepAlive,
+            dialog.toggle_with(
+                Setting::SshKeepAlive,
+                settings.ssh_keepalive_enabled,
+                Some(move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
+                true,
+                Some(13),
+            ),
+        ),
+        terminal_number_row(
+            dialog,
+            Setting::SshKeepAliveInterval,
+            text_input(
+                "",
+                dialog
+                    .ssh_keepalive_interval_input
+                    .as_deref()
+                    .unwrap_or(&interval)
+            ),
+            i64::from(settings.ssh_keepalive_interval),
+            min..=max,
+            5,
+            settings.ssh_keepalive_enabled.then_some(move |value| {
+                Desktop::Settings(Message::SshKeepAliveInterval(id, value))
+            }),
+        ),
+        terminal_number_error(&dialog.ssh_keepalive_interval_input, min, max),
+    ]
+    .spacing(8)
+    .into()
 }
 
 fn terminal_control_row<'a>(
     label: &'static str,
     control: Element<'a, Desktop>,
 ) -> Element<'a, Desktop> {
-    row![text(label).size(13).width(162), control]
+    row![text(label).size(13).width(TERMINAL_LABEL_WIDTH), control]
         .spacing(10)
         .align_y(Alignment::Center)
         .wrap()
@@ -6630,7 +6715,13 @@ mod tests {
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
         let id = workspace.settings.0.as_ref().unwrap().id;
-        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, 120));
+        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, "120".into()));
+        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, "601".into()));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid interval must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::SshKeepAliveInterval)
+        );
         let _ = workspace.update_settings(Message::SshKeepAlive(id, false));
         assert_eq!(
             workspace.window_settings.ssh_keepalive(),
@@ -6690,6 +6781,41 @@ mod tests {
         );
         assert_eq!(workspace.window_settings, restored);
         assert!(WindowSettings::validate_backup(br#"{"terminal_columns":501}"#).is_err());
+    }
+
+    #[test]
+    fn paste_spinners_reveal_invalid_drafts_and_save_zero() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
+        let id = workspace.settings.0.as_ref().unwrap().id;
+        let _ = workspace.update_settings(Message::LargePasteWarning(id, "65".into()));
+        let _ = workspace.update_settings(Message::PasteLineDelay(id, "1001".into()));
+        let _ = workspace.update_settings(Message::Section(id, Section::Messaging));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid threshold must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::LargePasteWarning)
+        );
+        let _ = workspace.update_settings(Message::LargePasteWarning(id, "0".into()));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid delay must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::PasteLineDelay)
+        );
+        let _ = workspace.update_settings(Message::PasteLineDelay(id, "0".into()));
+        let scratch = crate::snippets::tests::Profile::new();
+        let path = scratch.0.join("window-settings.json");
+        let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+        let restored = WindowSettings::read(&path).unwrap();
+        assert_eq!(
+            (
+                restored.paste_large_warning_kib,
+                restored.paste_line_delay_ms
+            ),
+            (0, 0)
+        );
+        assert_eq!(workspace.window_settings, restored);
     }
 
     #[test]
@@ -7450,7 +7576,9 @@ mod tests {
         let _ = workspace.update_settings(Message::ShellTitles(old, false));
         let _ = workspace.update_settings(Message::Section(old, Section::Font));
         let _ = workspace.update_settings(Message::FontSize(old, 255));
-        let _ = workspace.update_settings(Message::LargePasteWarning(old, 255));
+        let _ = workspace.update_settings(Message::Section(old, Section::Terminal));
+        let _ =
+            workspace.update_settings(Message::LargePasteWarning(old, MAX_PASTE_KIB.to_string()));
         let edited = &workspace.settings.0.as_ref().unwrap().draft.preferences;
         assert_eq!(edited.terminal_font, profile::MAX_TERMINAL_FONT);
         assert_eq!(edited.paste_large_warning_kib, MAX_PASTE_KIB);

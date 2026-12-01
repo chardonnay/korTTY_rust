@@ -1,12 +1,12 @@
-use iced::widget::{self, checkbox, column, text, text_editor, text_input};
-use iced::{Element, Font, Task, window};
+use iced::widget::{self, checkbox, column, container, row, text, text_editor, text_input};
+use iced::{Alignment, Element, Font, Task, window};
 
 use crate::terminal_view::quick_select::{
     DEFAULT_ALPHABET, MAX_PATTERN_BYTES, MAX_PATTERNS, Preferences,
 };
 use crate::workspace::journal_access::entry_editor::edit_text_limited;
 
-use super::{Desktop, Dialog, Message, Setting, highlighted};
+use super::{Desktop, Dialog, Message, Setting, TERMINAL_LABEL_WIDTH, dialog_design, highlighted};
 
 const MAX_ALPHABET_DRAFT_BYTES: usize = 128;
 const MAX_PATTERN_DRAFT_BYTES: usize = (MAX_PATTERNS + 1) * (MAX_PATTERN_BYTES + 1);
@@ -161,7 +161,6 @@ impl Editor {
 
     pub(super) fn view(&self, dialog: &Dialog) -> Element<'_, Desktop> {
         let id = dialog.id;
-        let label = |setting: Setting| text(setting.label()).size(13);
         let mut errors = column![].spacing(3);
         if self.too_many {
             errors = errors.push(problem(format!("At most {MAX_PATTERNS} patterns.")));
@@ -172,31 +171,49 @@ impl Editor {
             }
         }
         column![
-            highlighted(dialog, Setting::QuickSelectAlphabet, column![
-                label(Setting::QuickSelectAlphabet),
+            highlighted(dialog, Setting::QuickSelectAlphabet, field_row(Setting::QuickSelectAlphabet, column![
                 text_input(DEFAULT_ALPHABET, &self.alphabet)
                     .id(self.alphabet_id.clone())
-                    .width(310)
+                    .size(13)
+                    .width(324)
+                    .style(dialog_design::form_input)
                     .on_input(move |value| wrap(id, Edit::Alphabet(value))),
                 self.alphabet_problem.as_deref().map(problem),
-            ].spacing(4)),
-            highlighted(dialog, Setting::QuickSelectPatterns, column![
-                label(Setting::QuickSelectPatterns),
-                checkbox(self.java_patterns)
-                    .label("Use Java regular-expression syntax")
-                    .on_toggle(move |enabled| wrap(id, Edit::JavaPatterns(enabled))),
+            ].spacing(4).into())),
+            highlighted(dialog, Setting::QuickSelectPatterns, field_row(Setting::QuickSelectPatterns, column![
                 text_editor(&self.patterns)
                     .id(self.patterns_id.clone())
                     .placeholder("One regular expression per line, for example [A-Z]+-\\d+")
                     .font(Font::MONOSPACE)
-                    .height(104)
+                    .size(13)
+                    .width(560)
+                    .height(72)
                     .wrapping(text::Wrapping::None)
                     .on_action(move |action| wrap(id, Edit::Patterns(action))),
                 errors,
-            ].spacing(4).max_width(560)),
-            text("Edit → Quick Select labels addresses, paths and other built-in matches, plus matches of your own patterns. Use Rust-compatible regular expressions. Changes apply the next time Quick Select starts.").size(13),
+                checkbox(self.java_patterns)
+                    .label("Use Java regular-expression syntax")
+                    .style(dialog_design::form_checkbox)
+                    .text_size(13)
+                    .on_toggle(move |enabled| wrap(id, Edit::JavaPatterns(enabled))),
+            ].spacing(4).max_width(560).into())),
+            text("Edit → Quick Select labels addresses, paths and other built-in matches, plus matches of your own patterns. Changes apply the next time Quick Select starts.")
+                .size(12)
+                .style(text::secondary),
         ].spacing(5).into()
     }
+}
+
+fn field_row<'a>(setting: Setting, field: Element<'a, Desktop>) -> Element<'a, Desktop> {
+    row![
+        container(text(setting.label()).size(13))
+            .padding([6, 0])
+            .width(TERMINAL_LABEL_WIDTH),
+        field,
+    ]
+    .spacing(10)
+    .align_y(Alignment::Start)
+    .into()
 }
 
 fn wrap(id: window::Id, edit: Edit) -> Desktop {

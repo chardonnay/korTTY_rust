@@ -59,10 +59,7 @@ fn activate(
 
 fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
     match setting {
-        Setting::LargePasteWarning => preferences.paste_large_warning_kib.into(),
-        Setting::PasteLineDelay => preferences.paste_line_delay_ms.into(),
         Setting::ScrollbackMemory => preferences.scrollback_memory_mib.into(),
-        Setting::SshKeepAliveInterval => preferences.ssh_keepalive_interval.into(),
         Setting::ApplicationUpdateInterval => preferences.application_updates.interval_days.into(),
         _ => panic!("not a slider"),
     }
@@ -71,21 +68,10 @@ fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
 #[test]
 fn searched_sliders_accept_arrows_home_and_end_and_keep_changes_in_the_draft() {
     for (setting, min, max) in [
-        (Setting::LargePasteWarning, 0, u32::from(MAX_PASTE_KIB)),
-        (
-            Setting::PasteLineDelay,
-            0,
-            u32::from(crate::connection_store::MAX_PASTE_LINE_DELAY_MS),
-        ),
         (
             Setting::ScrollbackMemory,
             u32::from(ScrollbackConfig::MIN_MEMORY_MIB),
             u32::from(ScrollbackConfig::MAX_MEMORY_MIB),
-        ),
-        (
-            Setting::SshKeepAliveInterval,
-            u32::from(KeepAlive::MIN_SECONDS),
-            u32::from(KeepAlive::MAX_SECONDS),
         ),
         (Setting::ApplicationUpdateInterval, 1, 30),
     ] {
@@ -122,10 +108,16 @@ fn searched_terminal_spinners_adjust_the_individual_draft_values() {
     let (mut workspace, id) = workspace();
     let defaults = crate::session::GridSize::default();
     let lines = workspace.window_settings.scrollback_lines;
+    let paste_threshold = workspace.window_settings.paste_large_warning_kib;
+    let paste_delay = workspace.window_settings.paste_line_delay_ms;
+    let keepalive = workspace.window_settings.ssh_keepalive_interval;
     for (setting, key) in [
         (Setting::TerminalColumns, Named::ArrowUp),
         (Setting::TerminalRows, Named::ArrowDown),
         (Setting::ScrollbackLines, Named::ArrowUp),
+        (Setting::LargePasteWarning, Named::ArrowUp),
+        (Setting::PasteLineDelay, Named::ArrowUp),
+        (Setting::SshKeepAliveInterval, Named::ArrowUp),
     ] {
         let messages = activate(&mut workspace, id, setting, &[key]);
         assert_eq!(messages.len(), 1, "{setting:?}: {messages:?}");
@@ -135,9 +127,18 @@ fn searched_terminal_spinners_adjust_the_individual_draft_values() {
     assert_eq!(draft.terminal_columns, Some(defaults.columns + 1));
     assert_eq!(draft.terminal_rows, Some(defaults.rows - 1));
     assert_eq!(draft.scrollback_lines, lines + 1000);
+    assert_eq!(draft.paste_large_warning_kib, paste_threshold + 1);
+    assert_eq!(draft.paste_line_delay_ms, paste_delay + 10);
+    assert_eq!(draft.ssh_keepalive_interval, keepalive + 5);
     assert_eq!(workspace.window_settings.terminal_columns, None);
     assert_eq!(workspace.window_settings.terminal_rows, None);
     assert_eq!(workspace.window_settings.scrollback_lines, lines);
+    assert_eq!(
+        workspace.window_settings.paste_large_warning_kib,
+        paste_threshold
+    );
+    assert_eq!(workspace.window_settings.paste_line_delay_ms, paste_delay);
+    assert_eq!(workspace.window_settings.ssh_keepalive_interval, keepalive);
 }
 
 #[test]
@@ -411,12 +412,16 @@ fn slider_keys_follow_focus_instead_of_pointer_position_and_pointer_still_works(
     }
     let (workspace, id) = workspace();
     let dialog = workspace.settings.0.as_ref().unwrap();
-    let first = dialog.control_id(Setting::LargePasteWarning, true);
+    let first = dialog.control_id(Setting::ApplicationUpdateInterval, true);
     let second = dialog.control_id(Setting::ScrollbackMemory, true);
     let content = iced::widget::column![
-        dialog.slider(Setting::LargePasteWarning, 0_u8..=10, 5, 180, move |v| {
-            Desktop::Settings(Message::LargePasteWarning(id, v))
-        }),
+        dialog.slider(
+            Setting::ApplicationUpdateInterval,
+            0_u8..=10,
+            5,
+            180,
+            move |v| { Desktop::Settings(Message::ApplicationUpdateInterval(id, v)) }
+        ),
         dialog.slider(Setting::ScrollbackMemory, 0_u8..=10, 5, 180, move |v| {
             Desktop::Settings(Message::ScrollbackMemory(id, v))
         }),
@@ -468,7 +473,7 @@ fn slider_keys_follow_focus_instead_of_pointer_position_and_pointer_still_works(
     );
     assert_eq!(statuses, [event::Status::Captured]);
     assert!(
-        matches!(messages.as_slice(), [Desktop::Settings(Message::LargePasteWarning(target, _))] if *target == id),
+        matches!(messages.as_slice(), [Desktop::Settings(Message::ApplicationUpdateInterval(target, _))] if *target == id),
         "{messages:?}"
     );
 }

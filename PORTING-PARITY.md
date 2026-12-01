@@ -36886,3 +36886,22 @@ saved scrollback limits to open and new streams.
 Development artifact cleanup removed 3.7 GiB after the checks. The
 checkout and its target directory measured 1.2 GiB each afterward.
 [Final layout checks](target/verification/20261201-settings-terminal/apple-silicon-layout-final.log) · [Cleanup](target/verification/20261201-settings-terminal/cleanup.log)
+
+## December 1 lower Terminal settings
+
+The Apple Silicon functional snapshot passed 150 focused Settings tests.
+The native 620 × 450 Primer Light run used the search and Save entry points
+for Quick Select, Paste protection and SSH keepalive. It verified that
+rejected drafts return to the relevant field. The recorded values survived
+an application restart and the later canceled change. All six fixture app
+processes exited normally and their private profiles were removed.
+[Functional source and preview](target/verification/20261201-terminal-lower-settings/functional-source.json) · [Focused tests](target/verification/20261201-terminal-lower-settings/mac-final-source.log) · [Native results](target/verification/20261201-terminal-lower-settings/functional-native-results.json)
+
+The final layout measures 1446 × 1080 in Normal and 1449 × 960 in Primer
+Light, matching the Java client sizes. The pattern editor uses the
+available column up to 560 pixels. The final compact build returned
+focus to a malformed pattern, then retained the corrected pattern after
+restart. The final layout passed all 150 Settings tests and strict Clippy
+on the recorded source tree. The preview and test scratch directories were
+removed after their processes exited.
+[Final source and preview](target/verification/20261201-terminal-lower-settings/source.json) · [Final checks](target/verification/20261201-terminal-lower-settings/mac-final-layout.log) · [Native layout recheck](target/verification/20261201-terminal-lower-settings/final-native-results.json) · [Plan and captures](PORTING-PLAN.md#december-1-terminal-settings) · [Development cleanup](target/verification/20261201-terminal-lower-settings/cleanup.log)

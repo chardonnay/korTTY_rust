@@ -3733,12 +3733,41 @@ pressed from Messaging. Corrections made from the focused fields persisted
 retained automatic dimensions and the default scrollback after restart.
 [Normal](target/verification/20261201-settings-terminal/normal-terminal-top.png) · [Primer Light](target/verification/20261201-settings-terminal/light-terminal-top.png) · [Rows validation](target/verification/20261201-settings-terminal/normal-invalid-rows.png) · [Scrollback validation](target/verification/20261201-settings-terminal/normal-invalid-scrollback-final.png) · [Compact draft](target/verification/20261201-settings-terminal/compact-terminal-draft.png) · [Native results](target/verification/20261201-settings-terminal/native-results.json)
 
-Finish the lower-field alignment. The Default rule set selector spans the
-available page width and the Links and Paste Protection fields need the
-same label and control columns. Repeat the native desktop checks on Windows
-ARM64 and Fedora. The Windows focused regression run started from the
-functional snapshot before the final field alignment and density changes.
-[Lower groups](target/verification/20261201-settings-terminal/normal-terminal-links-and-paste.png) · [Windows snapshot](target/verification/20261201-settings-terminal-windows/source.json)
+The lower page now uses the same label and control columns. Edit Rules
+sits beside the bounded Default rule set selector, and the Quick Select
+fields align with the paste controls. Save reveals and focuses invalid
+Quick Select input even when pressed from another page. The paste-size
+warning, paste line delay and SSH keepalive interval use editable spinners.
+Their arrow increments are 1 KiB, 10 ms and 5 seconds respectively. The
+keepalive interval remains visible when disabled and retains the last valid
+value. The paste warning options continue to reflect the policy floor.
+
+At 620 × 450 in Primer Light, Save from Messaging returned focus to
+duplicate Quick Select letters, a malformed pattern and an out-of-range
+paste warning in separate attempts. Corrections persisted 12 KiB, 75 ms,
+the Quick Select draft and a disabled 65-second keepalive across restart.
+Cancel then discarded a change to 13 KiB.
+[Quick Select validation](target/verification/20261201-terminal-lower-settings/compact-invalid-quick-select.png) · [Pattern validation](target/verification/20261201-terminal-lower-settings/compact-invalid-pattern.png) · [Paste validation](target/verification/20261201-terminal-lower-settings/compact-invalid-paste-limit.png) · [Disabled keepalive](target/verification/20261201-terminal-lower-settings/compact-keepalive-after-restart.png) · [Saved and discarded drafts](target/verification/20261201-terminal-lower-settings/functional-native-results.json)
+
+At the Java client sizes in Normal and Primer Light, the rule set selector
+uses the control column and the pattern editor is capped at 560 pixels.
+At 620 × 450 it fits the available column. The final compact build returned
+focus to the malformed pattern and accepted its correction from the keyboard.
+[Normal](target/verification/20261201-terminal-lower-settings/normal-lower-settings-final.png) · [Primer Light](target/verification/20261201-terminal-lower-settings/light-lower-settings-final.png) · [Compact pattern focus](target/verification/20261201-terminal-lower-settings/compact-final-pattern-focus.png)
+
+Java opens printed paths and OSC 8 file links from supported terminal panes
+on Cmd/Ctrl-click. The native Quick Select alternate action already opens
+file targets through the active pane's local-file or SFTP editor route.
+Connect the click gesture and file-target recognition to that route. Compare
+Java's file-target authority handling and exercise local and SSH panes with
+the existing editor policies.
+[Java terminal link routing](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L7687-L7726) · [Native web and mail links](src/terminal_links.rs) · [Native terminal file opener](src/workspace/terminal_file_access.rs)
+
+Windows ARM64 passed 149 focused Settings tests on the upper-control
+functional snapshot. The scratch source and build were removed afterward.
+The final layout still needs native desktop checks on Windows ARM64 and
+Fedora.
+[Windows snapshot](target/verification/20261201-settings-terminal-windows/source.json) · [Windows tests](target/verification/20261201-settings-terminal-windows/settings-tests.log) · [Windows cleanup](target/verification/20261201-settings-terminal-windows/cleanup.log)
 
 #### Other Settings pages
 
