@@ -3695,7 +3695,37 @@ Java layout. Restart retained 47 seconds, 55 seconds and the inactive
 14-day cadence. Strict Clippy passed for the final native preview build.
 [Invalid draft and focus](target/verification/20261201-settings-messaging-updates/normal-invalid-save-returned-to-messaging.png) · [Compact command runtime](target/verification/20261201-settings-messaging-updates/compact-keyboard-draft.png) · [Compact silence duration](target/verification/20261201-settings-messaging-updates/compact-silence-keyboard-draft.png) · [Compact update slider](target/verification/20261201-settings-messaging-updates/compact-final-updates-enabled.png) · [Settings after restart](target/verification/20261201-settings-messaging-updates/normal-final-messaging.png) · [Saved update cadence](target/verification/20261201-settings-messaging-updates/normal-final-updates-disabled.png)
 
+Windows ARM64 passed all 148 Settings tests on the functional snapshot
+before the final heading font and slider width refinements. This run used
+the native ARM64 toolchain and the repository's isolated test profile.
+[Windows tests](target/verification/20261201-settings-messaging-updates-windows/settings-tests.log) · [Windows source snapshot](target/verification/20261201-settings-messaging-updates-windows/source.json) · [Windows cleanup](target/verification/20261201-settings-messaging-updates-windows/cleanup.log)
+
+Fedora ARM64 key-based SSH is working. The first build exceeded the guest's
+memory and the kernel terminated `rustc`. The retry uses the final Rust
+source, one Cargo job and debug information disabled for the development
+and test profiles. It reached the native linker. Record the test result
+and cleanup status after the retry exits.
+[Fedora kernel log](target/verification/20261201-settings-messaging-updates-fedora/kernel-oom.log) · [Fedora retry snapshot](target/verification/20261201-settings-messaging-updates-fedora-retry/source.json) · [Fedora retry log](target/verification/20261201-settings-messaging-updates-fedora-retry/settings-tests.log)
+
+Native desktop walkthroughs of these two pages remain open on Windows ARM64
+and Fedora. Replay the invalid-duration focus recovery and the compact
+update slider flow on each desktop.
+
 #### Other Settings pages
+
+The December 1 tagged Java Terminal captures show separate Columns, Rows
+and Scrollback spinners before the scrollback memory slider. Encoding,
+bold text and the basic terminal switches precede Keyword highlighting,
+Links and Paste Protection. Rust currently combines the dimensions in one
+row, uses sliders for both scrollback limits and places several switches
+in different groups. Align the control order and input styles while
+retaining automatic sizing and the separate SSH and serial encodings.
+Check that invalid dimension or scrollback inputs keep the dialog open
+and return focus to the field that needs correction.
+The Java window expanded to 1446 pixels in Normal and 1449 pixels in
+Primer Light when Terminal opened. Check the revised Rust page at normal
+and compact widths.
+[Java Normal Terminal](target/verification/20261201-settings-terminal-reference/java-normal/terminal-top.png) · [Java Primer Light Terminal](target/verification/20261201-settings-terminal-reference/java-light/terminal-top.png) · [Java Terminal groups](target/verification/20261201-settings-terminal-reference/java-normal/terminal-middle.png)
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
 ZIP compression controls and search targets. The Windows ARM64 and Apple
