@@ -40,6 +40,14 @@ pub(super) fn divider<'a>() -> rule::Rule<'a> {
     })
 }
 
+pub(super) fn revealed_setting(theme: &Theme) -> container::Style {
+    if dialog_design::is_primer_light(theme) {
+        container::Style::default().background(theme.palette().primary.scale_alpha(0.10))
+    } else {
+        container::secondary(theme)
+    }
+}
+
 pub(super) fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = dialog_design::form_input(theme, status);
     if dialog_design::is_primer_light(theme) {

@@ -20,6 +20,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, PR preparation, Apple Silicon, product commit `e04871e52505` | 380 tests passed across the terminal (299), jobs (45) and diagram (36) crates, with zero failures or ignores. Workspace formatting and strict Clippy for all targets in those three crates passed. [Commands and results](PORTING-PARITY.md#december-1-porting-checkpoint) |
 | December 1, shared Settings frame, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact Font workflow passed on Apple Silicon, X11 and Wayland, including keyboard navigation, Save, restart and Cancel. Apple Silicon also passed formatting and strict application Clippy. [Settings frame results](PORTING-PARITY.md#december-1-settings-frame-and-font-controls) |
 | December 1, Appearance and automatic scale, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The Mac compared three designs with Java and exercised the 160% compact form. Fedora verified automatic scale after restart on X11 and Wayland and the compact SFTP parallel transfer field on both backends. [Appearance results](PORTING-PARITY.md#december-1-appearance-settings) · [Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings) |
+| December 1, SFTP presentation and validation, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light on Apple Silicon and Fedora X11. The compact error and recovery flows passed on Apple Silicon, X11 and Wayland. [SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -3969,12 +3970,15 @@ ZIP compression controls and search targets. The Windows ARM64 and Apple
 Silicon logs initially reported 108 focused tests passed. The subsequent
 paired Windows ARM64 comparison and macOS compact-layout recheck completed
 executable settings acceptance, followed by real macOS editor writeback and
-reviewed rsync transfer. Fedora X11 and Wayland now verify the parallel
-transfer field's compact search, invalid value rejection, Save, restart
-and Cancel. The full Linux presentation comparison and visibility of the
-inline range hint in the Primer Light search highlight remain open under V2.
+reviewed rsync transfer. The shared form now follows the reference row
+widths on Apple Silicon and Fedora X11. Primer Light shows its validation
+messages within the search highlight. Fedora X11 and Wayland verified
+search, range errors, keyboard correction, Save, restart and Cancel for
+parallel transfers and ZIP compression. Apple Silicon also checked idle
+timeout retention, ZIP path validation and the rsync field at 160% in the
+compact window. Repeat the revised presentation on Windows ARM64.
 [SFTP Settings evidence](PORTING-PARITY.md#november-24-sftp-settings-layout-and-search)
-[Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings)
+[Updated SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation)
 
 Java Resources selects a packaged JVM launch profile. Balanced uses a
 2 GiB G1 heap. High sizes the heap to 50% of detected physical memory and

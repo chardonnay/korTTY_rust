@@ -4912,7 +4912,7 @@ fn highlight_setting<'a>(
 ) -> widget::Container<'a, Desktop> {
     if dialog.revealed == Some(setting) {
         row.id(dialog.revealed_row.clone())
-            .style(container::secondary)
+            .style(frame::revealed_setting)
     } else {
         row.style(container::transparent)
     }

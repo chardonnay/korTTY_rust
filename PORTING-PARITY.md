@@ -37383,3 +37383,59 @@ changed the draft to `5` and Cancel preserved the saved `4`. The inline
 range hint was indistinguishable in the captured search highlight. The
 Linux Java presentation comparison remains open.
 [X11 invalid value](target/verification/20261201-settings-appearance/x11-sftp-invalid.png) · [Wayland invalid value](target/verification/20261201-settings-appearance/wayland-sftp-invalid.png) · [X11 restart](target/verification/20261201-settings-appearance/x11-sftp-restart.png) · [Wayland restart](target/verification/20261201-settings-appearance/wayland-sftp-restart.png) · [Fedora source and profile results](target/verification/20261201-settings-appearance/fedora-native-results.json)
+
+## December 1 SFTP settings presentation and validation
+
+The checksum-verified Java v2.26.0 packages opened the SFTP Settings
+page on Apple Silicon and Fedora ARM64 X11. The Normal captures use a
+1120 × 1080 client. Primer Light uses 1000 × 960. The Java form measures
+its captions per row, uses 80-pixel spinners and wraps the group help at
+400 pixels. Rust now uses that layout for the shared groups. The native
+editor and rsync executable fields include Browse. An empty Rust ZIP
+path selects the current remote directory. Fresh Java profiles display
+`/tmp`. The Rust page includes its SFTP XML exchange controls after
+the shared groups.
+[Mac Java Normal](target/verification/20261201-settings-sftp/java-normal.png) · [Mac Java Primer Light](target/verification/20261201-settings-sftp/java-atlantafx-primer-light.png) · [Fedora Java Normal](target/verification/20261201-settings-sftp/fedora-java-normal.png) · [Fedora Java Primer Light](target/verification/20261201-settings-sftp/fedora-java-atlantafx-primer-light.png) · [Tagged Java SFTP form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2187)
+
+Primer Light now displays a pale blue Settings search highlight. Validation
+messages use the error color. The previous range hint inherited the same
+secondary palette color as its highlight background. A numeric step from
+invalid text uses the last valid value within the current policy bounds.
+
+The Apple Silicon Normal and Primer Light captures used the same client
+sizes as the Java snapshots. In the 620 × 450 Primer Light client, a
+timeout of 11 minutes survived disabling and re-enabling auto-close in
+the draft. Save with zero parallel transfers kept the field focused and
+showed the valid range. ArrowUp recovered from the last valid value of
+three to four. Save and restart retained the timeout, four parallel
+transfers and ZIP compression level seven. A relative ZIP directory
+showed a visible path error and Cancel preserved the saved profile.
+At 160% in the compact client, search exposed the rsync field and Browse
+with the footer in view.
+[Mac Normal](target/verification/20261201-settings-sftp/rust-normal.png) · [Mac Primer Light](target/verification/20261201-settings-sftp/rust-light.png) · [Range error](target/verification/20261201-settings-sftp/rust-compact-invalid.png) · [Arrow recovery](target/verification/20261201-settings-sftp/rust-compact-recovered.png) · [ZIP path error](target/verification/20261201-settings-sftp/rust-compact-zip-path-invalid.png) · [Rsync at 160%](target/verification/20261201-settings-sftp/rust-scaled-rsync.png) · [Mac source and profile results](target/verification/20261201-settings-sftp/mac-native-results.json)
+
+On Fedora ARM64 X11, the Java package and Rust preview used the same
+1440 × 1200 Xvfb display and matching client sizes for both designs.
+The Java toolkit supplied a German Cancel label on Fedora. The shared
+SFTP groups and their control order were compared in the English form.
+On both X11 and Mutter Wayland, a compact 620 × 450 client showed the
+range for zero parallel transfers and incomplete ZIP compression input.
+Save preserved focus through validation. ArrowUp recovered three to four
+transfers and ZIP level six to seven. Save and restart retained both
+values. Cancel discarded the next compression step. The fixture read
+back both profiles and stopped its desktop processes.
+[Fedora Rust Normal](target/verification/20261201-settings-sftp/fedora-rust-normal.png) · [Fedora Rust Primer Light](target/verification/20261201-settings-sftp/fedora-rust-light.png) · [X11 compression range](target/verification/20261201-settings-sftp/x11-compression-invalid.png) · [Wayland transfer range](target/verification/20261201-settings-sftp/wayland-parallel-invalid.png) · [Wayland after restart](target/verification/20261201-settings-sftp/wayland-compression-restart.png) · [Fedora source and profile results](target/verification/20261201-settings-sftp/fedora-native-results.json)
+
+Apple Silicon passed formatting, strict application Clippy and all 155
+Settings tests. The final test build reuses the native preview's
+application source with a correction to the keyboard regression setup.
+Development cleanup removed 3.7 GiB and the Java and Rust fixture
+directories were absent afterward.
+[Mac build and Clippy](target/verification/20261201-settings-sftp/mac-checks-final.log) · [Mac Settings tests](target/verification/20261201-settings-sftp/mac-settings-tests.log) · [Test-only source change](target/verification/20261201-settings-sftp/test-source-overlay.patch) · [Mac cleanup](target/verification/20261201-settings-sftp/mac-cleanup.log)
+
+Fedora ARM64 passed the same 155 Settings tests with zero failures
+or ignores. The final test build included the test-only setup correction.
+The signed Fedora LLD packages linked the single-job build. Development
+cleanup removed 4.0 GiB, and the private run directory, extracted Java
+package and mounts were absent afterward.
+[Fedora Settings tests](target/verification/20261201-settings-sftp/fedora-settings-tests.log) · [Fedora cleanup](target/verification/20261201-settings-sftp/fedora-cleanup.log)
