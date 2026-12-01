@@ -61,6 +61,7 @@ mod export_settings;
 #[cfg(test)]
 mod focus_tests;
 mod folder_picker;
+mod frame;
 mod highlight_settings;
 mod logging_settings;
 mod messaging_settings;
@@ -3891,6 +3892,8 @@ impl Workspace {
                 &dialog.search
             )
             .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Normal))
+            .style(frame::input)
             .padding(Padding {
                 top: 6.0,
                 right: 28.0,
@@ -3955,52 +3958,16 @@ impl Workspace {
             container(opaque(panel)).center_x(Length::Fill)
         });
 
-        let index = dialog.section.index();
-        let navigation = row![
-            button(text("◂").size(13))
-                .padding([4, 10])
-                .style(button::secondary)
-                .on_press_maybe(
-                    index
-                        .checked_sub(1)
-                        .map(|previous| msg(Message::Section(id, Section::ALL[previous])))
-                ),
-            text(format!(
-                "{} ({}/{})",
-                dialog.section.label(),
-                index + 1,
-                Section::ALL.len()
-            ))
-            .size(13),
-            button(text("▸").size(13))
-                .padding([4, 10])
-                .style(button::secondary)
-                .on_press_maybe(
-                    Section::ALL
-                        .get(index + 1)
-                        .copied()
-                        .map(|next| msg(Message::Section(id, next)))
-                ),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let navigation = row![
-            space::horizontal(),
-            navigation,
-            container(
-                button(text("Manual for this page").size(13).style(text::primary))
-                    .style(button::text)
-                    .on_press(msg(Message::Guide(id)))
-            )
-            .align_x(Alignment::End)
-            .width(Length::Fill),
-        ]
-        .align_y(Alignment::Center);
+        let navigation = frame::navigation(id, dialog.section);
         let tabs = section_tabs::view(dialog);
         let ui_scale =
             super::ui_font_scale::ratio(self.window_settings.appearance, self.ui_display_size);
         let page = move || match dialog.section {
-            Section::Font => font_settings_page(dialog, ui_scale),
+            Section::Font => font_settings_page(
+                dialog,
+                ui_scale,
+                self.window_settings.appearance.design() == Design::AtlantaFxPrimerLight,
+            ),
             Section::Colors => highlighted(dialog, Setting::Colors, color_settings::view(dialog)),
             Section::Themes => unreachable!("Themes uses its viewport height"),
             Section::Appearance => {
@@ -4083,9 +4050,9 @@ impl Workspace {
             space::horizontal(),
             dialog_design::keyboard_table::action_with_id(
                 button(container(text("Cancel").size(13)).center_x(Length::Fill))
-                    .width(76)
+                    .width(70)
                     .padding([7, 5])
-                    .style(button::secondary)
+                    .style(frame::secondary)
                     .on_press(cancel.clone())
                     .into(),
                 Some(cancel),
@@ -4094,7 +4061,7 @@ impl Workspace {
             ),
             dialog_design::keyboard_table::action_with_id(
                 button(container(text("Save").size(13)).center_x(Length::Fill))
-                    .width(76)
+                    .width(70)
                     .padding([7, 5])
                     .on_press_maybe(save.clone())
                     .into(),
@@ -4113,8 +4080,9 @@ impl Workspace {
         let page = column![
             navigation,
             column![
+                frame::divider(),
                 tabs,
-                rule::horizontal(1),
+                frame::divider(),
                 panel
                     .id(dialog.page_focus_scope.clone())
                     .style(dialog_design::page),
@@ -4129,14 +4097,13 @@ impl Workspace {
         }
 
         let content = column![
-            container(text("Global Terminal Settings").size(14))
-                .width(Length::Fill)
-                .center_y(44)
-                .padding([0, 12])
-                .style(dialog_design::header),
+            frame::header(),
             column![search, body, footer]
                 .spacing(8)
-                .padding(12)
+                .padding(Padding {
+                    top: 16.0,
+                    ..Padding::new(12.0)
+                })
                 .height(Length::Fill),
         ]
         .height(Length::Fill)
@@ -4794,7 +4761,7 @@ fn terminal_help<'a>(control: Element<'a, Desktop>, help: &'static str) -> Eleme
     tooltip(control, text(help).size(13), tooltip::Position::Bottom).into()
 }
 
-fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
+fn font_settings_page(dialog: &Dialog, ui_scale: f32, primer_light: bool) -> Element<'_, Desktop> {
     let id = dialog.id;
     let preferences = &dialog.draft.preferences;
     let family = preferences
@@ -4804,73 +4771,82 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
     let font = installed_font(family);
     let size = preferences.terminal_font;
     let formatted_size = size.to_string();
-    let adjust_size = |label, message| {
-        button(
-            text(label)
-                .size(10)
-                .line_height(iced::widget::text::LineHeight::Absolute(13.0.into())),
-        )
-        .width(24.0 * ui_scale)
-        .padding([0, 4])
-        .style(button::secondary)
-        .on_press_maybe(message)
+    let ui_font = dialog_design::ui_font(iced::font::Weight::Normal);
+    let label_width = ["Font Family:", "Font Size:", "Preview:"]
+        .map(|label| dialog_design::label_width(label, ui_font))
+        .into_iter()
+        .fold(0.0, f32::max)
+        .ceil()
+        * ui_scale;
+    let label = |value| {
+        text(value)
+            .font(ui_font)
+            .size(13)
+            .width(label_width)
+            .wrapping(text::Wrapping::None)
     };
     column![
-        highlighted(
+        highlight_setting(
             dialog,
             Setting::FontFamily,
-            row![
-                text("Font Family:").size(13).width(70.0 * ui_scale),
-                pick_list(
-                    installed_families(),
-                    Some(family.to_owned()),
-                    move |value| { Desktop::Settings(Message::FontFamily(id, value)) }
-                )
-                .keyboard_navigation(dialog.control_id(Setting::FontFamily, true))
-                .width(200.0 * ui_scale)
-                .text_size(13),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+            container(
+                row![
+                    label("Font Family:"),
+                    pick_list(
+                        installed_families(),
+                        Some(family.to_owned()),
+                        move |value| { Desktop::Settings(Message::FontFamily(id, value)) }
+                    )
+                    .keyboard_navigation(dialog.control_id(Setting::FontFamily, true))
+                    .width(200.0 * ui_scale)
+                    .text_size(13)
+                    .font(ui_font)
+                    .padding([if primer_light { 7 } else { 5 }, 8])
+                    .style(frame::font_select),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+            )
+            .padding([0, 1])
+            .width(Length::Fill),
         ),
         font.is_none()
             .then(|| text("The selected font is unavailable. Using Monospaced.").size(13)),
-        highlighted(
+        highlight_setting(
             dialog,
             Setting::FontSize,
-            row![
-                text("Font Size:").size(13).width(70.0 * ui_scale),
+            container(
                 row![
-                    dialog.reveal_input(
-                        Setting::FontSize,
-                        true,
-                        text_input(
-                            "8–72",
-                            dialog.font_size_input.as_deref().unwrap_or(&formatted_size)
-                        )
-                        .width(56.0 * ui_scale)
-                        .size(13)
-                        .on_input(move |value| Desktop::Settings(Message::FontSizeInput(
-                            id, value
+                    label("Font Size:"),
+                    dialog_design::number_input(
+                        dialog.reveal_input(
+                            Setting::FontSize,
+                            true,
+                            text_input(
+                                "8–72",
+                                dialog.font_size_input.as_deref().unwrap_or(&formatted_size)
+                            )
+                            .font(ui_font)
+                            .on_input(move |value| Desktop::Settings(Message::FontSizeInput(
+                                id, value
+                            ))),
+                        ),
+                        &formatted_size,
+                        i64::from(profile::MIN_TERMINAL_FONT)
+                            ..=i64::from(profile::MAX_TERMINAL_FONT),
+                        1,
+                        Some(move |value: String| Desktop::Settings(Message::FontSize(
+                            id,
+                            value.parse().unwrap_or(size)
                         ))),
+                        54.0 * ui_scale,
                     ),
-                    column![
-                        adjust_size(
-                            "▴",
-                            (size < profile::MAX_TERMINAL_FONT)
-                                .then(|| Desktop::Settings(Message::FontSize(id, size + 1)))
-                        ),
-                        adjust_size(
-                            "▾",
-                            (size > profile::MIN_TERMINAL_FONT)
-                                .then(|| Desktop::Settings(Message::FontSize(id, size - 1)))
-                        ),
-                    ],
                 ]
-                .align_y(Alignment::Center),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+                .spacing(10)
+                .align_y(Alignment::Center)
+            )
+            .padding([0, 1])
+            .width(Length::Fill),
         ),
         dialog
             .font_size_input
@@ -4879,7 +4855,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
                 .size(13)
                 .style(text::danger)),
         row![
-            text("Preview:").size(13).width(70.0 * ui_scale),
+            label("Preview:"),
             container(super::ui_font_scale::unscaled(
                 text("AaBbCcDdEe 0123456789")
                     .font(font.unwrap_or(iced::Font::MONOSPACE))
@@ -4890,7 +4866,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
             .padding(10)
             .style(|_| container::Style::default().background(Color::from_rgb8(30, 30, 30))),
         ]
-        .padding(4)
+        .padding([0, 1])
         .spacing(10)
         .align_y(Alignment::Center),
         preferences
@@ -4898,7 +4874,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
             .apply_font
             .then(|| text("The selected theme can override font family and size.").size(13)),
     ]
-    .spacing(4)
+    .spacing(9)
     .into()
 }
 
@@ -7618,7 +7594,32 @@ mod tests {
         let _ = workspace.save_settings_to(id, |_| panic!("invalid font size reached persistence"));
         assert!(workspace.settings.title(id).is_some());
 
-        let _ = workspace.update_settings(Message::FontSizeInput(id, "22".into()));
+        let _ = workspace.update_settings(Message::Search(id, "Font Size".into()));
+        let focus = workspace.update_settings(Message::Reveal(
+            id,
+            SearchTarget::Setting(Setting::FontSize),
+        ));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let messages = {
+            let mut ui = iced_runtime::UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            crate::settings_search::test_input::apply(&mut ui, &renderer, focus);
+            crate::settings_search::test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            )
+        };
+        let [step] = messages
+            .try_into()
+            .expect("arrow key should step from the last valid size");
+        assert!(matches!(step, Desktop::Settings(Message::FontSize(target, 22)) if target == id));
+        let _ = workspace.update(step);
         let _ = workspace.save_settings_to(id, |preferences| {
             let bytes = serde_json::to_vec(preferences).unwrap();
             let restored: WindowSettings = serde_json::from_slice(&bytes).unwrap();

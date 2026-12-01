@@ -50,13 +50,17 @@ pub(crate) fn tab_label<'a>(
 }
 
 pub(crate) fn tab_label_width(label: &str) -> f32 {
+    label_width(label, Font::DEFAULT)
+}
+
+pub(in crate::workspace) fn label_width(label: &str, font: Font) -> f32 {
     // Measure labels inside the same font-scale scope as their actual widgets.
     Paragraph::with_text(layout_text::Text {
         content: label,
         bounds: Size::INFINITE,
         size: Pixels(TAB_LABEL_SIZE),
         line_height: layout_text::LineHeight::default(),
-        font: Font::DEFAULT,
+        font,
         align_x: layout_text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: layout_text::Shaping::Advanced,
@@ -84,8 +88,12 @@ pub(super) fn normal_theme() -> Theme {
     NORMAL.clone()
 }
 
+pub(in crate::workspace) fn is_normal(theme: &Theme) -> bool {
+    theme.name() == NAME
+}
+
 pub(super) fn page_color(theme: &Theme) -> Color {
-    if theme.name() == NAME {
+    if is_normal(theme) {
         PAGE
     } else {
         theme.palette().background
@@ -214,9 +222,7 @@ impl FormControlColors {
                 outline: Color::from_rgb8(79, 79, 79),
                 step: Color::from_rgb8(49, 49, 49),
             })
-        } else if theme.palette().background == Color::WHITE
-            && theme.palette().primary == Color::from_rgb8(9, 105, 218)
-        {
+        } else if is_primer_light(theme) {
             Some(Self {
                 surface: Color::WHITE,
                 hover: Color::from_rgb8(234, 238, 242),
@@ -228,6 +234,11 @@ impl FormControlColors {
             None
         }
     }
+}
+
+pub(in crate::workspace) fn is_primer_light(theme: &Theme) -> bool {
+    theme.palette().background == Color::WHITE
+        && theme.palette().primary == Color::from_rgb8(9, 105, 218)
 }
 
 pub(crate) fn tab(theme: &Theme, status: button::Status, selected: bool) -> button::Style {

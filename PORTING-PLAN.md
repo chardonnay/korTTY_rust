@@ -18,6 +18,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, Windows ARM64, 2,947-file snapshot | 5,346 workspace tests passed under a standard account, zero failed, 105 ignored. All eleven earlier failures passed, including both SFTP cases. Formatting, documentation tests, strict workspace Clippy, release build and portable ZIP verification passed. [Windows workspace run](#december-1-windows-arm64-ai-manager-and-editor-recheck) |
 | December 1, later Scheduler changes, Apple Silicon and Windows ARM64 | The Scheduler suite passed 325 tests on Mac and 326 on Windows. The six shared web tests passed on each. Both desktops exercised per-start lookup, model tools and later Swarm rounds in detached and hosted layouts with private provider fixtures. Four Windows Swarm runs used twelve real pinned SSH sessions. [Scheduler runtime results](#scheduler-web-review-during-a-run) |
 | December 1, PR preparation, Apple Silicon, product commit `e04871e52505` | 380 tests passed across the terminal (299), jobs (45) and diagram (36) crates, with zero failures or ignores. Workspace formatting and strict Clippy for all targets in those three crates passed. [Commands and results](PORTING-PARITY.md#december-1-porting-checkpoint) |
+| December 1, shared Settings frame, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact Font workflow passed on Apple Silicon, X11 and Wayland, including keyboard navigation, Save, restart and Cancel. Apple Silicon also passed formatting and strict application Clippy. [Settings frame results](PORTING-PARITY.md#december-1-settings-frame-and-font-controls) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -3518,6 +3519,20 @@ full strip exceeds the available width. Java has 21 sections. The first
 Security comparison covered the master-password group and both search
 results. Control styling and deeper Settings pages still need visual
 work. [Desktop comparison](PORTING-PARITY.md#november-22-java-dialog-design-on-windows-arm64)
+
+#### December 1 Settings frame and Font controls
+
+The shared frame uses the Primer Light header, outlined navigation controls
+and blue active-tab rule. Previous, Next and the contextual manual can be
+reached from the keyboard. The section overflow keeps every Rust section
+available at smaller widths. Font Family, Font Size and Preview share an
+aligned label column that is measured in the active UI font. The editable
+8–72 font-size stepper updates the terminal preview and can recover an
+invalid draft by stepping from the last valid size.
+The paired Java and Rust captures cover Normal and Primer Light on Apple
+Silicon. The 620 × 450 Rust window was also exercised on both Fedora
+backends. A Windows ARM64 desktop recheck for this update is still due.
+[Settings frame and Font evidence](PORTING-PARITY.md#december-1-settings-frame-and-font-controls)
 
 #### December 1 Video and Export settings
 

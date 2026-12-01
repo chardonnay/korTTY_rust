@@ -89,6 +89,79 @@ fn press(
 }
 
 #[test]
+fn settings_navigation_can_be_activated_from_the_keyboard_without_losing_the_draft() {
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_settings(owner, Some(Section::Font));
+    let id = workspace.settings.for_owner(owner).unwrap();
+    let _ = workspace.update_settings(Message::FontSize(id, 21));
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        SIZE,
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.focus_settings_search(id).unwrap(),
+    );
+    let cache = ui.into_cache();
+    let cache = tab(&mut workspace, id, &mut renderer, cache, false);
+    let (_, messages) = press(
+        &workspace,
+        id,
+        &mut renderer,
+        cache,
+        Key::Named(Named::Enter),
+        None,
+    );
+    let [message] = messages
+        .try_into()
+        .expect("Next section should have keyboard focus");
+    assert!(
+        matches!(message, Desktop::Settings(Message::Section(owner, Section::Colors)) if owner == id)
+    );
+    let _ = workspace.update(message);
+
+    for (control, key, expected) in [
+        (frame::GUIDE, Named::Enter, None),
+        (frame::PREVIOUS_SECTION, Named::Space, Some(Section::Font)),
+    ] {
+        let mut ui = UserInterface::build(
+            workspace.settings_view(id).unwrap(),
+            SIZE,
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(
+            &mut ui,
+            &renderer,
+            widget::operation::focus(widget::Id::new(control)),
+        );
+        let messages = test_input::press(&mut ui, &mut renderer, Key::Named(key), None);
+        match (expected, messages.as_slice()) {
+            (None, [Desktop::Settings(Message::Guide(target))]) if *target == id => {}
+            (Some(expected), [Desktop::Settings(Message::Section(target, actual))])
+                if *target == id && *actual == expected => {}
+            _ => panic!("unexpected activation from {control}: {messages:?}"),
+        }
+    }
+    assert_eq!(
+        workspace
+            .settings
+            .0
+            .as_ref()
+            .unwrap()
+            .draft
+            .preferences
+            .terminal_font,
+        21
+    );
+}
+
+#[test]
 fn summary_review_escape_restores_the_action_for_keyboard_reopening() {
     let mut workspace = Workspace::default();
     workspace.window_settings.journal_ai.enabled = true;

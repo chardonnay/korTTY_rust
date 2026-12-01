@@ -37262,3 +37262,52 @@ visible. Cancel kept the compact profile's custom theme catalog empty.
 Cleanup removed 6.0 GiB of development files, the private run directory
 and the interactive scheduled task.
 [Native owner and input results](target/verification/20261201-theme-editor/windows-native-results.json) · [Saved theme and palette](target/verification/20261201-theme-editor/windows-final-palette.png) · [Compact keyboard reveal](target/verification/20261201-theme-editor/windows-compact-keyboard-reveal.png) · [Windows cleanup](target/verification/20261201-theme-editor/windows-cleanup.log)
+
+## December 1 Settings frame and Font controls
+
+The packaged v2.26.0 Settings dialog was captured on Apple Silicon in
+Normal at 1120 × 1080 and Primer Light at 1000 × 960. The requested
+620 × 450 Java fixture remained at its 1000 × 960 minimum. Rust keeps
+its 18-section inventory and supports the smaller remembered size. The
+Primer Light frame follows the Java header, outlines and blue selection
+rule. The Font form aligns its labels, keeps the installed family list
+and previews the chosen family and terminal size. The editable stepper
+uses the original 8–72 range.
+[Java Normal](target/verification/20261201-settings-frame/java-normal-font.png) · [Java Primer Light](target/verification/20261201-settings-frame/java-light-font.png) · [Java fixture log](target/verification/20261201-settings-frame/java-reference.log)
+
+Rust was captured on the same desktop at both Java client sizes. At
+620 × 450, Tab and Enter from search activated Next. Shift+Tab and Space
+returned to Font and kept the size draft. The compact overflow listed
+the sections, and the 160% UI text scale kept all three Font labels on
+one line. The terminal preview kept its own font size at that scale.
+[Rust Normal](target/verification/20261201-settings-frame/rust-normal-font.png) · [Rust Primer Light](target/verification/20261201-settings-frame/rust-light-font.png) · [Next section focus](target/verification/20261201-settings-frame/rust-compact-next.png) · [Compact overflow](target/verification/20261201-settings-frame/rust-compact-overflow.png) · [160% UI text](target/verification/20261201-settings-frame/rust-scaled-font.png)
+
+Typing `100` left the preview at the last valid size, `10`. ArrowUp
+replaced the invalid input with `11` and updated its sample. The draft
+survived the section change, was saved, and reopened at `11` after
+restart. The pointer step increased it to `12` before Cancel. The saved
+profile remained at `11`.
+[Invalid size](target/verification/20261201-settings-frame/rust-compact-invalid.png) · [Reopened size](target/verification/20261201-settings-frame/rust-compact-restart.png) · [Pointer step](target/verification/20261201-settings-frame/rust-compact-pointer-step.png)
+
+Apple Silicon passed formatting, strict application Clippy and all 155
+Settings tests. The Java and Rust preview fixtures exited normally.
+Development cleanup removed 3.7 GiB and the private fixture directories
+were removed.
+[Mac source and profile results](target/verification/20261201-settings-frame/mac-native-results.json) · [Mac checks](target/verification/20261201-settings-frame/mac-checks-final.log) · [Mac cleanup](target/verification/20261201-settings-frame/mac-cleanup.log)
+
+Fedora 44 ARM64 used separate X11 and Mutter Wayland sessions. Both
+rendered all Font labels on one line in the 620 × 450 Primer Light
+client. Typing `20` and pressing ArrowUp set `21`. Both navigation
+arrows worked from the keyboard, with the size retained on return to
+Font. Save and restart retained `21`. Two pointer steps showed `23`
+in the preview, and Cancel kept the saved value at `21` on both
+backends. The fixture stopped its preview processes and display servers
+after the checks.
+[X11 Font](target/verification/20261201-settings-frame/x11-font.png) · [Wayland Font](target/verification/20261201-settings-frame/wayland-font.png) · [X11 after restart](target/verification/20261201-settings-frame/x11-restart.png) · [Wayland after restart](target/verification/20261201-settings-frame/wayland-restart.png) · [Fedora source and profile results](target/verification/20261201-settings-frame/fedora-native-results.json) · [Fedora display cleanup](target/verification/20261201-settings-frame/fedora-desktop-cleanup.json)
+
+Fedora ARM64 passed all 155 Settings tests with zero failures or ignores.
+The build used Fedora's signed LLD packages and one Cargo job with debug
+information disabled. Development cleanup removed 4.0 GiB. The private
+run directory and its mounts were absent afterward. The Windows ARM64
+desktop comparison for this update remains open.
+[Fedora build and tests](target/verification/20261201-settings-frame/fedora-build.log) · [Fedora cleanup](target/verification/20261201-settings-frame/fedora-cleanup.log)
