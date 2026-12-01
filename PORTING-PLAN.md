@@ -3636,9 +3636,30 @@ profile names visible when summaries were switched off. The compact
 restart reopened the edited interval and inherited local profile.
 [Focused tests](target/verification/20261201-settings-inline-summary/final-tests.log) · [Native results](target/verification/20261201-settings-inline-summary/desktop-flow.json) · [Normal Logging](target/verification/20261201-settings-inline-summary/normal-logging-final.png) · [Disabled summary controls](target/verification/20261201-settings-inline-summary/normal-logging-with-summaries-off.png) · [Compact Logging after restart](target/verification/20261201-settings-inline-summary/compact-final-controls-after-restart.png) · [Outbound scope review](target/verification/20261201-settings-inline-summary/normal-automation-inherit-review.png)
 
-Repeat folder selection, cancellation, direct interval and profile edits,
-explicit outbound review and Save/restart on native Windows ARM64 and
-Linux Wayland/X11.
+Windows ARM64 and Fedora 44 ARM64 repeated the native Logging workflow on
+`6228ef8`. The Windows console session used 125% scaling and a maximized
+Settings window for the outbound reviews. Fedora ran separate Sway Wayland
+and Xvfb/Openbox X11 sessions with the GTK file chooser portal. Xwayland
+was disabled in Sway.
+
+On all three desktops, both folder choosers accepted a different folder.
+Canceling the journal chooser retained its draft path. The interval of 17
+minutes, the selected folders and the two local profile choices persisted
+across restart. On Windows and Fedora X11, dismissing the first HTTPS
+review and the Settings draft preserved the saved local choices and
+seven-day retention. All three desktops kept Save disabled until automatic
+recording summaries were explicitly enabled. Approving the recording
+profile kept automation on its local profile and left the retention draft
+pending. Switching automation to inherit the recording profile prompted a
+second review. After that approval and a separate Settings Save, restart
+retained HTTPS profile 2, the inherited automation approval and eight-day
+retention.
+
+At 620 × 450 in Windows Primer Light, Up changed the interval and Tab
+and Enter opened both profile pickers. Save and restart retained the
+six-minute interval and both local selections.
+
+[Windows final preferences](target/verification/20261201-settings-inline-summary-windows/final-state.jsonl) · [Windows automation review](target/verification/20261201-settings-inline-summary-windows/normal-automation-inherit-review.png) · [Windows compact selections](target/verification/20261201-settings-inline-summary-windows/compact-keyboard-draft.png) · [Windows cleanup](target/verification/20261201-settings-inline-summary-windows/cleanup.log) · [Fedora X11 after restart](target/verification/20261201-settings-inline-summary-fedora/x11-final-after-restart.png) · [Fedora Wayland after restart](target/verification/20261201-settings-inline-summary-fedora/wayland-final-after-restart.png) · [Fedora cleanup](target/verification/20261201-settings-inline-summary-fedora/cleanup.log)
 
 #### Other Settings pages
 
