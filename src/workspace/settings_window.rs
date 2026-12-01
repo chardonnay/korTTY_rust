@@ -1458,7 +1458,6 @@ impl Dialog {
             self.themes.leave();
         }
         self.revealed = None;
-        self.keyboard.stop_recording();
         self.snippet_appearance.stop_recording_shortcut();
     }
 
@@ -1710,19 +1709,12 @@ impl Workspace {
             if dialog.saving() {
                 return false;
             }
-            match dialog.section {
-                Section::Keyboard => {
-                    dialog
-                        .keyboard
-                        .key(&mut dialog.draft.preferences.key_bindings, key, modifiers)
-                }
-                Section::SnippetEditor => dialog.snippet_appearance.capture_shortcut(
+            dialog.section == Section::SnippetEditor
+                && dialog.snippet_appearance.capture_shortcut(
                     &mut dialog.draft.preferences.snippet_completion_shortcut,
                     key,
                     modifiers,
-                ),
-                _ => false,
-            }
+                )
         })
     }
 
@@ -2109,7 +2101,6 @@ impl Workspace {
                 dialog.search = query;
                 dialog.search_selection = 0;
                 dialog.revealed = None;
-                dialog.keyboard.stop_recording();
                 dialog.snippet_appearance.stop_recording_shortcut();
                 return widget::operation::snap_to(
                     dialog.search_scroll.clone(),
@@ -2852,9 +2843,18 @@ impl Workspace {
                 }
             }
             Message::KeyBinding(_, edit) if dialog.section == Section::Keyboard => {
-                dialog
+                let focus_table = matches!(edit, Edit::RecordKey(..) | Edit::FocusTable);
+                let update = dialog
                     .keyboard
                     .update(&mut dialog.draft.preferences.key_bindings, edit);
+                return if focus_table {
+                    update.chain(dialog_design::scroll::reveal_focused(
+                        dialog.page_focus_scope.clone(),
+                        dialog.page_scroll.clone(),
+                    ))
+                } else {
+                    update
+                };
             }
             _ => {}
         }
@@ -3380,11 +3380,15 @@ impl Workspace {
         let initial_highlighting = dialog.initial_highlighting.clone();
         let edited_highlighting = dialog.highlighting.clone();
         if let Some((_, actions)) = draft.preferences.key_bindings.conflicts().first() {
-            dialog.section = Section::Keyboard;
+            dialog.select_section(Section::Keyboard);
             dialog.search.clear();
-            dialog.revealed = None;
             dialog.problem = None;
-            return dialog.keyboard.reveal(actions[0]);
+            return dialog.keyboard.reveal(actions[0]).chain(
+                dialog_design::scroll::reveal_focused(
+                    dialog.page_focus_scope.clone(),
+                    dialog.page_scroll.clone(),
+                ),
+            );
         }
         let backup = match dialog.backup.merge(
             &draft.backup,
@@ -4108,6 +4112,13 @@ impl Workspace {
         ]
         .height(Length::Fill)
         .into();
+        let settings_key = move |key: &Key, modifiers| {
+            if crate::settings_search::find_shortcut(key, modifiers) {
+                Some(msg(Message::SearchFocus(id)))
+            } else {
+                (*key == Key::Named(Named::Escape)).then(|| msg(Message::Escape(id)))
+            }
+        };
         let content = if dialog.section == Section::SnippetEditor
             && dialog.snippet_appearance.recording_shortcut()
         {
@@ -4118,14 +4129,10 @@ impl Workspace {
                     modifiers,
                 )))
             })
+        } else if dialog.section == Section::Keyboard {
+            super::dialog_placement::escape::on_unhandled_key_press(content, settings_key)
         } else {
-            super::dialog_placement::escape::on_key_press(content, move |key, modifiers| {
-                if crate::settings_search::find_shortcut(key, modifiers) {
-                    Some(msg(Message::SearchFocus(id)))
-                } else {
-                    (*key == Key::Named(Named::Escape)).then(|| msg(Message::Escape(id)))
-                }
-            })
+            super::dialog_placement::escape::on_key_press(content, settings_key)
         };
         let content = if dialog.section == Section::AgentDesign {
             dialog
@@ -7780,6 +7787,50 @@ mod tests {
         use super::super::chrome::Action;
         use iced::keyboard::{Location, key::Named};
 
+        fn keyboard_event(
+            workspace: &Workspace,
+            settings: window::Id,
+            recorder_focused: bool,
+            key: Key,
+            modifiers: Modifiers,
+        ) -> (iced::event::Status, Vec<Desktop>) {
+            use iced::advanced::widget::operation::focusable;
+            use iced_runtime::{UserInterface, user_interface::Cache};
+
+            let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+            let mut interface = UserInterface::build(
+                workspace.settings_view(settings).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            if recorder_focused {
+                interface.operate(
+                    &renderer,
+                    &mut focusable::focus(widget::Id::new(KeyboardEditor::RECORDER_ID)),
+                );
+            }
+            let mut messages = Vec::new();
+            let (_, status) = interface.update(
+                &[iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    modified_key: key.clone(),
+                    key,
+                    physical_key: iced::keyboard::key::Physical::Unidentified(
+                        iced::keyboard::key::NativeCode::Unidentified,
+                    ),
+                    location: Location::Standard,
+                    modifiers,
+                    text: None,
+                    repeat: false,
+                })],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (status[0], messages)
+        }
+
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let (other, _) = workspace.open_window(false);
@@ -7802,27 +7853,46 @@ mod tests {
             (Key::Named(Named::F2), Modifiers::COMMAND | Modifiers::SHIFT)
         };
         let _ = workspace.update_settings(edit(Edit::Select(Action::Broadcast)));
-        let _ = workspace.update_settings(edit(Edit::Record));
-        let _ = workspace.key(
+        for key in [Named::Tab, Named::Escape] {
+            let (status, messages) = keyboard_event(
+                &workspace,
+                settings,
+                true,
+                Key::Named(key),
+                Modifiers::empty(),
+            );
+            if key == Named::Tab {
+                assert_eq!(status, iced::event::Status::Ignored);
+                assert!(messages.is_empty());
+            } else {
+                assert_eq!(status, iced::event::Status::Captured);
+                assert!(matches!(
+                    messages.as_slice(),
+                    [Desktop::Settings(Message::KeyBinding(_, Edit::FocusTable))]
+                ));
+            }
+        }
+        let (status, messages) = keyboard_event(
+            &workspace,
             settings,
-            quick_connect_key.clone(),
-            Location::Standard,
-            modifiers,
-            None,
-        );
-        let _ = workspace.key(
-            settings,
-            Key::Named(Named::Escape),
-            Location::Standard,
+            false,
+            Key::Named(Named::F8),
             Modifiers::empty(),
-            None,
         );
-        assert_eq!(workspace.settings.title(settings), Some(TITLE));
-        assert!(!workspace.capture_settings_shortcut(
+        assert_eq!(status, iced::event::Status::Ignored);
+        assert!(messages.is_empty());
+        let (status, mut messages) = keyboard_event(
+            &workspace,
             settings,
-            &Key::Named(Named::F8),
-            Modifiers::empty()
-        ));
+            true,
+            quick_connect_key.clone(),
+            modifiers,
+        );
+        assert_eq!(status, iced::event::Status::Captured);
+        let Desktop::Settings(message) = messages.remove(0) else {
+            panic!("shortcut field must deliver a Settings message");
+        };
+        let _ = workspace.update_settings(message);
 
         let _ = workspace.update_settings(Message::Section(settings, Section::Font));
         let _ = workspace.save_settings_to(settings, |_| panic!("conflict reached persistence"));
@@ -7831,15 +7901,13 @@ mod tests {
             Section::Keyboard
         );
         let _ = workspace.update_settings(edit(Edit::Select(Action::QuickConnect)));
-        let _ = workspace.update_settings(edit(Edit::Record));
         let f7 = Key::Named(Named::F7);
-        let _ = workspace.key(
-            settings,
-            f7.clone(),
-            Location::Standard,
-            Modifiers::empty(),
-            None,
-        );
+        let (_, mut messages) =
+            keyboard_event(&workspace, settings, true, f7.clone(), Modifiers::empty());
+        let Desktop::Settings(message) = messages.remove(0) else {
+            panic!("shortcut field must deliver a Settings message");
+        };
+        let _ = workspace.update_settings(message);
 
         let mut random = [0; 8];
         getrandom::fill(&mut random).unwrap();

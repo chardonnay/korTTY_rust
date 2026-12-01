@@ -37488,3 +37488,66 @@ The Fedora build used the signed distribution LLD packages and passed
 all 155 Settings tests. Both platforms removed their development build
 artifacts and private fixture directories after the runs.
 [Fedora build and tests](target/verification/20261201-window-settings/fedora-build-and-tests.log) · [Fedora cleanup](target/verification/20261201-window-settings/fedora-cleanup.log)
+
+## December 1 Security and Keyboard settings
+
+The tagged Java Settings form groups the master password, temporary SSH
+keys and session isolation. The Rust form uses the shared form checkbox,
+selector and divider styles. Imported settings and their review actions
+can wrap in the compact viewport. An existing vault shows a startup
+warning when both the startup prompt and automatic unlock are off.
+The installed policy decides whether the startup control can be edited
+and which isolation levels are available.
+[Java Security form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1883) · [Rust Security form](src/workspace/settings_window/security_settings.rs)
+
+Keyboard now has a focusable action table and a separate shortcut field.
+Up, Down, Home and End select and reveal a row. Tab and Shift+Tab traverse
+the form. The recorder handles key chords while it has focus, and Escape
+returns focus to the table. Successfully recording a chord returns focus
+to the selected action. Save with a conflict clears the filters, selects
+the first conflicting action and scrolls the table into view.
+[Java Keyboard form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/KeyboardSettingsPage.java#L129) · [Rust Keyboard form](src/workspace/key_bindings/editor.rs)
+
+### Apple Silicon
+
+The matched Java snapshots and Rust clients used Normal at 1120 × 1080
+and Primer Light at 1000 × 960. The compact 620 × 450 Primer Light client
+showed the locked-vault startup warning and kept the credential-store
+action separate. Both Java security proposals were explicitly adopted in
+the private profile. Save and restart retained Own process and the
+temporary SSH key option. Cancel discarded a subsequent change.
+
+The compact client selected New Tab from the filtered list with Down,
+reached the recorder with Tab, and returned to the table with Escape.
+After Tab moved focus to Remove Shortcut, F8 left the draft on Cmd+T.
+Save rejected the Cmd+O conflict with Open Project and selected New Tab.
+F7 saved, reopened in the list after restart, and opened Quick Connect
+from the main window.
+At 160% scale, the compact client reached Remove and Reset with Tab
+and used Cancel to keep F7. The isolation field, imported review and
+footer also fit. Formatting, strict application Clippy and all 155
+Settings tests passed.
+[Security comparison](target/verification/20261201-security-keyboard/mac-rust-security-light.png) · [Keyboard comparison](target/verification/20261201-security-keyboard/mac-rust-keyboard-light.png) · [Locked-vault warning](target/verification/20261201-security-keyboard/mac-compact-vault.png) · [Conflict](target/verification/20261201-security-keyboard/mac-compact-conflict.png) · [160% reset](target/verification/20261201-security-keyboard/mac-scaled-reset.png) · [Desktop results](target/verification/20261201-security-keyboard/mac-native-results.json) · [Settings tests](target/verification/20261201-security-keyboard/mac-build-and-tests.log) · [Final Clippy](target/verification/20261201-security-keyboard/mac-final-clippy.log)
+
+### Fedora ARM64
+
+The 1440 × 1200 Xvfb desktop hosted the paired Java and Rust Settings
+panes at the same Normal and Primer Light sizes as the Mac. The Rust
+Primer Light table header is darker than the reference and the table
+has fewer decorative borders.
+
+Both 620 × 450 Fedora clients used the scoped recorder, escaped to the
+action list and verified Tab traversal. A shared Ctrl+, binding between
+New Tab and Open Project blocked Save and returned focus to New Tab.
+Cancel kept the prior assignment. A retry recorded a function key,
+saved the two adopted Java security values and reopened them after
+restart. Quick Connect opened from the main window when the saved chord
+was pressed. The X11 input driver injected Alt+F7, as confirmed by an
+independent GTK event probe. Wayland sent plain F7. Canceling a later
+security change preserved both adopted values on each backend.
+[X11 Keyboard](target/verification/20261201-security-keyboard/fedora-rust-keyboard-light.png) · [X11 conflict](target/verification/20261201-security-keyboard/x11-conflict.png) · [Wayland conflict](target/verification/20261201-security-keyboard/wayland-conflict.png) · [X11 key event probe](target/verification/20261201-security-keyboard/fedora-x11-key-probe.log) · [X11 restart](target/verification/20261201-security-keyboard/x11-restart-security.png) · [Wayland restart](target/verification/20261201-security-keyboard/wayland-restart-keyboard.png) · [Source hashes](target/verification/20261201-security-keyboard/source-revision.log) · [Desktop results](target/verification/20261201-security-keyboard/fedora-native-results.json)
+
+Fedora passed all 155 Settings tests using the signed distribution LLD
+packages. Both machines removed the private profiles and development
+build artifacts.
+[Fedora build and tests](target/verification/20261201-security-keyboard/fedora-build-and-tests.log) · [Fedora cleanup](target/verification/20261201-security-keyboard/fedora-cleanup.log) · [Mac cleanup](target/verification/20261201-security-keyboard/mac-cleanup.log)

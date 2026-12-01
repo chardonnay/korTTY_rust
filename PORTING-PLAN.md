@@ -22,13 +22,15 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, Appearance and automatic scale, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The Mac compared three designs with Java and exercised the 160% compact form. Fedora verified automatic scale after restart on X11 and Wayland and the compact SFTP parallel transfer field on both backends. [Appearance results](PORTING-PARITY.md#december-1-appearance-settings) · [Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings) |
 | December 1, SFTP presentation and validation, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light on Apple Silicon and Fedora X11. The compact error and recovery flows passed on Apple Silicon, X11 and Wayland. [SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation) |
 | December 1, Window settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light. The compact client passed encrypted output stepping, range validation, Save, restart and Cancel on Apple Silicon, Fedora X11 and Fedora Wayland. [Window settings](PORTING-PARITY.md#december-1-window-settings) |
+| December 1, Security and Keyboard settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact clients verified Java security adoption, focus-scoped shortcut recording, conflict handling and activation after restart on Apple Silicon, Fedora X11 and Wayland. [Security and Keyboard settings](PORTING-PARITY.md#december-1-security-and-keyboard-settings) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
 Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
 
-The next Settings comparisons cover Security and Keyboard, including
-conditional controls, policy-managed values and compact keyboard navigation.
+The next desktop comparison covers the conditional AI Manager controls,
+including the backend and model selectors, installed runtime states and
+the actions that become available after a connection or provider is set.
 
 <a id="confirmed-implementation-work"></a>
 
@@ -3980,6 +3982,26 @@ passed the compact validation and restart flows. A Windows ARM64 desktop
 recheck for this update is due.
 [Window Settings evidence](PORTING-PARITY.md#december-1-window-settings)
 
+#### December 1 Security and Keyboard settings
+
+The Security form wraps imported setting reviews and shows the locked
+vault warning when an existing vault has both startup unlock options off.
+Apple Silicon, X11 and Wayland verified explicit adoption of the Java
+isolation and temporary SSH key settings, Save, restart and Cancel.
+The existing managed-policy checks cover locked switches and the
+minimum isolation level.
+
+The Keyboard table supports Up, Down, Home and End and reveals the
+selected row. Tab navigates out of the focused recorder, and Escape
+returns focus to the table. Save reveals shared shortcuts and prevents
+a conflict from reaching persistence. Apple Silicon, X11 and Wayland
+verified conflict review, corrected recording, restart and activation
+from the main window. The Mac also exercised the compact controls at
+160% UI scale. The table header, row borders and action button styling
+still differ from the tagged Java Primer Light form. A Windows ARM64
+desktop recheck is due.
+[Security and Keyboard evidence](PORTING-PARITY.md#december-1-security-and-keyboard-settings)
+
 #### Other Settings pages
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
@@ -4015,7 +4037,9 @@ This Mac also verified search, keyboard activation, Save, Cancel and restart
 for the native isolation and temporary-key options. The tagged Java backup
 fixture verified that both imported suggestions take effect after explicit
 adoption and Save in a fresh profile. Cancel retained local values in the
-colliding profile. Repeat the import adoption on the remaining platforms.
+colliding profile. The December 1 desktop checks also verified adoption
+and restart on Fedora X11 and Wayland. Verify the import adoption on
+Windows ARM64.
 [macOS Security checks](PORTING-PARITY.md#november-25-security-search-and-ssh-editor-navigation) · [Tagged backup adoption](PORTING-PARITY.md#november-26-mixed-tagged-java-backup-restore)
 
 Java Privacy manages analytics consent and the date and version of that

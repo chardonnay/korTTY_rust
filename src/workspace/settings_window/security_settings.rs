@@ -61,6 +61,7 @@ fn toggle(
             .text_size(13)
             .size(16)
             .spacing(8)
+            .style(dialog_design::form_checkbox)
             .on_toggle_maybe(message.clone().map(|message| move |_| message.clone()))
             .into(),
         message,
@@ -89,12 +90,16 @@ impl Workspace {
             .collect::<Vec<_>>();
         let isolation_control: Element<'_, Desktop> =
             if policy.problem.is_some() || allowed.len() == 1 {
-                text(isolation.to_string()).into()
+                text(isolation.to_string())
+                    .size(13)
+                    .style(text::secondary)
+                    .into()
             } else {
                 pick_list(allowed, Some(isolation), move |level| {
                     Desktop::Settings(Message::DefaultIsolation(id, level))
                 })
                 .text_size(13)
+                .style(dialog_design::form_select)
                 .keyboard_navigation(control_id(
                     dialog,
                     Setting::DefaultIsolation,
@@ -151,7 +156,7 @@ impl Workspace {
                 Setting::ChangeMasterPassword,
                 action(control_id(dialog, Setting::ChangeMasterPassword, "security-change-password", true), "Change master password…", Some(Desktop::Settings(Message::ChangeMasterPassword(id)))),
             ),
-            rule::horizontal(1),
+            frame::divider(),
             highlighted(
                 dialog,
                 Setting::StartupMasterPassword,
@@ -163,6 +168,12 @@ impl Workspace {
                         text("Managed by your organization.").size(12)
                     } else if policy.problem.is_some() {
                         text("The startup setting is locked until the policy can be read.").size(12)
+                    } else if !require_password && vault_exists
+                        && !matches!(startup_unlock, Some(StartupUnlockState::Enabled))
+                    {
+                        text("The vault stays locked at startup until you unlock it. Stored credentials are unavailable while it is locked.")
+                            .size(12)
+                            .style(text::danger)
                     } else {
                         text("Takes effect the next time korTTY starts.").size(12)
                     },
@@ -180,7 +191,7 @@ impl Workspace {
                 ]
                 .spacing(5),
             ),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Temporary SSH keys"),
             help("Use temporary private keys in Quick Connect and saved SSH profiles. Quick Connect keeps the key in memory for its selected lifetime."),
             highlighted(
@@ -197,9 +208,9 @@ impl Workspace {
                     action(widget::Id::new("security-adopt-temporary-key"), "Use Java setting",
                         (policy.problem.is_none() && enabled != dialog.draft.preferences.temporary_ssh_key_enabled)
                             .then_some(Desktop::Settings(Message::TemporarySshKey(id, enabled)))),
-                ].spacing(8).align_y(Alignment::Center)
+                ].spacing(8).align_y(Alignment::Center).wrap()
             }),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Session isolation"),
             help("Set the default for new local and SSH sessions. Saved profiles and folders can specify their own level in Connection Manager."),
             highlighted(
@@ -208,7 +219,7 @@ impl Workspace {
                 row![
                     text(Setting::DefaultIsolation.label()).size(13),
                     isolation_control,
-                ].spacing(8).align_y(Alignment::Center),
+                ].spacing(8).align_y(Alignment::Center).wrap(),
             ),
             imported.default_isolation.map(|level| {
                 row![
@@ -221,7 +232,7 @@ impl Workspace {
                         (policy.problem.is_none() && level >= minimum
                             && dialog.draft.preferences.default_session_isolation != Some(level))
                             .then_some(Desktop::Settings(Message::DefaultIsolation(id, level)))),
-                ].spacing(8).align_y(Alignment::Center)
+                ].spacing(8).align_y(Alignment::Center).wrap()
             }),
             (minimum != IsolationLevel::None).then(|| text(format!("Managed minimum · {minimum}")).size(12)),
             highlighted(dialog, Setting::SandboxAvailability, text(dialog.sandbox_availability.clone().unwrap_or_else(|| "Checking sandbox availability…".into())).size(12)),
