@@ -21,10 +21,14 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, shared Settings frame, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact Font workflow passed on Apple Silicon, X11 and Wayland, including keyboard navigation, Save, restart and Cancel. Apple Silicon also passed formatting and strict application Clippy. [Settings frame results](PORTING-PARITY.md#december-1-settings-frame-and-font-controls) |
 | December 1, Appearance and automatic scale, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The Mac compared three designs with Java and exercised the 160% compact form. Fedora verified automatic scale after restart on X11 and Wayland and the compact SFTP parallel transfer field on both backends. [Appearance results](PORTING-PARITY.md#december-1-appearance-settings) · [Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings) |
 | December 1, SFTP presentation and validation, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light on Apple Silicon and Fedora X11. The compact error and recovery flows passed on Apple Silicon, X11 and Wayland. [SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation) |
+| December 1, Window settings, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. Paired Java captures covered Normal and Primer Light. The compact client passed encrypted output stepping, range validation, Save, restart and Cancel on Apple Silicon, Fedora X11 and Fedora Wayland. [Window settings](PORTING-PARITY.md#december-1-window-settings) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
 Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
+
+The next Settings comparisons cover Security and Keyboard, including
+conditional controls, policy-managed values and compact keyboard navigation.
 
 <a id="confirmed-implementation-work"></a>
 
@@ -3962,6 +3966,19 @@ check. The Settings suite passed 154 tests before the ownership
 follow-up, and all five focused Win32 tests passed after it.
 [Java Normal New Theme](target/verification/20261201-settings-themes/java-normal/new-theme.png) · [Java Primer Light New Theme](target/verification/20261201-settings-themes/java-light/new-theme.png)
 [Owned theme editor results](PORTING-PARITY.md#december-1-owned-theme-editor)
+
+#### December 1 Window settings
+
+The Window page uses the Java section order and aligns the Toolbar, Session
+Restore and Fixed Window Geometry control rows. Compact clients wrap the
+geometry fields and preserve the search focus target for each field.
+Encrypted output uses 100-line keyboard and spinner steps within the
+100–5000 range. Save with invalid input reveals the whole row, including its
+range error. Fixed Window Geometry supports signed monitor positions
+and maximized startup. Apple Silicon, Fedora X11 and Fedora Wayland
+passed the compact validation and restart flows. A Windows ARM64 desktop
+recheck for this update is due.
+[Window Settings evidence](PORTING-PARITY.md#december-1-window-settings)
 
 #### Other Settings pages
 

@@ -1,18 +1,44 @@
 use super::super::dialog_design::keyboard_table::{self, TableKey};
 use super::*;
-use iced::widget::{column, row};
+use iced::{
+    font::Weight,
+    widget::{column, row},
+};
 
-fn heading(label: &'static str) -> Element<'static, Desktop> {
+const RESTORE_OUTPUT_STEP: i64 = 100;
+pub(super) const LABEL_WIDTH: f32 = 142.0;
+pub(super) const FIELD_GAP: f32 = 10.0;
+
+fn heading(label: &'static str, size: f32) -> Element<'static, Desktop> {
     text(label)
-        .size(14)
-        .font(dialog_design::ui_font(iced::font::Weight::Bold))
+        .size(size)
+        .font(dialog_design::ui_font(Weight::Bold))
         .into()
 }
 
 fn help(label: &'static str) -> Element<'static, Desktop> {
-    container(text(label).size(12).style(text::secondary))
+    container(text(label).size(11).style(text::secondary))
         .width(Length::Fill)
         .into()
+}
+
+fn field_row<'a>(
+    label: &'static str,
+    control: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    row![text(label).size(13).width(LABEL_WIDTH), control.into()]
+        .spacing(FIELD_GAP)
+        .align_y(Alignment::Center)
+        .wrap()
+        .into()
+}
+
+fn field<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    content: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    highlight_setting(dialog, setting, container(content).width(Length::Fill)).into()
 }
 
 pub(super) fn control_name(setting: Setting) -> &'static str {
@@ -54,15 +80,16 @@ fn toggle(
     message: Option<Desktop>,
 ) -> Element<'static, Desktop> {
     let id = control_id(dialog, setting, message.is_some());
-    highlighted(
+    field(
         dialog,
         setting,
         keyboard_table::action_with_id(
             checkbox(checked)
                 .label(setting.label())
                 .text_size(13)
-                .size(18)
+                .size(16)
                 .spacing(8)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(message.clone().map(|message| move |_| message.clone()))
                 .into(),
             message,
@@ -127,19 +154,21 @@ impl Workspace {
         let preferences = &dialog.draft.preferences;
         let startup = preferences.startup;
         let mut page = column![
-            heading("Window Settings"),
-            highlighted(
+            heading("Window Settings", 14.0),
+            field(
                 dialog,
                 Setting::ToolbarIconSize,
-                row![
-                    text("Toolbar icon size (px):").size(13).width(140),
-                    toolbar_size_scale(dialog, icon_size),
-                    text(format!("{icon_size} px")).size(13).width(48),
-                    self.toolbar_icon_preview(icon_size),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .wrap()
+                field_row(
+                    "Toolbar icon size (px):",
+                    row![
+                        toolbar_size_scale(dialog, icon_size),
+                        text(format!("{icon_size} px")).size(13).width(48),
+                        self.toolbar_icon_preview(icon_size),
+                    ]
+                    .spacing(16)
+                    .align_y(Alignment::Center)
+                    .wrap(),
+                )
             ),
             toggle(
                 dialog,
@@ -175,8 +204,8 @@ impl Workspace {
             help(
                 "Takes effect the next time you open a supported tool. The tab opens in the window whose menu you used."
             ),
-            rule::horizontal(1),
-            heading("Tabs"),
+            frame::divider(),
+            heading("Tabs", 12.0),
             tooltip(
                 toggle(
                     dialog,
@@ -228,42 +257,39 @@ impl Workspace {
                 )))
             ),
             help("Uses Ctrl on macOS too. The order is kept while this window is open."),
-            rule::horizontal(1),
-            heading("Session Restore"),
+            frame::divider(),
+            heading("Session Restore", 12.0),
         ];
         let policy = &self.clipboard.policy;
         page =
             match (dialog.draft.restore, policy.session_restore_mode) {
-                (Some(_), Some(mode)) => page.push(highlighted(
+                (Some(_), Some(mode)) => page.push(field(
                     dialog,
                     Setting::Restore,
                     column![
-                        row![
-                            text("At startup:").size(13).width(140),
+                        field_row(
+                            "At startup:",
                             text(RestoreChoice(mode).to_string()).size(13)
-                        ]
-                        .spacing(8),
+                        ),
                         help("Managed by your organization."),
                     ]
                     .spacing(4),
                 )),
                 (Some(mode), None) => {
-                    page.push(highlighted(
+                    page.push(field(
                         dialog,
                         Setting::Restore,
-                        row![
-                            text("At startup:").size(13).width(140),
+                        field_row(
+                            "At startup:",
                             pick_list(
                                 RestoreMode::ALL.map(RestoreChoice),
                                 Some(RestoreChoice(mode)),
-                                move |choice| Desktop::Settings(Message::Restore(id, choice.0))
+                                move |choice| Desktop::Settings(Message::Restore(id, choice.0)),
                             )
                             .text_size(13)
+                            .style(dialog_design::form_select)
                             .keyboard_navigation(control_id(dialog, Setting::Restore, true)),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .wrap(),
+                        ),
                     ))
                 }
                 (None, _) => page.push(help("Session recovery is unavailable.")),
@@ -291,7 +317,24 @@ impl Workspace {
             number_enabled,
             text_input("100–5000", value).on_input_maybe(edit),
         );
-        let number = dialog_design::number_input(input, value, 100..=5000, 1, edit, 80.0);
+        let limits = session_restore::OutputPreferences::LINES;
+        let number = dialog_design::number_input(
+            input,
+            value,
+            i64::from(*limits.start())..=i64::from(*limits.end()),
+            RESTORE_OUTPUT_STEP,
+            edit,
+            86.0,
+        );
+        let error = dialog
+            .restore_output_lines_input
+            .as_ref()
+            .filter(|_| number_enabled)
+            .map(|_| {
+                text("Enter a number from 100 to 5000.")
+                    .size(12)
+                    .style(text::danger)
+            });
         page = page
             .push(toggle(
                 dialog,
@@ -299,28 +342,11 @@ impl Workspace {
                 enabled,
                 editable.then(|| Desktop::Settings(Message::RestoreOutput(id, !enabled))),
             ))
-            .push(highlighted(
+            .push(field(
                 dialog,
                 Setting::RestoreOutputLines,
-                row![
-                    text("Lines of output per pane:").size(13).width(170),
-                    number,
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .wrap(),
+                column![field_row("Lines of output per pane:", number), error,].spacing(4),
             ))
-            .push(
-                dialog
-                    .restore_output_lines_input
-                    .as_ref()
-                    .filter(|_| number_enabled)
-                    .map(|_| {
-                        text("Enter a number from 100 to 5000.")
-                            .size(12)
-                            .style(text::danger)
-                    }),
-            )
             .push(managed.map(|_| help("Managed by your organization.")))
             .push(help(
                 "Saving and restoring output requires an unlocked credential vault.",
@@ -332,7 +358,7 @@ impl Workspace {
             let action = Desktop::Settings(Message::UseJavaSessionRestore(id));
             page = page.push(
                 column![
-                    heading("Imported Java session settings"),
+                    heading("Imported Java session settings", 12.0),
                     imported
                         .mode
                         .map(|mode| text(format!("Startup mode · {mode}")).size(13)),
@@ -361,7 +387,7 @@ impl Workspace {
                 .spacing(4),
             );
         }
-        page = page.push(rule::horizontal(1)).push(
+        page = page.push(frame::divider()).push(
             dialog
                 .startup
                 .view(
@@ -374,13 +400,11 @@ impl Workspace {
                 .map(move |edit| Desktop::Settings(Message::Startup(id, edit))),
         );
         if let Some(controls) = transparency {
-            page = page.push(rule::horizontal(1)).push(highlighted(
-                dialog,
-                Setting::Transparency,
-                controls,
-            ));
+            page = page
+                .push(frame::divider())
+                .push(field(dialog, Setting::Transparency, controls));
         }
-        page.spacing(6).into()
+        page.spacing(10).into()
     }
 }
 
@@ -403,7 +427,7 @@ fn toolbar_size_scale(dialog: &Dialog, size: u16) -> Element<'static, Desktop> {
             if mark != min {
                 labels = labels.push(space::horizontal());
             }
-            labels.push(text(mark.to_string()).size(11).font(iced::Font::MONOSPACE))
+            labels.push(text(mark.to_string()).size(9).style(text::secondary))
         });
     keyboard_table::control_with_id(
         column![
@@ -669,11 +693,11 @@ mod tests {
                                 startup_settings::Edit::Value(startup_settings::Field::Y, _),
                             )),
                         ],
-                    )
-                    | (
-                        Setting::RestoreOutputLines,
-                        [Desktop::Settings(Message::RestoreOutputLinesInput(target, _))],
                     ) => *target == id,
+                    (
+                        Setting::RestoreOutputLines,
+                        [Desktop::Settings(Message::RestoreOutputLinesInput(target, value))],
+                    ) => *target == id && value == "1100",
                     _ => false,
                 },
                 "{setting:?}: {messages:?}"

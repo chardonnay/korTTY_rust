@@ -37439,3 +37439,52 @@ The signed Fedora LLD packages linked the single-job build. Development
 cleanup removed 4.0 GiB, and the private run directory, extracted Java
 package and mounts were absent afterward.
 [Fedora Settings tests](target/verification/20261201-settings-sftp/fedora-settings-tests.log) · [Fedora cleanup](target/verification/20261201-settings-sftp/fedora-cleanup.log)
+
+## December 1 Window settings
+
+The Java v2.26.0 Window page uses the same label column for toolbar size,
+startup mode, encrypted terminal output and fixed geometry. It places the
+shared controls below the Window Settings, Tabs, Session Restore and Fixed
+Window Geometry headings. The Rust form now follows those groups and uses
+the shared Settings divider, checkbox, selector and search highlight
+styles. The Rust fixed geometry supports signed monitor positions and
+maximized startup. The compositor positions windows on Wayland.
+[Tagged Java Window form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1665)
+
+The encrypted terminal output spinner now advances by 100 lines and uses
+the same bounds as the stored preference. Users can enter any integer from
+100 through 5000. An invalid Save reveals both the highlighted field and
+its range error. Policy controls whether the switch and field can be
+edited. The keyboard regression checks the step from 1000 to 1100 and
+verifies that managed controls reject input.
+
+### Apple Silicon
+
+The paired Java and Rust clients used Normal at 1120 × 1080 and Primer
+Light at 1000 × 960. The compact 620 × 450 Rust client focused the output
+field through Settings search. ArrowUp advanced from 1000 to 1100. Save
+with 5001 left the dialog open and showed the range error inside the
+highlight. Correcting the value to 1375 enabled Save. A fresh process
+reopened at 1375, and Cancel discarded the next step and fixed geometry
+draft. At 160% UI scale, the compact client exposed the toolbar slider,
+an editable signed X position of −120, and the footer.
+Formatting, strict application Clippy and all 155 Settings tests passed.
+[Java Normal](target/verification/20261201-window-settings/mac-java-normal.png) · [Rust Normal](target/verification/20261201-window-settings/mac-rust-normal.png) · [Java Primer Light](target/verification/20261201-window-settings/mac-java-atlantafx-primer-light.png) · [Rust Primer Light](target/verification/20261201-window-settings/mac-rust-light.png) · [Range error](target/verification/20261201-window-settings/mac-compact-invalid.png) · [160% geometry](target/verification/20261201-window-settings/mac-scaled-signed-geometry.png) · [Build and tests](target/verification/20261201-window-settings/mac-build-and-tests.log) · [Cleanup](target/verification/20261201-window-settings/mac-cleanup.log)
+
+### Fedora ARM64
+
+Xvfb hosted the pinned Java and Rust clients at the same Normal and
+Primer Light sizes. The Rust output label wraps on Fedora at the tested
+font size. The label, numeric input and error are readable at 620 × 450.
+The compact X11 and Mutter Wayland fixtures both verified the 100-line
+step, rejection of 5001, correction and Save of 1375, and reopening at
+1375 in a fresh process. Both accepted −120 in the X position draft and
+preserved the saved output and geometry preferences after Cancel. The
+Wayland fixture waited for its private PipeWire socket before starting
+WirePlumber. The first launch raced startup and could not capture frames.
+[Java Normal](target/verification/20261201-window-settings/fedora-java-normal.png) · [Rust Normal](target/verification/20261201-window-settings/fedora-rust-normal.png) · [Java Primer Light](target/verification/20261201-window-settings/fedora-java-atlantafx-primer-light.png) · [Rust Primer Light](target/verification/20261201-window-settings/fedora-rust-light.png) · [X11 range error](target/verification/20261201-window-settings/x11-invalid.png) · [Wayland range error](target/verification/20261201-window-settings/wayland-invalid.png) · [Source hashes](target/verification/20261201-window-settings/source-revision.log) · [Desktop results](target/verification/20261201-window-settings/fedora-native-results.json)
+
+The Fedora build used the signed distribution LLD packages and passed
+all 155 Settings tests. Both platforms removed their development build
+artifacts and private fixture directories after the runs.
+[Fedora build and tests](target/verification/20261201-window-settings/fedora-build-and-tests.log) · [Fedora cleanup](target/verification/20261201-window-settings/fedora-cleanup.log)
