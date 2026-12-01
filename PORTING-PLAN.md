@@ -3576,14 +3576,15 @@ folder changes its Settings draft. Settings Save persists the path.
 The Settings dialog checks policy both when opening the chooser and
 when receiving its result.
 
-Logging puts the summary and clickable-link switches above the default
-summary interval, as in Java. The interval label shows the saved value.
-**Interval and AI profiles…** opens the same review used by the Session
-Journal Manager for recording and automation profiles. The review's
-Save applies its own choices, including scoped outbound approvals.
-It returns to Logging and retains the other Settings drafts. The action
-is available after journal AI is enabled in the profile and allowed by
-policy.
+Logging puts the summary and clickable-link switches above the editable
+interval and both profile selectors, in Java order. The interval and
+local profile changes remain in the Settings draft until Save. The Rust
+interval continues to accept saved values up to 1,440 minutes.
+A change that requires new outbound authority opens the shared summary
+review with the selected profiles. Approving it applies the review's own
+choices and returns to Logging with the other Settings drafts available
+for Save. **Advanced summary settings…** opens the same Session Journal
+Manager review for evidence, title requests and source-specific approvals.
 [Java Backup](target/verification/20261201-settings-backup-logging-reference/java-normal/backup.png) · [Java Logging](target/verification/20261201-settings-backup-logging-reference/java-normal/logging.png) · [Shared folder chooser](src/workspace/settings_window/folder_picker.rs) · [Summary review](src/workspace/journal_access/summaries.rs)
 
 Apple Silicon verified the application and journal directories at
@@ -3621,10 +3622,23 @@ journal draft cases. The private LM Studio TLS integration fixture remained
 ignored. The runner removed the copied sources, build outputs and test files.
 [Windows focused tests](target/verification/20261201-settings-journal-windows-arm64/windows-focused.log) · [Windows cleanup](target/verification/20261201-settings-journal-windows-arm64/cleanup.log)
 
-Java exposes the interval and both profile selectors directly in Logging.
-Align those rows while retaining explicit approval for outbound profile
-changes. Repeat folder selection, cancellation, visible keyboard focus
-and Save/restart on native Windows ARM64 and Linux Wayland/X11.
+After moving the three controls into Logging, Apple Silicon passed 174
+focused Settings, journal summary and terminal logging tests. Native
+Normal at 1120 × 1080 checked the rows against the tagged Java layout and
+verified Save, Cancel and restart for the local choices. Primer Light at
+620 × 450 verified the interval's arrow keys and Tab/Enter activation of
+both selectors. Selecting HTTPS and pressing Settings Save opened the
+review. Cancel preserved the saved local choice. Approval saved the
+selected recording scope separately from the other Settings draft.
+Changing automation from local to inheriting that HTTPS profile required
+a separate approval for the new scope. The final build kept the selected
+profile names visible when summaries were switched off. The compact
+restart reopened the edited interval and inherited local profile.
+[Focused tests](target/verification/20261201-settings-inline-summary/final-tests.log) · [Native results](target/verification/20261201-settings-inline-summary/desktop-flow.json) · [Normal Logging](target/verification/20261201-settings-inline-summary/normal-logging-final.png) · [Disabled summary controls](target/verification/20261201-settings-inline-summary/normal-logging-with-summaries-off.png) · [Compact Logging after restart](target/verification/20261201-settings-inline-summary/compact-final-controls-after-restart.png) · [Outbound scope review](target/verification/20261201-settings-inline-summary/normal-automation-inherit-review.png)
+
+Repeat folder selection, cancellation, direct interval and profile edits,
+explicit outbound review and Save/restart on native Windows ARM64 and
+Linux Wayland/X11.
 
 #### Other Settings pages
 

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
-use iced::widget::{Id, Row, button, column, pick_list, row, rule, text, text_input};
+use iced::widget::{Id, Row, button, column, pick_list, row, rule, space, text, text_input};
 use iced::{Alignment, Element, Task, font, window};
 
 use crate::app_logging;
@@ -10,6 +10,9 @@ use crate::local_ai;
 use crate::session_journal::topic_ai_settings::{self, Preferences as JournalAiPreferences};
 use crate::session_journal::{self, LogFormat};
 use crate::workspace::dialog_design::{self, keyboard_table};
+use crate::workspace::journal_access::summaries::{
+    AutomationChoice, BasicsDraft, Choice, summary_interval,
+};
 
 use super::{Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, highlighted};
 
@@ -29,6 +32,9 @@ pub enum Edit {
     JournalLogFormat(LogFormat),
     JournalAiEnabled(bool),
     JournalAiSummaries(bool),
+    SummaryInterval(String),
+    SummaryRecording(Box<Choice>),
+    SummaryAutomation(Box<AutomationChoice>),
     JournalScreenshotAnalysis(bool),
     JournalAiEndpoint(String),
     JournalAiModel(String),
@@ -42,6 +48,7 @@ pub enum Edit {
 
 #[derive(Default)]
 pub(super) struct Editor {
+    pub(super) summary: BasicsDraft,
     directory: TextDraft,
     journal_directory: TextDraft,
     journal_clickable_links: Option<bool>,
@@ -57,6 +64,12 @@ pub(super) struct Editor {
 }
 
 impl Editor {
+    fn summaries_enabled(&self, saved: &JournalAiPreferences) -> bool {
+        self.journal_ai_summaries
+            .or(saved.summaries_enabled)
+            .unwrap_or(true)
+    }
+
     pub(super) fn merge_journal(
         &self,
         initial: &session_journal::Settings,
@@ -208,6 +221,7 @@ impl Editor {
 
 impl Workspace {
     pub(super) fn update_logging_settings(&mut self, id: window::Id, edit: Edit) -> Task<Desktop> {
+        let summaries_allowed = self.journal_summary_basics_allowed();
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
@@ -220,6 +234,10 @@ impl Workspace {
         }
         let policy = &self.clipboard.policy.app_logging;
         let journal_ai_allowed = topic_ai_settings::allowed(&self.clipboard.policy);
+        let summary_editable = summaries_allowed
+            && dialog
+                .logging
+                .summaries_enabled(&dialog.draft.preferences.journal_ai);
         let vision_allowed = topic_ai_settings::vision_allowed(&self.clipboard.policy);
         match edit {
             Edit::Directory(value) if policy.directory().is_none() => {
@@ -267,6 +285,15 @@ impl Workspace {
             }
             Edit::JournalAiSummaries(value) if journal_ai_allowed => {
                 dialog.logging.journal_ai_summaries = Some(value);
+            }
+            Edit::SummaryInterval(value) if summary_editable && value.len() <= 4 => {
+                dialog.logging.summary.interval = Some(value);
+            }
+            Edit::SummaryRecording(choice) if summary_editable => {
+                dialog.logging.summary.recording = Some(*choice);
+            }
+            Edit::SummaryAutomation(choice) if summary_editable => {
+                dialog.logging.summary.automation = Some(*choice);
             }
             Edit::JournalScreenshotAnalysis(value) if vision_allowed => {
                 dialog.logging.journal_screenshot_analysis = Some(value);
@@ -520,14 +547,12 @@ impl Workspace {
 
         let summaries = dialog
             .logging
-            .journal_ai_summaries
-            .or(dialog.draft.preferences.journal_ai.summaries_enabled)
-            .unwrap_or(true);
+            .summaries_enabled(&dialog.draft.preferences.journal_ai);
         let open_options =
             (summaries && self.journal_summaries_allowed() && dialog.folder_picker.is_none())
                 .then(|| Desktop::Settings(Message::JournalSummaryOptions(id)));
         let review = keyboard_table::action_with_id(
-            dialog_design::secondary_action("Interval and AI profiles…")
+            dialog_design::secondary_action("Advanced summary settings…")
                 .on_press_maybe(open_options.clone())
                 .into(),
             open_options,
@@ -549,19 +574,131 @@ impl Workspace {
                 ),
             ),
             highlighted(dialog, Setting::JournalClickableLinks, links),
-            row![
-                text("Default summary interval").size(13).width(190),
-                text(format!("{} min", self.journal_summaries.default_interval())).size(13),
-                review,
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            self.summary_basics(
+                dialog,
+                summaries
+                    && self.journal_summary_basics_allowed()
+                    && dialog.folder_picker.is_none()
+            ),
+            review,
             self.journal_ai_settings(dialog),
             format,
             text("The format applies to new recordings.")
                 .size(12)
                 .style(text::secondary),
             self.journal_vision_settings(dialog),
+        ]
+        .spacing(8)
+        .into()
+    }
+
+    fn summary_basics<'a>(&'a self, dialog: &'a Dialog, editable: bool) -> Element<'a, Desktop> {
+        let id = dialog.id;
+        let catalog = self.journal_summary_catalog(self.journal_summary_basics_allowed());
+        let draft = &dialog.logging.summary;
+        let recording_choice = draft.recording.clone().unwrap_or(catalog.recording);
+        let automation_choice = draft.automation.clone().unwrap_or(catalog.automation);
+        let saved_minutes = self.journal_summaries.default_interval();
+        let interval = draft
+            .interval
+            .as_deref()
+            .map_or_else(|| saved_minutes.to_string(), str::to_owned);
+        let minutes = summary_interval(&interval);
+        let change = editable.then_some(move |value| wrap(id, Edit::SummaryInterval(value)));
+        let input = dialog.reveal_input(
+            Setting::JournalSummaryInterval,
+            editable,
+            text_input("Minutes", &interval).on_input_maybe(change),
+        );
+        let interval_input = dialog_design::number_input(
+            input,
+            &interval,
+            1..=i64::from(session_journal::MAX_SUMMARY_MINUTES),
+            1,
+            change,
+            90.0,
+        );
+        let recording: Element<'_, Desktop> = if editable {
+            pick_list(
+                catalog.recording_choices,
+                Some(recording_choice),
+                move |choice| wrap(id, Edit::SummaryRecording(Box::new(choice))),
+            )
+            .width(270)
+            .text_size(13)
+            .keyboard_navigation(dialog.control_id(Setting::JournalRecordingProfile, true))
+            .into()
+        } else {
+            button(text(recording_choice.to_string()).size(13))
+                .style(button::secondary)
+                .width(270)
+                .into()
+        };
+        let automation: Element<'_, Desktop> = if editable {
+            pick_list(
+                catalog.automation_choices,
+                Some(automation_choice),
+                move |choice| wrap(id, Edit::SummaryAutomation(Box::new(choice))),
+            )
+            .width(iced::Length::Fill)
+            .text_size(13)
+            .keyboard_navigation(dialog.control_id(Setting::JournalAutomationProfile, true))
+            .into()
+        } else {
+            button(text(automation_choice.to_string()).size(13))
+                .style(button::secondary)
+                .width(iced::Length::Fill)
+                .into()
+        };
+        column![
+            highlighted(
+                dialog,
+                Setting::JournalSummaryInterval,
+                row![
+                    text("Default summary interval (minutes)")
+                        .size(13)
+                        .width(190),
+                    interval_input,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ),
+            (editable && minutes.is_none()).then(|| text(format!(
+                "Enter an interval from 1 to {} minutes.",
+                session_journal::MAX_SUMMARY_MINUTES
+            ))
+            .size(12)),
+            highlighted(
+                dialog,
+                Setting::JournalRecordingProfile,
+                row![
+                    text("AI profile for summaries").size(13).width(190),
+                    recording,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ),
+            highlighted(
+                dialog,
+                Setting::JournalAutomationProfile,
+                row![
+                    text("AI profile for automation journals")
+                        .size(13)
+                        .width(190),
+                    automation,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ),
+            row![
+                space::horizontal().width(190),
+                text(
+                    "Used by Scheduler jobs and AI Swarms unless the run specifies its own profile."
+                )
+                .size(12)
+                .style(text::secondary),
+            ]
+            .spacing(8),
         ]
         .spacing(8)
         .into()
@@ -1443,6 +1580,129 @@ mod tests {
         assert_ne!(workspace.window_settings.app_logging.retention_days, 18);
         workspace.journal_summaries.load(&scratch.0);
         assert_eq!(workspace.journal_summaries.default_interval(), 17);
+        Ok(())
+    }
+
+    #[test]
+    fn inline_summary_settings_validate_and_save_with_the_logging_draft() -> io::Result<()> {
+        use crate::session_journal::summary_queue::{AutomationProfile, Queue};
+
+        let scratch = Scratch::new()?;
+        let mut workspace = Workspace::default();
+        workspace.journal_summaries.load(&scratch.0);
+        let (owner, _) = workspace.open_window(false);
+        let id = open(&mut workspace, owner);
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("0".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::Retention("18".into())));
+        let _ = workspace.save_settings_to(id, |_| panic!("the invalid interval must block Save"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::JournalSummaryInterval)
+        );
+
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("19".into())));
+        let _ = workspace.update_settings(Message::Logging(
+            id,
+            Edit::SummaryAutomation(Box::new(AutomationChoice::Local)),
+        ));
+        let _ = workspace.update_settings(Message::Cancel(id));
+        assert_eq!(Queue::load(&scratch.0)?.preferences().interval_minutes, 5);
+        assert!(
+            Queue::load(&scratch.0)?
+                .preferences()
+                .automation_profile
+                .is_none()
+        );
+
+        let id = open(&mut workspace, owner);
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("21".into())));
+        let _ = workspace.update_settings(Message::Logging(
+            id,
+            Edit::SummaryAutomation(Box::new(AutomationChoice::Local)),
+        ));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::Retention("18".into())));
+        let _ = workspace.save_settings_to(id, |_| Err(io::Error::other("test write failure")));
+        assert_eq!(Queue::load(&scratch.0)?.preferences().interval_minutes, 5);
+        let _ = workspace.save_settings_to(id, |settings| {
+            assert_eq!(settings.app_logging.retention_days, 18);
+            Ok(())
+        });
+        let saved = Queue::load(&scratch.0)?;
+        assert_eq!(saved.preferences().interval_minutes, 21);
+        assert_eq!(
+            saved.preferences().automation_profile,
+            Some(AutomationProfile::Local)
+        );
+        assert!(workspace.settings.title(id).is_none());
+        assert!(!workspace.window_settings.journal_ai.enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn inline_remote_profile_requires_review_and_preserves_the_main_settings_draft()
+    -> io::Result<()> {
+        use crate::ai_manager::Configuration;
+        use crate::session_journal::summary_queue::Queue;
+        use crate::workspace::journal_access::summaries::Event;
+
+        let scratch = Scratch::new()?;
+        let mut workspace = Workspace::default();
+        workspace.journal_summaries.load(&scratch.0);
+        workspace.window_settings.journal_ai.enabled = true;
+        workspace.window_settings.session_journal.directory =
+            scratch.0.to_string_lossy().into_owned();
+        let config: Configuration = serde_json::from_value(serde_json::json!({"profiles": {
+            "profiles": [{"id": 1, "name": "HTTPS fixture", "model": "fixture-model",
+                "endpoint": "https://fixture.invalid/v1", "connection_mode": "remote-open-ai",
+                "trusted_remote_endpoint": true}], "default": 1, "last_id": 1
+        }}))?;
+        config.save_fixture_at(&scratch.0, &Configuration::default())?;
+        workspace.set_test_ai_configuration(Configuration::load_fixture_from(&scratch.0)?);
+        let (owner, _) = workspace.open_window(false);
+        let id = open(&mut workspace, owner);
+        let remote = workspace
+            .journal_summary_catalog(true)
+            .recording_choices
+            .pop()
+            .unwrap();
+        assert!(remote.to_string().contains("HTTPS fixture"));
+        let _ = workspace.update_settings(Message::Logging(
+            id,
+            Edit::SummaryRecording(Box::new(remote)),
+        ));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("17".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::Retention("18".into())));
+        let _ =
+            workspace.save_settings_to(id, |_| panic!("the review precedes the Settings write"));
+        assert!(workspace.journal_summaries.has_review(id));
+        assert!(
+            Queue::load(&scratch.0)?
+                .preferences()
+                .reviewed_grant()
+                .is_none()
+        );
+
+        let _ = workspace.update_settings(Message::Escape(id));
+        assert!(!workspace.journal_summaries.has_review(id));
+        let _ = workspace.save_settings_to(id, |_| panic!("Escape did not approve the profile"));
+        let _ = workspace.update_journal_summary_review(id, Event::SaveSettings);
+        assert!(workspace.journal_summaries.has_review(id));
+        assert!(
+            Queue::load(&scratch.0)?
+                .preferences()
+                .reviewed_grant()
+                .is_none()
+        );
+        let _ = workspace.update_journal_summary_review(id, Event::Enable(true));
+        let _ = workspace.update_journal_summary_review(id, Event::SaveSettings);
+        let saved = Queue::load(&scratch.0)?;
+        assert_eq!(saved.preferences().interval_minutes, 17);
+        assert!(saved.preferences().reviewed_grant().is_some());
+        assert!(!workspace.journal_summaries.has_review(id));
+        let editor = &workspace.settings.0.as_ref().unwrap().logging;
+        assert!(editor.summary.recording.is_none());
+        assert_eq!(editor.retention.as_deref(), Some("18"));
+        assert_eq!(workspace.window_settings.app_logging.retention_days, 7);
         Ok(())
     }
 

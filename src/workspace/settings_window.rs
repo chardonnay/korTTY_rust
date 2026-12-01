@@ -254,6 +254,9 @@ pub enum Setting {
     JournalClickableLinks,
     JournalAiProfile,
     JournalAiSummaries,
+    JournalSummaryInterval,
+    JournalRecordingProfile,
+    JournalAutomationProfile,
     JournalScreenshotAnalysis,
     JournalVision,
     JournalAutomaticVision,
@@ -374,6 +377,9 @@ impl Setting {
         Self::JournalClickableLinks,
         Self::JournalAiProfile,
         Self::JournalAiSummaries,
+        Self::JournalSummaryInterval,
+        Self::JournalRecordingProfile,
+        Self::JournalAutomationProfile,
         Self::JournalScreenshotAnalysis,
         Self::JournalVision,
         Self::JournalAutomaticVision,
@@ -506,6 +512,9 @@ impl Setting {
             Self::JournalClickableLinks => "Make web addresses in journals clickable",
             Self::JournalAiProfile => "Enable local journal AI profile",
             Self::JournalAiSummaries => "Allow journal AI summaries",
+            Self::JournalSummaryInterval => "Default summary interval",
+            Self::JournalRecordingProfile => "AI profile for summaries",
+            Self::JournalAutomationProfile => "AI profile for automation journals",
             Self::JournalScreenshotAnalysis => "Allow journal screenshot analysis",
             Self::JournalVision => "Allow image input for this local model",
             Self::JournalAutomaticVision => "Automatically analyze screenshots with AI",
@@ -627,6 +636,9 @@ impl Setting {
             | Self::JournalClickableLinks
             | Self::JournalAiProfile
             | Self::JournalAiSummaries
+            | Self::JournalSummaryInterval
+            | Self::JournalRecordingProfile
+            | Self::JournalAutomationProfile
             | Self::JournalScreenshotAnalysis
             | Self::JournalVision
             | Self::JournalAutomaticVision => Section::Logging,
@@ -789,6 +801,13 @@ impl Setting {
             }
             Self::JournalVision => "session journal screenshot image vision consent local AI model",
             Self::JournalAiSummaries => "session journal summary generation AI",
+            Self::JournalSummaryInterval => "session journal recording summary interval minutes",
+            Self::JournalRecordingProfile => {
+                "session journal terminal recording summary model provider"
+            }
+            Self::JournalAutomationProfile => {
+                "scheduler job swarm automation journal summary model provider"
+            }
             Self::JournalScreenshotAnalysis => "session journal screenshot descriptions tags AI",
             Self::JournalAutomaticVision => {
                 "session journal automatically analyze screenshot capture description tags"
@@ -1722,6 +1741,12 @@ impl Workspace {
         let target = logging_settings::summary_options_id(id);
         dialog_design::scroll::reveal_row(dialog.page_scroll.clone(), target.clone())
             .chain(widget::operation::focus(target))
+    }
+
+    pub(super) fn clear_logging_summary_draft(&mut self, id: window::Id) {
+        if let Some(dialog) = self.settings.dialog_mut(id) {
+            dialog.logging.summary = Default::default();
+        }
     }
 
     pub(super) fn update_settings(&mut self, message: Message) -> Task<Desktop> {
@@ -3151,11 +3176,20 @@ impl Workspace {
         prepared: &mut Option<crate::app_logging::Candidate>,
         highlight_root: impl FnOnce() -> std::io::Result<std::path::PathBuf>,
     ) -> Task<Desktop> {
+        use super::journal_access::summaries::BasicsSave;
         if let Some(dialog) = self.openpgp_for_source(id) {
             return window::gain_focus(dialog);
         }
         let recording_allowed = self.recording_allowed();
         let manager_profile_ready = self.manager_journal_profile_ready();
+        let summary_save = self
+            .settings
+            .0
+            .as_ref()
+            .filter(|dialog| dialog.id == id)
+            .map_or(Ok(BasicsSave::None), |dialog| {
+                self.plan_journal_summary_basics(&dialog.logging.summary)
+            });
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
@@ -3366,6 +3400,43 @@ impl Workspace {
         let logging_changed = next.app_logging != self.window_settings.app_logging;
         let journal_directory_changed =
             next.session_journal.directory != self.window_settings.session_journal.directory;
+        let summary_save = match summary_save {
+            Ok(BasicsSave::None) => None,
+            Ok(BasicsSave::Save(preferences)) => Some(preferences),
+            Ok(BasicsSave::Review(draft)) => {
+                if journal_directory_changed || !next.journal_ai.allows_summaries() {
+                    dialog.select_section(Section::Logging);
+                    dialog.problem = Some(
+                        if journal_directory_changed {
+                            "Save the journal folder separately before approving profiles for it."
+                        } else {
+                            "Enable journal summaries before approving an outbound profile."
+                        }
+                        .into(),
+                    );
+                } else {
+                    self.open_journal_summary_settings(id, Some(&draft));
+                }
+                return Task::none();
+            }
+            Err(error) => {
+                let reveal = if dialog
+                    .logging
+                    .summary
+                    .interval
+                    .as_deref()
+                    .is_some_and(|value| {
+                        super::journal_access::summaries::summary_interval(value).is_none()
+                    }) {
+                    dialog.reveal_result(Setting::JournalSummaryInterval)
+                } else {
+                    dialog.select_section(Section::Logging);
+                    Task::none()
+                };
+                dialog.problem = Some(error.into());
+                return reveal;
+            }
+        };
         let preferences_changed = next != self.window_settings;
         let backgrounds_changed = !next
             .themes
@@ -3555,6 +3626,18 @@ impl Workspace {
                 }
                 return Task::batch([restore, sidebar, journals, geometry, transparency]);
             }
+        }
+        if let Some(preferences) = summary_save {
+            if let Err(error) = self.commit_journal_summary_preferences(*preferences) {
+                if let Some(dialog) = self.settings.dialog_mut(id) {
+                    dialog.select_section(Section::Logging);
+                    dialog.problem = Some(format!(
+                        "Could not save journal summary settings ({error})."
+                    ));
+                }
+                return Task::batch([restore, sidebar, journals, geometry, transparency]);
+            }
+            self.clear_logging_summary_draft(id);
         }
         let complete = if backup != self.backup_preferences
             && let Err(error) = self.commit_backup_preferences(backup)
