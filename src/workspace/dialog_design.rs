@@ -392,11 +392,20 @@ pub(crate) fn number_input<'a, Message: Clone + 'a>(
             }
             style
         });
-    let increment = spinner_step(true, up);
-    let decrement = spinner_step(false, down);
-    row![input, column![increment, decrement]]
-        .align_y(Alignment::Center)
-        .into()
+    spinner(input.into(), up, down)
+}
+
+pub(in crate::workspace) fn spinner<'a, Message: Clone + 'a>(
+    value: Element<'a, Message>,
+    up: Option<Message>,
+    down: Option<Message>,
+) -> Element<'a, Message> {
+    row![
+        value,
+        column![spinner_step(true, up), spinner_step(false, down)]
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn spinner_step<'a, Message: Clone + 'a>(

@@ -4802,7 +4802,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32, primer_light: bool) -> Ele
                     .text_size(13)
                     .font(ui_font)
                     .padding([if primer_light { 7 } else { 5 }, 8])
-                    .style(frame::font_select),
+                    .style(frame::select),
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center)
@@ -5156,6 +5156,9 @@ mod tests {
 
     #[test]
     fn ui_font_scale_settings_preserve_the_manual_draft_and_persist_only_on_save() {
+        use crate::settings_search::test_input;
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
         let mut workspace = Workspace {
             ui_display_size: Some(Size::new(3840.0, 2160.0)),
             ..Workspace::default()
@@ -5163,7 +5166,31 @@ mod tests {
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.open_settings(owner, Some(Section::Appearance));
         let id = workspace.settings.for_owner(owner).unwrap();
-        let _ = workspace.update_settings(Message::UiFontScaleStep(id, true));
+        let _ = workspace.update_settings(Message::Search(id, "UI font size".into()));
+        let focus = workspace.update_settings(Message::SearchChoose(id));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let step = {
+            let mut interface = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut interface, &renderer, focus);
+            let [step] = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            )
+            .try_into()
+            .expect("the focused spinner should emit a single step");
+            step
+        };
+        assert!(
+            matches!(step, Desktop::Settings(Message::UiFontScaleStep(target, true)) if target == id)
+        );
+        let _ = workspace.update(step);
         let _ = workspace.update_settings(Message::UiFontScaleAuto(id, true));
         let _ = workspace.update_settings(Message::UiFontScaleStep(id, true));
         let preferences = workspace

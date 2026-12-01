@@ -19,6 +19,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, later Scheduler changes, Apple Silicon and Windows ARM64 | The Scheduler suite passed 325 tests on Mac and 326 on Windows. The six shared web tests passed on each. Both desktops exercised per-start lookup, model tools and later Swarm rounds in detached and hosted layouts with private provider fixtures. Four Windows Swarm runs used twelve real pinned SSH sessions. [Scheduler runtime results](#scheduler-web-review-during-a-run) |
 | December 1, PR preparation, Apple Silicon, product commit `e04871e52505` | 380 tests passed across the terminal (299), jobs (45) and diagram (36) crates, with zero failures or ignores. Workspace formatting and strict Clippy for all targets in those three crates passed. [Commands and results](PORTING-PARITY.md#december-1-porting-checkpoint) |
 | December 1, shared Settings frame, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The compact Font workflow passed on Apple Silicon, X11 and Wayland, including keyboard navigation, Save, restart and Cancel. Apple Silicon also passed formatting and strict application Clippy. [Settings frame results](PORTING-PARITY.md#december-1-settings-frame-and-font-controls) |
+| December 1, Appearance and automatic scale, Apple Silicon and Fedora ARM64 | Each platform passed 155 Settings tests. The Mac compared three designs with Java and exercised the 160% compact form. Fedora verified automatic scale after restart on X11 and Wayland and the compact SFTP parallel transfer field on both backends. [Appearance results](PORTING-PARITY.md#december-1-appearance-settings) · [Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -3534,6 +3535,22 @@ Silicon. The 620 × 450 Rust window was also exercised on both Fedora
 backends. A Windows ARM64 desktop recheck for this update is still due.
 [Settings frame and Font evidence](PORTING-PARITY.md#december-1-settings-frame-and-font-controls)
 
+#### December 1 Appearance settings
+
+The Appearance page groups the UI font size and automatic display matching
+on the same row where space permits. The read-only spinner advances in
+steps of five percentage points in the 80–160% range. Automatic mode displays the effective scale and
+disables the spinner while retaining the manual value. The design selector
+and step buttons update a fixed-size preview with all 16 original v2.26.0
+images. Default shows the placeholder in the same card. The chat profile,
+design, animation and scale choices apply after Settings Save.
+Wayland now initializes the saved automatic scale from an available output
+when the new window has not entered an output yet. The 2560 × 1440 test
+desktop retained 110% after restart. A Windows ARM64 desktop comparison
+and live verification of profile changes in open AI Chat and Swarm views
+remain due.
+[Appearance settings evidence](PORTING-PARITY.md#december-1-appearance-settings)
+
 #### December 1 Video and Export settings
 
 The released Java Settings dialog was captured on Apple Silicon using the
@@ -3952,8 +3969,12 @@ ZIP compression controls and search targets. The Windows ARM64 and Apple
 Silicon logs initially reported 108 focused tests passed. The subsequent
 paired Windows ARM64 comparison and macOS compact-layout recheck completed
 executable settings acceptance, followed by real macOS editor writeback and
-reviewed rsync transfer. Linux desktop comparison remains under V2.
+reviewed rsync transfer. Fedora X11 and Wayland now verify the parallel
+transfer field's compact search, invalid value rejection, Save, restart
+and Cancel. The full Linux presentation comparison and visibility of the
+inline range hint in the Primer Light search highlight remain open under V2.
 [SFTP Settings evidence](PORTING-PARITY.md#november-24-sftp-settings-layout-and-search)
+[Fedora SFTP settings](PORTING-PARITY.md#december-1-fedora-sftp-settings)
 
 Java Resources selects a packaged JVM launch profile. Balanced uses a
 2 GiB G1 heap. High sizes the heap to 50% of detected physical memory and

@@ -37311,3 +37311,75 @@ information disabled. Development cleanup removed 4.0 GiB. The private
 run directory and its mounts were absent afterward. The Windows ARM64
 desktop comparison for this update remains open.
 [Fedora build and tests](target/verification/20261201-settings-frame/fedora-build.log) · [Fedora cleanup](target/verification/20261201-settings-frame/fedora-cleanup.log)
+
+## December 1 Appearance settings
+
+The packaged v2.26.0 dialog was captured on Apple Silicon in Normal at
+1120 × 1080, Primer Light at 1000 × 960 and Matrix Terminal at
+1120 × 1080. The Appearance page keeps the Java ordering of design,
+animations, UI font size, chat profile and preview. Rust embeds the
+16 preview PNGs from the checksum-verified Java archive byte for byte.
+Default uses the centered message in the same card. The images retain
+their aspect ratios as the design selection changes.
+[Java Normal](target/verification/20261201-settings-appearance/java-normal.png) · [Java Primer Light](target/verification/20261201-settings-appearance/java-atlantafx-primer-light.png) · [Java Matrix Terminal](target/verification/20261201-settings-appearance/java-matrix-terminal.png) · [Tagged Appearance source](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L377)
+
+Rust was captured at the same three sizes and designs. The two checkbox
+labels use the 13-pixel form font at 100%. The design arrows stay
+together when the compact form wraps.
+[Rust Normal](target/verification/20261201-settings-appearance/rust-normal.png) · [Rust Primer Light](target/verification/20261201-settings-appearance/rust-light.png) · [Rust Matrix Terminal](target/verification/20261201-settings-appearance/rust-matrix.png) · [Preview checksums](target/verification/20261201-settings-appearance/assets.sha256)
+
+The 620 × 450 Apple Silicon run ignored typed digits in the read-only
+stepper. Two Up presses took it from 100% to 110%. Automatic mode showed
+125% and disabled the arrows. Turning it off restored 110%. The design
+arrow selected Nord Dark, and the chat picker selected Paper from the
+keyboard. Scrolling exposed the draft preview while Save stayed in the
+footer. The saved design, 110% scale, Paper profile and disabled
+animations reappeared after restart. Cancel discarded the next design
+and automatic-scale draft.
+[Manual 110%](target/verification/20261201-settings-appearance/rust-compact-manual.png) · [Automatic 125%](target/verification/20261201-settings-appearance/rust-compact-auto.png) · [Nord Dark draft](target/verification/20261201-settings-appearance/rust-compact-preview-draft.png) · [After restart](target/verification/20261201-settings-appearance/rust-compact-restart.png)
+
+At 160% in the compact Apple Silicon client, the design arrows wrapped
+together. Settings search scrolled the spinner into view. Up kept the
+maximum at 160%, Down changed the draft to 155%, and Cancel preserved
+the saved 160%.
+[Compact design controls](target/verification/20261201-settings-appearance/rust-scaled-appearance.png) · [Spinner focus and maximum](target/verification/20261201-settings-appearance/rust-scaled-limit.png) · [Draft at 155%](target/verification/20261201-settings-appearance/rust-scaled-step.png)
+
+The Fedora Appearance draft showed 100% in the 1280 × 1000 X11 session
+and 110% in the 2560 × 1440 Mutter Wayland session. The first Wayland
+restart fell back to 100%. Wayland has no primary monitor, and the new
+surface can lack a current output while startup requests its logical
+dimensions. The window action now falls back to an available output
+when both queries return no monitor.
+[Wayland before the startup correction](target/verification/20261201-settings-appearance/wayland-restart-settled.png)
+
+The corrected Fedora build reopened with 100% on X11 and 110% on Wayland.
+Both backends restored the saved manual 115% when automatic scaling was
+turned off. Cancel preserved the saved automatic setting and the Nord Dark
+design. The corrected Apple Silicon build also started with the saved
+automatic setting at 125%, restored manual 115% on request, and discarded
+that draft on Cancel.
+[X11 startup](target/verification/20261201-settings-appearance/x11-restart-fixed.png) · [Wayland startup](target/verification/20261201-settings-appearance/wayland-restart-fixed.png) · [Wayland manual value](target/verification/20261201-settings-appearance/wayland-manual-after-fixed-restart.png) · [Mac startup](target/verification/20261201-settings-appearance/rust-monitor-startup.png) · [Mac manual value](target/verification/20261201-settings-appearance/rust-monitor-manual.png) · [Mac startup results](target/verification/20261201-settings-appearance/mac-monitor-results.json)
+
+Apple Silicon passed formatting, strict application Clippy and all 155
+Settings tests on the corrected source. Development cleanup removed
+3.8 GiB. The Java and Rust fixture directories were absent afterward.
+[Mac build and tests](target/verification/20261201-settings-appearance/mac-monitor-checks.log) · [Mac cleanup](target/verification/20261201-settings-appearance/mac-cleanup.log)
+
+Fedora ARM64 passed the same 155 Settings tests on the corrected source,
+with zero failures or ignores. The build used the signed Fedora LLD
+packages and one Cargo job with debug information disabled. Development
+cleanup removed 4.0 GiB. The private desktops stopped, and the run
+directory and mounts were absent afterward.
+[Fedora build and tests](target/verification/20261201-settings-appearance/fedora-monitor.log) · [Fedora cleanup](target/verification/20261201-settings-appearance/fedora-cleanup.log)
+
+## December 1 Fedora SFTP settings
+
+The same Fedora ARM64 build exercised the SFTP parallel transfer field
+in the 620 × 450 Primer Light client. On both X11 and Wayland, searching
+from Font opened SFTP, scrolled the transfer field into view and focused
+it. Save with `0` kept the dialog open and the field focused. Correcting
+the value to `4` allowed Save and reopened at `4` after restart. ArrowUp
+changed the draft to `5` and Cancel preserved the saved `4`. The inline
+range hint was indistinguishable in the captured search highlight. The
+Linux Java presentation comparison remains open.
+[X11 invalid value](target/verification/20261201-settings-appearance/x11-sftp-invalid.png) · [Wayland invalid value](target/verification/20261201-settings-appearance/wayland-sftp-invalid.png) · [X11 restart](target/verification/20261201-settings-appearance/x11-sftp-restart.png) · [Wayland restart](target/verification/20261201-settings-appearance/wayland-sftp-restart.png) · [Fedora source and profile results](target/verification/20261201-settings-appearance/fedora-native-results.json)

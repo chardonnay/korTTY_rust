@@ -60,7 +60,7 @@ pub(super) fn secondary(theme: &Theme, status: button::Status) -> button::Style 
     }
 }
 
-pub(super) fn font_select(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
+pub(super) fn select(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
     let mut style = dialog_design::form_select(theme, status);
     if dialog_design::is_normal(theme)
         && let Some(background) = dialog_design::header(theme).background
