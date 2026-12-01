@@ -36957,3 +36957,20 @@ removed. The recorded source passed formatting, strict Clippy, its native
 preview build, all 151 Settings tests, two custom color tests and five
 Editor caret tests.
 [Snapshot](target/verification/20261201-settings-editor-color/source.json) · [Native results](target/verification/20261201-settings-editor-color/native-results.json) · [Compact custom color](target/verification/20261201-settings-editor-color/rust-compact-custom-color.png) · [Compact after restart](target/verification/20261201-settings-editor-color/rust-compact-after-restart.png) · [Checks](target/verification/20261201-settings-editor-color/mac-final.log) · [Cleanup](target/verification/20261201-settings-editor-color/cleanup.log)
+
+## December 1 Fedora ARM64 Settings and terminal links with LLD
+
+Fedora 44 ARM64 verified the product source in `781203c` with Fedora Rust
+1.99.1 and LLD 22.1.8. The earlier GNU linker reported `R_AARCH64_CALL26`
+relocation overflows. For the successful run, the signed `lld` and
+`lld-libs` RPMs were extracted into the private scratch directory. The
+build used one Cargo job, two linker threads and disabled debug information
+for the development and test profiles. The test binary linked in a build
+that took 10 minutes and 38 seconds.
+
+The run passed 151 Settings tests and seven terminal-link tests, with zero
+failures or ignores in either selection. Development cleanup removed
+2.6 GiB. The source copy, test profiles and extracted linker packages were
+removed from the guest. The Settings dialogs and file-link clicks still
+need native Wayland and X11 walkthroughs.
+[Source snapshot](target/verification/20261201-settings-editor-color/fedora-lld/source.json) · [Rust test log](target/verification/20261201-settings-editor-color/fedora-lld/tests.log) · [Guest cleanup](target/verification/20261201-settings-editor-color/fedora-lld/cleanup.log)

@@ -3704,11 +3704,12 @@ Fedora 44 ARM64 key-based SSH is working. The first build exceeded the
 guest's memory and the kernel terminated `rustc`. With one Cargo job and
 debug information disabled, GNU `ld` rejected the resulting test binary
 with `R_AARCH64_CALL26` relocation overflows before any test ran. Both
-failed runs removed their guest scratch files. A Rust smoke test passed
-with Fedora's signed LLD 22.1.8 packages extracted in a private directory.
-The newer Settings and terminal file-link snapshot is building with that
-linker on the same VM.
-[Fedora kernel log](target/verification/20261201-settings-messaging-updates-fedora/kernel-oom.log) · [GNU linker retry](target/verification/20261201-settings-messaging-updates-fedora-retry/settings-tests.log) · [Retry cleanup](target/verification/20261201-settings-messaging-updates-fedora-retry/cleanup.log) · [LLD smoke test](target/verification/20261201-settings-messaging-updates-fedora-retry/lld-smoke.log) · [LLD source snapshot](target/verification/20261201-settings-editor-color/fedora-lld/source.json)
+failed runs removed their guest scratch files. Fedora's signed LLD 22.1.8
+packages linked the newer Editor settings snapshot on the same VM. All
+151 Settings tests passed, including Messaging and Updates, along with
+seven terminal-link tests. The build, linker files and source copy were
+removed afterward.
+[Fedora kernel log](target/verification/20261201-settings-messaging-updates-fedora/kernel-oom.log) · [GNU linker retry](target/verification/20261201-settings-messaging-updates-fedora-retry/settings-tests.log) · [Retry cleanup](target/verification/20261201-settings-messaging-updates-fedora-retry/cleanup.log) · [LLD smoke test](target/verification/20261201-settings-messaging-updates-fedora-retry/lld-smoke.log) · [Fedora ARM64 results](PORTING-PARITY.md#december-1-fedora-arm64-settings-and-terminal-links-with-lld)
 
 Native desktop walkthroughs of these two pages remain open on Windows ARM64
 and Fedora. Replay the invalid-duration focus recovery and the compact
@@ -3770,9 +3771,10 @@ editor route and policies as Quick Select.
 Apple Silicon verified Cmd-click on both link types in a local shell and
 in a pinned OpenSSH connection. The SFTP editor showed the remote file
 contents, and both printed paths opened at line 2, column 3. The context
-menu also opened the remote file. Repeat these file-link gestures on Fedora
-Wayland and X11 and on Windows ARM64, including a Windows drive-letter path.
-[Native file-link results](PORTING-PARITY.md#december-1-terminal-file-links)
+menu also opened the remote file. Fedora ARM64 passed the seven focused
+terminal-link tests. Repeat the native gestures on Fedora Wayland and X11
+and on Windows ARM64, including a Windows drive-letter path.
+[Native file-link results](PORTING-PARITY.md#december-1-terminal-file-links) · [Fedora ARM64 tests](PORTING-PARITY.md#december-1-fedora-arm64-settings-and-terminal-links-with-lld)
 
 Windows ARM64 passed 149 focused Settings tests on the upper-control
 functional snapshot. The scratch source and build were removed afterward.
@@ -3795,9 +3797,10 @@ File Editor.
 Apple Silicon verified the form at the Java reference client sizes and
 the palette at 620 × 450 in Primer Light. The compact custom color survived
 Save and restart, and Cancel discarded a later Reset color. The Settings,
-custom color and Editor caret suites passed 158 tests. Repeat the native
-desktop workflow on the other platforms.
-[Native Editor verification](PORTING-PARITY.md#december-1-editor-cursor-settings)
+custom color and Editor caret suites passed 158 tests. Fedora ARM64 passed
+all 151 Settings tests. Repeat the native desktop workflow on the other
+platforms.
+[Native Editor verification](PORTING-PARITY.md#december-1-editor-cursor-settings) · [Fedora ARM64 tests](PORTING-PARITY.md#december-1-fedora-arm64-settings-and-terminal-links-with-lld)
 
 The next Snippet Editor comparison should cover the editable font-size
 and analysis-history spinners, the three color pickers and inherited values.
