@@ -3604,9 +3604,27 @@ after Escape, and covered stale folder results and policy changes. The
 private LM Studio TLS integration fixture remained ignored.
 [Focused tests](target/verification/20261201-settings-native-folders-logging/focused-tests.log)
 
-Confirm native Enter reopening of the summary review on macOS. Repeat
-folder selection, cancellation, visible keyboard focus and Save/restart
-on native Windows ARM64 and Linux Wayland/X11.
+On commit `b2e68b9`, native Apple Silicon Normal and compact Primer Light
+confirmed that Escape restores visible focus to **Interval and AI
+profiles…**. Enter reopens the review after Escape, Space reopens it after
+Cancel, and keypad Enter reopens it after Save. In both designs, Tab from
+the application log folder field and Enter opened the platform picker.
+Escape cancelled it and returned visible focus to the folder field. The
+earlier attempted Enter carried a Command modifier from the test driver.
+The repeat explicitly cleared the modifier and confirmed the behavior
+with the uninstrumented build.
+[Native key results](target/verification/20261201-settings-journal-native-keys/verified-results.json) · [Compact focus after Escape](target/verification/20261201-settings-journal-native-keys/compact-baseline-after-escape.png) · [Normal review after Enter](target/verification/20261201-settings-journal-native-keys/normal-baseline-after-enter.png)
+
+The same commit passed 172 focused Rust tests on Windows ARM64, including
+the keyboard reopening, stale chooser result, policy change and retained
+journal draft cases. The private LM Studio TLS integration fixture remained
+ignored. The runner removed the copied sources, build outputs and test files.
+[Windows focused tests](target/verification/20261201-settings-journal-windows-arm64/windows-focused.log) · [Windows cleanup](target/verification/20261201-settings-journal-windows-arm64/cleanup.log)
+
+Java exposes the interval and both profile selectors directly in Logging.
+Align those rows while retaining explicit approval for outbound profile
+changes. Repeat folder selection, cancellation, visible keyboard focus
+and Save/restart on native Windows ARM64 and Linux Wayland/X11.
 
 #### Other Settings pages
 
