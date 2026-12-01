@@ -1,5 +1,7 @@
 use iced::advanced::widget::operation::{focusable, scope};
-use iced::widget::{Id, button, canvas, column, container, row, slider, space, text, text_input};
+use iced::widget::{
+    Id, button, canvas, column, container, row, scrollable, slider, space, text, text_input,
+};
 use iced::{
     Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme, mouse,
 };
@@ -399,7 +401,8 @@ impl Editor {
             action(42, "Cancel", self.actions[2].clone(), Some(Event::Cancel)),
         ]
         .spacing(7);
-        container(column![row![plane, controls].spacing(16), buttons].spacing(12))
+        let body = scrollable(row![plane, controls].spacing(16)).height(Length::Fill);
+        container(column![body, buttons].spacing(12))
             .id(self.scope.clone())
             .padding(14)
             .width(Length::Fill)

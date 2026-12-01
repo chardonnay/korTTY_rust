@@ -12,7 +12,7 @@ use super::{Desktop, Dialog, Message, Setting, WindowSettings};
 
 pub(super) use crate::connection_window::color_picker::TerminalColor as Channel;
 
-const LABEL_WIDTH: f32 = 70.0;
+const LABEL_WIDTH: f32 = 82.0;
 const COLUMN_GAP: f32 = 10.0;
 
 #[derive(Clone, Debug)]

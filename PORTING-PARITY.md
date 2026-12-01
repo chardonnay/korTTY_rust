@@ -37044,7 +37044,91 @@ colors switch.
 [Invalid text color](target/verification/20261201-settings-colors/rust-normal-invalid-color.png) · [Disabled ANSI rows](target/verification/20261201-settings-colors/rust-compact-ansi-disabled.png) · [Compact palette](target/verification/20261201-settings-colors/rust-compact-bright-red-palette.png) · [Custom color](target/verification/20261201-settings-colors/rust-compact-ansi-custom.png) · [Restart](target/verification/20261201-settings-colors/rust-compact-restart.png) · [Native results](target/verification/20261201-settings-colors/native-results.json)
 
 Formatting, strict Clippy and the native preview build passed on the
-recorded source. All 154 Settings tests and two shared custom color tests
-passed. The four preview processes exited normally, and the private
+recorded source. All 154 Settings tests and the shared color conversion
+test passed. The first custom-color filter also included a widget
+accessibility metadata test. The follow-up uses the exact functional test
+name. The four preview processes exited normally, and the private
 profiles and development artifacts were removed.
 [Snapshot](target/verification/20261201-settings-colors/source.json) · [Checks](target/verification/20261201-settings-colors/mac-final.log) · [Cleanup](target/verification/20261201-settings-colors/cleanup.log)
+
+### Windows ARM64 Colors and Snippet Editor settings
+
+The native aarch64 MSVC preview ran in the Windows desktop session with a
+standard token and 125% display scaling. In the 620 × 450 Primer Light
+Snippet Editor, Save from Editor returned to the invalid value of 21 and
+focused the history input. Typing 3 and pressing Up produced 4. Save and
+restart retained the four-report limit.
+[Invalid history](target/verification/20261201-settings-colors/windows-arm64/snippet-invalid-save-repeat.png) · [Corrected history](target/verification/20261201-settings-colors/windows-arm64/snippet-history-corrected.png)
+
+In the 1000 × 720 Colors window, the Bright Red palette opened the owned
+Custom ANSI Color dialog. Use staged `#13579B` in the draft and Settings
+Save persisted it in the Bright Red slot. Restart retained the exact
+override, and Cancel discarded a later change to the terminal colors
+switch. Both ANSI rows appeared muted when the switch was off. The
+Color Profile label wraps onto two lines at this display scale.
+[Custom ANSI value](target/verification/20261201-settings-colors/windows-arm64/colors-custom-value.png) · [Colors after restart](target/verification/20261201-settings-colors/windows-arm64/colors-restarted.png) · [Disabled ANSI rows](target/verification/20261201-settings-colors/windows-arm64/colors-disabled.png)
+
+The runner stopped its remaining preview processes when closing the
+preview did not terminate them. The final fixture exited normally.
+All four processes and the temporary interactive task were removed. All 154
+Settings tests passed with zero failures and ignores. Development cleanup
+removed 5.9 GiB and the source directory.
+[Snapshot](target/verification/20261201-settings-colors/windows-arm64/source.json) · [Native results](target/verification/20261201-settings-colors/windows-arm64/native-results.json) · [Build, tests and cleanup](target/verification/20261201-settings-colors/windows-arm64/build-from-staged-source.log)
+
+### Fedora ARM64 Colors settings
+
+The configured SSH key authenticated on Fedora 44 ARM64. The preview
+built with Fedora's signed LLD 22.1.8 packages extracted in the private
+run directory. The 620 × 450 Primer Light form ran on separate Xvfb X11
+and private Mutter Wayland displays using ordinary input.
+[Connection and platform](target/verification/20261201-settings-colors/fedora-arm64/connection.log) · [Source](target/verification/20261201-settings-colors/fedora-arm64/source.json)
+
+Both desktop sessions chose Dark Mode, disabled both ANSI rows, and
+restored the Bright Red palette by enabling terminal colors. Saving
+retained the independent selection color `#4080C0`, the Bright Red
+override `#13579B` and the disabled cursor blink. X11 also verified
+restart and Cancel without changing the saved values.
+[X11 disabled rows](target/verification/20261201-settings-colors/fedora-arm64/x11-disabled.png) · [X11 after restart](target/verification/20261201-settings-colors/fedora-arm64/x11-restart.png) · [Wayland palette](target/verification/20261201-settings-colors/fedora-arm64/wayland-bright-red-palette.png)
+
+Mutter Wayland clipped the child dialog's footer. Tab and Enter applied
+the selected color while pointer attempts at Use left the child open.
+The original processes and private mounts were stopped and the run
+directory was removed. The follow-up keeps the footer outside the
+scrollable body and widens the label column.
+[Clipped footer](target/verification/20261201-settings-colors/fedora-arm64/wayland-custom-valid.png) · [Keyboard confirmation](target/verification/20261201-settings-colors/fedora-arm64/wayland-draft-after-use-keyboard.png) · [Cleanup](target/verification/20261201-settings-colors/fedora-arm64/cleanup.log)
+
+The follow-up Apple Silicon preview at 620 × 450 displayed the custom
+dialog's full footer. Clicking Use staged the exact Bright Red value and
+Settings Save published it to the private profile.
+[Follow-up snapshot](target/verification/20261201-settings-colors/followup-source.json) · [Mac footer](target/verification/20261201-settings-colors/mac-followup/custom-footer.png) · [Mac native results](target/verification/20261201-settings-colors/mac-followup/native-results.json)
+
+The Fedora follow-up kept the Color Profile label on one line in both
+sessions. On Wayland, a pointer click on Use applied the exact hex
+override through the newly visible footer. Both desktop sessions then
+reopened the saved profile and discarded another change with Cancel.
+Mutter configured progressively smaller heights across successive
+openings, and the fixture stored 224 pixels after the third open. The
+final geometry change gives the fixed dialog a declared minimum so an
+earlier compositor-reduced height cannot become the next opening size.
+[X11 after restart](target/verification/20261201-settings-colors/fedora-followup/x11-restart.png) · [Wayland footer and exact value](target/verification/20261201-settings-colors/fedora-followup/wayland-custom-valid-retry.png) · [Wayland after restart](target/verification/20261201-settings-colors/fedora-followup/wayland-restart.png) · [Native results](target/verification/20261201-settings-colors/fedora-followup/native-results.json) · [Saved geometry](target/verification/20261201-settings-colors/fedora-followup/remembered-geometry-before-minimum.log)
+
+The final snapshot started with a remembered 572 × 224 color dialog on
+each desktop. Fedora X11 restored a 572 × 294 client area and kept it
+through restart. Under Wayland, the three visible frames matched,
+including two protocol-confirmed 572 × 294 compositor configurations
+after restart. The inner height was recorded as 259 on both reopenings.
+Scrolling exposed the lower color controls while the footer stayed in
+place. Both Fedora sessions used the pointer to apply `#13579B`, saved it,
+reopened it after restart and checked that Cancel retained the saved slot.
+[Fedora snapshot](target/verification/20261201-settings-colors/fedora-geometry/source.json) · [Native results](target/verification/20261201-settings-colors/fedora-geometry/native-results.json) · [Wayland configure events](target/verification/20261201-settings-colors/fedora-geometry/wayland-sizing.log) · [Wayland after the third open](target/verification/20261201-settings-colors/fedora-geometry/wayland-third-height.png) · [X11 reopened dialog](target/verification/20261201-settings-colors/fedora-geometry/x11-reopened-height.png)
+
+Apple Silicon restored a 572 × 294 client area on both opens and
+verified Use by pointer, Settings Save, restart and Cancel. Formatting,
+strict Clippy, the preview build, 154 Settings tests and the two exact
+color conversion and minimum size tests passed on the final source.
+[Mac native results](target/verification/20261201-settings-colors/mac-geometry/native-results.json) · [Mac checks](target/verification/20261201-settings-colors/mac-final-geometry.log) · [Mac cleanup](target/verification/20261201-settings-colors/mac-geometry/cleanup.log)
+
+Fedora ARM64 passed the same 156 targeted tests with zero failures
+and ignores. Development cleanup removed 4.0 GiB. Both Fedora run
+directories and their private mounts were removed.
+[Fedora tests](target/verification/20261201-settings-colors/fedora-geometry/build-and-tests.log) · [Fedora cleanup](target/verification/20261201-settings-colors/fedora-geometry/cleanup.log)

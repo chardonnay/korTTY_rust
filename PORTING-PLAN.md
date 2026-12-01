@@ -3833,9 +3833,10 @@ Inherit selection, and a subsequent Save restored inheritance.
 Fedora ARM64 repeated the compact workflow on X11 and Wayland. Both
 returned focus to the invalid field, persisted a four-report limit,
 17-point text and cyan foreground, and discarded a later Inherit draft.
-All 153 focused Settings tests passed on Fedora. The Snippet Editor
-desktop walkthrough on Windows ARM64 remains open.
-[Fedora desktop results](PORTING-PARITY.md#fedora-native-snippet-editor-settings)
+All 153 focused Settings tests passed on Fedora. The Windows ARM64
+desktop also returned focus to the invalid history field from Editor
+and reopened a saved four-report limit.
+[Fedora desktop results](PORTING-PARITY.md#fedora-native-snippet-editor-settings) · [Windows desktop results](PORTING-PARITY.md#windows-arm64-colors-and-snippet-editor-settings)
 
 #### December 1 terminal Colors settings
 
@@ -3856,8 +3857,27 @@ Apple Silicon verified the reference sizes and the compact 620 × 450
 form. The invalid text color could be corrected after Save returned
 focus to it from another section. The compact profile selection, selection
 color, cursor blink and custom Bright Red override survived restart.
-All 154 Settings tests and two shared custom color tests passed.
+All 154 Settings tests and the shared color conversion test passed.
 [Native Colors verification](PORTING-PARITY.md#december-1-terminal-colors-settings)
+
+Windows ARM64 verified the Bright Red custom color dialog, restart
+persistence and Cancel after switching off terminal colors. The same
+source passed all 154 Settings tests. The initial capture showed that the
+Color Profile label needed more room at 125% display scaling. Verification
+of the final layout on Windows ARM64 remains open.
+[Windows desktop results](PORTING-PARITY.md#windows-arm64-colors-and-snippet-editor-settings)
+
+On Fedora ARM64, X11 retained the color profile, selection, cursor blink
+and Bright Red override through restart. Mutter Wayland clipped the
+fixed-size custom dialog's footer. The follow-up places the three actions
+below a scrollable color editor and widens the Colors labels. Both Linux
+desktops repeated pointer-based color selection and retained the settings
+through restart and Cancel. A separate minimum size addresses the height
+Mutter lost on successive openings. Fedora X11, Fedora Wayland and Apple
+Silicon reopened the color dialog at a stable size with a 224-pixel height
+seeded in its remembered geometry. Fedora ARM64 and Apple Silicon each
+passed 156 targeted tests on the final source.
+[Fedora desktop comparison](PORTING-PARITY.md#fedora-arm64-colors-settings)
 
 #### Other Settings pages
 

@@ -157,11 +157,13 @@ impl Workspace {
             if active != target {
                 return Task::none();
             }
+            let size = Size::new(572.0, 294.0);
             let (id, opened) = self.open_owned_placed_dialog(
                 owner,
                 kind,
                 window::Settings {
-                    size: Size::new(572.0, 294.0),
+                    size,
+                    min_size: Some(size),
                     resizable: false,
                     exit_on_close_request: false,
                     ..window::Settings::default()
