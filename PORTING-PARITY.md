@@ -36974,3 +36974,46 @@ failures or ignores in either selection. Development cleanup removed
 removed from the guest. The Settings dialogs and file-link clicks still
 need native Wayland and X11 walkthroughs.
 [Source snapshot](target/verification/20261201-settings-editor-color/fedora-lld/source.json) · [Rust test log](target/verification/20261201-settings-editor-color/fedora-lld/tests.log) · [Guest cleanup](target/verification/20261201-settings-editor-color/fedora-lld/cleanup.log)
+
+## December 1 Snippet Editor settings
+
+The signed Java v2.26.0 form and the Apple Silicon preview were captured
+at 1120 × 1080 Normal and 1000 × 960 Primer Light. The native form keeps
+the direct hex controls and shows the effective swatch when a color is
+inherited. The font size and history fields accept keyboard steps and
+typed values. The completion shortcut is shown in its recorder button.
+[Java Normal](target/verification/20261201-settings-snippet-editor/java-normal/snippet-editor.png) · [Rust Normal](target/verification/20261201-settings-snippet-editor/rust-normal-snippet-editor.png) · [Java Primer Light](target/verification/20261201-settings-snippet-editor/java-light/snippet-editor.png) · [Rust Primer Light](target/verification/20261201-settings-snippet-editor/rust-light-snippet-editor.png)
+
+Saving from Editor with a history limit of 21 returned to the Snippet
+Editor and focused the invalid field. Typing 3 and pressing Up produced
+4. The preview found no affected reports in the disposable profile. Save
+and restart retained the 18-point font, cyan foreground, navy background
+and the four-report limit. The 620 × 450 fixture opened Custom Color with
+the inherited File Editor swatch. Save and restart retained `#923456`.
+Cancel discarded a later Inherit selection, and a subsequent Save removed
+the snippet override. The File Editor's own color stayed `#34568A`.
+[Invalid history](target/verification/20261201-settings-snippet-editor/rust-normal-invalid-history.png) · [History recovery](target/verification/20261201-settings-snippet-editor/rust-normal-history-recovery.png) · [Compact palette](target/verification/20261201-settings-snippet-editor/rust-compact-cursor-palette.png) · [Inherited custom color](target/verification/20261201-settings-snippet-editor/rust-compact-custom-inherited.png) · [Native results](target/verification/20261201-settings-snippet-editor/native-results.json)
+
+Formatting, strict Clippy and the native preview build passed on the
+recorded source. All 153 Settings tests and two shared custom color tests
+passed. Six native app processes exited normally, and the test profiles
+and development artifacts were removed.
+[Source and binary identity](target/verification/20261201-settings-snippet-editor/source.json) · [Tests](target/verification/20261201-settings-snippet-editor/mac.log) · [Strict Clippy](target/verification/20261201-settings-snippet-editor/mac-final-clippy.log) · [Cleanup](target/verification/20261201-settings-snippet-editor/cleanup.log)
+
+### Fedora native Snippet Editor settings
+
+The same product source built with Fedora ARM64 Rust 1.99.1 and LLD
+22.1.8. The 620 × 450 Primer Light workflow ran on private Xvfb with
+explicit X11 focus and on a private Mutter 50.6 Wayland display. Both
+used ordinary pointer and keyboard events. The X11 fixture used XTEST
+input with no window manager after Openbox could not load its theme.
+The Wayland captures came through Mutter and a private PipeWire server.
+
+Both sessions rejected 21 on Save from Editor and returned focus to the
+history input. Correction and keyboard stepping produced a limit of 4.
+The font spinner set 17 points, and the foreground palette selected cyan.
+Restart reopened the saved values. Clicking Inherit and then Cancel kept
+the saved foreground, and the File Editor's independent cursor settings
+survived. The test runner stopped its remaining fixture apps after checking
+persistence. All owned desktop processes exited.
+[X11 invalid history](target/verification/20261201-settings-snippet-editor/fedora-lld/x11-history-invalid.png) · [X11 after restart](target/verification/20261201-settings-snippet-editor/fedora-lld/x11-persisted-snippet.png) · [Wayland invalid history](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-history-invalid.png) · [Wayland palette](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-foreground-palette.png) · [Wayland after restart](target/verification/20261201-settings-snippet-editor/fedora-lld/wayland-persisted-snippet.png) · [Native results](target/verification/20261201-settings-snippet-editor/fedora-lld/native-results.json)

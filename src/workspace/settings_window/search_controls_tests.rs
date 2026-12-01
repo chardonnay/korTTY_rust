@@ -118,6 +118,8 @@ fn searched_terminal_spinners_adjust_the_individual_draft_values() {
         (Setting::LargePasteWarning, Named::ArrowUp),
         (Setting::PasteLineDelay, Named::ArrowUp),
         (Setting::SshKeepAliveInterval, Named::ArrowUp),
+        (Setting::SnippetFontSize, Named::ArrowUp),
+        (Setting::SnippetAnalysisHistory, Named::ArrowDown),
     ] {
         let messages = activate(&mut workspace, id, setting, &[key]);
         assert_eq!(messages.len(), 1, "{setting:?}: {messages:?}");
@@ -130,6 +132,8 @@ fn searched_terminal_spinners_adjust_the_individual_draft_values() {
     assert_eq!(draft.paste_large_warning_kib, paste_threshold + 1);
     assert_eq!(draft.paste_line_delay_ms, paste_delay + 10);
     assert_eq!(draft.ssh_keepalive_interval, keepalive + 5);
+    assert_eq!(draft.snippet_appearance.font_size, 1);
+    assert_eq!(draft.snippet_analysis_history_limit, Some(4));
     assert_eq!(workspace.window_settings.terminal_columns, None);
     assert_eq!(workspace.window_settings.terminal_rows, None);
     assert_eq!(workspace.window_settings.scrollback_lines, lines);
@@ -156,7 +160,6 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
         Setting::EditorCursorStyle,
         Setting::SnippetFontFamily,
         Setting::SnippetCursorStyle,
-        Setting::SnippetAnalysisHistory,
         Setting::SnippetVersionHistory,
         Setting::SnippetAlternativeCount,
     ] {
@@ -202,10 +205,6 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
                             _,
                             snippet_editor_settings::Edit::CursorStyle(_)
                         )
-                    )
-                    | (
-                        Setting::SnippetAnalysisHistory,
-                        Message::SnippetAnalysisHistory(..)
                     )
                     | (
                         Setting::SnippetVersionHistory,

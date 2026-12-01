@@ -924,7 +924,7 @@ pub enum Message {
     Color(window::Id, color_settings::Edit),
     EditorCaret(window::Id, editor_settings::Edit),
     SnippetAppearance(window::Id, snippet_editor_settings::Edit),
-    SnippetAnalysisHistory(window::Id, u8),
+    SnippetAnalysisHistory(window::Id, String),
     SnippetVersionHistory(window::Id, u8),
     SnippetAlternativeCount(window::Id, u8),
     RecordSnippetCompletionShortcut(window::Id),
@@ -1599,7 +1599,7 @@ impl Dialog {
         }
         if let Some(setting) = self.snippet_appearance.first_problem() {
             self.problem = None;
-            return Some(self.reveal(setting));
+            return Some(self.reveal_result(setting));
         }
         None
     }
@@ -2240,12 +2240,16 @@ impl Workspace {
                     .update(&mut dialog.draft.preferences.snippet_appearance, edit);
                 dialog.problem = None;
             }
-            Message::SnippetAnalysisHistory(_, limit)
-                if dialog.section == Section::SnippetEditor
-                    && crate::snippet_analysis::store::HISTORY_LIMITS.contains(&limit) =>
+            Message::SnippetAnalysisHistory(_, value)
+                if dialog.section == Section::SnippetEditor =>
             {
-                dialog.draft.preferences.snippet_analysis_history_limit = Some(limit);
                 dialog.problem = None;
+                let Some(limit) = dialog.snippet_appearance.update_history_limit(
+                    &mut dialog.draft.preferences.snippet_analysis_history_limit,
+                    value,
+                ) else {
+                    return Task::none();
+                };
                 let initial = dialog
                     .initial
                     .preferences
@@ -4172,7 +4176,7 @@ impl Workspace {
             Message::SearchClear(id)
         } else {
             match dialog.section {
-                Section::Export | Section::Editor => {
+                Section::Export | Section::Editor | Section::SnippetEditor => {
                     if let Some(close) = dialog.dismiss_palette() {
                         return close;
                     }
@@ -5653,7 +5657,7 @@ mod tests {
         ] {
             let _ = workspace.update_settings(Message::SnippetAppearance(id, edit));
         }
-        let _ = workspace.update_settings(Message::SnippetAnalysisHistory(id, 8));
+        let _ = workspace.update_settings(Message::SnippetAnalysisHistory(id, "8".into()));
         let _ = workspace.update_settings(Message::SnippetAnalysisContentLimit(id, "0".into()));
         assert_eq!(
             workspace.window_settings.snippet_analysis_history_limit,

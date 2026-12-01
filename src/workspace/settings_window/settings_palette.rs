@@ -5,7 +5,7 @@ use crate::connection_window::{color_picker, custom_color};
 use crate::terminal_theme::Rgb;
 use crate::workspace::dialog_placement::escape::on_key_press;
 
-use super::{Desktop, Dialog, DialogKind, Message, Section, Workspace};
+use super::{Desktop, Dialog, DialogKind, Message, Section, Workspace, snippet_editor_settings};
 
 pub(super) struct CustomColor {
     pub(super) id: window::Id,
@@ -15,7 +15,11 @@ pub(super) struct CustomColor {
 impl CustomColor {
     pub(super) fn title(&self) -> &'static str {
         match self.editor.target() {
-            color_picker::Target::EditorCursor => "Custom Cursor Color",
+            color_picker::Target::EditorCursor | color_picker::Target::SnippetCursor => {
+                "Custom Cursor Color"
+            }
+            color_picker::Target::SnippetForeground => "Custom Foreground Color",
+            color_picker::Target::SnippetBackground => "Custom Background Color",
             _ => "Custom Watermark Color",
         }
     }
@@ -34,33 +38,55 @@ impl CustomColor {
 }
 
 impl Dialog {
-    fn palette_target(&self) -> Option<(color_picker::Target, Rgb, DialogKind)> {
+    fn palette_target(&self, target: color_picker::Target) -> Option<(Rgb, DialogKind)> {
+        use color_picker::Target;
         let settings = &self.draft.preferences;
-        match self.section {
-            Section::Export if settings.export_branding.watermark_enabled => Some((
-                color_picker::Target::Watermark,
-                settings.export_branding.watermark_color,
-                DialogKind::WatermarkColor,
+        match (self.section, target) {
+            (Section::Export, Target::Watermark) if settings.export_branding.watermark_enabled => {
+                Some((
+                    settings.export_branding.watermark_color,
+                    DialogKind::WatermarkColor,
+                ))
+            }
+            (Section::Editor, Target::EditorCursor) => {
+                Some((settings.editor_caret.color, DialogKind::EditorCursorColor))
+            }
+            (Section::SnippetEditor, Target::SnippetForeground) => Some((
+                settings.snippet_editor_appearance().foreground,
+                DialogKind::SnippetColor,
             )),
-            Section::Editor => Some((
-                color_picker::Target::EditorCursor,
-                settings.editor_caret.color,
-                DialogKind::EditorCursorColor,
+            (Section::SnippetEditor, Target::SnippetBackground) => Some((
+                settings.snippet_editor_appearance().background,
+                DialogKind::SnippetColor,
+            )),
+            (Section::SnippetEditor, Target::SnippetCursor) => Some((
+                settings.snippet_editor_caret().color,
+                DialogKind::SnippetColor,
             )),
             _ => None,
         }
     }
 
-    fn select_color(&mut self, target: color_picker::Target, color: Rgb) {
-        match target {
-            color_picker::Target::Watermark => self
+    fn select_color(&mut self, target: color_picker::Target, color: Option<Rgb>) {
+        use color_picker::Target;
+        match (target, color) {
+            (Target::Watermark, Some(color)) => self
                 .export
                 .select_color(&mut self.draft.preferences.export_branding, color),
-            color_picker::Target::EditorCursor => {
+            (Target::EditorCursor, Some(color)) => {
                 self.draft.preferences.editor_caret.color = color;
                 self.editor_cursor_color_input = None;
             }
-            _ => return,
+            _ => {
+                let Some(channel) = snippet_editor_settings::Color::from_target(target) else {
+                    return;
+                };
+                self.snippet_appearance.select_color(
+                    &mut self.draft.preferences.snippet_appearance,
+                    channel,
+                    color,
+                );
+            }
         }
         self.problem = None;
     }
@@ -93,12 +119,19 @@ impl Workspace {
         let Some(dialog) = self.settings.dialog_mut(owner) else {
             return Task::none();
         };
-        let Some((target, current, kind)) = dialog.palette_target() else {
+        let target = match edit {
+            Edit::Open(target, _) => Some(target),
+            _ => dialog.palette.active_target(),
+        };
+        let Some(target) = target else {
+            return Task::none();
+        };
+        let Some((current, kind)) = dialog.palette_target(target) else {
             return Task::none();
         };
         let edit = match edit {
-            Edit::Open(requested, _) if requested == target => Edit::Open(target, Some(current)),
-            Edit::Open(_, _) | Edit::Select(None) => return Task::none(),
+            Edit::Open(_, _) => Edit::Open(target, Some(current)),
+            Edit::Select(None) if !target.can_inherit() => return Task::none(),
             edit => edit,
         };
         if matches!(edit, Edit::Custom) {
@@ -128,7 +161,7 @@ impl Workspace {
             return opened;
         }
         let focus = dialog.palette.focus(&edit);
-        if let Some((active, Some(color))) = dialog.palette.update(edit)
+        if let Some((active, color)) = dialog.palette.update(edit)
             && active == target
         {
             dialog.select_color(target, color);
@@ -167,7 +200,7 @@ impl Workspace {
                 if remember {
                     dialog.palette.save_custom(target, color);
                 }
-                dialog.select_color(target, color);
+                dialog.select_color(target, Some(color));
             }
             Event::Cancel => {}
         }

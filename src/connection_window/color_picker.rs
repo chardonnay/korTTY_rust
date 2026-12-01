@@ -31,7 +31,12 @@ pub(crate) enum Target {
     Tab,
     Watermark,
     EditorCursor,
+    SnippetForeground,
+    SnippetBackground,
+    SnippetCursor,
 }
+
+const TARGET_COUNT: usize = Target::SnippetCursor as usize + 1;
 
 impl Target {
     fn label(self) -> &'static str {
@@ -40,7 +45,9 @@ impl Target {
             Self::Background => "Background color",
             Self::Tab => "Tab color",
             Self::Watermark => "Watermark color",
-            Self::EditorCursor => "Cursor color",
+            Self::EditorCursor | Self::SnippetCursor => "Cursor color",
+            Self::SnippetForeground => "Foreground color",
+            Self::SnippetBackground => "Background color",
         }
     }
 
@@ -48,12 +55,29 @@ impl Target {
         325 + self as u64
     }
 
-    fn can_inherit(self) -> bool {
-        matches!(self, Self::Foreground | Self::Background)
+    pub(crate) fn can_inherit(self) -> bool {
+        matches!(
+            self,
+            Self::Foreground
+                | Self::Background
+                | Self::SnippetForeground
+                | Self::SnippetBackground
+                | Self::SnippetCursor
+        )
     }
 
     pub(super) fn allows_opacity(self) -> bool {
         matches!(self, Self::Foreground | Self::Background | Self::Tab)
+    }
+
+    fn scrolls(self) -> bool {
+        matches!(
+            self,
+            Self::EditorCursor
+                | Self::SnippetForeground
+                | Self::SnippetBackground
+                | Self::SnippetCursor
+        )
     }
 }
 
@@ -86,11 +110,11 @@ impl Draft {
 
 pub(crate) struct Picker {
     open: Option<Draft>,
-    triggers: [Id; 5],
+    triggers: [Id; TARGET_COUNT],
     panel: Id,
     scroll: Id,
     custom: Id,
-    saved: [Vec<Rgb>; 5],
+    saved: [Vec<Rgb>; TARGET_COUNT],
 }
 
 impl Default for Picker {
@@ -101,13 +125,13 @@ impl Default for Picker {
             panel: Id::unique(),
             scroll: Id::unique(),
             custom: Id::unique(),
-            saved: [
-                Vec::new(),
-                Vec::new(),
-                TabColor::PRESETS.map(|(color, _)| color.rgb()).into(),
-                Vec::new(),
-                Vec::new(),
-            ],
+            saved: std::array::from_fn(|index| {
+                if index == Target::Tab as usize {
+                    TabColor::PRESETS.map(|(color, _)| color.rgb()).into()
+                } else {
+                    Vec::new()
+                }
+            }),
         }
     }
 }
@@ -119,6 +143,10 @@ impl Picker {
 
     pub(crate) fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+
+    pub(crate) fn active_target(&self) -> Option<Target> {
+        self.open.as_ref().map(|draft| draft.target)
     }
 
     pub(crate) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
@@ -188,7 +216,7 @@ impl Picker {
         target: Target,
         focus: Task<Message>,
     ) -> Task<Message> {
-        if target == Target::EditorCursor {
+        if target.scrolls() {
             focus.chain(dialog_design::scroll::reveal_focused(
                 self.panel.clone(),
                 self.scroll.clone(),
@@ -204,7 +232,18 @@ impl Picker {
         color: Option<Rgb>,
         enabled: bool,
     ) -> Element<'_, Edit> {
+        self.view_with_inheritance(target, color, None, enabled)
+    }
+
+    pub(crate) fn view_with_inheritance(
+        &self,
+        target: Target,
+        color: Option<Rgb>,
+        inherited: Option<Rgb>,
+        enabled: bool,
+    ) -> Element<'_, Edit> {
         let current = color.map_or_else(|| "Inherit".to_owned(), |color| color.to_string());
+        let swatch = color.or(inherited);
         let palette = self
             .open
             .as_ref()
@@ -212,7 +251,7 @@ impl Picker {
         let press = enabled.then_some(if palette.is_some() {
             Edit::Close
         } else {
-            Edit::Open(target, color)
+            Edit::Open(target, swatch)
         });
         let mut node = accessibility::named(Role::ComboBox, target.label());
         node.set_value(&current);
@@ -220,7 +259,7 @@ impl Picker {
         let trigger = accessibility::keyboard_press(
             button(
                 row![
-                    color.map(|color| swatch_with_state(color, enabled)),
+                    swatch.map(|color| swatch_with_state(color, enabled)),
                     text(current).size(13).width(Length::Fill),
                     text("▾").size(13),
                 ]
@@ -228,11 +267,7 @@ impl Picker {
                 .align_y(Alignment::Center),
             )
             .padding([5, 8])
-            .width(if target == Target::EditorCursor {
-                150
-            } else {
-                122
-            })
+            .width(if target.scrolls() { 150 } else { 122 })
             .style(dialog_design::secondary_button)
             .on_press_maybe(press.clone())
             .into(),
@@ -304,7 +339,7 @@ impl Picker {
             .align_y(Alignment::Center),
         ]
         .spacing(6);
-        let (panel, width) = if draft.target == Target::EditorCursor {
+        let (panel, width) = if draft.target.scrolls() {
             (scrollable(panel).id(self.scroll.clone()).into(), 278)
         } else {
             (Element::from(panel), 268)

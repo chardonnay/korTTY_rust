@@ -3802,12 +3802,37 @@ all 151 Settings tests. Repeat the native desktop workflow on the other
 platforms.
 [Native Editor verification](PORTING-PARITY.md#december-1-editor-cursor-settings) · [Fedora ARM64 tests](PORTING-PARITY.md#december-1-fedora-arm64-settings-and-terminal-links-with-lld)
 
-The next Snippet Editor comparison should cover the editable font-size
-and analysis-history spinners, the three color pickers and inherited values.
-Keep the native version-history limit, pending history impact and managed
-content allowance in the comparison. The tagged Java prewarm switch
-controls its embedded Monaco WebView.
-[Java Snippet Editor tab](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2593-L2749) · [Native Snippet Editor settings](src/workspace/settings_window/snippet_editor_settings.rs)
+#### December 1 Snippet Editor settings
+
+The form follows the Java order for font, colors, cursor, completion
+shortcut, analysis history and stored source. Font size and analysis
+history use editable spinners with bounds of 0–72 and 1–20. Zero inherits
+the terminal font size. The color pickers show the effective inherited
+swatches and offer standard colors, custom colors and Inherit. The three
+channels keep independent overrides and still accept hex input. Save
+returns to and focuses an invalid draft. The history impact preview updates
+with the current valid draft and leaves the stored reports in place.
+
+Stored source uses an exact byte field and displays its managed limit.
+The native version-history limit, alternative count, line numbers, word
+wrap, preview and additional-instructions option remain available after
+the Java form fields. The tagged Java prewarm switch controls its embedded
+Monaco WebView.
+[Java Normal](target/verification/20261201-settings-snippet-editor/java-normal/snippet-editor.png) · [Java Primer Light](target/verification/20261201-settings-snippet-editor/java-light/snippet-editor.png) · [Native controls](src/workspace/settings_window/snippet_editor_settings.rs)
+
+Apple Silicon verified the matched client sizes and the 620 × 450 compact
+form. Save from another tab returned focus to the invalid analysis limit.
+Correction, both standard text colors and the selected font size survived
+restart. In the compact window, Custom Color opened with the inherited
+File Editor color. Its override survived restart, Cancel discarded a later
+Inherit selection, and a subsequent Save restored inheritance.
+[Native Snippet Editor verification](PORTING-PARITY.md#december-1-snippet-editor-settings)
+
+Fedora ARM64 repeated the compact workflow on X11 and Wayland. Both
+returned focus to the invalid field, persisted a four-report limit,
+17-point text and cyan foreground, and discarded a later Inherit draft.
+The Snippet Editor desktop walkthrough on Windows ARM64 remains open.
+[Fedora desktop results](PORTING-PARITY.md#fedora-native-snippet-editor-settings)
 
 #### Other Settings pages
 
