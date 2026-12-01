@@ -8,8 +8,8 @@ paths shown as code identify files to retrieve onto this desktop when needed.
 
 ## Current result and actionable backlog
 
-**The port is partially complete.** This checkpoint follows PR #43
-(`6bc071cd05fa`). The reference tags resolve to Java v2.26.0
+**The port is partially complete.** The current dialog work builds on the
+PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 (`b235d91f2035`) and SithTermFX v1.2.7 (`8b02de38b7c6`).
 
 | Source and platform | Verification |
@@ -3516,6 +3516,45 @@ full strip exceeds the available width. Java has 21 sections. The first
 Security comparison covered the master-password group and both search
 results. Control styling and deeper Settings pages still need visual
 work. [Desktop comparison](PORTING-PARITY.md#november-22-java-dialog-design-on-windows-arm64)
+
+#### December 1 Video and Export settings
+
+The released Java Settings dialog was captured on Apple Silicon using the
+Normal design at 1120 × 1080 client pixels and Primer Light at 1000 × 960.
+Rust Video now follows the reference's two-checkbox layout with help on
+each control. The managed recording notice is shown when recording is
+unavailable. Rust Export now aligns the text, color and help rows and
+limits the separators to the form width. Saving from another tab with
+an invalid watermark color switches to Export and focuses the exact
+field while retaining the draft.
+
+On Apple Silicon, all 139 Settings tests passed, including correction
+from the focused color field in a 620 × 450 interface. The same test
+binary passed 19 AI Manager search tests, including the conditional
+control inventory. [Settings tests](target/verification/20261201-settings-export-video/settings-final.log) · [AI Manager search tests](target/verification/20261201-settings-export-video/ai-manager-search.log)
+
+Native Rust captures at the same client sizes show the revised spacing
+and field alignment. The Normal 1120 × 700 and Primer Light 620 × 450
+walkthroughs also rejected a five-digit color on Save from the Video tab.
+The next keystroke corrected the color in Export and Save persisted its
+value after restart. The 620 × 450 run verified Cancel and the persistence
+of both Video settings. [Rust Normal Export](target/verification/20261201-settings-export-video/normal-java-size-export.png) · [Rust Primer Light Export](target/verification/20261201-settings-export-video/compact-java-size-export.png) · [Compact validation](target/verification/20261201-settings-export-video/compact-invalid-save.png) · [Video after restart](target/verification/20261201-settings-export-video/compact-video-restart.png) · [Verification record](target/verification/20261201-settings-export-video/verified-results.json)
+
+The watermark still uses an editable hex value and a swatch. Match the
+reference's color selector and retain an exact-value entry. Repeat both
+pages on the remaining native desktops.
+[Java Normal Export](target/verification/20261201-settings-export-video/java-normal/export.png) · [Java Normal Video](target/verification/20261201-settings-export-video/java-normal/video.png) · [Java Primer Light Export](target/verification/20261201-settings-export-video/java-compact/export.png) · [Java Primer Light Video](target/verification/20261201-settings-export-video/java-compact/video.png)
+
+#### Other Settings pages
+
+The December 1 paired Backup and Logging captures establish the next
+comparison. Java Backup keeps the password and GPG modes with their
+dependent selectors above the automatic schedule. The Rust form currently
+uses an encryption selector. Compare switching modes, disabled fields and
+the folder picker at the supported window sizes. For Logging, compare the
+application log and Session Journal groups and the associated folder and
+profile fields using the same profile defaults.
+[Java Backup](target/verification/20261201-settings-backup-logging-reference/java-normal/backup.png) · [Rust Backup](target/verification/20261201-settings-export-video/normal-java-size-backup.png) · [Java Logging](target/verification/20261201-settings-backup-logging-reference/java-normal/logging.png) · [Rust Logging](target/verification/20261201-settings-export-video/normal-java-size-logging.png)
 
 The SFTP worktree changes implement editable timeout, parallel-transfer and
 ZIP compression controls and search targets. The Windows ARM64 and Apple

@@ -225,6 +225,38 @@ fn export_search_focuses_the_enable_switch_or_enabled_text_without_duplicate_tar
 }
 
 #[test]
+fn invalid_export_color_focuses_the_color_field_after_save_from_another_page() {
+    let (mut workspace, id) = workspace();
+    let _ = workspace.update_settings(Message::Section(id, Section::Export));
+    let _ = workspace.update_settings(Message::Export(id, export_settings::Edit::Watermark(true)));
+    let _ = workspace.update_settings(Message::Export(
+        id,
+        export_settings::Edit::WatermarkColor("#12345".into()),
+    ));
+    let _ = workspace.update_settings(Message::Section(id, Section::Video));
+    let task = workspace.save_settings_to(id, |_| panic!("invalid color reached persistence"));
+    let dialog = workspace.settings.0.as_ref().unwrap();
+    assert_eq!(dialog.section, Section::Export);
+    assert!(dialog.problem.is_some());
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        Size::new(620.0, 450.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, task);
+    assert!(matches!(
+        test_input::press(&mut ui, &mut renderer, Key::Character("6".into()), Some("6"))
+            .as_slice(),
+        [Desktop::Settings(Message::Export(
+            _,
+            export_settings::Edit::WatermarkColor(value)
+        ))] if value == "#123456"
+    ));
+}
+
+#[test]
 fn group_and_action_search_targets_have_explicit_keyboard_anchors() {
     for setting in [
         Setting::Themes,

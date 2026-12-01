@@ -34,6 +34,7 @@ impl Dialog {
             .unwrap_or_else(|| format!("settings-toggle-{setting:?}").into());
         let mut input = checkbox(checked)
             .label(setting.label())
+            .style(dialog_design::form_checkbox)
             .on_toggle_maybe(on_toggle);
         if let Some(size) = text_size {
             input = input.text_size(f32::from(size));

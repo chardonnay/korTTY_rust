@@ -3109,11 +3109,16 @@ impl Workspace {
             .export
             .valid(&dialog.draft.preferences.export_branding)
         {
-            dialog.select_section(Section::Export);
-            dialog.search.clear();
-            dialog.revealed = Some(Setting::ExportWatermark);
+            let reveal = dialog.reveal(Setting::ExportWatermark);
             dialog.problem = Some("Enter a watermark color as #RRGGBB.".into());
-            return Task::none();
+            return reveal
+                .chain(widget::operation::focus(
+                    export_settings::watermark_color_id(),
+                ))
+                .chain(dialog_design::scroll::reveal_row(
+                    dialog.page_scroll.clone(),
+                    export_settings::watermark_color_id(),
+                ));
         }
         if dialog.font_size_input.is_some() {
             dialog.select_section(Section::Font);

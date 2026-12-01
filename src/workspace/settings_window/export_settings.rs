@@ -1,12 +1,22 @@
-use iced::widget::{column, container, row, rule, space, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::widget::{self, column, container, row, rule, space, text, text_input};
+use iced::{Alignment, Element, Length, Padding, font};
 
 use crate::session_journal::export_branding::{
     DEFAULT_FOOTER, DEFAULT_WATERMARK, Preferences, brand_input,
 };
 use crate::terminal_theme::Rgb;
+use crate::workspace::dialog_design;
 
-use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlighted};
+use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlight_setting};
+
+const LABEL_WIDTH: f32 = 97.0;
+const FIELD_WIDTH: f32 = 360.0;
+const COLUMN_GAP: f32 = 10.0;
+const FORM_WIDTH: f32 = LABEL_WIDTH + COLUMN_GAP + FIELD_WIDTH;
+
+pub(super) fn watermark_color_id() -> widget::Id {
+    widget::Id::new("settings-export-watermark-color")
+}
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -64,19 +74,49 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
     let preferences = &dialog.draft.preferences.export_branding;
     let color = preferences.watermark_color;
     let color_value = color.to_string();
+    let watermark_toggle = dialog.toggle_with(
+        Setting::ExportWatermark,
+        preferences.watermark_enabled,
+        Some(move |enabled| send(Edit::Watermark(enabled))),
+        !preferences.watermark_enabled,
+        Some(13),
+    );
+    let footer_toggle = dialog.toggle_with(
+        Setting::ExportFooter,
+        preferences.footer_enabled,
+        Some(move |enabled| send(Edit::Footer(enabled))),
+        !preferences.footer_enabled,
+        Some(13),
+    );
+    let script_toggle = dialog.toggle_with(
+        Setting::ExportSnippetCode,
+        dialog
+            .draft
+            .preferences
+            .snippet_analysis_export_include_code,
+        Some(move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
+        true,
+        Some(13),
+    );
     let watermark_text = dialog.reveal_input(
         Setting::ExportWatermark,
         preferences.watermark_enabled,
-        text_input(DEFAULT_WATERMARK, &preferences.watermark_text).on_input_maybe(
-            preferences
-                .watermark_enabled
-                .then_some(move |text| send(Edit::WatermarkText(text))),
-        ),
+        text_input(DEFAULT_WATERMARK, &preferences.watermark_text)
+            .size(13)
+            .style(dialog_design::form_input)
+            .on_input_maybe(
+                preferences
+                    .watermark_enabled
+                    .then_some(move |text| send(Edit::WatermarkText(text))),
+            ),
     );
     let watermark_color = text_input(
         "#RRGGBB",
         dialog.export.color_input.as_deref().unwrap_or(&color_value),
     )
+    .id(watermark_color_id())
+    .size(13)
+    .style(dialog_design::form_input)
     .on_input_maybe(
         preferences
             .watermark_enabled
@@ -86,37 +126,85 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
     let footer_text = dialog.reveal_input(
         Setting::ExportFooter,
         preferences.footer_enabled,
-        text_input(DEFAULT_FOOTER, &preferences.footer_text).on_input_maybe(
-            preferences
-                .footer_enabled
-                .then_some(move |text| send(Edit::FooterText(text))),
-        ),
+        text_input(DEFAULT_FOOTER, &preferences.footer_text)
+            .size(13)
+            .style(dialog_design::form_input)
+            .on_input_maybe(
+                preferences
+                    .footer_enabled
+                    .then_some(move |text| send(Edit::FooterText(text))),
+            ),
     );
     let swatch = container(space::horizontal())
-        .width(20)
-        .height(20)
-        .style(move |_| container::Style::default().background(color.color()));
+        .width(16)
+        .height(16)
+        .style(move |_| {
+            let alpha = if preferences.watermark_enabled {
+                1.0
+            } else {
+                0.4
+            };
+            container::Style::default().background(color.color().scale_alpha(alpha))
+        });
     column![
-        text("Exported documents").size(18),
-        text("Applies to supported session journal and snippet analysis exports.").size(13),
-        highlighted(dialog, Setting::ExportWatermark, column![
-            dialog.toggle_with(Setting::ExportWatermark, preferences.watermark_enabled, Some(move |enabled| send(Edit::Watermark(enabled))), !preferences.watermark_enabled, None),
-            row![text("Watermark text").width(Length::Fixed(140.0)), watermark_text].spacing(8).align_y(Alignment::Center),
-            row![text("Watermark colour").width(Length::Fixed(140.0)), watermark_color, swatch].spacing(8).align_y(Alignment::Center),
-            text("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark.").size(13),
+        text("Exported documents").size(14).font(dialog_design::ui_font(font::Weight::Bold)),
+        container(text("Applies to supported session journal and snippet analysis exports.").size(12).style(text::secondary)).max_width(560),
+        form_group(dialog, Setting::ExportWatermark, column![
+            watermark_toggle,
+            field("Watermark text", preferences.watermark_enabled, watermark_text),
+            field("Watermark colour", preferences.watermark_enabled, row![watermark_color, swatch].spacing(8).align_y(Alignment::Center)),
+            field_help("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark."),
+        ].spacing(10)),
+        container(rule::horizontal(1)).max_width(FORM_WIDTH),
+        form_group(dialog, Setting::ExportFooter, column![
+            footer_toggle,
+            field("Footer text", preferences.footer_enabled, footer_text),
+            field_help("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link."),
+        ].spacing(10)),
+        container(rule::horizontal(1)).max_width(FORM_WIDTH),
+        form_group(dialog, Setting::ExportSnippetCode, column![
+            script_toggle,
+            text("Selects the full script for new PDF, HTML and Markdown analysis exports. The report dialog lets you change the choice.").size(12).style(text::secondary),
         ].spacing(8)),
-        rule::horizontal(1),
-        highlighted(dialog, Setting::ExportFooter, column![
-            dialog.toggle_with(Setting::ExportFooter, preferences.footer_enabled, Some(move |enabled| send(Edit::Footer(enabled))), !preferences.footer_enabled, None),
-            row![text("Footer text").width(Length::Fixed(140.0)), footer_text].spacing(8).align_y(Alignment::Center),
-            text("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link.").size(13),
-        ].spacing(8)),
-        rule::horizontal(1),
-        highlighted(dialog, Setting::ExportSnippetCode, column![
-            dialog.toggle(Setting::ExportSnippetCode, dialog.draft.preferences.snippet_analysis_export_include_code, move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
-            text("Selects the full script for new PDF, HTML and Markdown analysis exports. The report dialog lets you change the choice.").size(13),
-        ].spacing(8)),
-    ].spacing(12).into()
+    ].spacing(10).into()
+}
+
+fn form_group<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    content: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    highlight_setting(
+        dialog,
+        setting,
+        container(content).width(Length::Fill).max_width(FORM_WIDTH),
+    )
+    .into()
+}
+
+fn field<'a>(
+    label: &'static str,
+    enabled: bool,
+    input: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    row![
+        text(label).size(13).width(LABEL_WIDTH).style(if enabled {
+            text::default
+        } else {
+            text::secondary
+        }),
+        container(input).max_width(FIELD_WIDTH),
+    ]
+    .spacing(COLUMN_GAP)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn field_help(copy: &'static str) -> Element<'static, Desktop> {
+    container(text(copy).size(11).style(text::secondary))
+        .padding(Padding::default().left(LABEL_WIDTH + COLUMN_GAP))
+        .max_width(FORM_WIDTH)
+        .into()
 }
 
 #[cfg(test)]
