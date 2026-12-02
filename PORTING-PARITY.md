@@ -38287,3 +38287,30 @@ job ID, omitted the optional summary and was recorded as `delivered` in
 the corresponding run journal. A private FreeDesktop D-Bus service also
 received one matching desktop notification per run.
 [X11 delivery evidence](target/verification/scheduler-notification-desktop/fedora/x11-delivery/desktop.json) · [Wayland delivery evidence](target/verification/scheduler-notification-desktop/fedora/wayland-delivery/desktop.json) · [Wayland Scheduler after delivery](target/verification/scheduler-notification-desktop/fedora/wayland-delivery/delivery-completed.png) · [Source hashes and cleanup](target/verification/scheduler-notification-desktop/verified-results.json)
+
+## December 2 Scheduler web configuration and per-start review
+
+### Windows ARM64 automatic web lookup
+
+In the detached Scheduler at 125% scale, the fresh lookup switch turned
+on and off. The iterative Swarm review accepted a public topic and the
+four switches for follow-ups, target research after the SSH probe,
+later-round searches and later-round webpage requests. The reviewed scope
+appeared before a separate approval for the probe and model requests.
+The saved `scheduled-web-lookup-v5` scope and topic survived an application
+restart. The private model, webpage and SSH listeners recorded zero
+connections, and the fixture's journal stayed empty.
+[Reviewed scope](target/verification/scheduler-web-cross-desktop/windows/windows-reviewed-scope-lower.png) · [Restarted Scheduler](target/verification/scheduler-web-cross-desktop/windows/windows-restarted-action.png) · [Windows desktop result](target/verification/scheduler-web-cross-desktop/windows/windows-desktop.json)
+
+### Fedora ARM64 per-start web review
+
+The detached X11 Scheduler and hosted Wayland Scheduler each saved the
+per-start requirement and started one job. Each showed the first exact
+search before contacting the loopback LM Studio fixture, cancelled that
+lookup while its response was held, and sent a different query after a
+second review. Only the replacement excerpt reached the model and only
+after the user included it. Each proposal waited for SSH approval in the
+Journal. Cancelling there recorded one cancelled run per session. Both
+private SSH listeners recorded zero connections. The X11 check also
+reviewed the exact webpage URL with its query string and fragment removed.
+[X11 desktop result](target/verification/scheduler-web-cross-desktop/fedora/x11/desktop.json) · [Reviewed webpage URL](target/verification/scheduler-web-cross-desktop/fedora/x11/sanitized-page-review.png) · [Wayland desktop result](target/verification/scheduler-web-cross-desktop/fedora/wayland-hosted/desktop.json) · [Pending command review](target/verification/scheduler-web-cross-desktop/fedora/wayland-hosted/command-pending-in-journal.png) · [Source hashes and cleanup](target/verification/scheduler-web-cross-desktop/verified-results.json)

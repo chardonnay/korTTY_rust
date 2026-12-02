@@ -102,7 +102,7 @@ notification service and recorded the delivery in the journal.
 | --- | --- | --- |
 | 1. Settings and primary dialogs | Java registers 21 Settings sections and Rust registers 18. Resources, Privacy, Language and Translation are separate Java tabs. Rust includes Agent Design. The port keeps its English UI, maps JVM resources to native controls and treats telemetry as a product decision. | First compare the deeper Settings pages and conditional AI Manager controls at matching sizes. Fix the remaining grouping, spacing, keyboard bindings and footer reachability. Continue with the Connection Manager and its editor, Quick Connect and Scheduler. Check visible focus, Save, Cancel and restart in hosted and detached layouts. [Rust Settings sections](src/workspace/settings_window.rs) · [Java comparison and section dispositions](#gui-dialog-design-parity) |
 | 2. Java backup and Scheduler migration | The Rust importer recognizes all 15 action types in Java v2.26.0. Execution options, target identities and imported job adoption still limit which combinations can run. Rust reports an omission for a job that disables host-key verification. | Compare the remaining option combinations using tagged backups on fresh and populated profiles. Record which settings can be adopted, which need a native implementation and which are deliberately omitted. Exercise approved protected transfers with the deployed helper. [Java action types](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobActionType.java) · [Rust importer](src/profile_backup/java_scheduler.rs) · [Field and identity audit](#remaining-field-and-identity-audit) |
-| 3. Scheduler Action and Journal | Per-start lookup, model-tool calls and later Swarm rounds now have separate request, excerpt and command decisions. Protected transfers, imported actions, automation journals and webhooks have distinct forms and execution paths. | Finish the desktop comparison of the remaining Action forms. Check the remaining automatic web settings on Windows, then run the web review flows on native Wayland and X11. Qualify an actual configured web provider. [Action controls](#scheduler-action-source-and-execution-controls) · [Automatic web settings](#scheduler-action-automatic-web-lookup-accessibility) · [Runtime reviews](#scheduler-web-review-during-a-run) |
+| 3. Scheduler Action and Journal | Per-start lookup, model-tool calls and later Swarm rounds now have separate request, excerpt and command decisions. Protected transfers, imported actions, automation journals and webhooks have distinct forms and execution paths. | Finish the desktop comparison of the remaining Action forms. Repeat automatic lookup configuration on Linux. Verify direct model-tool and later-round Swarm reviews on native Wayland and X11. Qualify an actual configured web provider. [Action controls](#scheduler-action-source-and-execution-controls) · [Automatic web settings](#scheduler-action-automatic-web-lookup-accessibility) · [Runtime reviews](#scheduler-web-review-during-a-run) |
 
 Clean Quit now retains eligible file tabs in the final session snapshot.
 The macOS and Windows ARM64 desktops verified the reopened Editor, tab
@@ -1351,9 +1351,12 @@ firing, including page requests guarded by their separate approvals.
 Workspace formatting and strict Clippy for all application targets passed.
 The [native runtime checks](#scheduler-web-review-during-a-run) cover
 the per-start and direct model-tool settings on Apple Silicon and Windows
-ARM64. Verify the remaining automatic options on Windows and repeat the
-configuration flow on Linux.
+ARM64. The detached Windows ARM64 Scheduler also saved and reopened the
+iterative Swarm topic with follow-up lookups, per-target research and
+both later-round options. Repeat the automatic lookup configuration on
+Linux.
 [Scheduler regressions](target/verification/20261201-scheduler-unattended-web/scheduler-tests.log) · [Strict Clippy](target/verification/20261201-scheduler-unattended-web/clippy.log)
+[Windows automatic lookup](PORTING-PARITY.md#december-2-scheduler-web-configuration-and-per-start-review)
 
 #### Scheduler web review during a run
 
@@ -1464,8 +1467,13 @@ profiles and all five scheduled test tasks. The tests used the existing
 interactive account with isolated application data.
 [Windows cleanup](target/verification/20261201-windows-arm64-scheduler-running-web/cleanup.json)
 
-Verify the external provider services and repeat the runtime reviews on
-Linux Wayland and Linux X11.
+Fedora ARM64 passed the per-start flow in a detached X11 window and a
+hosted Wayland tab. Both cancelled the first request, reviewed the second
+search and gave the model only the second excerpt after explicit inclusion.
+Both proposed commands remained in the Journal until the run was cancelled.
+Verify direct model tools and later-round Swarm reviews on Linux Wayland
+and Linux X11. Verify the configured external provider services.
+[Fedora per-start results](PORTING-PARITY.md#fedora-arm64-per-start-web-review)
 
 #### Tunnel Editor bind warning and rapid keyboard input
 
