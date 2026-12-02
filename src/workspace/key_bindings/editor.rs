@@ -4,7 +4,7 @@ use iced::widget::{
     self, button, checkbox, column, container, row, rule, scrollable, space, text, text_input,
     tooltip,
 };
-use iced::{Alignment, Color, Element, Length, Padding, Size, Task, Theme, border, window};
+use iced::{Alignment, Color, Element, Font, Length, Padding, Size, Task, Theme, border, window};
 
 use super::{Bindings, Chord, Command, catalog, command};
 use crate::workspace::dialog_design::{self, keyboard_table, keyboard_table::TableKey, scroll};
@@ -12,6 +12,7 @@ use crate::workspace::{Message as Desktop, chrome::Action, settings_window};
 
 const FILTER_BYTES: usize = 192;
 const SCROLLBAR_WIDTH: f32 = 9.0;
+const COLUMN_HEADINGS: [&str; 4] = ["Action", "Menu", "Shortcut", "Status"];
 const LIGHT_LINE: Color = Color::from_rgb8(208, 215, 222);
 
 #[derive(Clone, Copy)]
@@ -29,6 +30,7 @@ pub enum Edit {
     Navigate(Action),
     RecordKey(Key, Modifiers),
     FocusTable,
+    ScrollHorizontally(f32),
     Remove,
     Reset,
     ResetAll,
@@ -93,6 +95,12 @@ impl Editor {
                 }
             }
             Edit::FocusTable => return self.focus_table(),
+            Edit::ScrollHorizontally(x) => {
+                return widget::operation::scroll_by(
+                    self.list.clone(),
+                    widget::operation::AbsoluteOffset { x, y: 0.0 },
+                );
+            }
             Edit::Remove => {
                 if let Some(action) = self.selected {
                     self.problem = bindings.update(action, None).err();
@@ -147,7 +155,11 @@ impl Editor {
     }
 
     fn reveal_row(&self, action: Action) -> Task<Desktop> {
-        scroll::reveal_row_with_margin(self.list.clone(), Self::row_id(action), 2.0)
+        scroll::reveal_row_above_horizontal_scrollbar(
+            self.list.clone(),
+            Self::row_id(action),
+            SCROLLBAR_WIDTH,
+        )
     }
 
     fn focus_table(&self) -> Task<Desktop> {
@@ -188,7 +200,6 @@ impl Editor {
             .style(text::danger)
         });
         let unknown = bindings.unknown_count();
-        let visible = self.visible(bindings).collect::<Vec<_>>();
         let row_height = if layout.primer_light { 39.0 } else { 24.0 };
         let row_height = row_height + 17.0 * (layout.scale - 1.0).max(0.0);
         let header_height = if layout.primer_light {
@@ -200,117 +211,144 @@ impl Editor {
         let form_height = 48.0 + 184.0 * layout.scale.max(1.0);
         let table_height =
             (layout.viewport.height - form_height).max(header_height + 3.0 * row_height + 1.0);
-        let mut items = column![].width(Length::Fill);
-        for (entry, shortcut) in &visible {
-            let also_used = conflicts.iter().find_map(|(_, actions)| {
-                actions.contains(&entry.action).then(|| {
-                    actions
-                        .iter()
-                        .filter(|&&action| action != entry.action)
-                        .filter_map(|&action| command(action).map(|entry| entry.title))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
-            });
-            let status = if let Some(also_used) = &also_used {
-                format!("Also used by {also_used}")
-            } else if entry.fixed() {
-                "Fixed".to_owned()
-            } else if bindings.problem(entry).is_some() {
-                "Not used here".to_owned()
-            } else if bindings.changed(entry) {
-                if bindings.shortcut(entry).is_some() {
-                    "Changed"
+        let rows: Vec<_> = self
+            .visible(bindings)
+            .map(|(entry, shortcut)| {
+                let also_used = conflicts.iter().find_map(|(_, actions)| {
+                    actions.contains(&entry.action).then(|| {
+                        actions
+                            .iter()
+                            .filter(|&&action| action != entry.action)
+                            .filter_map(|&action| command(action).map(|entry| entry.title))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                });
+                let status = if let Some(also_used) = &also_used {
+                    format!("Also used by {also_used}")
+                } else if entry.fixed() {
+                    "Fixed".to_owned()
+                } else if bindings.problem(entry).is_some() {
+                    "Not used here".to_owned()
+                } else if bindings.changed(entry) {
+                    if bindings.shortcut(entry).is_some() {
+                        "Changed"
+                    } else {
+                        "Removed"
+                    }
+                    .to_owned()
                 } else {
-                    "Removed"
+                    String::new()
+                };
+                ShortcutRow {
+                    command: entry,
+                    values: [entry.title.into(), entry.menu.into(), shortcut, status],
+                    conflict: also_used.is_some(),
                 }
-                .to_owned()
-            } else {
-                String::new()
-            };
-            let selected = self.selected == Some(entry.action);
-            let fixed = entry.fixed();
-            let cells = grid_row(
-                [
-                    entry.title.into(),
-                    entry.menu.into(),
-                    shortcut.clone(),
-                    status.clone(),
-                ],
-                row_height - 1.0,
-                false,
-                layout.primer_light,
-                also_used.is_some(),
-            );
-            let item = button(cells)
-                .width(Length::Fill)
-                .padding(0)
-                .style(move |theme, state| grid_button(theme, state, selected, fixed))
-                .on_press(edit(Edit::Select(entry.action)));
-            let item: Element<'_, Desktop> = if status.is_empty() {
-                item.into()
-            } else {
-                tooltip(item, text(status).size(12), tooltip::Position::FollowCursor)
+            })
+            .collect();
+        let selected_index = rows
+            .iter()
+            .position(|row| Some(row.command.action) == self.selected);
+        let actions: Vec<_> = rows.iter().map(|row| row.command.action).collect();
+        let minimums = iced_tiny_skia::font_scale::with(layout.scale, || {
+            column_minimums(&rows, layout.primer_light)
+        });
+        let grid = widget::responsive(move |size| {
+            let dividers_width = (COLUMN_HEADINGS.len() - 1) as f32;
+            let column_room = (size.width - SCROLLBAR_WIDTH - dividers_width).max(0.0);
+            let widths = column_widths(minimums, column_room);
+            let overflowing = minimums.iter().sum::<f32>() > column_room;
+            let mut items = column![].width(Length::Fill);
+            for row in &rows {
+                let selected = self.selected == Some(row.command.action);
+                let fixed = row.command.fixed();
+                let cells = grid_row(
+                    row.values.each_ref().map(String::as_str),
+                    widths,
+                    row_height - 1.0,
+                    false,
+                    layout.primer_light,
+                    row.conflict,
+                );
+                let item = button(cells)
+                    .width(Length::Fill)
+                    .padding(0)
+                    .style(move |theme, state| grid_button(theme, state, selected, fixed))
+                    .on_press(edit(Edit::Select(row.command.action)));
+                let item: Element<'_, Desktop> = if row.values[3].is_empty() {
+                    item.into()
+                } else {
+                    tooltip(
+                        item,
+                        text(row.values[3].clone()).size(12),
+                        tooltip::Position::FollowCursor,
+                    )
                     .style(container::bordered_box)
                     .into()
-            };
-            let divider = rule::horizontal(1).style(|theme| {
-                if dialog_design::is_primer_light(theme) {
-                    grid_rule(theme)
-                } else {
-                    rule::Style {
-                        color: Color::TRANSPARENT,
-                        ..rule::default(theme)
+                };
+                let divider = rule::horizontal(1).style(|theme| {
+                    if dialog_design::is_primer_light(theme) {
+                        grid_rule(theme)
+                    } else {
+                        rule::Style {
+                            color: Color::TRANSPARENT,
+                            ..rule::default(theme)
+                        }
                     }
-                }
-            });
-            items = items.push(container(column![item, divider]).id(Self::row_id(entry.action)));
-        }
-        if visible.is_empty() {
-            items = items.push(
-                container(text("No action matches the filter.").size(13))
-                    .center_x(Length::Fill)
-                    .padding(18),
-            );
-        }
-        let selected_index = visible
-            .iter()
-            .position(|(entry, _)| Some(entry.action) == self.selected);
-        let actions = visible
-            .iter()
-            .map(|(entry, _)| entry.action)
-            .collect::<Vec<_>>();
-        let header = container(grid_row(
-            ["Action", "Menu", "Shortcut", "Status"].map(str::to_owned),
-            header_height,
-            true,
-            layout.primer_light,
-            false,
-        ))
-        .padding(Padding {
-            right: SCROLLBAR_WIDTH,
-            ..Padding::ZERO
-        })
-        .style(grid_header);
-        let table = keyboard_table::control_with_id(
-            container(
-                scrollable(container(items).padding(Padding {
-                    right: SCROLLBAR_WIDTH,
-                    ..Padding::ZERO
-                }))
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new()
-                        .width(SCROLLBAR_WIDTH)
-                        .scroller_width(SCROLLBAR_WIDTH),
-                ))
-                .fixed_header(column![header, rule::horizontal(1).style(grid_rule)])
-                .id(self.list.clone())
-                .height(table_height)
-                .width(Length::Fill),
+                });
+                items = items
+                    .push(container(column![item, divider]).id(Self::row_id(row.command.action)));
+            }
+            if rows.is_empty() {
+                items = items.push(
+                    container(text("No action matches the filter.").size(13))
+                        .center_x(Length::Fill)
+                        .padding(18),
+                );
+            }
+            let content_width = if overflowing {
+                widths.iter().sum::<f32>() + dividers_width + SCROLLBAR_WIDTH
+            } else {
+                size.width
+            };
+            let header = container(grid_row(
+                COLUMN_HEADINGS,
+                widths,
+                header_height,
+                true,
+                layout.primer_light,
+                false,
+            ))
+            .padding(Padding::ZERO.right(SCROLLBAR_WIDTH))
+            .width(content_width)
+            .style(grid_header);
+            let scrollbar = scrollable::Scrollbar::new()
+                .width(SCROLLBAR_WIDTH)
+                .scroller_width(SCROLLBAR_WIDTH);
+            scrollable(container(items).width(content_width).padding(
+                Padding::ZERO.right(SCROLLBAR_WIDTH).bottom(if overflowing {
+                    SCROLLBAR_WIDTH
+                } else {
+                    0.0
+                }),
+            ))
+            .direction(scrollable::Direction::Both {
+                vertical: scrollbar,
+                horizontal: scrollbar,
+            })
+            .fixed_header(
+                column![header, rule::horizontal(1).style(grid_rule)].width(content_width),
             )
-            .padding(1)
-            .style(grid_surface)
-            .into(),
+            .translate_cursor_moves(true)
+            .id(self.list.clone())
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .into()
+        })
+        .height(table_height);
+        let table = keyboard_table::control_with_id(
+            container(grid).padding(1).style(grid_surface).into(),
             self.table.clone(),
             move |key, modifiers, _| {
                 if !modifiers.is_empty() {
@@ -320,6 +358,14 @@ impl Editor {
                 let index = match key {
                     Key::Named(Named::ArrowUp) => {
                         selected_index.map_or(0, |index| index.saturating_sub(1))
+                    }
+                    Key::Named(Named::ArrowLeft | Named::ArrowRight) => {
+                        let x = if *key == Key::Named(Named::ArrowLeft) {
+                            -64.0
+                        } else {
+                            64.0
+                        };
+                        return TableKey::Handled(Some(edit(Edit::ScrollHorizontally(x))));
                     }
                     Key::Named(Named::ArrowDown) => {
                         selected_index.map_or(0, |index| (index + 1).min(last))
@@ -465,19 +511,51 @@ impl Editor {
     }
 }
 
-fn grid_row<'a>(
+struct ShortcutRow {
+    command: &'static Command,
     values: [String; 4],
+    conflict: bool,
+}
+
+fn cell_padding(primer_light: bool) -> f32 {
+    if primer_light { 7.0 } else { 4.0 }
+}
+
+fn column_minimums(rows: &[ShortcutRow], primer_light: bool) -> [f32; 4] {
+    let bold = dialog_design::ui_font(Weight::Bold);
+    let mut minimums = COLUMN_HEADINGS.map(|heading| dialog_design::label_width(heading, bold));
+    for row in rows {
+        for (minimum, value) in minimums.iter_mut().zip(&row.values) {
+            if !value.is_empty() {
+                *minimum = minimum.max(dialog_design::label_width(value, Font::DEFAULT));
+            }
+        }
+    }
+    minimums.map(|width| width.ceil() + 2.0 * cell_padding(primer_light))
+}
+
+fn column_widths(minimums: [f32; 4], room: f32) -> [f32; 4] {
+    let shares = [0.30, 0.24, 0.21, 0.25];
+    let surplus = std::array::from_fn::<_, 4, _>(|i| (room * shares[i] - minimums[i]).max(0.0));
+    let share =
+        (room - minimums.iter().sum::<f32>()).max(0.0) / surplus.iter().sum::<f32>().max(1.0);
+    std::array::from_fn(|i| minimums[i] + surplus[i] * share)
+}
+
+fn grid_row<'a>(
+    values: [&str; 4],
+    widths: [f32; 4],
     height: f32,
     header: bool,
     primer_light: bool,
     conflict: bool,
 ) -> Element<'a, Desktop> {
     let mut cells = row![].width(Length::Fill).height(height);
-    for (index, (value, portion)) in values.into_iter().zip([30, 24, 21, 25]).enumerate() {
+    for (index, (value, width)) in values.into_iter().zip(widths).enumerate() {
         if index != 0 {
             cells = cells.push(rule::vertical(1).style(grid_rule));
         }
-        let mut label = text(value).size(13).wrapping(text::Wrapping::None);
+        let mut label = dialog_design::tab_label(value.to_owned()).font(Font::DEFAULT);
         if header {
             label = label.font(dialog_design::ui_font(Weight::Bold));
         } else if index == 3 && conflict {
@@ -485,14 +563,14 @@ fn grid_row<'a>(
         }
         cells = cells.push(
             container(label)
-                .width(Length::FillPortion(portion))
+                .width(width)
                 .center_y(Length::Fill)
                 .align_x(if header && !primer_light {
                     Alignment::Center
                 } else {
                     Alignment::Start
                 })
-                .padding([0, if primer_light { 7 } else { 4 }])
+                .padding(Padding::ZERO.horizontal(cell_padding(primer_light)))
                 .clip(true),
         );
     }
@@ -562,10 +640,12 @@ mod tests {
     use iced_runtime::{UserInterface, user_interface::Cache};
 
     #[test]
-    fn scaled_compact_keyboard_list_retains_visible_rows() {
+    fn scaled_compact_keyboard_list_retains_rows_and_scrolls_to_full_columns() {
         struct ListViewport {
             id: widget::Id,
-            height: f32,
+            bounds: Rectangle,
+            content: Rectangle,
+            translation: Vector,
         }
 
         impl Operation for ListViewport {
@@ -577,12 +657,14 @@ mod tests {
                 &mut self,
                 id: Option<&widget::Id>,
                 bounds: Rectangle,
-                _: Rectangle,
-                _: Vector,
+                content: Rectangle,
+                translation: Vector,
                 _: &mut dyn operation::Scrollable,
             ) {
                 if id == Some(&self.id) {
-                    self.height = bounds.height;
+                    self.bounds = bounds;
+                    self.content = content;
+                    self.translation = translation;
                 }
             }
         }
@@ -608,9 +690,34 @@ mod tests {
         let mut interface = UserInterface::build(view, viewport, Cache::default(), &mut renderer);
         let mut list = ListViewport {
             id: editor.list.clone(),
-            height: 0.0,
+            bounds: Rectangle::default(),
+            content: Rectangle::default(),
+            translation: Vector::ZERO,
         };
         interface.operate(&renderer, &mut list);
-        assert!(list.height >= 100.0, "scaled list height: {}", list.height);
+        assert!(
+            list.bounds.height >= 100.0,
+            "scaled list: {:?}",
+            list.bounds
+        );
+        assert!(list.content.width > list.bounds.width);
+        let mut scroll = operation::scrollable::scroll_by(
+            editor.list.clone(),
+            operation::scrollable::AbsoluteOffset { x: 64.0, y: 0.0 },
+        );
+        interface.operate(&renderer, &mut scroll);
+        interface.operate(&renderer, &mut list);
+        assert_eq!(list.translation, Vector::new(64.0, 0.0));
+    }
+
+    #[test]
+    fn keyboard_columns_take_spare_space_before_overflowing() {
+        let minimums = [260.0, 130.0, 170.0, 100.0];
+        assert_eq!(column_widths(minimums, 600.0), minimums);
+        let widths = column_widths(minimums, 700.0);
+        assert!((widths.iter().sum::<f32>() - 700.0).abs() < 0.01);
+        for (width, minimum) in widths.into_iter().zip(minimums) {
+            assert!(width >= minimum);
+        }
     }
 }
