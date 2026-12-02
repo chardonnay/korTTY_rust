@@ -105,6 +105,9 @@ pub enum Message {
     Loaded(Result<Store, String>),
     Saved(Result<(Store, u64), String>),
     Query(String),
+    SavedSearchStep(isize),
+    ChooseSavedSearchResult,
+    DismissSavedSearch,
     Select(u64),
     Recent(u64),
     GroupTab(bool),
@@ -151,6 +154,8 @@ pub(super) struct Dialog {
     protocol_picker: iced::widget::Id,
     emulation_picker: iced::widget::Id,
     saved_picker: iced::widget::Id,
+    saved_results: iced::widget::Id,
+    saved_result_row: iced::widget::Id,
     key_picker: iced::widget::Id,
     credential_picker: iced::widget::Id,
     appearance_pickers: [iced::widget::Id; 3],
@@ -159,6 +164,7 @@ pub(super) struct Dialog {
     split: Option<SplitTarget>,
     store: Option<Store>,
     query: String,
+    saved_search_selection: Option<usize>,
     selected_ssh: Option<(u64, bool)>,
     selected_serial: Option<u64>,
     selected_local: Option<u64>,
@@ -206,6 +212,8 @@ impl Dialog {
             protocol_picker: iced::widget::Id::unique(),
             emulation_picker: iced::widget::Id::unique(),
             saved_picker: iced::widget::Id::unique(),
+            saved_results: iced::widget::Id::unique(),
+            saved_result_row: iced::widget::Id::unique(),
             key_picker: iced::widget::Id::unique(),
             credential_picker: iced::widget::Id::unique(),
             appearance_pickers: std::array::from_fn(|_| iced::widget::Id::unique()),
@@ -214,6 +222,7 @@ impl Dialog {
             split,
             store: None,
             query: String::new(),
+            saved_search_selection: None,
             selected_ssh: None,
             selected_serial: None,
             selected_local: None,
@@ -296,6 +305,7 @@ impl Dialog {
             return false;
         }
         self.cancel_logging_pickers();
+        self.saved_search_selection = None;
         self.save = false;
         self.name.clear();
         self.status = None;
@@ -592,6 +602,7 @@ impl Workspace {
                 dialog.group = None;
             }
             dialog.store = Some(store.clone());
+            dialog.saved_search_selection = None;
         }
     }
 
@@ -667,8 +678,20 @@ impl Workspace {
             return Task::none();
         }
         dialog.set_temporary_key_enabled(temporary_key_enabled);
+        let message = if matches!(message, Message::ChooseSavedSearchResult) {
+            let selected = dialog.saved_search_selection.unwrap_or_default();
+            let Some(choice) = dialog.saved_choices().get(selected).map(|choice| choice.id) else {
+                return Task::none();
+            };
+            Message::Select(choice)
+        } else {
+            message
+        };
         match message {
-            Message::Navigate(backwards) => return dialog.navigate(backwards),
+            Message::Navigate(backwards) => {
+                dialog.saved_search_selection = None;
+                return dialog.navigate(backwards);
+            }
             Message::FocusWidget(field)
             | Message::Ssh(ssh_dialog::Message::Focus(field))
             | Message::Serial(serial_dialog::Message::Focus(field)) => {
@@ -677,6 +700,7 @@ impl Workspace {
             Message::Loaded(Ok(store)) => {
                 if dialog.store.is_none() {
                     dialog.store = Some(store);
+                    dialog.saved_search_selection = dialog.first_saved_match();
                 }
             }
             Message::Loaded(Err(error)) => dialog.status = Some(error),
@@ -697,8 +721,31 @@ impl Workspace {
                 dialog.saving = false;
                 dialog.status = Some(error);
             }
-            Message::Query(query) if query.len() <= 240 => dialog.query = query,
-            Message::Select(connection) if dialog.choose(connection, temporary_key_enabled) => {
+            Message::Query(query) if !dialog.group_tab && query.len() <= 240 => {
+                dialog.query = query;
+                dialog.saved_search_selection = dialog.first_saved_match();
+                return dialog.reveal_saved_match();
+            }
+            Message::SavedSearchStep(direction) if !dialog.group_tab => {
+                if let Some(selected) = dialog
+                    .saved_search_selection
+                    .or_else(|| dialog.first_saved_match())
+                {
+                    let last = dialog.saved_choices().len().saturating_sub(1);
+                    dialog.saved_search_selection =
+                        Some(selected.saturating_add_signed(direction).min(last));
+                    return dialog.reveal_saved_match();
+                }
+            }
+            Message::DismissSavedSearch => dialog.saved_search_selection = None,
+            Message::Select(connection)
+                if !dialog.group_tab
+                    && dialog
+                        .saved_choices()
+                        .iter()
+                        .any(|choice| choice.id == connection)
+                    && dialog.choose(connection, temporary_key_enabled) =>
+            {
                 return dialog.focus_selected();
             }
             Message::Recent(connection) if split => {
@@ -721,6 +768,7 @@ impl Workspace {
             }
             Message::GroupTab(group) if !split => {
                 dialog.group_tab = group;
+                dialog.saved_search_selection = None;
                 if group {
                     dialog.cancel_logging_pickers();
                 }

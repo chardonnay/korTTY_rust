@@ -37774,3 +37774,71 @@ The disposable profiles, preview processes and development caches were
 removed. The release-signed Fedora CPU archive, catalog, signature and
 archive checksum are retained in `target/dist/` on the Mac.
 [Mac cleanup](target/verification/ai-runtime-inventory/mac-cleanup.log) · [Fedora cleanup](target/verification/ai-runtime-inventory/fedora-cleanup.log) · [Fedora archive verification](target/verification/ai-runtime-inventory/fedora-retained-package.log)
+
+## December 2 Quick Connect search and SSH key selection
+
+The source comparison used Java v2.26.0 (`b235d91f2035`). Its saved
+connections filter matches name, host, user, tag and `user@host` and
+shows its dropdown while the user types. The released Java client showed
+both `operator@*.example.invalid` matches in the Normal design on this
+Mac. Rust now presents live matches with the existing connection-store
+matcher. Arrow keys move the highlight and scroll the list, Enter loads
+the highlighted profile into the editable form, and Escape dismisses the
+list while keeping the applied profile. An explicit Connect action still
+owns startup. Java shows its popup under the saved-connection selector.
+Rust anchors it to the search field and retains Manage Connections.
+[Tagged Java search](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L1308-L1381) · [Released Java screenshot](target/verification/quick-connect-ssh-forms/java-normal-live-matches.png) · [Rust saved picker](src/workspace/quick_connect/view.rs)
+
+The Quick Connect private-key dropdown previously showed registered keys
+but ignored their selection when the manual file option was active. A
+separate source-choice action now selects a registered identity, preserves
+the manual path for a later explicit switch and applies only while a key
+method is active. The Connection Editor now shows a selection prompt for
+profiles that require a registered key and have no identity assigned.
+[Mac baseline](target/verification/quick-connect-ssh-forms/mac-legacy-key-choice-ignored.png) · [Key source actions](src/ssh_dialog/quick_connect.rs) · [Editor key source](src/connection_window/form/authentication.rs)
+
+### Apple Silicon desktop
+
+The Normal window selected the second live result with Down and Enter.
+It selected a registered identity, returned to the file option and kept
+the typed path across subsequent source changes. Cancel preserved the
+original connections document. The compact Primer Light Connection Editor
+saved a previously unbound registered-key profile and showed that identity
+after a full process restart. A separate switch to the file option enabled
+Browse. Escape closed the owned file chooser and restored focus to Browse.
+Discarding a valid file-key draft preserved the saved registered identity.
+Compact Quick Connect also scrolled its results by keyboard and closed the
+list on Escape.
+[Live matches and keyboard highlight](target/verification/quick-connect-ssh-forms/mac-normal-glob-second.png) · [Applied profile](target/verification/quick-connect-ssh-forms/mac-normal-glob-picked.png) · [Registered key](target/verification/quick-connect-ssh-forms/mac-normal-registered-key.png) · [Retained file draft](target/verification/quick-connect-ssh-forms/mac-normal-retained-file-draft.png) · [Reopened connection](target/verification/quick-connect-ssh-forms/mac-compact-editor-reopened-key.png) · [File chooser cancellation](target/verification/quick-connect-ssh-forms/mac-compact-editor-after-file-chooser-cancel.png) · [Compact scrolling](target/verification/quick-connect-ssh-forms/mac-compact-scrolled-search.png) · [Native results](target/verification/quick-connect-ssh-forms/mac-native-desktop.json)
+
+### Fedora ARM64 desktop
+
+X11 checked Normal and compact Primer Light. The Normal window highlighted
+and applied the second glob match by keyboard, switched to a registered
+identity and returned to the manual source. The compact window scrolled its
+live result list to the highlighted item and dismissed the list on Escape.
+The Normal Connection Editor saved a registered identity, and the Manager
+showed it after restart. The stored connection data matched the Mac result.
+The native 700 × 400 Wayland client independently applied the second search
+result and kept that profile and the byte-identical store after Escape
+from another search. The private Mutter session used a virtual monitor.
+[X11 keyboard selection](target/verification/quick-connect-ssh-forms/fedora-x11-arrow-selected.png) · [X11 registered source](target/verification/quick-connect-ssh-forms/fedora-x11-registered-source.png) · [X11 compact scrolling](target/verification/quick-connect-ssh-forms/fedora-x11-compact-scrolled-results.png) · [X11 after Save and restart](target/verification/quick-connect-ssh-forms/fedora-x11-normal-editor-after-save-restart.png) · [X11 native results](target/verification/quick-connect-ssh-forms/fedora-x11-desktop.json) · [Wayland applied result](target/verification/quick-connect-ssh-forms/fedora-wayland-applied.png) · [Wayland cancellation](target/verification/quick-connect-ssh-forms/fedora-wayland-canceled-search.png) · [Wayland native results](target/verification/quick-connect-ssh-forms/fedora-wayland-desktop.json)
+
+### Regression scope
+
+The focused regressions cover live result selection, rejection of a stale
+result, and registered-to-file switching with its draft intact. The first
+test filter also ran an existing AccessKit unit test. The final functional
+filter excludes it and the other accessibility checks. The desktop runs
+used keyboard and pointer input. The changed Rust files have matching
+hashes on Mac and Fedora. The native dev binaries preceded a test-only
+fixture correction.
+
+Both final functional runs passed 35 tests with zero failures and one
+ignored. Format and strict application Clippy passed on the Mac. Fedora
+used LLD for the application test executable and omitted its debug symbols.
+The Wayland state assertions finished before the D-Bus wrapper reported a
+nonzero teardown status. The native process record confirms exit of the app,
+Mutter, PipeWire and WirePlumber. Private profiles and development caches
+were removed on both machines.
+[Mac functional results](target/verification/quick-connect-ssh-forms/mac-functional-tests.log) · [Fedora functional results](target/verification/quick-connect-ssh-forms/fedora-functional-tests.log) · [Strict Mac Clippy](target/verification/quick-connect-ssh-forms/mac-accepted-checks.log) · [Source hashes](target/verification/quick-connect-ssh-forms/source-hashes-check.log) · [Native state assertions](target/verification/quick-connect-ssh-forms/native-assertions.log) · [Mac cleanup](target/verification/quick-connect-ssh-forms/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-ssh-forms/fedora-cleanup.log)

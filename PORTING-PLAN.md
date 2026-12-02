@@ -26,6 +26,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 1, AI Manager model controls, Apple Silicon and Fedora ARM64 | The compact clients verified model discovery, keyboard Save and restart on Apple Silicon, X11 and Wayland. The Mac passed 589 AI Manager tests on the profile-focus revision, then all 12 focused tests and strict application Clippy with the final wizard search change. Fedora passed 588 AI Manager tests with that final change. [Model controls and focus](PORTING-PARITY.md#december-1-ai-manager-model-controls-and-profile-keyboard-focus) |
 | December 2, AI Manager connection-test results, Apple Silicon and Fedora ARM64 | Native loopback checks verified progress, success, failure and cancellation on the Mac, X11 and Wayland. The Mac passed 590 AI Manager tests, formatting and strict application Clippy. Fedora passed 589 AI Manager tests with the test binary linked by LLD. [Connection-test results and runtime comparison](PORTING-PARITY.md#december-2-ai-manager-connection-test-results-and-runtime-comparison) |
 | December 2, AI Manager runtime inventory and repair, Apple Silicon and Fedora ARM64 | The final source passed 624 focused tests on the Mac and 625 on Fedora, with zero failures. Formatting and strict application Clippy passed on the Mac. Apple Silicon verified signed MLX and llama.cpp imports, CPU rejection for a Metal repair, return to the original model and its first successful reply. Fedora verified signed CPU installation, removal cancellation and explicit removal on X11, plus pending-state retention and Escape cancellation on Wayland. [Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair) |
+| December 2, Quick Connect saved search and SSH key selection, Apple Silicon and Fedora ARM64 | Each platform passed 35 focused functional tests with zero failures. The live search and explicit profile selection passed on Mac, X11 and Wayland. Mac and X11 verified registered-key selection and persistence after an editor restart. The Mac also verified file-chooser cancellation and draft discard. [Saved search and key selection](PORTING-PARITY.md#december-2-quick-connect-search-and-ssh-key-selection) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -38,12 +39,25 @@ checks include signed version selection, withdrawal and fallback on the
 native desktops, Linux Vulkan and x64 packages, and Windows when available.
 [Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair)
 
-Continue the primary-dialog comparison with Quick Connect and the Connection
-Editor. Compare the remaining conditional SSH forms, including the saved
-profile picker, key and agent authentication choices, and nested decisions
-at Normal and compact sizes on Apple Silicon and Fedora. Verify field focus,
-Save, Cancel and retained values after restart where the workflow saves a
-profile. [Dialog acceptance](#gui-dialog-design-parity)
+Quick Connect now shows live saved-connection matches and lets the user
+choose a registered SSH identity from the private-key form. The Connection
+Editor distinguishes an unselected registered key from an explicit key file.
+[Saved-connection search and SSH key selection](PORTING-PARITY.md#december-2-quick-connect-search-and-ssh-key-selection)
+
+Continue the primary-dialog comparison with the remaining Quick Connect
+group and recent-connection layouts, the Connection Editor's conditional
+jump-server settings, and owned Scheduler selectors. Verify separate nested
+decisions, retained drafts and field focus at the compact window sizes.
+Start with the Quick Connect group list. The tagged Java `ListView` gives
+the group rows one keyboard navigation scope. Rust renders separately
+focusable row buttons and submits through the existing Open Group footer.
+The Fedora X11 baseline kept the first row selected after Down. Tab moved
+focus to the second row while preserving that selection. [After Down](target/verification/quick-connect-ssh-forms/fedora-x11-group-after-down.png) · [After Tab](target/verification/quick-connect-ssh-forms/fedora-x11-group-after-tab.png)
+Add grouped Up and Down navigation and verify that moving the selection
+leaves the connection startup decision at the footer.
+Check that a saved-connection load finishing after a switch to Open Group
+does not recreate a hidden search selection.
+[Dialog acceptance](#gui-dialog-design-parity)
 
 <a id="confirmed-implementation-work"></a>
 

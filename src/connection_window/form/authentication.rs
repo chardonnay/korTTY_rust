@@ -226,14 +226,23 @@ impl Login {
         } else {
             read_only(PickerControl::PasswordSource, password.to_string())
         };
-        let selected_key = KeyChoice::selected(choices.keys, self.stored_key);
+        let selected_key = if self.method == Method::Key {
+            None
+        } else {
+            KeyChoice::selected(choices.keys, self.stored_key)
+        };
         let mut keys = choices.keys.to_vec();
         if let Some(key) = &selected_key
             && !keys.iter().any(|choice| choice.id == key.id)
         {
             keys.push(key.clone());
         }
-        let key = KeySource(selected_key);
+        let key = if self.method == Method::Key {
+            Some(KeySource(None))
+        } else {
+            selected_key.map(|key| KeySource(Some(key)))
+        };
+        let key_prompt = "Select a registered SSH key";
         let key_control = if key_enabled {
             PickerControl::KeySource
                 .bind(
@@ -241,9 +250,10 @@ impl Login {
                         std::iter::once(KeySource(None))
                             .chain(keys.into_iter().map(|choice| KeySource(Some(choice))))
                             .collect::<Vec<_>>(),
-                        Some(key),
+                        key,
                         move |source| edit(LoginEdit::KeySource(source.0)),
                     )
+                    .placeholder(key_prompt)
                     .width(300)
                     .text_size(13)
                     .keyboard_navigation(self.key_source_picker.clone())
@@ -257,7 +267,10 @@ impl Login {
                 )
                 .into()
         } else {
-            read_only(PickerControl::KeySource, key.to_string())
+            read_only(
+                PickerControl::KeySource,
+                key.map_or_else(|| key_prompt.to_owned(), |source| source.to_string()),
+            )
         };
         let (passphrases, passphrase) =
             CredentialChoice::options(choices.passphrases, &self.passphrase, true);

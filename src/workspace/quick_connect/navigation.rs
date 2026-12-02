@@ -21,6 +21,13 @@ impl Dialog {
         iced::widget::operation::focus(field).chain(self.reveal_focus())
     }
 
+    pub(super) fn reveal_saved_match(&self) -> Task<Desktop> {
+        crate::settings_search::scroll_to_row(
+            self.saved_results.clone(),
+            self.saved_result_row.clone(),
+        )
+    }
+
     fn reveal_focus(&self) -> Task<Desktop> {
         crate::workspace::dialog_design::scroll::reveal_focused(
             self.focus_scope.clone(),
@@ -39,6 +46,100 @@ mod tests {
         keyboard::{Key, key::Named},
     };
     use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[test]
+    fn saved_connection_search_keeps_focus_and_only_applies_an_explicit_choice() {
+        use crate::connection_store::Store;
+        use crate::session_security::IsolationLevel;
+        use crate::ssh_dialog::{self, LoginMessage, Password};
+        use iced::advanced::widget::operation::focusable;
+        use iced_runtime::{Action, task};
+
+        let fixture = crate::snippets::tests::Profile::new();
+        let mut store = Store::open(fixture.0.join("connections.json")).unwrap();
+        let mut save = |name, host: &str| {
+            let mut ssh = super::super::blank_ssh(
+                kortty_terminal::TerminalProfile::Xterm,
+                IsolationLevel::None,
+            );
+            ssh.update(ssh_dialog::Message::Target(LoginMessage::Host(host.into())));
+            ssh.update(ssh_dialog::Message::Target(LoginMessage::Username(
+                "operator".into(),
+            )));
+            ssh.update(ssh_dialog::Message::Target(LoginMessage::Password(
+                Password::new("fixture password".into()),
+            )));
+            store.save(ssh.saved_draft(name).unwrap()).unwrap()
+        };
+        let first = save("First SSH", "first.example");
+        let second = save("Second SSH", "second.example");
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Loaded(Ok(store)));
+        let _ = workspace.update_quick_connect(id, Message::Query("operator@*.example".into()));
+        assert_eq!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .selected_profile_id(),
+            None
+        );
+
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let key = |workspace: &Workspace, renderer: &mut Renderer, key| {
+            let mut interface = UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                renderer,
+            );
+            test_input::apply(
+                &mut interface,
+                renderer,
+                task::effect(Action::widget(focusable::focus(
+                    super::super::view::Control::SavedSearch.widget(),
+                ))),
+            );
+            test_input::press(&mut interface, renderer, Key::Named(key), None)
+        };
+        let arrow = key(&workspace, &mut renderer, Named::ArrowDown);
+        assert!(matches!(
+            arrow.as_slice(),
+            [Desktop::QuickConnect(_, Message::SavedSearchStep(1))]
+        ));
+        let _ = workspace.update_quick_connect(id, Message::SavedSearchStep(1));
+        let enter = key(&workspace, &mut renderer, Named::Enter);
+        assert!(matches!(
+            enter.as_slice(),
+            [Desktop::QuickConnect(_, Message::ChooseSavedSearchResult)]
+        ));
+        let _ = workspace.update_quick_connect(id, Message::ChooseSavedSearchResult);
+        assert_eq!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .selected_profile_id(),
+            Some(second)
+        );
+
+        let _ = workspace.update_quick_connect(id, Message::Query("first*".into()));
+        let _ = workspace.update_quick_connect(id, Message::Select(second));
+        let escape = key(&workspace, &mut renderer, Named::Escape);
+        assert!(matches!(
+            escape.as_slice(),
+            [Desktop::QuickConnect(_, Message::DismissSavedSearch)]
+        ));
+        let _ = workspace.update_quick_connect(id, Message::DismissSavedSearch);
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(dialog.saved_search_selection, None);
+        assert_eq!(dialog.selected_profile_id(), Some(second));
+        assert_eq!(dialog.saved_choices()[0].id, first);
+    }
 
     #[test]
     fn quick_connect_native_controls_follow_the_active_protocol_and_protect_the_password() {

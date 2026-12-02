@@ -4,7 +4,11 @@ use iced::widget::Id;
 use iced::widget::{
     button, checkbox, column, container, pick_list, row, rule, scrollable, space, text, text_input,
 };
-use iced::{Alignment, Color, Element, Length, Theme, window};
+use iced::{
+    Alignment, Color, Element, Length, Theme,
+    keyboard::{Key, key::Named},
+    window,
+};
 use iced_runtime::accessibility::{NodeId, Role};
 
 use super::{
@@ -22,7 +26,7 @@ const LABEL_WIDTH: f32 = 220.0;
 const GROUP_LIST: NodeId = NodeId(525);
 
 #[derive(Clone, Copy, Debug)]
-enum Control {
+pub(super) enum Control {
     Individual,
     GroupTab,
     LoadProject,
@@ -41,7 +45,7 @@ impl Control {
         510 + self as u64
     }
 
-    fn widget(self) -> Id {
+    pub(super) fn widget(self) -> Id {
         Id::from(format!("quick-connect-{self:?}"))
     }
 
@@ -92,7 +96,11 @@ impl Workspace {
                         dialog.focus_scope.clone(),
                         dialog.form_scroll.clone(),
                     ),
-                    Message::Cancel,
+                    if dialog.saved_search_selection.is_some() {
+                        Message::DismissSavedSearch
+                    } else {
+                        Message::Cancel
+                    },
                 ),
                 |key, modifiers| {
                     (key == &iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
@@ -549,7 +557,7 @@ impl Dialog {
         )
     }
 
-    fn saved_view(&self) -> Element<'_, Message> {
+    pub(super) fn saved_choices(&self) -> Vec<SavedChoice> {
         let serial_choice = |profile: &crate::connection_store::SerialProfile| SavedChoice {
             id: profile.id,
             label: format!(
@@ -563,8 +571,7 @@ impl Dialog {
                 profile.line()
             ),
         };
-        let options: Vec<_> = self
-            .store
+        self.store
             .iter()
             .flat_map(|store| {
                 let (pinned, serials): (Vec<_>, Vec<_>) = store
@@ -580,28 +587,88 @@ impl Dialog {
                         label: format!("{} (Local Shell)", profile.display_name()),
                     }))
             })
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn first_saved_match(&self) -> Option<usize> {
+        (!self.query.trim().is_empty() && !self.saved_choices().is_empty()).then_some(0)
+    }
+
+    fn saved_view(&self) -> Element<'_, Message> {
+        let options = self.saved_choices();
         let empty = options.is_empty();
         let selected = options
             .iter()
             .find(|choice| Some(choice.id) == self.selected_profile_id())
             .cloned();
-        let first = options.first().map(|choice| Message::Select(choice.id));
         let search = accessibility::text_value(
             text_input(
-                "Search saved connections by name, host or tag (* wildcard)",
+                "Search by name, host, user or tag (* wildcard)",
                 &self.query,
             )
+            .style(crate::workspace::dialog_design::form_input)
             .size(13)
+            .width(400)
             .id(Control::SavedSearch.widget())
-            .on_input(Message::Query)
-            .on_submit_maybe(first)
+            .on_input_maybe((!self.saving).then_some(Message::Query))
+            .on_submit_maybe((!empty).then_some(Message::ChooseSavedSearchResult))
             .into(),
             Control::SavedSearch.node(),
             "Search saved connections",
             Control::SavedSearch.widget(),
             &self.query,
             (!self.saving).then_some(Message::Query),
+        );
+        let matches = self
+            .saved_search_selection
+            .filter(|_| !empty)
+            .map(|selected| {
+                let rows = column(options.iter().enumerate().map(|(index, choice)| {
+                    let active = selected == index;
+                    let result = button(
+                        text(choice.label.clone())
+                            .size(13)
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .width(Length::Fill)
+                    .clip(true)
+                    .style(if active {
+                        button::primary
+                    } else {
+                        button::text
+                    })
+                    .on_press(Message::Select(choice.id));
+                    let row = container(result);
+                    if active {
+                        row.id(self.saved_result_row.clone())
+                    } else {
+                        row
+                    }
+                    .into()
+                }));
+                container(scrollable(rows).id(self.saved_results.clone()))
+                    .width(400)
+                    .max_height(180)
+                    .padding(3)
+                    .style(container::bordered_box)
+                    .into()
+            });
+        let search = crate::workspace::chrome::popup::search_options(
+            search,
+            matches,
+            Message::DismissSavedSearch,
+            |key, modifiers| {
+                if !modifiers.is_empty() {
+                    return None;
+                }
+                match key {
+                    Key::Named(Named::ArrowUp) => Some(Message::SavedSearchStep(-1)),
+                    Key::Named(Named::ArrowDown) => Some(Message::SavedSearchStep(1)),
+                    Key::Named(Named::Enter) => Some(Message::ChooseSavedSearchResult),
+                    Key::Named(Named::Escape) => Some(Message::DismissSavedSearch),
+                    _ => None,
+                }
+            },
         );
         let mut fields = column![
             text("Saved Connections:").size(13),
@@ -733,8 +800,8 @@ impl Dialog {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-struct SavedChoice {
-    id: u64,
+pub(super) struct SavedChoice {
+    pub(super) id: u64,
     label: String,
 }
 

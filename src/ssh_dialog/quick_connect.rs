@@ -16,6 +16,79 @@ impl fmt::Display for KeySource {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_key_picker_commits_registered_and_manual_sources_separately() {
+        use crate::settings_search::test_input;
+        use iced::advanced::widget::operation::focusable;
+        use iced::keyboard::{Key, key::Named};
+        use iced::{Font, Renderer, Size};
+        use iced_runtime::{Action, UserInterface, task, user_interface::Cache};
+
+        let mut dialog = SshDialog::new(TerminalProfile::Xterm);
+        let key = KeyChoice {
+            id: 8,
+            name: "Registered key fixture".into(),
+        };
+        let picker = widget::Id::unique();
+        let choose = |dialog: &SshDialog, edge| {
+            let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+            let mut ui = UserInterface::build(
+                dialog.quick_key_view(120.0, true, std::slice::from_ref(&key), picker.clone()),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(
+                &mut ui,
+                &renderer,
+                task::effect(Action::widget(focusable::focus(picker.clone()))),
+            );
+            for control in [Named::Space, edge] {
+                let _ = test_input::press(&mut ui, &mut renderer, Key::Named(control), None);
+            }
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+        };
+
+        dialog.update(Message::Target(LoginMessage::Authentication(
+            Method::PrivateKey,
+        )));
+        let path = std::env::temp_dir().join("manual key fixture");
+        dialog.update(Message::Target(LoginMessage::KeyFile(
+            path.to_string_lossy().into_owned(),
+        )));
+        let registered = choose(&dialog, Named::End);
+        assert!(
+            matches!(registered.as_slice(), [Message::Target(LoginMessage::QuickKeySource(Some(selected)))] if *selected == key)
+        );
+        for action in registered {
+            dialog.update(action);
+        }
+        assert_eq!(dialog.target.method, Method::StoredKey);
+        assert_eq!(dialog.target.stored_key, Some(key.id));
+
+        let manual = choose(&dialog, Named::Home);
+        assert!(matches!(
+            manual.as_slice(),
+            [Message::Target(LoginMessage::QuickKeySource(None))]
+        ));
+        for action in manual {
+            dialog.update(action);
+        }
+        assert_eq!(dialog.target.method, Method::PrivateKey);
+        assert_eq!(dialog.target.key_file, path.to_string_lossy());
+
+        dialog.update(Message::Target(LoginMessage::Authentication(
+            Method::Password,
+        )));
+        dialog.update(Message::Target(LoginMessage::QuickKeySource(Some(key))));
+        assert_eq!(dialog.target.method, Method::Password);
+    }
+}
+
 fn line<'a>(
     label: &'a str,
     field: impl Into<Element<'a, Message>>,
@@ -137,7 +210,10 @@ impl SshDialog {
         }
         methods.push((Method::KeyboardInteractive, "Keyboard-interactive"));
         let choices = column(methods.into_iter().map(|(method, label)| {
-            let next = if method == Method::PrivateKey && form.stored_key.is_some() {
+            let next = if method == Method::PrivateKey
+                && (form.method == Method::StoredKey
+                    || form.method != Method::PrivateKey && form.stored_key.is_some())
+            {
                 Method::StoredKey
             } else {
                 method
@@ -250,10 +326,15 @@ impl SshDialog {
     ) -> Element<'_, Message> {
         let form = &self.target;
         let enabled = active && matches!(form.method, Method::PrivateKey | Method::StoredKey);
-        let selected = KeySource(KeyChoice::selected(keys, form.stored_key));
+        let selected = if form.method == Method::PrivateKey {
+            Some(KeySource(None))
+        } else {
+            KeyChoice::selected(keys, form.stored_key).map(|key| KeySource(Some(key)))
+        };
+        let prompt = "Select a registered SSH key";
         let key: Element<'_, Message> = if enabled {
             let mut choices = keys.to_vec();
-            if let Some(selected) = &selected.0
+            if let Some(selected) = selected.as_ref().and_then(|source| source.0.as_ref())
                 && !choices.iter().any(|key| key.id == selected.id)
             {
                 choices.push(selected.clone());
@@ -262,14 +343,10 @@ impl SshDialog {
                 std::iter::once(KeySource(None))
                     .chain(choices.into_iter().map(|key| KeySource(Some(key))))
                     .collect::<Vec<_>>(),
-                Some(selected),
-                |choice| {
-                    Message::Target(match choice.0 {
-                        Some(key) => LoginMessage::StoredKey(key),
-                        None => LoginMessage::Authentication(Method::PrivateKey),
-                    })
-                },
+                selected,
+                |choice| Message::Target(LoginMessage::QuickKeySource(choice.0)),
             )
+            .placeholder(prompt)
             .width(300)
             .text_size(13)
             .keyboard_navigation(picker.clone())
@@ -289,7 +366,7 @@ impl SshDialog {
             .on_open(Message::Focus(picker))
             .into()
         } else {
-            let value = selected.to_string();
+            let value = selected.map_or_else(|| prompt.to_owned(), |source| source.to_string());
             let mut node = accessibility::named(Role::ComboBox, "SSH Key");
             node.set_disabled();
             node.set_value(&value);
