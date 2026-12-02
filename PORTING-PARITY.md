@@ -39233,3 +39233,38 @@ and strict application Clippy from `4b166aa`. Windows passed four
 additional reconnect tests. All three runners removed their private
 test directories and development builds.
 [Verification record](target/verification/ssh-auto-reconnect/verified.json) · [Apple Silicon](target/verification/ssh-auto-reconnect/macos-final.log) · [Windows ARM64](target/verification/ssh-auto-reconnect/windows.log) · [Windows reconnect tests](target/verification/ssh-auto-reconnect/windows-reconnect.log)
+
+## December 2 Quick Connect and Teamwork SSH reconnect
+
+Interactive Quick Connect and Teamwork terminals can use the existing
+background retry timer when each SSH hop has reusable authentication
+and known host pins. The retry keeps the original login identities,
+startup options and isolation. It can reuse a key-file path, a registered
+key or a Vault reference. A password or passphrase entered for a single
+login, a pasted key or a fresh keyboard-interactive challenge requires
+sign-in. Teamwork additionally checks the source definition, local
+authentication selection and isolation before adopting the replacement.
+[Reconnect route](src/workspace/ssh_access/automatic_reconnect.rs) · [Native fixture](src/workspace/ssh_access/tests/native_isolation_reconnect.rs)
+
+The Java XML reader uses four attempts for an omitted, zero or negative
+retry count and 15 seconds for an omitted connection timeout. Unversioned,
+schema 1 and schema 2 fixtures cover the defaults, an explicit single
+attempt, and invalid or duplicate values. The supported bounds and the
+global single-attempt switch still apply.
+[XML import](src/connection_store/import/kortty.rs) · [Import tests](src/connection_store/import/tests.rs)
+
+Apple Silicon passed 123 focused tests, format verification and strict
+application Clippy on `7033163`. Three live OpenSSH cases severed the TCP
+stream for a saved profile, Quick Connect and Teamwork. Each replacement
+kept the tab, pane and focus. Teamwork kept its Process isolation, and
+removing the catalog entry invalidated the replacement's retry route.
+[Apple Silicon functional tests](target/verification/ssh-reconnect-routes/mac-final-functional.log) · [Apple Silicon OpenSSH tests](target/verification/ssh-reconnect-routes/mac-openssh.log)
+
+Native Windows ARM64 and Fedora ARM64 also passed 123 focused tests and
+strict application Clippy. The checks cover reusable two-hop login
+references, XML import and export, Java project handling and worker
+transport behavior. Fedora ARM64 also passed all three live OpenSSH
+cases. Live Windows transport-loss acceptance remains open. The
+standalone comparisons that require the pinned Java runtime classpath
+remain ignored by the normal Rust test runner.
+[Windows ARM64](target/verification/ssh-reconnect-routes/windows.log) · [Fedora ARM64](target/verification/ssh-reconnect-routes/fedora-final.log) · [Verification record](target/verification/ssh-reconnect-routes/verified.json)
