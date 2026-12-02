@@ -7,6 +7,41 @@ const HEADER: &str =
     "Name,Protocol,Host,Port,Username,Group,LocalTunnels,RemoteTunnels,DynamicTunnels,Comment";
 
 #[test]
+fn java_ssh_import_uses_jaxb_defaults_and_the_terminal_retry_fallback() {
+    for schema in ["", r#" schemaVersion="1""#, r#" schemaVersion="2""#] {
+        let preview = |options: &str| {
+            xml::parse(format!(
+                "<connections{schema}><connection><host>server.test</host><username>operator</username>{options}</connection></connections>"
+            ).as_bytes()).unwrap()
+        };
+        for (fields, attempts, seconds) in [
+            ("", 4, 15),
+            ("<retryCount>0</retryCount>", 4, 15),
+            ("<retryCount>-2</retryCount>", 4, 15),
+            (
+                "<retryCount>1</retryCount><connectionTimeoutSeconds>25</connectionTimeoutSeconds>",
+                1,
+                25,
+            ),
+            ("<retryCount>20</retryCount>", 20, 15),
+        ] {
+            let result = preview(fields);
+            assert_eq!(result.invalid, 0, "{fields}");
+            let options = result.entries().next().unwrap().0.startup;
+            assert_eq!((options.attempts(), options.seconds()), (attempts, seconds));
+        }
+        for fields in [
+            "<retryCount>21</retryCount>",
+            "<retryCount>256</retryCount>",
+            "<retryCount>invalid</retryCount>",
+            "<retryCount>4</retryCount><retryCount>1</retryCount>",
+        ] {
+            assert_eq!(preview(fields).invalid, 1, "{fields}");
+        }
+    }
+}
+
+#[test]
 fn java_log_blocks_use_jaxb_defaults_and_isolate_invalid_logging() {
     let rows = br#"<connections>
       <connection><name>Defaults</name><host>defaults.test</host><username>operator</username>

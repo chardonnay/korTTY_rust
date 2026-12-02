@@ -320,7 +320,7 @@ impl Workspace {
                 .sessions
                 .get(&target.source)
                 .and_then(|old| old.ssh_reconnect_route.as_ref())
-                .is_none_or(|route| !route.is_current());
+                .is_none_or(|route| !route.is_current(self));
         let Some(next) = self.sessions.get_mut(&candidate) else {
             return Task::none();
         };

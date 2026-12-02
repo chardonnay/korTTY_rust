@@ -21,6 +21,8 @@ const PROJECT_TEMPORARY_KEY_TEST: &str = "workspace::ssh_access::tests::native_i
 const REPLACEMENT_KEY_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_saved_key_editor_paste_reaches_isolated_reconnect";
 const REQUIRED_JOURNAL_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_incognito_terminal_enforces_masked_journal";
 const AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_the_same_pane";
+const QUICK_AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_quick_connect";
+const TEAMWORK_AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_teamwork";
 
 fn fixture_profile(test: &str) -> Option<PathBuf> {
     let Some(home) = std::env::var_os(HOME_MARKER).map(PathBuf::from) else {
@@ -56,10 +58,33 @@ fn fixture_profile(test: &str) -> Option<PathBuf> {
 #[test]
 #[ignore = "requires an isolated local OpenSSH daemon"]
 fn openssh_transport_loss_reconnects_the_same_pane() {
+    transport_loss(AUTO_RECONNECT_TEST, ReconnectOrigin::Saved);
+}
+
+#[test]
+#[ignore = "requires an isolated local OpenSSH daemon"]
+fn openssh_transport_loss_reconnects_quick_connect() {
+    transport_loss(QUICK_AUTO_RECONNECT_TEST, ReconnectOrigin::Quick);
+}
+
+#[test]
+#[ignore = "requires OpenSSH and KORTTY_SSH_TEST_EXE pointing to the built app"]
+fn openssh_transport_loss_reconnects_teamwork() {
+    transport_loss(TEAMWORK_AUTO_RECONNECT_TEST, ReconnectOrigin::Teamwork);
+}
+
+#[derive(Clone, Copy)]
+enum ReconnectOrigin {
+    Saved,
+    Quick,
+    Teamwork,
+}
+
+fn transport_loss(test: &str, origin: ReconnectOrigin) {
     use std::net::{Shutdown, TcpListener, TcpStream};
     use std::sync::mpsc;
 
-    let Some(root) = fixture_profile(AUTO_RECONNECT_TEST) else {
+    let Some(root) = fixture_profile(test) else {
         return;
     };
     let peer = OpenSshFixture::new();
@@ -74,38 +99,34 @@ fn openssh_transport_loss_reconnects_the_same_pane() {
     let host_key = HostKey::from_openssh(host_key.trim()).unwrap();
     trust_store().unwrap().remember(&host, &host_key).unwrap();
 
-    let mut store = Store::open(crate::profile::connections_path().unwrap()).unwrap();
-    let connection = store
-        .save(Connection {
-            id: 0,
-            name: "Transport loss fixture".into(),
-            tag: String::new(),
-            login: SavedLogin {
-                preferences: Default::default(),
-                endpoint,
-                auth: Auth::KeyFile {
-                    path: client,
-                    passphrase: None,
-                },
-                keyboard_interactive: false,
+    let connection = Connection {
+        id: 0,
+        name: "Transport loss fixture".into(),
+        tag: String::new(),
+        login: SavedLogin {
+            preferences: Default::default(),
+            endpoint: endpoint.clone(),
+            auth: Auth::KeyFile {
+                path: client.clone(),
+                passphrase: None,
             },
-            jump: None,
-            emulation: PROFILE.term_name().into(),
-            tunnels: Vec::new(),
-            incognito: false,
-            isolation: IsolationLevel::None,
-            inherit_isolation: true,
-            startup: Default::default(),
-            logging: Default::default(),
-            terminal_effect: None,
-            command_timestamps: None,
-            tab_color: None,
-            paste_warning: None,
-            window_geometry: None,
-            terminal: Default::default(),
-        })
-        .unwrap();
-    let saved = store.get(connection).unwrap().clone();
+            keyboard_interactive: false,
+        },
+        jump: None,
+        emulation: PROFILE.term_name().into(),
+        tunnels: Vec::new(),
+        incognito: false,
+        isolation: IsolationLevel::None,
+        inherit_isolation: true,
+        startup: Default::default(),
+        logging: Default::default(),
+        terminal_effect: None,
+        command_timestamps: None,
+        tab_color: None,
+        paste_warning: None,
+        window_geometry: None,
+        terminal: Default::default(),
+    };
     let relay = || {
         let listener = listener.try_clone().unwrap();
         let upstream = upstream.clone();
@@ -153,12 +174,44 @@ fn openssh_transport_loss_reconnects_the_same_pane() {
     let force_shell = format!("PermitUserRC no\nForceCommand /bin/sh '{shell}'\n");
     let mut workspace = Workspace::default();
     let (owner, _) = workspace.open_window(false);
-
     let first = peer.serve_with_extra("host", &force_shell);
     let (first_relay, first_sockets) = relay();
-    let _ = workspace.show_saved_ssh(owner, saved, false);
-    let launch = workspace.connect_ssh(owner);
-    finish_wire_attempt(&mut workspace, owner, launch, IsolationLevel::None);
+    let (launch, isolation) = match origin {
+        ReconnectOrigin::Saved => {
+            let mut store = Store::open(crate::profile::connections_path().unwrap()).unwrap();
+            let id = store.save(connection).unwrap();
+            let _ = workspace.show_saved_ssh(owner, store.get(id).unwrap().clone(), false);
+            (workspace.connect_ssh(owner), IsolationLevel::None)
+        }
+        ReconnectOrigin::Quick => {
+            let mut form = SshDialog::with_target(PROFILE, &endpoint, None);
+            for edit in [
+                LoginMessage::Authentication(ssh_dialog::Method::PrivateKey),
+                LoginMessage::KeyFile(client.to_str().unwrap().into()),
+            ] {
+                form.update(ssh_dialog::Message::Target(edit));
+            }
+            (
+                workspace.start_quick_ssh(owner, form, QuickLaunch::default()),
+                IsolationLevel::None,
+            )
+        }
+        ReconnectOrigin::Teamwork => {
+            let catalog = catalog(peer.directory(), &endpoint);
+            let path = crate::profile::connections_path().unwrap();
+            let mut store = Store::open(path.clone()).unwrap();
+            let folder = store.create_group(None, "Fixtures").unwrap();
+            store
+                .set_group_isolation(&folder, None, Some(IsolationLevel::Process))
+                .unwrap();
+            let selection = TeamworkSelection::new(catalog.entries().next().unwrap(), path);
+            workspace.set_teamwork_catalog_for_test(catalog);
+            let _ = workspace.show_teamwork_ssh(owner, selection, false);
+            enter_teamwork_key(&mut workspace, owner, &client);
+            (workspace.connect_ssh(owner), IsolationLevel::Process)
+        }
+    };
+    finish_wire_attempt(&mut workspace, owner, launch, isolation);
     let tab = workspace.windows[&owner].tab().unwrap();
     let tab_id = tab.id;
     let pane = tab.focused;
@@ -198,7 +251,7 @@ fn openssh_transport_loss_reconnects_the_same_pane() {
         workspace.windows[&owner].tab().unwrap().grid.get(pane),
         Some(&source)
     );
-    finish_wire_attempt(&mut workspace, owner, launch, IsolationLevel::None);
+    finish_wire_attempt(&mut workspace, owner, launch, isolation);
     if let Some(candidate) = workspace.pending_reconnects.keys().next().copied() {
         workspace.wait_for_test_reconnect(candidate);
     }
@@ -212,6 +265,20 @@ fn openssh_transport_loss_reconnects_the_same_pane() {
         &workspace.sessions[&replacement].session,
         "automatic-reconnect-ready",
     );
+    let route = workspace.sessions[&replacement]
+        .ssh_reconnect_route
+        .as_ref()
+        .unwrap();
+    assert!(route.is_current(&workspace));
+    if matches!(origin, ReconnectOrigin::Teamwork) {
+        assert!(workspace.sessions[&replacement].teamwork_ssh.is_some());
+        workspace.set_teamwork_catalog_for_test(teamwork::Catalog::default());
+        let route = workspace.sessions[&replacement]
+            .ssh_reconnect_route
+            .as_ref()
+            .unwrap();
+        assert!(!route.is_current(&workspace));
+    }
     let (client, server) = second_sockets.recv_timeout(Duration::from_secs(2)).unwrap();
     let _ = client.shutdown(Shutdown::Both);
     let _ = server.shutdown(Shutdown::Both);

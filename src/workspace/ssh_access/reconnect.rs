@@ -102,11 +102,11 @@ impl Workspace {
         let saved_id = ssh.saved_id();
         let pane_profile = pane.frame.screen.profile;
         let mut floor = ssh.isolation.max(self.clipboard.policy.minimum_isolation);
-        let saved = if transport_loss {
-            let Some(route) = &pane.ssh_reconnect_route else {
+        let loss_route = if transport_loss {
+            let Some(route) = pane.ssh_reconnect_route.as_deref() else {
                 return Task::none();
             };
-            if !route.is_current() {
+            if !route.is_current(self) {
                 self.notice(
                     owner,
                     "SSH connection settings or trusted keys changed. Reconnect to review them."
@@ -114,7 +114,12 @@ impl Workspace {
                 );
                 return Task::none();
             }
-            Ok(Some(route.saved.clone()))
+            Some(route)
+        } else {
+            None
+        };
+        let saved = if let Some(route) = loss_route {
+            Ok(route.saved())
         } else if project {
             SavedSshProfile::from_project(ssh)
         } else {
@@ -143,7 +148,10 @@ impl Workspace {
                 return Task::none();
             }
         };
-        let form = if let Some(saved) = &saved {
+        let form = if let Some(form) = loss_route.and_then(|route| route.form(pane_profile, floor))
+        {
+            form
+        } else if let Some(saved) = &saved {
             if saved.connection.incognito && !incognito {
                 self.notice(
                     owner,
@@ -196,7 +204,7 @@ impl Workspace {
             return Task::none();
         }
 
-        let ready = saved.is_some() && form.can_connect();
+        let ready = (saved.is_some() || transport_loss) && form.can_connect();
         if automatic
             && (!ready
                 || saved.as_ref().is_some_and(|saved| {
@@ -226,7 +234,11 @@ impl Workspace {
             return Task::none();
         }
         let saved_id = saved.as_ref().map(|saved| saved.connection.id);
+        let mut teamwork = loss_route.and_then(super::ReconnectRoute::teamwork);
         let revision = self.allocate();
+        if let Some(teamwork) = &mut teamwork {
+            teamwork.form_revision = revision;
+        }
         let key = Some(FormKey::Reconnect(revision));
         let focus = form
             .focus()
@@ -249,7 +261,7 @@ impl Workspace {
                 transport_loss,
             }),
             control: None,
-            teamwork: None,
+            teamwork,
             sftp: false,
             saved: saved_id,
             incognito,
@@ -353,7 +365,7 @@ impl Workspace {
                     .sessions
                     .get(&reconnect.target.source)
                     .and_then(|pane| pane.ssh_reconnect_route.as_ref())
-                    .is_none_or(|route| !route.is_current()))
+                    .is_none_or(|route| !route.is_current(self)))
         {
             Some("Automatic SSH reconnect stopped. Reconnect to review the connection.")
         } else if self.reconnect_sftp_busy(reconnect.target.source) {

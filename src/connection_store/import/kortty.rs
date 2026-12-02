@@ -700,8 +700,13 @@ pub(super) fn connection(
     if let Some(encoding) = raw_scalar(node, "encoding")? {
         connection.terminal.encoding = TextEncoding::from_name(encoding.trim());
     }
-    let timeout = number(node, "connectionTimeoutSeconds")?.unwrap_or(connection.startup.seconds());
-    let attempts = number(node, "retryCount")?.unwrap_or(connection.startup.attempts());
+    // Both Java XML schema versions use the ServerConnection defaults.
+    let timeout = number(node, "connectionTimeoutSeconds")?.unwrap_or(15);
+    let attempts = number::<i32>(node, "retryCount")?
+        .filter(|&attempts| attempts > 0)
+        .unwrap_or(4);
+    let attempts = u8::try_from(attempts)
+        .map_err(|_| invalid("invalid attempt count in kortty connection XML"))?;
     connection.startup =
         ConnectOptions::new(timeout, attempts)?.with_keepalive(ssh_keepalive(node)?);
     let log_config = logging(node, supports_own_settings);

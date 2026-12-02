@@ -211,6 +211,7 @@ pub(super) struct PendingSsh {
     stage: Stage,
 }
 
+#[derive(Clone)]
 pub(super) struct TeamworkLaunch {
     selection: TeamworkSelection,
     route: SshTarget,
@@ -2046,6 +2047,7 @@ impl Workspace {
         let shared_keepalive = teamwork
             .as_ref()
             .and_then(|shared| shared.selection.connection.startup.keepalive());
+        let interactive_login = control.is_none();
         *retry = Some(RetryLogin::new(
             &request,
             chosen_vault.clone(),
@@ -2122,12 +2124,25 @@ impl Workspace {
             return refresh;
         }
         let current = current.filter(|connection| target.matches(connection));
-        let keepalive = current
-            .as_ref()
-            .and_then(|connection| connection.startup.keepalive())
+        let previous_route = self
+            .loss_ssh_target(window)
+            .and_then(|connect| self.sessions.get(&connect.source))
+            .and_then(|pane| pane.ssh_reconnect_route.as_deref());
+        let keepalive = previous_route
+            .and_then(ReconnectRoute::keepalive)
+            .or_else(|| {
+                current
+                    .as_ref()
+                    .and_then(|connection| connection.startup.keepalive())
+            })
             .or(shared_keepalive)
             .unwrap_or_else(|| self.window_settings.ssh_keepalive());
         request.options = request.options.with_keepalive(Some(keepalive));
+        let credentials_match = previous_route
+            .and_then(|route| route.matches_replay(&request))
+            .unwrap_or_else(|| {
+                saved_credentials_match(&request, current.as_ref(), chosen_vault.as_ref())
+            });
         let connection_group = connection_group.filter(|_| current.is_some());
         if current.is_some() {
             target.saved = saved;
@@ -2161,7 +2176,7 @@ impl Workspace {
             // Keep that intent even if a changed credential requires a new form.
             pending.incognito = true;
         }
-        if !saved_credentials_match(&request, current.as_ref(), chosen_vault.as_ref()) {
+        if !credentials_match {
             target.saved = None;
             return self.reopen_ssh_form(
                 window,
@@ -2171,10 +2186,20 @@ impl Workspace {
                     .into(),
             );
         }
-        let reconnect_route = current
-            .as_ref()
-            .filter(|_| !sftp)
-            .and_then(|saved| ReconnectRoute::capture(&target, saved, &request));
+        let reconnect_route = if sftp || (!interactive_login && current.is_none()) {
+            None
+        } else {
+            let teamwork = self
+                .pending_ssh(window)
+                .and_then(|pending| pending.teamwork.as_ref());
+            ReconnectRoute::capture(
+                &target,
+                current.as_ref(),
+                &request,
+                teamwork,
+                log_config.clone(),
+            )
+        };
         if let Some(retry) = self
             .pending_ssh_mut(window)
             .and_then(|pending| pending.retry.as_mut())
@@ -2343,7 +2368,7 @@ impl Workspace {
                 .sessions
                 .get(&reconnect.source)
                 .and_then(|pane| pane.ssh_reconnect_route.as_ref())
-                .filter(|route| route.is_current())
+                .filter(|route| route.is_current(self))
                 .and_then(|route| route.trust());
             if trust.is_none() {
                 let task = self.cancel_ssh_login(window);
@@ -2788,7 +2813,7 @@ impl Workspace {
                     .and_then(|pending| pending.retry.as_mut()?.reconnect_route.take())
                     .filter(|route| {
                         route.matches_terminal_key(&target, ssh.verified_host_key())
-                            && route.is_current()
+                            && route.is_current(self)
                     });
                 let slot = if let Some(old) = replace {
                     let located = if control {

@@ -615,6 +615,18 @@ impl SshDialog {
         }
     }
 
+    pub(crate) fn for_reusable_login(
+        profile: TerminalProfile,
+        target: &SavedLogin,
+        jump: Option<&SavedLogin>,
+    ) -> Self {
+        let mut form =
+            Self::with_target(profile, &target.endpoint, jump.map(|login| &login.endpoint));
+        form.target = LoginForm::for_saved(target);
+        form.jump = jump.map(LoginForm::for_saved);
+        form.with_fixed_route()
+    }
+
     pub(crate) fn with_fixed_route(mut self) -> Self {
         self.target.identity_locked = true;
         if let Some(jump) = &mut self.jump {

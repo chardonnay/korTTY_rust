@@ -1,30 +1,106 @@
 use std::time::{Duration, Instant};
 
 use iced::{Task, window};
-use kortty_ssh::{Endpoint, HostKey, TrustStore};
+use kortty_ssh::{ConnectOptions, Endpoint, HostKey, TrustStore};
+use kortty_terminal::TerminalProfile;
 
-use super::{KeySnapshots, SavedSshProfile, SshTarget, Stage, Workspace, WorkspaceMessage};
-use crate::connection_store::{ActiveAuth, Connection};
+use super::{
+    KeySnapshots, SavedSshProfile, SshTarget, Stage, TeamworkLaunch, Workspace, WorkspaceMessage,
+};
+use crate::connection_store::{ActiveAuth, Auth, Connection, SavedLogin};
 use crate::session::{SessionId, Status};
+use crate::session_security::IsolationLevel;
 use crate::ssh_connection::trust_store;
-use crate::ssh_dialog::{Authentication, LoginRequest, Request};
+use crate::ssh_dialog::{Authentication, LoginRequest, Request, SshDialog};
+use crate::terminal_logging;
 use crate::workspace::reconnect::ReconnectTarget;
 
 const RETRY_SECONDS: [u64; 6] = [3, 5, 10, 20, 30, 60];
 
 #[derive(Clone)]
 pub(in crate::workspace) struct ReconnectRoute {
-    pub(super) saved: SavedSshProfile,
+    origin: Origin,
     endpoints: Vec<Endpoint>,
     pins: Vec<(Endpoint, HostKey)>,
     pub(super) keys: KeySnapshots,
 }
 
+#[derive(Clone)]
+enum Origin {
+    Saved(Box<SavedSshProfile>),
+    Quick(ReusableLogin),
+    Teamwork(ReusableLogin, Box<TeamworkLaunch>),
+}
+
+#[derive(Clone)]
+struct ReusableLogin {
+    target: SavedLogin,
+    jump: Option<SavedLogin>,
+    startup: ConnectOptions,
+    logging: terminal_logging::Config,
+}
+
+impl ReusableLogin {
+    fn login(request: &LoginRequest) -> Option<SavedLogin> {
+        let auth = match &request.auth {
+            Authentication::PrivateKey(path) => Auth::KeyFile {
+                path: path.clone(),
+                passphrase: None,
+            },
+            Authentication::VaultKey(path, id) => Auth::KeyFile {
+                path: path.clone(),
+                passphrase: Some(id.clone()),
+            },
+            Authentication::VaultPassword(id) => Auth::VaultPassword(id.clone()),
+            Authentication::StoredKey { id, .. } => Auth::StoredKey(*id),
+            _ => return None,
+        };
+        Some(SavedLogin {
+            endpoint: request.endpoint.clone(),
+            auth,
+            keyboard_interactive: request.keyboard_interactive,
+            preferences: Default::default(),
+        })
+    }
+
+    fn capture(request: &Request, logging: terminal_logging::Config) -> Option<Self> {
+        let jump = match request.jump.as_ref() {
+            Some(jump) => Some(Self::login(jump)?),
+            None => None,
+        };
+        Some(Self {
+            target: Self::login(&request.target)?,
+            jump,
+            startup: request.options,
+            logging,
+        })
+    }
+
+    fn form(&self, profile: TerminalProfile, floor: IsolationLevel) -> SshDialog {
+        let mut form = SshDialog::for_reusable_login(profile, &self.target, self.jump.as_ref())
+            .with_startup(self.startup)
+            .with_isolation(floor, floor);
+        form.set_logging(self.logging.clone());
+        form
+    }
+
+    fn matches_request(&self, request: &Request) -> bool {
+        Self::login(&request.target).as_ref() == Some(&self.target)
+            && match (&request.jump, &self.jump) {
+                (Some(actual), Some(expected)) => Self::login(actual).as_ref() == Some(expected),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
 impl ReconnectRoute {
     pub(super) fn capture(
         target: &SshTarget,
-        connection: &Connection,
+        connection: Option<&Connection>,
         request: &Request,
+        teamwork: Option<&TeamworkLaunch>,
+        logging: terminal_logging::Config,
     ) -> Option<Self> {
         fn same_login(request: &LoginRequest, login: &crate::connection_store::SavedLogin) -> bool {
             if request.endpoint != login.endpoint {
@@ -55,16 +131,30 @@ impl ReconnectRoute {
             }
         }
 
-        if target.saved_id() != Some(connection.id)
-            || !same_login(&request.target, &connection.login)
-            || match (&request.jump, &connection.jump) {
-                (None, None) => false,
-                (Some(request), Some(saved)) => !same_login(request, saved),
-                _ => true,
+        let origin = if let Some(connection) = connection {
+            if target.saved_id() != Some(connection.id)
+                || !same_login(&request.target, &connection.login)
+                || match (&request.jump, &connection.jump) {
+                    (None, None) => false,
+                    (Some(request), Some(saved)) => !same_login(request, saved),
+                    _ => true,
+                }
+            {
+                return None;
             }
-        {
-            return None;
-        }
+            Origin::Saved(Box::new(
+                SavedSshProfile::snapshot(connection.clone()).ok()?,
+            ))
+        } else if let Some(teamwork) = teamwork {
+            let mut teamwork = teamwork.clone();
+            teamwork.route = target.clone();
+            Origin::Teamwork(
+                ReusableLogin::capture(request, logging)?,
+                Box::new(teamwork),
+            )
+        } else {
+            Origin::Quick(ReusableLogin::capture(request, logging)?)
+        };
         let mut endpoints = std::iter::once(&request.target)
             .chain(request.jump.iter())
             .map(|login| Endpoint::new(&login.endpoint.host, login.endpoint.port))
@@ -77,7 +167,7 @@ impl ReconnectRoute {
             return None;
         }
         Some(Self {
-            saved: SavedSshProfile::snapshot(connection.clone()).ok()?,
+            origin,
             endpoints,
             pins,
             keys: KeySnapshots::default(),
@@ -86,6 +176,45 @@ impl ReconnectRoute {
 
     pub(super) fn trust(&self) -> Option<TrustStore> {
         TrustStore::from_pins(self.pins.clone()).ok()
+    }
+
+    pub(super) fn saved(&self) -> Option<SavedSshProfile> {
+        match &self.origin {
+            Origin::Saved(saved) => Some(saved.as_ref().clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn teamwork(&self) -> Option<TeamworkLaunch> {
+        match &self.origin {
+            Origin::Teamwork(_, teamwork) => Some(teamwork.as_ref().clone()),
+            _ => None,
+        }
+    }
+
+    fn reusable_login(&self) -> Option<&ReusableLogin> {
+        match &self.origin {
+            Origin::Quick(login) | Origin::Teamwork(login, _) => Some(login),
+            Origin::Saved(_) => None,
+        }
+    }
+
+    pub(super) fn form(
+        &self,
+        profile: TerminalProfile,
+        floor: IsolationLevel,
+    ) -> Option<SshDialog> {
+        self.reusable_login()
+            .map(|login| login.form(profile, floor))
+    }
+
+    pub(super) fn keepalive(&self) -> Option<kortty_ssh::KeepAlive> {
+        self.reusable_login()?.startup.keepalive()
+    }
+
+    pub(super) fn matches_replay(&self, request: &Request) -> Option<bool> {
+        self.reusable_login()
+            .map(|login| login.matches_request(request))
     }
 
     pub(super) fn matches_terminal_key(&self, target: &SshTarget, key: Option<&HostKey>) -> bool {
@@ -99,8 +228,15 @@ impl ReconnectRoute {
             })
     }
 
-    pub(in crate::workspace) fn is_current(&self) -> bool {
-        self.saved.is_current()
+    pub(in crate::workspace) fn is_current(&self, workspace: &Workspace) -> bool {
+        let origin_current = match &self.origin {
+            Origin::Saved(saved) => saved.is_current(),
+            Origin::Quick(_) => true,
+            Origin::Teamwork(_, launch) => launch
+                .reconnect_stale_reason(workspace, &launch.route)
+                .is_none(),
+        };
+        origin_current
             && self.keys.is_current()
             && trust_store()
                 .and_then(|store| store.selected_pins(&self.endpoints))
@@ -306,6 +442,75 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ssh_dialog::{LoginTarget, Password};
+
+    fn two_hop_request() -> Request {
+        Request {
+            target: LoginRequest {
+                endpoint: LoginTarget {
+                    host: "target.example".into(),
+                    port: 2222,
+                    username: "operator".into(),
+                },
+                auth: Authentication::VaultKey(
+                    std::env::temp_dir().join("target-key"),
+                    "passphrase".into(),
+                ),
+                keyboard_interactive: true,
+            },
+            jump: Some(LoginRequest {
+                endpoint: LoginTarget {
+                    host: "jump.example".into(),
+                    port: 22,
+                    username: "bastion".into(),
+                },
+                auth: Authentication::VaultPassword("jump-password".into()),
+                keyboard_interactive: false,
+            }),
+            profile: TerminalProfile::Xterm,
+            isolation: IsolationLevel::Process,
+            options: ConnectOptions::new(15, 4).unwrap(),
+        }
+    }
+
+    #[test]
+    fn reusable_login_rebuilds_both_hops_and_checks_the_same_references() {
+        let request = two_hop_request();
+        let login = ReusableLogin::capture(&request, Default::default()).unwrap();
+        let mut form = login.form(request.profile, request.isolation);
+        assert!(form.can_connect());
+        let mut replay = form.take_request().unwrap();
+        assert!(login.matches_request(&replay));
+        assert_eq!(replay.options, request.options);
+        assert_eq!(replay.isolation, request.isolation);
+        replay.jump.as_mut().unwrap().endpoint.username = "other".into();
+        assert!(!login.matches_request(&replay));
+        replay.jump = two_hop_request().jump;
+        replay.target.auth =
+            Authentication::VaultKey(std::env::temp_dir().join("other-key"), "passphrase".into());
+        assert!(!login.matches_request(&replay));
+    }
+
+    #[test]
+    fn reusable_login_requires_reusable_credentials_at_both_hops() {
+        let mut request = two_hop_request();
+        request.target.auth = Authentication::KeyboardInteractive;
+        assert!(ReusableLogin::capture(&request, Default::default()).is_none());
+        request.target.auth = Authentication::StoredKey {
+            id: 17,
+            explicit: true,
+        };
+        assert!(ReusableLogin::capture(&request, Default::default()).is_some());
+        request.jump.as_mut().unwrap().auth =
+            Authentication::Password(Password::new("one-off".into()));
+        assert!(ReusableLogin::capture(&request, Default::default()).is_none());
+        request.jump = None;
+        request.target.auth = Authentication::KeyWithPassphrase(
+            std::env::temp_dir().join("key"),
+            Password::new("one-off".into()),
+        );
+        assert!(ReusableLogin::capture(&request, Default::default()).is_none());
+    }
 
     #[test]
     fn reconnect_backoff_starts_at_three_seconds_and_caps_at_one_minute() {
