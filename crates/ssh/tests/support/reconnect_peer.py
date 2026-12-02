@@ -1,7 +1,8 @@
 """Run two private OpenSSH fixtures for the forwarded transport-loss test.
 
-The caller supplies distinct target-client.pub and jump-client.pub keys in
-a private scratch directory under its home. The script prints the route
+Use --prepare-client-keys on a Unix test host to prepare both plain and
+protected keys. Send only the .pub files to the OpenSSH peer. Keep the
+private keys with the client fixture. The OpenSSH peer prints the route
 JSON when both listeners are ready and runs until its caller stops it.
 """
 
@@ -11,6 +12,7 @@ import ipaddress
 import json
 from pathlib import Path
 import selectors
+import shutil
 import signal
 import socket
 import subprocess
@@ -31,13 +33,42 @@ def stop(_signal, _frame):
     raise KeyboardInterrupt
 
 
+def prepare_client_keys(directory):
+    roles = ("target", "jump")
+    for role in roles:
+        for suffix in ("client", "client.pub", "protected"):
+            path = directory / f"{role}-{suffix}"
+            if path.exists() or path.is_symlink():
+                raise FileExistsError(path)
+    for role in roles:
+        key = directory / f"{role}-client"
+        protected = directory / f"{role}-protected"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+        shutil.copy(key, protected)
+        subprocess.run(
+            ["ssh-keygen", "-q", "-p", "-P", "", "-N", f"ssh reconnect fixture {role} key",
+             "-f", protected],
+            check=True,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("listen_address", type=ipaddress.IPv4Address)
+    parser.add_argument("listen_address", type=ipaddress.IPv4Address, nargs="?")
+    parser.add_argument("--prepare-client-keys", action="store_true")
     args = parser.parse_args()
     directory = args.directory.resolve(strict=True)
-    if not directory.is_relative_to(Path.home().resolve()) or directory.stat().st_mode & 0o077:
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError("use a private fixture directory")
+    if args.prepare_client_keys:
+        if args.listen_address is not None:
+            parser.error("--prepare-client-keys does not listen for SSH connections")
+        prepare_client_keys(directory)
+        return
+    if args.listen_address is None:
+        parser.error("supply the private SSH listen address")
+    if not directory.is_relative_to(Path.home().resolve()):
         raise ValueError("use a private directory under the fixture user's home")
     if not (args.listen_address.is_private or args.listen_address.is_loopback):
         raise ValueError("use a private or loopback address")

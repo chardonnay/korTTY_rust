@@ -1,6 +1,7 @@
 use std::fs;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -190,10 +191,16 @@ fn openssh_transport_loss_rechecks_sign_in() {
     };
     let (route, keys) = external_route();
     crate::private_files::Directory::open(&root, true).unwrap();
-    let target_key = root.join("protected-target");
-    let jump_key = root.join("protected-jump");
-    protect_key(&keys.join("target-client"), &target_key, TARGET_PASSPHRASE);
-    protect_key(&keys.join("jump-client"), &jump_key, JUMP_PASSPHRASE);
+    #[cfg(unix)]
+    let (target_key, jump_key) = {
+        let target = root.join("protected-target");
+        let jump = root.join("protected-jump");
+        protect_key(&keys.join("target-client"), &target, TARGET_PASSPHRASE);
+        protect_key(&keys.join("jump-client"), &jump, JUMP_PASSPHRASE);
+        (target, jump)
+    };
+    #[cfg(windows)]
+    let (target_key, jump_key) = (keys.join("target-protected"), keys.join("jump-protected"));
 
     for (origin, recovery) in [
         (ReconnectOrigin::Saved, Recovery::Vault),
@@ -219,6 +226,7 @@ fn openssh_transport_loss_rechecks_sign_in() {
     );
 }
 
+#[cfg(unix)]
 fn protect_key(source: &Path, destination: &Path, passphrase: &str) {
     fs::copy(source, destination).unwrap();
     let result = Command::new("ssh-keygen")
