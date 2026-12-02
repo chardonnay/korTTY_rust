@@ -39013,3 +39013,25 @@ The pinned Java core passed 323 tests with the HP fixture class. Apple
 Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 Rust terminal
 tests and strict Clippy for the terminal crate and its test targets.
 [Java core](target/verification/hp-ansi-parameters/java.log) · [Apple Silicon](target/verification/hp-ansi-parameters/macos.log) · [Fedora ARM64](target/verification/hp-ansi-parameters/fedora.log) · [Windows ARM64](target/verification/hp-ansi-parameters/windows.log)
+
+## December 2 HP 700/92 ANSI parser and status replies
+
+The pinned SithTermFX ANSI parser accepts a question mark anywhere in
+the parameter list. Only private mode changes use the marker. Ordinary
+device and cursor status replies still return their normal bytes. A
+parameter above Java's signed 32-bit range defaults to zero. Rust
+preserves its HP native numeric range and ANSI sequence length limit.
+
+The 14 captures cover leading and infix markers, repeated markers,
+private mode changes, leading zeros, valid large values and overflow.
+They compare visible text, cursor position and visibility, and the
+exact reply bytes. The old Rust parser omitted both replies in the
+prefixed status case. The new parser matches every capture with whole
+input, seven-byte chunks and single-byte reads.
+[Pinned capture](crates/terminal/tests/fixtures/hp/hp70092-ansi-parser.after.txt) · [Failing baseline](target/verification/hp-ansi-parser/baseline.log)
+
+The pinned Java core passed 324 tests. Apple Silicon, Fedora ARM64 and
+Windows ARM64 each passed all 304 Rust terminal tests and strict Clippy
+for the terminal crate and its test targets. Both guests removed their
+private source and development caches.
+[Java core](target/verification/hp-ansi-parser/java.log) · [Apple Silicon](target/verification/hp-ansi-parser/macos.log) · [Fedora ARM64](target/verification/hp-ansi-parser/fedora.log) · [Windows ARM64](target/verification/hp-ansi-parser/windows.log)

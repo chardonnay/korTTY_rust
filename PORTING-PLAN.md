@@ -54,6 +54,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Keyboard Settings table | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 155 Settings tests and strict application Clippy. The Mac compared the Normal and Primer Light table layouts with the tagged Java captures. Fedora X11, Wayland and Windows verified compact selection, recording and Save. Windows reopened Quick Connect with F7 after a fresh application launch. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table) |
 | December 2, Keyboard Settings at 160% scale | The 620 × 450 Apple Silicon client retained visible rows below the table header. It verified a fixed header while scrolling the list, scrolled the page to the editor and saved a shortcut removal. [Scaled Keyboard verification](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) |
 | December 2, HP 700/92 ANSI parameter limit | The ANSI parser executes the first 16 parameters and consumes the remainder, matching the pinned Java core. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 terminal tests and strict terminal Clippy. [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters) |
+| December 2, HP 700/92 ANSI parsing and status replies | The parser accepts question marks throughout the parameter list and uses them only for private mode changes. It defaults parameters above the signed 32-bit range to zero. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 304 terminal tests and strict terminal Clippy. [HP ANSI parser verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parser-and-status-replies) |
 
 The common runtime code at `321899a7f1d0` passed functional workspace
 checks on Apple Silicon, Windows ARM64 and Fedora ARM64. The Fedora
@@ -8691,6 +8692,13 @@ parameters and with omitted values beyond the limit. The parser executes
 the retained prefix and consumes the tail. The fixture checks the bold and
 foreground attributes, the following reset and the cursor position reply.
 [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters)
+
+A second follow-up matches the pinned parser's numeric range and use of
+the question mark. It preserves the first-parameter rule for private
+mode changes and verifies that status requests get their normal replies.
+The fixture also checks absolute addressing and the overflow defaults
+for movement and erasure.
+[HP ANSI parser verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parser-and-status-replies)
 
 #### Wyse and TeleVideo grid resize
 

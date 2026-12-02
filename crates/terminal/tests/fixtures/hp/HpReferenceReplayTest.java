@@ -80,6 +80,27 @@ class HpReferenceReplayTest {
     }
 
     @Test
+    void hp70092AnsiParsesParametersAndAddresses() throws IOException {
+        var fixtures = Path.of(System.getProperty("hp.reference.fixtures"));
+        var expected = fixtures.resolve("hp70092-ansi-parser.after.txt");
+        var capture = new StringBuilder();
+        for (String stream : Files.readAllLines(fixtures.resolve("hp70092-ansi-parser.tsv"))) {
+            var fields = stream.split("\\t", 2);
+            var input = new StringBuilder("\033)ABCD");
+            for (var command : fields[1].split(",")) {
+                input.append("\033[").append(command);
+            }
+            var replay = replay(EmulationType.HP700_92, input.toString());
+            capture.append(fields[0]).append(" visible=").append(replay.display().cursorVisible)
+                    .append(' ').append(captureCursor(replay)).append('\n');
+        }
+        if (Boolean.getBoolean("hp.reference.record")) {
+            Files.writeString(expected, capture);
+        }
+        assertEquals(Files.readString(expected).replace("\r\n", "\n"), capture.toString());
+    }
+
+    @Test
     void modifiedArrowsUseThePlatformBindingsOnBothProfiles() throws IOException {
         var fixtures = Path.of(System.getProperty("hp.reference.fixtures"));
         var streams = Files.readAllLines(fixtures.resolve("hp-modified-arrows.tsv"));

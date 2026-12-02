@@ -96,25 +96,45 @@ fn hp70092_ansi_private_modes_use_the_first_parameter() {
             input.extend_from_slice(command.as_bytes());
         }
         input.extend_from_slice(b"0123456789abXY\x1b[6n");
-        for chunk_size in [1, 7, input.len()] {
-            let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Hp70092);
-            for chunk in input.chunks(chunk_size) {
-                terminal.advance(chunk);
-            }
-            let screen = terminal.snapshot();
-            let visible = (0..screen.rows)
-                .map(|row| line(&screen, row).trim_end().to_owned())
-                .collect::<Vec<_>>()
-                .join("|");
-            let actual = format!(
-                "{label} visible={} cursor={},{} reply={} screen=[{visible}]",
-                screen.cursor.visible,
-                screen.cursor.row,
-                screen.cursor.column,
-                hex(&terminal.take_responses())
-            );
-            assert_eq!(actual, expected, "chunk size {chunk_size}");
+        assert_hp70092_ansi_capture(label, &input, expected);
+    }
+}
+
+#[test]
+fn hp70092_ansi_parses_parameters_and_addresses() {
+    let streams = include_str!("fixtures/hp/hp70092-ansi-parser.tsv");
+    let expected = include_str!("fixtures/hp/hp70092-ansi-parser.after.txt");
+    assert_eq!(streams.lines().count(), expected.lines().count());
+    for (stream, expected) in streams.lines().zip(expected.lines()) {
+        let (label, commands) = stream.split_once('\t').unwrap();
+        let mut input = b"\x1b)ABCD".to_vec();
+        for command in commands.split(',') {
+            input.extend_from_slice(b"\x1b[");
+            input.extend_from_slice(command.as_bytes());
         }
+        assert_hp70092_ansi_capture(label, &input, expected);
+    }
+}
+
+fn assert_hp70092_ansi_capture(label: &str, input: &[u8], expected: &str) {
+    for chunk_size in [1, 7, input.len()] {
+        let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Hp70092);
+        for chunk in input.chunks(chunk_size) {
+            terminal.advance(chunk);
+        }
+        let screen = terminal.snapshot();
+        let visible = (0..screen.rows)
+            .map(|row| line(&screen, row).trim_end().to_owned())
+            .collect::<Vec<_>>()
+            .join("|");
+        let actual = format!(
+            "{label} visible={} cursor={},{} reply={} screen=[{visible}]",
+            screen.cursor.visible,
+            screen.cursor.row,
+            screen.cursor.column,
+            hex(&terminal.take_responses())
+        );
+        assert_eq!(actual, expected, "{label}, chunk size {chunk_size}");
     }
 }
 

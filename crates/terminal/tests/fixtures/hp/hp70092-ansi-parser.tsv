@@ -1,0 +1,14 @@
+status-prefix	?5n,?6n
+status-infix	5?n,6?n
+mode-infix	2?5l,6n
+repeated-marker	??25l,?25?h,?6n
+wide-mode	?65561l,6n
+wide-column	2;65536H,6n
+max-column	2;2147483647H,6n
+overflow-column	2;2147483648H,6n
+long-overflow	2;184467440737095516176H,6n
+leading-zeros	2;00000000000000000000000002H,6n
+overflow-movement	2147483648C,6n
+overflow-erase	1;2H,2147483648J,6n
+address-above-region	2;3r,1;3H,6n
+address-below-region	2;3r,4;3H,6n
