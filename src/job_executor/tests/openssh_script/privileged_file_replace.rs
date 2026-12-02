@@ -1,6 +1,7 @@
 use kortty_jobs::{DependencyMode, Job, JobGraph, SchedulerStore};
 
 use crate::job_executor::JobAuth;
+use crate::job_executor::remote::sync::preview_with_trust;
 use crate::scheduler_window::{Page, SudoMode, sync};
 
 use super::*;
@@ -365,6 +366,209 @@ fn openssh_recurring_protected_replacement_advances_only_confirmed_receivers() {
 }
 
 #[test]
+#[ignore = "requires the isolated OpenSSH and installed sudo folder helper fixture"]
+fn openssh_recurring_protected_folder_creates_then_merges_the_same_receiver() {
+    let (vault_account, pins, trust) = replacement_fixture();
+    for (mode, user) in [
+        (
+            SudoMode::Vault,
+            vault_account.login.endpoint.username.clone(),
+        ),
+        (
+            SudoMode::Passwordless,
+            std::env::var("KORTTY_SSH_PRIVILEGED_PASSWORDLESS_USER").unwrap(),
+        ),
+    ] {
+        for upload in [true, false] {
+            let profile = Profile::new();
+            let mut account = vault_account.clone();
+            account.id = 0;
+            account.login.endpoint.username = user.clone();
+            let mut connections =
+                Store::open(crate::profile::connections_path_at(&profile.0)).unwrap();
+            account.id = connections.save(account.clone()).unwrap();
+            let reference = ConnectionRef::from(&account);
+            let (direction, kind) = if upload {
+                ("upload", "privileged_tree_upload")
+            } else {
+                ("download", "privileged_tree_download")
+            };
+            let local = profile.0.join("folder");
+            let remote = Path::new("/fixtures").join(format!("{user}-{direction}-progression"));
+            let (source, receiver) = if upload {
+                (&local, &remote)
+            } else {
+                (&remote, &local)
+            };
+            fs::DirBuilder::new().mode(0o700).create(source).unwrap();
+            let original = b"first folder publication";
+            let changed = b"second folder publication";
+            fs::write(source.join("report.txt"), original).unwrap();
+            assert!(!receiver.exists());
+
+            let jobs = profile.0.join("jobs.json");
+            let prepare_id = JobId::new("prepare").unwrap();
+            let id = JobId::new("protected-folder").unwrap();
+            let prepare: SshCommand = serde_json::from_value(json!({
+                "connection": reference, "command": "true"
+            }))
+            .unwrap();
+            let transfer: SshCommand = serde_json::from_value(json!({
+                "connection": reference, "sudo": mode,
+                "remote": { "kind": kind, "direction": direction,
+                    "local": local, "remote": remote,
+                    "standing": { "days": 2, "limits": {
+                        "max_firings": 3, "max_actions": 8, "max_bytes": 1_048_576
+                    }}
+                }
+            }))
+            .unwrap();
+            let graph = JobGraph::new(vec![
+                Job::new(prepare_id.clone(), "Prepare", prepare).unwrap(),
+                Job::new(id.clone(), "Recurring protected folder", transfer)
+                    .unwrap()
+                    .with_enabled(false)
+                    .with_dependencies(DependencyMode::Chain, vec![prepare_id.clone()], None),
+            ])
+            .unwrap();
+            SchedulerStore::open(&jobs)
+                .unwrap()
+                .commit_with_actions(&graph, &[], &[])
+                .unwrap();
+            let reopen = || {
+                let mut runtime = SchedulerWindow::open(jobs.clone()).unwrap();
+                runtime.set_execution_allowed(true);
+                runtime
+            };
+            let credentials = || replacement_credentials(&reference, &account, mode);
+            let mut runtime = reopen();
+            let mut view = runtime.new_view();
+            runtime.update_view(&mut view, Message::Select(id.clone()));
+            runtime.update_view(&mut view, Message::Page(Page::Action));
+            let request = runtime.begin_sync_review(&mut view).unwrap();
+            let ticket = request.ticket.clone();
+            let pinned = trust.clone();
+            let preview = preview_with_trust(request, credentials(), move || Ok(pinned))
+                .recv_blocking()
+                .unwrap_or_else(|error| panic!("Preview worker stopped: {error}"))
+                .unwrap_or_else(|error| panic!("{direction} {mode:?} review: {error}"));
+            assert!(preview.standing_roots.is_some() && !receiver.exists());
+            runtime.update_view(
+                &mut view,
+                Message::SyncPreviewed(ticket, Ok(Arc::new(preview))),
+            );
+            let review = view.transfer_review_id().unwrap();
+            runtime.update_view(&mut view, Message::TransferReviewDecision(review, true));
+            runtime.update_view(&mut view, Message::Enabled(true));
+            runtime.update_view(&mut view, Message::Save);
+            let stored: serde_json::Value =
+                serde_json::from_slice(&fs::read(&jobs).unwrap()).unwrap();
+            assert!(
+                stored["definitions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|job| { job["id"] == id.as_str() && job["enabled"] == true })
+            );
+            drop(runtime);
+
+            let fire = |runtime: &mut SchedulerWindow| {
+                let mut view = runtime.new_view();
+                runtime.update_view(&mut view, Message::Select(prepare_id.clone()));
+                let predecessor = runtime
+                    .update_view(&mut view, Message::Run(false))
+                    .pop()
+                    .unwrap();
+                let request = runtime
+                    .update_runtime(Message::Finished(Completion::from_result(
+                        predecessor.id,
+                        Ok(0),
+                    )))
+                    .pop()
+                    .expect("the predecessor starts the approved folder transfer");
+                assert_eq!(
+                    (request.job.clone(), request.trigger),
+                    (id.clone(), RunTrigger::Dependency)
+                );
+                let mut policy = ExecutionPolicy::unrestricted(true);
+                policy.sync = Some(
+                    runtime
+                        .sync_run_context(&request)
+                        .expect("approved folder firing"),
+                );
+                let completion = run(
+                    &request,
+                    None,
+                    None,
+                    &policy,
+                    Ok(Some(credentials())),
+                    Ok(None),
+                    || Ok(trust.clone()),
+                );
+                let outcome = completion.outcome;
+                let detail = completion.detail.clone();
+                runtime.update_runtime(Message::Finished(completion));
+                (outcome, detail)
+            };
+            let mut runtime = reopen();
+            let (outcome, detail) = fire(&mut runtime);
+            assert_eq!(
+                outcome,
+                RunOutcome::Success,
+                "{direction} {mode:?} creation: {detail:?}"
+            );
+            assert_eq!(fs::read(receiver.join("report.txt")).unwrap(), original);
+            let receiver_inode = fs::metadata(receiver).unwrap().ino();
+            assert_eq!(fs::metadata(receiver).unwrap().mode() & 0o7777, 0o700);
+            drop(runtime);
+
+            fs::write(source.join("report.txt"), changed).unwrap();
+            fs::write(source.join("added.txt"), b"new file").unwrap();
+            let mut runtime = reopen();
+            let (outcome, detail) = fire(&mut runtime);
+            assert_eq!(
+                outcome,
+                RunOutcome::Success,
+                "{direction} {mode:?} merge: {detail:?}"
+            );
+            assert_eq!(fs::metadata(receiver).unwrap().ino(), receiver_inode);
+            assert_eq!(fs::read(receiver.join("report.txt")).unwrap(), changed);
+            assert_eq!(fs::read(receiver.join("added.txt")).unwrap(), b"new file");
+            let backup_name = if upload { "original" } else { "report.txt" };
+            assert!(
+                fs::read_dir(receiver)
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .any(|entry| {
+                        entry.file_name().to_string_lossy().starts_with(".kortty-")
+                            && fs::read(entry.path().join(backup_name)).as_deref().ok()
+                                == Some(original.as_slice())
+                    })
+            );
+
+            let retired = receiver.with_extension("retired");
+            fs::rename(receiver, &retired).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(receiver).unwrap();
+            fs::write(receiver.join("report.txt"), b"separately created receiver").unwrap();
+            let (outcome, detail) = fire(&mut runtime);
+            assert_eq!(
+                outcome,
+                RunOutcome::Blocked,
+                "{direction} {mode:?} receiver change: {detail:?}"
+            );
+            assert_eq!(
+                fs::read(receiver.join("report.txt")).unwrap(),
+                b"separately created receiver"
+            );
+            assert_eq!(fs::read(retired.join("report.txt")).unwrap(), changed);
+            println!(
+                "FOLDER_PROGRESSION {direction} {mode:?} create=passed merge=passed changed_receiver=blocked"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires the isolated OpenSSH sudo transfer fixture"]
 fn openssh_protected_folder_download_merge_preserves_the_existing_tree() {
     protected_folder_merge(sync::Direction::Download);
@@ -377,8 +581,6 @@ fn openssh_protected_folder_upload_merge_preserves_the_existing_tree() {
 }
 
 fn protected_folder_merge(direction: sync::Direction) {
-    use crate::job_executor::remote::sync::preview_with_trust;
-
     let upload = direction == sync::Direction::Upload;
     let (vault_account, _, trust) = replacement_fixture();
     for mode in [SudoMode::Vault, SudoMode::Passwordless] {
