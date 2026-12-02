@@ -13717,10 +13717,12 @@ See the [verification record](target/verification/20261113-scheduled-sftp-rsync.
   132 columns. A tall replay covers both UTF-8 cursor operands and scroll
   bounds in TVI 920 and 925. Single-byte serial sessions retain raw protocol
   coordinates.
-- The ANSI text-grid size query works. Remote `CSI 8` resize remains open.
-  The pinned Java path updates the terminal view, and Rust needs to route the
-  request through the pane geometry owner so terminal, rendering, and
-  transport sizes stay consistent.
+- The ten ANSI profiles honor host `CSI 8` resize in interactive panes.
+  The grid changes before any following `CSI 18` query, and the session
+  applies the effective size to the PTY or SSH channel. A host request can
+  use the available pane area. Pane layout changes set the measured size
+  again. Scheduler jobs and passive replay retain their fixed grids.
+  [ANSI host grid resize](#december-2-ansi-host-grid-resize)
 - ANSI conformance selectors `ESC SP L`, `ESC SP M`, and `ESC SP N`
   restore the pinned G0 and GL selection. L and M also designate DEC
   Supplemental in G1 and select it for GR. The replay covers all ten ANSI
@@ -38781,3 +38783,51 @@ verified Alt+F5 with the mode enabled, disabled and enabled again. It
 also verified Alt+Up in the disabled state. The private profiles, source
 archives, development outputs and Windows task were removed.
 [Platform and desktop results](target/verification/terminal-reference-followup/verified-results.json)
+
+## December 2 ANSI host grid resize
+
+The SithTermFX v1.2.7 capture at `8b02de38b7c6` records 110 window
+operation streams across the ten ANSI profiles. Each replay checks the
+final grid and the exact `CSI 18` replies with whole streams, seven-byte
+chunks and single bytes. The captured results cover explicit zero,
+omitted and empty operands, the minimum dimensions, and multiple
+resizes and reports in stream order. The Rust limit and C1 tests cover an
+oversized request, retained content, VT420 eight-bit controls and the
+fixed-grid default.
+[Reference capture](crates/terminal/tests/fixtures/sithtermfx/ansi-remote-resize.tsv) · [Capture generator](target/verification/terminal-remote-resize/RemoteResizeCaptureTest.java) · [Java test](target/verification/terminal-remote-resize/java-capture.log)
+
+The interactive session uses the measured pane as the upper bound. It
+applies the resulting text grid and physical dimensions through the
+existing PTY or SSH resize path. The current effective size goes to
+recording, rendering and terminal replies. A pane layout change restores
+the fresh measured grid. A press outside a smaller grid leaves selection
+and mouse reporting alone. A drag that began inside the grid continues
+to report its clamped endpoint.
+
+The Apple Silicon desktop opened a private Xterm session over the pinned
+Fedora OpenSSH route. The initial grid was 93 columns by 16 rows
+(794 by 288 pixels). A request for 14 columns by six rows changed both
+the application frame and the remote PTY before the process read the
+inline size reply. The next pixel query matched the remote PTY's
+120-by-108-pixel area. A request for 999 rows and columns restored the
+measured grid and pixel area. A local PTY test also checked that a pane
+layout change supersedes the requested size. The Apple Silicon workspace
+passed 5,505 functional tests and one documentation test, with no
+failures, and passed formatting and strict Clippy. The workspace
+excluded 38 accessibility cases.
+[Native OpenSSH result](target/verification/terminal-remote-resize/mac-live-ssh.json) · [Apple Silicon functional tests](target/verification/terminal-remote-resize/mac-workspace.log)
+
+Fedora ARM64 passed all 302 terminal tests, strict terminal Clippy and
+the two focused application tests for native PTY resize and pointer
+input. These tests ran on the designated Fedora VM from the archive of
+`321899a7f1d0`.
+[Fedora ARM64 results](target/verification/terminal-remote-resize/fedora-final.log)
+
+The designated Windows ARM64 desktop ran the same source archive with an
+interactive standard token. Formatting, strict workspace Clippy, 5,355
+functional tests and one documentation test passed. The run recorded
+zero failures, 105 ignored cases and 38 accessibility cases filtered
+out. It verified the captured resize and reply bytes and the mouse and
+selection limits. The common workspace release recheck including Fedora
+and on-screen Windows and Fedora walkthroughs remain in V4.
+[Windows ARM64 status](target/verification/terminal-remote-resize/windows/status.json) · [Windows ARM64 functional tests](target/verification/terminal-remote-resize/windows/tests.log)
