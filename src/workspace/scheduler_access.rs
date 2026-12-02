@@ -586,6 +586,19 @@ impl Workspace {
             return Task::none();
         }
         let message = match message {
+            scheduler_window::Message::LocalPathPicked(ticket, path) => {
+                let owner = self.scheduler_local_picker_owner(id);
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_mut()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .local_path_picked(view, owner, &ticket, path.as_deref())
+                    .map(move |message| Message::Scheduler(id, message));
+            }
             scheduler_window::Message::Traverse(backwards) => {
                 return self
                     .scheduler_views
@@ -1022,6 +1035,21 @@ impl Workspace {
             scheduler_window::Message::BrowseDirectory(field) => {
                 return self.browse_scheduler_directory(id, field);
             }
+            scheduler_window::Message::BrowseLocalPath(request) => {
+                let Some(owner) = self.scheduler_local_picker_owner(id) else {
+                    return Task::none();
+                };
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_ref()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .pick_local_path(view, owner, request)
+                    .map(move |message| Message::Scheduler(id, message));
+            }
             scheduler_window::Message::DirectoryBrowser(message) => {
                 let Some(view) = self.scheduler_views.get_mut(&id) else {
                     return Task::none();
@@ -1334,6 +1362,19 @@ impl Workspace {
             view.clear_automation_estimate();
         }
         self.invalidate_swarm_journal_estimates();
+    }
+
+    fn scheduler_local_picker_owner(&self, id: window::Id) -> Option<window::Id> {
+        if self.exiting || self.scheduler_draining {
+            return None;
+        }
+        if self.is_scheduler_window(id) {
+            return Some(id);
+        }
+        let owner = self.hosted_tool_owner(id)?;
+        self.active_hosted_tab(owner)
+            .filter(|tab| tab.instance == id)
+            .map(|_| owner)
     }
 
     fn browse_scheduler_directory(

@@ -42,6 +42,7 @@ pub(crate) mod imported_transfer;
 mod journal_retention_java;
 mod journal_search;
 pub(crate) mod journal_stats;
+pub(crate) mod local_path;
 mod notifications;
 pub(crate) mod ownership;
 pub(crate) mod privileged;
@@ -852,6 +853,8 @@ pub enum Message {
     ConfigureImportedPasswordlessMixedRsync,
     BrowseDirectory(DirectoryField),
     DirectoryBrowser(DirectoryMessage),
+    BrowseLocalPath(local_path::Request),
+    LocalPathPicked(Arc<()>, Option<PathBuf>),
     Ownership(ownership::Message),
     EditCommand(text_editor::Action),
     EditAgentGoal(text_editor::Action),
@@ -1142,6 +1145,7 @@ pub(crate) struct SchedulerView {
     confirmation_id: u64,
     diagram: DiagramView,
     directory_browser: Option<DirectoryBrowser>,
+    local_path_picker: Option<local_path::Pending>,
     ownership_review: Option<ownership::Review>,
     sync_review: sync::DraftReview,
     privileged_review: privileged::DraftReview,
@@ -1245,6 +1249,7 @@ impl SchedulerView {
 
     fn load_draft(&mut self, job: Option<&kortty_jobs::Job<SshCommand>>, rsync_program: &str) {
         self.directory_browser = None;
+        self.local_path_picker = None;
         self.ownership_review = None;
         self.sync_review = sync::DraftReview::default();
         self.privileged_review = privileged::DraftReview::default();
@@ -1598,6 +1603,7 @@ impl SchedulerWindow {
 
     pub(crate) fn sync_view(&self, view: &mut SchedulerView) {
         view.reconcile_journal_selection(self);
+        view.reconcile_local_path_picker();
         if view.page != Page::Job || !view.draft.can_choose_saved_targets() {
             view.draft.target_picker = None;
         }

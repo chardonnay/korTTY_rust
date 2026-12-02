@@ -18,6 +18,7 @@ use crate::job_executor::virtual_terminal::Options as TerminalOptions;
 use crate::sftp_window::privileged_file::ProtectedOperation;
 use crate::snippets::SnippetId;
 
+use super::local_path::{FieldTarget as LocalTarget, Mode as LocalMode, Request as LocalRequest};
 use super::ownership;
 use super::privileged::{
     PrivilegedArchive, PrivilegedDirection, PrivilegedFileAction, PrivilegedTransfer,
@@ -447,6 +448,118 @@ impl Draft {
                     .then_some(Message::BrowseDirectory(field)),
             )
             .into()
+    }
+
+    fn local_path_modes(&self, target: LocalTarget) -> &[LocalMode] {
+        use LocalMode::{Destination, File, Folder};
+        if target == LocalTarget::ArchiveCopy {
+            return match &self.imported_archive {
+                Some(archive) if archive.settings.local_hint.is_some() => &[Destination],
+                None if self.source == Source::RemoteArchive => &[Destination],
+                _ => &[],
+            };
+        }
+        if let Some(imported) = self.imported_transfer.as_deref() {
+            return match imported {
+                imported_transfer::Draft::Sftp(transfer) => match transfer.kind {
+                    imported_transfer::Kind::Upload => &[File, Folder],
+                    imported_transfer::Kind::Download => &[Destination, Folder],
+                    imported_transfer::Kind::SyncUpload | imported_transfer::Kind::SyncDownload => {
+                        &[Folder]
+                    }
+                },
+                imported_transfer::Draft::StagedSftp(staged)
+                    if staged.settings.kind.direction() == super::sync::Direction::Download =>
+                {
+                    &[Destination, File, Folder]
+                }
+                imported_transfer::Draft::StagedSftp(_) => &[File, Folder],
+                imported_transfer::Draft::Rsync(_) => &[],
+            };
+        }
+        match self.source {
+            Source::RemoteUpload | Source::RsyncUpload => &[File],
+            Source::RemoteUploadFolder
+            | Source::SyncUpload
+            | Source::SyncDownload
+            | Source::PrivilegedTreeUpload
+            | Source::RsyncUploadTree => &[Folder],
+            Source::RemoteDownload
+                if self.sudo != SudoMode::Disabled && self.privileged_replace_existing =>
+            {
+                &[File]
+            }
+            Source::PrivilegedTreeDownload if self.sync_replace_changed => &[Folder],
+            Source::RsyncDownload | Source::RsyncDownloadTree
+                if self.rsync_mixed || !self.rsync_sources.text().trim().is_empty() =>
+            {
+                &[Folder]
+            }
+            Source::RsyncDownload
+                if self.rsync_existing.is_some() && !self.rsync_allow_vacant_file_download =>
+            {
+                &[File]
+            }
+            Source::RsyncDownloadTree
+                if self.rsync_existing.is_some() && !self.rsync_allow_vacant_directory_download =>
+            {
+                &[Folder]
+            }
+            Source::RemoteDownload
+            | Source::RemoteDownloadFolder
+            | Source::PrivilegedTreeDownload
+            | Source::RsyncDownload
+            | Source::RsyncDownloadTree => &[Destination],
+            _ => &[],
+        }
+    }
+
+    fn local_path(&self, target: LocalTarget) -> &str {
+        match target {
+            LocalTarget::Transfer => &self.local_file,
+            LocalTarget::ArchiveCopy => &self.archive_download,
+        }
+    }
+
+    pub(super) fn local_path_for_picker(&self, request: LocalRequest) -> Option<&str> {
+        self.local_path_modes(request.target)
+            .contains(&request.mode)
+            .then(|| self.local_path(request.target))
+    }
+
+    fn local_path_row<'a>(
+        &'a self,
+        scope: &Id,
+        label: &'static str,
+        placeholder: &'static str,
+        target: LocalTarget,
+    ) -> Element<'a, Message> {
+        let path = input(target.field(), placeholder, self.local_path(target));
+        let modes = self.local_path_modes(target);
+        let picker = |mode: LocalMode| {
+            let request = LocalRequest { target, mode };
+            let message = Message::BrowseLocalPath(request);
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button(mode.label())
+                    .style(button::secondary)
+                    .on_press(message.clone())
+                    .into(),
+                Some(message),
+                true,
+                Some(request.focus(scope)),
+            )
+        };
+        let content: Element<'_, Message> = match modes {
+            [] => path.into(),
+            [mode] => row![path, picker(*mode)].spacing(6).into(),
+            modes => column![
+                path,
+                row(modes.iter().copied().map(picker)).spacing(6).wrap()
+            ]
+            .spacing(6)
+            .into(),
+        };
+        form_row(label, content)
     }
 
     pub(super) fn ownership_target(&self) -> Option<&ConnectionRef> {
@@ -3427,10 +3540,10 @@ impl Draft {
         permissions: ActionPermissions,
     ) -> Element<'a, Message> {
         if let Some(imported) = &self.imported_archive {
-            return self.imported_archive_view(imported, sources.archive_passwords);
+            return self.imported_archive_view(scope, imported, sources.archive_passwords);
         }
         if let Some(imported) = &self.imported_transfer {
-            return self.imported_transfer_view(imported, permissions.privileged);
+            return self.imported_transfer_view(scope, imported, permissions.privileged);
         }
         if let Some(imported) = &self.imported_privileged {
             return self.imported_privileged_view(
@@ -3947,6 +4060,7 @@ impl Draft {
 
     fn imported_archive_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_archive::Draft,
         passwords: &'a [CredentialChoice],
     ) -> Element<'a, Message> {
@@ -3997,13 +4111,11 @@ impl Draft {
                     "Java download path",
                     text(local).wrapping(text::Wrapping::Glyph),
                 ))
-                .push(form_row(
+                .push(self.local_path_row(
+                    scope,
                     "Local archive path",
-                    input(
-                        Field::ArchiveDownload,
-                        "Enter a new absolute path on this device",
-                        &self.archive_download,
-                    ),
+                    "Enter a new absolute path on this device",
+                    LocalTarget::ArchiveCopy,
                 ));
             if settings.java_sudo {
                 fields = fields.push(text("The server administrator must allow archive copies from the remote destination.").size(12));
@@ -4152,6 +4264,7 @@ impl Draft {
 
     fn imported_transfer_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_transfer::Draft,
         privileged_allowed: bool,
     ) -> Element<'a, Message> {
@@ -4160,7 +4273,7 @@ impl Draft {
         let imported = match imported {
             Draft::Sftp(imported) => imported,
             Draft::StagedSftp(staged) => {
-                return self.imported_staging_view(staged, privileged_allowed);
+                return self.imported_staging_view(scope, staged, privileged_allowed);
             }
             Draft::Rsync(imported) => {
                 return self.imported_rsync_view(imported, privileged_allowed);
@@ -4180,7 +4293,7 @@ impl Draft {
                 || "Choose one saved SSH target on the Job page.".into(),
                 route_label,
             ))),
-            form_row("Path on this device", input(Field::LocalFile, "Enter an absolute local path", &self.local_file)),
+            self.local_path_row(scope, "Path on this device", "Enter an absolute local path", LocalTarget::Transfer),
             text("Choose a native transfer. File and folder transfers require a new destination. A folder comparison needs a separate review and starts with automatic runs turned off.").size(12),
             row![
                 button("Use regular file").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::File))),
@@ -4192,6 +4305,7 @@ impl Draft {
 
     fn imported_staging_view<'a>(
         &'a self,
+        scope: &Id,
         staged: &'a imported_transfer::StagedSftpDraft,
         privileged_allowed: bool,
     ) -> Element<'a, Message> {
@@ -4215,13 +4329,11 @@ impl Draft {
                 text(&staged.settings.remote_hint).wrapping(text::Wrapping::Glyph)
             ),
             form_row("SSH target", text(route_label(&staged.route))),
-            form_row(
+            self.local_path_row(
+                scope,
                 "Local path",
-                input(
-                    Field::LocalFile,
-                    "Absolute path on this device",
-                    &self.local_file
-                )
+                "Absolute path on this device",
+                LocalTarget::Transfer,
             ),
             form_row(
                 "Server path",
@@ -4389,6 +4501,9 @@ impl Draft {
             agent_profiles,
             ..
         } = *sources;
+        let local = |label, placeholder| {
+            self.local_path_row(scope, label, placeholder, LocalTarget::Transfer)
+        };
         let script = self.source == Source::Script;
         let mut editor = column![form_row(
             "Action type",
@@ -4639,7 +4754,7 @@ impl Draft {
                             .push(self.archive_password_picker(archive_passwords))
                             .push(text("The vault must be unlocked when the job starts. AES-256 protects file contents. File names remain visible.").size(12));
                     }
-                    archive = archive.push(form_row("Local archive path", input(Field::ArchiveDownload, "Optional absolute local archive path", &self.archive_download)));
+                    archive = archive.push(self.local_path_row(scope, "Local archive path", "Optional absolute local archive path", LocalTarget::ArchiveCopy));
                     let server_paths = self.archive_member_layout == ArchiveMemberLayout::ServerPath;
                     if self.archive_server_only {
                         if self.archive_format.supports_server_member_paths() {
@@ -4692,28 +4807,28 @@ impl Draft {
                     .push(form_row("Confirmation", input(Field::RemoteDeleteConfirmation, "Repeat the exact remote path to confirm", &self.remote_delete_confirmation)))
                     .push(text("Every run permanently deletes the configured path. A failed or cancelled recursive run may leave a partially deleted tree.").size(12)),
                 Source::RemoteUpload | Source::RemoteDownload => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute local file path", &self.local_file)))
+                    .push(local("Local path", "Absolute local file path"))
                     .push(text(if self.sudo == SudoMode::Disabled {
                         "Transfers require a new destination file and support up to 1 GiB per run."
                     } else {
                         "Privileged transfers require a new destination file and a separate saved approval."
                     }).size(12)),
                 Source::RemoteUploadFolder => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute local source folder", &self.local_file)))
+                    .push(local("Local path", "Absolute local source folder"))
                     .push(text("Creates a new private server folder and skips links and special files. Requires hard-link support. An interrupted upload can leave a private partial folder.").size(12)),
                 Source::RemoteDownloadFolder => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute new local folder", &self.local_file)))
+                    .push(local("Local path", "Absolute new local folder"))
                     .push(text("Creates the local folder after the download completes. Links and special files are skipped.").size(12)),
                 Source::PrivilegedTreeDownload => editor
-                    .push(form_row("Local destination", input(Field::LocalFile,
-                        if self.sync_replace_changed { "Absolute existing local folder" } else { "Absolute new local folder" }, &self.local_file)))
+                    .push(local("Local destination",
+                        if self.sync_replace_changed { "Absolute existing local folder" } else { "Absolute new local folder" }))
                     .push(checkbox(self.sync_replace_changed)
                         .label("Review changes in an existing local folder")
                         .on_toggle(Message::SyncReplaceChanged))
                     .push(self.protected_tree_standing_view()),
                 Source::SyncUpload | Source::SyncDownload | Source::PrivilegedTreeUpload => {
                     let editor = editor
-                        .push(form_row("Local folder", input(Field::LocalFile, "Absolute existing local folder", &self.local_file)))
+                        .push(local("Local folder", "Absolute existing local folder"))
                         .push(form_row("Excludes", text_editor(&self.sync_excludes)
                             .placeholder("One optional relative glob per line")
                             .height(Length::Fixed(80.0))
@@ -4758,23 +4873,23 @@ impl Draft {
                     .push((self.supports_rsync_existing() || self.supports_rsync_existing_file())
                         .then(|| self.rsync_existing_controls(rsync_batch, privileged_allowed)))
                     .push((!self.rsync_mixed || !self.source.is_rsync_upload()).then(|| if rsync_batch && self.source.is_rsync_upload() {
-                        form_row("First local source", input(Field::LocalFile, "Absolute first local source path", &self.local_file))
+                        local("First local source", "Absolute first local source path")
                     } else if rsync_batch {
-                        form_row(if grouped_rsync { "Primary local destination folder" } else { "Local destination folder" }, input(Field::LocalFile, "Absolute existing local folder", &self.local_file))
+                        local(if grouped_rsync { "Primary local destination folder" } else { "Local destination folder" }, "Absolute existing local folder")
                     } else if self.source == Source::RsyncUpload {
-                        form_row("Local source", input(Field::LocalFile, "Absolute regular local file path", &self.local_file))
+                        local("Local source", "Absolute regular local file path")
                     } else if self.source == Source::RsyncUploadTree {
-                        form_row("Local source", input(Field::LocalFile, "Absolute local folder path", &self.local_file))
+                        local("Local source", "Absolute local folder path")
                     } else if self.source == Source::RsyncDownloadTree {
-                        form_row(if grouped_rsync { "Primary local destination" } else { "Local destination" }, input(Field::LocalFile,
+                        local(if grouped_rsync { "Primary local destination" } else { "Local destination" },
                             if self.rsync_mixed { "Absolute local destination folder" }
                             else if self.rsync_allow_vacant_directory_download && self.rsync_existing.is_some_and(|settings| !settings.include_source_name) { "Absolute local folder path" }
-                            else if self.rsync_existing.is_some() { "Absolute existing local folder" } else { "Absolute new local folder path" }, &self.local_file))
+                            else if self.rsync_existing.is_some() { "Absolute existing local folder" } else { "Absolute new local folder path" })
                     } else {
-                        form_row(if grouped_rsync { "Primary local destination" } else { "Local destination" }, input(Field::LocalFile,
+                        local(if grouped_rsync { "Primary local destination" } else { "Local destination" },
                             if self.rsync_existing.is_some() { "Absolute existing local file path" }
                             else if grouped_rsync && self.rsync_standing { "Absolute local file path" }
-                            else { "Absolute new local file path" }, &self.local_file))
+                            else { "Absolute new local file path" })
                     }))
                     .push(grouped_rsync.then(|| self.rsync_destination_fields(rsync_batch)))
                     .push((self.rsync_mixed || self.rsync_elevation == super::rsync::Elevation::Ordinary && self.rsync_existing.is_none() && !self.rsync_allow_vacant_file_download).then(|| form_row(if self.rsync_mixed { "Sources" } else { "Additional sources" }, text_editor(&self.rsync_sources)

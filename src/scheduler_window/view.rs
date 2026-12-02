@@ -1249,6 +1249,13 @@ impl SchedulerView {
         self.focus_action_form(action_controls::Control::ReviewAi.focus(&self.layout.scope))
     }
 
+    pub(super) fn focus_local_path_picker(
+        &self,
+        request: super::local_path::Request,
+    ) -> iced::Task<Message> {
+        self.focus_action_form(request.focus(&self.layout.scope))
+    }
+
     fn focus_action_form<Message: Send + 'static>(&self, widget: Id) -> iced::Task<Message> {
         use iced::advanced::widget::operation::{focusable, scope};
 

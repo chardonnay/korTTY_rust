@@ -38149,3 +38149,54 @@ Agent Design table's existing width check also passed. Formatting and
 strict application Clippy with the preview feature passed on Apple
 Silicon. The test selection excluded accessibility tests.
 [Mac tests](target/verification/quick-connect-captions/mac-final-checks.log) · [Fedora ARM64 tests](target/verification/quick-connect-captions/fedora-checks.log) · [Windows ARM64 tests](target/verification/quick-connect-captions/windows-checks.log) · [Strict Clippy](target/verification/quick-connect-captions/mac-clippy.log) · [Source hashes](target/verification/quick-connect-captions/mac-source.sha256)
+
+## December 2 Scheduler local path selection
+
+The Java v2.26.0 Scheduler opens an owned directory chooser from the
+local transfer field. The Rust form now chooses an existing file,
+an existing folder or a destination path according to the active
+transfer mode. The same controls cover local archive copies and the
+editable source or destination of imported SFTP drafts. The path can
+also be entered directly. A returned path updates its own draft field.
+Save, route review and transfer approval remain separate actions.
+[Java transfer controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1134-L1145) · [Java directory chooser](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L2024-L2042) · [Rust transfer form](src/scheduler_window/form.rs)
+
+The native chooser belongs to the Scheduler window or to the window
+hosting its active tab. Cancel and selection return focus to the
+trigger. Results from a replaced draft, an edited field, an inactive
+tab or a changed action are discarded. The regression checks that
+selecting a destination leaves the job store unwritten and preserves
+other local path fields.
+[Picker lifecycle and regressions](src/scheduler_window/local_path.rs) · [Workspace dispatch](src/workspace/scheduler_access.rs)
+
+### Apple Silicon desktop
+
+The detached Scheduler used native input to select an upload file, select
+a source folder and enter a new download name. The download name was
+chosen in the operating system dialog and appeared in the draft. The
+compact hosted Scheduler opened its native sheet on the main window.
+Escape restored the button focus, and Enter reopened the sheet with the
+current path. Both layouts kept the job store unwritten. The selected
+source file, folder and connection file retained their contents, and no
+destination file was created.
+[Upload draft](target/verification/scheduler-local-path-picker/mac-upload-fixture-applied-small.png) · [Folder draft](target/verification/scheduler-local-path-picker/mac-upload-folder-applied-small.png) · [Download draft](target/verification/scheduler-local-path-picker/mac-download-new-path-small.png) · [Hosted destination](target/verification/scheduler-local-path-picker/mac-hosted/mac-hosted-selection-confirmed-small.png) · [Desktop file checks](target/verification/scheduler-local-path-picker/mac-file-effects.json)
+
+### Windows ARM64 desktop
+
+The interactive desktop opened the detached Scheduler at 125% display
+scaling. The keyboard opened the native upload file dialog, cancelled
+it and reopened it from the restored button focus. Choosing a private
+fixture entered its path in the draft and preserved the file bytes. The
+job store was never written. The preview process exited.
+[Windows upload draft](target/verification/scheduler-local-path-picker/windows-native/windows-scheduler-selected-source-small.png) · [Windows native state](target/verification/scheduler-local-path-picker/windows-native/windows-desktop.json)
+
+### Focused checks
+
+The four picker and Scheduler ownership tests passed on Apple Silicon,
+Fedora ARM64 and Windows ARM64. Four additional Mac tests passed for
+adopting imported SFTP, privileged staging and archive jobs. Formatting
+and strict application Clippy with the preview feature passed on Apple
+Silicon. The selected tests exercise draft state and ordinary keyboard
+input. Accessibility tests were excluded. Native Linux file dialog
+acceptance remains open.
+[Mac tests](target/verification/scheduler-local-path-picker/mac-final-checks.log) · [Imported transfer tests](target/verification/scheduler-local-path-picker/mac-imported-transfers.log) · [Fedora ARM64 tests](target/verification/scheduler-local-path-picker/fedora-checks.log) · [Windows ARM64 tests](target/verification/scheduler-local-path-picker/windows-checks.log) · [Strict Clippy](target/verification/scheduler-local-path-picker/mac-clippy.log)

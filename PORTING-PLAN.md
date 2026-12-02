@@ -32,6 +32,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Jump Server method controls, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed 28 focused tests. The Mac, X11, Wayland and Windows verified both method rows, a retained draft and the saved key path. Apple Silicon also verified the restored Browse focus and a discarded edit. [Jump Server method controls](PORTING-PARITY.md#december-2-jump-server-method-controls) |
 | December 2, Scheduler target confirmation, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed five focused tests. The Mac verified search, selection, confirmation and cancel through native input in detached and hosted layouts. [Scheduler target confirmation](PORTING-PARITY.md#december-2-scheduler-target-confirmation) |
 | December 2, Quick Connect recent button labels, Apple Silicon, Fedora ARM64 and Windows ARM64 | Mac and Fedora passed 26 focused tests each, and Windows passed 22. The native runs verified centered labels and ellipses on Mac, X11, Wayland and Windows. [Recent button labels](PORTING-PARITY.md#december-2-quick-connect-recent-button-labels) |
+| December 2, Scheduler local path selection, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed four focused tests. Apple Silicon verified native file, folder and destination selection and the hosted cancel flow. Windows verified native file selection and keyboard reopening. [Scheduler local path selection](PORTING-PARITY.md#december-2-scheduler-local-path-selection) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -74,9 +75,12 @@ discarding an edit.
 The Scheduler target dialog now keeps the selected targets when Down
 moves focus out of search. Space toggles a target against the current
 selection. Row confirmation checks that the row is still visible and
-applies the reviewed batch to the draft. The Scheduler action, transfer
-and journal forms still need the acceptance listed below.
+applies the reviewed batch to the draft. Transfer forms now offer native
+file, folder and destination selection for local paths. A selection
+updates the active draft field, and Save and transfer review remain
+separate. The remaining Scheduler desktop acceptance is listed below.
 [Scheduler target confirmation](PORTING-PARITY.md#december-2-scheduler-target-confirmation)
+[Scheduler local path selection](PORTING-PARITY.md#december-2-scheduler-local-path-selection)
 
 [Dialog acceptance](#gui-dialog-design-parity)
 
