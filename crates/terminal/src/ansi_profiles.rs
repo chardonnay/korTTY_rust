@@ -81,19 +81,47 @@ impl ScreenSnapshot {
             _ => ansi_navigation_key(key, self.application_cursor_keys).map(<[u8]>::to_vec),
         };
         if let Some(mut sequence) = sequence {
-            if modifiers.alt {
+            let cursor_key = matches!(
+                key,
+                TerminalKey::Up
+                    | TerminalKey::Down
+                    | TerminalKey::Left
+                    | TerminalKey::Right
+                    | TerminalKey::Home
+                    | TerminalKey::End
+            );
+            if modifiers.alt && (self.alt_sends_escape || cursor_key) {
                 bytes.push(0x1b);
-            } else if modifiers.shift || modifiers.control {
+            } else if modifiers.shift || modifiers.alt || modifiers.control {
                 let suffix = sequence.pop()?;
                 // Modified cursor and function sequences use CSI.
                 sequence[1] = b'[';
                 if sequence.len() == 2 {
                     sequence.push(b'1');
                 }
-                let modifier = 1 + u8::from(modifiers.shift) + 4 * u8::from(modifiers.control);
+                let modifier = 1
+                    + u8::from(modifiers.shift)
+                    + 2 * u8::from(modifiers.alt)
+                    + 4 * u8::from(modifiers.control);
                 sequence.extend_from_slice(&[b';', b'0' + modifier, suffix]);
             }
             self.dec_mode.append_controls(&mut bytes, &sequence);
+            return Some(bytes);
+        }
+
+        let control_key = match ordinary_enter(key) {
+            TerminalKey::Enter if self.newline_mode => Some(b"\r\n".as_slice()),
+            TerminalKey::Enter => Some(b"\r".as_slice()),
+            TerminalKey::Backspace => Some(b"\x7f".as_slice()),
+            _ => None,
+        };
+        if modifiers.alt
+            && let Some(sequence) = control_key
+        {
+            if self.alt_sends_escape || key == TerminalKey::Backspace {
+                bytes.push(0x1b);
+            }
+            bytes.extend_from_slice(sequence);
             return Some(bytes);
         }
 

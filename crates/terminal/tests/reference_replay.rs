@@ -678,6 +678,82 @@ fn ansi_navigation_and_function_keys_use_profile_modifier_bindings() {
 }
 
 #[test]
+fn ansi_alt_escape_follows_the_pinned_profile_bindings() {
+    let states: [&[u8]; 5] = [
+        b"",
+        b"\x1b[?1039l",
+        b"\x1b[?1039l\x1b[?1039h",
+        b"\x1b[?1039l\x1bc",
+        b"\x1b[?1039l\x1b[!p",
+    ];
+    for row in include_str!("fixtures/sithtermfx/ansi-alt-escape.tsv").lines() {
+        let [profile, key, chord, results @ ..] =
+            <[_; 8]>::try_from(row.split('\t').collect::<Vec<_>>()).unwrap();
+        let profile = profile.to_ascii_lowercase();
+        let profile = TerminalProfile::from_term_name(match profile.as_str() {
+            "xterm" => "xterm-256color",
+            "sun_cde" => "dtterm",
+            other => other,
+        })
+        .unwrap();
+        let key = match key {
+            "f1" => TerminalKey::Function(1),
+            "f5" => TerminalKey::Function(5),
+            "insert" => TerminalKey::Insert,
+            "delete" => TerminalKey::Delete,
+            "page-up" => TerminalKey::PageUp,
+            "home" => TerminalKey::Home,
+            "up" => TerminalKey::Up,
+            "keypad-up" => TerminalKey::KeypadUp,
+            "enter" => TerminalKey::Enter,
+            "backspace" => TerminalKey::Backspace,
+            _ => panic!("Unknown Alt escape fixture key: {row}"),
+        };
+        let modifiers = KeyModifiers {
+            alt: true,
+            shift: chord == "all",
+            control: chord == "all",
+        };
+        for (stage, (input, expected)) in states.into_iter().zip(results).enumerate() {
+            for chunk_size in [1, input.len().max(1)] {
+                let mut terminal = Terminal::with_profile(12, 4, profile);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.snapshot().encode_key(key, modifiers),
+                    Some(decode_fixture_hex(expected)),
+                    "{profile:?} {key:?} {modifiers:?}, stage={stage}, chunk={chunk_size}"
+                );
+            }
+        }
+    }
+
+    let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Vt420);
+    for byte in b"\x1b G\x9b?1039$p\x9b?1039l\x9b?1039$p" {
+        terminal.advance(&[*byte]);
+    }
+    assert_eq!(terminal.take_responses(), b"\x9b?1039;1$y\x9b?1039;2$y");
+    let alt = KeyModifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let screen = terminal.snapshot();
+    assert_eq!(
+        screen.encode_key(TerminalKey::Function(5), alt),
+        Some(b"\x9b15;3~".to_vec())
+    );
+    assert_eq!(
+        screen.encode_key(TerminalKey::Up, alt),
+        Some(b"\x1b\x9bA".to_vec())
+    );
+    assert_eq!(
+        screen.encode_key(TerminalKey::KeypadUp, alt),
+        Some(b"\x9bA".to_vec())
+    );
+}
+
+#[test]
 fn ansi_home_and_end_follow_explicit_keypad_selection() {
     for profile in ANSI_PROFILES {
         let dec_navigation = matches!(

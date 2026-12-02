@@ -362,6 +362,7 @@ pub struct ScreenSnapshot {
     dec_mode: DecMode,
     text_encoding: Option<TextEncoding>,
     application_cursor_keys: bool,
+    alt_sends_escape: bool,
     keypad_mode: KeypadMode,
     mouse: MouseState,
     newline_mode: bool,
@@ -492,8 +493,9 @@ impl ScreenSnapshot {
             if self.profile == TerminalProfile::Xterm || self.dec_mode.level != 0 {
                 // Shift and Control leave the DECKPAM/DECKPNM binding intact.
                 let prefix = self.keypad_mode.sequence_prefix();
-                let mut bytes = Vec::with_capacity(3 + usize::from(modifiers.alt));
-                if modifiers.alt {
+                let alt_prefix = modifiers.alt && self.alt_sends_escape;
+                let mut bytes = Vec::with_capacity(3 + usize::from(alt_prefix));
+                if alt_prefix {
                     bytes.push(0x1b);
                 }
                 self.dec_mode
@@ -933,6 +935,7 @@ impl Terminal {
             dec_mode: model.dec_mode,
             text_encoding: model.text_encoding,
             application_cursor_keys: model.application_cursor_keys,
+            alt_sends_escape: model.alt_sends_escape,
             keypad_mode: model.keypad_mode,
             mouse: model.mouse,
             newline_mode: model.newline_mode,
@@ -1255,6 +1258,7 @@ struct Model {
     cursor_shape: Option<CursorShape>,
     cursor_blinking: Option<bool>,
     application_cursor_keys: bool,
+    alt_sends_escape: bool,
     keypad_mode: KeypadMode,
     mouse: MouseState,
     bracketed_paste: bool,
@@ -1330,6 +1334,7 @@ impl Model {
             cursor_shape: None,
             cursor_blinking: None,
             application_cursor_keys: false,
+            alt_sends_escape: true,
             keypad_mode: KeypadMode::ProfileDefault,
             mouse: MouseState::default(),
             bracketed_paste: false,
@@ -1852,6 +1857,7 @@ impl Model {
                 };
             }
             69 if self.dec_mode.level >= 4 => self.set_horizontal_margins(enabled),
+            1039 => self.alt_sends_escape = enabled,
             1048 if enabled => self.save_cursor(),
             1048 => self.restore_cursor(),
             2004 => self.bracketed_paste = enabled,
@@ -1879,6 +1885,7 @@ impl Model {
                     (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
                     (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
                     (true, 69) if self.dec_mode.level >= 4 => Some(self.horizontal_margins),
+                    (true, 1039) => Some(self.alt_sends_escape),
                     (true, 2004) => Some(self.bracketed_paste),
                     _ => None,
                 };
@@ -1953,6 +1960,7 @@ impl Model {
         self.journal_boundary();
         let mut reset = Self::new(self.columns, self.rows, self.profile);
         reset.text_encoding = self.text_encoding;
+        reset.alt_sends_escape = self.alt_sends_escape;
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
