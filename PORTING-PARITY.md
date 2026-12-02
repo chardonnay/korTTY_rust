@@ -39137,11 +39137,21 @@ while the row pixels changed.
 
 [Windows action labels](target/verification/keyboard-column-widths/windows-scaled-left.png) · [Windows shortcut columns](target/verification/keyboard-column-widths/windows-scaled-right.png) · [Windows vertical scroll](target/verification/keyboard-column-widths/windows-scaled-vertical.png) · [Windows native result](target/verification/keyboard-column-widths/windows-desktop.json)
 
+Fedora ARM64 repeated the interaction in 620 × 450 Settings clients
+at 160% using Xvfb for X11 and Mutter with Xwayland disabled for
+Wayland. Right scrolled the focused X11 table. Native horizontal
+pointer input scrolled the Wayland table. Both displayed the complete
+New Tab shortcut, and the header pixels matched through vertical
+scrolling while the row pixels changed. Both selected New Tab from
+the scrolled table, saved an explicit removal and closed Settings.
+The same build ran in both sessions. The runners stopped their
+processes and removed their private profiles, sources and build.
+[Fedora desktop verification](target/verification/fedora-scaled-keyboard/verified.json) · [X11 scroll](target/verification/fedora-scaled-keyboard/x11/x11-fixed-header.png) · [Wayland scroll](target/verification/fedora-scaled-keyboard/wayland/wayland-fixed-header.png) · [Fedora cleanup](target/verification/fedora-scaled-keyboard/cleanup.log)
+
 Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 155 Settings
 tests and strict application Clippy. The shortcut suite passed 20 tests
 on the Mac and 19 on each guest. One case covers the native macOS menu
 shortcut. The layout regression verifies a usable vertical viewport and
 horizontal movement at 160%. The runners removed their private test
-directories and development builds. The Fedora desktop interaction at
-160% remains open on X11 and Wayland.
+directories and development builds.
 [Apple Silicon Settings and Clippy](target/verification/keyboard-column-widths/macos.log) · [Apple Silicon shortcuts](target/verification/keyboard-column-widths/macos-keyboard-final.log) · [Fedora ARM64 checks](target/verification/keyboard-column-widths/fedora.log) · [Windows ARM64 checks](target/verification/keyboard-column-widths/windows.log)

@@ -53,7 +53,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Fedora ARM64 portable release, `1602474bb8e9` | The native release build, archive contents, checksum, CLI protocol and dynamic dependency checks passed. The extracted app started on X11 and Wayland and passed the terminal bell sequence on both. [Fedora release verification](PORTING-PARITY.md#december-2-fedora-arm64-portable-package-and-terminal-bell) |
 | December 2, Keyboard Settings table | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 155 Settings tests and strict application Clippy. The Mac compared the Normal and Primer Light table layouts with the tagged Java captures. Fedora X11, Wayland and Windows verified compact selection, recording and Save. Windows reopened Quick Connect with F7 after a fresh application launch. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table) |
 | December 2, Keyboard Settings at 160% scale | Apple Silicon and Windows ARM64 retained rows under the fixed header in the 620 × 450 client and saved a shortcut removal from the scrollable editor. The Windows comparison identified clipped long cells at this size. [Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale) |
-| December 2, full Keyboard Settings columns | Columns size to their text and the table can scroll horizontally. Apple Silicon and Windows ARM64 verified full cells, a fixed vertical header and Save from a scrolled selection at 160% scale. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-column-widths) |
+| December 2, full Keyboard Settings columns | Columns size to their text and the table can scroll horizontally. Apple Silicon, Windows ARM64, Fedora X11 and Fedora Wayland verified horizontal movement, a fixed vertical header and Save from a scrolled selection at 160% scale. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-column-widths) |
 | December 2, Windows ARM64 compact SFTP Settings | The 620 × 450 client rejected invalid parallel-transfer and ZIP compression values. Corrected settings survived a fresh app launch, and Cancel retained the saved values. [Windows SFTP verification](PORTING-PARITY.md#december-2-windows-arm64-compact-sftp-settings) |
 | December 2, HP 700/92 ANSI parameter limit | The ANSI parser executes the first 16 parameters and consumes the remainder, matching the pinned Java core. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 terminal tests and strict terminal Clippy. [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters) |
 | December 2, HP 700/92 ANSI parsing and status replies | The parser accepts question marks throughout the parameter list and uses them only for private mode changes. It defaults parameters above the signed 32-bit range to zero. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 304 terminal tests and strict terminal Clippy. [HP ANSI parser verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parser-and-status-replies) |
@@ -4145,8 +4145,9 @@ scrolling the compact viewport reveals the action rows and editor controls.
 The table keeps the header in view while its list scrolls. The next
 comparison closed the clipped-cell finding on Apple Silicon and Windows
 ARM64. Column widths accommodate the current text and horizontal scroll
-moves the header and rows together. Repeat the scaled horizontal
-interaction on the Fedora X11 and Wayland desktops.
+moves the header and rows together. The Fedora X11 and Wayland sessions
+both confirmed the complete New Tab shortcut at 160% and saved its
+removal from the scrolled table.
 [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table)
 [Scaled Keyboard on Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Scaled Keyboard on Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale) · [Measured column widths](PORTING-PARITY.md#december-2-keyboard-settings-column-widths)
 
@@ -7273,6 +7274,24 @@ search includes application code outside the importer. Each field still
 needs a confirmed reader or an explicit disposition. The remaining
 names include known product decisions and device-local authority.
 [December 2 field inventory](target/verification/java-workflow-language/global-field-inventory.txt)
+
+The pinned Java connection settings have two distinct runtime controls.
+`connectionRetriesEnabled` chooses between a single connect attempt and
+the profile's retry count. `autoReconnectEnabled` arms the retry timer
+after an established terminal connection is lost. Java uses delays of
+3, 5, 10, 20, 30 and at most 60 seconds and stops on a permanent failure.
+Rust already has a per-profile transport attempt count, an explicit SSH
+reconnect action and a reviewed project-reopen path. Add the global
+retry gate for interactive SSH and implement post-loss reconnect in the
+existing pane. Keep manual and project reconnect independent. Validate
+loss, stale pane and route changes, cancellation, and terminal failures
+before accepting the imported global preferences.
+[Java Settings controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1225-L1230) · [Java attempt selection](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L8385-L8402) · [Java reconnect lifecycle](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalTab.java#L1392-L1459) · [Rust retry loop](src/ssh_worker/connect.rs) · [Rust reconnect routes](src/workspace/ssh_access/reconnect.rs)
+
+`lastQuickConnectTimeout` and `lastQuickConnectRetries` are serialized
+Java fields whose accessors have no application call sites in v2.26.0.
+They require no migration. Per-profile startup values are independent.
+[Java legacy accessors](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/GlobalSettings.java#L4431-L4444)
 
 The signed Java v2.26.0 package produced a mixed AES-256 backup on this
 Mac. In fresh and colliding profiles, the additive transaction bound
