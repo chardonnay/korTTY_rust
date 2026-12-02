@@ -727,27 +727,26 @@ impl Terminal {
         if (columns, rows) == (self.model.columns, self.model.rows) {
             return;
         }
-        let top = self.model.scroll_top;
-        // The reference keeps the bottom margin's distance from the bottom row.
-        let bottom = (rows + self.model.scroll_bottom)
-            .checked_sub(self.model.rows)
-            .filter(|&bottom| bottom >= top);
         let preserve_text = matches!(
             self.input,
             Input::Xterm(_) | Input::Petscii(_) | Input::Wyse(_) | Input::Tvi(_)
         );
-        self.model.resize(columns, rows, preserve_text);
-        match &mut self.input {
-            _ if preserve_text && let Some(bottom) = bottom => {
-                self.model.scroll_top = top;
-                self.model.scroll_bottom = bottom;
-            }
-            Input::Hp(input) => {
-                input.cancel_transfer();
-                input.apply_memory_lock(&mut self.model);
-            }
-            _ => {}
+        self.model
+            .resize_with_vertical_region(columns, rows, preserve_text);
+        if let Input::Hp(input) = &mut self.input {
+            input.cancel_transfer();
+            input.apply_memory_lock(&mut self.model);
         }
+    }
+
+    /// Enables ANSI host resize requests within the owning pane's measured grid.
+    pub fn set_remote_resize_limit(&mut self, columns: u16, rows: u16) {
+        self.model.remote_resize_limit = Some(dimensions(columns, rows));
+    }
+
+    /// Returns the last grid change requested by the host since it was polled.
+    pub fn take_remote_resize(&mut self) -> Option<(u16, u16)> {
+        self.model.remote_resize.take()
     }
 
     /// Sets the measured character cell and text area dimensions in physical pixels.
@@ -1269,6 +1268,9 @@ struct Model {
     single_shift: Option<usize>,
     last_printed: Option<char>,
     first_csi_parameter: Option<usize>,
+    csi_size_operands: [Option<usize>; 2],
+    remote_resize_limit: Option<(usize, usize)>,
+    remote_resize: Option<(u16, u16)>,
     title: String,
     title_stack: VecDeque<String>,
     responses: Vec<u8>,
@@ -1345,6 +1347,9 @@ impl Model {
             single_shift: None,
             last_printed: None,
             first_csi_parameter: None,
+            csi_size_operands: [None; 2],
+            remote_resize_limit: None,
+            remote_resize: None,
             title: String::new(),
             title_stack: VecDeque::new(),
             responses: Vec::new(),
@@ -1384,6 +1389,39 @@ impl Model {
             &mut self.alternate
         } else {
             &mut self.primary
+        }
+    }
+
+    fn resize_with_vertical_region(&mut self, columns: usize, rows: usize, preserve_content: bool) {
+        let top = self.scroll_top;
+        // The reference keeps the bottom margin's distance from the bottom row.
+        let bottom = (rows + self.scroll_bottom)
+            .checked_sub(self.rows)
+            .filter(|&bottom| bottom >= top);
+        self.resize(columns, rows, preserve_content);
+        if preserve_content && let Some(bottom) = bottom {
+            self.scroll_top = top;
+            self.scroll_bottom = bottom;
+        }
+    }
+
+    fn resize_from_host(&mut self, columns: u16, rows: u16) {
+        let Some((max_columns, max_rows)) = self.remote_resize_limit else {
+            return;
+        };
+        let requested_size = |value, current, minimum: usize, maximum| {
+            let size = if value == 0 {
+                current
+            } else {
+                usize::from(value)
+            };
+            size.clamp(minimum.min(maximum), maximum)
+        };
+        let columns = requested_size(columns, self.columns, 5, max_columns);
+        let rows = requested_size(rows, self.rows, 2, max_rows);
+        if (columns, rows) != (self.columns, self.rows) {
+            self.resize_with_vertical_region(columns, rows, true);
+            self.remote_resize = Some((columns as u16, rows as u16));
         }
     }
 
@@ -1976,6 +2014,8 @@ impl Model {
         reset.prompt_serial = self.prompt_serial;
         reset.command_timing = self.command_timing.after_reset();
         reset.pixel_metrics = self.pixel_metrics;
+        reset.remote_resize_limit = self.remote_resize_limit;
+        reset.remote_resize = self.remote_resize;
         reset.display_foreground = self.display_foreground;
         reset.display_background = self.display_background;
         reset.display_cursor = self.display_cursor;
@@ -2117,6 +2157,7 @@ impl Perform for Model {
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
         let first_parameter_index = self.first_csi_parameter.take();
+        let size_operands = std::mem::take(&mut self.csi_size_operands);
         if ignore {
             return;
         }
@@ -2358,6 +2399,16 @@ impl Perform for Model {
                     _ => CursorShape::Block,
                 });
                 self.cursor_blinking = Some(first == 0 || first % 2 == 1);
+            }
+            ([], 't')
+                if first_numeric() == Some(8) && params.iter().all(|value| value.len() == 1) =>
+            {
+                let [rows, columns] = size_operands.map(|index| {
+                    index
+                        .and_then(|index| params.iter().nth(index))
+                        .map_or(0, |value| value[0])
+                });
+                self.resize_from_host(columns, rows);
             }
             ([], 't') if let Some(request @ (14 | 16)) = first_numeric() => {
                 let (code, (width, height)) = if request == 14 {

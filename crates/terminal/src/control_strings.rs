@@ -32,6 +32,10 @@ enum State {
         leading_empty: usize,
         at_start: bool,
     },
+    CsiSize {
+        field: usize,
+        present: bool,
+    },
     String {
         kind: StringKind,
         escaped: bool,
@@ -39,7 +43,7 @@ enum State {
 }
 
 /// Frames control strings before they reach vte and retains CSI parameter
-/// presence for commands that skip leading empty fields. Bytes inside an
+/// presence for commands that skip empty fields. Bytes inside an
 /// opaque string do not become terminal commands.
 #[derive(Default)]
 pub(crate) struct ControlStrings {
@@ -67,6 +71,7 @@ impl ControlStrings {
                     match control {
                         0x1b => {
                             model.first_csi_parameter = None;
+                            model.csi_size_operands = [None; 2];
                             self.state = State::Escape;
                         }
                         byte if single_byte && (byte >= 0xa0 || model.windows_c1_text()) => {
@@ -146,8 +151,50 @@ impl ControlStrings {
                         if byte.is_ascii_digit() {
                             model.first_csi_parameter = Some(leading_empty);
                         }
-                        self.state = State::Ground;
+                        if matches!(byte, b'0' | b'8') {
+                            // Only CSI 8 needs to distinguish empty size operands
+                            // from explicit zeros. Leave the usual CSI fast path alone.
+                            self.state = State::CsiSize {
+                                field: leading_empty,
+                                present: true,
+                            };
+                            parser.advance(model, &bytes[..1]);
+                            bytes = &bytes[1..];
+                        } else {
+                            self.state = State::Ground;
+                        }
                     }
+                },
+                State::CsiSize { field, present } => match bytes[0] {
+                    b'0'..=b'9' => {
+                        if !present
+                            && let Some(operand) = model
+                                .csi_size_operands
+                                .iter_mut()
+                                .find(|index| index.is_none())
+                        {
+                            *operand = Some(field);
+                        }
+                        self.state = State::CsiSize {
+                            field,
+                            present: true,
+                        };
+                        parser.advance(model, &bytes[..1]);
+                        bytes = &bytes[1..];
+                    }
+                    b';' => {
+                        self.state = State::CsiSize {
+                            field: field.saturating_add(1),
+                            present: false,
+                        };
+                        parser.advance(model, &bytes[..1]);
+                        bytes = &bytes[1..];
+                    }
+                    0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {
+                        parser.advance(model, &bytes[..1]);
+                        bytes = &bytes[1..];
+                    }
+                    _ => self.state = State::Ground,
                 },
                 State::String { kind, escaped } => {
                     let (byte, width) = if single_byte {
@@ -164,6 +211,7 @@ impl ControlStrings {
 
     fn start_csi(&mut self, parser: &mut Parser, model: &mut Model) {
         model.first_csi_parameter = None;
+        model.csi_size_operands = [None; 2];
         parser.advance(model, b"\x1b[");
         self.state = State::CsiEntry {
             leading_empty: 0,

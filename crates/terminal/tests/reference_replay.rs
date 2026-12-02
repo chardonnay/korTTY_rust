@@ -678,6 +678,63 @@ fn ansi_navigation_and_function_keys_use_profile_modifier_bindings() {
 }
 
 #[test]
+fn ansi_remote_resize_follows_the_pinned_window_operations() {
+    let rows = include_str!("fixtures/sithtermfx/ansi-remote-resize.tsv");
+    for row in rows.lines() {
+        let [profile, case, input, size, reply] =
+            <[_; 5]>::try_from(row.split('\t').collect::<Vec<_>>()).unwrap();
+        let profile = profile.to_ascii_lowercase();
+        let profile = TerminalProfile::from_term_name(match profile.as_str() {
+            "xterm" => "xterm-256color",
+            "sun_cde" => "dtterm",
+            other => other,
+        })
+        .unwrap();
+        let input = decode_fixture_hex(input);
+        let reply = decode_fixture_hex(reply);
+        let (columns, rows) = size.split_once('x').unwrap();
+        let expected = (columns.parse().unwrap(), rows.parse().unwrap());
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(20, 8, profile);
+            terminal.set_remote_resize_limit(80, 24);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            let screen = terminal.snapshot();
+            let context = format!("{profile:?}, case={case}, chunk={chunk_size}");
+            assert_eq!((screen.columns, screen.rows), expected, "{context}");
+            assert_eq!(terminal.take_responses(), reply, "{context}");
+            assert_eq!(
+                terminal.take_remote_resize(),
+                (expected != (20, 8)).then_some(expected),
+                "{context}"
+            );
+            assert_eq!(terminal.take_remote_resize(), None);
+        }
+    }
+}
+
+#[test]
+fn ansi_remote_resize_respects_the_pane_and_fixed_grid_owners() {
+    let mut terminal = Terminal::with_profile(20, 8, TerminalProfile::Vt420);
+    terminal.advance(b"kept\x1b[8;4;12t\x1b[18t");
+    assert_eq!(terminal.take_responses(), b"\x1b[8;8;20t");
+    assert_eq!(terminal.take_remote_resize(), None);
+
+    terminal.set_remote_resize_limit(24, 10);
+    for &byte in b"\x1b G\x9b08;04;12t\x9b18t\x9b8;999;999t\x9b18t" {
+        terminal.advance(&[byte]);
+    }
+    assert_eq!(terminal.take_responses(), b"\x9b8;4;12t\x9b8;10;24t");
+    assert_eq!(terminal.take_remote_resize(), Some((24, 10)));
+    assert!(row_text(terminal.snapshot().row(0).unwrap()).starts_with("kept"));
+
+    terminal.advance(b"\x1b[8;4;12t\x1bc\x1b[8;6;16t\x1b[8;1:2;1t\x1b[18t");
+    assert_eq!(terminal.take_responses(), b"\x1b[8;6;16t");
+    assert_eq!(terminal.take_remote_resize(), Some((16, 6)));
+}
+
+#[test]
 fn ansi_alt_escape_follows_the_pinned_profile_bindings() {
     let states: [&[u8]; 5] = [
         b"",
