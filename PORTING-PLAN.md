@@ -38,6 +38,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Windows ARM64, `0e0a75c5a263` | Native formatting, strict workspace Clippy, 5,315 functional tests and one documentation test passed with a standard token. The suites reported zero failures, 105 ignored cases and 38 accessibility cases filtered out. [Windows ARM64 workspace recheck](PORTING-PARITY.md#windows-arm64-workspace-recheck) |
 | December 2, automation journal controls, Apple Silicon, Fedora ARM64 and Windows ARM64 | Each platform passed two focused tests. Apple Silicon also passed two policy and transfer tests. The detached Mac Scheduler saved and reopened the edited journal settings, and compact detached and hosted layouts revealed the focused controls during keyboard traversal. [Automation journal verification](PORTING-PARITY.md#december-2-automation-journal-keyboard-controls) |
 | December 2, disabled Scheduler journal preferences, `66af2c002f80` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed four focused tests. The Mac passed another five import, retention and capture-policy tests and verified disabling, saving, reopening and re-enabling in the detached Scheduler. [Disabled journal verification](PORTING-PARITY.md#december-2-scheduler-disabled-journal-preferences) |
+| December 2, imported and protected Scheduler transfer controls, `718716b15e04` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed seven focused tests. The compact hosted Mac verified keyboard adoption, a separate transfer review, cancellation and restart with the saved disabled job. [Transfer form verification](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) |
 
 The release candidate still needs a common workspace run on macOS,
 Windows ARM64 and Fedora. The last common workspace run covered
@@ -1217,10 +1218,13 @@ separate Swarm round approvals. Workspace formatting and strict Clippy for
 all application targets passed.
 [Scheduler regressions](target/verification/20261201-scheduler-ai-decisions/scheduler-tests-final.log) · [OpenSSH regressions](target/verification/20261201-scheduler-ai-decisions/openssh-final.log) · [Strict Clippy](target/verification/20261201-scheduler-ai-decisions/clippy-final.log)
 
-Continue the desktop comparison of protected transfers and imported
-actions. Webhook destinations and outcome notices have separate desktop
-and delivery records.
-[Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
+The hosted Scheduler verified keyboard adoption of an imported staged
+upload and opened the separate transfer review. Repeat the upload in a
+detached window and on the remaining desktops. Continue the desktop
+comparison for replacement and folder reviews, the final review decision
+controls, and imported archive and rsync actions. Webhook destinations
+and outcome notices have separate desktop and delivery records.
+[Imported and protected transfer controls](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) · [Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
 
 #### Scheduler Action Swarm comparison accessibility
 

@@ -38461,3 +38461,39 @@ Apple Silicon also passed five import, retention and capture-policy tests,
 workspace formatting and strict Clippy for the application with the
 dialog-preview feature.
 [Import and retention tests](target/verification/scheduler-disabled-journal/mac-import-retention-tests.log) · [Strict Clippy](target/verification/scheduler-disabled-journal/mac-clippy.log)
+
+## December 2 Scheduler imported and protected transfer controls
+
+The packaged Java v2.26.0 Scheduler displays local and remote path fields
+for SFTP upload, download and sync. The staging switch appears when the
+user enables sudo. The reference editor returned both original path
+strings and the two selected sudo flags in each action.
+[Java transfer form](target/verification/scheduler-transfer-keyboard/java-protected-upload.png) · [Reference checks](target/verification/scheduler-transfer-keyboard/java-reference.log)
+
+The Rust import keeps the Java paths visible. The user chooses paths for
+the current device and server, a native sudo mode and a destination
+operation. The sudo picker, SFTP adoption buttons and imported sudo
+action are keyboard operable. Native protected file replacement and its
+recurring option accept Space. The file and folder review buttons accept
+Enter. Adoption edits the draft and keeps the job disabled. Review,
+approval and Save remain explicit actions.
+[Rust Action form](src/scheduler_window/form.rs) · [Keyboard regression](src/scheduler_window/view/layout_tests.rs)
+
+The hosted Scheduler on Apple Silicon used an 830-point window. Escape
+dismissed an uncommitted sudo choice. The user then selected passwordless
+sudo, moved by Tab to **Use new file**, and pressed Enter to stage the
+native upload. Keyboard traversal reached **Review paths and SSH route**
+and opened the separate review showing the exact SSH account and paths.
+Canceling that review preserved the original jobs file. After Save and
+application restart, the native transfer retained the new paths and the
+sudo mode, and the job remained disabled. The stored action had no
+transfer approval and the private source file remained intact.
+[Mac desktop state and cleanup](target/verification/scheduler-transfer-keyboard/mac-desktop/mac-bundle-status.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed the same seven
+focused tests on `718716b15e04`, with zero failures. Windows used a
+standard user token. The cases covered SFTP and sudo adoption, the new
+keyboard regression, recurring staged file approval and protected folder
+reviews. The Mac also passed formatting and strict application Clippy.
+The native test directories were removed after verification.
+[Source checksums, test results and cleanup](target/verification/scheduler-transfer-keyboard/verified-results.json)
