@@ -55,6 +55,11 @@ const SWITCHES: &[(Setting, Read, Toggle)] = &[
         Message::SshConnectionRetries,
     ),
     (
+        Setting::SshAutoReconnect,
+        |s| s.ssh_auto_reconnect_enabled,
+        Message::SshAutoReconnect,
+    ),
+    (
         Setting::CommandTimestamps,
         |s| s.command_timestamps_enabled,
         Message::CommandTimestamps,

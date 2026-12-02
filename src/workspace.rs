@@ -266,6 +266,7 @@ pub enum Message {
     TerminalContext(window::Id, terminal_context::Message),
     TabContext(window::Id, tab_context::Message),
     TabWatchTick,
+    CancelSshAutoReconnect(SessionId),
     CloseAllDialog(window::Id, close_all_dialog::Message),
     RecentlyClosed(recently_closed::Message),
     OpenRecent(open_recent::Message),
@@ -483,6 +484,7 @@ pub struct Workspace {
     recently_closed: recently_closed::History,
     open_recent: open_recent::History,
     pending_reconnects: HashMap<SessionId, reconnect::PendingReconnect>,
+    ssh_auto_retries: HashMap<SessionId, ssh_access::AutoReconnectRetry>,
     link_confirmations: HashMap<window::Id, terminal_link_dialog::Confirmation>,
     environments: environment_access::Environments,
     teamwork_auth: teamwork_auth::State,
@@ -720,6 +722,7 @@ struct PaneSession {
     saved_local: Option<crate::connection_store::LocalProfile>,
     local_use_pending: bool,
     ssh: Option<SshTarget>,
+    ssh_reconnect_route: Option<Box<ssh_access::ReconnectRoute>>,
     saved_serial: Option<SerialProfile>,
     serial_use_pending: bool,
     ibm_origin: Option<recently_closed::IbmOrigin>,
@@ -2559,11 +2562,14 @@ impl Workspace {
             }
             Message::SessionUpdate(id) => {
                 let mut bells = 0;
+                let mut ssh_lost = false;
                 #[cfg(target_os = "macos")]
                 let mut refresh_session_menu = false;
                 if let Some(pane) = self.sessions.get_mut(&id) {
                     bells = pane.session.take_bell_events();
                     let next = pane.session.frame();
+                    ssh_lost = pane.frame.status == Status::Running
+                        && matches!(next.status, Status::SshTransportLost(_));
                     if pane.frame.status != next.status {
                         let event = match next.status {
                             Status::Running => Some(crate::app_logging::Event::SessionStarted),
@@ -2621,6 +2627,9 @@ impl Workspace {
                     });
                     pane.frame = next;
                 }
+                if ssh_lost {
+                    self.arm_ssh_auto_reconnect(id, std::time::Instant::now());
+                }
                 if self
                     .sessions
                     .get(&id)
@@ -2653,7 +2662,14 @@ impl Workspace {
                     self.clipboard_events(id),
                 ]);
             }
-            Message::TabWatchTick => return self.poll_tab_watches(std::time::Instant::now()),
+            Message::TabWatchTick => {
+                let now = std::time::Instant::now();
+                return Task::batch([
+                    self.poll_tab_watches(now),
+                    self.poll_ssh_auto_reconnects(now),
+                ]);
+            }
+            Message::CancelSshAutoReconnect(source) => self.cancel_ssh_auto_reconnect(source),
             Message::ReconnectHistoryReady(id, ready) => {
                 return self.finish_reconnect_history(id, ready);
             }
@@ -3975,6 +3991,7 @@ impl Workspace {
                 journal_attempted: None,
                 local_use_pending: false,
                 ssh: None,
+                ssh_reconnect_route: None,
                 saved_serial: None,
                 serial_use_pending: false,
                 ibm_origin: None,
@@ -5223,6 +5240,7 @@ impl Workspace {
     }
 
     fn take_session(&mut self, id: SessionId) -> Option<PaneSession> {
+        self.cancel_ssh_auto_reconnect(id);
         self.revoke_terminal_ai_source(id);
         self.terminal_agents.invalidate_session(id);
         self.control_agent_removed(id);
@@ -6248,7 +6266,7 @@ impl Workspace {
             }
             return Task::none();
         }
-        if self.windows[&id].pending_ssh.is_some() && self.project_ssh_target(id).is_none() {
+        if self.windows[&id].pending_ssh.is_some() && !self.ssh_background_dial(id) {
             if key == Key::Named(Named::Escape) {
                 return self.update(Message::Ssh(ssh_access::Message::Cancel(id)));
             }
@@ -6866,7 +6884,7 @@ impl Workspace {
             return content.into();
         }
         if let Some(pending) = &window.pending_ssh
-            && self.project_ssh_target(id).is_none()
+            && !self.ssh_background_dial(id)
         {
             let mut content = column![self.ssh_dialog_view(id, pending)].height(Length::Fill);
             if let Some(notice) = &window.notice {
@@ -7346,6 +7364,10 @@ impl Workspace {
                     Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("SSH · {} · {status}", ssh.label());
+                if let Some(reconnect) = self.ssh_auto_reconnect_status(*session) {
+                    label.push_str(" · ");
+                    label.push_str(&reconnect);
+                }
                 if let Some(notice) = session_state.session.logfile_notice() {
                     label.push_str(" · ");
                     label.push_str(&notice);
@@ -7379,6 +7401,13 @@ impl Workspace {
             };
             let mut controls = row![].spacing(4);
             let session_id = *session;
+            if self.ssh_auto_retries.contains_key(session) {
+                controls = controls.push(
+                    button("Cancel reconnect")
+                        .style(button::text)
+                        .on_press(Message::CancelSshAutoReconnect(session_id)),
+                );
+            }
             if session_state.session.supports_search() {
                 controls = controls.push(
                     button("Find")

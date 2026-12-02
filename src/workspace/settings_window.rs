@@ -247,6 +247,7 @@ pub enum Setting {
     SshKeepAlive,
     SshKeepAliveInterval,
     SshConnectionRetries,
+    SshAutoReconnect,
     CodingAgentDetection,
     CodingAgentAppBadge,
     CodingAgentNotifications,
@@ -373,6 +374,7 @@ impl Setting {
         Self::SshKeepAlive,
         Self::SshKeepAliveInterval,
         Self::SshConnectionRetries,
+        Self::SshAutoReconnect,
         Self::CodingAgentDetection,
         Self::CodingAgentAppBadge,
         Self::CodingAgentNotifications,
@@ -507,6 +509,7 @@ impl Setting {
             Self::SshKeepAlive => "Enable SSH keepalive",
             Self::SshKeepAliveInterval => "SSH keepalive interval",
             Self::SshConnectionRetries => "Retry SSH connections",
+            Self::SshAutoReconnect => "Automatically reconnect SSH sessions",
             Self::CodingAgentDetection => "Detect coding agents in local shell tabs",
             Self::CodingAgentAppBadge => {
                 "Show the number of agents waiting for a decision on the app icon"
@@ -638,6 +641,7 @@ impl Setting {
             | Self::SshKeepAlive
             | Self::SshKeepAliveInterval
             | Self::SshConnectionRetries
+            | Self::SshAutoReconnect
             | Self::CodingAgentDetection
             | Self::CodingAgentAppBadge
             | Self::CodingAgentDockAutomatic
@@ -783,6 +787,7 @@ impl Setting {
             Self::SshKeepAlive => "ssh keep-alive heartbeat idle connection network",
             Self::SshKeepAliveInterval => "ssh keep-alive heartbeat seconds interval",
             Self::SshConnectionRetries => "ssh connection startup network retries attempts",
+            Self::SshAutoReconnect => "ssh automatically reconnect lost connection transport",
             Self::CodingAgentDetection => {
                 "coding agents Claude Code Codex Gemini local status monitor tab badge"
             }
@@ -1009,6 +1014,7 @@ pub enum Message {
     SshKeepAlive(window::Id, bool),
     SshKeepAliveInterval(window::Id, String),
     SshConnectionRetries(window::Id, bool),
+    SshAutoReconnect(window::Id, bool),
     CodingAgentDetection(window::Id, bool),
     CodingAgentAppBadge(window::Id, bool),
     CodingAgentNotifications(window::Id, bool),
@@ -1318,6 +1324,9 @@ impl Draft {
         }
         if edit.ssh_connection_retries_enabled != before.ssh_connection_retries_enabled {
             current.ssh_connection_retries_enabled = edit.ssh_connection_retries_enabled;
+        }
+        if edit.ssh_auto_reconnect_enabled != before.ssh_auto_reconnect_enabled {
+            current.ssh_auto_reconnect_enabled = edit.ssh_auto_reconnect_enabled;
         }
         if edit.coding_agent_detection_enabled != before.coding_agent_detection_enabled {
             current.coding_agent_detection_enabled = edit.coding_agent_detection_enabled;
@@ -2050,6 +2059,7 @@ impl Workspace {
             | Message::SshKeepAlive(id, _)
             | Message::SshKeepAliveInterval(id, _)
             | Message::SshConnectionRetries(id, _)
+            | Message::SshAutoReconnect(id, _)
             | Message::CodingAgentDetection(id, _)
             | Message::CodingAgentAppBadge(id, _)
             | Message::CodingAgentNotifications(id, _)
@@ -2624,6 +2634,9 @@ impl Workspace {
             }
             Message::SshConnectionRetries(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.ssh_connection_retries_enabled = value;
+            }
+            Message::SshAutoReconnect(_, value) if dialog.section == Section::Terminal => {
+                dialog.draft.preferences.ssh_auto_reconnect_enabled = value;
             }
             Message::CodingAgentDetection(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_detection_enabled = value;
@@ -3679,6 +3692,9 @@ impl Workspace {
                 next.agent_animations() != self.window_settings.agent_animations();
             let previous_transparency = self.window_settings.terminal_transparency;
             self.window_settings = next;
+            if !self.window_settings.ssh_auto_reconnect_enabled {
+                self.disable_ssh_auto_reconnects();
+            }
             self.sync_ai_general_snippet_defaults();
             transparency = self.activate_transparency(previous_transparency);
             self.sync_quick_temporary_key_preference();
@@ -4742,25 +4758,7 @@ fn terminal_ssh_connection(dialog: &Dialog) -> Element<'_, Desktop> {
     let min = i64::from(*KEEPALIVE_BOUNDS.start());
     let max = i64::from(*KEEPALIVE_BOUNDS.end());
     column![
-        terminal_group_heading("SSH connection"),
-        highlighted(
-            dialog,
-            Setting::SshConnectionRetries,
-            terminal_help(
-                dialog.toggle_with(
-                    Setting::SshConnectionRetries,
-                    settings.ssh_connection_retries_enabled,
-                    Some(
-                        move |enabled| Desktop::Settings(Message::SshConnectionRetries(
-                            id, enabled
-                        ))
-                    ),
-                    true,
-                    Some(13),
-                ),
-                "Use the connection's attempt limit for a terminal login. Turn off to try once.",
-            ),
-        ),
+        terminal_group_heading("SSH keepalive"),
         highlighted(
             dialog,
             Setting::SshKeepAlive,
@@ -4790,6 +4788,32 @@ fn terminal_ssh_connection(dialog: &Dialog) -> Element<'_, Desktop> {
             }),
         ),
         terminal_number_error(&dialog.ssh_keepalive_interval_input, min, max),
+        rule::horizontal(1),
+        terminal_group_heading("SSH connection"),
+        highlighted(
+            dialog,
+            Setting::SshConnectionRetries,
+            terminal_help(
+                dialog.toggle(
+                    Setting::SshConnectionRetries,
+                    settings.ssh_connection_retries_enabled,
+                    move |enabled| Desktop::Settings(Message::SshConnectionRetries(id, enabled)),
+                ),
+                "Use the connection's attempt limit for a terminal login. Turn off to try once.",
+            ),
+        ),
+        highlighted(
+            dialog,
+            Setting::SshAutoReconnect,
+            terminal_help(
+                dialog.toggle(
+                    Setting::SshAutoReconnect,
+                    settings.ssh_auto_reconnect_enabled,
+                    move |enabled| Desktop::Settings(Message::SshAutoReconnect(id, enabled)),
+                ),
+                "Reconnect saved SSH sessions after transport loss when sign-in can be completed in the background.",
+            ),
+        ),
     ]
     .spacing(8)
     .into()

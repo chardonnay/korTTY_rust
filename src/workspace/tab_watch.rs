@@ -203,11 +203,12 @@ impl Workspace {
     pub(super) fn tab_watch_subscription(&self) -> Subscription<Message> {
         if !self.exiting
             && !self.scheduler_draining
-            && self
-                .windows
-                .values()
-                .flat_map(|window| window.terminal_tabs())
-                .any(|tab| tab.watch.enabled.any())
+            && (!self.ssh_auto_retries.is_empty()
+                || self
+                    .windows
+                    .values()
+                    .flat_map(|window| window.terminal_tabs())
+                    .any(|tab| tab.watch.enabled.any()))
         {
             Subscription::run(clock)
         } else {

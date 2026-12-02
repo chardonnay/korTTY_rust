@@ -20,6 +20,7 @@ const TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::op
 const PROJECT_TEMPORARY_KEY_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_project_reconnect_checks_saved_temporary_key";
 const REPLACEMENT_KEY_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_saved_key_editor_paste_reaches_isolated_reconnect";
 const REQUIRED_JOURNAL_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_incognito_terminal_enforces_masked_journal";
+const AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_the_same_pane";
 
 fn fixture_profile(test: &str) -> Option<PathBuf> {
     let Some(home) = std::env::var_os(HOME_MARKER).map(PathBuf::from) else {
@@ -50,6 +51,176 @@ fn fixture_profile(test: &str) -> Option<PathBuf> {
         "reconnect fixture requires a fresh private profile"
     );
     Some(root)
+}
+
+#[test]
+#[ignore = "requires an isolated local OpenSSH daemon"]
+fn openssh_transport_loss_reconnects_the_same_pane() {
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    use std::sync::mpsc;
+
+    let Some(root) = fixture_profile(AUTO_RECONNECT_TEST) else {
+        return;
+    };
+    let peer = OpenSshFixture::new();
+    let client = peer.directory().join("client");
+    let mut endpoint = peer.request(client.clone()).target.endpoint;
+    let upstream = (endpoint.host.clone(), endpoint.port);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    endpoint.port = listener.local_addr().unwrap().port();
+    crate::private_files::Directory::open(&root, true).unwrap();
+    let host = Endpoint::new(&endpoint.host, endpoint.port).unwrap();
+    let host_key = fs::read_to_string(peer.directory().join("host.pub")).unwrap();
+    let host_key = HostKey::from_openssh(host_key.trim()).unwrap();
+    trust_store().unwrap().remember(&host, &host_key).unwrap();
+
+    let mut store = Store::open(crate::profile::connections_path().unwrap()).unwrap();
+    let connection = store
+        .save(Connection {
+            id: 0,
+            name: "Transport loss fixture".into(),
+            tag: String::new(),
+            login: SavedLogin {
+                preferences: Default::default(),
+                endpoint,
+                auth: Auth::KeyFile {
+                    path: client,
+                    passphrase: None,
+                },
+                keyboard_interactive: false,
+            },
+            jump: None,
+            emulation: PROFILE.term_name().into(),
+            tunnels: Vec::new(),
+            incognito: false,
+            isolation: IsolationLevel::None,
+            inherit_isolation: true,
+            startup: Default::default(),
+            logging: Default::default(),
+            terminal_effect: None,
+            command_timestamps: None,
+            tab_color: None,
+            paste_warning: None,
+            window_geometry: None,
+            terminal: Default::default(),
+        })
+        .unwrap();
+    let saved = store.get(connection).unwrap().clone();
+    let relay = || {
+        let listener = listener.try_clone().unwrap();
+        let upstream = upstream.clone();
+        let (ready, sockets) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let client = loop {
+                match listener.accept() {
+                    Ok((socket, _)) => break socket,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "terminal did not dial");
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("relay accept: {error}"),
+                }
+            };
+            client.set_nonblocking(false).unwrap();
+            let server = TcpStream::connect(upstream).unwrap();
+            ready
+                .send((client.try_clone().unwrap(), server.try_clone().unwrap()))
+                .unwrap();
+            thread::scope(|scope| {
+                let mut client_read = client.try_clone().unwrap();
+                let mut server_write = server.try_clone().unwrap();
+                scope.spawn(move || {
+                    let _ = io::copy(&mut client_read, &mut server_write);
+                    let _ = server_write.shutdown(Shutdown::Both);
+                });
+                let mut server = server;
+                let mut client = client;
+                let _ = io::copy(&mut server, &mut client);
+                let _ = client.shutdown(Shutdown::Both);
+            });
+        });
+        (worker, sockets)
+    };
+    let fixture_shell = peer.directory().join("automatic-reconnect-shell");
+    fs::write(
+        &fixture_shell,
+        "printf 'automatic-reconnect-ready\\n'\nIFS= read -r line\n",
+    )
+    .unwrap();
+    let shell = fixture_shell.to_str().unwrap().replace('\'', "'\\''");
+    let force_shell = format!("PermitUserRC no\nForceCommand /bin/sh '{shell}'\n");
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+
+    let first = peer.serve_with_extra("host", &force_shell);
+    let (first_relay, first_sockets) = relay();
+    let _ = workspace.show_saved_ssh(owner, saved, false);
+    let launch = workspace.connect_ssh(owner);
+    finish_wire_attempt(&mut workspace, owner, launch, IsolationLevel::None);
+    let tab = workspace.windows[&owner].tab().unwrap();
+    let tab_id = tab.id;
+    let pane = tab.focused;
+    let source = tab.focused_session().unwrap();
+    wait_for_output(
+        &workspace.sessions[&source].session,
+        "automatic-reconnect-ready",
+    );
+    let _ = workspace.update(WorkspaceMessage::SessionUpdate(source));
+    assert!(workspace.sessions[&source].ssh_reconnect_route.is_some());
+    let (client, server) = first_sockets.recv_timeout(Duration::from_secs(2)).unwrap();
+    client.shutdown(Shutdown::Both).unwrap();
+    server.shutdown(Shutdown::Both).unwrap();
+    first_relay.join().unwrap();
+    first.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(
+        workspace.sessions[&source].session.frame().status,
+        Status::SshTransportLost(_)
+    ) {
+        assert!(
+            Instant::now() < deadline,
+            "terminal did not report transport loss"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let _ = workspace.update(WorkspaceMessage::SessionUpdate(source));
+    assert!(workspace.ssh_auto_retries.contains_key(&source));
+    let _ = workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(1));
+    assert!(workspace.pending_ssh(owner).is_none());
+    let second = peer.serve_with_extra("host", &force_shell);
+    let (second_relay, second_sockets) = relay();
+    let launch = workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(4));
+    assert!(workspace.ssh_background_dial(owner));
+    assert_eq!(
+        workspace.windows[&owner].tab().unwrap().grid.get(pane),
+        Some(&source)
+    );
+    finish_wire_attempt(&mut workspace, owner, launch, IsolationLevel::None);
+    if let Some(candidate) = workspace.pending_reconnects.keys().next().copied() {
+        workspace.wait_for_test_reconnect(candidate);
+    }
+    let tab = workspace.windows[&owner].tab().unwrap();
+    assert_eq!(tab.id, tab_id);
+    assert_eq!(tab.focused, pane);
+    let replacement = *tab.grid.get(pane).unwrap();
+    assert_ne!(replacement, source);
+    assert!(workspace.ssh_auto_retries.is_empty());
+    wait_for_output(
+        &workspace.sessions[&replacement].session,
+        "automatic-reconnect-ready",
+    );
+    let (client, server) = second_sockets.recv_timeout(Duration::from_secs(2)).unwrap();
+    let _ = client.shutdown(Shutdown::Both);
+    let _ = server.shutdown(Shutdown::Both);
+    workspace.stop_session(replacement);
+    for shutdown in std::mem::take(&mut workspace.pending_shutdown) {
+        let _ = shutdown.recv_blocking();
+    }
+    second_relay.join().unwrap();
+    second.join().unwrap();
 }
 
 #[test]

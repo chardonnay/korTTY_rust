@@ -307,6 +307,24 @@ fn recv_endpoint(input: &mut impl Read) -> io::Result<Endpoint> {
     Endpoint::new(&host, u16::from_be_bytes(port))
 }
 
+const TRANSIENT_DIAL_ERRORS: [io::ErrorKind; 10] = [
+    io::ErrorKind::ConnectionRefused,
+    io::ErrorKind::ConnectionReset,
+    io::ErrorKind::ConnectionAborted,
+    io::ErrorKind::HostUnreachable,
+    io::ErrorKind::NetworkUnreachable,
+    io::ErrorKind::NetworkDown,
+    io::ErrorKind::WouldBlock,
+    io::ErrorKind::UnexpectedEof,
+    io::ErrorKind::BrokenPipe,
+    io::ErrorKind::NotConnected,
+];
+
+pub fn retryable_dial_error(error: &ConnectError) -> bool {
+    matches!(error, ConnectError::Io(error)
+        if error.kind() == io::ErrorKind::TimedOut || TRANSIENT_DIAL_ERRORS.contains(&error.kind()))
+}
+
 pub fn send(out: &mut impl Write, message: Message) -> io::Result<()> {
     match message {
         Message::Ready => out.write_all(&[0])?,
@@ -328,13 +346,22 @@ pub fn send(out: &mut impl Write, message: Message) -> io::Result<()> {
             blob(out, offered.to_openssh()?.as_bytes(), CHUNK)?;
         }
         Message::Failed(error) => {
-            let code = if matches!(&error, ConnectError::Io(error) if error.kind() == io::ErrorKind::TimedOut)
-            {
-                9
-            } else {
-                6
-            };
-            out.write_all(&[code])?;
+            match &error {
+                ConnectError::Io(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    out.write_all(&[9])?;
+                }
+                ConnectError::Io(error) => {
+                    if let Some(code) = TRANSIENT_DIAL_ERRORS
+                        .iter()
+                        .position(|&kind| kind == error.kind())
+                    {
+                        out.write_all(&[10, code as u8])?;
+                    } else {
+                        out.write_all(&[6])?;
+                    }
+                }
+                _ => out.write_all(&[6])?,
+            }
             let message = error.to_string();
             let end = message.floor_char_boundary(message.len().min(TEXT));
             blob(out, &message.as_bytes()[..end], TEXT)?;
@@ -359,6 +386,12 @@ pub fn recv(input: &mut impl Read) -> io::Result<Message> {
         7 => Message::Challenge(recv_challenge(input)?),
         8 => Message::SandboxReady,
         9 => Message::Failed(io::Error::new(io::ErrorKind::TimedOut, text(input, TEXT)?).into()),
+        10 => {
+            let kind = *TRANSIENT_DIAL_ERRORS
+                .get(usize::from(byte(input)?))
+                .ok_or_else(invalid)?;
+            Message::Failed(io::Error::new(kind, text(input, TEXT)?).into())
+        }
         _ => return Err(invalid()),
     })
 }
@@ -817,6 +850,20 @@ mod tests {
     use std::net::{Ipv4Addr, TcpListener, TcpStream};
 
     use super::*;
+
+    #[test]
+    fn isolated_dial_preserves_transient_socket_errors() {
+        for kind in TRANSIENT_DIAL_ERRORS {
+            let mut encoded = Vec::new();
+            send(&mut encoded, Message::Failed(io::Error::from(kind).into())).unwrap();
+            let Message::Failed(error) = recv(&mut encoded.as_slice()).unwrap() else {
+                panic!("expected failed dial");
+            };
+            assert!(retryable_dial_error(&error));
+            assert!(matches!(error, ConnectError::Io(error) if error.kind() == kind));
+        }
+        assert!(recv(&mut [10, u8::MAX].as_slice()).is_err());
+    }
 
     #[test]
     fn fixed_file_open_frames_have_no_command_or_body() {

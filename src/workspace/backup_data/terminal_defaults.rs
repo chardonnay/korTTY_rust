@@ -41,6 +41,8 @@ pub(super) struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     ssh_connection_retries_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    ssh_auto_reconnect_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     terminal_bold_text_mode: Option<BoldTextMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     command_timestamps_enabled: Option<bool>,
@@ -116,6 +118,8 @@ impl Preferences {
         settings.apply_theme_fonts = preference(root, "applyThemeFonts", omitted, java_flag);
         settings.ssh_connection_retries_enabled =
             preference(root, "connectionRetriesEnabled", omitted, java_flag);
+        settings.ssh_auto_reconnect_enabled =
+            preference(root, "autoReconnectEnabled", omitted, java_flag);
         settings.colors.cursor_blink = match preference_node(root, "terminalCursorBlink") {
             Ok(None) => settings.colors.cursor_style.map(|style| style.behavior().1),
             _ => preference(root, "terminalCursorBlink", omitted, java_flag),
@@ -182,6 +186,7 @@ impl Preferences {
                 bounded(value, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS)
             }),
             ssh_connection_retries_enabled: None,
+            ssh_auto_reconnect_enabled: None,
             terminal_bold_text_mode: preference(node, "boldTextMode", omitted, bold_mode),
             command_timestamps_enabled: preference(
                 node,
@@ -225,6 +230,7 @@ impl Preferences {
             self.ssh_keepalive_enabled.is_some(),
             self.ssh_keepalive_interval.is_some(),
             self.ssh_connection_retries_enabled.is_some(),
+            self.ssh_auto_reconnect_enabled.is_some(),
             self.terminal_bold_text_mode.is_some(),
             self.command_timestamps_enabled.is_some(),
             self.confirm_busy_terminal_close.is_some(),
@@ -461,21 +467,22 @@ mod tests {
     fn java_connection_retries_fill_only_an_unset_native_preference() {
         let xml = br#"<globalSettings>
             <connectionRetriesEnabled>false</connectionRetriesEnabled>
+            <autoReconnectEnabled>false</autoReconnectEnabled>
         </globalSettings>"#;
         let imported = portable_java_preferences(xml, None).unwrap();
-        assert_eq!((imported.count, imported.omitted), (1, 0));
+        assert_eq!((imported.count, imported.omitted), (2, 0));
         let imported = imported.contents.unwrap();
         let merged = merge_java_window_settings(None, &imported, &Default::default())
             .unwrap()
             .unwrap();
-        assert!(
-            !WindowSettings::decode(&merged)
-                .unwrap()
-                .ssh_connection_retries_enabled
-        );
+        let settings = WindowSettings::decode(&merged).unwrap();
+        assert!(!settings.ssh_connection_retries_enabled);
+        assert!(!settings.ssh_auto_reconnect_enabled);
         assert!(
             merge_java_window_settings(
-                Some(br#"{"ssh_connection_retries_enabled":true}"#),
+                Some(
+                    br#"{"ssh_connection_retries_enabled":true,"ssh_auto_reconnect_enabled":true}"#
+                ),
                 &imported,
                 &Default::default(),
             )

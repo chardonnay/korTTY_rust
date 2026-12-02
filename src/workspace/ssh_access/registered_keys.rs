@@ -10,7 +10,7 @@ use crate::vault_window::Kind;
 
 use super::{SavedSshProfile, SshTarget, Workspace, WorkspaceMessage};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::workspace) struct KeySnapshots {
     records: Vec<KeyRecord>,
     saved: Option<Connection>,

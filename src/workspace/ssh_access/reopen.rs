@@ -55,12 +55,20 @@ impl ReopenLaunch {
     }
 }
 
+#[derive(Clone)]
 pub(in crate::workspace) struct SavedSshProfile {
     path: PathBuf,
     pub(super) connection: Connection,
 }
 
 impl SavedSshProfile {
+    pub(super) fn snapshot(connection: Connection) -> io::Result<Self> {
+        Ok(Self {
+            path: crate::profile::connections_path()?,
+            connection,
+        })
+    }
+
     pub(super) fn from_profile(id: u64) -> io::Result<Option<Self>> {
         Self::load(crate::profile::connections_path()?, id)
     }

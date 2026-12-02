@@ -31,6 +31,7 @@ use super::{
     split_connection::SplitTarget,
 };
 
+mod automatic_reconnect;
 mod challenge;
 mod control_create;
 mod password_command;
@@ -38,6 +39,7 @@ mod reconnect;
 mod registered_keys;
 mod reopen;
 pub(super) mod teamwork_auth;
+pub(super) use automatic_reconnect::{ReconnectRoute, Retry as AutoReconnectRetry};
 use control_create::ControlLaunch;
 pub(super) use control_create::CreateOptions;
 use reconnect::ReconnectLaunch;
@@ -353,6 +355,7 @@ struct RetryLogin {
     explicit_jump_key: Option<(LoginTarget, u64)>,
     startup: ConnectOptions,
     logging: crate::terminal_logging::Config,
+    reconnect_route: Option<Box<ReconnectRoute>>,
 }
 
 impl RetryLogin {
@@ -404,6 +407,7 @@ impl RetryLogin {
             explicit_jump_key: request.jump.as_ref().and_then(explicit_key),
             startup: request.options,
             logging,
+            reconnect_route: None,
         }
     }
 
@@ -1032,6 +1036,9 @@ impl Workspace {
     }
 
     fn cancel_ssh_login(&mut self, owner: window::Id) -> Task<WorkspaceMessage> {
+        if let Some(target) = self.loss_ssh_target(owner) {
+            self.ssh_auto_retries.remove(&target.source);
+        }
         if self.project_ssh_target(owner).is_some() {
             self.defer_interrupted_project_reconnects(owner, None);
         }
@@ -1546,6 +1553,7 @@ impl Workspace {
                 form_revision,
                 saved: None,
                 project: false,
+                transport_loss: false,
             }),
             control: control.map(|options| ControlLaunch {
                 options,
@@ -2163,6 +2171,16 @@ impl Workspace {
                     .into(),
             );
         }
+        let reconnect_route = current
+            .as_ref()
+            .filter(|_| !sftp)
+            .and_then(|saved| ReconnectRoute::capture(&target, saved, &request));
+        if let Some(retry) = self
+            .pending_ssh_mut(window)
+            .and_then(|pending| pending.retry.as_mut())
+        {
+            retry.reconnect_route = reconnect_route.map(Box::new);
+        }
         let continuation = password_command::Continuation {
             request,
             target,
@@ -2309,7 +2327,7 @@ impl Workspace {
         key_snapshots: KeySnapshots,
         environment_credential: Option<String>,
         shared_name: Option<String>,
-        trust: Option<TrustStore>,
+        mut trust: Option<TrustStore>,
     ) -> Task<WorkspaceMessage> {
         let password_command::Continuation {
             mut request,
@@ -2320,6 +2338,23 @@ impl Workspace {
             log_config,
             connection_group,
         } = continuation;
+        if let Some(reconnect) = self.loss_ssh_target(window) {
+            trust = self
+                .sessions
+                .get(&reconnect.source)
+                .and_then(|pane| pane.ssh_reconnect_route.as_ref())
+                .filter(|route| route.is_current())
+                .and_then(|route| route.trust());
+            if trust.is_none() {
+                let task = self.cancel_ssh_login(window);
+                self.notice(
+                    window,
+                    "SSH connection settings or trusted keys changed. Reconnect to review them."
+                        .into(),
+                );
+                return task;
+            }
+        }
         if !sftp && self.project_ssh_target(window).is_none() {
             request.options = self
                 .window_settings
@@ -2386,6 +2421,13 @@ impl Workspace {
             secrets: logging.as_ref().map(|capture| capture.secrets()),
         };
         if let Some(pending) = self.pending_ssh_mut(window) {
+            if let Some(route) = pending
+                .retry
+                .as_mut()
+                .and_then(|retry| retry.reconnect_route.as_mut())
+            {
+                route.keys = key_snapshots.clone();
+            }
             pending.key_snapshots = key_snapshots;
             let terminal_effect = if sftp
                 || (pending.replace.is_some() && pending.control.is_none())
@@ -2498,6 +2540,19 @@ impl Workspace {
             ticket.cancel();
             if current {
                 self.defer_project_ssh_dial(window, super::project_access::WaitReason::SignIn);
+            }
+            return Task::none();
+        }
+        if self.loss_ssh_target(window).is_some() {
+            let current = self.ssh_challenge_slot(window, id).is_some();
+            ticket.cancel();
+            if current {
+                let task = self.cancel_ssh_login(window);
+                self.notice(
+                    window,
+                    "SSH sign-in is required. Reconnect to continue.".into(),
+                );
+                return task;
             }
             return Task::none();
         }
@@ -2694,6 +2749,24 @@ impl Workspace {
             );
             return Task::none();
         }
+        if let Some(Err(error)) = &result
+            && let Some(reconnect) = self.loss_ssh_target(window)
+        {
+            self.windows
+                .get_mut(&window)
+                .expect("automatic reconnect owner")
+                .pending_ssh = None;
+            if kortty::ssh_runtime::wire::retryable_dial_error(error) {
+                self.retry_ssh_after_loss(reconnect.source);
+            } else {
+                self.ssh_auto_retries.remove(&reconnect.source);
+                self.notice(
+                    window,
+                    format!("Automatic SSH reconnect stopped ({error})."),
+                );
+            }
+            return Task::none();
+        }
         match result {
             Some(Ok(ssh)) if sftp && self.project_remote_target(window).is_some() => {
                 return self.open_project_remote_tool(window, target, ssh);
@@ -2710,6 +2783,13 @@ impl Workspace {
                 ]);
             }
             Some(Ok(ssh)) => {
+                let reconnect_route = self
+                    .pending_ssh_mut(window)
+                    .and_then(|pending| pending.retry.as_mut()?.reconnect_route.take())
+                    .filter(|route| {
+                        route.matches_terminal_key(&target, ssh.verified_host_key())
+                            && route.is_current()
+                    });
                 let slot = if let Some(old) = replace {
                     let located = if control {
                         self.windows
@@ -2827,6 +2907,7 @@ impl Workspace {
                 .then(|| target.clone());
                 if let Some(pane) = self.sessions.get_mut(&session_id) {
                     pane.ssh = Some(target);
+                    pane.ssh_reconnect_route = reconnect_route;
                     pane.quick_ai = quick_ai;
                     pane.quick_appearance = quick_appearance;
                     pane.project_initial_size = project_initial_size;
@@ -3145,6 +3226,11 @@ impl Workspace {
     ) -> Task<WorkspaceMessage> {
         if let Some(cancel) = self.cancel_stale_routed_ssh_login(window) {
             return cancel;
+        }
+        if self.loss_ssh_target(window).is_some() {
+            let task = self.cancel_ssh_login(window);
+            self.notice(window, notice);
+            return task;
         }
         if self.defer_project_ssh_dial(window, super::project_access::WaitReason::ConnectionFailed)
         {
