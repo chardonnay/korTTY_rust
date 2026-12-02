@@ -39055,6 +39055,11 @@ path. The driver stopped the first owned preview after its close
 timeout. The second preview exited through Quit.
 [Parallel transfer validation](target/verification/windows-settings-followup/sftp-parallel-invalid.png) · [Compression validation](target/verification/windows-settings-followup/sftp-compression-invalid.png) · [Fresh launch](target/verification/windows-settings-followup/sftp-restart.png) · [Native results](target/verification/windows-settings-followup/verified-results.json)
 
+The same Windows source passed 155 Settings tests, the scaled Keyboard
+regression, four AI Manager runtime control tests and strict application
+Clippy. The runner removed the private profiles and development build.
+[Windows checks](target/verification/windows-settings-followup/windows-native.log) · [Guest cleanup](target/verification/windows-settings-followup/guest-cleanup.json)
+
 ## December 2 Windows ARM64 compact Keyboard Settings at 160% scale
 
 The same Windows ARM64 preview ran with a separate 160% Primer Light
@@ -39092,3 +39097,16 @@ serial run both passed. Strict application Clippy passed on the same
 source. The native desktop checkbox and reviewed prompt remain to be
 exercised together after a Java restore.
 [Backup-data tests](target/verification/java-workflow-language/macos.log) · [Workflow recheck](target/verification/java-workflow-language/macos-workflow-retry.log) · [Mac Clippy](target/verification/macos-settings-followup/checks.log)
+
+Fedora ARM64 passed the 54 backup-data tests, five Workflow Script tests,
+155 Settings tests, the scaled Keyboard regression and strict application
+Clippy. The source archive was verified on the guest. The runner used the
+signed Fedora LLD packages and removed the private source and development
+build after the checks.
+[Fedora results](target/verification/java-workflow-language/fedora.log) · [Source tree](target/verification/java-workflow-language/source-tree.log)
+
+Windows ARM64 passed the same 54 backup-data tests, five Workflow Script
+tests and strict application Clippy. The runner verified the source
+archive, linked with the native Rust toolchain's LLD, and removed the
+private source and development build after the checks.
+[Windows ARM64 results](target/verification/java-workflow-language/windows.log)
