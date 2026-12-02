@@ -39203,3 +39203,33 @@ status 7. The two liveness fixtures use an immutable host pin. The
 Fedora fixture also uses a private directory under the user's home
 so OpenSSH can enforce its normal authorized-key permissions.
 [Apple Silicon OpenSSH](target/verification/ssh-transport-loss/macos-openssh-pinned.log) · [Fedora OpenSSH](target/verification/ssh-transport-loss/fedora-openssh-final.log)
+
+## December 2 automatic SSH reconnect
+
+The Terminal settings page has separate controls for initial connection
+retries and automatic reconnect. A running terminal with a reusable
+saved login starts waiting after a confirmed SSH transport loss. The
+delays are 3, 5, 10, 20, 30 and 60 seconds, with a 60-second cap. The
+pane shows the pending attempt and offers Cancel reconnect. A busy
+window or active SFTP operation delays the dial.
+
+The saved route, key records and trusted pins are checked before dialing
+and before attaching the new session. The reconnect keeps the same
+terminal tab and pane and uses the existing history transfer. A remote
+authentication challenge requires signing in again. Host-key and other
+permanent errors stop automatic reconnect. The worker preserves
+transient socket errors so the desktop can apply the retry schedule.
+[Reconnect runtime](src/workspace/ssh_access/automatic_reconnect.rs) · [Pane replacement](src/workspace/reconnect.rs) · [Worker protocol](src/ssh_worker/wire.rs)
+
+The Apple Silicon and Fedora ARM64 loopback OpenSSH tests cut an
+established TCP stream and verified that reconnect preserved the
+original tab, pane and focus. Fedora also passed seven existing
+reconnect tests. The native Mac Settings window saved the disabled
+switch across restart and kept that saved value after Cancel.
+[Apple Silicon loopback](target/verification/ssh-auto-reconnect/macos-loopback.log) · [Fedora ARM64](target/verification/ssh-auto-reconnect/fedora.log) · [Fedora reconnect tests](target/verification/ssh-auto-reconnect/fedora-reconnect.log) · [Mac Settings](target/verification/ssh-auto-reconnect/macos-native.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 198 focused tests
+and strict application Clippy from `4b166aa`. Windows passed four
+additional reconnect tests. All three runners removed their private
+test directories and development builds.
+[Verification record](target/verification/ssh-auto-reconnect/verified.json) · [Apple Silicon](target/verification/ssh-auto-reconnect/macos-final.log) · [Windows ARM64](target/verification/ssh-auto-reconnect/windows.log) · [Windows reconnect tests](target/verification/ssh-auto-reconnect/windows-reconnect.log)

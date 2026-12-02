@@ -60,6 +60,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Java Workflow Script language preference | Restore fills an unset single-language choice and preserves an existing native value. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 54 backup-data tests, five Workflow Script tests and strict application Clippy. [Workflow Script import verification](PORTING-PARITY.md#december-2-java-workflow-script-language-preference) |
 | December 2, global SSH connection retries, `1a765b7` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 156 Settings tests, six Java terminal-default restore tests, two TCP tests and strict application Clippy. The Mac verified search, Save, restart and Cancel in the native Settings window. [SSH retry verification](PORTING-PARITY.md#december-2-global-ssh-connection-retries) |
 | December 2, SSH terminal transport loss, `9572cf5` | All three platforms passed SSH library tests, 32 worker-runtime tests and strict application Clippy. Apple Silicon and Fedora ARM64 also passed three OpenSSH tests covering socket loss, liveness timeout, local cancellation and normal exit. [SSH transport loss verification](PORTING-PARITY.md#december-2-ssh-terminal-transport-loss) |
+| December 2, automatic SSH reconnect, `4b166aa` | All three platforms passed 198 focused tests and strict application Clippy. The live OpenSSH test on Apple Silicon and Fedora ARM64 preserved the original tab, pane and focus. Fedora and Windows ARM64 also passed seven and four existing reconnect tests, respectively. [Automatic reconnect verification](PORTING-PARITY.md#december-2-automatic-ssh-reconnect) |
 
 The common runtime code at `321899a7f1d0` passed functional workspace
 checks on Apple Silicon, Windows ARM64 and Fedora ARM64. The Fedora
@@ -7295,10 +7296,19 @@ reason after delivering already queued output. Regular shell exit and
 local cancellation retain their own states.
 [Transport loss verification](PORTING-PARITY.md#december-2-ssh-terminal-transport-loss)
 
-Use the transport-loss state to arm the post-loss timer for the existing
-pane. Keep manual and project reconnect independent. Validate loss, stale
-pane and route changes, cancellation, and permanent failures before
-accepting the imported post-loss preference.
+The Terminal page now exposes automatic SSH reconnect. A running
+session with a reusable saved login and trusted host keys arms the
+post-loss timer when its transport fails. The timer follows the Java
+delay sequence. A reconnect uses the existing pane replacement and
+history transfer. The connection profile, key records and trusted pins
+are rechecked before a background dial. The pane offers Cancel
+reconnect, and a permanent failure stops the sequence. Manual and
+project reconnect retain their own launch paths. Java backup restore
+fills an unset native preference.
+
+Continue the post-loss parity checks for Teamwork and ad-hoc routes
+with reusable authentication, including routes that require a fresh
+interactive sign-in.
 [Java Settings controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1225-L1230) · [Java attempt selection](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L8385-L8402) · [Java reconnect lifecycle](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalTab.java#L1392-L1459) · [Rust retry loop](src/ssh_worker/connect.rs) · [Rust reconnect routes](src/workspace/ssh_access/reconnect.rs)
 
 `lastQuickConnectTimeout` and `lastQuickConnectRetries` are serialized
