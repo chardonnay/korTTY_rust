@@ -38964,8 +38964,18 @@ application Clippy. Both cleaned the development build and profiles.
 Windows ARM64 verified the same application patch with the native
 toolchain and passed all 155 focused Settings tests and strict
 application Clippy. The test binary took 25 minutes and 32 seconds to
-build. The interactive desktop check is tracked separately.
+build.
 [Windows checks](target/verification/keyboard-table-parity/windows.log) · [Verified source archive and patch](target/verification/keyboard-table-parity/windows-inputs.sha256)
+
+The interactive Windows ARM64 check of the table layout change in
+`faf8441` used a standard account and a private Primer Light profile.
+The compact client measured 775 × 563 pixels at 120 DPI. It filtered
+New Tab, selected the row, used Tab to reach the recorder and saved F7.
+The edit fixture's close attempt timed out after Save and the driver
+stopped that process. A fresh process with the same profile confirmed
+that F7 opened Quick Connect and then exited normally. The driver removed
+the private profile, build and scheduled task.
+[Desktop result](target/verification/keyboard-table-parity/windows-verified/verified-results.json) · [F7 draft](target/verification/keyboard-table-parity/windows-verified/f7-draft.png) · [Restart activation](target/verification/keyboard-table-parity/windows-verified/f7-after-restart.png) · [Cleanup](target/verification/keyboard-table-parity/windows-verified/cleanup.json)
 
 ## December 2 HP 700/92 ANSI parameters
 
