@@ -846,8 +846,9 @@ impl canvas::Program<Message> for TerminalView<'_> {
         {
             mouse::Interaction::Pointer
         } else if cursor.position_in(bounds).is_some_and(|point| {
-            (self.projected.is_some() && self.projected_grid_fits(metrics, bounds))
-                || self.position(point, metrics).is_some()
+            self.inside_grid(point, metrics, bounds)
+                && ((self.projected.is_some() && self.projected_grid_fits(metrics, bounds))
+                    || self.position(point, metrics).is_some())
         }) {
             mouse::Interaction::Text
         } else {
@@ -882,10 +883,15 @@ impl TerminalView<'_> {
     ) -> Option<Action<Message>> {
         let screen = &self.frame.screen;
         let relative = cursor.position_from(bounds.position());
+        let inside = || {
+            cursor
+                .position_in(bounds)
+                .filter(|&point| self.inside_grid(point, metrics, bounds))
+        };
         let physical_press = matches!(event, mouse::Event::ButtonPressed(_));
         let event = match event {
             mouse::Event::ButtonPressed(button) => {
-                cursor.position_in(bounds)?;
+                inside()?;
                 let button = mouse_button(*button)?;
                 MouseEvent::Press(button)
             }
@@ -901,12 +907,12 @@ impl TerminalView<'_> {
             }
             mouse::Event::CursorMoved { .. } => {
                 if state.pressed.is_empty() {
-                    cursor.position_in(bounds)?;
+                    inside()?;
                 }
                 MouseEvent::Move(state.pressed.last().copied())
             }
             mouse::Event::WheelScrolled { delta } => {
-                cursor.position_in(bounds)?;
+                inside()?;
                 let button = match delta {
                     ScrollDelta::Lines { x, y } | ScrollDelta::Pixels { x, y }
                         if x.abs() > y.abs() =>
@@ -934,7 +940,7 @@ impl TerminalView<'_> {
             .map(|point| {
                 // The terminal actor suppresses the agent projection in mouse-reporting mode.
                 let cell = self.display_position(point, metrics);
-                let grid = metrics.grid(bounds.size(), self.scale_factor);
+                let grid = metrics.grid_for_cells(screen.columns, screen.rows, self.scale_factor);
                 let pixel = |coordinate: f32, extent: u16| {
                     (((coordinate - INSET) * self.scale_factor).floor() as u16)
                         .min(extent.saturating_sub(1))
@@ -992,12 +998,25 @@ impl TerminalView<'_> {
         grid.columns >= self.frame.screen.columns && grid.rows >= self.frame.screen.rows
     }
 
+    fn inside_grid(&self, point: Point, metrics: Metrics, bounds: Rectangle) -> bool {
+        let screen = &self.frame.screen;
+        let pane = metrics.grid(bounds.size(), self.scale_factor);
+        let end = metrics.point(screen.rows, screen.columns);
+        // Keep the padding around a grid that fills the pane usable. A host
+        // resize can leave a much larger blank area beyond the grid's edge.
+        (screen.columns >= pane.columns || point.x < end.x)
+            && (screen.rows >= pane.rows || point.y < end.y)
+    }
+
     fn start_selection(
         &self,
         point: Point,
         metrics: Metrics,
         bounds: Rectangle,
     ) -> Option<SelectionDrag> {
+        if !self.inside_grid(point, metrics, bounds) {
+            return None;
+        }
         let projected = self
             .projected
             .as_ref()
@@ -1338,6 +1357,12 @@ fn terminal_copy_on_select_only_emits_completion_for_a_local_drag() {
     let pressed = || Event::Mouse(mouse::Event::ButtonPressed(Button::Left));
     let released = || Event::Mouse(mouse::Event::ButtonReleased(Button::Left));
     let moved = || Event::Mouse(mouse::Event::CursorMoved { position: end });
+    let outside = Point::new(340.0, 170.0);
+    assert!(event(&mut state, pressed(), outside).is_none());
+    assert_eq!(
+        view.mouse_interaction(&state, bounds, mouse::Cursor::Available(outside)),
+        mouse::Interaction::None
+    );
     assert!(matches!(
         event(&mut state, pressed(), start),
         Some(Message::TerminalMouse(..))
@@ -1355,6 +1380,7 @@ fn terminal_copy_on_select_only_emits_completion_for_a_local_drag() {
         )),
         start,
     );
+    assert!(event(&mut state, pressed(), outside).is_none());
     assert!(matches!(
         event(&mut state, pressed(), start),
         Some(Message::Selection(_, None))
@@ -1599,6 +1625,10 @@ impl Metrics {
     fn grid(self, size: Size, scale: f32) -> GridSize {
         let columns = (((size.width - INSET * 2.0) / self.width).floor() as u16).clamp(2, 512);
         let rows = (((size.height - INSET * 2.0) / self.height).floor() as u16).clamp(2, 256);
+        self.grid_for_cells(columns, rows, scale)
+    }
+
+    fn grid_for_cells(self, columns: u16, rows: u16, scale: f32) -> GridSize {
         let pixels = |length: f32| (length * scale).round() as u16;
         GridSize {
             columns,
