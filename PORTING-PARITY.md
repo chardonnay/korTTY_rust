@@ -38908,3 +38908,26 @@ inside the resized window. A final oversized request used the fresh
 65-by-nine cap. The capture of the intermediate large grid was
 unavailable. The program and test tasks exited after verification.
 [Desktop result](target/verification/windows-visible-resize/desktop.json) · [Rendered terminal](target/verification/windows-visible-resize/ansi-small.png) · [Peer PTY measurements](target/verification/windows-visible-resize/peer-results.jsonl) · [Cleanup](target/verification/windows-visible-resize/cleanup.json)
+
+## December 2 Fedora ARM64 portable package and terminal bell
+
+Fedora Linux 44 Workstation built `1602474bb8e9` natively in 15 minutes
+and 33 seconds with the default optimized profile and Fedora LLD 22.1.8.
+The portable TAR.GZ includes the ARM64 application and CLI, the desktop
+entry, an icon and licenses. The extracted executables had their execute
+bits set and all linked libraries resolved on Fedora. The CLI reported
+protocol 1. The archive passed SHA-256 verification on Fedora and after
+transfer to the Mac. The application hash in the retained archive matches
+the executable used in both desktop tests.
+[Verification summary](target/verification/fedora-current-package/verified-results.json) · [Build and link log](target/verification/fedora-current-package/release.log) · [Portable archive](target/dist/fedora-arm64-1602474bb8e9/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) · [Checksum](target/dist/fedora-arm64-1602474bb8e9/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz.sha256)
+
+Each desktop used a private profile and local Bash PTY. The command
+palette toggled **Audible Bell**. The calibrated X11 receiver observed
+XKB `BellNotify`. The Wayland test observed `xdg_system_bell_v1.ring`
+in Mutter's server trace. On each backend, two separate BELs each sent
+one request after opt-in. Three consecutive BELs sent one request. A single
+BEL and a burst were silent with the feature disabled, before and after the
+toggle. An OSC title terminated by BEL updated the tab title without a
+request. Physical speaker output remains open. Both test sessions stopped,
+the release cache was cleaned, and the private guest directory was removed.
+[X11 result](target/verification/fedora-current-package/x11-bell/desktop.json) · [Wayland result](target/verification/fedora-current-package/wayland-bell/desktop.json) · [Mutter protocol trace](target/verification/fedora-current-package/wayland-bell/receiver.log) · [Cleanup](target/verification/fedora-current-package/cleanup.log)
