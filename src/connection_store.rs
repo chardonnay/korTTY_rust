@@ -1108,6 +1108,10 @@ impl Store {
         self.document.library.used_at.get(&id).copied().unwrap_or(0)
     }
 
+    pub(crate) fn use_count(&self, id: u64) -> Option<u64> {
+        self.document.library.use_counts.get(&id).copied()
+    }
+
     pub(crate) fn recent_serial_since(
         &self,
         cutoff: u64,
@@ -1153,9 +1157,8 @@ impl Store {
             self.document = candidate;
             return Ok(());
         }
-        if candidate.library.record_use(id, time.max(1)) {
-            self.write(&candidate)?;
-        }
+        candidate.library.record_use(id, time.max(1));
+        self.write(&candidate)?;
         self.document = candidate;
         Ok(())
     }
@@ -1171,8 +1174,8 @@ impl Store {
             current.id == original.id
                 && current.connection == original.connection
                 && current.emulation == original.emulation
-        }) && candidate.library.record_use(original.id, time.max(1))
-        {
+        }) {
+            candidate.library.record_use(original.id, time.max(1));
             self.write(&candidate)?;
         }
         self.document = candidate;
@@ -1488,25 +1491,30 @@ impl Store {
             &mut disk.library.used_at,
             self.document.library.used_at.clone(),
         );
+        let use_counts = std::mem::replace(
+            &mut disk.library.use_counts,
+            self.document.library.use_counts.clone(),
+        );
         if disk != self.document {
             return Err(io::Error::other(
                 "saved connections changed in another instance; reload before retrying",
             ));
         }
-        candidate.library.recent = recent
-            .into_iter()
-            .filter(|id| {
-                candidate.connections.iter().any(|entry| entry.id == *id)
-                    || candidate
-                        .serial_profiles
-                        .iter()
-                        .any(|entry| entry.id == *id)
-                    || candidate.local_profiles.iter().any(|entry| entry.id == *id)
-            })
+        let ids: BTreeSet<_> = candidate
+            .connections
+            .iter()
+            .map(|entry| entry.id)
+            .chain(candidate.serial_profiles.iter().map(|entry| entry.id))
+            .chain(candidate.local_profiles.iter().map(|entry| entry.id))
             .collect();
+        candidate.library.recent = recent.into_iter().filter(|id| ids.contains(id)).collect();
         candidate.library.used_at = used_at
             .into_iter()
             .filter(|(id, _)| candidate.library.recent.contains(id))
+            .collect();
+        candidate.library.use_counts = use_counts
+            .into_iter()
+            .filter(|(id, _)| ids.contains(id))
             .collect();
         self.write(&candidate)?;
         self.document = candidate;

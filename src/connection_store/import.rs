@@ -69,6 +69,7 @@ pub(crate) struct Preview {
 #[derive(Clone)]
 struct ImportedProfile {
     connection: Connection,
+    java_usage: JavaUsage,
     java_id: Option<String>,
     java_favorite_id: Option<String>,
     java_target_reuse: bool,
@@ -88,6 +89,7 @@ struct ImportedProfile {
 #[derive(Clone)]
 struct ImportedLocal {
     profile: LocalProfile,
+    java_usage: JavaUsage,
     group: String,
     java_memory_id: Option<String>,
     java_favorite_id: Option<String>,
@@ -96,15 +98,23 @@ struct ImportedLocal {
 #[derive(Clone)]
 struct ImportedSerial {
     profile: SerialProfile,
+    java_usage: JavaUsage,
     group: String,
     java_memory_id: Option<String>,
     java_favorite_id: Option<String>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct JavaUsage {
+    count: u64,
+    last_used: u64,
 }
 
 impl ImportedProfile {
     fn new(connection: Connection, group: String) -> Self {
         Self {
             connection,
+            java_usage: JavaUsage::default(),
             java_id: None,
             java_favorite_id: None,
             java_target_reuse: false,
@@ -560,6 +570,7 @@ fn serial_bookmark(
     profile.validate()?;
     Ok(ImportedSerial {
         profile,
+        java_usage: JavaUsage::default(),
         group: import_group(group)?,
         java_memory_id: None,
         java_favorite_id: None,

@@ -81,6 +81,8 @@ pub(super) struct Library {
     pub recent: Vec<u64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub used_at: BTreeMap<u64, u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub use_counts: BTreeMap<u64, u64>,
 }
 
 impl Library {
@@ -155,6 +157,7 @@ impl Library {
             && self.teamwork_hidden.is_empty()
             && self.recent.is_empty()
             && self.used_at.is_empty()
+            && self.use_counts.is_empty()
     }
 
     pub fn validate(&self, connections: &BTreeSet<u64>) -> io::Result<()> {
@@ -224,6 +227,10 @@ impl Library {
                 .used_at
                 .iter()
                 .any(|(id, time)| *time == 0 || !self.recent.contains(id))
+            || self
+                .use_counts
+                .iter()
+                .any(|(id, count)| *count == 0 || !connections.contains(id))
         {
             return Err(invalid("invalid saved connection library"));
         }
@@ -301,6 +308,7 @@ impl Library {
         self.reviewed_java_favorites.retain(|id| !ids.contains(id));
         self.recent.retain(|id| !ids.contains(id));
         self.used_at.retain(|id, _| !ids.contains(id));
+        self.use_counts.retain(|id, _| !ids.contains(id));
     }
 
     pub(super) fn set_os_badge(&mut self, id: u64, badge: Option<&str>) {
@@ -311,9 +319,24 @@ impl Library {
         }
     }
 
-    pub(super) fn record_use(&mut self, id: u64, time: u64) -> bool {
+    pub(super) fn record_use(&mut self, id: u64, time: u64) {
+        let count = self.use_counts.entry(id).or_default();
+        *count = count.saturating_add(1);
+        self.set_last_used(id, time);
+    }
+
+    pub(super) fn restore_use(&mut self, id: u64, count: u64, time: u64) {
+        if count > 0 {
+            self.use_counts.insert(id, count);
+        }
+        if time > 0 {
+            self.set_last_used(id, time);
+        }
+    }
+
+    fn set_last_used(&mut self, id: u64, time: u64) {
         if self.used_at.get(&id).is_some_and(|&current| current > time) {
-            return false;
+            return;
         }
         self.recent.retain(|&entry| entry != id);
         let position = self
@@ -325,7 +348,6 @@ impl Library {
         self.recent.truncate(RECENT_LIMIT);
         self.used_at.insert(id, time);
         self.used_at.retain(|id, _| self.recent.contains(id));
-        true
     }
 }
 

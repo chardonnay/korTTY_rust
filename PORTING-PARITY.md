@@ -37910,3 +37910,77 @@ preview also used `rust-lld` and disabled debug information for the
 application binary. All three machines removed their private test profiles
 and development caches after the checks.
 [Mac checks](target/verification/quick-connect-groups/mac-final-checks.log) · [Fedora checks](target/verification/quick-connect-groups/fedora-final-checks.log) · [Windows build](target/verification/quick-connect-groups/windows-arm64-checks.log) · [Windows tests](target/verification/quick-connect-groups/windows-arm64-lld.log) · [Source hashes](target/verification/quick-connect-groups/source-hashes-check.log) · [Desktop assertions](target/verification/quick-connect-groups/native-assertions.log) · [Mac cleanup](target/verification/quick-connect-groups/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-groups/fedora-cleanup.log) · [Windows cleanup](target/verification/quick-connect-groups/windows-cleanup.log)
+
+## December 2 Quick Connect recent connection details
+
+The tagged Java client orders its recent buttons by last use and shows the
+endpoint, tag, use count and local time in a hover tooltip. Its Normal
+dialog showed ten buttons in three rows with centered and ellipsized
+labels. Rust keeps the same ten-button limit and wrapping. The tooltip also
+shows the full profile name, formats IPv6 endpoints with brackets and
+describes serial and local destinations. Rust's button labels are still
+left-aligned and clipped at the right edge.
+[Java controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L295-L355) · [Released Java dialog](target/verification/quick-connect-recents/java-normal-recents.png) · [Tagged tooltip metadata](target/verification/quick-connect-recents/java-reference.log) · [Rust Normal tooltip](target/verification/quick-connect-recents/mac-normal-ssh-details.png)
+
+Each successful saved connection start records a use. A delayed write can
+increase the count while the newer timestamp keeps its place in the
+recent list. Counts survive list eviction and concurrent editor saves.
+Deleted profiles lose their counts. Legacy profiles gain a recorded count
+on the first newly tracked start. A saved SSH profile in incognito mode
+stays out of the Quick Connect recent list.
+[Usage storage](src/connection_store/library.rs) · [Start accounting](src/workspace/profile_tools.rs)
+
+The released Java client's AES backup carried the fixture's seven uses and
+exact Unix timestamp through `connections.xml`. The backed-up connection
+document was byte-identical to the source file.
+The Rust backup import adopts those values with newly added profiles and
+preserves local counts when the same profile already exists. The existing
+recent-history limit applies to imported timestamps. Invalid values and
+incognito history are omitted independently of importing the profile.
+Java's ordinary connection transfer excludes usage metadata. The Rust
+ordinary import follows that behavior.
+[Released Java backup record](target/verification/quick-connect-recents/java-backup-usage.log) · [Java backup manifest](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/core/BackupManager.java#L69-L74) · [Java XML fields](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/ServerConnection.java#L174-L178) · [Java transfer copy policy](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/ServerConnection.java#L396-L494) · [Backup regression](src/connection_store/import/options.rs)
+
+### Apple Silicon desktop
+
+The Normal window showed ten shortcuts and omitted the private fixture.
+Hovering displayed the full SSH name, bracketed IPv6 endpoint, tag, seven
+recorded uses and the local timestamp. Hover preserved the connection
+document. Clicking the local shortcut started the fixture once and raised
+its count from two to three. After a full restart the compact Primer Light
+dialog showed the three uses and updated timestamp. The 700 × 400 content
+area retained the footer and a scrollable connection form. All test
+processes from both runs exited.
+[Normal shortcut list](target/verification/quick-connect-recents/mac-normal-recents.png) · [Compact shortcut after restart](target/verification/quick-connect-recents/mac-compact-local-details.png) · [Native state](target/verification/quick-connect-recents/mac-native-desktop.json)
+
+### Fedora ARM64 desktop
+
+X11 used the Normal dialog on a private X server. Native Wayland used the
+compact Primer Light dialog on a private Mutter monitor. Both verified
+the SSH hover details, an unchanged connection document during hover and
+the separate local shortcut click. That click increased the selected
+profile's count exactly once and preserved the SSH fixture's count.
+The private preview and display processes exited.
+[X11 tooltip](target/verification/quick-connect-recents/fedora-native/fedora-x11-ssh-details.png) · [X11 launch record](target/verification/quick-connect-recents/fedora-native/fedora-x11-result.log) · [Wayland tooltip](target/verification/quick-connect-recents/fedora-native/fedora-wayland-recent-ssh.png) · [Wayland launch and process record](target/verification/quick-connect-recents/fedora-native/fedora-wayland-desktop.json)
+
+### Windows ARM64 desktop
+
+The compact Primer Light dialog ran in the interactive session with a
+limited token at 125% scaling. The SSH tooltip displayed the same full
+name, IPv6 endpoint, tag, count and local time as on the Mac. Hover kept
+the connection document byte-identical. An explicit local shortcut click
+raised the local count from two to three and kept the SSH count at seven.
+The preview process exited and the temporary interactive task was removed.
+[Windows tooltip](target/verification/quick-connect-recents/windows-native/windows-recent-ssh.png) · [Windows native state](target/verification/quick-connect-recents/windows-native/windows-desktop.json)
+
+### Focused checks
+
+The focused suite passed 107 tests on Apple Silicon, 107 on Fedora ARM64
+and 103 on Windows ARM64. Each run recorded zero failures and two ignores.
+The suite covered the connection store, backup migration and Quick Connect.
+Formatting and strict application Clippy with the preview feature passed
+on the Mac. Fedora and Windows used the native LLVM linker and omitted
+application test debug information. The functional filters exclude
+accessibility tests. All three machines removed the private profiles and
+development caches used by this run.
+[Apple Silicon tests](target/verification/quick-connect-recents/mac-checks.log) · [Strict Clippy](target/verification/quick-connect-recents/mac-clippy.log) · [Fedora tests](target/verification/quick-connect-recents/fedora-checks.log) · [Windows tests](target/verification/quick-connect-recents/windows-arm64-checks.log) · [Source hashes](target/verification/quick-connect-recents/source-hashes-check.log) · [Mac cleanup](target/verification/quick-connect-recents/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-recents/fedora-cleanup.log) · [Windows cleanup](target/verification/quick-connect-recents/windows-cleanup.log)

@@ -1,8 +1,9 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use iced::widget::Id;
 use iced::widget::{
     button, checkbox, column, container, pick_list, row, rule, scrollable, space, text, text_input,
+    tooltip,
 };
 use iced::{
     Alignment, Color, Element, Length, Theme,
@@ -12,8 +13,8 @@ use iced::{
 use iced_runtime::accessibility::{NodeId, Role};
 
 use super::{
-    Connection, Desktop, Dialog, GroupMove, IbmKind, Message, Protocol, Section, TerminalProfile,
-    Workspace, wrap,
+    Connection, Desktop, Dialog, GroupMove, IbmKind, Message, Protocol, Section, Store,
+    TerminalProfile, Workspace, wrap,
 };
 use crate::ssh_dialog::{self, LoginMessage};
 use crate::terminal_logging::EditorAction;
@@ -123,39 +124,15 @@ impl Workspace {
             .store
             .iter()
             .flat_map(|store| {
-                store.recent_ids().filter_map(|id| {
-                    let label = if let Some(connection) = store.get(id) {
-                        connection.name.clone()
-                    } else if let Some(profile) = store.serial(id) {
-                        profile.display_name()
-                    } else {
-                        store.local(id)?.display_name()
-                    };
-                    Some((id, label))
-                })
+                store
+                    .recent_ids()
+                    .filter_map(|id| dialog.recent_button(store, id))
             })
             .take(RECENT_COUNT)
             .collect();
         let mut content = column![].spacing(10);
         if !recent.is_empty() {
-            let choices = row(recent.into_iter().map(|(id, label)| {
-                let message = (!dialog.saving).then_some(Message::Recent(id));
-                press_control(
-                    dialog.choice_node(format!("recent-{id}")),
-                    Id::from(format!("quick-connect-recent-{id}")),
-                    accessibility::named(Role::Button, &label),
-                    button(text(label).size(13).wrapping(text::Wrapping::None))
-                        .width(140)
-                        .clip(true)
-                        .style(neutral_button)
-                        .on_press_maybe(message.clone())
-                        .into(),
-                    message,
-                    true,
-                )
-            }))
-            .spacing(8)
-            .wrap();
+            let choices = row(recent).spacing(8).wrap();
             let buttons = column![
                 text("Recently used connections").size(13).font(
                     crate::workspace::dialog_design::ui_font(iced::font::Weight::Bold)
@@ -538,6 +515,84 @@ impl Workspace {
 }
 
 impl Dialog {
+    fn recent_button(&self, store: &Store, id: u64) -> Option<Element<'static, Message>> {
+        let (label, endpoint, tag) = if let Some(connection) = store.get(id) {
+            if connection.incognito {
+                return None;
+            }
+            (
+                connection.name.clone(),
+                connection.login.endpoint.label(),
+                connection.tag.as_str(),
+            )
+        } else if let Some(profile) = store.serial(id) {
+            (
+                profile.display_name(),
+                format!(
+                    "Serial · {} · {} baud",
+                    profile.connection.device.display(),
+                    profile.connection.settings.baud_rate
+                ),
+                profile.tag.as_str(),
+            )
+        } else {
+            let profile = store.local(id)?;
+            let shell = if profile.command.is_some() {
+                "Custom program".to_owned()
+            } else {
+                profile.shell.to_string()
+            };
+            (profile.display_name(), format!("Local shell · {shell}"), "")
+        };
+        let last_used = store.last_used_at(id);
+        let last_used = i64::try_from(last_used)
+            .ok()
+            .filter(|&value| value > 0)
+            .and_then(|value| jiff::Timestamp::from_millisecond(value).ok());
+        let detail = |value: String| text(value).size(13).wrapping(text::Wrapping::WordOrGlyph);
+        let details = column![
+            detail(label.clone()),
+            detail(endpoint),
+            (!tag.is_empty()).then(|| detail(format!("Tag  {tag}"))),
+            store
+                .use_count(id)
+                .map(|count| detail(format!("Recorded uses  {count}"))),
+            last_used.map(|timestamp| detail(format!(
+                "Last used  {}",
+                timestamp
+                    .to_zoned(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M:%S %Z")
+            ))),
+        ]
+        .spacing(4);
+        let message = (!self.saving).then_some(Message::Recent(id));
+        let button = press_control(
+            self.choice_node(format!("recent-{id}")),
+            Id::from(format!("quick-connect-recent-{id}")),
+            accessibility::named(Role::Button, &label),
+            button(text(label).size(13).wrapping(text::Wrapping::None))
+                .width(140)
+                .clip(true)
+                .style(neutral_button)
+                .on_press_maybe(message.clone())
+                .into(),
+            message,
+            true,
+        );
+        Some(
+            tooltip(
+                button,
+                container(details).max_width(360),
+                tooltip::Position::Bottom,
+            )
+            .style(container::bordered_box)
+            .padding(8)
+            .gap(4)
+            .delay(Duration::from_millis(450))
+            .into(),
+        )
+    }
+
     fn choice_node(&self, key: String) -> u64 {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1 << 45);

@@ -152,8 +152,8 @@ impl Store {
             .local_profiles
             .iter()
             .any(|current| current.same_launch(original))
-            && candidate.library.record_use(original.id, time.max(1))
         {
+            candidate.library.record_use(original.id, time.max(1));
             self.write(&candidate)?;
         }
         self.document = candidate;

@@ -907,9 +907,12 @@ fn open_recent_connection_times_filter_without_erasing_quick_connect_history() {
         [(second, 40)]
     );
     assert_eq!(reopened.recent_since(40).count(), 0);
+    assert_eq!(reopened.use_count(first), Some(3));
+    assert_eq!(reopened.use_count(second), Some(2));
 
     let mut legacy = reopened.document.clone();
     legacy.library.used_at.clear();
+    legacy.library.use_counts.clear();
     reopened.write(&legacy).unwrap();
     let legacy = dir.store();
     assert_eq!(
@@ -921,6 +924,7 @@ fn open_recent_connection_times_filter_without_erasing_quick_connect_history() {
     );
     assert_eq!(legacy.recent_since(1).count(), 0);
     assert_eq!(legacy.recent().count(), 2);
+    assert_eq!(legacy.use_count(first), None);
 }
 
 #[test]
@@ -943,6 +947,7 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
         editor.recent_since(0).filter(|(_, time)| *time > 0).count(),
         15
     );
+    assert_eq!(editor.use_count(ids[0]), Some(1));
 
     let mut stale_route = dir.store();
     let mut edited = editor.get(ids[0]).unwrap().clone();
@@ -950,6 +955,7 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
     editor.save(edited).unwrap();
     stale_route.record_used(ids[0]).unwrap();
     assert!(!stale_route.recent().any(|entry| entry.id == ids[0]));
+    assert_eq!(stale_route.use_count(ids[0]), Some(1));
 
     let mut stale_privacy = dir.store();
     let mut edited = editor.get(ids[1]).unwrap().clone();
@@ -958,6 +964,9 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
     stale_privacy.record_used(ids[1]).unwrap();
     assert!(!stale_privacy.recent().any(|entry| entry.id == ids[1]));
     assert!(stale_privacy.get(ids[1]).unwrap().incognito);
+    assert_eq!(stale_privacy.use_count(ids[1]), Some(1));
+    stale_privacy.delete(ids[0]).unwrap();
+    assert_eq!(dir.store().use_count(ids[0]), None);
 }
 
 #[test]
