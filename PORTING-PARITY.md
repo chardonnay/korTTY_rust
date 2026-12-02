@@ -38398,3 +38398,35 @@ Cleanup stopped the desktop and fixture processes, closed the three
 private listeners per layout and removed the development artifacts.
 Qualification with an external configured provider remains open.
 [X11 completed Journal](target/verification/scheduler-swarm-round-fedora/x11-swarm/completed-journal.png) · [Wayland completed Journal](target/verification/scheduler-swarm-round-fedora/wayland-swarm/completed-journal.png) · [Verified results](target/verification/scheduler-swarm-round-fedora/verified-results.json)
+
+## December 2 automation journal keyboard controls
+
+The Java v2.26.0 Scheduler uses the shared automation journal pane with
+labelled, keyboard-traversable choices. Rust now labels the outcomes to
+keep, closing summaries, summary profile and retention mode. It gives
+each picker its own keyboard focus target. Space opens a list, arrow keys
+move through it, Enter commits the current option and Escape dismisses it.
+Space also toggles capture, input inclusion and deduplication. The shared
+form keeps imported-profile adoption on its own button.
+[Packaged Java reference](target/verification/scheduler-journal-controls/java-journal-reference.png) · [Java component check](target/verification/scheduler-journal-controls/java-reference.log) · [Rust form](src/scheduler_window/automation_journal.rs)
+
+The Java component round-tripped the configured fixed date, closing
+summary and run limit with capture disabled. Rust currently omits the
+automation journal settings when capture is saved as disabled. Persistence
+of those settings remains open.
+
+On Apple Silicon, the detached Scheduler selected outcomes, closing
+summaries and a fixed retention date by keyboard, entered count and storage
+limits, and changed command capture and deduplication. The job store stayed
+unchanged until Save. The restarted Scheduler showed all saved values. A
+760 × 552 detached window and a hosted tab at the same size both exposed
+the picker and the last switch during keyboard traversal. Dismissing the
+picker preserved the saved selection.
+[Detached settings after restart](target/verification/scheduler-journal-controls/mac-detached/detached-journal-restored-values.png) · [Compact detached controls](target/verification/scheduler-journal-controls/mac-compact/compact-journal-retained-focus.png) · [Compact hosted controls](target/verification/scheduler-journal-controls/mac-hosted/hosted-journal-retained-focus.png)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed two focused
+tests for keyboard editing and the imported-profile choice. Apple Silicon
+also passed the Scheduler policy and SFTP form checks, formatting and
+strict application Clippy. The checks used ordinary keyboard input and
+excluded accessibility tests.
+[Verified results and cleanup](target/verification/scheduler-journal-controls/verified-results.json)
