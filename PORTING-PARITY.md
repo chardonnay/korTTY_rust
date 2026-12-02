@@ -38053,3 +38053,47 @@ information for the application test executable. The functional filters
 exclude accessibility tests. All three machines removed the private profiles
 and development caches used by this run.
 [Mac checks](target/verification/jump-server-form/mac-final.log) · [Strict Clippy](target/verification/jump-server-form/mac-clippy.log) · [Fedora checks](target/verification/jump-server-form/fedora-checks.log) · [Windows checks](target/verification/jump-server-form/windows-checks.log) · [Source hashes](target/verification/jump-server-form/source-hashes-check.log) · [Mac cleanup](target/verification/jump-server-form/mac-cleanup.log) · [Fedora cleanup](target/verification/jump-server-form/fedora-cleanup.log) · [Windows cleanup](target/verification/jump-server-form/windows-cleanup.log)
+
+## December 2 Scheduler target confirmation
+
+The Java v2.26.0 Scheduler opens an owned target selection dialog and
+returns the chosen servers and groups on confirmation. Cancel returns
+without changing the job. The Rust dialog keeps selections across search
+filters. Down now moves focus from search without changing those
+selections. Space toggles the focused row against the current selection.
+Enter on a row or a double-click now checks the current visible rows
+before applying to the draft. The double-click checks and applies in one
+update, so a delayed event cannot separately apply an earlier selection.
+[Java target selector](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerTargetSelectionDialog.java) · [Rust picker](src/scheduler_window/target_picker.rs) · [Draft update](src/scheduler_window.rs)
+
+The regression checks focus transfer with a preselected target hidden by
+search and rejects confirmation from stale rows. It also checks changed
+saved connection details and a successful confirmation of explicit
+targets and nested groups. The successful confirmation updates the draft,
+and Save persists the reviewed action.
+[Scheduler model test](src/scheduler_window/tests.rs)
+
+### Apple Silicon desktop
+
+The detached window and a compact 760 × 500 hosted tab exercised the
+same two synthetic targets. Searching for Beta and focusing its row
+left Alpha as the only selection. Space added Beta. Enter applied both
+targets to the draft and returned focus to the opener. Enter reopened
+the picker with both targets selected. Escape discarded a pending
+deselection. In the hosted tab, double-clicking Alpha after clearing the
+picker applied that single target and returned focus to the opener.
+Throughout the run, the connection store kept its original hash and no
+job file was written.
+[Detached focus](target/verification/scheduler-target-confirm/mac-beta-focus-only-small.png) · [Hosted selection](target/verification/scheduler-target-confirm/mac-hosted/both-selected-small.png) · [Hosted selection after Escape](target/verification/scheduler-target-confirm/mac-hosted/selection-after-cancel-small.png) · [Hosted double-click](target/verification/scheduler-target-confirm/mac-hosted/reopened-after-doubleclick-small.png)
+
+### Focused checks on Apple Silicon, Fedora ARM64 and Windows ARM64
+
+The same five tests passed on all three platforms. Formatting and strict
+application Clippy with the preview feature passed on Apple Silicon.
+The Fedora and Windows test executables used native LLVM linkers and
+omitted application debug information. The test selection excluded the
+accessibility snapshot. The Mac supplied the native desktop coverage for
+this change. The final workspace run and the remaining native Scheduler
+forms are still open. All three hosts removed the development artifacts
+and private test directories used for this run.
+[Mac tests](target/verification/scheduler-target-confirm/mac-checks.log) · [Fedora ARM64 tests](target/verification/scheduler-target-confirm/fedora-checks.log) · [Windows ARM64 tests](target/verification/scheduler-target-confirm/windows-checks.log) · [Strict Clippy](target/verification/scheduler-target-confirm/mac-clippy.log) · [Source hashes](target/verification/scheduler-target-confirm/mac-source.sha256) · [Native fixture cleanup](target/verification/scheduler-target-confirm/mac-native-cleanup.json)

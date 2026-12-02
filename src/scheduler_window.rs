@@ -1804,6 +1804,7 @@ impl SchedulerWindow {
     }
 
     fn edit_target_picker(&mut self, view: &mut SchedulerView, event: target_picker::Event) {
+        use iced::keyboard::key::Named;
         use target_picker::{Choice, Event};
 
         match event {
@@ -1834,14 +1835,7 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        if let Some(first) = rows.first() {
-                            picker.key(
-                                &first.key,
-                                iced::keyboard::key::Named::Home,
-                                iced::keyboard::Modifiers::default(),
-                                &rows,
-                            );
-                        }
+                        picker.focus_first_row(&rows);
                     }
                     Event::AllRows => {
                         let rows = picker.rows(
@@ -1870,8 +1864,12 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        if rows.iter().any(|row| row.choice.as_ref() == Some(&choice)) {
-                            picker.select(choice, true);
+                        if !rows.iter().any(|row| row.choice.as_ref() == Some(&choice)) {
+                            return;
+                        }
+                        picker.select(choice.clone(), true);
+                        if picker.selected().contains(&choice) {
+                            self.apply_target_picker(view);
                         }
                     }
                     Event::RowKey(key, action, modifiers) => {
@@ -1880,7 +1878,13 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        picker.key(&key, action, modifiers, &rows);
+                        if action == Named::Enter {
+                            if rows.iter().any(|row| row.key == key) {
+                                self.apply_target_picker(view);
+                            }
+                        } else {
+                            picker.key(&key, action, modifiers, &rows);
+                        }
                     }
                     Event::Expand(key) => picker.expand(key),
                     Event::Search(query) => picker.search(query),
@@ -1897,21 +1901,29 @@ impl SchedulerWindow {
                         }
                     }
                     Event::Clear => picker.clear(),
-                    Event::Apply if !picker.selected().is_empty() => {
-                        let choices = picker.selected().to_vec();
-                        let mut applied = false;
-                        self.change_connection_groups(view, |draft, store, shared| {
-                            let result = draft.set_selected_targets(&choices, store, shared);
-                            applied = result.is_ok();
-                            group_change(result)
-                        });
-                        if applied {
-                            view.draft.target_picker = None;
-                        }
-                    }
+                    Event::Apply => self.apply_target_picker(view),
                     _ => {}
                 }
             }
+        }
+    }
+
+    fn apply_target_picker(&mut self, view: &mut SchedulerView) {
+        let Some(picker) = view.draft.target_picker.as_ref() else {
+            return;
+        };
+        if picker.selected().is_empty() {
+            return;
+        }
+        let choices = picker.selected().to_vec();
+        let mut applied = false;
+        self.change_connection_groups(view, |draft, store, shared| {
+            let result = draft.set_selected_targets(&choices, store, shared);
+            applied = result.is_ok();
+            group_change(result)
+        });
+        if applied {
+            view.draft.target_picker = None;
         }
     }
 

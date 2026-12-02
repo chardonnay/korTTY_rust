@@ -1114,7 +1114,13 @@ impl Workspace {
             scheduler_window::Message::RefreshConnectionGroups
             | scheduler_window::Message::TargetPicker(
                 scheduler_window::target_picker::Event::Open
-                | scheduler_window::target_picker::Event::Apply,
+                | scheduler_window::target_picker::Event::Apply
+                | scheduler_window::target_picker::Event::Accept(_)
+                | scheduler_window::target_picker::Event::RowKey(
+                    _,
+                    iced::keyboard::key::Named::Enter,
+                    _,
+                ),
             )
             | scheduler_window::Message::ConnectionGroupAdded(
                 scheduler_window::ConnectionGroup::Teamwork(_),

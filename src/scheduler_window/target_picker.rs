@@ -173,6 +173,10 @@ impl Picker {
         self.choose(choice, rows, self.modifiers);
     }
 
+    pub(super) fn focus_first_row(&mut self, rows: &[tree::Row]) {
+        self.pending_focus = rows.first().map(|row| Id::from(row.key.clone()));
+    }
+
     pub(super) fn key(
         &mut self,
         key: &str,
@@ -456,7 +460,6 @@ impl Picker {
                 .width(Length::Fill)
                 .padding([6, 8])
                 .style(move |theme: &Theme| dialog_design::table_row(theme, selected, false));
-            let keyboard_choice = choice.clone();
             let mut clickable = mouse_area(item_row);
             if allowed && let Some(choice) = choice {
                 clickable = clickable
@@ -471,21 +474,12 @@ impl Picker {
                         return TableKey::Handled(None);
                     }
                     match key_event {
-                        Key::Named(Named::Space) if allowed && keyboard_choice.is_some() => {
-                            TableKey::Handled(Some(Event::Select(
-                                keyboard_choice.clone().unwrap(),
-                                !selected,
-                            )))
-                        }
                         Key::Character(value)
                             if allowed
                                 && modifiers.command()
                                 && value.eq_ignore_ascii_case("a") =>
                         {
                             TableKey::Handled(Some(Event::AllRows))
-                        }
-                        Key::Named(Named::Enter) if allowed => {
-                            TableKey::Handled(Some(Event::Apply))
                         }
                         Key::Named(
                             action @ (Named::ArrowUp
@@ -494,6 +488,7 @@ impl Picker {
                             | Named::ArrowRight
                             | Named::Home
                             | Named::End
+                            | Named::Enter
                             | Named::Space),
                         ) if allowed => {
                             TableKey::Handled(Some(Event::RowKey(key.clone(), *action, modifiers)))
@@ -848,7 +843,11 @@ mod keyboard_tests {
         ));
         assert!(matches!(
             test_input::press(&mut ui, &mut renderer, Key::Named(Named::Space), None).as_slice(),
-            [Event::Select(_, true)]
+            [Event::RowKey(_, Named::Space, _)]
+        ));
+        assert!(matches!(
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
+            [Event::RowKey(_, Named::Enter, _)]
         ));
     }
 }

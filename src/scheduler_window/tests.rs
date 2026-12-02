@@ -623,7 +623,7 @@ fn scheduler_target_picker_filters_and_applies_a_reviewed_batch_atomically() {
         text_editor::Edit::Paste(Arc::new("true".into())),
     )));
     let primary_choice = find(&app, primary);
-    app.update(Message::ConnectionSelected(primary_choice));
+    app.update(Message::ConnectionSelected(primary_choice.clone()));
     app.update(Message::Save);
     let original = app.selected_job().unwrap().action().clone();
     assert!(!app.view.dirty);
@@ -652,6 +652,25 @@ fn scheduler_target_picker_filters_and_applies_a_reviewed_batch_atomically() {
         "RUNTIME.EXAMPLE".into(),
     )));
     assert!(matching(&app) == [node.clone()]);
+    let original_selection = Choice::Connection(primary_choice);
+    app.update(Message::TargetPicker(Event::FirstRow));
+    assert_eq!(
+        app.view.draft.target_picker.as_ref().unwrap().selected(),
+        std::slice::from_ref(&original_selection)
+    );
+    app.update(Message::TargetPicker(Event::Accept(
+        original_selection.clone(),
+    )));
+    app.update(Message::TargetPicker(Event::RowKey(
+        "no-longer-visible".into(),
+        iced::keyboard::key::Named::Enter,
+        iced::keyboard::Modifiers::empty(),
+    )));
+    assert_eq!(
+        app.view.draft.target_picker.as_ref().unwrap().selected(),
+        std::slice::from_ref(&original_selection)
+    );
+    assert!(!app.view.dirty);
     app.update(Message::TargetPicker(Event::Select(node, true)));
     app.update(Message::TargetPicker(Event::Search("Testing".into())));
     let child_choice = Choice::Group(child.clone().into());
@@ -679,10 +698,10 @@ fn scheduler_target_picker_filters_and_applies_a_reviewed_batch_atomically() {
 
     app.update(Message::TargetPicker(Event::Clear));
     let replacement = Choice::Connection(find(&app, selected));
-    for choice in [replacement, parent_choice, child_choice] {
+    for choice in [replacement.clone(), parent_choice, child_choice] {
         app.update(Message::TargetPicker(Event::Select(choice, true)));
     }
-    app.update(Message::TargetPicker(Event::Apply));
+    app.update(Message::TargetPicker(Event::Accept(replacement)));
     assert!(app.view.draft.target_picker.is_none());
     assert!(app.view.dirty);
     app.update(Message::Save);
