@@ -299,7 +299,12 @@ impl SchedulerView {
             .ownership_target()
             .ok_or("Choose one saved SSH connection.")?;
         let route = Route::capture(reference.clone(), connection)?;
-        self.ownership_review = Some(Review::new(route, kind, self.draft.source, sudo));
+        let mut review = Review::new(route, kind, self.draft.source, sudo);
+        let (_, candidate) = self.draft.owner_id_field(kind);
+        if valid_name(candidate) {
+            review.name = candidate.to_owned();
+        }
+        self.ownership_review = Some(review);
         Ok(())
     }
 

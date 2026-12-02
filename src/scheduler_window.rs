@@ -374,8 +374,8 @@ impl SshCommand {
         if let Some(draft) = self.imported_transfer.as_ref() {
             return Err(draft.review_required());
         }
-        if self.imported_privileged.is_some() {
-            return Err(imported_privileged::REVIEW_REQUIRED);
+        if let Some(draft) = self.imported_privileged.as_ref() {
+            return Err(draft.review_required());
         }
         if let Some(action) = &self.remote {
             action.require_executable()?;
@@ -619,8 +619,8 @@ impl SshCommand {
             }
             ActionSource::ImportedAi(_) => return Err(IMPORTED_AI_REVIEW_REQUIRED),
             ActionSource::ImportedTransfer(draft) => return Err(draft.review_required()),
-            ActionSource::ImportedPrivileged(_) => {
-                return Err(imported_privileged::REVIEW_REQUIRED);
+            ActionSource::ImportedPrivileged(draft) => {
+                return Err(draft.review_required());
             }
         };
         self.with_working_directory(command)
@@ -1292,7 +1292,7 @@ impl SchedulerView {
     }
 
     pub(crate) fn editing_imported_privileged(&self) -> bool {
-        self.draft.has_imported_privileged()
+        self.draft.imported_privileged_requires_sudo()
     }
 
     pub(crate) fn editing_privileged_tree(&self) -> bool {
@@ -2441,7 +2441,7 @@ impl SchedulerWindow {
             Message::ImportedPrivilegedSudo(mode)
                 if self.can_edit()
                     && view.page == Page::Action
-                    && view.draft.has_imported_privileged() =>
+                    && view.draft.imported_privileged_requires_sudo() =>
             {
                 view.draft.select_imported_sudo(mode);
             }
@@ -2450,6 +2450,7 @@ impl SchedulerWindow {
                     && view.page == Page::Action
                     && view.draft.has_imported_privileged() =>
             {
+                let sudo = view.draft.imported_privileged_requires_sudo();
                 let result = self.current_connection_store().and_then(|store| {
                     let trust = crate::ssh_connection::trust_store()
                         .map_err(|_| "Could not access the SSH host-key trust store.")?;
@@ -2469,7 +2470,9 @@ impl SchedulerWindow {
                     Ok(file_action) => {
                         view.dirty = true;
                         view.privileged_review = privileged::DraftReview::default();
-                        view.status = Some(if file_action {
+                        view.status = Some(if !sudo {
+                            "Resolve the imported names or enter numeric IDs, then save the ownership action before enabling it."
+                        } else if file_action {
                             "Check the native file settings and approve the exact privileged action before enabling this job."
                         } else {
                             "Verify the native command settings and save the job before enabling it."

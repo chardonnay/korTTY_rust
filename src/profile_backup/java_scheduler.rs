@@ -571,7 +571,14 @@ impl Review {
     pub(super) fn privileged_drafts(&self) -> usize {
         self.jobs
             .iter()
-            .filter(|job| matches!(job.action, Action::Privileged(_)))
+            .filter(|job| matches!(&job.action, Action::Privileged(settings) if settings.requires_sudo()))
+            .count()
+    }
+
+    pub(super) fn ownership_drafts(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|job| matches!(&job.action, Action::Privileged(settings) if !settings.requires_sudo()))
             .count()
     }
 
@@ -1183,8 +1190,49 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         }
         "RSYNC_SYNC" => parse_rsync_draft(fields, use_sudo),
         _ if use_sudo => parse_privileged_file(fields, kind),
+        "SFTP_CHOWN" => parse_ordinary_chown(fields),
         _ => parse_remote_action(fields, kind).map(|action| Action::Remote(Box::new(action))),
     }
+}
+
+fn parse_ordinary_chown(fields: &Fields<'_, '_>) -> ParseResult<Action> {
+    let path = remote_path(
+        fields
+            .java_text("remotePath")?
+            .ok_or(Omission::InvalidDefinition)?,
+    )?;
+    let owner = fields
+        .java_text("owner")?
+        .ok_or(Omission::InvalidDefinition)?;
+    let group = fields.java_text("group")?;
+    if std::iter::once(owner)
+        .chain(group)
+        .any(|value| !value.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        let settings = imported_privileged::Settings::File {
+            action: imported_privileged::FileAction::OrdinaryChown {
+                path,
+                owner: owner.to_owned(),
+                group: group.map(str::to_owned),
+            },
+        };
+        settings
+            .validate()
+            .map_err(|_| Omission::InvalidDefinition)?;
+        return Ok(Action::Privileged(Box::new(settings)));
+    }
+
+    let parse_id =
+        |value| owner_id_from_text(value).map_err(|_| Omission::UnsupportedExecutionOptions);
+    let action = RemoteAction::Chown {
+        path,
+        uid: parse_id(owner)?,
+        gid: parse_id(group.unwrap_or_default())?,
+    };
+    action
+        .validate_definition()
+        .map_err(|_| Omission::InvalidDefinition)?;
+    Ok(Action::Remote(Box::new(action)))
 }
 
 fn parse_privileged_file(fields: &Fields<'_, '_>, kind: &str) -> ParseResult<Action> {
@@ -1400,15 +1448,6 @@ fn parse_remote_action(fields: &Fields<'_, '_>, kind: &str) -> ParseResult<Remot
                 },
             }
         }
-        "SFTP_CHOWN" => RemoteAction::Chown {
-            path: path("remotePath")?,
-            uid: numeric_owner(Some(
-                fields
-                    .java_text("owner")?
-                    .ok_or(Omission::InvalidDefinition)?,
-            ))?,
-            gid: numeric_owner(fields.java_text("group")?)?,
-        },
         "SFTP_COPY_REMOTE" => RemoteAction::CopyRemote {
             from: path("remoteSourcePath")?,
             to: path("remoteDestinationPath")?,
@@ -1429,14 +1468,6 @@ fn parse_remote_action(fields: &Fields<'_, '_>, kind: &str) -> ParseResult<Remot
 fn remote_path(text: &str) -> ParseResult<RemotePath> {
     RemotePath::try_from(bounded(text, 4096, false)?.to_owned())
         .map_err(|_| Omission::InvalidDefinition)
-}
-
-fn numeric_owner(value: Option<&str>) -> ParseResult<Option<u32>> {
-    let value = value.unwrap_or_default();
-    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(Omission::UnsupportedExecutionOptions);
-    }
-    owner_id_from_text(value).map_err(|_| Omission::UnsupportedExecutionOptions)
 }
 
 fn parse_ai_action(fields: &Fields<'_, '_>, kind: Kind) -> ParseResult<Action> {

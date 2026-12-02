@@ -593,7 +593,7 @@ impl Draft {
         *saved = Some(route);
     }
 
-    fn owner_id_field(&self, kind: AccountKind) -> (Field, &str) {
+    pub(super) fn owner_id_field(&self, kind: AccountKind) -> (Field, &str) {
         match (self.source, kind) {
             (Source::RemoteArchive, AccountKind::User) => (Field::ArchiveUid, &self.archive_uid),
             (Source::RemoteArchive, AccountKind::Group) => (Field::ArchiveGid, &self.archive_gid),
@@ -1101,6 +1101,12 @@ impl Draft {
         self.imported_privileged.is_some()
     }
 
+    pub(super) fn imported_privileged_requires_sudo(&self) -> bool {
+        self.imported_privileged
+            .as_ref()
+            .is_some_and(|draft| draft.settings.requires_sudo())
+    }
+
     fn imported_staging(&self) -> Option<&imported_transfer::StagedSftpDraft> {
         match self.imported_transfer.as_deref() {
             Some(imported_transfer::Draft::StagedSftp(staged)) => Some(staged),
@@ -1144,9 +1150,12 @@ impl Draft {
             .imported_privileged
             .as_deref()
             .ok_or(imported_privileged::REVIEW_REQUIRED)?;
-        let mode = self
-            .imported_sudo_mode
-            .ok_or("Choose passwordless or vault-backed sudo.")?;
+        let mode = if imported.settings.requires_sudo() {
+            self.imported_sudo_mode
+                .ok_or("Choose passwordless or vault-backed sudo.")?
+        } else {
+            SudoMode::Disabled
+        };
         imported.validate(
             self.connection.iter().chain(&self.additional_connections),
             self.target_groups.is_some(),
@@ -1209,12 +1218,10 @@ impl Draft {
                 self.remote_mode = permissions;
             }
             FileAction::Chown { path, owner, group } => {
-                self.source = Source::RemoteChown;
-                self.remote_path = path;
-                self.remote_uid = owner;
-                self.remote_gid = group.unwrap_or_default();
-                self.reviewed_uid = None;
-                self.reviewed_gid = None;
+                self.set_imported_ownership(path, owner, group);
+            }
+            FileAction::OrdinaryChown { path, owner, group } => {
+                self.set_imported_ownership(path.into(), owner, group);
             }
             FileAction::Copy { from, to } => {
                 self.source = Source::RemoteCopy;
@@ -1229,6 +1236,15 @@ impl Draft {
                 self.remote_delete_confirmation.clear();
             }
         }
+    }
+
+    fn set_imported_ownership(&mut self, path: String, owner: String, group: Option<String>) {
+        self.source = Source::RemoteChown;
+        self.remote_path = path;
+        self.remote_uid = owner;
+        self.remote_gid = group.unwrap_or_default();
+        self.reviewed_uid = None;
+        self.reviewed_gid = None;
     }
 
     pub(super) fn adopt_imported_archive(
@@ -3552,7 +3568,11 @@ impl Draft {
                 scope,
                 imported,
                 sources.snippets,
-                permissions.privileged,
+                if imported.settings.requires_sudo() {
+                    permissions.privileged
+                } else {
+                    permissions.browse
+                },
             );
         }
         let ActionPermissions {
@@ -4214,11 +4234,20 @@ impl Draft {
         scope: &Id,
         imported: &'a imported_privileged::Draft,
         snippets: &'a [SnippetChoice],
-        privileged_allowed: bool,
+        allowed: bool,
     ) -> Element<'a, Message> {
         use imported_privileged::{FileAction, Settings};
 
-        let mut fields = column![text("Imported Java sudo action").size(17)].spacing(8);
+        let sudo = imported.settings.requires_sudo();
+        let mut fields = column![
+            text(if sudo {
+                "Imported Java sudo action"
+            } else {
+                "Imported Java ownership action"
+            })
+            .size(17)
+        ]
+        .spacing(8);
         fields = match &imported.settings {
             Settings::Command { text: command, .. } => fields.push(form_row(
                 "Command",
@@ -4254,7 +4283,7 @@ impl Draft {
                     },
                 );
                 let note = match action {
-                    FileAction::Chown { .. } => Some(
+                    FileAction::Chown { .. } | FileAction::OrdinaryChown { .. } => Some(
                         "Review names on the server or enter the numeric IDs in the native action.",
                     ),
                     FileAction::Copy { .. } => {
@@ -4289,7 +4318,7 @@ impl Draft {
                 }
             }
         }
-        if privileged_allowed {
+        if sudo && allowed {
             fields = fields.push(form_row(
                 "Sudo",
                 ActionPicker::ImportedSudo.bind(
@@ -4303,7 +4332,7 @@ impl Draft {
                     .placeholder("Choose a sudo mode"),
                 ),
             ));
-        } else {
+        } else if sudo {
             fields = fields
                 .push(text("Application policy forbids this Scheduler sudo action.").size(12));
         }
@@ -4311,8 +4340,12 @@ impl Draft {
             .push(
                 ActionControl::AdoptImportedSudoAction.button(
                     scope,
-                    "Use native sudo action",
-                    (privileged_allowed && self.imported_sudo_mode.is_some())
+                    if sudo {
+                        "Use native sudo action"
+                    } else {
+                        "Use native ownership action"
+                    },
+                    (allowed && (!sudo || self.imported_sudo_mode.is_some()))
                         .then_some(Message::AdoptImportedPrivileged),
                 ),
             )

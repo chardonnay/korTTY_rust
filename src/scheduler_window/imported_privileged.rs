@@ -1,4 +1,4 @@
-//! Inert Java Scheduler settings that require a native sudo adoption.
+//! Inert Java Scheduler settings that require native action review.
 
 use kortty_ssh::TrustStore;
 use serde::{Deserialize, Serialize};
@@ -7,10 +7,13 @@ use crate::clipboard_policy::ClipboardPolicy;
 use crate::connection_store::Store;
 use crate::job_executor::virtual_terminal::Options as TerminalOptions;
 
-use super::{ConnectionRef, MAX_COMMAND_BYTES, MAX_WORKING_DIRECTORY_BYTES, SnippetLink, sync};
+use super::{
+    ConnectionRef, MAX_COMMAND_BYTES, MAX_WORKING_DIRECTORY_BYTES, RemotePath, SnippetLink, sync,
+};
 
 pub(crate) const REVIEW_REQUIRED: &str =
     "Review the imported sudo action and choose a sudo mode before running or enabling this job.";
+const OWNERSHIP_REVIEW_REQUIRED: &str = "Review the imported ownership action and confirm its numeric UID or GID before enabling this job.";
 
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +23,14 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+    pub(super) fn review_required(&self) -> &'static str {
+        if self.settings.requires_sudo() {
+            REVIEW_REQUIRED
+        } else {
+            OWNERSHIP_REVIEW_REQUIRED
+        }
+    }
+
     pub(super) fn validate<'a>(
         &self,
         selected: impl Iterator<Item = &'a ConnectionRef>,
@@ -29,7 +40,7 @@ impl Draft {
             || !self.routes.iter().eq(selected)
             || (self.settings.requires_single_route() && (self.routes.len() != 1 || has_groups))
         {
-            return Err("Keep the exact saved SSH targets for the imported sudo action.");
+            return Err("Keep the exact saved SSH targets for the imported action.");
         }
         self.settings.validate()
     }
@@ -41,11 +52,16 @@ impl Draft {
         trust: &TrustStore,
         policy: &ClipboardPolicy,
     ) -> Result<(), &'static str> {
+        let sudo = self.settings.requires_sudo();
         if policy.problem.is_some()
-            || !policy.scheduler_sudo_allowed
             || !policy.minimum_isolation.is_none()
+            || (sudo && !policy.scheduler_sudo_allowed)
         {
-            return Err("Application policy forbids this Scheduler sudo action.");
+            return Err(if sudo {
+                "Application policy forbids this Scheduler sudo action."
+            } else {
+                "Application policy forbids this Scheduler ownership action."
+            });
         }
         let access = policy.server_access();
         for route in &self.routes {
@@ -53,11 +69,11 @@ impl Draft {
                 store,
                 route,
                 policy,
-                "A saved SSH target changed since the sudo action was imported.",
+                "A saved SSH target changed since the action was imported.",
             )?;
             let reviewed_trust = route.strict_trust(trust.clone())?;
             let pins = sync::pins(route, &reviewed_trust)
-                .map_err(|_| "Verify every saved SSH host key before adopting this sudo action.")?;
+                .map_err(|_| "Verify every saved SSH host key before adopting this action.")?;
             if access
                 .first_blocked(
                     route
@@ -104,6 +120,15 @@ pub(crate) struct ShellOptions {
 }
 
 impl Settings {
+    pub(crate) fn requires_sudo(&self) -> bool {
+        !matches!(
+            self,
+            Self::File {
+                action: FileAction::OrdinaryChown { .. }
+            }
+        )
+    }
+
     pub(crate) fn shell_options(&self) -> Option<&ShellOptions> {
         match self {
             Self::Command { options, .. } | Self::Snippet { options, .. } => Some(options),
@@ -171,6 +196,11 @@ pub(crate) enum FileAction {
         owner: String,
         group: Option<String>,
     },
+    OrdinaryChown {
+        path: RemotePath,
+        owner: String,
+        group: Option<String>,
+    },
     Copy {
         from: String,
         to: String,
@@ -186,7 +216,7 @@ impl FileAction {
             Self::Mkdir { .. } => "Create directory",
             Self::Rename { .. } => "Rename or move",
             Self::Chmod { .. } => "Change permissions",
-            Self::Chown { .. } => "Change ownership",
+            Self::Chown { .. } | Self::OrdinaryChown { .. } => "Change ownership",
             Self::Copy { .. } => "Copy on server",
             Self::Delete { .. } => "Delete recursively",
         }
@@ -201,12 +231,9 @@ impl FileAction {
             Self::Chmod { path, permissions } => {
                 vec![("Server path", path), ("Permissions", permissions)]
             }
-            Self::Chown { path, owner, group } => {
-                let mut fields = vec![("Server path", path.as_str()), ("Owner", owner.as_str())];
-                if let Some(group) = group.as_deref() {
-                    fields.push(("Group", group));
-                }
-                fields
+            Self::Chown { path, owner, group } => ownership_fields(path, owner, group.as_deref()),
+            Self::OrdinaryChown { path, owner, group } => {
+                ownership_fields(path.as_str(), owner, group.as_deref())
             }
         }
     }
@@ -217,11 +244,23 @@ impl FileAction {
             .iter()
             .any(|(_, value)| !display_text(value, 4096, false))
         {
-            Err("Invalid imported privileged file action settings.")
+            Err("Invalid imported file action settings.")
         } else {
             Ok(())
         }
     }
+}
+
+fn ownership_fields<'a>(
+    path: &'a str,
+    owner: &'a str,
+    group: Option<&'a str>,
+) -> Vec<(&'static str, &'a str)> {
+    let mut fields = vec![("Server path", path), ("Owner", owner)];
+    if let Some(group) = group {
+        fields.push(("Group", group));
+    }
+    fields
 }
 
 fn display_text(value: &str, limit: usize, multiline: bool) -> bool {

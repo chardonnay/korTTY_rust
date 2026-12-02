@@ -951,6 +951,10 @@ pub(super) fn convert(
                         "Imported Scheduler sudo commands, snippets and file actions require native sudo adoption. File actions and virtual terminals use individual saved SSH routes",
                     );
                     report.note_count(
+                        review.ownership_drafts(),
+                        "Imported Scheduler ownership names require numeric ID review on each saved SSH route",
+                    );
+                    report.note_count(
                         review.rsync_drafts(),
                         "Imported Scheduler rsync drafts require a native executable, destinations, and fresh transfer review in JobScheduler",
                     );

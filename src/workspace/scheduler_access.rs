@@ -1000,7 +1000,8 @@ impl Workspace {
             }
             scheduler_window::Message::ImportedPrivilegedSudo(_)
             | scheduler_window::Message::AdoptImportedPrivileged
-                if !self.scheduler_privileged_action_allowed(view) =>
+                if view.editing_imported_privileged()
+                    && !self.scheduler_privileged_action_allowed(view) =>
             {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(

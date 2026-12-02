@@ -243,6 +243,88 @@ fn imported_privileged_adoption_requires_a_sudo_mode_current_pins_and_native_fil
 }
 
 #[test]
+fn imported_named_ownership_requires_current_pins_and_numeric_ids_without_sudo() {
+    use crate::clipboard_policy::ClipboardPolicy;
+    use crate::session_security::IsolationLevel;
+    use kortty::ssh_runtime::account_lookup::Kind;
+    use kortty_ssh::{HostKey, TrustStore};
+    use serde_json::json;
+
+    let profile = Profile::temporary();
+    let mut connections = ConnectionStore::open(profile.0.join("connections.json")).unwrap();
+    let route_id = connections
+        .save(grouped_connection("ownership.example"))
+        .unwrap();
+    let route = ConnectionRef::from(connections.get(route_id).unwrap());
+    let id = JobId::new("imported-named-ownership").unwrap();
+    let action: SshCommand = serde_json::from_value(json!({
+        "connection": route,
+        "imported_privileged": {"routes": [route], "settings": {"kind": "file",
+            "action": {"operation": "ordinary_chown", "path": "/srv/owned file",
+                "owner": "fixture", "group": "operators"}}}
+    }))
+    .unwrap();
+    assert!(
+        action
+            .require_executable()
+            .unwrap_err()
+            .contains("ownership")
+    );
+    let job = Job::new(id.clone(), "Imported ownership", action)
+        .unwrap()
+        .with_enabled(false);
+    let mut draft = Draft::from_job(&job);
+    let host = Endpoint::new("ownership.example", 22).unwrap();
+    let key = HostKey::from_openssh(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBm/RAlphM3+hUG6wWfcO5bIUIaqMLa2ywxcOK1wMWbh",
+    )
+    .unwrap();
+    let pinned = TrustStore::from_pins(vec![(host, key)]).unwrap();
+    let untrusted = TrustStore::from_pins(Vec::new()).unwrap();
+    let allowed = ClipboardPolicy {
+        scheduler_sudo_allowed: false,
+        file_transfer_allowed: false,
+        ..ClipboardPolicy::default()
+    };
+    let denied = ClipboardPolicy {
+        minimum_isolation: IsolationLevel::Process,
+        ..ClipboardPolicy::default()
+    };
+    let shared = SharedTargets::default();
+    let adopt = |draft: &mut Draft, trust, policy| {
+        draft.adopt_imported_privileged(&connections, &shared, trust, policy, &profile.0)
+    };
+    assert!(
+        adopt(&mut draft, &untrusted, &allowed)
+            .unwrap_err()
+            .contains("host key")
+    );
+    assert!(
+        adopt(&mut draft, &pinned, &denied)
+            .unwrap_err()
+            .contains("policy")
+    );
+    assert!(draft.has_imported_privileged());
+    assert!(adopt(&mut draft, &pinned, &allowed).unwrap());
+    assert_eq!(draft.sudo, SudoMode::Disabled);
+    assert_eq!(draft.owner_id_field(Kind::User).1, "fixture");
+    assert_eq!(draft.owner_id_field(Kind::Group).1, "operators");
+    assert!(draft.build(id.clone()).is_err());
+    draft.set(Field::RemoteUid, "1200".into());
+    assert!(draft.build(id.clone()).is_err());
+    draft.set(Field::RemoteGid, "1400".into());
+    let adopted = draft.build(id).unwrap();
+    assert!(!adopted.enabled());
+    assert_eq!(adopted.action().sudo, SudoMode::Disabled);
+    assert!(adopted.action().imported_privileged.is_none());
+    assert!(
+        matches!(adopted.action().remote_action(), Ok(RemoteAction::Chown {
+        path, uid: Some(1200), gid: Some(1400)
+    }) if path.as_str() == "/srv/owned file")
+    );
+}
+
+#[test]
 fn imported_archive_adoption_requires_its_route_pins_local_path_and_vault_choice() {
     use kortty_server_archive::protocol::ArchiveMemberLayout;
     use kortty_ssh::{HostKey, TrustStore};
