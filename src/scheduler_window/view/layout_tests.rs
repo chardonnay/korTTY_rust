@@ -39,7 +39,8 @@ fn imported_staging_keyboard_adopts_a_draft_and_reaches_transfer_review() {
     use crate::scheduler_window::view::action_controls::{
         Control as ActionControl, Picker as ActionPicker,
     };
-    use iced::keyboard::{Key, key::Named};
+    use iced::advanced::clipboard;
+    use iced::keyboard::{self, Key, key::Named};
     use kortty_jobs::{Job, JobGraph, SchedulerStore};
     use serde_json::json;
 
@@ -93,16 +94,28 @@ fn imported_staging_keyboard_adopts_a_draft_and_reaches_transfer_review() {
         test_input::apply(&mut ui, &renderer, iced::widget::operation::focus(focus));
         let mut messages = Vec::new();
         for key in keys {
-            for message in test_input::press(&mut ui, &mut renderer, Key::Named(*key), None) {
+            let mut replies = Vec::new();
+            let key = Key::Named(*key);
+            let _ = ui.update(
+                &[iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    modified_key: key.clone(),
+                    key,
+                    physical_key: keyboard::key::Physical::Unidentified(
+                        keyboard::key::NativeCode::Unidentified,
+                    ),
+                    location: keyboard::Location::Standard,
+                    modifiers: keyboard::Modifiers::empty(),
+                    text: None,
+                    repeat: false,
+                })],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut replies,
+            );
+            for message in replies {
                 if matches!(message, Message::Traverse(false)) {
-                    test_input::apply(
-                        &mut ui,
-                        &renderer,
-                        iced_runtime::task::effect(iced_runtime::Action::widget(operation::scope(
-                            view.layout.scope.clone(),
-                            operation::focusable::focus_next(),
-                        ))),
-                    );
+                    test_input::apply(&mut ui, &renderer, view.traverse::<Message>(false));
                 } else {
                     messages.push(message);
                 }
