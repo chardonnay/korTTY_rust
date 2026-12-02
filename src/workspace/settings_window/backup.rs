@@ -777,7 +777,6 @@ mod tests {
         let editor = Editor {
             retention: Some("100".into()),
             directory: Some(Err("path too long")),
-            ..Editor::default()
         };
         assert_eq!(
             editor.merge(&defaults, &defaults, &defaults, false, false),

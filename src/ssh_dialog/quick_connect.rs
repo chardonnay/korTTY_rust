@@ -16,79 +16,6 @@ impl fmt::Display for KeySource {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quick_key_picker_commits_registered_and_manual_sources_separately() {
-        use crate::settings_search::test_input;
-        use iced::advanced::widget::operation::focusable;
-        use iced::keyboard::{Key, key::Named};
-        use iced::{Font, Renderer, Size};
-        use iced_runtime::{Action, UserInterface, task, user_interface::Cache};
-
-        let mut dialog = SshDialog::new(TerminalProfile::Xterm);
-        let key = KeyChoice {
-            id: 8,
-            name: "Registered key fixture".into(),
-        };
-        let picker = widget::Id::unique();
-        let choose = |dialog: &SshDialog, edge| {
-            let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
-            let mut ui = UserInterface::build(
-                dialog.quick_key_view(120.0, true, std::slice::from_ref(&key), picker.clone()),
-                Size::new(700.0, 400.0),
-                Cache::default(),
-                &mut renderer,
-            );
-            test_input::apply(
-                &mut ui,
-                &renderer,
-                task::effect(Action::widget(focusable::focus(picker.clone()))),
-            );
-            for control in [Named::Space, edge] {
-                let _ = test_input::press(&mut ui, &mut renderer, Key::Named(control), None);
-            }
-            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
-        };
-
-        dialog.update(Message::Target(LoginMessage::Authentication(
-            Method::PrivateKey,
-        )));
-        let path = std::env::temp_dir().join("manual key fixture");
-        dialog.update(Message::Target(LoginMessage::KeyFile(
-            path.to_string_lossy().into_owned(),
-        )));
-        let registered = choose(&dialog, Named::End);
-        assert!(
-            matches!(registered.as_slice(), [Message::Target(LoginMessage::QuickKeySource(Some(selected)))] if *selected == key)
-        );
-        for action in registered {
-            dialog.update(action);
-        }
-        assert_eq!(dialog.target.method, Method::StoredKey);
-        assert_eq!(dialog.target.stored_key, Some(key.id));
-
-        let manual = choose(&dialog, Named::Home);
-        assert!(matches!(
-            manual.as_slice(),
-            [Message::Target(LoginMessage::QuickKeySource(None))]
-        ));
-        for action in manual {
-            dialog.update(action);
-        }
-        assert_eq!(dialog.target.method, Method::PrivateKey);
-        assert_eq!(dialog.target.key_file, path.to_string_lossy());
-
-        dialog.update(Message::Target(LoginMessage::Authentication(
-            Method::Password,
-        )));
-        dialog.update(Message::Target(LoginMessage::QuickKeySource(Some(key))));
-        assert_eq!(dialog.target.method, Method::Password);
-    }
-}
-
 fn line<'a>(
     label: &'a str,
     field: impl Into<Element<'a, Message>>,
@@ -480,5 +407,78 @@ impl SshDialog {
         ]
         .spacing(8)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_key_picker_commits_registered_and_manual_sources_separately() {
+        use crate::settings_search::test_input;
+        use iced::advanced::widget::operation::focusable;
+        use iced::keyboard::{Key, key::Named};
+        use iced::{Font, Renderer, Size};
+        use iced_runtime::{Action, UserInterface, task, user_interface::Cache};
+
+        let mut dialog = SshDialog::new(TerminalProfile::Xterm);
+        let key = KeyChoice {
+            id: 8,
+            name: "Registered key fixture".into(),
+        };
+        let picker = widget::Id::unique();
+        let choose = |dialog: &SshDialog, edge| {
+            let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+            let mut ui = UserInterface::build(
+                dialog.quick_key_view(120.0, true, std::slice::from_ref(&key), picker.clone()),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(
+                &mut ui,
+                &renderer,
+                task::effect(Action::widget(focusable::focus(picker.clone()))),
+            );
+            for control in [Named::Space, edge] {
+                let _ = test_input::press(&mut ui, &mut renderer, Key::Named(control), None);
+            }
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+        };
+
+        dialog.update(Message::Target(LoginMessage::Authentication(
+            Method::PrivateKey,
+        )));
+        let path = std::env::temp_dir().join("manual key fixture");
+        dialog.update(Message::Target(LoginMessage::KeyFile(
+            path.to_string_lossy().into_owned(),
+        )));
+        let registered = choose(&dialog, Named::End);
+        assert!(
+            matches!(registered.as_slice(), [Message::Target(LoginMessage::QuickKeySource(Some(selected)))] if *selected == key)
+        );
+        for action in registered {
+            dialog.update(action);
+        }
+        assert_eq!(dialog.target.method, Method::StoredKey);
+        assert_eq!(dialog.target.stored_key, Some(key.id));
+
+        let manual = choose(&dialog, Named::Home);
+        assert!(matches!(
+            manual.as_slice(),
+            [Message::Target(LoginMessage::QuickKeySource(None))]
+        ));
+        for action in manual {
+            dialog.update(action);
+        }
+        assert_eq!(dialog.target.method, Method::PrivateKey);
+        assert_eq!(dialog.target.key_file, path.to_string_lossy());
+
+        dialog.update(Message::Target(LoginMessage::Authentication(
+            Method::Password,
+        )));
+        dialog.update(Message::Target(LoginMessage::QuickKeySource(Some(key))));
+        assert_eq!(dialog.target.method, Method::Password);
     }
 }
