@@ -39264,7 +39264,34 @@ Native Windows ARM64 and Fedora ARM64 also passed 123 focused tests and
 strict application Clippy. The checks cover reusable two-hop login
 references, XML import and export, Java project handling and worker
 transport behavior. Fedora ARM64 also passed all three live OpenSSH
-cases. Live Windows transport-loss acceptance remains open. The
+cases. The follow-up below covers native Windows transport loss. The
 standalone comparisons that require the pinned Java runtime classpath
 remain ignored by the normal Rust test runner.
 [Windows ARM64](target/verification/ssh-reconnect-routes/windows.log) · [Fedora ARM64](target/verification/ssh-reconnect-routes/fedora-final.log) · [Verification record](target/verification/ssh-reconnect-routes/verified.json)
+
+## December 2 forwarded SSH transport loss
+
+The shared native harness can run an external two-hop OpenSSH route on
+Windows as well as macOS and Linux. A loopback relay on the client
+cuts the TCP connection to the jump host. The Fedora target listens
+only on loopback. The fixture authenticates each hop with a distinct
+disposable client key and pins two independent host keys. The jump only
+permits forwarding to the test target.
+
+The harness exercises saved profiles, Quick Connect and Teamwork.
+For each origin it observes transport loss, lets the background timer
+replace the authenticated terminal and checks the original tab, pane
+and focus. Teamwork uses the built application's SSH worker with
+Process isolation. The tests use a fresh local profile per harness run.
+[OpenSSH peer](crates/ssh/tests/support/reconnect_peer.py) · [Transport-loss test](src/workspace/ssh_access/tests/native_transport_loss.rs)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed the
+forwarded test for all three origins and five automatic-reconnect
+tests. Apple Silicon and Fedora ARM64 also passed the three existing
+direct OpenSSH cases. Strict application Clippy passed on all three.
+The first Apple Silicon preview exceeded the relay acceptance deadline
+in the Teamwork case. The diagnostic rerun and final three-platform
+verification passed. Fedora reused its successfully built native test
+executable to run both live test groups before stopping a redundant
+rebuild.
+[Verification record](target/verification/ssh-jump-loss/verified.json) · [Windows ARM64](target/verification/ssh-jump-loss/windows.log) · [Fedora ARM64](target/verification/ssh-jump-loss/fedora-live.log) · [Apple Silicon](target/verification/ssh-jump-loss/mac-live.log)
