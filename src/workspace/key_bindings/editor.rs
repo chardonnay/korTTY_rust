@@ -1,13 +1,25 @@
+use iced::font::Weight;
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{self, button, checkbox, column, container, row, scrollable, text, text_input};
-use iced::{Alignment, Element, Length, Task, window};
+use iced::widget::{
+    self, button, checkbox, column, container, row, rule, scrollable, space, text, text_input,
+    tooltip,
+};
+use iced::{Alignment, Color, Element, Length, Padding, Size, Task, Theme, border, window};
 
 use super::{Bindings, Chord, Command, catalog, command};
 use crate::workspace::dialog_design::{self, keyboard_table, keyboard_table::TableKey, scroll};
 use crate::workspace::{Message as Desktop, chrome::Action, settings_window};
 
 const FILTER_BYTES: usize = 192;
-const ROW_GAP: f32 = 2.0;
+const SCROLLBAR_WIDTH: f32 = 9.0;
+const LIGHT_LINE: Color = Color::from_rgb8(208, 215, 222);
+
+#[derive(Clone, Copy)]
+pub(in crate::workspace) struct TableLayout {
+    pub viewport: Size,
+    pub scale: f32,
+    pub primer_light: bool,
+}
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -109,7 +121,7 @@ impl Editor {
             .filter_map(move |entry| {
                 let shortcut = bindings
                     .shortcut(entry)
-                    .map_or_else(|| "—".to_owned(), |chord| chord.to_string());
+                    .map_or_else(|| "None".to_owned(), |chord| chord.to_string());
                 (query.is_empty() || entry.matches_filter(&query, &shortcut))
                     .then_some((entry, shortcut))
             })
@@ -158,6 +170,7 @@ impl Editor {
         bindings: &'a Bindings,
         id: window::Id,
         target: Option<&widget::Id>,
+        layout: TableLayout,
     ) -> Element<'a, Desktop> {
         let edit =
             move |message| Desktop::Settings(settings_window::Message::KeyBinding(id, message));
@@ -176,7 +189,9 @@ impl Editor {
         });
         let unknown = bindings.unknown_count();
         let visible = self.visible(bindings).collect::<Vec<_>>();
-        let mut items = column![].spacing(ROW_GAP).width(Length::Fill);
+        let row_height = if layout.primer_light { 39.0 } else { 24.0 };
+        let row_height = row_height + 17.0 * (layout.scale - 1.0).max(0.0);
+        let mut items = column![].width(Length::Fill);
         for (entry, shortcut) in &visible {
             let also_used = conflicts.iter().find_map(|(_, actions)| {
                 actions.contains(&entry.action).then(|| {
@@ -204,37 +219,43 @@ impl Editor {
             } else {
                 String::new()
             };
-            items = items.push(
-                container(
-                    button(
-                        row![
-                            text(entry.title).size(13).width(Length::FillPortion(3)),
-                            text(entry.menu).size(13).width(Length::FillPortion(2)),
-                            text(shortcut.clone())
-                                .size(13)
-                                .width(Length::FillPortion(2)),
-                            text(status).size(13).width(Length::FillPortion(3)).style(
-                                if also_used.is_some() {
-                                    text::danger
-                                } else {
-                                    text::default
-                                }
-                            ),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    )
-                    .width(Length::Fill)
-                    .padding([7, 8])
-                    .style(if self.selected == Some(entry.action) {
-                        button::secondary
-                    } else {
-                        button::text
-                    })
-                    .on_press(edit(Edit::Select(entry.action))),
-                )
-                .id(Self::row_id(entry.action)),
+            let selected = self.selected == Some(entry.action);
+            let fixed = entry.fixed();
+            let cells = grid_row(
+                [
+                    entry.title.into(),
+                    entry.menu.into(),
+                    shortcut.clone(),
+                    status.clone(),
+                ],
+                row_height - 1.0,
+                false,
+                layout.primer_light,
+                also_used.is_some(),
             );
+            let item = button(cells)
+                .width(Length::Fill)
+                .padding(0)
+                .style(move |theme, state| grid_button(theme, state, selected, fixed))
+                .on_press(edit(Edit::Select(entry.action)));
+            let item: Element<'_, Desktop> = if status.is_empty() {
+                item.into()
+            } else {
+                tooltip(item, text(status).size(12), tooltip::Position::FollowCursor)
+                    .style(container::bordered_box)
+                    .into()
+            };
+            let divider = rule::horizontal(1).style(|theme| {
+                if dialog_design::is_primer_light(theme) {
+                    grid_rule(theme)
+                } else {
+                    rule::Style {
+                        color: Color::TRANSPARENT,
+                        ..rule::default(theme)
+                    }
+                }
+            });
+            items = items.push(container(column![item, divider]).id(Self::row_id(entry.action)));
         }
         if visible.is_empty() {
             items = items.push(
@@ -250,11 +271,41 @@ impl Editor {
             .iter()
             .map(|(entry, _)| entry.action)
             .collect::<Vec<_>>();
+        let header = container(grid_row(
+            ["Action", "Menu", "Shortcut", "Status"].map(str::to_owned),
+            if layout.primer_light {
+                row_height
+            } else {
+                row_height + 3.0
+            },
+            true,
+            layout.primer_light,
+            false,
+        ))
+        .padding(Padding {
+            right: SCROLLBAR_WIDTH,
+            ..Padding::ZERO
+        })
+        .style(grid_header);
         let table = keyboard_table::control_with_id(
-            scrollable(items)
+            container(
+                scrollable(container(items).padding(Padding {
+                    right: SCROLLBAR_WIDTH,
+                    ..Padding::ZERO
+                }))
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(SCROLLBAR_WIDTH)
+                        .scroller_width(SCROLLBAR_WIDTH),
+                ))
+                .fixed_header(column![header, rule::horizontal(1).style(grid_rule)])
                 .id(self.list.clone())
-                .height(Length::Fixed(360.0))
-                .into(),
+                .height(Length::Fill)
+                .width(Length::Fill),
+            )
+            .padding(1)
+            .style(grid_surface)
+            .into(),
             self.table.clone(),
             move |key, modifiers, _| {
                 if !modifiers.is_empty() {
@@ -282,7 +333,10 @@ impl Editor {
         let selected = self.selected.and_then(command);
         let can_edit = selected.is_some_and(|entry| !entry.fixed());
         let recorder = keyboard_table::control_with_id_enabled(
-            dialog_design::secondary_action("Press a shortcut here")
+            button(text("Click here, then press the keys").size(13))
+                .width(240)
+                .padding([7, 11])
+                .style(dialog_design::form_button)
                 .on_press_maybe(
                     selected
                         .filter(|entry| !entry.fixed())
@@ -313,14 +367,12 @@ impl Editor {
                 TableKey::Handled(message.map(edit))
             },
         );
-        let heading = selected.map_or_else(
-            || text("Select an action to change its shortcut.").size(13),
-            |entry| {
-                text(format!("Shortcut for {}", entry.title))
-                    .size(13)
-                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
-            },
-        );
+        let heading = text(selected.map_or_else(
+            || "Select an action to change its shortcut.".into(),
+            |entry| format!("Shortcut for {}", entry.title),
+        ))
+        .size(13)
+        .font(dialog_design::ui_font(Weight::Bold));
         let default = selected.map(|entry| {
             let default = entry
                 .default_chord()
@@ -329,11 +381,50 @@ impl Editor {
                 .size(11)
                 .style(text::secondary)
         });
+        let filters = row![
+            crate::settings_search::mark_input(
+                text_input("Filter by action, menu or shortcut", &self.filter)
+                    .size(13)
+                    .padding([7, 11])
+                    .style(dialog_design::form_input)
+                    .width(Length::Fill)
+                    .on_input(move |value| edit(Edit::Filter(value))),
+                target,
+            ),
+            keyboard_table::action(
+                checkbox(self.only_changed)
+                    .label("Only changed")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(move |value| edit(Edit::OnlyChanged(value)))
+                    .into(),
+                Some(edit(Edit::OnlyChanged(!self.only_changed))),
+                false,
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let filters_width = (layout.viewport.width - 50.0 - 100.0 * layout.scale)
+            .clamp(0.0, 320.0 + 110.0 * layout.scale);
+        let toolbar = row![
+            container(filters).width(filters_width),
+            space::horizontal(),
+            editor_button(
+                "Reset All",
+                catalog()
+                    .iter()
+                    .any(|entry| bindings.changed(entry))
+                    .then(|| edit(Edit::ResetAll)),
+            ),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
         column![
             text("Keyboard Shortcuts")
                 .size(14)
-                .font(dialog_design::ui_font(iced::font::Weight::Bold)),
-            text("Select an action and focus the shortcut field to record a new binding. Saving applies it to all open windows.")
+                .font(dialog_design::ui_font(Weight::Bold)),
+            text("Assign or remove shortcuts for application commands. Select an action and focus the shortcut field to record a new binding. Saving applies it to all open windows.")
                 .size(11)
                 .style(text::secondary),
             summary,
@@ -341,45 +432,7 @@ impl Editor {
                 "{unknown} stored shortcuts refer to commands unavailable in this version."
             ))
             .size(13)),
-            row![
-                crate::settings_search::mark_input(
-                    text_input("Filter by action, menu or shortcut", &self.filter)
-                        .size(13)
-                        .style(dialog_design::form_input)
-                        .width(320)
-                        .on_input(move |value| edit(Edit::Filter(value))),
-                    target,
-                ),
-                keyboard_table::action(
-                    checkbox(self.only_changed)
-                        .label("Only changed")
-                        .size(16)
-                        .text_size(13)
-                        .style(dialog_design::form_checkbox)
-                        .on_toggle(move |value| edit(Edit::OnlyChanged(value)))
-                        .into(),
-                    Some(edit(Edit::OnlyChanged(!self.only_changed))),
-                    false,
-                ),
-                editor_button(
-                    "Reset All",
-                    catalog().iter().any(|entry| bindings.changed(entry)).then(|| edit(Edit::ResetAll)),
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .wrap(),
-            container(
-                row![
-                    text("Action").size(13).width(Length::FillPortion(3)),
-                    text("Menu").size(13).width(Length::FillPortion(2)),
-                    text("Shortcut").size(13).width(Length::FillPortion(2)),
-                    text("Status").size(13).width(Length::FillPortion(3)),
-                ]
-                .spacing(8),
-            )
-            .padding([7, 8])
-            .style(dialog_design::header),
+            toolbar,
             table,
             heading,
             row![
@@ -392,21 +445,104 @@ impl Editor {
                             .then(|| edit(Edit::Reset)),
                 ),
             ]
-            .spacing(8)
+            .spacing(10)
             .wrap(),
             default,
             self.problem
                 .or_else(|| selected.and_then(|entry| bindings.problem(entry)))
                 .map(|problem| text(problem).size(13).style(text::danger)),
+            text("Fixed shortcuts cannot be changed. On Windows and Linux, Ctrl with a single letter stays with the shell. Set the AI completion shortcut on the Snippet Editor tab.")
+                .size(10)
+                .style(text::secondary),
         ]
-        .spacing(8)
+        .spacing(10)
+        .height((layout.viewport.height - 48.0).max(350.0 + 140.0 * (layout.scale - 1.0).max(0.0)))
         .into()
     }
 }
 
+fn grid_row<'a>(
+    values: [String; 4],
+    height: f32,
+    header: bool,
+    primer_light: bool,
+    conflict: bool,
+) -> Element<'a, Desktop> {
+    let mut cells = row![].width(Length::Fill).height(height);
+    for (index, (value, portion)) in values.into_iter().zip([30, 24, 21, 25]).enumerate() {
+        if index != 0 {
+            cells = cells.push(rule::vertical(1).style(grid_rule));
+        }
+        let mut label = text(value).size(13).wrapping(text::Wrapping::None);
+        if header {
+            label = label.font(dialog_design::ui_font(Weight::Bold));
+        } else if index == 3 && conflict {
+            label = label.style(text::danger);
+        }
+        cells = cells.push(
+            container(label)
+                .width(Length::FillPortion(portion))
+                .center_y(Length::Fill)
+                .align_x(if header && !primer_light {
+                    Alignment::Center
+                } else {
+                    Alignment::Start
+                })
+                .padding([0, if primer_light { 7 } else { 4 }])
+                .clip(true),
+        );
+    }
+    cells.into()
+}
+
+fn grid_rule(theme: &Theme) -> rule::Style {
+    let mut style = rule::default(theme);
+    style.color = if dialog_design::is_primer_light(theme) {
+        LIGHT_LINE
+    } else if dialog_design::is_normal(theme) {
+        Color::from_rgb8(120, 120, 120)
+    } else {
+        style.color
+    };
+    style
+}
+
+fn grid_header(theme: &Theme) -> container::Style {
+    if dialog_design::is_primer_light(theme) {
+        container::Style::default().background(Color::from_rgb8(246, 248, 250))
+    } else {
+        dialog_design::header(theme)
+    }
+}
+
+fn grid_surface(theme: &Theme) -> container::Style {
+    container::Style::default()
+        .background(theme.palette().background)
+        .border(border::width(1).color(grid_rule(theme).color))
+}
+
+fn grid_button(theme: &Theme, state: button::Status, selected: bool, fixed: bool) -> button::Style {
+    let mut style = button::text(theme, state);
+    if selected || state != button::Status::Active {
+        style.background = Some(
+            theme
+                .palette()
+                .primary
+                .scale_alpha(if selected { 0.18 } else { 0.08 })
+                .into(),
+        );
+    }
+    if fixed {
+        style.text_color = style.text_color.scale_alpha(0.70);
+    }
+    style
+}
+
 fn editor_button(label: &'static str, action: Option<Desktop>) -> Element<'static, Desktop> {
     keyboard_table::action(
-        dialog_design::secondary_action(label)
+        button(text(label).size(13))
+            .padding([7, 11])
+            .style(dialog_design::form_button)
             .on_press_maybe(action.clone())
             .into(),
         action,

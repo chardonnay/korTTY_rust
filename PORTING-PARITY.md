@@ -38931,3 +38931,32 @@ toggle. An OSC title terminated by BEL updated the tab title without a
 request. Physical speaker output remains open. Both test sessions stopped,
 the release cache was cleaned, and the private guest directory was removed.
 [X11 result](target/verification/fedora-current-package/x11-bell/desktop.json) · [Wayland result](target/verification/fedora-current-package/wayland-bell/desktop.json) · [Mutter protocol trace](target/verification/fedora-current-package/wayland-bell/receiver.log) · [Cleanup](target/verification/fedora-current-package/cleanup.log)
+
+## December 2 Keyboard Settings table
+
+The Keyboard page now sizes the action list to the Settings viewport.
+The header stays above the list and aligns with its four columns.
+Normal uses compact rows and centered headers. Primer Light uses a pale
+header, taller rows and an outlined grid. Reset All sits at the right
+of the filter toolbar. The shortcut recorder has the reference field
+width, and the form buttons show whether their actions are available.
+The existing shortcut catalog, draft validation and save rules apply.
+[Tagged Java layout](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/KeyboardSettingsPage.java) · [Rust Keyboard layout](src/workspace/key_bindings/editor.rs)
+
+On Apple Silicon, paired captures compare Java v2.26.0 with the Rust
+1120 × 1080 Normal and 1000 × 960 Primer Light clients. The 620 × 450
+client filtered New Tab, selected it, scrolled to its controls, removed
+the binding and reset it. Removing it again and pressing Save persisted
+the explicit removal in the private profile. The native macOS driver
+verified those pointer actions. The focused Settings suite covers key
+recording, conflict detection and rejection of a conflicting Save.
+[Java Normal](target/verification/20261201-security-keyboard/mac-java-keyboard-normal.png) · [Rust Normal](target/verification/keyboard-table-parity/macos-layout-normal.png) · [Java Primer Light](target/verification/20261201-security-keyboard/mac-java-keyboard-atlantafx-primer-light.png) · [Rust Primer Light](target/verification/keyboard-table-parity/macos-layout-light.png) · [Compact removal](target/verification/keyboard-table-parity/macos-compact-removed.png) · [Compact reset](target/verification/keyboard-table-parity/macos-compact-reset.png) · [Saved removal](target/verification/keyboard-table-parity/macos-desktop.json)
+
+Fedora ARM64 exercised the 620 × 450 client under X11 and native
+Wayland. Both desktops filtered and selected New Tab, moved focus to
+the recorder with Tab and saved the resulting binding. The X11 driver
+delivered Alt+F7, and Mutter delivered F7. The Wayland client applied
+the saved F7 to the existing main window and opened Quick Connect.
+Apple Silicon and Fedora each passed 155 Settings tests and strict
+application Clippy. Both cleaned the development build and profiles.
+[X11 desktop result](target/verification/keyboard-table-parity/x11-verified/desktop.json) · [Wayland desktop result](target/verification/keyboard-table-parity/wayland-verified/desktop.json) · [Wayland Quick Connect](target/verification/keyboard-table-parity/wayland-verified/wayland-quick-connect.png) · [Apple Silicon checks](target/verification/keyboard-table-parity/macos.log) · [Fedora checks](target/verification/keyboard-table-parity/fedora.log)

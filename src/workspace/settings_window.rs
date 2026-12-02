@@ -30,7 +30,7 @@ use super::{
     appearance::Design,
     chrome::TOOLBAR_ICON_SIZE,
     dialog_design, highlight,
-    key_bindings::{Edit, Editor as KeyboardEditor},
+    key_bindings::{Edit, Editor as KeyboardEditor, TableLayout as KeyboardTableLayout},
     paste_protection::{MAX_PASTE_KIB, WarningMode},
     session_restore,
     sftp_access::SftpConflictPolicy,
@@ -3986,15 +3986,7 @@ impl Workspace {
             Section::Export => export_settings::view(dialog),
             Section::Window => self.window_settings_page(dialog, transparency),
             Section::Security => self.security_settings_page(dialog),
-            Section::Keyboard => highlighted(
-                dialog,
-                Setting::Shortcuts,
-                dialog.keyboard.view(
-                    &dialog.draft.preferences.key_bindings,
-                    id,
-                    dialog.input_target(Setting::Shortcuts, true),
-                ),
-            ),
+            Section::Keyboard => unreachable!("Keyboard uses its viewport size"),
             Section::Editor => editor_settings::view(dialog),
             Section::SnippetEditor => snippet_editor_settings::view(
                 dialog,
@@ -4039,6 +4031,25 @@ impl Workspace {
                             size.height,
                         )
                         .map(move |edit| msg(Message::Theme(id, edit))),
+                );
+                scroll_page(page).into()
+            }))
+        } else if dialog.section == Section::Keyboard {
+            container(iced::widget::responsive(move |size| {
+                let page = highlighted(
+                    dialog,
+                    Setting::Shortcuts,
+                    dialog.keyboard.view(
+                        &dialog.draft.preferences.key_bindings,
+                        id,
+                        dialog.input_target(Setting::Shortcuts, true),
+                        KeyboardTableLayout {
+                            viewport: size,
+                            scale: ui_scale,
+                            primer_light: self.window_settings.appearance.design()
+                                == Design::AtlantaFxPrimerLight,
+                        },
+                    ),
                 );
                 scroll_page(page).into()
             }))
