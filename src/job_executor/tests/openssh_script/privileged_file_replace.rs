@@ -453,6 +453,7 @@ fn openssh_recurring_protected_folder_creates_then_merges_the_same_receiver() {
                 .unwrap_or_else(|error| panic!("Preview worker stopped: {error}"))
                 .unwrap_or_else(|error| panic!("{direction} {mode:?} review: {error}"));
             assert!(preview.standing_roots.is_some() && !receiver.exists());
+            assert_eq!(preview.pins, sync::fingerprints(&pins));
             runtime.update_view(
                 &mut view,
                 Message::SyncPreviewed(ticket, Ok(Arc::new(preview))),

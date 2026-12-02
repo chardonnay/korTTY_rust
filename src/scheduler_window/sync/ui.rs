@@ -704,12 +704,14 @@ impl DraftReview {
         let standing = subject.standing;
         let mut details = column![
             text(match (privileged, subject.direction, standing.is_some()) {
-                (true, Direction::Upload, _) if subject.replace_changed =>
+                (true, Direction::Upload, true) => "Recurring privileged folder upload review",
+                (true, Direction::Download, true) => "Recurring privileged folder download review",
+                (true, Direction::Upload, false) if subject.replace_changed =>
                     "One-use privileged folder upload and replacement review",
-                (true, Direction::Upload, _) => "One-use privileged folder upload review",
-                (true, Direction::Download, _) if subject.replace_changed =>
+                (true, Direction::Upload, false) => "One-use privileged folder upload review",
+                (true, Direction::Download, false) if subject.replace_changed =>
                     "One-use privileged folder download and replacement review",
-                (true, Direction::Download, _) => "One-use privileged folder download review",
+                (true, Direction::Download, false) => "One-use privileged folder download review",
                 (_, _, true) if subject.replace_changed => "Recurring SFTP replacement review",
                 (_, _, true) => "Recurring SFTP copy review",
                 (_, Direction::Upload, _) if subject.replace_changed => {
@@ -805,7 +807,7 @@ impl DraftReview {
                     "Up to {} automatic attempts · {} actions and {} bytes per attempt",
                     settings.limits.max_firings, settings.limits.max_actions, settings.limits.max_bytes,
                 )).size(12))
-                .push(text(if subject.replace_changed {
+                .push(text(if privileged || subject.replace_changed {
                     "Approve future eligible source content and replacement of eligible existing files under these roots. Each firing verifies its own source and destination bytes before writing."
                 } else {
                     "The approval covers future eligible source content under these folder roots. It allows creation of missing regular files and folders only."
@@ -817,8 +819,8 @@ impl DraftReview {
                     "Each admitted automatic attempt uses one allowance, including a failed connection or an empty copy plan."
                 }).size(12));
         } else if privileged {
-            details = details
-                .push(
+            if !subject.replace_changed {
+                details = details.push(
                     text(match subject.direction {
                         Direction::Upload => {
                             "Publishes one new root-owned folder with private permissions."
@@ -828,18 +830,19 @@ impl DraftReview {
                         }
                     })
                     .size(12),
-                )
-                .push(
-                    text(match subject.sudo {
-                        SudoMode::Vault => {
-                            "Sudo authentication uses the exact saved vault credential."
-                        }
-                        _ => "The route must allow passwordless sudo.",
-                    })
-                    .size(12),
                 );
+            }
         } else {
             details = details.push(text("Run with successors needs its own start confirmation to use this saved approval. The first eligible execution to claim the approval uses it.").size(12));
+        }
+        if privileged {
+            details = details.push(
+                text(match subject.sudo {
+                    SudoMode::Vault => "Sudo authentication uses the exact saved vault credential.",
+                    _ => "The route must allow passwordless sudo.",
+                })
+                .size(12),
+            );
         }
         for pin in &review.pins {
             details = details.push(text(pin).size(12));
