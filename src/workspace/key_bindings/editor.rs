@@ -191,6 +191,15 @@ impl Editor {
         let visible = self.visible(bindings).collect::<Vec<_>>();
         let row_height = if layout.primer_light { 39.0 } else { 24.0 };
         let row_height = row_height + 17.0 * (layout.scale - 1.0).max(0.0);
+        let header_height = if layout.primer_light {
+            row_height
+        } else {
+            row_height + 3.0
+        };
+        // Let the form extend into the outer scroll area when its controls wrap.
+        let form_height = 48.0 + 184.0 * layout.scale.max(1.0);
+        let table_height =
+            (layout.viewport.height - form_height).max(header_height + 3.0 * row_height + 1.0);
         let mut items = column![].width(Length::Fill);
         for (entry, shortcut) in &visible {
             let also_used = conflicts.iter().find_map(|(_, actions)| {
@@ -273,11 +282,7 @@ impl Editor {
             .collect::<Vec<_>>();
         let header = container(grid_row(
             ["Action", "Menu", "Shortcut", "Status"].map(str::to_owned),
-            if layout.primer_light {
-                row_height
-            } else {
-                row_height + 3.0
-            },
+            header_height,
             true,
             layout.primer_light,
             false,
@@ -300,7 +305,7 @@ impl Editor {
                 ))
                 .fixed_header(column![header, rule::horizontal(1).style(grid_rule)])
                 .id(self.list.clone())
-                .height(Length::Fill)
+                .height(table_height)
                 .width(Length::Fill),
             )
             .padding(1)
@@ -456,7 +461,6 @@ impl Editor {
                 .style(text::secondary),
         ]
         .spacing(10)
-        .height((layout.viewport.height - 48.0).max(350.0 + 140.0 * (layout.scale - 1.0).max(0.0)))
         .into()
     }
 }
@@ -548,4 +552,65 @@ fn editor_button(label: &'static str, action: Option<Desktop>) -> Element<'stati
         action,
         true,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::widget::{Operation, operation};
+    use iced::{Rectangle, Vector};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[test]
+    fn scaled_compact_keyboard_list_retains_visible_rows() {
+        struct ListViewport {
+            id: widget::Id,
+            height: f32,
+        }
+
+        impl Operation for ListViewport {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&widget::Id>,
+                bounds: Rectangle,
+                _: Rectangle,
+                _: Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&self.id) {
+                    self.height = bounds.height;
+                }
+            }
+        }
+
+        let editor = Editor::default();
+        let bindings = Bindings::default();
+        let viewport = Size::new(572.0, 175.0);
+        let page = editor.view(
+            &bindings,
+            window::Id::unique(),
+            None,
+            TableLayout {
+                viewport,
+                scale: 1.6,
+                primer_light: true,
+            },
+        );
+        let view = crate::workspace::ui_font_scale::scope(
+            scrollable(page).height(Length::Fill).into(),
+            1.6,
+        );
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let mut interface = UserInterface::build(view, viewport, Cache::default(), &mut renderer);
+        let mut list = ListViewport {
+            id: editor.list.clone(),
+            height: 0.0,
+        };
+        interface.operate(&renderer, &mut list);
+        assert!(list.height >= 100.0, "scaled list height: {}", list.height);
+    }
 }

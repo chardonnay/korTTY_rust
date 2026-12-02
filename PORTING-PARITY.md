@@ -38977,6 +38977,26 @@ that F7 opened Quick Connect and then exited normally. The driver removed
 the private profile, build and scheduled task.
 [Desktop result](target/verification/keyboard-table-parity/windows-verified/verified-results.json) · [F7 draft](target/verification/keyboard-table-parity/windows-verified/f7-draft.png) · [Restart activation](target/verification/keyboard-table-parity/windows-verified/f7-after-restart.png) · [Cleanup](target/verification/keyboard-table-parity/windows-verified/cleanup.json)
 
+## December 2 compact Keyboard Settings at 160% scale
+
+The compact Apple Silicon Primer Light client initially showed the
+header with no usable action rows at 160% UI scale. The table now
+reserves room for three action rows in its own viewport. The outer
+Settings page can scroll as the controls wrap, and the footer stays
+in view. Larger viewports give the list the remaining room.
+
+The 620 × 450 native client captured visible rows and the same header
+after scrolling the list. It filtered and selected New Tab, scrolled the
+outer page to the recorder and reached Remove Shortcut and Reset to
+Default. The private profile retained the explicit removal after Save
+and closed Settings with the 160% preference still selected.
+[Before the fix](target/verification/keyboard-table-parity/macos-160-list.png) · [Rows at 160%](target/verification/keyboard-table-parity/macos-160-fixed-list.png) · [Fixed header after scroll](target/verification/keyboard-table-parity/macos-160-fixed-scrolled.png) · [Recorder and actions](target/verification/keyboard-table-parity/macos-160-fixed-reachable-controls.png) · [Desktop result](target/verification/keyboard-table-parity/macos-160-after-fix.json)
+
+Apple Silicon passed the 155 focused Settings tests, the added scaled
+layout regression, and strict application Clippy with tests. The
+layout regression measures the inner list viewport.
+[Settings and layout tests](target/verification/keyboard-table-parity/macos-160-tests.log)
+
 ## December 2 HP 700/92 ANSI parameters
 
 The pinned SithTermFX `8b02de38b7c6` ANSI parser retains up to 16
