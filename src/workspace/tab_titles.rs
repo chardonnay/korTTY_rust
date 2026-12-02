@@ -1610,7 +1610,10 @@ mod tests {
 
         fn host_title(workspace: &mut Workspace, id: SessionId, command: &[u8], title: &str) {
             let session = &workspace.sessions[&id].session;
-            session.send(command.to_vec()).unwrap();
+            // Bash startup hooks can emit another OSC title before the frame is published.
+            let mut input = b"unset PROMPT_COMMAND; ".to_vec();
+            input.extend_from_slice(command);
+            session.send(input).unwrap();
             let deadline = Instant::now() + Duration::from_secs(8);
             loop {
                 let frame = session.frame();
