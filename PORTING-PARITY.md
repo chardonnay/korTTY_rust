@@ -39110,3 +39110,38 @@ tests and strict application Clippy. The runner verified the source
 archive, linked with the native Rust toolchain's LLD, and removed the
 private source and development build after the checks.
 [Windows ARM64 results](target/verification/java-workflow-language/windows.log)
+
+## December 2 Keyboard Settings column widths
+
+The table measures headers and visible cell text using the same font
+and scale as the widgets. Columns use the existing proportions where
+space permits and keep enough room for the text. In a narrow window
+the whole table scrolls horizontally. Its headers and rows share a
+horizontal offset, and the header stays above the list during vertical
+scrolling. Left and Right scroll a focused table. Other navigation
+continues to move the selected row.
+
+At 620 × 450 and 160% in Primer Light, Apple Silicon and Windows ARM64
+each displayed the full New Incognito Shell label and the original New
+Tab shortcut. Apple Silicon used native horizontal and vertical scroll
+events. Windows used Right and then the pointer scroll wheel. Both
+desktops selected New Tab from the horizontally scrolled table, reached
+its editor and saved an explicit removal in the private profile.
+The Windows preview needed an owned process stop after its close
+timeout. Both desktop drivers used the same staged editor source.
+In both captures the header pixels matched through vertical scrolling
+while the row pixels changed.
+[Cross-desktop verification](target/verification/keyboard-column-widths/verified-desktops.json)
+
+[Mac action labels](target/verification/keyboard-column-widths/macos-scaled-full-names.png) · [Mac shortcut columns](target/verification/keyboard-column-widths/macos-scaled-shifted.png) · [Mac native result](target/verification/keyboard-column-widths/macos-desktop.json)
+
+[Windows action labels](target/verification/keyboard-column-widths/windows-scaled-left.png) · [Windows shortcut columns](target/verification/keyboard-column-widths/windows-scaled-right.png) · [Windows vertical scroll](target/verification/keyboard-column-widths/windows-scaled-vertical.png) · [Windows native result](target/verification/keyboard-column-widths/windows-desktop.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 155 Settings
+tests and strict application Clippy. The shortcut suite passed 20 tests
+on the Mac and 19 on each guest. One case covers the native macOS menu
+shortcut. The layout regression verifies a usable vertical viewport and
+horizontal movement at 160%. The runners removed their private test
+directories and development builds. The Fedora desktop interaction at
+160% remains open on X11 and Wayland.
+[Apple Silicon Settings and Clippy](target/verification/keyboard-column-widths/macos.log) · [Apple Silicon shortcuts](target/verification/keyboard-column-widths/macos-keyboard-final.log) · [Fedora ARM64 checks](target/verification/keyboard-column-widths/fedora.log) · [Windows ARM64 checks](target/verification/keyboard-column-widths/windows.log)

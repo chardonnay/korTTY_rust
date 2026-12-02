@@ -53,6 +53,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Fedora ARM64 portable release, `1602474bb8e9` | The native release build, archive contents, checksum, CLI protocol and dynamic dependency checks passed. The extracted app started on X11 and Wayland and passed the terminal bell sequence on both. [Fedora release verification](PORTING-PARITY.md#december-2-fedora-arm64-portable-package-and-terminal-bell) |
 | December 2, Keyboard Settings table | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 155 Settings tests and strict application Clippy. The Mac compared the Normal and Primer Light table layouts with the tagged Java captures. Fedora X11, Wayland and Windows verified compact selection, recording and Save. Windows reopened Quick Connect with F7 after a fresh application launch. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table) |
 | December 2, Keyboard Settings at 160% scale | Apple Silicon and Windows ARM64 retained rows under the fixed header in the 620 × 450 client and saved a shortcut removal from the scrollable editor. The Windows comparison identified clipped long cells at this size. [Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale) |
+| December 2, full Keyboard Settings columns | Columns size to their text and the table can scroll horizontally. Apple Silicon and Windows ARM64 verified full cells, a fixed vertical header and Save from a scrolled selection at 160% scale. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-column-widths) |
 | December 2, Windows ARM64 compact SFTP Settings | The 620 × 450 client rejected invalid parallel-transfer and ZIP compression values. Corrected settings survived a fresh app launch, and Cancel retained the saved values. [Windows SFTP verification](PORTING-PARITY.md#december-2-windows-arm64-compact-sftp-settings) |
 | December 2, HP 700/92 ANSI parameter limit | The ANSI parser executes the first 16 parameters and consumes the remainder, matching the pinned Java core. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 terminal tests and strict terminal Clippy. [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters) |
 | December 2, HP 700/92 ANSI parsing and status replies | The parser accepts question marks throughout the parameter list and uses them only for private mode changes. It defaults parameters above the signed 32-bit range to zero. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 304 terminal tests and strict terminal Clippy. [HP ANSI parser verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parser-and-status-replies) |
@@ -4141,11 +4142,13 @@ Wayland and Windows ARM64 verified compact filtering and shortcut
 recording. Windows also verified the saved shortcut after restart.
 The 160% follow-up on Apple Silicon and Windows ARM64 verified that
 scrolling the compact viewport reveals the action rows and editor controls.
-The table keeps the header in view while its list scrolls. Long action
-names and some shortcut values still clip in the narrow Windows table.
-Make the complete cell text readable at this size.
+The table keeps the header in view while its list scrolls. The next
+comparison closed the clipped-cell finding on Apple Silicon and Windows
+ARM64. Column widths accommodate the current text and horizontal scroll
+moves the header and rows together. Repeat the scaled horizontal
+interaction on the Fedora X11 and Wayland desktops.
 [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table)
-[Scaled Keyboard on Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Scaled Keyboard on Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale)
+[Scaled Keyboard on Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Scaled Keyboard on Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale) · [Measured column widths](PORTING-PARITY.md#december-2-keyboard-settings-column-widths)
 
 #### Other Settings pages
 
