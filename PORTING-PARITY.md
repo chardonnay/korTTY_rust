@@ -38190,6 +38190,20 @@ fixture entered its path in the draft and preserved the file bytes. The
 job store was never written. The preview process exited.
 [Windows upload draft](target/verification/scheduler-local-path-picker/windows-native/windows-scheduler-selected-source-small.png) · [Windows native state](target/verification/scheduler-local-path-picker/windows-native/windows-desktop.json)
 
+### Fedora ARM64 desktop
+
+The committed `8f69068` source ran on X11 and Wayland with the GTK file
+chooser backend on private desktop session buses. Both detached
+Scheduler windows selected an existing upload file, an existing
+source folder and a new download filename. The portal recorded a
+native X11 or Wayland parent and returned the three exact paths.
+Escape dismissed the file chooser, and Enter reopened it from the
+restored trigger. The hosted Wayland tab repeated the cancel, reopen
+and file selection flow. The job store stayed unwritten, the sources
+kept their contents and the download path remained vacant. The owned
+preview, display and portal processes exited.
+[X11 upload draft](target/verification/scheduler-linux-file-dialogs/x11/upload-path-applied-small.png) · [Wayland download draft](target/verification/scheduler-linux-file-dialogs/wayland/download-path-applied-small.png) · [Hosted Wayland upload draft](target/verification/scheduler-linux-file-dialogs/wayland-hosted/upload-path-applied-small.png) · [Verified native responses](target/verification/scheduler-linux-file-dialogs/verified-native.json)
+
 ### Focused checks
 
 The four picker and Scheduler ownership tests passed on Apple Silicon,
@@ -38197,6 +38211,5 @@ Fedora ARM64 and Windows ARM64. Four additional Mac tests passed for
 adopting imported SFTP, privileged staging and archive jobs. Formatting
 and strict application Clippy with the preview feature passed on Apple
 Silicon. The selected tests exercise draft state and ordinary keyboard
-input. Accessibility tests were excluded. Native Linux file dialog
-acceptance remains open.
+input. Accessibility tests were excluded.
 [Mac tests](target/verification/scheduler-local-path-picker/mac-final-checks.log) · [Imported transfer tests](target/verification/scheduler-local-path-picker/mac-imported-transfers.log) · [Fedora ARM64 tests](target/verification/scheduler-local-path-picker/fedora-checks.log) · [Windows ARM64 tests](target/verification/scheduler-local-path-picker/windows-checks.log) · [Strict Clippy](target/verification/scheduler-local-path-picker/mac-clippy.log)
