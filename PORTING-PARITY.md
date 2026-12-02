@@ -38345,8 +38345,7 @@ a successful Journal entry and zero SSH connections.
 The first model-tool attempts exceeded the review window while the test
 driver navigated the prompts. Fresh runs completed in both layouts with
 the same native executable. The `dialog-preview` fixture supplied the search
-and webpage excerpts. Later-round Swarm execution on X11 and Wayland and
-an external provider qualification remain open.
+and webpage excerpts.
 [Fedora build](target/verification/scheduler-linux-web-options/fedora-build.log) · [Verified results](target/verification/scheduler-linux-web-options/fedora-verified.json)
 
 ### Windows ARM64 workspace recheck
@@ -38372,3 +38371,30 @@ retention validation.
 Cargo removed the development artifacts. The private run directory and
 both scheduled tasks were removed after all test processes exited.
 [Cleanup result](target/verification/scheduler-linux-web-options/windows-arm64/cleanup.json)
+
+## December 2 Scheduler later-round Swarm reviews on Fedora
+
+The detached X11 Scheduler and hosted Wayland Scheduler each saved the
+reviewed public topic and the switches for later-round search and webpage
+requests. The fixtures recorded zero requests and SSH connections before
+the manual start. The private OpenSSH listener recorded a pinned initial
+system probe. The Journal then presented the first exact command for
+separate approval.
+[X11 reviewed settings](target/verification/scheduler-swarm-round-fedora/x11-swarm/round-settings.png) · [Wayland first command](target/verification/scheduler-swarm-round-fedora/wayland-swarm/command-one-focus.png)
+
+In round two, each layout displayed the exact public search before sending
+it to the loopback LM Studio fixture. In round three, each displayed the
+webpage URL with the query string and fragment removed. The authenticated
+SearxNG MCP fixture received that exact URL. For both requests the fixtures
+recorded the provider response before the model received excerpts, and the
+following command waited for an independent approval in the Journal.
+[X11 search review](target/verification/scheduler-swarm-round-fedora/x11-swarm/exact-search-query.png) · [Wayland exact URL](target/verification/scheduler-swarm-round-fedora/wayland-swarm/exact-page-url.png) · [Wayland page excerpts](target/verification/scheduler-swarm-round-fedora/wayland-swarm/include-page-excerpts.png) · [X11 third command](target/verification/scheduler-swarm-round-fedora/x11-swarm/command-three-focus.png)
+
+Both layouts skipped the fourth-round lookup. The model reached its
+conclusion without another web lookup. Each Journal recorded
+one successful run, and OpenSSH recorded four authenticated and closed
+sessions per layout for the probe and the three reviewed command batches.
+Cleanup stopped the desktop and fixture processes, closed the three
+private listeners per layout and removed the development artifacts.
+Qualification with an external configured provider remains open.
+[X11 completed Journal](target/verification/scheduler-swarm-round-fedora/x11-swarm/completed-journal.png) · [Wayland completed Journal](target/verification/scheduler-swarm-round-fedora/wayland-swarm/completed-journal.png) · [Verified results](target/verification/scheduler-swarm-round-fedora/verified-results.json)
