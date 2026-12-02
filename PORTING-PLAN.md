@@ -52,7 +52,8 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, visible Windows ANSI resize, `1602474bb8e9` | A standard-user, interactive ARM64 window verified the host resize, native viewport recalculation and the new pane cap in one SSH session. The rendered smaller grid and the peer's text-grid and pixel measurements were retained. [Visible Windows verification](PORTING-PARITY.md#december-2-windows-visible-ansi-resize) |
 | December 2, Fedora ARM64 portable release, `1602474bb8e9` | The native release build, archive contents, checksum, CLI protocol and dynamic dependency checks passed. The extracted app started on X11 and Wayland and passed the terminal bell sequence on both. [Fedora release verification](PORTING-PARITY.md#december-2-fedora-arm64-portable-package-and-terminal-bell) |
 | December 2, Keyboard Settings table | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 155 Settings tests and strict application Clippy. The Mac compared the Normal and Primer Light table layouts with the tagged Java captures. Fedora X11, Wayland and Windows verified compact selection, recording and Save. Windows reopened Quick Connect with F7 after a fresh application launch. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table) |
-| December 2, Keyboard Settings at 160% scale | The 620 × 450 Apple Silicon client retained visible rows below the table header. It verified a fixed header while scrolling the list, scrolled the page to the editor and saved a shortcut removal. [Scaled Keyboard verification](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) |
+| December 2, Keyboard Settings at 160% scale | Apple Silicon and Windows ARM64 retained rows under the fixed header in the 620 × 450 client and saved a shortcut removal from the scrollable editor. The Windows comparison identified clipped long cells at this size. [Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale) |
+| December 2, Windows ARM64 compact SFTP Settings | The 620 × 450 client rejected invalid parallel-transfer and ZIP compression values. Corrected settings survived a fresh app launch, and Cancel retained the saved values. [Windows SFTP verification](PORTING-PARITY.md#december-2-windows-arm64-compact-sftp-settings) |
 | December 2, HP 700/92 ANSI parameter limit | The ANSI parser executes the first 16 parameters and consumes the remainder, matching the pinned Java core. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 terminal tests and strict terminal Clippy. [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters) |
 | December 2, HP 700/92 ANSI parsing and status replies | The parser accepts question marks throughout the parameter list and uses them only for private mode changes. It defaults parameters above the signed 32-bit range to zero. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 304 terminal tests and strict terminal Clippy. [HP ANSI parser verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parser-and-status-replies) |
 
@@ -4137,10 +4138,13 @@ window while its Save and Cancel stay in view. Apple Silicon verified
 the two matched sizes and compact Remove, Reset and Save. Fedora X11,
 Wayland and Windows ARM64 verified compact filtering and shortcut
 recording. Windows also verified the saved shortcut after restart.
-The 160% follow-up on Apple Silicon verified that the compact viewport
-preserves the action rows and reaches the editor controls by scrolling.
+The 160% follow-up on Apple Silicon and Windows ARM64 verified that
+scrolling the compact viewport reveals the action rows and editor controls.
+The table keeps the header in view while its list scrolls. Long action
+names and some shortcut values still clip in the narrow Windows table.
+Make the complete cell text readable at this size.
 [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table)
-[Scaled Keyboard verification](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale)
+[Scaled Keyboard on Apple Silicon](PORTING-PARITY.md#december-2-compact-keyboard-settings-at-160-scale) · [Scaled Keyboard on Windows ARM64](PORTING-PARITY.md#december-2-windows-arm64-compact-keyboard-settings-at-160-scale)
 
 #### Other Settings pages
 
@@ -4155,9 +4159,11 @@ messages within the search highlight. Fedora X11 and Wayland verified
 search, range errors, keyboard correction, Save, restart and Cancel for
 parallel transfers and ZIP compression. Apple Silicon also checked idle
 timeout retention, ZIP path validation and the rsync field at 160% in the
-compact window. Repeat the revised presentation on Windows ARM64.
+compact window. Windows ARM64 verified the revised compact presentation,
+focused range errors, keyboard correction, Save, fresh launch and Cancel
+for parallel transfers and compression.
 [SFTP Settings evidence](PORTING-PARITY.md#november-24-sftp-settings-layout-and-search)
-[Updated SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation)
+[Updated SFTP presentation and validation](PORTING-PARITY.md#december-1-sftp-settings-presentation-and-validation) · [Windows ARM64 compact check](PORTING-PARITY.md#december-2-windows-arm64-compact-sftp-settings)
 
 Java Resources selects a packaged JVM launch profile. Balanced uses a
 2 GiB G1 heap. High sizes the heap to 50% of detected physical memory and
@@ -4265,8 +4271,7 @@ settings while logging is disabled. Windows ARM64 verified both the
 disabled controls and a saved profile's enabled values, cancellation,
 and selection of a different directory. The November 25 macOS check covered
 the compact section, the native chooser and real local/serial logging with
-saved-profile restart. Linux comparison remains open, and new Windows checks
-remain user-deferred.
+saved-profile restart. Linux comparison remains open.
 The [1,000 MiB terminal logfile update](PORTING-PARITY.md#november-24-terminal-logfile-size-limit)
 matches the Java size range. Rotated files are closed before background
 gzip publication. The viewer indexes plain logs and streams compressed
@@ -7257,6 +7262,14 @@ decisions. For example, `aiSkillsEnabled` has a working delegated import.
 A literal match also requires checking its behavior. The figures measure
 search coverage.
 
+The December 2 pass checked the same 346 pinned declarations against
+every Rust source under `src/` before its first test-only block. It found
+265 exact quoted names and left 81 without an exact match. The wider
+search includes application code outside the importer. Each field still
+needs a confirmed reader or an explicit disposition. The remaining
+names include known product decisions and device-local authority.
+[December 2 field inventory](target/verification/java-workflow-language/global-field-inventory.txt)
+
 The signed Java v2.26.0 package produced a mixed AES-256 backup on this
 Mac. In fresh and colliding profiles, the additive transaction bound
 one reviewed password to its exact new SSH route and omitted the missing
@@ -7776,6 +7789,12 @@ connection, Scheduler and vault identities. [Mixed restore](PORTING-PARITY.md#no
   next dialog and across restart. Other snippet actions use their own
   prompts. Verify the imported choice in the native editor and after a
   restart.
+- Java `workflowSingleLanguageEnforced` fills an unset Workflow Script
+  preference. It supplies the existing language restriction in the
+  generated prompt. Native choices, including an explicit off setting
+  saved by earlier builds, take precedence. Verify the restored checkbox
+  and its reviewed prompt on the native desktop.
+  [Workflow Script import verification](PORTING-PARITY.md#december-2-java-workflow-script-language-preference)
 - Java `aiSnippetAlternativeSolutionCount` fills an unset native
   Snippet Editor preference. The reviewed request asks for up to 1–10
   distinct replacement candidates and defaults to three. A candidate

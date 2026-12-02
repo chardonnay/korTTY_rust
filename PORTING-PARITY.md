@@ -39035,3 +39035,60 @@ Windows ARM64 each passed all 304 Rust terminal tests and strict Clippy
 for the terminal crate and its test targets. Both guests removed their
 private source and development caches.
 [Java core](target/verification/hp-ansi-parser/java.log) · [Apple Silicon](target/verification/hp-ansi-parser/macos.log) · [Fedora ARM64](target/verification/hp-ansi-parser/fedora.log) · [Windows ARM64](target/verification/hp-ansi-parser/windows.log)
+
+## December 2 Windows ARM64 compact SFTP Settings
+
+A standard-user Windows ARM64 desktop ran the private preview built
+from `22a0675` with Primer Light. The 775 × 562 pixel client at 120 DPI
+corresponded to 620 × 450 logical units. Search found and focused the
+parallel-transfer and ZIP compression controls. Parallel transfers of
+zero and compression of ten each blocked Save, returned focus to the
+field, and displayed the allowed range inside the highlighted row.
+The profile digest matched the original after both rejected saves.
+
+The keyboard corrections set seven parallel transfers and compression
+level eight. Save closed Settings. Another process launched the same
+binary and private profile, showing the saved compression. A new
+compression draft of three was discarded. The saved profile retained
+both committed settings, a 16-minute idle timeout and the original ZIP
+path. The driver stopped the first owned preview after its close
+timeout. The second preview exited through Quit.
+[Parallel transfer validation](target/verification/windows-settings-followup/sftp-parallel-invalid.png) · [Compression validation](target/verification/windows-settings-followup/sftp-compression-invalid.png) · [Fresh launch](target/verification/windows-settings-followup/sftp-restart.png) · [Native results](target/verification/windows-settings-followup/verified-results.json)
+
+## December 2 Windows ARM64 compact Keyboard Settings at 160% scale
+
+The same Windows ARM64 preview ran with a separate 160% Primer Light
+profile. The page scrolled to visible action rows. Scrolling the inner
+list changed those rows while the header kept its position. The
+compact columns still clip long action names and chords. The page
+filter located New Tab, and the outer scroll reached its recorder,
+Remove Shortcut and Reset to Default. The driver removed the default
+shortcut, reset it, removed it again and saved. The private file contained
+an explicit removal of New Tab and retained the 160% scale.
+
+The driver stopped this owned preview after its close timeout and
+removed its scheduled task. The first and last preview exit timeouts
+remain separate from the verified Settings saves and the SFTP restart.
+[Rows](target/verification/windows-settings-followup/keyboard-scaled-visible-rows.png) · [Fixed header after scroll](target/verification/windows-settings-followup/keyboard-scaled-scrolled-rows.png) · [Shortcut controls](target/verification/windows-settings-followup/keyboard-scaled-editor-controls.png) · [Native results](target/verification/windows-settings-followup/verified-results.json)
+
+## December 2 Java Workflow Script language preference
+
+The tagged Java Workflow Script dialog loads its saved single-language
+checkbox and writes later changes immediately. Native restore now reads
+the Java default into the existing Workflow Script setting. An unset
+preference keeps its previous effective default until restore or an
+explicit native choice supplies a value. A saved true or false takes
+precedence, including settings files written by earlier Rust builds.
+The imported setting contributes the existing language constraint to
+reviewed prompts. Private edits remain local to the current draft.
+[Tagged Java workflow dialog](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/WorkflowScriptDialog.java) · [Rust workflow](src/workspace/terminal_agent/workflow.rs) · [Rust restore](src/workspace/backup_data.rs)
+
+The new test checks Java true and false, conflicting native values, a
+replay with the saved value and an invalid value reported in the import.
+Apple Silicon passed all 54 backup-data tests, followed by all five
+Workflow Script tests in a serial run. The first parallel attempt had
+a loopback timeout in the diagram test. Its isolated retry and the
+serial run both passed. Strict application Clippy passed on the same
+source. The native desktop checkbox and reviewed prompt remain to be
+exercised together after a Java restore.
+[Backup-data tests](target/verification/java-workflow-language/macos.log) · [Workflow recheck](target/verification/java-workflow-language/macos-workflow-retry.log) · [Mac Clippy](target/verification/macos-settings-followup/checks.log)
