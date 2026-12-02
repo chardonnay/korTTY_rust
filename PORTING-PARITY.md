@@ -38255,6 +38255,35 @@ application Clippy with the preview feature passed.
 The Windows ARM64 VM built and ran the same four notification tests with
 the native `aarch64-pc-windows-msvc` toolchain. All four passed, and the
 private test directories were removed. The test selection exercised
-ordinary keyboard input and excluded accessibility tests. Windows and
-Fedora desktop walks and delivery to configured destinations remain open.
+ordinary keyboard input and excluded accessibility tests.
 [Windows ARM64 tests](target/verification/scheduler-notification-controls/windows-checks.log) · [Matching source and cleanup](target/verification/scheduler-notification-controls/verified-results.json)
+
+### Windows ARM64 desktop
+
+The detached Scheduler on the native Windows ARM64 desktop at 125% scale
+changed three outcome switches by keyboard, opened the vault, added two
+destinations, changed the first to Teams and removed the second. The job
+store still matched the original fixture before Save. The preview restarted
+with the same outcome flags and the Teams destination. The job state stayed
+disabled, the command remained intact and the journal stayed empty.
+[Two attached destinations](target/verification/scheduler-notification-desktop/windows/windows-two-destinations.png) · [Restarted Scheduler](target/verification/scheduler-notification-desktop/windows/windows-restarted-action.png) · [Windows desktop result](target/verification/scheduler-notification-desktop/windows/windows-desktop.json)
+
+### Fedora ARM64 desktop
+
+The detached X11 Scheduler and the hosted Wayland Scheduler both changed
+the outcome switches and managed the Alpha and Beta destinations by
+keyboard. Before Save, the original job store still matched the fixture.
+In both cases the restarted app displayed the saved Teams format and
+outcomes. The disabled fixture kept its original command and empty journal.
+[X11 after restart](target/verification/scheduler-notification-desktop/fedora/x11/restored-format.png) · [X11 verified state](target/verification/scheduler-notification-desktop/fedora/x11/desktop.json) · [Wayland after restart](target/verification/scheduler-notification-desktop/fedora/wayland-hosted/restored-format.png) · [Wayland verified state](target/verification/scheduler-notification-desktop/fedora/wayland-hosted/desktop.json)
+
+### Fedora ARM64 local delivery
+
+On X11 and Wayland, the native Scheduler ran a fixture against a failing SSH
+listener on loopback. An unlocked vault entry pointed to a private HTTPS
+receiver whose certificate the application verified. Each session produced
+exactly one TLS 1.3 POST for its failed manual run. The event used the saved
+job ID, omitted the optional summary and was recorded as `delivered` in
+the corresponding run journal. A private FreeDesktop D-Bus service also
+received one matching desktop notification per run.
+[X11 delivery evidence](target/verification/scheduler-notification-desktop/fedora/x11-delivery/desktop.json) · [Wayland delivery evidence](target/verification/scheduler-notification-desktop/fedora/wayland-delivery/desktop.json) · [Wayland Scheduler after delivery](target/verification/scheduler-notification-desktop/fedora/wayland-delivery/delivery-completed.png) · [Source hashes and cleanup](target/verification/scheduler-notification-desktop/verified-results.json)
