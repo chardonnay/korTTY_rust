@@ -109,7 +109,7 @@ impl Options {
             hardening,
             hardening_open: false,
             input_open: false,
-            single_language: settings.workflow_single_language,
+            single_language: settings.workflow_single_language.unwrap_or_default(),
             script_font: settings.workflow_script_font,
             instructions: String::new(),
         }
@@ -979,7 +979,7 @@ impl Workspace {
                     self.workflow_authority(dialog.run, dialog.run_epoch)?;
                     preferences::save(
                         &mut self.window_settings,
-                        enabled,
+                        Some(enabled),
                         |settings| settings.workflow_single_language,
                         |settings, enabled| settings.workflow_single_language = enabled,
                     )?;

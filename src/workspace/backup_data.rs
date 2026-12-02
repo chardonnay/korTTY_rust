@@ -183,6 +183,8 @@ struct JavaDisplayPreferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     hide_terminal_scrollbars_in_fullscreen: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    workflow_single_language: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     workflow_script_font: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     manual_scale: Option<u16>,
@@ -1232,6 +1234,12 @@ pub(crate) fn portable_java_preferences(
                     .filter(|seconds| TERMINAL_SILENCE_SECONDS.contains(seconds))
             },
         ),
+        workflow_single_language: preference(
+            root,
+            "workflowSingleLanguageEnforced",
+            &mut omitted,
+            java_flag,
+        ),
         workflow_script_font: preference(root, "workflowScriptFontSize", &mut omitted, |text| {
             text.parse()
                 .ok()
@@ -2129,6 +2137,43 @@ mod tests {
         .unwrap();
         assert_eq!((input.count, input.omitted), (0, 3));
         assert!(input.contents.is_none());
+    }
+
+    #[test]
+    fn java_workflow_single_language_fills_only_an_unset_native_preference() {
+        for enabled in [true, false] {
+            let xml = format!(
+                "<globalSettings><workflowSingleLanguageEnforced>{enabled}</workflowSingleLanguageEnforced></globalSettings>"
+            );
+            let imported = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!((imported.count, imported.omitted), (1, 0));
+            let bytes = imported.contents.unwrap();
+            let fresh = serde_json::to_vec(&WindowSettings::default()).unwrap();
+            let restored = merge_java_window_settings(Some(&fresh), &bytes, &Default::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                WindowSettings::decode(&restored)
+                    .unwrap()
+                    .workflow_single_language,
+                Some(enabled)
+            );
+            let existing = format!("{{\"workflow_single_language\":{}}}", !enabled);
+            for local in [restored.as_slice(), existing.as_bytes()] {
+                assert!(
+                    merge_java_window_settings(Some(local), &bytes, &Default::default())
+                        .unwrap()
+                        .is_none()
+                );
+            }
+        }
+        let invalid = portable_java_preferences(
+            b"<globalSettings><workflowSingleLanguageEnforced>unknown</workflowSingleLanguageEnforced></globalSettings>",
+            None,
+        )
+        .unwrap();
+        assert_eq!((invalid.count, invalid.omitted), (0, 1));
+        assert!(invalid.contents.is_none());
     }
 
     #[test]

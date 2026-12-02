@@ -219,7 +219,8 @@ pub(super) struct WindowSettings {
     pub(super) snippet_hardening: crate::snippet_analysis::model::hardening::Preferences,
     #[serde(skip_serializing_if = "WorkflowHeaderDefaults::is_default")]
     pub(super) workflow_header_defaults: WorkflowHeaderDefaults,
-    pub(super) workflow_single_language: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) workflow_single_language: Option<bool>,
     pub(super) workflow_script_font: u8,
     pub(super) job_menu_status_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -412,7 +413,7 @@ impl Default for WindowSettings {
             custom_snippet_code_languages: Vec::new(),
             snippet_hardening: Default::default(),
             workflow_header_defaults: WorkflowHeaderDefaults::default(),
-            workflow_single_language: false,
+            workflow_single_language: None,
             workflow_script_font: DEFAULT_WORKFLOW_FONT,
             job_menu_status_enabled: true,
             scheduler_diagram_horizontal: None,
