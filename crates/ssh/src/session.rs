@@ -143,6 +143,11 @@ impl ConnectOptions {
         self.attempts
     }
 
+    pub fn without_retries(mut self) -> Self {
+        self.attempts = 1;
+        self
+    }
+
     pub fn timeout(self) -> Duration {
         Duration::from_secs(self.seconds.into())
     }

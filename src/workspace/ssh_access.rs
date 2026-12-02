@@ -2312,7 +2312,7 @@ impl Workspace {
         trust: Option<TrustStore>,
     ) -> Task<WorkspaceMessage> {
         let password_command::Continuation {
-            request,
+            mut request,
             target,
             current,
             sftp,
@@ -2320,6 +2320,11 @@ impl Workspace {
             log_config,
             connection_group,
         } = continuation;
+        if !sftp && self.project_ssh_target(window).is_none() {
+            request.options = self
+                .window_settings
+                .interactive_ssh_options(request.options);
+        }
         let launch_name = current
             .as_ref()
             .map(|connection| connection.name.clone())

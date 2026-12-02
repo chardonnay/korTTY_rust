@@ -262,6 +262,7 @@ pub(super) struct WindowSettings {
     pub(super) scrollback_compression_enabled: bool,
     pub(super) ssh_keepalive_enabled: bool,
     pub(super) ssh_keepalive_interval: u16,
+    pub(super) ssh_connection_retries_enabled: bool,
     pub(super) coding_agent_detection_enabled: bool,
     pub(super) coding_agent_app_badge_enabled: bool,
     pub(super) coding_agent_notifications_enabled: bool,
@@ -445,6 +446,7 @@ impl Default for WindowSettings {
             scrollback_compression_enabled: true,
             ssh_keepalive_enabled: kortty_ssh::KeepAlive::default().enabled(),
             ssh_keepalive_interval: kortty_ssh::KeepAlive::default().seconds(),
+            ssh_connection_retries_enabled: true,
             coding_agent_detection_enabled: true,
             coding_agent_app_badge_enabled: true,
             coding_agent_notifications_enabled: true,
@@ -566,6 +568,17 @@ impl WindowSettings {
             return Err(io::Error::other("Invalid Agent activity height"));
         }
         Ok(())
+    }
+
+    pub(super) fn interactive_ssh_options(
+        &self,
+        options: kortty_ssh::ConnectOptions,
+    ) -> kortty_ssh::ConnectOptions {
+        if self.ssh_connection_retries_enabled {
+            options
+        } else {
+            options.without_retries()
+        }
     }
 
     pub(super) fn ssh_keepalive(&self) -> kortty_ssh::KeepAlive {

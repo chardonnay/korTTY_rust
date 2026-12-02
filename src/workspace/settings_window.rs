@@ -246,6 +246,7 @@ pub enum Setting {
     ScrollbackCompression,
     SshKeepAlive,
     SshKeepAliveInterval,
+    SshConnectionRetries,
     CodingAgentDetection,
     CodingAgentAppBadge,
     CodingAgentNotifications,
@@ -371,6 +372,7 @@ impl Setting {
         Self::ScrollbackCompression,
         Self::SshKeepAlive,
         Self::SshKeepAliveInterval,
+        Self::SshConnectionRetries,
         Self::CodingAgentDetection,
         Self::CodingAgentAppBadge,
         Self::CodingAgentNotifications,
@@ -504,6 +506,7 @@ impl Setting {
             Self::ScrollbackCompression => "Compress the scrollback in the background while idle",
             Self::SshKeepAlive => "Enable SSH keepalive",
             Self::SshKeepAliveInterval => "SSH keepalive interval",
+            Self::SshConnectionRetries => "Retry SSH connections",
             Self::CodingAgentDetection => "Detect coding agents in local shell tabs",
             Self::CodingAgentAppBadge => {
                 "Show the number of agents waiting for a decision on the app icon"
@@ -634,6 +637,7 @@ impl Setting {
             | Self::ScrollbackCompression
             | Self::SshKeepAlive
             | Self::SshKeepAliveInterval
+            | Self::SshConnectionRetries
             | Self::CodingAgentDetection
             | Self::CodingAgentAppBadge
             | Self::CodingAgentDockAutomatic
@@ -778,6 +782,7 @@ impl Setting {
             Self::ScrollbackCompression => "scrollback history memory compress idle background",
             Self::SshKeepAlive => "ssh keep-alive heartbeat idle connection network",
             Self::SshKeepAliveInterval => "ssh keep-alive heartbeat seconds interval",
+            Self::SshConnectionRetries => "ssh connection startup network retries attempts",
             Self::CodingAgentDetection => {
                 "coding agents Claude Code Codex Gemini local status monitor tab badge"
             }
@@ -1003,6 +1008,7 @@ pub enum Message {
     ScrollbackMemory(window::Id, u8),
     SshKeepAlive(window::Id, bool),
     SshKeepAliveInterval(window::Id, String),
+    SshConnectionRetries(window::Id, bool),
     CodingAgentDetection(window::Id, bool),
     CodingAgentAppBadge(window::Id, bool),
     CodingAgentNotifications(window::Id, bool),
@@ -1309,6 +1315,9 @@ impl Draft {
         }
         if edit.ssh_keepalive_interval != before.ssh_keepalive_interval {
             current.ssh_keepalive_interval = edit.ssh_keepalive_interval;
+        }
+        if edit.ssh_connection_retries_enabled != before.ssh_connection_retries_enabled {
+            current.ssh_connection_retries_enabled = edit.ssh_connection_retries_enabled;
         }
         if edit.coding_agent_detection_enabled != before.coding_agent_detection_enabled {
             current.coding_agent_detection_enabled = edit.coding_agent_detection_enabled;
@@ -2040,6 +2049,7 @@ impl Workspace {
             | Message::ScrollbackCompression(id, _)
             | Message::SshKeepAlive(id, _)
             | Message::SshKeepAliveInterval(id, _)
+            | Message::SshConnectionRetries(id, _)
             | Message::CodingAgentDetection(id, _)
             | Message::CodingAgentAppBadge(id, _)
             | Message::CodingAgentNotifications(id, _)
@@ -2611,6 +2621,9 @@ impl Workspace {
                     value,
                     KEEPALIVE_BOUNDS,
                 );
+            }
+            Message::SshConnectionRetries(_, value) if dialog.section == Section::Terminal => {
+                dialog.draft.preferences.ssh_connection_retries_enabled = value;
             }
             Message::CodingAgentDetection(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_detection_enabled = value;
@@ -4434,7 +4447,7 @@ impl Workspace {
                 ),
             ))
             .push(rule::horizontal(1))
-            .push(terminal_keepalive(dialog))
+            .push(terminal_ssh_connection(dialog))
             .push(rule::horizontal(1))
             .push(text("Coding agents").size(16))
             .push(highlighted(
@@ -4722,14 +4735,32 @@ fn terminal_group_heading(label: &str) -> text::Text<'_> {
         .font(dialog_design::ui_font(iced::font::Weight::Bold))
 }
 
-fn terminal_keepalive(dialog: &Dialog) -> Element<'_, Desktop> {
+fn terminal_ssh_connection(dialog: &Dialog) -> Element<'_, Desktop> {
     let id = dialog.id;
     let settings = &dialog.draft.preferences;
     let interval = settings.ssh_keepalive_interval.to_string();
     let min = i64::from(*KEEPALIVE_BOUNDS.start());
     let max = i64::from(*KEEPALIVE_BOUNDS.end());
     column![
-        terminal_group_heading("SSH keepalive"),
+        terminal_group_heading("SSH connection"),
+        highlighted(
+            dialog,
+            Setting::SshConnectionRetries,
+            terminal_help(
+                dialog.toggle_with(
+                    Setting::SshConnectionRetries,
+                    settings.ssh_connection_retries_enabled,
+                    Some(
+                        move |enabled| Desktop::Settings(Message::SshConnectionRetries(
+                            id, enabled
+                        ))
+                    ),
+                    true,
+                    Some(13),
+                ),
+                "Use the connection's attempt limit for a terminal login. Turn off to try once.",
+            ),
+        ),
         highlighted(
             dialog,
             Setting::SshKeepAlive,
@@ -6858,6 +6889,38 @@ mod tests {
         });
         assert!(workspace.window_settings.open_tool_windows_as_tabs);
         assert!(workspace.settings.title(id).is_none());
+    }
+
+    #[test]
+    fn ssh_connection_retries_apply_after_save_and_keep_other_startup_options() {
+        use kortty_ssh::ConnectOptions;
+
+        let options = ConnectOptions::new(25, 4)
+            .unwrap()
+            .with_keepalive(Some(KeepAlive::new(true, 90).unwrap()));
+        let legacy = WindowSettings::decode(b"{}").unwrap();
+        assert_eq!(legacy.interactive_ssh_options(options), options);
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
+        let id = workspace.settings.0.as_ref().unwrap().id;
+        let _ = workspace.update_settings(Message::SshConnectionRetries(id, false));
+        assert_eq!(
+            workspace.window_settings.interactive_ssh_options(options),
+            options
+        );
+
+        let scratch = crate::snippets::tests::Profile::new();
+        let path = scratch.0.join("window-settings.json");
+        let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+        let reloaded = WindowSettings::read(&path).unwrap();
+        for settings in [&workspace.window_settings, &reloaded] {
+            let effective = settings.interactive_ssh_options(options);
+            assert_eq!(effective.attempts(), 1);
+            assert_eq!(effective.timeout(), options.timeout());
+            assert_eq!(effective.keepalive(), options.keepalive());
+        }
     }
 
     #[test]
