@@ -31,6 +31,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Quick Connect recent connection details, Apple Silicon, Fedora ARM64 and Windows ARM64 | The focused suite passed 107 tests on Apple Silicon, 107 on Fedora and 103 on Windows, with zero failures and two ignored per platform. Mac, X11, Wayland and Windows verified hover details and a single recorded use from an explicit shortcut click. The Mac also verified persistence after restart. [Recent connection details](PORTING-PARITY.md#december-2-quick-connect-recent-connection-details) |
 | December 2, Jump Server method controls, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed 28 focused tests. The Mac, X11, Wayland and Windows verified both method rows, a retained draft and the saved key path. Apple Silicon also verified the restored Browse focus and a discarded edit. [Jump Server method controls](PORTING-PARITY.md#december-2-jump-server-method-controls) |
 | December 2, Scheduler target confirmation, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed five focused tests. The Mac verified search, selection, confirmation and cancel through native input in detached and hosted layouts. [Scheduler target confirmation](PORTING-PARITY.md#december-2-scheduler-target-confirmation) |
+| December 2, Quick Connect recent button labels, Apple Silicon, Fedora ARM64 and Windows ARM64 | Mac and Fedora passed 26 focused tests each, and Windows passed 22. The native runs verified centered labels and ellipses on Mac, X11, Wayland and Windows. [Recent button labels](PORTING-PARITY.md#december-2-quick-connect-recent-button-labels) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -54,19 +55,21 @@ select and reveal a nonempty group. Tab reaches the footer with the selected
 row still visible. Only an explicit Open Group action starts its members.
 [Group keyboard navigation](PORTING-PARITY.md#december-2-quick-connect-group-keyboard-navigation)
 
-Continue with the remaining Quick Connect presentation and Scheduler
-forms. Verify separate nested decisions, retained drafts and field focus
-at compact window sizes. Quick Connect now shows the
+Continue with the remaining Scheduler forms. Verify separate nested
+decisions, retained drafts and field focus at compact window sizes.
+Quick Connect now shows the
 endpoint, tag, recorded use count and last-used time on hover. Successful
 starts update the local count. Java backups can supply usage data for newly
-adopted profiles. Ordinary connection imports strip these fields. The normal
-recent buttons still differ in their alignment and treatment of truncated
-labels. The Jump Server editor now keeps the password and key file rows in
+adopted profiles. Ordinary connection imports strip these fields. Recent
+buttons now center their labels and add an ellipsis when the scaled text
+exceeds the button width. The tooltip keeps the full name.
+The Jump Server editor now keeps the password and key file rows in
 fixed positions. The selected authentication method enables its own input
 and the matching auxiliary options. The compact macOS comparison verified
 method changes, retained drafts, Save, reopening the saved profile and
 discarding an edit.
 [Recent-connection evidence](PORTING-PARITY.md#december-2-quick-connect-recent-connection-details) · [Jump Server evidence](PORTING-PARITY.md#december-2-jump-server-method-controls)
+[Recent button labels](PORTING-PARITY.md#december-2-quick-connect-recent-button-labels)
 
 The Scheduler target dialog now keeps the selected targets when Down
 moves focus out of search. Space toggles a target against the current

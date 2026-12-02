@@ -2,8 +2,8 @@ use std::{fmt, time::Duration};
 
 use iced::widget::Id;
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, rule, scrollable, space, text, text_input,
-    tooltip,
+    button, checkbox, column, container, pick_list, responsive, row, rule, scrollable, space, text,
+    text_input, tooltip,
 };
 use iced::{
     Alignment, Color, Element, Length, Theme,
@@ -19,7 +19,9 @@ use super::{
 use crate::ssh_dialog::{self, LoginMessage};
 use crate::terminal_logging::EditorAction;
 use crate::vault_window::Kind;
-use crate::workspace::dialog_design::{accessibility, focus, keyboard_table};
+use crate::workspace::dialog_design::{
+    TAB_LABEL_SIZE, accessibility, focus, keyboard_table, label_with_ellipsis, tab_label_width,
+};
 use crate::workspace::dialog_placement::escape::on_escape;
 
 const RECENT_COUNT: usize = 10;
@@ -565,12 +567,23 @@ impl Dialog {
             ))),
         ]
         .spacing(4);
+        let name = accessibility::named(Role::Button, &label);
+        let caption = responsive(move |size| {
+            text(label_with_ellipsis(&label, size.width, tab_label_width).into_owned())
+                .size(TAB_LABEL_SIZE)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill)
+                .center()
+                .into()
+        })
+        .height(Length::Shrink);
         let message = (!self.saving).then_some(Message::Recent(id));
         let button = press_control(
             self.choice_node(format!("recent-{id}")),
             Id::from(format!("quick-connect-recent-{id}")),
-            accessibility::named(Role::Button, &label),
-            button(text(label).size(13).wrapping(text::Wrapping::None))
+            name,
+            button(caption)
                 .width(140)
                 .clip(true)
                 .style(neutral_button)
@@ -1026,6 +1039,30 @@ fn readable_text(background: Color, preferred: Color) -> Color {
 mod tests {
     use super::*;
     use crate::workspace::appearance::Design;
+
+    #[test]
+    fn recent_captions_fit_the_button_at_the_active_font_scale() {
+        let first = "A\u{301}";
+        let label =
+            format!("{first} very long profile name that should extend past a recent button");
+        for scale in [1.0, 1.5] {
+            iced_tiny_skia::font_scale::with(scale, || {
+                let width = 140.0 - button::DEFAULT_PADDING.x();
+                let caption = label_with_ellipsis(&label, width, tab_label_width);
+                assert!(caption.ends_with('…'));
+                assert!(tab_label_width(&caption) <= width);
+                assert_eq!(
+                    label_with_ellipsis(
+                        &label,
+                        tab_label_width(&format!("{first}…")),
+                        tab_label_width
+                    ),
+                    format!("{first}…")
+                );
+                assert_eq!(label_with_ellipsis("Lab", width, tab_label_width), "Lab");
+            });
+        }
+    }
 
     fn luminance(color: Color) -> f32 {
         let linear = |channel: f32| {

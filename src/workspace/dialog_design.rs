@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -10,6 +11,7 @@ use iced::{
     },
 };
 use iced_tiny_skia::font_scale::Paragraph;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) use super::dialog_placement::escape::{
     on_key_operations, on_key_press, on_unhandled_key_press,
@@ -51,6 +53,36 @@ pub(crate) fn tab_label<'a>(
 
 pub(crate) fn tab_label_width(label: &str) -> f32 {
     label_width(label, Font::DEFAULT)
+}
+
+pub(in crate::workspace) fn label_with_ellipsis(
+    label: &str,
+    width: f32,
+    measure: impl Fn(&str) -> f32,
+) -> Cow<'_, str> {
+    if measure(label) <= width {
+        return Cow::Borrowed(label);
+    }
+    const ELLIPSIS: &str = "…";
+    if measure(ELLIPSIS) > width {
+        return Cow::Borrowed("");
+    }
+    let boundaries: Vec<usize> = label
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .collect();
+    let mut shortened = String::new();
+    let count = boundaries.partition_point(|&end| {
+        shortened.clear();
+        shortened.push_str(&label[..end]);
+        shortened.push_str(ELLIPSIS);
+        measure(&shortened) <= width
+    });
+    shortened.clear();
+    let end = boundaries[..count].last().copied().unwrap_or(0);
+    shortened.push_str(&label[..end]);
+    shortened.push_str(ELLIPSIS);
+    Cow::Owned(shortened)
 }
 
 pub(in crate::workspace) fn label_width(label: &str, font: Font) -> f32 {

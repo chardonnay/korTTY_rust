@@ -3163,6 +3163,7 @@ dependencies = [
  "toml_edit",
  "ttf-parser",
  "unicode-normalization",
+ "unicode-segmentation",
  "ureq",
  "url",
  "vte",

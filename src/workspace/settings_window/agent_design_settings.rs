@@ -678,26 +678,7 @@ fn module_row<'a>(
 }
 
 fn description_with_ellipsis(description: &str, width: f32) -> Cow<'_, str> {
-    if description_width(description) <= width {
-        return Cow::Borrowed(description);
-    }
-    const ELLIPSIS: &str = "…";
-    if description_width(ELLIPSIS) > width {
-        return Cow::Borrowed("");
-    }
-    let boundaries: Vec<usize> = description.char_indices().map(|(index, _)| index).collect();
-    let mut shortened = String::with_capacity(description.len());
-    let count = boundaries.partition_point(|&end| {
-        shortened.clear();
-        shortened.push_str(&description[..end]);
-        shortened.push_str(ELLIPSIS);
-        description_width(&shortened) <= width
-    });
-    shortened.clear();
-    let end = boundaries[..count].last().copied().unwrap_or(0);
-    shortened.push_str(&description[..end]);
-    shortened.push_str(ELLIPSIS);
-    Cow::Owned(shortened)
+    crate::workspace::dialog_design::label_with_ellipsis(description, width, description_width)
 }
 
 fn description_width(description: &str) -> f32 {

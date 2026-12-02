@@ -37918,8 +37918,8 @@ endpoint, tag, use count and local time in a hover tooltip. Its Normal
 dialog showed ten buttons in three rows with centered and ellipsized
 labels. Rust keeps the same ten-button limit and wrapping. The tooltip also
 shows the full profile name, formats IPv6 endpoints with brackets and
-describes serial and local destinations. Rust's button labels are still
-left-aligned and clipped at the right edge.
+describes serial and local destinations. At this stage the Rust button
+labels were left-aligned and clipped at the right edge.
 [Java controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L295-L355) · [Released Java dialog](target/verification/quick-connect-recents/java-normal-recents.png) · [Tagged tooltip metadata](target/verification/quick-connect-recents/java-reference.log) · [Rust Normal tooltip](target/verification/quick-connect-recents/mac-normal-ssh-details.png)
 
 Each successful saved connection start records a use. A delayed write can
@@ -38097,3 +38097,55 @@ this change. The final workspace run and the remaining native Scheduler
 forms are still open. All three hosts removed the development artifacts
 and private test directories used for this run.
 [Mac tests](target/verification/scheduler-target-confirm/mac-checks.log) · [Fedora ARM64 tests](target/verification/scheduler-target-confirm/fedora-checks.log) · [Windows ARM64 tests](target/verification/scheduler-target-confirm/windows-checks.log) · [Strict Clippy](target/verification/scheduler-target-confirm/mac-clippy.log) · [Source hashes](target/verification/scheduler-target-confirm/mac-source.sha256) · [Native fixture cleanup](target/verification/scheduler-target-confirm/mac-native-cleanup.json)
+
+## December 2 Quick Connect recent button labels
+
+The Java v2.26.0 Quick Connect entry points pass a ten-profile limit to
+the dialog. Its 140-pixel buttons center their captions and show an
+ellipsis on long names. Rust retains the button width and now measures
+each label with the same font and scale as the rendered text, inside the
+button padding. The shortened label ends at a grapheme boundary. The
+tooltip retains the full name and recorded usage details. The Agent
+Design table also uses the shared truncation algorithm with its own
+existing text measurement.
+[Java dialog](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L295-L355) · [Java entry point](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/MainWindow.java#L4115-L4118) · [Rust buttons](src/workspace/quick_connect/view.rs) · [Shared truncation](src/workspace/dialog_design.rs)
+
+### Apple Silicon desktop
+
+The Normal window and compact Primer Light dialog both showed ten
+shortcuts in three rows. Short names remained intact. The long SSH and
+Unicode names ended with an ellipsis. At 100% and 150% font scale, the
+visible text in the first compact row was within four pixels of the
+center of each button. The compact footer stayed visible. Hover showed
+the full SSH name and retained the connection file. Clicking the local
+shortcut launched the fixture once. Its new count survived restart.
+[Normal captions](target/verification/quick-connect-captions/mac-normal-recents-small.png) · [Compact captions](target/verification/quick-connect-captions/mac-compact-recents-small.png) · [150% scale](target/verification/quick-connect-captions/mac-compact-150-recents-small.png) · [Text bounds](target/verification/quick-connect-captions/mac-label-centering.log) · [Native state](target/verification/quick-connect-captions/mac-native-desktop.json)
+
+### Fedora ARM64 desktop
+
+The compact Primer Light dialog centered short labels and showed the
+ellipsis on the long SSH label on X11 and Wayland. The tooltip appeared
+with the SSH use count and last-used time. Hover preserved the profile
+file. Clicking the local shortcut recorded one new use on each display
+server. The owned preview and display processes exited.
+[X11 captions](target/verification/quick-connect-captions/fedora-native/fedora-x11-recent-list-small.png) · [X11 profile state](target/verification/quick-connect-captions/fedora-native/fedora-x11-desktop.json) · [Wayland captions](target/verification/quick-connect-captions/fedora-native/fedora-wayland-recent-list-small.png) · [Wayland profile and process state](target/verification/quick-connect-captions/fedora-native/fedora-wayland-desktop.json)
+
+### Windows ARM64 desktop
+
+The compact Primer Light dialog showed centered short labels and an
+ellipsis on the long SSH label at 125% display scaling. The long name
+remained available on hover. The connection file kept its original hash
+until the local shortcut was clicked. The local count rose once and the
+SSH count stayed at seven. The interactive test process exited.
+[Windows captions](target/verification/quick-connect-captions/windows-native/windows-recent-list.png) · [Windows tooltip](target/verification/quick-connect-captions/windows-native/windows-recent-ssh.png) · [Windows native state](target/verification/quick-connect-captions/windows-native/windows-desktop.json)
+
+### Focused checks
+
+Apple Silicon and Fedora ARM64 each passed 26 tests. Windows ARM64
+passed 22. Every platform reported one ignored PTY investigation and
+zero failures. The new truncation regression checks the width at two
+font scales and preserves a base letter with a combining accent. The
+Agent Design table's existing width check also passed. Formatting and
+strict application Clippy with the preview feature passed on Apple
+Silicon. The test selection excluded accessibility tests.
+[Mac tests](target/verification/quick-connect-captions/mac-final-checks.log) · [Fedora ARM64 tests](target/verification/quick-connect-captions/fedora-checks.log) · [Windows ARM64 tests](target/verification/quick-connect-captions/windows-checks.log) · [Strict Clippy](target/verification/quick-connect-captions/mac-clippy.log) · [Source hashes](target/verification/quick-connect-captions/mac-source.sha256)
