@@ -12431,7 +12431,9 @@ route or its pins requires another review or explicit numeric entry. The
 saved job retains the numeric ownership fields. The Fedora ARM64 OpenSSH
 fixture accepted one public-key login and received only the permitted exec
 request. The denied attempt sent no exec and no SFTP subsystem opened.
-Native desktop dialog acceptance remains open.
+The [December 2 follow-up](#december-2-imported-scheduler-ownership-by-name)
+adds named Java imports and verifies the detached macOS dialog against Fedora
+OpenSSH.
 
 The Windows ARM64 application suite passed 3,336 tests with 62 ignored and
 zero failures. The suite includes the encrypted Java Scheduler restore,
@@ -38649,3 +38651,48 @@ destination changed. The replacement and retired directories retained their
 contents. The private app profile, tunnel, server and build artifacts were
 removed after verification.
 [Calendar and Vault evidence](target/verification/scheduler-protected-calendar-live/verified-results.json)
+
+## December 2 imported Scheduler ownership by name
+
+The Java v2.26.0 Scheduler reads a required owner and an optional group as
+text in an ordinary `SFTP_CHOWN` job. The Rust importer preserves those
+fields as a disabled draft when either is a name. Jobs with several saved
+targets get a disabled draft per exact route so each name can be reviewed
+against the intended server. Numeric-only jobs retain the existing import
+path. Encrypted restore and replay cover the saved fields, stable route
+identities and dependent jobs.
+[Java Scheduler runner](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L537-L543)
+
+The Action tab opens the native SFTP ownership form with the saved name
+already entered in the resolver. The current route and SSH host pins must
+be present at adoption. A lookup uses the existing read-only SSH command
+review and the user explicitly accepts the UID or GID. Saving stores the
+numeric IDs in the disabled job. This ordinary action uses the saved SSH
+account and follows the policy for metadata operations. Name lookup uses
+`getent` on the server. The SFTP write requires the server's no-follow
+`lsetstat` extension.
+
+The detached Apple Silicon Scheduler used a private profile containing the
+restored ownership draft shape and a pinned Fedora ARM64 OpenSSH test
+server. Opening the draft kept it disabled and made no SSH connection.
+Two explicit lookups resolved the owner to UID 4100 and the group to GID
+4200 without changing the saved draft or the file. The Save step stored
+both IDs with the job still disabled. After a separate Enable and Save,
+Run Now recorded one successful Journal entry. SFTP changed the file's GID
+from 4100 to 4200 and preserved its UID, mode, inode and SHA-256 digest.
+
+The final Mac app was built from `ffbdeb1bf987597bb475a527d0056cf40b3334bb`.
+The private application bundle used an installed policy with
+`file-transfer = "deny"` and `scheduler-sudo = "deny"`. The ordinary
+ownership action remained available and used the saved SSH account.
+[Detached macOS verification](target/verification/scheduler-imported-ownership/mac-bundle-status.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 46 focused tests
+with zero failures. Each run skipped the existing tagged Java backup case.
+Fedora also skipped the opt-in OpenSSH fixture case. The first Fedora build
+ran out of memory. A retry with two Cargo jobs and LLD passed. Windows ran
+the native MSVC ARM64 binary with a standard token. The Mac passed formatting
+and strict application Clippy. The private desktop profiles, tunnel,
+container, build caches and Windows task were removed. The Windows and Fedora
+desktop forms and hosted layouts remain open for native acceptance.
+[Cross-platform test and cleanup record](target/verification/scheduler-imported-ownership/verified-results.json)
