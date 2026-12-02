@@ -37984,3 +37984,72 @@ application test debug information. The functional filters exclude
 accessibility tests. All three machines removed the private profiles and
 development caches used by this run.
 [Apple Silicon tests](target/verification/quick-connect-recents/mac-checks.log) · [Strict Clippy](target/verification/quick-connect-recents/mac-clippy.log) · [Fedora tests](target/verification/quick-connect-recents/fedora-checks.log) · [Windows tests](target/verification/quick-connect-recents/windows-arm64-checks.log) · [Source hashes](target/verification/quick-connect-recents/source-hashes-check.log) · [Mac cleanup](target/verification/quick-connect-recents/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-recents/fedora-cleanup.log) · [Windows cleanup](target/verification/quick-connect-recents/windows-cleanup.log)
+
+## December 2 Jump Server method controls
+
+The tagged Java editor keeps the password and private key file visible
+throughout authentication changes. The selected method enables its own
+input. Disabling the jump host disables the whole configuration grid.
+The released package confirmed all three states and preserved a password
+draft after switching to the key method.
+[Java Jump Server source](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/ConnectionEditDialog.java#L1966-L2095) · [Java disabled state](target/verification/jump-server-form/java-jump-off.png) · [Java key method](target/verification/jump-server-form/java-jump-key.png) · [Reference state log](target/verification/jump-server-form/java-reference.log)
+
+Rust now puts those two inputs in fixed rows immediately after the
+authentication selector. Disabling the jump host leaves both rows visible
+and skips them during keyboard traversal. Vault and registered-key
+selectors have distinct focus targets. The active method governs the
+additional credential, passphrase and Browse controls. Late edits from an
+inactive selector or file field are ignored. Password text stays masked
+through method changes. The Rust credential and passphrase options remain
+available for the relevant methods below the two fixed rows.
+[Rust form](src/connection_window/form/authentication.rs) · [Draft edits](src/connection_window/form.rs)
+
+### Apple Silicon desktop
+
+The compact Primer Light dialog used a 694 × 430 content area. A synthetic
+password stayed in its draft when the user selected the key method. The
+key path survived changing the method back to Password and turning the
+jump host off and on. Before Save, the connection file was byte-identical.
+Save stored the selected key path and jump endpoint, and the reopened
+editor showed them. A separate direct-profile fixture verified that
+discarding a changed jump-host draft preserved the saved bytes. The native
+key chooser opened in a private fixture folder. Escape closed the chooser,
+and Enter reopened it through the restored Browse focus. The second Cancel
+also preserved the saved key path. The preview processes and their private
+profiles were removed.
+[Rust disabled state](target/verification/jump-server-form/mac-jump-off.png) · [Retained password and key path](target/verification/jump-server-form/mac-jump-password-restored.png) · [Reopened key method](target/verification/jump-server-form/mac-jump-key-reopened.png) · [Save state](target/verification/jump-server-form/mac-native-save.json) · [Discard state](target/verification/jump-server-form/mac-native-discard.json) · [Native chooser](target/verification/jump-server-form/mac-jump-private-open-panel.png) · [Chooser return and reopen](target/verification/jump-server-form/mac-native-status.json)
+
+### Fedora ARM64 desktop
+
+The compact editor ran on a private X11 server and a native Wayland Mutter
+monitor. Both showed the disabled rows with the jump host off and retained
+the saved path while switching between Password and SSH private key. The
+method changes kept the connection file byte-identical until Save. The
+saved profile contained the original jump host, username and port with
+the selected private key file. The fixture stopped before any connection
+attempt. The owned preview and display processes exited.
+[X11 key method](target/verification/jump-server-form/fedora-native/fedora-x11-jump-key.png) · [X11 saved data](target/verification/jump-server-form/fedora-native/fedora-x11-jump-saved.json) · [Wayland key method](target/verification/jump-server-form/fedora-native/fedora-wayland-jump-key-editor.png) · [Wayland save and process state](target/verification/jump-server-form/fedora-native/fedora-wayland-desktop.json)
+
+### Windows ARM64 desktop
+
+The compact Primer Light dialog ran in the interactive session with a
+limited token at 125% scaling. The disabled jump form showed both rows.
+Keyboard selection through the method picker verified the active
+password and key states and retained the draft. The connection file
+remained byte-identical until explicit Save, which stored the original
+jump host and port with the selected Windows private key path. The preview
+process exited and the private scheduled task was removed.
+[Windows disabled form](target/verification/jump-server-form/windows-native/windows-jump-off.png) · [Windows key method](target/verification/jump-server-form/windows-native/windows-jump-key.png) · [Windows native state](target/verification/jump-server-form/windows-native/windows-desktop.json)
+
+### Focused checks
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 28 focused
+tests. The new layout regression verified fixed row positions,
+method-scoped focus and rejection of late inactive edits. The existing
+editor and key chooser checks covered the footer and nested callbacks.
+Formatting and strict application Clippy with the preview feature passed
+on the Mac. Fedora and Windows used native LLVM linkers and omitted debug
+information for the application test executable. The functional filters
+exclude accessibility tests. All three machines removed the private profiles
+and development caches used by this run.
+[Mac checks](target/verification/jump-server-form/mac-final.log) · [Strict Clippy](target/verification/jump-server-form/mac-clippy.log) · [Fedora checks](target/verification/jump-server-form/fedora-checks.log) · [Windows checks](target/verification/jump-server-form/windows-checks.log) · [Source hashes](target/verification/jump-server-form/source-hashes-check.log) · [Mac cleanup](target/verification/jump-server-form/mac-cleanup.log) · [Fedora cleanup](target/verification/jump-server-form/fedora-cleanup.log) · [Windows cleanup](target/verification/jump-server-form/windows-cleanup.log)

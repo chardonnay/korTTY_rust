@@ -622,6 +622,11 @@ impl Draft {
     }
 
     pub fn update(&mut self, edit: Edit) {
+        if let Edit::Login(true, ref change) = edit
+            && (!self.jump_enabled || !self.jump.accepts_jump_edit(change))
+        {
+            return;
+        }
         if matches!(
             &edit,
             Edit::Login(..)
@@ -748,9 +753,6 @@ impl Draft {
             }
             Edit::Login(jump, edit) => {
                 let login = if jump {
-                    if !self.jump_enabled {
-                        return;
-                    }
                     &mut self.jump
                 } else {
                     &mut self.login
@@ -1322,7 +1324,7 @@ impl Draft {
             iced::widget::container(column![
                 self.jump.endpoint_fields(true, enabled),
                 self.jump.authentication_fields(true, choices, enabled, self.key_picker.is_none()),
-            ].spacing(10)).max_width(410),
+            ].spacing(10)).max_width(430),
             text("The connection uses the jump server’s credentials to open a tunnel and verify the target host’s key. The jump server’s host key is confirmed on first use.")
                 .size(12).style(text::secondary),
         ]
@@ -1349,13 +1351,23 @@ fn login_field<'a>(
     if !jump {
         return login_row(label, field);
     }
-    row![text(label).size(13).width(98), field.into()]
+    row![text(label).size(13).width(116), field.into()]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
 }
 
 impl Login {
+    fn accepts_jump_edit(&self, edit: &LoginEdit) -> bool {
+        match edit {
+            LoginEdit::Password(_) => self.method == Method::Vault,
+            LoginEdit::KeyPath(_) | LoginEdit::Passphrase(_) => self.method == Method::Key,
+            LoginEdit::StoredKey(_) => self.method == Method::StoredKey,
+            LoginEdit::KeyboardFollowUp(_) => self.method != Method::Interactive,
+            _ => true,
+        }
+    }
+
     fn new_jump() -> Self {
         Self {
             username: String::new(),
@@ -1704,200 +1716,19 @@ impl Login {
         enabled: bool,
         browse_enabled: bool,
     ) -> Element<'a, Message> {
-        if !enabled {
-            return self.disabled_authentication(jump, choices);
+        if jump {
+            return self.jump_authentication_fields(choices, enabled, browse_enabled);
         }
-        let edit = move |edit| Message::Edit(Edit::Login(jump, edit));
-        let method_picker = |methods: Vec<_>| {
-            PickerControl::JumpMethod.bind(
-                pick_list(methods, Some(self.method), move |method| {
-                    edit(LoginEdit::Method(method))
-                })
-                .width(if jump { 280 } else { 300 })
-                .text_size(13)
-                .keyboard_navigation(self.method_picker.clone()),
-            )
-        };
-        let method = if jump {
-            let mut methods = vec![
-                Method::Ask,
-                Method::Vault,
-                Method::Key,
-                Method::StoredKey,
-                Method::Interactive,
-            ];
-            if self.method == Method::TemporaryKey {
-                methods.push(Method::TemporaryKey);
-            }
-            login_field(jump, "Authentication", method_picker(methods))
-        } else {
+        let temporary = self.method == Method::TemporaryKey;
+        column![
             login_row(
                 "Authentication",
-                self.authentication_options(choices.temporary_keys, true),
-            )
-        };
-        let mut fields = column![method].spacing(10);
-        if !jump {
-            fields = fields.push(self.saved_authentication_sources(choices, true, browse_enabled));
-        }
-        match self.method {
-            Method::Ask | Method::Interactive => {}
-            Method::Vault if jump => {
-                let (choices, selected) =
-                    CredentialChoice::options(choices.passwords, &self.password, false);
-                fields = fields.push(login_field(
-                    jump,
-                    "Saved credentials",
-                    PickerControl::JumpPassword.bind(
-                        pick_list(choices, selected, move |choice| {
-                            edit(LoginEdit::Password(choice))
-                        })
-                        .placeholder("Unlock the vault to select a password")
-                        .width(300)
-                        .keyboard_navigation(self.credential_picker.clone())
-                        .accessibility_key(|choice| choice.id.clone()),
-                    ),
-                ));
-            }
-            Method::Key if jump => {
-                let (choices, selected) =
-                    CredentialChoice::options(choices.passphrases, &self.passphrase, true);
-                fields = fields
-                    .push(login_field(
-                        jump,
-                        if jump { "Key file" } else { "Private key file" },
-                        self.key_file_field(jump, true, browse_enabled),
-                    ))
-                    .push(login_field(
-                        jump,
-                        "Key passphrase",
-                        PickerControl::JumpPassphrase.bind(
-                            pick_list(choices, selected, move |choice| {
-                                edit(LoginEdit::Passphrase(choice))
-                            })
-                            .width(300)
-                            .keyboard_navigation(self.credential_picker.clone())
-                            .accessibility_key(|choice| choice.id.clone()),
-                        ),
-                    ));
-            }
-            Method::StoredKey if jump => {
-                fields = fields.push(login_field(
-                    jump,
-                    "Registered SSH key",
-                    PickerControl::JumpKey.bind(
-                        pick_list(
-                            choices.keys.to_vec(),
-                            KeyChoice::selected(choices.keys, self.stored_key),
-                            move |key| edit(LoginEdit::StoredKey(key)),
-                        )
-                        .placeholder("Select a registered SSH key")
-                        .width(300)
-                        .keyboard_navigation(self.credential_picker.clone())
-                        .accessibility_key(|choice| choice.id.to_string()),
-                    ),
-                ));
-            }
-            Method::Vault | Method::Key | Method::StoredKey => {}
-            Method::TemporaryKey => {
-                fields = fields.push(self.temporary_key_fields(jump, choices));
-            }
-        }
-        if jump && matches!(self.method, Method::Ask | Method::Vault) {
-            fields = fields.push(login_field(
-                true,
-                "Password",
-                self.inline_password_field(true, true),
-            ));
-        }
-        if jump && self.method == Method::Key {
-            fields = fields.push(login_field(
-                true,
-                "Passphrase",
-                self.inline_passphrase_field(true, true),
-            ));
-        }
-        if jump && !choices.vault_unlocked && self.method != Method::TemporaryKey {
-            fields = fields.push(login_field(
-                true,
-                "",
-                keyboard_table::action(
-                    button("Open Credential Vault…")
-                        .on_press(Message::OpenVault)
-                        .into(),
-                    Some(Message::OpenVault),
-                    true,
-                ),
-            ));
-        }
-        if self.method != Method::Interactive {
-            fields = fields.push(login_field(jump, "", self.follow_up(jump, true)));
-        }
-        fields.into()
-    }
-
-    fn disabled_authentication<'a>(
-        &'a self,
-        jump: bool,
-        choices: &ViewChoices<'_>,
-    ) -> Element<'a, Message> {
-        if !jump {
-            return column![
-                login_row(
-                    "Authentication",
-                    self.authentication_options(choices.temporary_keys, false)
-                ),
-                self.saved_authentication_sources(choices, false, false),
-                login_row("", self.follow_up(false, false)),
-            ]
-            .spacing(10)
-            .into();
-        }
-        let disabled = |label, control: PickerControl, value: &str| {
-            let field = text_input("", value).width(280);
-            login_field(jump, label, control.disabled(field.into(), value))
-        };
-        let credential = choices
-            .passwords
-            .iter()
-            .find(|choice| choice.id == self.password);
-        let key = KeyChoice::selected(choices.keys, self.stored_key);
-        let fields = match self.method {
-            Method::Ask | Method::Vault => Some(disabled(
-                "Saved credentials",
-                PickerControl::JumpPassword,
-                credential.map_or("Ask when connecting", |choice| choice.label.as_str()),
-            )),
-            Method::Key => Some(login_field(
-                jump,
-                if jump { "Key file" } else { "Private key file" },
-                self.key_file_field(jump, false, false),
-            )),
-            Method::StoredKey => Some(disabled(
-                "Registered SSH key",
-                PickerControl::JumpKey,
-                key.as_ref()
-                    .map_or("Select a registered SSH key", |choice| choice.name.as_str()),
-            )),
-            Method::TemporaryKey => Some(login_field(
-                jump,
-                "Expiration",
-                self.temporary_key_lifetime(jump, false, 280.0),
-            )),
-            Method::Interactive => None,
-        };
-        column![
-            disabled(
-                "Authentication",
-                PickerControl::JumpMethod,
-                &self.method.to_string()
+                self.authentication_options(choices.temporary_keys, enabled)
             ),
-            fields,
-            (self.method != Method::Interactive).then(|| login_field(
-                jump,
-                "",
-                self.follow_up(jump, false)
-            )),
+            self.saved_authentication_sources(choices, enabled, browse_enabled),
+            (enabled && temporary).then(|| self.temporary_key_fields(false, choices)),
+            (!enabled || self.method != Method::Interactive)
+                .then(|| login_row("", self.follow_up(false, enabled))),
         ]
         .spacing(10)
         .into()

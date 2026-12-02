@@ -29,6 +29,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Quick Connect saved search and SSH key selection, Apple Silicon and Fedora ARM64 | Each platform passed 35 focused functional tests with zero failures. The live search and explicit profile selection passed on Mac, X11 and Wayland. Mac and X11 verified registered-key selection and persistence after an editor restart. The Mac also verified file-chooser cancellation and draft discard. [Saved search and key selection](PORTING-PARITY.md#december-2-quick-connect-search-and-ssh-key-selection) |
 | December 2, Quick Connect group keyboard navigation, Apple Silicon, Fedora ARM64 and Windows ARM64 | The focused suite passed 24 tests on Apple Silicon, 24 on Fedora and 20 on Windows, with zero failures and one ignored per platform. The native runs on Mac, X11, Wayland and Windows confirmed explicit startup of the selected group. [Group keyboard navigation](PORTING-PARITY.md#december-2-quick-connect-group-keyboard-navigation) |
 | December 2, Quick Connect recent connection details, Apple Silicon, Fedora ARM64 and Windows ARM64 | The focused suite passed 107 tests on Apple Silicon, 107 on Fedora and 103 on Windows, with zero failures and two ignored per platform. Mac, X11, Wayland and Windows verified hover details and a single recorded use from an explicit shortcut click. The Mac also verified persistence after restart. [Recent connection details](PORTING-PARITY.md#december-2-quick-connect-recent-connection-details) |
+| December 2, Jump Server method controls, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed 28 focused tests. The Mac, X11, Wayland and Windows verified both method rows, a retained draft and the saved key path. Apple Silicon also verified the restored Browse focus and a discarded edit. [Jump Server method controls](PORTING-PARITY.md#december-2-jump-server-method-controls) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -53,17 +54,18 @@ row still visible. Only an explicit Open Group action starts its members.
 [Group keyboard navigation](PORTING-PARITY.md#december-2-quick-connect-group-keyboard-navigation)
 
 Continue with the remaining Quick Connect group and recent-connection
-presentation, the Connection Editor's conditional jump-server settings,
-and owned Scheduler selectors. Verify separate nested decisions, retained
-drafts and field focus at compact window sizes. Quick Connect now shows the
+presentation and owned Scheduler selectors. Verify separate nested decisions,
+retained drafts and field focus at compact window sizes. Quick Connect now shows the
 endpoint, tag, recorded use count and last-used time on hover. Successful
 starts update the local count. Java backups can supply usage data for newly
 adopted profiles. Ordinary connection imports strip these fields. The normal
 recent buttons still differ in their alignment and treatment of truncated
-labels. The Jump Server reference keeps both authentication inputs visible
-and enables the one that matches the selected method. Compare that layout
-with the Rust form and verify that changing methods retains each draft.
-[Recent-connection evidence](PORTING-PARITY.md#december-2-quick-connect-recent-connection-details) · [Tagged Java Jump Server tab](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/ConnectionEditDialog.java#L1966-L2095)
+labels. The Jump Server editor now keeps the password and key file rows in
+fixed positions. The selected authentication method enables its own input
+and the matching auxiliary options. The compact macOS comparison verified
+method changes, retained drafts, Save, reopening the saved profile and
+discarding an edit.
+[Recent-connection evidence](PORTING-PARITY.md#december-2-quick-connect-recent-connection-details) · [Jump Server evidence](PORTING-PARITY.md#december-2-jump-server-method-controls)
 [Dialog acceptance](#gui-dialog-design-parity)
 
 <a id="confirmed-implementation-work"></a>
