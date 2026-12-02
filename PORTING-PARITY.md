@@ -7893,9 +7893,12 @@ direction, sudo mode, initial receiver phase and optional Calendar with Chain.
 It verifies actual predecessor admission, rejection of a forged trigger, sudo
 scope changes, reopen and the persisted transition to the confirmed receiver.
 
-Live pinned SSH execution through the installed updated helper, actual vault
-interaction, configured native Scheduler review/recovery and updated release
-packages remain open. This does not close T3/Q1/Q2 or the overall porting goal.
+A subsequent run exercised the installed helper over pinned SSH for both
+directions and both sudo modes. The Mac also verified native Chain upload
+approval and execution. Calendar on a live route, actual vault interaction,
+the remaining desktop review and recovery flows, and updated release
+packages remain open under T3/Q1/Q2.
+[Live evidence](#december-2-protected-scheduler-folder-transfers-over-openssh)
 
 Verification uses the [final source manifest](target/verification/20261117-protected-root-creation-final-source.sha256),
 SHA-256 `62da690f5f86c001da68b4959e1569464c16f05ac10b84f27acc4e6277fe7adb`.
@@ -38538,3 +38541,85 @@ focus and the receipt written by Save. Apple Silicon also passed
 workspace formatting and strict application Clippy. The private test
 directories and Windows verification task were removed.
 [Source checksums, test results and cleanup](target/verification/scheduler-transfer-decisions/verified-results.json)
+
+## December 2 protected Scheduler folder transfers over OpenSSH
+
+The detached Apple Silicon Scheduler compared a local upload with an
+existing protected folder on Fedora ARM64. The preview listed one new
+directory, one new file and one replacement, with the old and incoming
+SHA-256 digests. Escape closed the comparison and Enter reopened it.
+Tab and Space staged the one-use approval. The server and saved job
+remained unchanged until Save wrote the receipt. Run Now completed
+successfully. The pinned OpenSSH route and installed helper preserved
+the receiver directory and its unrelated file, added the exact checked
+payload, replaced the reviewed file and retained its original bytes in
+the helper's recovery directory.
+[Desktop and receiver checks](target/verification/scheduler-protected-folder-live/mac-desktop/mac-bundle-status.json)
+
+The review now identifies recurring protected uploads and downloads by
+their actual approval scope. It describes whole-root publication only
+for a new receiver, explains the later replacement allowance for a
+recurring grant and displays the selected sudo requirement for either
+approval type.
+[Scheduler review](src/scheduler_window/sync/ui.rs)
+
+On `b81bc48c9eb8`, the detached Mac confirmed the corrected existing-folder
+and recurring review text. The recurring review listed the vacant root,
+the limits of three firings, eight actions and one MiB per firing, the
+exact prerequisite and the passwordless sudo route. Approval in the
+draft and Save left the remote path absent. Two successful prerequisite
+commands over OpenSSH triggered separate Chain firings. The first
+published the complete private receiver. After an edit on the sender,
+the second replaced the reviewed file in the same receiver and kept the
+original in the recovery directory. The Journal recorded both commands
+and both transfers as successful.
+[Recurring desktop results](target/verification/scheduler-protected-folder-live/mac-corrected/mac-bundle-status.json)
+
+Fedora ARM64 ran the Linux-only regression on `837d0c01d8ed` in a
+rootless Fedora 44 container with private loopback OpenSSH, two non-root
+accounts, real sudo and the installed Rust folder helper. The four
+direction and sudo combinations each approved an absent receiver, created
+it on the first Chain firing, reopened the Scheduler, merged into the
+same directory on the second firing and blocked a separately created
+replacement receiver. The fixture supplied the Vault password to the
+native credential path and injected a successful predecessor result
+before each real transfer. It also checked the exact kept and replaced
+file bytes and the recovery originals. Separate one-use upload and
+download merge regressions passed, as did the local no-replace and
+receiver receipt test.
+
+The first attempt placed the local receiver on the container's OverlayFS.
+The client requires a supported native filesystem for a durable receiver
+identity. The same executable passed on a private Btrfs bind mount.
+The live tests used 39 authenticated SSH sessions, including three
+fixture checks. The change between `837d0c01d8ed` and `b81bc48c9eb8`
+updates the review text and adds an assertion for the already-pinned
+route in the fixture. The current source passed strict Fedora application
+and test-target Clippy. The private test directories and container images
+were removed.
+[Fedora live results](target/verification/scheduler-protected-folder-live/fedora-live-native-path.log) · [Clippy](target/verification/scheduler-protected-folder-live/fedora-current-source-check.log) · [Cleanup](target/verification/scheduler-protected-folder-live/fedora-cleanup.log)
+
+A separate run on the same executable passed the exact-byte reviewed
+protected upload test and the recurring protected file replacement test.
+It checked the original file and confirmed receiver progression in both
+directions and sudo modes.
+[Protected file results](target/verification/scheduler-protected-folder-live/fedora-file-replacement.log)
+
+### Windows ARM64 verification
+
+Windows ARM64 tested `b81bc48c9eb8` with the native MSVC Rust toolchain,
+the native LLVM linker and a limited interactive token. All 27 targeted
+tests passed, including recurring approval and review, local no-replace
+publication, durable receiver identity and the late-destination check.
+[Windows targeted tests](target/verification/scheduler-protected-folder-live/windows/tests.log)
+
+The first application sweep passed 4,649 tests. One Journal CLI fixture
+could not resolve `rustc` after isolating its child process's user profile.
+The repeat passed the installed ARM64 compiler explicitly. Both the
+isolated compilation and the exact Journal CLI test passed before the
+application sweep. The repeat passed 4,650 application tests, 669 other
+workspace tests and one documentation test, with zero failures. The
+application and workspace suites reported 105 ignored cases and filtered
+38 accessibility cases. The native SSH worker target built and had zero
+test cases. The scheduled task and private run directory were removed.
+[First application run](target/verification/scheduler-protected-folder-live/windows/first-attempt/application-tests.log) · [Verified platform results](target/verification/scheduler-protected-folder-live/verified-results.json)

@@ -40,6 +40,8 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, disabled Scheduler journal preferences, `66af2c002f80` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed four focused tests. The Mac passed another five import, retention and capture-policy tests and verified disabling, saving, reopening and re-enabling in the detached Scheduler. [Disabled journal verification](PORTING-PARITY.md#december-2-scheduler-disabled-journal-preferences) |
 | December 2, imported and protected Scheduler transfer controls, `718716b15e04` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed seven focused tests. The compact hosted Mac verified keyboard adoption, a separate transfer review, cancellation and restart with the saved disabled job. [Transfer form verification](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) |
 | December 2, Scheduler transfer review decisions, `4a398b05d1e2` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed eleven focused tests. The detached Mac verified keyboard cancellation, restored focus, a local replacement preview, a saved upload approval and import adoption. The hosted Mac reopened and canceled a fresh review while preserving the saved approval. [Transfer review verification](PORTING-PARITY.md#december-2-scheduler-transfer-review-decisions) |
+| December 2, protected Scheduler folders over pinned OpenSSH | The detached Mac verified a one-use protected merge and two recurring Chain firings. Fedora ARM64 passed live creation, merge and changed-receiver refusal for both directions and sudo modes, plus the one-use merges and the local receiver receipt test. Windows ARM64 passed 27 targeted tests. [Protected folder verification](PORTING-PARITY.md#december-2-protected-scheduler-folder-transfers-over-openssh) |
+| December 2, Windows ARM64, `b81bc48c9eb8` | The native functional workspace run passed 5,319 tests and one documentation test with zero failures, 105 ignored tests and 38 accessibility cases filtered out. The 27 targeted tests and the isolated Journal CLI recheck also passed. [Windows ARM64 verification](PORTING-PARITY.md#windows-arm64-verification) |
 
 The release candidate still needs a common workspace run on macOS,
 Windows ARM64 and Fedora. The last common workspace run covered
@@ -1224,11 +1226,17 @@ imported staged upload and opened the separate transfer review. File and
 folder review decisions now belong to the displayed review and restore
 focus to the Action form. The detached Mac verified local replacement
 preview and cancellation, and saved an explicit new-file upload
-approval. Continue the desktop comparison on Fedora and Windows, with
-protected server-file replacement, folder review and imported archive
-and rsync actions still open. Webhook destinations and outcome notices
-have separate desktop and delivery records.
-[Imported and protected transfer controls](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) · [Transfer review decisions](PORTING-PARITY.md#december-2-scheduler-transfer-review-decisions) · [Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
+approval. It also compared and merged an existing protected server
+folder using an installed helper over pinned OpenSSH. Cancel and
+approval in the draft left the server unchanged. Save persisted the
+one-use receipt, and Run Now preserved the target directory and the
+original version of the replaced file. The Mac also saved a separate
+recurring upload approval and ran the Chain twice, creating the absent
+root and then merging into that exact receiver. Continue native desktop
+checks on Fedora and Windows, including protected server-file replacement
+and imported archive and rsync actions. Webhook destinations and outcome
+notices have separate desktop and delivery records.
+[Imported and protected transfer controls](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) · [Transfer review decisions](PORTING-PARITY.md#december-2-scheduler-transfer-review-decisions) · [Live protected folder transfers](PORTING-PARITY.md#december-2-protected-scheduler-folder-transfers-over-openssh) · [Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
 
 #### Scheduler Action Swarm comparison accessibility
 
@@ -4494,7 +4502,7 @@ feature is opt-in and its startup command is available in debug builds.
 | Windows ARM64 portable ZIP, November 19 | Its exact source passed 4,526 native workspace tests with 96 ignored and strict workspace Clippy. The subsequent Agent Design changes have a separate native development build, focused tests and live desktop evidence. [ZIP and suite](PORTING-PARITY.md#november-19-windows-arm64-portable-release) · [Agent Design desktop checks](PORTING-PARITY.md#agent-design-module-preview-and-status-preferences) |
 | Saved local shell profiles, local and SSH `agent` recognition, connection overrides and the three OS sandbox paths | Verify remaining shells, packaged isolation and desktop behavior on the outstanding native targets (D1/D2/A1/T5). |
 | Journal HTTPS credential binding for questions, summary preflight, streaming and retries | F1 has focused native regressions on Windows ARM64, Apple Silicon and Fedora ARM64. Exercise configured providers and the desktop review under V5. |
-| Calendar and Chain transfers to protected files and folders, including creation followed by a merge into the same confirmed folder | State and editor fixtures cover both directions and both sudo modes. Recurring protected folders still need an end-to-end run against the deployed helper. Earlier real sudo/rsync checks cover their recorded routes. [Folder verification](PORTING-PARITY.md#recurring-protected-folder-creation-and-confirmed-receiver-progression) |
+| Calendar and Chain transfers to protected files and folders, including creation followed by a merge into the same confirmed folder | State and editor fixtures cover both triggers, both directions and both sudo modes. Fedora verified all four Chain combinations with the installed helper, and the Mac verified native passwordless upload approval and execution. Run the recurring Calendar case against the deployed helper, exercise Vault interaction and continue native Windows and Fedora desktop review. [Folder verification](PORTING-PARITY.md#december-2-protected-scheduler-folder-transfers-over-openssh) |
 | Reviewed recursive SFTP deletion, terminal text/file drop routing, remembered snippet translation language and selectable AI alternatives with diff and undo | Direct and jump OpenSSH deletion passed on Apple Silicon and Fedora. The GTK text gesture reached the inactive split on X11 at 100% and 200% and on Xwayland at 100%. Remaining desktop sources and live provider interaction are in V1–V5. [Desktop drop evidence](PORTING-PARITY.md#x11-text-drops-in-terminal-panes) · [Snippet evidence](PORTING-PARITY.md#selectable-snippet-alternatives) |
 | Local knowledge snapshots up to five million passages and 64 GiB, recording interchange, diagram export and native package staging | Measure real corpora, check configured Qdrant recovery, and complete native playback, exports and release verification. Merge CI passed for Windows, macOS and Ubuntu. Later local changes have targeted records. [Merge CI](https://github.com/chardonnay/korTTY_rust/actions/runs/44106367721) |
 
@@ -5462,10 +5470,12 @@ contents or combined receiver in a checked Linux parent. Later firings
 replace the exact receiver confirmed by publication. Fedora passed Calendar
 and Chain fixtures for these transitions. Protected single-file replacement
 and one-use folder merges are also implemented and have native OpenSSH/sudo
-evidence. Recurring protected folder creation and merges are now implemented.
-Continue with their live helper and native Scheduler acceptance, the
-remaining destination contracts and native Scheduler editor/deployment
-acceptance. See the
+evidence. The Fedora helper accepted recurring protected folder creation
+and merges in both directions and sudo modes, and refused a replaced
+receiver. The Mac verified native recurring Chain approval and upload.
+Live Calendar, Vault interaction, the remaining destination contracts
+and additional native Scheduler editor and deployment checks are open.
+See the [protected folder checkpoint](PORTING-PARITY.md#december-2-protected-scheduler-folder-transfers-over-openssh), the
 [missing-parent checkpoint](PORTING-PARITY.md#scheduler-rsync-downloads-with-missing-local-parents-and-java-group-paths)
 and the [shared directory](PORTING-PARITY.md#scheduler-rsync-groups-sharing-missing-local-parents)
 and [direct file](PORTING-PARITY.md#scheduler-direct-rsync-files-with-missing-local-parents)
@@ -6054,7 +6064,7 @@ and digit 3 cancels a complete review. On macOS, the digit row and mouse
 were verified with live reviews, including a hidden card and dock
 restoration. The completed Japanese answer and block cursor render with
 both animation settings. Verify the numeric keypad on macOS and repeat
-the desktop checks on Windows once that desktop is available.
+the desktop checks on the Windows ARM64 desktop.
 [Java tmux pane](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/AgentDesignTmuxPane.java)
 · [Tmux history verification](PORTING-PARITY.md#november-21-terminal-agent-tmux-history)
 · [Native macOS tmux review and Unicode](PORTING-PARITY.md#november-26-native-tmux-review-and-unicode-on-macos)
