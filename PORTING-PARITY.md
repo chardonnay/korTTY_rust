@@ -38411,9 +38411,7 @@ form keeps imported-profile adoption on its own button.
 [Packaged Java reference](target/verification/scheduler-journal-controls/java-journal-reference.png) · [Java component check](target/verification/scheduler-journal-controls/java-reference.log) · [Rust form](src/scheduler_window/automation_journal.rs)
 
 The Java component round-tripped the configured fixed date, closing
-summary and run limit with capture disabled. Rust currently omits the
-automation journal settings when capture is saved as disabled. Persistence
-of those settings remains open.
+summary and run limit with capture disabled.
 
 On Apple Silicon, the detached Scheduler selected outcomes, closing
 summaries and a fixed retention date by keyboard, entered count and storage
@@ -38430,3 +38428,36 @@ also passed the Scheduler policy and SFTP form checks, formatting and
 strict application Clippy. The checks used ordinary keyboard input and
 excluded accessibility tests.
 [Verified results and cleanup](target/verification/scheduler-journal-controls/verified-results.json)
+
+## December 2 Scheduler disabled journal preferences
+
+The Scheduler now stores configured automation journal preferences with
+capture disabled. Re-enabling capture uses the retained outcome and
+summary choices, profile, retention period, limits and input settings.
+A job with untouched journal defaults still omits the optional settings.
+If a user disables capture while a date or limit field is invalid, Save
+uses the loaded value for that field and keeps valid edits to the other
+fields. Validation still applies to every field when capture is enabled.
+The run capture and estimate paths both require the enabled flag.
+[Journal draft and validation](src/scheduler_window/automation_journal.rs) · [Capture entry point](src/workspace/journal_automation.rs) · [Save, reopen and run regression](src/workspace/journal_automation/route_tests.rs)
+
+The detached Scheduler on Apple Silicon used ordinary keyboard input to
+disable capture, saved the job and reopened the application. The reopened
+form showed capture disabled. Switching it on again restored the same
+outcomes, failure summary, fixed date, 27-run limit and 128 MiB limit.
+The saved job kept capture disabled until the second Save. The private
+profile remained limited to a single disabled fixture job.
+[Disabled after restart](target/verification/scheduler-disabled-journal/mac-desktop/reopened-disabled.png) · [Restored settings](target/verification/scheduler-disabled-journal/mac-desktop/restored-values.png) · [Native state checks](target/verification/scheduler-disabled-journal/mac-desktop/mac-native-status.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed the same four
+focused tests on `66af2c002f80`, with zero failures. Windows ran with a
+standard user token. The regression saved and reopened the job, verified
+that the reopened form provided no usage estimate, then reserved a
+Scheduler run and verified that it started no capture. All three native
+test directories were removed.
+[Three-platform results and cleanup](target/verification/scheduler-disabled-journal/verified-results.json)
+
+Apple Silicon also passed five import, retention and capture-policy tests,
+workspace formatting and strict Clippy for the application with the
+dialog-preview feature.
+[Import and retention tests](target/verification/scheduler-disabled-journal/mac-import-retention-tests.log) · [Strict Clippy](target/verification/scheduler-disabled-journal/mac-clippy.log)
