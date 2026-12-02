@@ -38828,6 +38828,62 @@ interactive standard token. Formatting, strict workspace Clippy, 5,355
 functional tests and one documentation test passed. The run recorded
 zero failures, 105 ignored cases and 38 accessibility cases filtered
 out. It verified the captured resize and reply bytes and the mouse and
-selection limits. The common workspace release recheck including Fedora
-and on-screen Windows and Fedora walkthroughs remain in V4.
+selection limits. The subsequent native desktop results track the shared
+terminal and Windows viewport checks separately.
 [Windows ARM64 status](target/verification/terminal-remote-resize/windows/status.json) · [Windows ARM64 functional tests](target/verification/terminal-remote-resize/windows/tests.log)
+
+## December 2 native ANSI and PETSCII resize
+
+The Fedora ARM64 desktop ran the native application on X11 and on
+Mutter Wayland with Xwayland disabled. Both showed the 14-column,
+six-row ANSI grid selected by the SSH host. The X11 outer window kept
+its measured dimensions. The separate OpenSSH peer read the new
+text-grid reply and measured the 120-by-108-pixel area. An oversized
+request restored the pane capacity. A subsequent
+native width change replaced the host-selected size with 88 columns
+by 21 rows on X11 and 90 columns by 24 rows on Wayland. The peer's PTY
+and the terminal's grid reply agreed in both cases.
+[X11 measurements](target/verification/fedora-v4-workspace/evidence/desktop.json) · [Wayland measurements](target/verification/fedora-v4-workspace/wayland-evidence/desktop.json) · [Peer PTY measurements](target/verification/fedora-v4-workspace/peer-results.jsonl)
+
+X11 shortened a 106-by-24 PETSCII grid to 106 by 17. Wayland shortened a
+90-by-24 grid to 90 by 20. Both retained all 24 populated rows, appended
+new bytes at the cursor and later grew with blank rows while keeping
+the displaced rows in scrollback. After narrowing to 77 columns on X11
+and 81 on Wayland, the wrapped stream retained every digit. Further
+input survived widening back to the original column count.
+[X11 PETSCII evidence](target/verification/fedora-v4-workspace/evidence/linux-petscii-short.png) · [Wayland PETSCII evidence](target/verification/fedora-v4-workspace/wayland-evidence/wayland-petscii-reflow.png)
+
+Windows ARM64 ran a native build from the same source with a standard
+interactive token. The SSH pane and peer agreed on the 100-by-17
+initial grid, the 14-by-6 host request with 150-by-135 pixels and the
+cap back to 100 by 17. The reported dimensions were unchanged when the
+Win32 window maximized from 900 by 620 to 2724 by 1763, both before the
+host request and with the smaller grid active. Posting an explicit
+size notification as a diagnostic also left the grid unchanged. The
+capture returned a black frame. The on-screen Windows resize remains
+open.
+[Windows window measurements](target/verification/fedora-v4-workspace/windows-desktop/redraw-desktop.json) · [Peer PTY measurements](target/verification/fedora-v4-workspace/peer-results.jsonl)
+
+## December 2 three-platform workspace recheck
+
+The common application code is `321899a7f1d0`. The first full Fedora
+run found two Unix PTY fixture failures. Bash's prompt hook overwrote the
+test's OSC title. The Planning fixture tried to verify its working
+directory during shell startup. Commit `423364af5a6d` clears the
+fixture's Bash title hook and waits until the live shell reports the
+expected directory. The Fedora recheck passed both cases in the full
+suite, and Apple Silicon passed both corrected cases in a focused run.
+[Initial Fedora run](target/verification/fedora-v4-workspace/fedora.log) · [Fedora recheck](target/verification/fedora-v4-workspace/fedora-candidate.log) · [Apple Silicon fixture recheck](target/verification/fedora-v4-workspace/mac-pty-recheck.log)
+
+| Platform | Functional tests passed | Documentation tests passed | Failed | Ignored | Accessibility cases filtered |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple Silicon | 5,505 | 1 | 0 | 247 | 38 |
+| Windows ARM64 | 5,355 | 1 | 0 | 105 | 38 |
+| Fedora ARM64 | 5,523 | 1 | 0 | 310 | 38 |
+
+These are workspace runs over the same application code. The Apple
+Silicon and Windows ARM64 full runs used `321899a7f1d0`. The Fedora full
+recheck used `423364af5a6d`, which also includes the two Unix-only
+fixture changes and documentation. Workspace formatting and strict
+Clippy passed on all three platforms.
+[Apple Silicon and Windows full runs](target/verification/terminal-remote-resize/verified-results.json) · [Fedora and desktop results](target/verification/fedora-v4-workspace/verified-results.json)
