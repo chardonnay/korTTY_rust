@@ -39,6 +39,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, automation journal controls, Apple Silicon, Fedora ARM64 and Windows ARM64 | Each platform passed two focused tests. Apple Silicon also passed two policy and transfer tests. The detached Mac Scheduler saved and reopened the edited journal settings, and compact detached and hosted layouts revealed the focused controls during keyboard traversal. [Automation journal verification](PORTING-PARITY.md#december-2-automation-journal-keyboard-controls) |
 | December 2, disabled Scheduler journal preferences, `66af2c002f80` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed four focused tests. The Mac passed another five import, retention and capture-policy tests and verified disabling, saving, reopening and re-enabling in the detached Scheduler. [Disabled journal verification](PORTING-PARITY.md#december-2-scheduler-disabled-journal-preferences) |
 | December 2, imported and protected Scheduler transfer controls, `718716b15e04` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed seven focused tests. The compact hosted Mac verified keyboard adoption, a separate transfer review, cancellation and restart with the saved disabled job. [Transfer form verification](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) |
+| December 2, Scheduler transfer review decisions, `4a398b05d1e2` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed eleven focused tests. The detached Mac verified keyboard cancellation, restored focus, a local replacement preview, a saved upload approval and import adoption. The hosted Mac reopened and canceled a fresh review while preserving the saved approval. [Transfer review verification](PORTING-PARITY.md#december-2-scheduler-transfer-review-decisions) |
 
 The release candidate still needs a common workspace run on macOS,
 Windows ARM64 and Fedora. The last common workspace run covered
@@ -1218,13 +1219,16 @@ separate Swarm round approvals. Workspace formatting and strict Clippy for
 all application targets passed.
 [Scheduler regressions](target/verification/20261201-scheduler-ai-decisions/scheduler-tests-final.log) · [OpenSSH regressions](target/verification/20261201-scheduler-ai-decisions/openssh-final.log) · [Strict Clippy](target/verification/20261201-scheduler-ai-decisions/clippy-final.log)
 
-The hosted Scheduler verified keyboard adoption of an imported staged
-upload and opened the separate transfer review. Repeat the upload in a
-detached window and on the remaining desktops. Continue the desktop
-comparison for replacement and folder reviews, the final review decision
-controls, and imported archive and rsync actions. Webhook destinations
-and outcome notices have separate desktop and delivery records.
-[Imported and protected transfer controls](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) · [Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
+The hosted and detached Mac Scheduler verified keyboard adoption of an
+imported staged upload and opened the separate transfer review. File and
+folder review decisions now belong to the displayed review and restore
+focus to the Action form. The detached Mac verified local replacement
+preview and cancellation, and saved an explicit new-file upload
+approval. Continue the desktop comparison on Fedora and Windows, with
+protected server-file replacement, folder review and imported archive
+and rsync actions still open. Webhook destinations and outcome notices
+have separate desktop and delivery records.
+[Imported and protected transfer controls](PORTING-PARITY.md#december-2-scheduler-imported-and-protected-transfer-controls) · [Transfer review decisions](PORTING-PARITY.md#december-2-scheduler-transfer-review-decisions) · [Notification and webhook results](PORTING-PARITY.md#december-2-scheduler-outcome-notifications-and-webhook-destinations) · [Scheduler web review during a run](#scheduler-web-review-during-a-run)
 
 #### Scheduler Action Swarm comparison accessibility
 

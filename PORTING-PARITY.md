@@ -38497,3 +38497,44 @@ keyboard regression, recurring staged file approval and protected folder
 reviews. The Mac also passed formatting and strict application Clippy.
 The native test directories were removed after verification.
 [Source checksums, test results and cleanup](target/verification/scheduler-transfer-keyboard/verified-results.json)
+
+## December 2 Scheduler transfer review decisions
+
+Opening a protected file action or folder transfer review focuses
+**Cancel review**. Tab reaches approval when the preview is ready.
+Escape cancels the visible review, and canceling or approving returns
+focus to the review button in the Action form. The folder preview keeps
+the same review identity when the worker publishes its comparison.
+
+The decision carries that review identity. A late approval or
+cancellation from an earlier review leaves a newer review pending,
+including when both reviews have the same paths and SSH route.
+Approval updates the draft, and Save persists the receipt for the
+reviewed action.
+[Review decisions](src/scheduler_window.rs) · [Keyboard and stale-decision regression](src/scheduler_window/view/layout_tests.rs)
+
+In the detached 920-point Apple Silicon Scheduler, the replacement
+preview inspected the existing local download target. Enter on the
+initial focus canceled it, and the next Enter reopened it from the
+form. Escape canceled the new-file upload review. After reopening it,
+Tab and Space staged the upload approval, and explicit Save wrote the
+receipt. The reopened hosted Scheduler kept the job disabled, with the
+same unused receipt and the same paths. Both local fixture files kept
+their original contents.
+[File replacement and approval state](target/verification/scheduler-transfer-decisions/mac-desktop/mac-bundle-status.json)
+
+The same detached layout adopted an imported upload with native
+paths and passwordless sudo using the keyboard. Canceling the separate
+review preserved the original job file until Save. After restart the
+job retained its native paths and sudo mode, remained disabled and
+still required a separate transfer approval.
+[Detached import state](target/verification/scheduler-transfer-decisions/mac-import/mac-bundle-status.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed eleven
+focused tests on `4a398b05d1e2`, with zero failures. Windows used a
+standard user token. The regression checks pending folder previews,
+keyboard decisions for both transfer types, stale decisions, return
+focus and the receipt written by Save. Apple Silicon also passed
+workspace formatting and strict application Clippy. The private test
+directories and Windows verification task were removed.
+[Source checksums, test results and cleanup](target/verification/scheduler-transfer-decisions/verified-results.json)
