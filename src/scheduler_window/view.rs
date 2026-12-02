@@ -20,7 +20,8 @@ use kortty_jobs::{
 use super::journal_search::{JournalColumn, JournalSearchMode};
 use super::{
     Confirmation, DiagramColorMode, JournalDetail, MAX_JOURNAL_RETENTION_DAYS, Message, Page,
-    RemoteAction, RunProposalView, SchedulerView, SchedulerWindow, Scope, SshCommand, sync,
+    RemoteAction, RunProposalView, SchedulerView, SchedulerWindow, Scope, SshCommand,
+    TransferReviewId, sync,
 };
 use crate::diagram_window::Format;
 use crate::workspace::dialog_design::{
@@ -1249,6 +1250,45 @@ impl SchedulerView {
         self.focus_action_form(action_controls::Control::ReviewAi.focus(&self.layout.scope))
     }
 
+    pub(crate) fn transfer_review_id(&self) -> Option<TransferReviewId> {
+        if self.page != Page::Action
+            || self.agent_review.is_some()
+            || self.confirm.is_some()
+            || self.directory_browser.is_some()
+            || self.ownership_review.is_some()
+            || self.hosted_close.is_some()
+        {
+            return None;
+        }
+        self.privileged_review
+            .ticket()
+            .map(|ticket| TransferReviewId::Privileged(ticket.to_owned()))
+            .or_else(|| {
+                self.sync_review
+                    .ticket()
+                    .map(|ticket| TransferReviewId::Folder(ticket.to_owned()))
+            })
+    }
+
+    pub(crate) fn focus_transfer_review<Message: Send + 'static>(&self) -> iced::Task<Message> {
+        self.focus_action_form(
+            action_controls::Control::CancelTransferReview.focus(&self.layout.scope),
+        )
+    }
+
+    pub(crate) fn focus_after_transfer_review<Message: Send + 'static>(
+        &self,
+        previous: Option<TransferReviewId>,
+    ) -> iced::Task<Message> {
+        if previous.is_none() || self.transfer_review_id().is_some() {
+            return iced::Task::none();
+        }
+        self.focus_action_form(Control::ActionTab.focus(&self.layout))
+            .chain(self.focus_action_form(
+                action_controls::Control::ReviewPrivilegedTransfer.focus(&self.layout.scope),
+            ))
+    }
+
     pub(super) fn focus_local_path_picker(
         &self,
         request: super::local_path::Request,
@@ -1334,14 +1374,22 @@ impl SchedulerView {
         .spacing(10)
         .padding(12)
         .height(Length::Fill);
+        let transfer_review = self.transfer_review_id();
         dialog_design::on_key_press(
             container(body).id(self.layout.scope.clone()).into(),
-            |key, modifiers| {
-                (key == &iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
-                    && !modifiers.control()
-                    && !modifiers.logo()
-                    && !modifiers.alt())
-                .then_some(Message::Traverse(modifiers.shift()))
+            move |key, modifiers| {
+                use iced::keyboard::{Key, key::Named};
+                match key {
+                    Key::Named(Named::Escape) if modifiers.is_empty() => transfer_review
+                        .clone()
+                        .map(|review| Message::TransferReviewDecision(review, false)),
+                    Key::Named(Named::Tab)
+                        if !modifiers.control() && !modifiers.logo() && !modifiers.alt() =>
+                    {
+                        Some(Message::Traverse(modifiers.shift()))
+                    }
+                    _ => None,
+                }
             },
         )
     }
@@ -1779,9 +1827,12 @@ impl SchedulerView {
         if self.page == Page::Action
             && self.agent_review.is_none()
             && let Some(review) = privileged_allowed
-                .then(|| self.privileged_review.view())
+                .then(|| self.privileged_review.view(&self.layout.scope))
                 .flatten()
-                .or_else(|| self.sync_review.view(runtime.scheduler.graph()))
+                .or_else(|| {
+                    self.sync_review
+                        .view(&self.layout.scope, runtime.scheduler.graph())
+                })
                 .or_else(|| self.rsync_review.view())
         {
             body = body.push(review);

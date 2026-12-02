@@ -3,16 +3,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
-use iced::widget::{button, column, row, scrollable, text};
+use iced::widget::{Id, column, row, scrollable, text};
 use iced::{Element, Length};
 use kortty_jobs::{
     DependencyMode, Job, JobGraph, JobId, JobSchedule, RunRequest, RunTrigger, TimeZone,
 };
 
 use super::{Copy, Direction, Receipt, Review, RunContext, SaveApproval, nonce, standing};
+use crate::scheduler_window::view::action_controls::Control;
 use crate::scheduler_window::{
     ConnectionRef, Message, Page, RemoteAction, SchedulerView, SchedulerWindow, SshCommand,
-    SudoMode, new_id,
+    SudoMode, TransferReviewId, new_id,
 };
 
 #[derive(Default)]
@@ -111,6 +112,7 @@ struct Pending {
 }
 
 struct Preview {
+    ticket: String,
     subject: Subject,
     review: Arc<Review>,
     expires_at: Option<SystemTime>,
@@ -222,6 +224,7 @@ impl SchedulerWindow {
             .map_err(|error| error.to_string())?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let ticket = nonce().map_err(|_| "Could not allocate a folder review.")?;
+        view.privileged_review.discard_active();
         view.sync_review = DraftReview {
             pending: Some(Pending {
                 ticket: ticket.clone(),
@@ -249,6 +252,7 @@ impl SchedulerWindow {
             subject: approved,
             review,
             expires_at,
+            ..
         }) = view.sync_review.preview.take()
         else {
             return Ok(());
@@ -586,6 +590,18 @@ pub(in crate::scheduler_window) fn standing_schedule(
 }
 
 impl DraftReview {
+    pub(in crate::scheduler_window) fn ticket(&self) -> Option<&str> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.ticket.as_str())
+            .or_else(|| self.preview.as_ref().map(|preview| preview.ticket.as_str()))
+    }
+
+    pub(in crate::scheduler_window) fn discard_active(&mut self) {
+        self.pending = None;
+        self.preview = None;
+    }
+
     pub(in crate::scheduler_window) fn discard_standing(&mut self) -> bool {
         let active = self
             .pending
@@ -640,6 +656,7 @@ impl DraftReview {
                     return Some("The folder review returned a different approval type. Compare the folders again.".into());
                 }
                 self.preview = Some(Preview {
+                    ticket: pending.ticket.clone(),
                     subject: pending.subject.clone(),
                     review,
                     expires_at: pending.expires_at,
@@ -656,13 +673,21 @@ impl DraftReview {
 
     pub(in crate::scheduler_window) fn view(
         &self,
+        scope: &Id,
         graph: &JobGraph<SshCommand>,
     ) -> Option<Element<'_, Message>> {
+        let id = TransferReviewId::Folder(self.ticket()?.to_owned());
+        let cancel = Control::CancelTransferReview.button(
+            scope,
+            "Cancel review",
+            Some(Message::TransferReviewDecision(id.clone(), false)),
+        );
         if self.pending.is_some() {
             return Some(
-                row![
-                    text("Comparing folders and verifying source content…").width(Length::Fill),
-                    button("Cancel review").on_press(Message::DiscardSync),
+                column![
+                    scrollable(text("Comparing folders and verifying source content…"))
+                        .height(Length::Shrink),
+                    row![cancel].spacing(8).wrap(),
                 ]
                 .spacing(8)
                 .into(),
@@ -672,6 +697,7 @@ impl DraftReview {
             subject,
             review,
             expires_at,
+            ..
         } = self.preview.as_ref()?;
         let [source, target] = &review.preview.roots;
         let privileged = subject.sudo != SudoMode::Disabled;
@@ -846,17 +872,21 @@ impl DraftReview {
             column![
                 scrollable(details).height(Length::Fixed(225.0)),
                 row![
-                    button("Discard review").on_press(Message::DiscardSync),
-                    button(if standing.is_some() && subject.replace_changed {
-                        "Approve recurring replacements"
-                    } else if standing.is_some() {
-                        "Approve recurring runs"
-                    } else {
-                        "Approve one run"
-                    })
-                    .on_press(Message::ApproveSync),
+                    cancel,
+                    Control::ApproveTransferReview.button(
+                        scope,
+                        if standing.is_some() && subject.replace_changed {
+                            "Approve recurring replacements"
+                        } else if standing.is_some() {
+                            "Approve recurring runs"
+                        } else {
+                            "Approve one run"
+                        },
+                        Some(Message::TransferReviewDecision(id, true)),
+                    ),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .wrap(),
             ]
             .spacing(8)
             .into(),

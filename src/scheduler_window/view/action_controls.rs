@@ -89,6 +89,8 @@ pub(in crate::scheduler_window) enum Control {
     PrivilegedReplacement,
     PrivilegedRecurringReplacement,
     ReviewPrivilegedTransfer,
+    CancelTransferReview,
+    ApproveTransferReview,
 }
 
 impl Control {

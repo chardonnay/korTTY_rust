@@ -8,7 +8,7 @@ use std::sync::{
 };
 use std::time::SystemTime;
 
-use iced::widget::{button, column, row, scrollable, text};
+use iced::widget::{Id, column, row, scrollable, text};
 use iced::{Element, Length};
 use kortty_jobs::{DependencyMode, Job, JobId, JobSchedule, RunRequest, TimeZone};
 use kortty_ssh::{Endpoint, HostKey};
@@ -19,9 +19,10 @@ use crate::sftp_window::ReviewedFileReceiver;
 use crate::sftp_window::privileged_file::{self, ProtectedOperation};
 
 use super::sync::standing;
+use super::view::action_controls::Control;
 use super::{
     Archive, ConnectionRef, Message, Page, RemoteAction, RemotePath, SchedulerView,
-    SchedulerWindow, SshCommand, SudoMode, new_id, remote, sync,
+    SchedulerWindow, SshCommand, SudoMode, TransferReviewId, new_id, remote, sync,
 };
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
@@ -520,6 +521,7 @@ pub(super) struct DraftReview {
 }
 
 struct Review {
+    ticket: String,
     subject: Subject,
     action: RemoteAction,
     reference: ConnectionRef,
@@ -639,8 +641,17 @@ impl DraftReview {
         self.approved.as_ref().map(|(subject, _)| &subject.job)
     }
 
-    pub(super) fn view(&self) -> Option<Element<'_, Message>> {
+    pub(super) fn ticket(&self) -> Option<&str> {
+        self.review.as_ref().map(|review| review.ticket.as_str())
+    }
+
+    pub(super) fn discard_active(&mut self) {
+        self.review = None;
+    }
+
+    pub(super) fn view(&self, scope: &Id) -> Option<Element<'_, Message>> {
         let review = self.review.as_ref()?;
+        let id = TransferReviewId::Privileged(review.ticket.clone());
         let (operation, local, remote, destination) = match &review.action {
             RemoteAction::Privileged(transfer) => (
                 match (transfer.direction, transfer.replace_existing) {
@@ -821,11 +832,19 @@ impl DraftReview {
             column![
                 scrollable(detail).height(Length::Fixed(142.0)),
                 row![
-                    button("Cancel review").on_press(Message::DiscardPrivileged),
-                    button("Approve privileged action")
-                        .on_press_maybe(ready.then_some(Message::ApprovePrivileged)),
+                    Control::CancelTransferReview.button(
+                        scope,
+                        "Cancel review",
+                        Some(Message::TransferReviewDecision(id.clone(), false)),
+                    ),
+                    Control::ApproveTransferReview.button(
+                        scope,
+                        "Approve privileged action",
+                        ready.then_some(Message::TransferReviewDecision(id, true)),
+                    ),
                 ]
                 .spacing(8)
+                .wrap()
             ]
             .spacing(8)
             .into(),
@@ -885,8 +904,12 @@ impl SchedulerWindow {
             }
             _ => (Destination::Unbound, None),
         };
+        let ticket = crate::private_files::nonce()
+            .map_err(|_| "Could not allocate a privileged file review.")?;
+        view.sync_review.discard_active();
         view.privileged_review = DraftReview {
             review: Some(Review {
+                ticket,
                 subject,
                 action: action.clone(),
                 reference: reference.clone(),

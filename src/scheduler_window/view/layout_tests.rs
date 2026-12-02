@@ -190,6 +190,175 @@ fn imported_staging_keyboard_adopts_a_draft_and_reaches_transfer_review() {
 }
 
 #[test]
+fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
+    use iced::keyboard::{Key, key::Named};
+    use kortty_jobs::{Job, JobGraph, SchedulerStore};
+    use serde_json::json;
+
+    for folder in [false, true] {
+        let profile = crate::scheduler_window::tests::Profile::temporary();
+        let path = profile.file();
+        let local = path.with_file_name("transfer");
+        let kind = if folder {
+            "privileged_tree_upload"
+        } else {
+            "privileged"
+        };
+        let action: SshCommand = serde_json::from_value(json!({
+            "connection": {"id": 1, "target": {"host": "fixture.example", "port": 22, "username": "operator"}},
+            "sudo": "passwordless",
+            "remote": {"kind": kind, "direction": "upload", "local": local, "remote": "/stage/transfer"},
+        }))
+        .unwrap();
+        let id = JobId::new("transfer-review").unwrap();
+        let job = Job::new(id.clone(), "Transfer review", action)
+            .unwrap()
+            .with_enabled(false);
+        SchedulerStore::open(&path)
+            .unwrap()
+            .commit_with_actions(&JobGraph::new(vec![job]).unwrap(), &[], &[])
+            .unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut runtime = SchedulerWindow::open(path.clone()).unwrap();
+        runtime.set_execution_allowed(true);
+        let mut view = runtime.new_view();
+        runtime.update_view(&mut view, Message::Page(Page::Action));
+
+        let keys = |view: &SchedulerView, focus, keys: &[Named]| {
+            let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+            let mut ui = UserInterface::build(
+                view.view(&runtime, true, true, None, false, Vec::new()),
+                Size::new(700.0, 440.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut ui, &renderer, focus);
+            let mut actions = Vec::new();
+            for key in keys {
+                for message in test_input::press(&mut ui, &mut renderer, Key::Named(*key), None) {
+                    if let Message::Traverse(backwards) = message {
+                        test_input::apply(&mut ui, &renderer, view.traverse::<Message>(backwards));
+                    } else {
+                        actions.push(message);
+                    }
+                }
+            }
+            assert_eq!(actions.len(), 1);
+            actions.pop().unwrap()
+        };
+        let pins = || vec!["fixture.example SHA256:fixture".into()];
+        let open = |view: &mut SchedulerView| {
+            if folder {
+                let pending = runtime.begin_sync_review(view).unwrap();
+                let review = view.transfer_review_id().unwrap();
+                assert!(matches!(
+                    keys(view, view.focus_transfer_review(), &[Named::Enter]),
+                    Message::TransferReviewDecision(id, false) if id == review
+                ));
+                runtime.update_view(view, Message::TransferReviewDecision(review.clone(), true));
+                assert_eq!(view.transfer_review_id(), Some(review.clone()));
+                assert_eq!(std::fs::read(&path).unwrap(), original);
+                runtime.update_view(
+                    view,
+                    Message::SyncPreviewed(
+                        pending.ticket,
+                        Ok(Arc::new(sync::Review {
+                            preview: crate::sftp_window::scheduled::Preview {
+                                roots: [
+                                    "Reviewed local tree".into(),
+                                    "Reviewed server tree".into(),
+                                ],
+                                replacements: Vec::new(),
+                                paths: vec![(false, "entry.txt".into())],
+                                proof: [8; 32],
+                                bytes: 4,
+                            },
+                            pins: pins(),
+                            standing_roots: None,
+                        })),
+                    ),
+                );
+                assert_eq!(view.transfer_review_id(), Some(review));
+            } else {
+                assert!(
+                    runtime
+                        .review_privileged(view, |_| Ok(pins()))
+                        .unwrap()
+                        .is_none()
+                );
+            }
+        };
+
+        open(&mut view);
+        let first = view.transfer_review_id().unwrap();
+        let initial_focus = view.focus_transfer_review();
+        let cancel_with_enter = keys(&view, initial_focus, &[Named::Enter]);
+        assert!(matches!(
+            cancel_with_enter,
+            Message::TransferReviewDecision(ref review, false) if review == &first
+        ));
+        let stale_approval = keys(
+            &view,
+            view.focus_transfer_review(),
+            &[Named::Tab, Named::Enter],
+        );
+        assert!(matches!(
+            stale_approval,
+            Message::TransferReviewDecision(ref review, true) if review == &first
+        ));
+        let cancel = keys(&view, view.focus_transfer_review(), &[Named::Escape]);
+        assert!(matches!(
+            cancel,
+            Message::TransferReviewDecision(ref review, false) if review == &first
+        ));
+        runtime.update_view(&mut view, cancel);
+        assert!(view.transfer_review_id().is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let reopen = keys(
+            &view,
+            view.focus_after_transfer_review(Some(first)),
+            &[Named::Enter],
+        );
+        assert!(matches!(
+            (folder, reopen),
+            (false, Message::ReviewPrivileged) | (true, Message::ReviewSync)
+        ));
+
+        open(&mut view);
+        let current = view.transfer_review_id().unwrap();
+        runtime.update_view(&mut view, stale_approval);
+        runtime.update_view(&mut view, cancel_with_enter);
+        assert_eq!(view.transfer_review_id(), Some(current.clone()));
+        let approval = keys(
+            &view,
+            view.focus_transfer_review(),
+            &[Named::Tab, Named::Space],
+        );
+        assert!(matches!(
+            approval,
+            Message::TransferReviewDecision(ref review, true) if review == &current
+        ));
+        runtime.update_view(&mut view, approval);
+        assert!(view.transfer_review_id().is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let reopen = keys(
+            &view,
+            view.focus_after_transfer_review(Some(current)),
+            &[Named::Enter],
+        );
+        assert!(matches!(
+            (folder, reopen),
+            (false, Message::ReviewPrivileged) | (true, Message::ReviewSync)
+        ));
+        runtime.update_view(&mut view, Message::Save);
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored["definitions"][0]["enabled"], false);
+        assert!(stored["actions"][id.as_str()]["remote"]["approval"].is_string());
+    }
+}
+
+#[test]
 fn action_form_exposes_source_editors_and_reveals_workflow_review() {
     use crate::scheduler_window::form::Source;
     use iced::keyboard::{Key, key::Named};

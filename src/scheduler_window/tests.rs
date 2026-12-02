@@ -551,7 +551,7 @@ fn imported_privileged_archive_needs_native_approval_for_its_exact_local_copy() 
             Ok(sync::fingerprints(&pins))
         })
         .unwrap();
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
     assert!(!app.selected_job().unwrap().enabled());
@@ -1404,7 +1404,7 @@ fn verify_teamwork_privileged_review(
             Ok(sync::fingerprints(&pins))
         })
         .unwrap();
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
 
@@ -1703,6 +1703,11 @@ impl TestWindow {
         }
     }
 
+    fn approve_transfer_review(&mut self) {
+        let review = self.view.transfer_review_id().unwrap();
+        self.update(Message::TransferReviewDecision(review, true));
+    }
+
     fn selected_job(&self) -> Option<&Job<SshCommand>> {
         self.runtime.selected_job(&self.view)
     }
@@ -1898,7 +1903,7 @@ fn save_reviewed_folder_copy(app: &mut TestWindow, standing_roots: Option<[u8; 3
             standing_roots,
         })),
     ));
-    app.update(Message::ApproveSync);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
 }
@@ -2027,7 +2032,7 @@ fn scheduler_changed_copy_edit_and_reopen(direction: &str) {
             standing_roots: None,
         })),
     ));
-    app.update(Message::ApproveSync);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
     drop(app);
@@ -2714,7 +2719,7 @@ fn privileged_tree_upload_uses_editor_review_and_a_distinct_one_use_receipt() {
                 standing_roots: None,
             })),
         ));
-        app.update(Message::ApproveSync);
+        app.approve_transfer_review();
         app.update(Message::Save);
         assert_eq!(app.status(), Some("Job saved"));
     }
@@ -2824,7 +2829,7 @@ fn privileged_staging_is_explicit_and_saved_review_binds_recurring_transfers() {
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap();
         app.update(Message::Edit(Field::RemotePath, "/other/config.txt".into()));
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         assert!(
             app.status()
                 .is_some_and(|status| status.contains("changed"))
@@ -2836,7 +2841,7 @@ fn privileged_staging_is_explicit_and_saved_review_binds_recurring_transfers() {
         app.runtime
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap();
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         app.update(Message::Save);
         assert_eq!(app.status(), Some("Job saved"));
 
@@ -2844,7 +2849,7 @@ fn privileged_staging_is_explicit_and_saved_review_binds_recurring_transfers() {
         app.runtime
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap();
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         let backup = root.join("previous.json");
         fs::rename(&path, &backup).unwrap();
         fs::create_dir(&path).unwrap();
@@ -2956,13 +2961,13 @@ fn privileged_download_replacement_review_survives_reopen_and_can_only_be_claime
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap()
             .unwrap();
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         app.update(Message::Save);
         assert_ne!(app.status(), Some("Job saved"));
 
         let reviewed = iced::futures::executor::block_on(preview.inspect(None));
         app.update(Message::PrivilegedReplacementPreviewed(reviewed));
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         app.update(Message::Save);
         assert_eq!(app.status(), Some("Job saved"));
     }
@@ -3074,11 +3079,11 @@ fn recurring_protected_replacement_editor_admits_each_fresh_chain_round() {
     app.update(Message::PrivilegedStanding(true));
     review(&mut app);
     app.update(Message::Edit(Field::SyncStandingFirings, "2".into()));
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     let status = app.status().unwrap();
     assert!(status.contains("action changed"), "{status}");
     review(&mut app);
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
     drop(app);
@@ -3258,7 +3263,7 @@ fn privileged_file_action_review_persists_and_binds_the_typed_operation() {
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap();
         app.update(Message::Edit(Field::RemoteMode, "g=u,o-r".into()));
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         assert!(
             app.status()
                 .is_some_and(|status| status.contains("changed"))
@@ -3266,7 +3271,7 @@ fn privileged_file_action_review_persists_and_binds_the_typed_operation() {
         app.runtime
             .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
             .unwrap();
-        app.update(Message::ApprovePrivileged);
+        app.approve_transfer_review();
         app.update(Message::Save);
         assert_eq!(app.status(), Some("Job saved"));
     }
@@ -3370,7 +3375,7 @@ fn privileged_archive_review_binds_saved_spec_route_and_pins() {
         .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
         .unwrap();
     app.update(Message::Edit(Field::ArchiveLevel, "7".into()));
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     assert!(
         app.status()
             .is_some_and(|status| status.contains("changed"))
@@ -3378,7 +3383,7 @@ fn privileged_archive_review_binds_saved_spec_route_and_pins() {
     app.runtime
         .review_privileged(&mut app.view, |_| Ok(sync::fingerprints(&pins)))
         .unwrap();
-    app.update(Message::ApprovePrivileged);
+    app.approve_transfer_review();
     app.update(Message::Save);
     assert_eq!(app.status(), Some("Job saved"));
     drop(app);
@@ -3498,7 +3503,7 @@ fn privileged_archive_review_binds_saved_spec_route_and_pins() {
         .runtime
         .review_privileged(&mut reopened.view, |_| Ok(sync::fingerprints(&pins)))
         .unwrap();
-    reopened.update(Message::ApprovePrivileged);
+    reopened.approve_transfer_review();
     reopened.update(Message::ArchiveReuseOutput(true));
     reopened.update(Message::Save);
     assert!(
@@ -3512,7 +3517,7 @@ fn privileged_archive_review_binds_saved_spec_route_and_pins() {
         .review_privileged(&mut reopened.view, |_| Ok(sync::fingerprints(&pins)))
         .unwrap();
     reopened.update(Message::ArchivePassword(replacement.clone()));
-    reopened.update(Message::ApprovePrivileged);
+    reopened.approve_transfer_review();
     assert!(
         reopened
             .status()
@@ -3522,7 +3527,7 @@ fn privileged_archive_review_binds_saved_spec_route_and_pins() {
         .runtime
         .review_privileged(&mut reopened.view, |_| Ok(sync::fingerprints(&pins)))
         .unwrap();
-    reopened.update(Message::ApprovePrivileged);
+    reopened.approve_transfer_review();
     reopened.update(Message::Save);
     assert_eq!(reopened.status(), Some("Job saved"));
     drop(reopened);

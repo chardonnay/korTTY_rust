@@ -809,6 +809,12 @@ pub enum Scope {
 }
 
 /// UI and runtime messages for the scheduler. Command and detail text is redacted from Debug.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TransferReviewId {
+    Privileged(String),
+    Folder(String),
+}
+
 #[derive(Clone)]
 pub enum Message {
     Close,
@@ -878,12 +884,11 @@ pub enum Message {
     SyncReplaceChanged(bool),
     ReviewSync,
     SyncPreviewed(String, Result<Arc<sync::Review>, String>),
-    ApproveSync,
     PrivilegedReplaceExisting(bool),
     PrivilegedStanding(bool),
     ReviewPrivileged,
     PrivilegedReplacementPreviewed(privileged::ReplacementPreviewed),
-    ApprovePrivileged,
+    TransferReviewDecision(TransferReviewId, bool),
     DiscardPrivileged,
     DiscardSync,
     ReviewRsyncProgram,
@@ -2654,11 +2659,6 @@ impl SchedulerWindow {
                     view.status = Some(status);
                 }
             }
-            Message::ApproveSync => {
-                if let Err(error) = self.approve_sync(view) {
-                    view.status = Some(error);
-                }
-            }
             Message::PrivilegedReplaceExisting(enabled)
                 if self.can_edit() && view.page == Page::Action =>
             {
@@ -2678,8 +2678,24 @@ impl SchedulerWindow {
                     view.dirty = true;
                 }
             }
-            Message::ApprovePrivileged => {
-                if let Err(error) = self.approve_privileged(view) {
+            Message::TransferReviewDecision(review, approved)
+                if view.transfer_review_id().as_ref() == Some(&review) =>
+            {
+                let result = match (review, approved) {
+                    (TransferReviewId::Privileged(_), true) => self.approve_privileged(view),
+                    (TransferReviewId::Folder(_), true) => self.approve_sync(view),
+                    (TransferReviewId::Privileged(_), false) => {
+                        view.privileged_review = privileged::DraftReview::default();
+                        view.status = None;
+                        Ok(())
+                    }
+                    (TransferReviewId::Folder(_), false) => {
+                        view.sync_review = sync::DraftReview::default();
+                        view.status = None;
+                        Ok(())
+                    }
+                };
+                if let Err(error) = result {
                     view.status = Some(error);
                 }
             }

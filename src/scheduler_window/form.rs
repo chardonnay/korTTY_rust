@@ -3660,7 +3660,9 @@ impl Draft {
                                 .size(12),
                         )
                         .push(
-                            button("Review archive and SSH route…").on_press_maybe(
+                            ActionControl::ReviewPrivilegedTransfer.button(
+                                scope,
+                                "Review archive and SSH route…",
                                 (can_browse
                                     && self.connection.is_some()
                                     && self.additional_connections.is_empty())
@@ -3702,7 +3704,9 @@ impl Draft {
                             .size(12),
                     )
                     .push(
-                        button("Review action and SSH route…").on_press_maybe(
+                        ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Review action and SSH route…",
                             (can_browse
                                 && self.connection.is_some()
                                 && self.additional_connections.is_empty())
@@ -4934,7 +4938,11 @@ impl Draft {
                         } else {
                             editor.push(text("Copy only the reviewed missing files and folders. Save one approval for Run Now or one scheduled date and time.").size(12))
                         };
-                        editor.push(button("Compare and review…").on_press(Message::ReviewSync))
+                        editor.push(ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Compare and review…",
+                            Some(Message::ReviewSync),
+                        ))
                     }
                 }
                 Source::RsyncDownload | Source::RsyncDownloadTree | Source::RsyncUpload | Source::RsyncUploadTree => editor

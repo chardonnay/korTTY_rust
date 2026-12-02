@@ -114,7 +114,8 @@ fn openssh_scheduled_privileged_upload_reviews_exact_bytes_and_preserves_the_ori
                 &mut view,
                 Message::PrivilegedReplacementPreviewed(completed),
             );
-            scheduler.update_view(&mut view, Message::ApprovePrivileged);
+            let review = view.transfer_review_id().unwrap();
+            scheduler.update_view(&mut view, Message::TransferReviewDecision(review, true));
             scheduler.update_view(&mut view, Message::Save);
             let request = scheduler
                 .update_view(&mut view, Message::Run(false))
@@ -265,7 +266,8 @@ fn openssh_recurring_protected_replacement_advances_only_confirmed_receivers() {
                 &mut view,
                 Message::PrivilegedReplacementPreviewed(completed),
             );
-            scheduler.update_view(&mut view, Message::ApprovePrivileged);
+            let review = view.transfer_review_id().unwrap();
+            scheduler.update_view(&mut view, Message::TransferReviewDecision(review, true));
             scheduler.update_view(&mut view, Message::Enabled(true));
             scheduler.update_view(&mut view, Message::Save);
             drop(scheduler);
@@ -478,7 +480,8 @@ fn protected_folder_merge(direction: sync::Direction) {
                 ]
             );
             runtime.update_view(view, Message::SyncPreviewed(ticket, Ok(Arc::new(review))));
-            runtime.update_view(view, Message::ApproveSync);
+            let review = view.transfer_review_id().unwrap();
+            runtime.update_view(view, Message::TransferReviewDecision(review, true));
             runtime.update_view(view, Message::Enabled(true));
             runtime.update_view(view, Message::Save);
         };
