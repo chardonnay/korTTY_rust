@@ -147,6 +147,7 @@ pub enum Status {
     Starting,
     Running,
     Exited(Option<i32>),
+    SshTransportLost(String),
     Error(String),
 }
 
@@ -2494,13 +2495,20 @@ fn run_session(
     shared.recording.terminal_ended(&shared.redraw);
     clipboard::lock(&shared.clipboard).revoke();
     if !events.is_closed() {
-        let status = match (result, shutdown) {
+        let mut status = match (result, shutdown) {
             (Ok(Status::Exited(None)), Ok(())) => {
                 Status::Exited(transport.exit_code().ok().flatten())
             }
             (Ok(status), Ok(())) => status,
             (Err(error), _) | (_, Err(error)) => Status::Error(error.to_string()),
         };
+        if matches!(&transport, StreamTransport::Ssh(ssh) if ssh.transport_lost()) {
+            let reason = match status {
+                Status::Error(reason) => reason,
+                _ => "SSH transport lost".into(),
+            };
+            status = Status::SshTransportLost(reason);
+        }
         // The process has ended, but the pane can still inspect its output.
         let released = state.serial_released.take();
         show_ended_session(

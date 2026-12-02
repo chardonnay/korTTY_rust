@@ -422,7 +422,10 @@ impl Workspace {
                 }
                 (
                     Some(IsolationLevel::Process | IsolationLevel::Sandbox),
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_),
+                    Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_),
                 ) => offline += 1,
                 _ => unrestricted += 1,
             }

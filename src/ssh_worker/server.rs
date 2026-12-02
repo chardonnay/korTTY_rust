@@ -74,7 +74,10 @@ pub(super) fn run(
         while let Some(frame) = server.mux.next() {
             let finished = matches!(
                 frame,
-                Frame::End(0, _) | Frame::Close(0, _) | Frame::Finished(0, _)
+                Frame::End(0, _)
+                    | Frame::Close(0, _)
+                    | Frame::Finished(0, _)
+                    | Frame::TerminalTransportLost(_)
             );
             frame.send(&mut output)?;
             if finished {
@@ -102,6 +105,7 @@ impl Server {
                     })
                 }
                 Frame::Open(id, request) if id % 2 == 1 => self.open(id, request),
+                Frame::TerminalTransportLost(_) => Err(super::wire::invalid()),
                 Frame::Close(id, error) => {
                     let result = self.mux.receive(Frame::Close(id, error));
                     if let Some(abort) = lock(&self.active).remove(&id) {
@@ -345,7 +349,11 @@ impl Server {
                 local_write.end(code)
             });
             if let Err(error) = &downstream {
-                flow.finish(Some(error.to_string()));
+                if self.terminal && flow.id() == 0 && abort.transport_lost() {
+                    flow.finish_transport_loss(error.to_string());
+                } else {
+                    flow.finish(Some(error.to_string()));
+                }
                 abort.abort();
             } else if flow.id() != 0 {
                 // SSH EOF is directional. Full close must also wake an idle

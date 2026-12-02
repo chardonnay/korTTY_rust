@@ -3264,7 +3264,10 @@ impl Workspace {
             && !previous.control_ssh_provisional
             && matches!(
                 previous.session.frame().status,
-                Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_)
             ))
         .then_some((tab, pane, previous))
     }

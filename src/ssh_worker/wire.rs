@@ -509,6 +509,7 @@ pub enum Frame {
     EndAck(u32),
     Finished(u32, Option<String>),
     Password(u32, PasswordFrame),
+    TerminalTransportLost(String),
 }
 
 #[derive(Debug)]
@@ -707,6 +708,11 @@ impl Frame {
                 error_text(out, error)?;
             }
             Self::Password(id, frame) => frame.send(id, out)?,
+            Self::TerminalTransportLost(error) => {
+                header(out, 12, 0)?;
+                let end = error.floor_char_boundary(error.len().min(TEXT));
+                blob(out, &error.as_bytes()[..end], TEXT)?;
+            }
         }
         out.flush()
     }
@@ -778,6 +784,7 @@ impl Frame {
             9 => Self::EndAck(id),
             10 => Self::Finished(id, flag(input)?.then(|| text(input, TEXT)).transpose()?),
             11 => Self::Password(id, PasswordFrame::recv(input)?),
+            12 if id == 0 => Self::TerminalTransportLost(text(input, TEXT)?),
             _ => return Err(invalid()),
         })
     }

@@ -34,6 +34,7 @@ struct State {
     controls: VecDeque<Frame>,
     resize: Option<WindowSize>,
     cursor: u32,
+    terminal_transport_lost: bool,
 }
 
 impl State {
@@ -59,7 +60,7 @@ struct Lane {
     end_ack: bool,
     local_finished: bool,
     remote_finished: bool,
-    outgoing_finish: Option<Option<String>>,
+    outgoing_finish: Option<Frame>,
     received_failure: Option<String>,
     failure: Arc<Mutex<Option<String>>>,
 }
@@ -95,11 +96,7 @@ impl Lane {
             .pop_front()
             .map(|bytes| Frame::Data(id, bytes))
             .or_else(|| self.outgoing_end.take().map(|code| Frame::End(id, code)))
-            .or_else(|| {
-                self.outgoing_finish
-                    .take()
-                    .map(|error| Frame::Finished(id, error))
-            })
+            .or_else(|| self.outgoing_finish.take())
     }
 }
 
@@ -305,6 +302,15 @@ impl Mux {
                     lane.received_failure = failure;
                 }
             }
+            Frame::TerminalTransportLost(error) => {
+                let lane = state.lanes.get_mut(&0).ok_or_else(invalid)?;
+                if lane.received_end || lane.remote_finished || !lane.data_allowed() {
+                    return Err(invalid());
+                }
+                lane.remote_finished = true;
+                lane.received_failure = Some(error);
+                state.terminal_transport_lost = true;
+            }
             Frame::Close(id, failure) => {
                 if let Some(lane) = state.lanes.remove(&id) {
                     *lock(&lane.failure) = failure;
@@ -327,6 +333,10 @@ impl Mux {
         }
         self.0.changed.notify_all();
         Ok(())
+    }
+
+    pub fn terminal_transport_lost(&self) -> bool {
+        lock(&self.0.state).terminal_transport_lost
     }
 
     fn wait<'a>(&self, state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
@@ -401,14 +411,23 @@ impl Flow {
 
     /// Sends full closure after buffered output. An error can end the stream without EOF.
     pub fn finish(&self, failure: Option<String>) {
+        self.finish_frame(Frame::Finished(self.id, failure));
+    }
+
+    pub(super) fn finish_transport_loss(&self, error: String) {
+        debug_assert_eq!(self.id, 0);
+        self.finish_frame(Frame::TerminalTransportLost(error));
+    }
+
+    fn finish_frame(&self, frame: Frame) {
         let mut state = lock(&self.mux.0.state);
         if let Some(lane) = state.lanes.get_mut(&self.id)
-            && (lane.sent_end || failure.is_some())
+            && (lane.sent_end || !matches!(frame, Frame::Finished(_, None)))
             && !lane.local_finished
             && lane.data_allowed()
         {
             lane.local_finished = true;
-            lane.outgoing_finish = Some(failure);
+            lane.outgoing_finish = Some(frame);
             self.mux.0.changed.notify_all();
         }
     }
@@ -638,6 +657,31 @@ mod tests {
             "remote channel failed"
         );
         assert_eq!(reader.read(&mut bytes).unwrap(), 0);
+    }
+
+    #[test]
+    fn terminal_transport_loss_crosses_the_wire_after_pending_output() {
+        let worker = Mux::default();
+        let parent = Mux::default();
+        let terminal = worker.add(0).unwrap();
+        let mut reader = parent.add(0).unwrap().reader();
+        let spare = parent.add(1).unwrap();
+        terminal.writer().write_all(b"tail").unwrap();
+        terminal.finish_transport_loss("SSH transport disconnected".into());
+
+        parent.receive(worker.next().unwrap()).unwrap();
+        assert!(!parent.terminal_transport_lost());
+        let mut bytes = Vec::new();
+        worker.next().unwrap().send(&mut bytes).unwrap();
+        parent
+            .receive(Frame::recv(&mut bytes.as_slice()).unwrap())
+            .unwrap();
+        assert!(parent.terminal_transport_lost());
+        assert!(spare.is_open());
+        let mut output = Vec::new();
+        let error = reader.read_to_end(&mut output).unwrap_err();
+        assert_eq!(output, b"tail");
+        assert_eq!(error.to_string(), "SSH transport disconnected");
     }
 
     #[test]

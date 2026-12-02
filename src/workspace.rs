@@ -2570,7 +2570,9 @@ impl Workspace {
                             Status::Exited(_) | Status::Disconnected => {
                                 Some(crate::app_logging::Event::SessionStopped)
                             }
-                            Status::Error(_) => Some(crate::app_logging::Event::OperationFailed),
+                            Status::Error(_) | Status::SshTransportLost(_) => {
+                                Some(crate::app_logging::Event::OperationFailed)
+                            }
                             Status::Starting => None,
                         };
                         if let Some(event) = event {
@@ -4180,7 +4182,10 @@ impl Workspace {
         (frame.serial.is_some()
             && matches!(
                 frame.status,
-                Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_)
             ))
         .then_some((tab, pane, previous))
     }
@@ -4529,7 +4534,10 @@ impl Workspace {
                     .is_some_and(|ibm| ibm.kind.same_protocol(kind))
                     && matches!(
                         pane.frame.status,
-                        Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                        Status::Disconnected
+                            | Status::Exited(_)
+                            | Status::Error(_)
+                            | Status::SshTransportLost(_)
                     )
             }) {
                 return Task::none();
@@ -7295,7 +7303,7 @@ impl Workspace {
                     }
                     Status::Running => "Ready".into(),
                     Status::Exited(_) => "Host disconnected".into(),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("{} · {state}", ibm.kind.label());
                 if ibm.message_waiting {
@@ -7314,7 +7322,7 @@ impl Workspace {
                         format!("Scrollback · {}", frame.viewport_scroll_offset())
                     }
                     Status::Running => "Connected".into(),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!(
                     "Serial · {} @ {} · {state}",
@@ -7335,7 +7343,7 @@ impl Workspace {
                         || "Remote shell exited".into(),
                         |code| format!("Remote shell exited ({code})"),
                     ),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("SSH · {} · {status}", ssh.label());
                 if let Some(notice) = session_state.session.logfile_notice() {
@@ -7358,7 +7366,9 @@ impl Workspace {
                         || "Shell exited".into(),
                         |code| format!("Shell exited ({code})"),
                     ),
-                    Status::Error(error) => format!("Shell error ({error})"),
+                    Status::Error(error) | Status::SshTransportLost(error) => {
+                        format!("Shell error ({error})")
+                    }
                 }
             };
             let label = if focus { format!("● {state}") } else { state };
@@ -7425,7 +7435,10 @@ impl Workspace {
                                 .on_press(Message::SerialBreak(id, session_id)),
                         );
                     }
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_) => {
+                    Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_) => {
                         controls = controls.push(
                             button("Connect…")
                                 .style(button::text)
@@ -7438,7 +7451,10 @@ impl Workspace {
             if let Some(ibm) = &frame.ibm
                 && matches!(
                     frame.status,
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                    Status::Disconnected
+                        | Status::Exited(_)
+                        | Status::Error(_)
+                        | Status::SshTransportLost(_)
                 )
             {
                 controls = controls.push(
@@ -7450,7 +7466,10 @@ impl Workspace {
             if session_state.ssh.is_some()
                 && matches!(
                     frame.status,
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                    Status::Disconnected
+                        | Status::Exited(_)
+                        | Status::Error(_)
+                        | Status::SshTransportLost(_)
                 )
             {
                 controls = controls.push(button("Connect…").style(button::text).on_press(

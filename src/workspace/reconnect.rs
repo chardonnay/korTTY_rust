@@ -325,7 +325,9 @@ impl Workspace {
             }
             Status::Running => teamwork_failure,
             Status::Exited(_) if next.saved_local.is_some() => None,
-            Status::Error(error) => Some(format!("Could not reconnect ({error})")),
+            Status::Error(error) | Status::SshTransportLost(error) => {
+                Some(format!("Could not reconnect ({error})"))
+            }
             _ => Some("The new connection closed before it was ready.".into()),
         };
         if let Some(failure) = failure {
