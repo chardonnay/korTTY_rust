@@ -535,7 +535,7 @@ impl Workspace {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl Workspace {
     pub(super) fn wait_for_test_reconnect(&mut self, candidate: SessionId) {
         let _ = self.complete_test_reconnect(candidate);

@@ -1,295 +1,25 @@
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt, executor::block_on};
 use iced_runtime::{Action, task};
 
 use crate::connection_store::{Auth, SavedLogin};
-use crate::ssh_test_fixture::TempDirectory;
 use crate::ssh_worker::OpenSshFixture;
 use crate::workspace::reconnect::ReconnectTarget;
 
+use super::native_wire::{
+    catalog, enter_teamwork_key, finish_wire_attempt, fixture_profile, wait_for_output,
+};
 use super::*;
 
 mod quick_temporary_key;
 
-const HOME_MARKER: &str = "KORTTY_ISOLATION_RECONNECT_TEST_HOME";
 const TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_reconnect_keeps_saved_and_teamwork_isolation";
 const PROJECT_TEMPORARY_KEY_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_project_reconnect_checks_saved_temporary_key";
 const REPLACEMENT_KEY_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_saved_key_editor_paste_reaches_isolated_reconnect";
 const REQUIRED_JOURNAL_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_incognito_terminal_enforces_masked_journal";
-const AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_the_same_pane";
-const QUICK_AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_quick_connect";
-const TEAMWORK_AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_isolation_reconnect::openssh_transport_loss_reconnects_teamwork";
-
-fn fixture_profile(test: &str) -> Option<PathBuf> {
-    let Some(home) = std::env::var_os(HOME_MARKER).map(PathBuf::from) else {
-        let scratch = TempDirectory::new("isolation-reconnect-home");
-        let home = scratch.0.canonicalize().unwrap();
-        let run = Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "--exact", test, "--nocapture"])
-            .env(HOME_MARKER, &home)
-            .env("HOME", &home)
-            .env("XDG_CONFIG_HOME", &home)
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&run.stdout);
-        assert!(
-            run.status.success() && stdout.contains("1 passed"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-        return None;
-    };
-    let root = crate::profile::root().unwrap();
-    assert!(
-        home.file_name().is_some_and(|name| name
-            .to_string_lossy()
-            .starts_with("kortty-isolation-reconnect-home-"))
-            && root.starts_with(&home)
-            && !root.exists(),
-        "reconnect fixture requires a fresh private profile"
-    );
-    Some(root)
-}
-
-#[test]
-#[ignore = "requires an isolated local OpenSSH daemon"]
-fn openssh_transport_loss_reconnects_the_same_pane() {
-    transport_loss(AUTO_RECONNECT_TEST, ReconnectOrigin::Saved);
-}
-
-#[test]
-#[ignore = "requires an isolated local OpenSSH daemon"]
-fn openssh_transport_loss_reconnects_quick_connect() {
-    transport_loss(QUICK_AUTO_RECONNECT_TEST, ReconnectOrigin::Quick);
-}
-
-#[test]
-#[ignore = "requires OpenSSH and KORTTY_SSH_TEST_EXE pointing to the built app"]
-fn openssh_transport_loss_reconnects_teamwork() {
-    transport_loss(TEAMWORK_AUTO_RECONNECT_TEST, ReconnectOrigin::Teamwork);
-}
-
-#[derive(Clone, Copy)]
-enum ReconnectOrigin {
-    Saved,
-    Quick,
-    Teamwork,
-}
-
-fn transport_loss(test: &str, origin: ReconnectOrigin) {
-    use std::net::{Shutdown, TcpListener, TcpStream};
-    use std::sync::mpsc;
-
-    let Some(root) = fixture_profile(test) else {
-        return;
-    };
-    let peer = OpenSshFixture::new();
-    let client = peer.directory().join("client");
-    let mut endpoint = peer.request(client.clone()).target.endpoint;
-    let upstream = (endpoint.host.clone(), endpoint.port);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    endpoint.port = listener.local_addr().unwrap().port();
-    crate::private_files::Directory::open(&root, true).unwrap();
-    let host = Endpoint::new(&endpoint.host, endpoint.port).unwrap();
-    let host_key = fs::read_to_string(peer.directory().join("host.pub")).unwrap();
-    let host_key = HostKey::from_openssh(host_key.trim()).unwrap();
-    trust_store().unwrap().remember(&host, &host_key).unwrap();
-
-    let connection = Connection {
-        id: 0,
-        name: "Transport loss fixture".into(),
-        tag: String::new(),
-        login: SavedLogin {
-            preferences: Default::default(),
-            endpoint: endpoint.clone(),
-            auth: Auth::KeyFile {
-                path: client.clone(),
-                passphrase: None,
-            },
-            keyboard_interactive: false,
-        },
-        jump: None,
-        emulation: PROFILE.term_name().into(),
-        tunnels: Vec::new(),
-        incognito: false,
-        isolation: IsolationLevel::None,
-        inherit_isolation: true,
-        startup: Default::default(),
-        logging: Default::default(),
-        terminal_effect: None,
-        command_timestamps: None,
-        tab_color: None,
-        paste_warning: None,
-        window_geometry: None,
-        terminal: Default::default(),
-    };
-    let relay = || {
-        let listener = listener.try_clone().unwrap();
-        let upstream = upstream.clone();
-        let (ready, sockets) = mpsc::sync_channel(1);
-        let worker = thread::spawn(move || {
-            listener.set_nonblocking(true).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(8);
-            let client = loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "terminal did not dial");
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(error) => panic!("relay accept: {error}"),
-                }
-            };
-            client.set_nonblocking(false).unwrap();
-            let server = TcpStream::connect(upstream).unwrap();
-            ready
-                .send((client.try_clone().unwrap(), server.try_clone().unwrap()))
-                .unwrap();
-            thread::scope(|scope| {
-                let mut client_read = client.try_clone().unwrap();
-                let mut server_write = server.try_clone().unwrap();
-                scope.spawn(move || {
-                    let _ = io::copy(&mut client_read, &mut server_write);
-                    let _ = server_write.shutdown(Shutdown::Both);
-                });
-                let mut server = server;
-                let mut client = client;
-                let _ = io::copy(&mut server, &mut client);
-                let _ = client.shutdown(Shutdown::Both);
-            });
-        });
-        (worker, sockets)
-    };
-    let fixture_shell = peer.directory().join("automatic-reconnect-shell");
-    fs::write(
-        &fixture_shell,
-        "printf 'automatic-reconnect-ready\\n'\nIFS= read -r line\n",
-    )
-    .unwrap();
-    let shell = fixture_shell.to_str().unwrap().replace('\'', "'\\''");
-    let force_shell = format!("PermitUserRC no\nForceCommand /bin/sh '{shell}'\n");
-    let mut workspace = Workspace::default();
-    let (owner, _) = workspace.open_window(false);
-    let first = peer.serve_with_extra("host", &force_shell);
-    let (first_relay, first_sockets) = relay();
-    let (launch, isolation) = match origin {
-        ReconnectOrigin::Saved => {
-            let mut store = Store::open(crate::profile::connections_path().unwrap()).unwrap();
-            let id = store.save(connection).unwrap();
-            let _ = workspace.show_saved_ssh(owner, store.get(id).unwrap().clone(), false);
-            (workspace.connect_ssh(owner), IsolationLevel::None)
-        }
-        ReconnectOrigin::Quick => {
-            let mut form = SshDialog::with_target(PROFILE, &endpoint, None);
-            for edit in [
-                LoginMessage::Authentication(ssh_dialog::Method::PrivateKey),
-                LoginMessage::KeyFile(client.to_str().unwrap().into()),
-            ] {
-                form.update(ssh_dialog::Message::Target(edit));
-            }
-            (
-                workspace.start_quick_ssh(owner, form, QuickLaunch::default()),
-                IsolationLevel::None,
-            )
-        }
-        ReconnectOrigin::Teamwork => {
-            let catalog = catalog(peer.directory(), &endpoint);
-            let path = crate::profile::connections_path().unwrap();
-            let mut store = Store::open(path.clone()).unwrap();
-            let folder = store.create_group(None, "Fixtures").unwrap();
-            store
-                .set_group_isolation(&folder, None, Some(IsolationLevel::Process))
-                .unwrap();
-            let selection = TeamworkSelection::new(catalog.entries().next().unwrap(), path);
-            workspace.set_teamwork_catalog_for_test(catalog);
-            let _ = workspace.show_teamwork_ssh(owner, selection, false);
-            enter_teamwork_key(&mut workspace, owner, &client);
-            (workspace.connect_ssh(owner), IsolationLevel::Process)
-        }
-    };
-    finish_wire_attempt(&mut workspace, owner, launch, isolation);
-    let tab = workspace.windows[&owner].tab().unwrap();
-    let tab_id = tab.id;
-    let pane = tab.focused;
-    let source = tab.focused_session().unwrap();
-    wait_for_output(
-        &workspace.sessions[&source].session,
-        "automatic-reconnect-ready",
-    );
-    let _ = workspace.update(WorkspaceMessage::SessionUpdate(source));
-    assert!(workspace.sessions[&source].ssh_reconnect_route.is_some());
-    let (client, server) = first_sockets.recv_timeout(Duration::from_secs(2)).unwrap();
-    client.shutdown(Shutdown::Both).unwrap();
-    server.shutdown(Shutdown::Both).unwrap();
-    first_relay.join().unwrap();
-    first.join().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !matches!(
-        workspace.sessions[&source].session.frame().status,
-        Status::SshTransportLost(_)
-    ) {
-        assert!(
-            Instant::now() < deadline,
-            "terminal did not report transport loss"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
-
-    let _ = workspace.update(WorkspaceMessage::SessionUpdate(source));
-    assert!(workspace.ssh_auto_retries.contains_key(&source));
-    let _ = workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(1));
-    assert!(workspace.pending_ssh(owner).is_none());
-    let second = peer.serve_with_extra("host", &force_shell);
-    let (second_relay, second_sockets) = relay();
-    let launch = workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(4));
-    assert!(workspace.ssh_background_dial(owner));
-    assert_eq!(
-        workspace.windows[&owner].tab().unwrap().grid.get(pane),
-        Some(&source)
-    );
-    finish_wire_attempt(&mut workspace, owner, launch, isolation);
-    if let Some(candidate) = workspace.pending_reconnects.keys().next().copied() {
-        workspace.wait_for_test_reconnect(candidate);
-    }
-    let tab = workspace.windows[&owner].tab().unwrap();
-    assert_eq!(tab.id, tab_id);
-    assert_eq!(tab.focused, pane);
-    let replacement = *tab.grid.get(pane).unwrap();
-    assert_ne!(replacement, source);
-    assert!(workspace.ssh_auto_retries.is_empty());
-    wait_for_output(
-        &workspace.sessions[&replacement].session,
-        "automatic-reconnect-ready",
-    );
-    let route = workspace.sessions[&replacement]
-        .ssh_reconnect_route
-        .as_ref()
-        .unwrap();
-    assert!(route.is_current(&workspace));
-    if matches!(origin, ReconnectOrigin::Teamwork) {
-        assert!(workspace.sessions[&replacement].teamwork_ssh.is_some());
-        workspace.set_teamwork_catalog_for_test(teamwork::Catalog::default());
-        let route = workspace.sessions[&replacement]
-            .ssh_reconnect_route
-            .as_ref()
-            .unwrap();
-        assert!(!route.is_current(&workspace));
-    }
-    let (client, server) = second_sockets.recv_timeout(Duration::from_secs(2)).unwrap();
-    let _ = client.shutdown(Shutdown::Both);
-    let _ = server.shutdown(Shutdown::Both);
-    workspace.stop_session(replacement);
-    for shutdown in std::mem::take(&mut workspace.pending_shutdown) {
-        let _ = shutdown.recv_blocking();
-    }
-    second_relay.join().unwrap();
-    second.join().unwrap();
-}
-
 #[test]
 #[ignore = "requires OpenSSH and KORTTY_SSH_TEST_EXE pointing to the built app"]
 fn openssh_reconnect_keeps_saved_and_teamwork_isolation() {
@@ -345,7 +75,7 @@ fn openssh_reconnect_keeps_saved_and_teamwork_isolation() {
         )
         .unwrap();
     let saved = store.get(id).unwrap().clone();
-    let catalog = catalog(peer.directory(), &endpoint);
+    let catalog = catalog(peer.directory(), &endpoint, None);
     let selection = TeamworkSelection::new(catalog.entries().next().unwrap(), path);
     let mut workspace = Workspace::default();
     workspace.set_teamwork_catalog_for_test(catalog);
@@ -367,7 +97,7 @@ fn openssh_reconnect_keeps_saved_and_teamwork_isolation() {
         };
         if shared {
             let _ = workspace.show_teamwork_ssh(owner, selection.clone(), false);
-            enter_teamwork_key(&mut workspace, owner, &client);
+            enter_teamwork_key(&mut workspace, owner, &client, false);
         } else {
             let _ = workspace.show_saved_ssh(owner, saved.clone(), false);
         }
@@ -395,7 +125,7 @@ fn openssh_reconnect_keeps_saved_and_teamwork_isolation() {
         let next = peer.serve_with_extra("host", &force_shell);
         let launch = workspace.start_ssh_reconnect(owner, target);
         let launch = if shared {
-            enter_teamwork_key(&mut workspace, owner, &client);
+            enter_teamwork_key(&mut workspace, owner, &client, false);
             workspace.connect_ssh(owner)
         } else {
             launch
@@ -999,97 +729,4 @@ fn restored_project_pane(
     workspace.add_tab(owner, source);
     let tab = workspace.windows[&owner].tab().unwrap().id;
     (owner, ReconnectTarget { tab, source })
-}
-
-fn catalog(directory: &Path, endpoint: &LoginTarget) -> teamwork::Catalog {
-    let path = directory.join("shared.xml");
-    fs::write(&path, format!(
-        r#"<connections schemaVersion="2"><connection id="shared-isolation-fixture">
-          <name>Shared isolation fixture</name><host>{}</host><port>{}</port><username>{}</username>
-          <group>Fixtures</group><terminalEmulationType>{}</terminalEmulationType><isolationMode>none</isolationMode>
-        </connection></connections>"#,
-        endpoint.host, endpoint.port, endpoint.username, PROFILE.term_name()
-    )).unwrap();
-    let settings = teamwork::Settings {
-        sources: vec![teamwork::Source {
-            location: path.to_str().unwrap().into(),
-            enabled: true,
-            kind: teamwork::SourceKind::File,
-            check_interval_minutes: teamwork::DEFAULT_CHECK_INTERVAL_MINUTES,
-        }],
-        ..Default::default()
-    };
-    teamwork::Catalog::default().refreshed(&settings.active_sources(true, &[]).unwrap())
-}
-
-fn enter_teamwork_key(workspace: &mut Workspace, owner: window::Id, client: &Path) {
-    let key = workspace.guarded_ssh_form_key(owner);
-    assert!(matches!(
-        key,
-        Some(FormKey::Teamwork(_) | FormKey::Reconnect(_))
-    ));
-    for edit in [
-        LoginMessage::Authentication(ssh_dialog::Method::PrivateKey),
-        LoginMessage::KeyFile(client.to_str().unwrap().into()),
-    ] {
-        let _ = workspace.update_ssh(form_message(owner, key, ssh_dialog::Message::Target(edit)));
-    }
-}
-
-fn finish_wire_attempt(
-    workspace: &mut Workspace,
-    owner: window::Id,
-    dial: Task<WorkspaceMessage>,
-    level: IsolationLevel,
-) {
-    let Stage::Dialing { target, .. } =
-        &workspace.pending_ssh(owner).expect("expected login").stage
-    else {
-        panic!(
-            "expected a wire dial at {level}: {:?}",
-            workspace.windows[&owner].notice
-        );
-    };
-    assert_eq!(target.isolation, level);
-    let mut actions = task::into_stream(dial).unwrap();
-    let Some(Action::Output(WorkspaceMessage::Ssh(Message::Dialed(window, id, response)))) =
-        block_on(actions.next())
-    else {
-        panic!("expected a native dial response");
-    };
-    assert_eq!(window, owner);
-    {
-        let result = response.0.lock().unwrap();
-        match result.as_ref().unwrap() {
-            Ok(connection) => assert_eq!(
-                matches!(connection, Connected::Worker(_)),
-                level >= IsolationLevel::Process
-            ),
-            Err(error) => panic!("native SSH dial failed: {error}"),
-        }
-    }
-    let _ = workspace.update_ssh(Message::Dialed(window, id, response));
-}
-
-fn wait_for_output(session: &Session, marker: &str) {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        let frame = session.frame();
-        if frame
-            .screen
-            .cells
-            .iter()
-            .map(|cell| cell.text.as_str())
-            .collect::<String>()
-            .contains(marker)
-        {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no marker from live SSH session: {:?}",
-            frame.status
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
 }

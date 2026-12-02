@@ -103,6 +103,8 @@ fn ssh_tab_focus_routes_to_shell_and_standalone_sftp_login_forms() {
 mod native_isolation_reconnect;
 #[cfg(unix)]
 mod native_registered_key;
+mod native_transport_loss;
+mod native_wire;
 
 const PROFILE: TerminalProfile = TerminalProfile::Vt220;
 const FONT: u8 = 17;
