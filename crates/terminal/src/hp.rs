@@ -94,13 +94,13 @@ struct Csi {
 }
 
 impl Csi {
-    fn push(&mut self) -> bool {
-        let Some(slot) = self.values.get_mut(self.count) else {
-            return false;
-        };
-        *slot = self.current.take().unwrap_or(0);
-        self.count += 1;
-        true
+    fn push(&mut self) {
+        let value = self.current.take().unwrap_or(0);
+        // The HP 700/92 consumes excess ANSI parameters without retaining them.
+        if let Some(slot) = self.values.get_mut(self.count) {
+            *slot = value;
+            self.count += 1;
+        }
     }
 }
 
@@ -589,8 +589,14 @@ impl Hp {
                 append_digit(&mut csi.current, byte);
                 self.state = State::Csi(csi);
             }
-            b';' if self.ansi && csi.push() => self.state = State::Csi(csi),
-            0x40..=0x7e if csi.push() => self.csi_command(model, &csi, byte),
+            b';' if self.ansi => {
+                csi.push();
+                self.state = State::Csi(csi);
+            }
+            0x40..=0x7e => {
+                csi.push();
+                self.csi_command(model, &csi, byte);
+            }
             0x20..=0x3f => self.state = State::DiscardCsi,
             _ => {}
         }

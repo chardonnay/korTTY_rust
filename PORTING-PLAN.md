@@ -52,6 +52,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, visible Windows ANSI resize, `1602474bb8e9` | A standard-user, interactive ARM64 window verified the host resize, native viewport recalculation and the new pane cap in one SSH session. The rendered smaller grid and the peer's text-grid and pixel measurements were retained. [Visible Windows verification](PORTING-PARITY.md#december-2-windows-visible-ansi-resize) |
 | December 2, Fedora ARM64 portable release, `1602474bb8e9` | The native release build, archive contents, checksum, CLI protocol and dynamic dependency checks passed. The extracted app started on X11 and Wayland and passed the terminal bell sequence on both. [Fedora release verification](PORTING-PARITY.md#december-2-fedora-arm64-portable-package-and-terminal-bell) |
 | December 2, Keyboard Settings table | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 155 Settings tests and strict application Clippy. The Mac compared the Normal and Primer Light table layouts with the tagged Java captures. Fedora X11 and Wayland verified compact selection, recording and Save. [Keyboard table verification](PORTING-PARITY.md#december-2-keyboard-settings-table) |
+| December 2, HP 700/92 ANSI parameter limit | The ANSI parser executes the first 16 parameters and consumes the remainder, matching the pinned Java core. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 terminal tests and strict terminal Clippy. [HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters) |
 
 The common runtime code at `321899a7f1d0` passed functional workspace
 checks on Apple Silicon, Windows ARM64 and Fedora ARM64. The Fedora
@@ -8680,6 +8681,12 @@ first capture and failed the comparison. Apple Silicon and Windows ARM64
 passed all 298 Rust terminal tests and strict terminal Clippy with the fix.
 Workspace formatting and all 383 pinned Java core tests passed.
 [Verification summary](target/verification/20261130-hp70092-private-modes/verified-results.json) · [Failing baseline](target/verification/20261130-hp70092-private-modes/macos-baseline.log) · [Pinned capture](crates/terminal/tests/fixtures/hp/hp70092-private-modes.after.txt) · [Windows cleanup](target/verification/20261130-hp70092-private-modes/windows-cleanup.json)
+
+A follow-up verified the ANSI parameter limit with 16, 17 and 20
+parameters and with omitted values beyond the limit. The parser executes
+the retained prefix and consumes the tail. The fixture checks the bold and
+foreground attributes, the following reset and the cursor position reply.
+[HP ANSI parameter verification](PORTING-PARITY.md#december-2-hp-70092-ansi-parameters)
 
 #### Wyse and TeleVideo grid resize
 

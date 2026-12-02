@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.StringJoiner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Captures the pinned implementation for the Rust test fixtures. */
 class HpReferenceReplayTest {
@@ -56,6 +58,25 @@ class HpReferenceReplayTest {
             Files.writeString(expected, capture);
         }
         assertEquals(Files.readString(expected).replace("\r\n", "\n"), capture.toString());
+    }
+
+    @Test
+    void hp70092AnsiKeepsTheFirstSixteenParameters() throws IOException {
+        var fixtures = Path.of(System.getProperty("hp.reference.fixtures"));
+        for (String stream : Files.readAllLines(fixtures.resolve("hp70092-ansi-parameters.tsv"))) {
+            var fields = stream.split("\t", 2);
+            String label = fields[0];
+            String input = "\033)\033[" + fields[1] + "mA\033[0mB\033[6n";
+            var replay = replay(EmulationType.HP700_92, input);
+            var row = replay.buffer().getLine(0);
+            var first = row.getStyleAt(0);
+            assertEquals("AB", row.getText().stripTrailing(), label);
+            assertTrue(first.hasOption(TextStyle.Option.BOLD), label);
+            assertEquals(1, first.getForeground().getColorIndex(), label);
+            assertNull(first.getBackground(), label);
+            assertEquals(TextStyle.EMPTY, row.getStyleAt(1), label);
+            assertEquals("\033[1;3R", new String(replay.responses(), StandardCharsets.US_ASCII), label);
+        }
     }
 
     @Test

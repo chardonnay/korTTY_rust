@@ -119,6 +119,29 @@ fn hp70092_ansi_private_modes_use_the_first_parameter() {
 }
 
 #[test]
+fn hp70092_ansi_keeps_the_first_sixteen_parameters() {
+    let streams = include_str!("fixtures/hp/hp70092-ansi-parameters.tsv");
+    for stream in streams.lines() {
+        let (label, parameters) = stream.split_once('\t').unwrap();
+        let input = format!("\x1b)\x1b[{parameters}mA\x1b[0mB\x1b[6n");
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Hp70092);
+            for chunk in input.as_bytes().chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            let screen = terminal.snapshot();
+            let row = screen.row(0).unwrap();
+            assert_eq!(line(&screen, 0).trim_end(), "AB", "{label}");
+            assert!(row[0].style.bold, "{label}, chunk size {chunk_size}");
+            assert_eq!(row[0].style.foreground, Color::Indexed(1), "{label}");
+            assert_eq!(row[0].style.background, Color::Default, "{label}");
+            assert_eq!(row[1].style, Default::default(), "{label}");
+            assert_eq!(terminal.take_responses(), b"\x1b[1;3R", "{label}");
+        }
+    }
+}
+
+#[test]
 fn hp2392_memory_lock_limits_scrolling_and_unlock_resets_it() {
     let mut terminal = Terminal::with_profile(6, 4, TerminalProfile::Hp2392);
     feed(

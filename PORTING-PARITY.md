@@ -38966,3 +38966,20 @@ toolchain and passed all 155 focused Settings tests and strict
 application Clippy. The test binary took 25 minutes and 32 seconds to
 build. The interactive desktop check is tracked separately.
 [Windows checks](target/verification/keyboard-table-parity/windows.log) · [Verified source archive and patch](target/verification/keyboard-table-parity/windows-inputs.sha256)
+
+## December 2 HP 700/92 ANSI parameters
+
+The pinned SithTermFX `8b02de38b7c6` ANSI parser retains up to 16
+parameters and dispatches that prefix after consuming the remainder.
+Rust now follows the same behavior and keeps its 256-byte sequence limit.
+The old Rust parser failed at parameter 17. The shared fixture checks
+the first bold attribute and the indexed color at parameter 16, then
+checks the unaffected cell after reset and the exact `CSI 1;3 R` reply.
+It covers 16, 17 and 20 parameters and omitted parameters beyond the
+limit. Rust reads each stream whole, in seven-byte chunks and byte by byte.
+[Shared fixture](crates/terminal/tests/fixtures/hp/hp70092-ansi-parameters.tsv) · [Failing baseline](target/verification/hp-ansi-parameters/baseline.log)
+
+The pinned Java core passed 323 tests with the HP fixture class. Apple
+Silicon, Fedora ARM64 and Windows ARM64 each passed all 303 Rust terminal
+tests and strict Clippy for the terminal crate and its test targets.
+[Java core](target/verification/hp-ansi-parameters/java.log) · [Apple Silicon](target/verification/hp-ansi-parameters/macos.log) · [Fedora ARM64](target/verification/hp-ansi-parameters/fedora.log) · [Windows ARM64](target/verification/hp-ansi-parameters/windows.log)
