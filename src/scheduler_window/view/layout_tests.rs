@@ -224,10 +224,10 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
         let mut view = runtime.new_view();
         runtime.update_view(&mut view, Message::Page(Page::Action));
 
-        let keys = |view: &SchedulerView, focus, keys: &[Named]| {
+        let keys = |runtime: &SchedulerWindow, view: &SchedulerView, focus, keys: &[Named]| {
             let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
             let mut ui = UserInterface::build(
-                view.view(&runtime, true, true, None, false, Vec::new()),
+                view.view(runtime, true, true, None, false, Vec::new()),
                 Size::new(700.0, 440.0),
                 Cache::default(),
                 &mut renderer,
@@ -247,12 +247,12 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
             actions.pop().unwrap()
         };
         let pins = || vec!["fixture.example SHA256:fixture".into()];
-        let open = |view: &mut SchedulerView| {
+        let open = |runtime: &mut SchedulerWindow, view: &mut SchedulerView| {
             if folder {
                 let pending = runtime.begin_sync_review(view).unwrap();
                 let review = view.transfer_review_id().unwrap();
                 assert!(matches!(
-                    keys(view, view.focus_transfer_review(), &[Named::Enter]),
+                    keys(runtime, view, view.focus_transfer_review(), &[Named::Enter]),
                     Message::TransferReviewDecision(id, false) if id == review
                 ));
                 runtime.update_view(view, Message::TransferReviewDecision(review.clone(), true));
@@ -289,15 +289,16 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
             }
         };
 
-        open(&mut view);
+        open(&mut runtime, &mut view);
         let first = view.transfer_review_id().unwrap();
         let initial_focus = view.focus_transfer_review();
-        let cancel_with_enter = keys(&view, initial_focus, &[Named::Enter]);
+        let cancel_with_enter = keys(&runtime, &view, initial_focus, &[Named::Enter]);
         assert!(matches!(
             cancel_with_enter,
             Message::TransferReviewDecision(ref review, false) if review == &first
         ));
         let stale_approval = keys(
+            &runtime,
             &view,
             view.focus_transfer_review(),
             &[Named::Tab, Named::Enter],
@@ -306,7 +307,12 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
             stale_approval,
             Message::TransferReviewDecision(ref review, true) if review == &first
         ));
-        let cancel = keys(&view, view.focus_transfer_review(), &[Named::Escape]);
+        let cancel = keys(
+            &runtime,
+            &view,
+            view.focus_transfer_review(),
+            &[Named::Escape],
+        );
         assert!(matches!(
             cancel,
             Message::TransferReviewDecision(ref review, false) if review == &first
@@ -315,6 +321,7 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
         assert!(view.transfer_review_id().is_none());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         let reopen = keys(
+            &runtime,
             &view,
             view.focus_after_transfer_review(Some(first)),
             &[Named::Enter],
@@ -324,12 +331,13 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
             (false, Message::ReviewPrivileged) | (true, Message::ReviewSync)
         ));
 
-        open(&mut view);
+        open(&mut runtime, &mut view);
         let current = view.transfer_review_id().unwrap();
         runtime.update_view(&mut view, stale_approval);
         runtime.update_view(&mut view, cancel_with_enter);
         assert_eq!(view.transfer_review_id(), Some(current.clone()));
         let approval = keys(
+            &runtime,
             &view,
             view.focus_transfer_review(),
             &[Named::Tab, Named::Space],
@@ -342,6 +350,7 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
         assert!(view.transfer_review_id().is_none());
         assert_eq!(std::fs::read(&path).unwrap(), original);
         let reopen = keys(
+            &runtime,
             &view,
             view.focus_after_transfer_review(Some(current)),
             &[Named::Enter],
