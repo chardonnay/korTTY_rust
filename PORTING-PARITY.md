@@ -38715,8 +38715,9 @@ and test images were removed.
 [Hosted macOS record](target/verification/scheduler-hosted-ownership/mac-bundle-status.json) · [Fedora cleanup](target/verification/scheduler-hosted-ownership/fedora-cleanup.log)
 
 The compact Journal row clipped the ends of the status and summary. The
-saved entry retained the complete successful outcome and detail. Journal
-column sizing remains a compact-layout acceptance item.
+saved entry retained the complete successful outcome and detail. The
+[compact Journal follow-up](#compact-scheduler-journal-columns-and-retained-details)
+verifies the revised presentation.
 
 ### Windows ARM64 workspace after named ownership
 
@@ -38729,3 +38730,30 @@ filtered out. It includes the grouped ownership and policy regressions
 and the isolated Journal CLI fixture. The private test directories,
 Cargo development outputs and scheduled task were removed.
 [Windows workspace record](target/verification/scheduler-hosted-ownership/verified-results.json)
+
+### Compact Scheduler Journal columns and retained details
+
+The Journal now reserves room for the status and linked journal columns.
+It gives the summary half of the flexible width. Selecting an ordinary
+retained run exposes its complete summary at the top of the scrollable
+detail pane. Long words can break to fit the pane. Structured Swarm reports
+keep their existing detail presentation.
+
+The Apple Silicon desktop verified `7d3dfe0` in an 830 × 590 hosted
+workspace and a 700 × 512 detached Scheduler. The hosted row displayed
+`Successful` and `Remote ownership changed` in full. The narrower detached
+list also displayed the complete status, and selecting its row displayed
+the full summary in the detail pane. Both layouts wrapped a longer
+summary and scrolled to its final receipt. Status sorting in the hosted
+tab and summary sorting in the detached window reordered the rows.
+Reading and sorting preserved the journal bytes.
+[Hosted result](target/verification/scheduler-journal-columns/hosted/mac-bundle-status.json) · [Detached result](target/verification/scheduler-journal-columns/detached/mac-bundle-status.json)
+
+Apple Silicon and Windows ARM64 each passed ten focused search, sort,
+selection, detail and divider tests with zero failures. Windows used
+the native MSVC ARM64 toolchain with a standard token. The Mac passed
+formatting and strict application Clippy. Both temporary Mac profiles,
+the Windows task and private directory, and the development build
+outputs were removed. The Windows and Fedora desktop layouts remain to
+be verified.
+[Cross-platform test record](target/verification/scheduler-journal-columns/verified-results.json)
