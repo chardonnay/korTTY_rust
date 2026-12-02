@@ -39155,3 +39155,25 @@ shortcut. The layout regression verifies a usable vertical viewport and
 horizontal movement at 160%. The runners removed their private test
 directories and development builds.
 [Apple Silicon Settings and Clippy](target/verification/keyboard-column-widths/macos.log) · [Apple Silicon shortcuts](target/verification/keyboard-column-widths/macos-keyboard-final.log) · [Fedora ARM64 checks](target/verification/keyboard-column-widths/fedora.log) · [Windows ARM64 checks](target/verification/keyboard-column-widths/windows.log)
+
+## December 2 global SSH connection retries
+
+The Terminal page exposes Retry SSH connections. The saved switch
+chooses between the connection's TCP attempt count and one attempt.
+It preserves the timeout and keepalive for both direct and isolated
+terminal launches. Older native settings default to enabled. Java backup
+restore adopts an unambiguous `connectionRetriesEnabled` value when
+the native field is unset.
+[Terminal settings](src/workspace/settings_window.rs) · [SSH launch](src/workspace/ssh_access.rs) · [Java adoption](src/workspace/backup_data/terminal_defaults.rs)
+
+The Apple Silicon desktop found the switch using Settings search,
+changed it with Space and saved it. The unchecked control matched
+after a fresh launch. Cancel then discarded a change back to enabled.
+Both application processes and the private profile were removed.
+[Search result](target/verification/ssh-connection-retries/macos-retry-search.png) · [Saved state after restart](target/verification/ssh-connection-retries/macos-retry-after-restart.png) · [Native result](target/verification/ssh-connection-retries/macos-native.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 156 Settings
+tests, six Java terminal-default restore tests, two TCP tests and strict
+application Clippy on the source tree from `1a765b7`. The runners removed
+their development builds and private test directories.
+[Verification record](target/verification/ssh-connection-retries/verified.json) · [Apple Silicon](target/verification/ssh-connection-retries/macos.log) · [Fedora ARM64](target/verification/ssh-connection-retries/fedora.log) · [Windows ARM64](target/verification/ssh-connection-retries/windows.log)
