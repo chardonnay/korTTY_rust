@@ -63,6 +63,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, automatic SSH reconnect, `4b166aa` | All three platforms passed 198 focused tests and strict application Clippy. The live OpenSSH test on Apple Silicon and Fedora ARM64 preserved the original tab, pane and focus. Fedora and Windows ARM64 also passed seven and four existing reconnect tests, respectively. [Automatic reconnect verification](PORTING-PARITY.md#december-2-automatic-ssh-reconnect) |
 | December 2, Quick Connect and Teamwork SSH reconnect, `7033163` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 123 focused tests and strict application Clippy. Three live OpenSSH cases on Apple Silicon and Fedora ARM64 preserved the original tab, pane and focus. The Java XML reader now preserves the legacy retry and timeout defaults. [SSH route verification](PORTING-PARITY.md#december-2-quick-connect-and-teamwork-ssh-reconnect) |
 | December 2, forwarded SSH transport loss, `6eadef3` | Windows ARM64, Fedora ARM64 and Apple Silicon each restored saved, Quick Connect and Teamwork sessions after a real TCP cut on a two-hop OpenSSH route. Each case kept the original tab, pane and focus. [Forwarded loss verification](PORTING-PARITY.md#december-2-forwarded-ssh-transport-loss) |
+| December 2, SSH reconnect credential and catalog checks, `199af24` and `a684a31` | Apple Silicon, Fedora ARM64 and Windows ARM64 verified two separately encrypted keys with Vault-backed passphrases, the locked-Vault stop, explicit sign-in with one-off passphrases and rejection of an authenticated Teamwork replacement after catalog removal. [Credential and catalog verification](PORTING-PARITY.md#december-2-ssh-reconnect-credential-and-catalog-checks) |
 
 The common runtime code at `321899a7f1d0` passed functional workspace
 checks on Apple Silicon, Windows ARM64 and Fedora ARM64. The Fedora
@@ -7311,11 +7312,13 @@ backup restore fills an unset native preference.
 
 Native Windows ARM64, Fedora ARM64 and Apple Silicon verified live
 transport loss and recovery through a pinned OpenSSH jump with separate
-key files. Exercise Vault-backed routes, fresh interactive sign-in
-after loss, and changes to Teamwork definitions while a replacement
-dial is pending.
+key files. The same platforms verified Vault-backed key passphrases,
+the locked-Vault stop, fresh passphrase entry and Teamwork catalog
+removal between authentication and pane replacement. Verify Vault-backed
+passwords and fresh server keyboard-interactive challenges after loss.
 [Quick Connect and Teamwork verification](PORTING-PARITY.md#december-2-quick-connect-and-teamwork-ssh-reconnect)
 [Forwarded loss verification](PORTING-PARITY.md#december-2-forwarded-ssh-transport-loss)
+[Credential and catalog verification](PORTING-PARITY.md#december-2-ssh-reconnect-credential-and-catalog-checks)
 [Java Settings controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1225-L1230) · [Java attempt selection](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalView.java#L8385-L8402) · [Java reconnect lifecycle](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/TerminalTab.java#L1392-L1459) · [Rust retry loop](src/ssh_worker/connect.rs) · [Rust reconnect routes](src/workspace/ssh_access/reconnect.rs)
 
 `lastQuickConnectTimeout` and `lastQuickConnectRetries` are serialized

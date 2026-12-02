@@ -39295,3 +39295,40 @@ verification passed. Fedora reused its successfully built native test
 executable to run both live test groups before stopping a redundant
 rebuild.
 [Verification record](target/verification/ssh-jump-loss/verified.json) · [Windows ARM64](target/verification/ssh-jump-loss/windows.log) · [Fedora ARM64](target/verification/ssh-jump-loss/fedora-live.log) · [Apple Silicon](target/verification/ssh-jump-loss/mac-live.log)
+
+## December 2 SSH reconnect credential and catalog checks
+
+The two-hop fixture encrypts each client key with a different
+passphrase and stores separate references in a disposable Vault.
+A saved route automatically reconnects while the Vault is unlocked.
+Locking the Vault before the retry stops that attempt and keeps the
+original pane disconnected. Unlocking alone leaves the pane in that
+state. The operator's Reconnect action then establishes a new session
+in the same pane.
+
+Quick Connect with manually entered key passphrases stays disconnected
+after loss until the operator opens Reconnect and re-enters both
+passphrases. For Teamwork, the test removes the catalog entry after
+the replacement authenticates and before the pane adopts it. The
+replacement closes and the previous pane retains its position and focus.
+[Credential and catalog fixture](src/workspace/ssh_access/tests/native_transport_loss.rs)
+
+The Windows harness consumes protected keys prepared on the Unix
+fixture host. The first Windows run reached the test but the
+Windows OpenSSH key generator rejected the ACL of a temporary key
+file. Preparing the disposable keys with `reconnect_peer.py
+--prepare-client-keys` lets the native Windows test exercise Vault
+and SSH with the same authorized public keys. The fixture preparation
+check decrypted the two protected files and matched each derived
+public key to the corresponding authorized key.
+[Key preparation](target/verification/ssh-reconnect-auth/fixture-preparation.log)
+
+Apple Silicon and Fedora ARM64 each passed five automatic-reconnect
+tests and five live tests on `199af24`. Native Windows ARM64 passed
+five automatic-reconnect tests and two live tests on `a684a31`. The two
+Windows tests cover all forwarded and credential scenarios. The Windows
+rerun reused the previously built native SSH worker after comparing its
+SHA-256 before and after transfer. Strict application Clippy passed on
+all three platforms. The private Vaults, keys, peer processes and build
+directories were removed.
+[Apple Silicon](target/verification/ssh-reconnect-auth/mac-live.log) · [Fedora ARM64](target/verification/ssh-reconnect-auth/fedora.log) · [Windows ARM64](target/verification/ssh-reconnect-auth/windows-final.log) · [Verification record](target/verification/ssh-reconnect-auth/verified.json)
