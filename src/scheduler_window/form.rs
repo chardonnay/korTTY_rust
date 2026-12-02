@@ -209,6 +209,7 @@ pub(super) struct Draft {
     pub(super) journal_detail: JournalDetail,
     pub(super) automation_journal: super::automation_journal::Draft,
     pub(super) desktop_notices: super::notifications::Settings,
+    pub(super) notification_stamp: Arc<()>,
     pub(super) webhook_targets: Vec<super::webhooks::Target>,
     pub(super) sudo: SudoMode,
     from: String,
@@ -318,6 +319,7 @@ impl Default for Draft {
             journal_detail: JournalDetail::LimitedRedacted,
             automation_journal: super::automation_journal::Draft::from_options(None),
             desktop_notices: super::notifications::Settings::default(),
+            notification_stamp: Arc::new(()),
             webhook_targets: Vec::new(),
             sudo: SudoMode::Disabled,
             from: String::new(),
@@ -3747,10 +3749,17 @@ impl Draft {
                 .then(|| self.automation_journal_view(automation_journal, summary_profiles)),
             form_row(
                 "Outcome notifications",
-                self.desktop_notices.view(!self.webhook_targets.is_empty()),
+                self.desktop_notices
+                    .view(scope, !self.webhook_targets.is_empty(), |edit| {
+                        self.notification_edit(edit)
+                    }),
             ),
-            (!self.has_unresolved_imported_ai())
-                .then(|| { form_row("Webhooks", self.webhook_view(sources.webhook_choices)) }),
+            (!self.has_unresolved_imported_ai()).then(|| {
+                form_row(
+                    "Webhooks",
+                    self.webhook_view(scope, sources.webhook_choices),
+                )
+            }),
         ]
         .spacing(8)
         .padding(8)
@@ -3784,66 +3793,96 @@ impl Draft {
         )
     }
 
-    fn webhook_view<'a>(&'a self, choices: &'a [super::webhooks::Choice]) -> Element<'a, Message> {
-        use super::webhooks::{Format, MAX_TARGETS};
-        use kortty_vault::WebhookFormat;
+    fn notification_edit(&self, edit: super::notifications::Edit) -> Message {
+        Message::Notification(self.notification_stamp.clone(), edit)
+    }
+
+    pub(super) fn can_add_webhook(&self, choice: &super::webhooks::Choice) -> bool {
+        choice.settings.enabled
+            && self.webhook_targets.len() < super::webhooks::MAX_TARGETS
+            && self
+                .webhook_targets
+                .iter()
+                .all(|target| target.credential != choice.id)
+    }
+
+    fn webhook_view<'a>(
+        &'a self,
+        scope: &Id,
+        choices: &'a [super::webhooks::Choice],
+    ) -> Element<'a, Message> {
+        use super::notifications::{Control, Edit};
+        use super::webhooks::Format;
+        use crate::workspace::dialog_design::keyboard_table;
 
         let mut targets = column![text(
             "Send selected outcomes by HTTPS. Each vault destination has its own format, enabled state and summary preference."
         ).size(12)]
         .spacing(6);
-        for (index, target) in self.webhook_targets.iter().enumerate() {
-            let choice = choices.iter().find(|choice| choice.id == target.credential);
+        for target in &self.webhook_targets {
+            let id = target.credential.as_str();
+            let choice = choices.iter().find(|choice| choice.id == id);
             let name = choice.map_or("Locked or missing destination", |choice| {
                 choice.label.as_str()
             });
-            let settings = choice.map(|choice| choice.settings);
-            let format: Element<'_, Message> = match settings {
-                Some(settings)
-                    if settings.enabled && settings.format == WebhookFormat::JobDefault =>
-                {
+            let format: Element<'_, Message> = match choice {
+                Some(choice) if choice.uses_job_format() => {
                     pick_list(Format::ALL, Some(target.format), move |format| {
-                        Message::WebhookFormat(index, format)
+                        self.notification_edit(Edit::Format(id.to_owned(), format))
                     })
+                    .keyboard_navigation(Control::Format(id).focus(scope))
                     .into()
                 }
-                Some(settings) if !settings.enabled => text("Disabled in vault").size(12).into(),
-                Some(settings) => text(settings.format.to_string()).size(12).into(),
+                Some(choice) if !choice.settings.enabled => {
+                    text("Disabled in vault").size(12).into()
+                }
+                Some(choice) => text(choice.settings.format.to_string()).size(12).into(),
                 None => text(target.format.to_string()).size(12).into(),
             };
+            let remove = self.notification_edit(Edit::Remove(id.to_owned()));
             targets = targets.push(
-                row![
-                    text(name).width(Length::Fill),
-                    format,
-                    button("Remove").on_press(Message::RemoveWebhook(index)),
+                column![
+                    text(name).wrapping(text::Wrapping::WordOrGlyph),
+                    row![
+                        format,
+                        keyboard_table::action_with_id(
+                            button("Remove").on_press(remove.clone()).into(),
+                            Some(remove),
+                            true,
+                            Some(Control::Remove(id).focus(scope)),
+                        ),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .wrap(),
                 ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
+                .spacing(4),
             );
         }
         let available: Vec<_> = choices
             .iter()
-            .filter(|choice| {
-                choice.settings.enabled
-                    && self
-                        .webhook_targets
-                        .iter()
-                        .all(|target| target.credential != choice.id)
-            })
+            .filter(|choice| self.can_add_webhook(choice))
             .cloned()
             .collect();
-        if self.webhook_targets.len() < MAX_TARGETS && !available.is_empty() {
+        if !available.is_empty() {
             targets = targets.push(
-                pick_list(
-                    available,
-                    None::<super::webhooks::Choice>,
-                    Message::AddWebhook,
-                )
-                .placeholder("Add webhook destination"),
+                pick_list(available, None::<super::webhooks::Choice>, |choice| {
+                    self.notification_edit(Edit::Add(choice.id))
+                })
+                .placeholder("Add webhook destination")
+                .width(Length::Fill)
+                .keyboard_navigation(Control::Add.focus(scope)),
             );
         }
         targets
-            .push(button("Open credential vault").on_press(Message::OpenCredentialVault))
+            .push(keyboard_table::action_with_id(
+                button("Open credential vault")
+                    .on_press(Message::OpenCredentialVault)
+                    .into(),
+                Some(Message::OpenCredentialVault),
+                true,
+                Some(Control::Vault.focus(scope)),
+            ))
             .into()
     }
 

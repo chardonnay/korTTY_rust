@@ -1066,6 +1066,19 @@ impl Workspace {
                     .or_else(|| self.hosted_tool_owner(id));
                 return owner.map_or_else(Task::none, |owner| self.show_vault(owner));
             }
+            scheduler_window::Message::Notification(draft, edit) => {
+                self.refresh_scheduler_credentials();
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_ref()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .edit_notifications(view, &draft, edit)
+                    .map(move |message| Message::Scheduler(id, message));
+            }
             scheduler_window::Message::Close => {
                 return if self.is_scheduler_window(id) {
                     self.close_window(id)

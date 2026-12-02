@@ -1,12 +1,16 @@
 //! Per-job desktop notices derived from committed run records.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::Element;
-use iced::widget::{checkbox, column, row};
+use iced::widget::{Id, checkbox, column, row};
+use iced::{Element, Task};
 use kortty_jobs::{JobId, RunOutcome, RunRecord, RunTrigger};
 use serde::{Deserialize, Serialize};
+
+use super::{Message, Page, SchedulerView, SchedulerWindow, webhooks};
+use crate::workspace::dialog_design::keyboard_table;
 
 const COOLDOWN: Duration = Duration::from_secs(60);
 const MAX_PENDING: usize = 128;
@@ -23,6 +27,72 @@ pub(crate) struct Settings {
     recovered: bool,
     success: bool,
     cancelled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Field {
+    Desktop,
+    Failed,
+    Blocked,
+    Recovered,
+    Success,
+    Cancelled,
+}
+
+impl Field {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "Show desktop notifications",
+            Self::Failed => "Failed",
+            Self::Blocked => "Blocked",
+            Self::Recovered => "Recovered",
+            Self::Success => "Successful",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+
+    fn value(self, settings: &mut Settings) -> &mut bool {
+        match self {
+            Self::Desktop => &mut settings.desktop,
+            Self::Failed => &mut settings.failed,
+            Self::Blocked => &mut settings.blocked,
+            Self::Recovered => &mut settings.recovered,
+            Self::Success => &mut settings.success,
+            Self::Cancelled => &mut settings.cancelled,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Edit {
+    Setting(Field, bool),
+    Add(String),
+    Format(String, webhooks::Format),
+    Remove(String),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Control<'a> {
+    Setting(Field),
+    Add,
+    Format(&'a str),
+    Remove(&'a str),
+    Vault,
+}
+
+impl Control<'_> {
+    pub(super) fn focus(self, scope: &Id) -> Id {
+        let (control, detail) = match self {
+            Self::Setting(field) => ("outcome", field.label()),
+            Self::Add => ("add", ""),
+            Self::Format(id) => ("format", id),
+            Self::Remove(id) => ("remove", id),
+            Self::Vault => ("vault", ""),
+        };
+        Id::from(format!(
+            "{scope:?}/scheduler-notification/{control}/{detail}"
+        ))
+    }
 }
 
 impl Default for Settings {
@@ -56,37 +126,151 @@ impl Settings {
         }
     }
 
-    pub(super) fn view(self, has_webhooks: bool) -> Element<'static, super::Message> {
-        use super::Message::DesktopNotices;
+    fn field_enabled(self, field: Field, has_webhooks: bool) -> bool {
+        field == Field::Desktop || self.desktop || has_webhooks
+    }
 
-        let option = |label, checked, updated: fn(&mut Self, bool)| {
-            checkbox(checked).label(label).on_toggle_maybe(
-                (self.desktop || has_webhooks).then_some(move |value| {
-                    let mut next = self;
-                    updated(&mut next, value);
-                    DesktopNotices(next)
-                }),
+    fn edit(&mut self, field: Field, value: bool, has_webhooks: bool) -> bool {
+        if !self.field_enabled(field, has_webhooks) {
+            return false;
+        }
+        let current = field.value(self);
+        std::mem::replace(current, value) != value
+    }
+
+    pub(super) fn view<'a>(
+        mut self,
+        scope: &Id,
+        has_webhooks: bool,
+        on_edit: impl Fn(Edit) -> Message + Copy + 'a,
+    ) -> Element<'a, Message> {
+        let mut option = |field: Field| {
+            let checked = *field.value(&mut self);
+            let enabled = self.field_enabled(field, has_webhooks);
+            keyboard_table::action_with_id(
+                checkbox(checked)
+                    .label(field.label())
+                    .on_toggle_maybe(
+                        enabled.then_some(move |value| on_edit(Edit::Setting(field, value))),
+                    )
+                    .into(),
+                enabled.then(|| on_edit(Edit::Setting(field, !checked))),
+                true,
+                Some(Control::Setting(field).focus(scope)),
             )
         };
         column![
-            checkbox(self.desktop)
-                .label("Show desktop notifications")
-                .on_toggle(move |desktop| DesktopNotices(Self { desktop, ..self })),
+            option(Field::Desktop),
             row![
-                option("Failed", self.failed, |next, value| next.failed = value),
-                option("Blocked", self.blocked, |next, value| next.blocked = value),
-                option("Recovered", self.recovered, |next, value| next.recovered =
-                    value),
-                option("Successful", self.success, |next, value| next.success =
-                    value),
-                option("Cancelled", self.cancelled, |next, value| next.cancelled =
-                    value),
+                option(Field::Failed),
+                option(Field::Blocked),
+                option(Field::Recovered),
+                option(Field::Success),
+                option(Field::Cancelled),
             ]
             .spacing(12)
             .wrap(),
         ]
         .spacing(6)
         .into()
+    }
+}
+
+impl SchedulerWindow {
+    pub(crate) fn edit_notifications(
+        &self,
+        view: &mut SchedulerView,
+        draft: &Arc<()>,
+        edit: Edit,
+    ) -> Task<Message> {
+        if self.draining
+            || view.page != Page::Action
+            || view.confirm.is_some()
+            || view.hosted_close.is_some()
+            || !Arc::ptr_eq(draft, &view.draft.notification_stamp)
+            || view.draft.has_imported_archive()
+            || view.draft.has_imported_transfer()
+            || view.draft.has_imported_privileged()
+        {
+            return Task::none();
+        }
+        if !matches!(edit, Edit::Setting(..)) && view.draft.has_unresolved_imported_ai() {
+            return Task::none();
+        }
+        let focus = match edit {
+            Edit::Add(id) => {
+                if !self
+                    .webhook_choices
+                    .iter()
+                    .any(|choice| choice.id == id && view.draft.can_add_webhook(choice))
+                {
+                    return Task::none();
+                }
+                view.draft.webhook_targets.push(webhooks::Target {
+                    credential: id.clone(),
+                    format: webhooks::Format::default(),
+                });
+                view.dirty = true;
+                let focus = if self
+                    .webhook_choices
+                    .iter()
+                    .any(|choice| view.draft.can_add_webhook(choice))
+                {
+                    Control::Add
+                } else {
+                    Control::Remove(&id)
+                };
+                return view.focus_notification_control(focus);
+            }
+            Edit::Remove(id) => {
+                let Some(index) = view
+                    .draft
+                    .webhook_targets
+                    .iter()
+                    .position(|target| target.credential == id)
+                else {
+                    return Task::none();
+                };
+                view.draft.webhook_targets.remove(index);
+                view.dirty = true;
+                let targets = &view.draft.webhook_targets;
+                if let Some(target) = targets.get(index).or_else(|| targets.last()) {
+                    Control::Remove(&target.credential)
+                } else if self
+                    .webhook_choices
+                    .iter()
+                    .any(|choice| view.draft.can_add_webhook(choice))
+                {
+                    Control::Add
+                } else {
+                    Control::Vault
+                }
+            }
+            Edit::Format(id, format) => {
+                if self
+                    .webhook_choices
+                    .iter()
+                    .any(|choice| choice.id == id && choice.uses_job_format())
+                    && let Some(target) = view
+                        .draft
+                        .webhook_targets
+                        .iter_mut()
+                        .find(|target| target.credential == id)
+                {
+                    view.dirty |= std::mem::replace(&mut target.format, format) != format;
+                }
+                return Task::none();
+            }
+            Edit::Setting(field, value) => {
+                view.dirty |= view.draft.desktop_notices.edit(
+                    field,
+                    value,
+                    !view.draft.webhook_targets.is_empty(),
+                );
+                return Task::none();
+            }
+        };
+        view.focus_notification_control(focus)
     }
 }
 

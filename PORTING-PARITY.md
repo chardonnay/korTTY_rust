@@ -38213,3 +38213,48 @@ and strict application Clippy with the preview feature passed on Apple
 Silicon. The selected tests exercise draft state and ordinary keyboard
 input. Accessibility tests were excluded.
 [Mac tests](target/verification/scheduler-local-path-picker/mac-final-checks.log) · [Imported transfer tests](target/verification/scheduler-local-path-picker/mac-imported-transfers.log) · [Fedora ARM64 tests](target/verification/scheduler-local-path-picker/fedora-checks.log) · [Windows ARM64 tests](target/verification/scheduler-local-path-picker/windows-checks.log) · [Strict Clippy](target/verification/scheduler-local-path-picker/mac-clippy.log)
+
+## December 2 Scheduler outcome notifications and webhook destinations
+
+Java v2.26.0 edits each notification trigger independently and associates
+webhooks with saved vault IDs. Rust now applies each outcome edit to its own
+setting and binds each webhook edit to its destination ID. The active draft
+and current vault settings determine whether an edit can take effect. Vault
+formats override the job format and disabled destinations remain removable.
+[Java notification controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L730-L799) · [Rust notification edits](src/scheduler_window/notifications.rs)
+
+The outcome switches, destination and format pickers, Remove and Open
+credential vault accept ordinary keyboard input. Focus follows an add or
+remove operation to a remaining button or picker. Attached labels wrap
+above their controls in the compact form. Save persists the edited job.
+[Action form](src/scheduler_window/form.rs) · [Notification regressions](src/scheduler_window/notifications/tests.rs)
+
+### Apple Silicon desktop
+
+The 760 × 532 hosted Scheduler changed three outcomes, opened the vault,
+added two fixture destinations, changed the first format and removed the
+second using ordinary keyboard input. The first destination's long label
+wrapped above its controls, and the second displayed its vault format.
+Save and application restart retained the independent outcomes and the
+correct Teams destination. The job remained disabled, its command stayed
+the same and its journal remained empty.
+[Two attached destinations](target/verification/scheduler-notification-controls/mac-final/mac-final-two-destinations.png) · [After restart](target/verification/scheduler-notification-controls/mac-final/mac-final-restarted-action.png) · [Verified state](target/verification/scheduler-notification-controls/mac-final/verified-native.json)
+
+### Apple Silicon and Fedora ARM64 tests
+
+The four notification regressions passed on both platforms, covering
+independent edits, stale draft rejection, destination identity, current
+vault options, ordinary keyboard input and notice generation after the
+run journal commits. Two additional Mac tests passed for webhook selection
+after a commit and disabled destinations. Formatting and strict Mac
+application Clippy with the preview feature passed.
+[Mac checks](target/verification/scheduler-notification-controls/mac-checks.log) · [Mac webhook model checks](target/verification/scheduler-notification-controls/mac-webhook-model.log) · [Fedora ARM64 tests](target/verification/scheduler-notification-controls/fedora-checks.log)
+
+### Windows ARM64 tests
+
+The Windows ARM64 VM built and ran the same four notification tests with
+the native `aarch64-pc-windows-msvc` toolchain. All four passed, and the
+private test directories were removed. The test selection exercised
+ordinary keyboard input and excluded accessibility tests. Windows and
+Fedora desktop walks and delivery to configured destinations remain open.
+[Windows ARM64 tests](target/verification/scheduler-notification-controls/windows-checks.log) · [Matching source and cleanup](target/verification/scheduler-notification-controls/verified-results.json)

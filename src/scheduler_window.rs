@@ -951,10 +951,7 @@ pub enum Message {
     AutomationJournal(automation_journal::Event),
     EstimateAutomationJournal,
     AutomationEstimateReady(u64, AutomationEstimate),
-    DesktopNotices(notifications::Settings),
-    AddWebhook(webhooks::Choice),
-    WebhookFormat(usize, webhooks::Format),
-    RemoveWebhook(usize),
+    Notification(Arc<()>, notifications::Edit),
     CaptureChanges(bool),
     LimitIsSuccess(bool),
     Weekday(Weekday, bool),
@@ -2931,38 +2928,6 @@ impl SchedulerWindow {
                 }
                 view.draft.automation_journal.edit(event);
                 view.dirty = true;
-            }
-            Message::DesktopNotices(settings) => {
-                view.draft.desktop_notices = settings;
-                view.dirty = true;
-            }
-            Message::AddWebhook(choice) if !view.draft.has_unresolved_imported_ai() => {
-                let targets = &mut view.draft.webhook_targets;
-                if targets.len() < webhooks::MAX_TARGETS
-                    && self
-                        .webhook_choices
-                        .iter()
-                        .any(|entry| entry.id == choice.id && entry.settings.enabled)
-                    && targets.iter().all(|target| target.credential != choice.id)
-                {
-                    targets.push(webhooks::Target {
-                        credential: choice.id,
-                        format: webhooks::Format::default(),
-                    });
-                    view.dirty = true;
-                }
-            }
-            Message::WebhookFormat(index, format) => {
-                if let Some(target) = view.draft.webhook_targets.get_mut(index) {
-                    target.format = format;
-                    view.dirty = true;
-                }
-            }
-            Message::RemoveWebhook(index) => {
-                if index < view.draft.webhook_targets.len() {
-                    view.draft.webhook_targets.remove(index);
-                    view.dirty = true;
-                }
             }
             Message::CaptureChanges(enabled) => {
                 view.draft.virtual_terminal.capture_changes = enabled;

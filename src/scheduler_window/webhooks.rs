@@ -71,6 +71,12 @@ pub(crate) struct Choice {
     pub(crate) settings: WebhookSettings,
 }
 
+impl Choice {
+    pub(super) fn uses_job_format(&self) -> bool {
+        self.settings.enabled && self.settings.format == WebhookFormat::JobDefault
+    }
+}
+
 impl fmt::Display for Choice {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.label)

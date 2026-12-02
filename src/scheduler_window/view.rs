@@ -1256,6 +1256,13 @@ impl SchedulerView {
         self.focus_action_form(request.focus(&self.layout.scope))
     }
 
+    pub(super) fn focus_notification_control(
+        &self,
+        control: super::notifications::Control<'_>,
+    ) -> iced::Task<Message> {
+        self.focus_action_form(control.focus(&self.layout.scope))
+    }
+
     fn focus_action_form<Message: Send + 'static>(&self, widget: Id) -> iced::Task<Message> {
         use iced::advanced::widget::operation::{focusable, scope};
 
