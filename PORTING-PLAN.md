@@ -33,10 +33,13 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Scheduler target confirmation, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed five focused tests. The Mac verified search, selection, confirmation and cancel through native input in detached and hosted layouts. [Scheduler target confirmation](PORTING-PARITY.md#december-2-scheduler-target-confirmation) |
 | December 2, Quick Connect recent button labels, Apple Silicon, Fedora ARM64 and Windows ARM64 | Mac and Fedora passed 26 focused tests each, and Windows passed 22. The native runs verified centered labels and ellipses on Mac, X11, Wayland and Windows. [Recent button labels](PORTING-PARITY.md#december-2-quick-connect-recent-button-labels) |
 | December 2, Scheduler local path selection, Apple Silicon, Fedora ARM64 and Windows ARM64 | All three platforms passed four focused tests. Apple Silicon and Fedora X11 and Wayland verified native file, folder and destination selection. The hosted cancel and reopen flow passed on Apple Silicon and Wayland. Windows verified detached native file selection and keyboard reopening. [Scheduler local path selection](PORTING-PARITY.md#december-2-scheduler-local-path-selection) |
+| December 2, Scheduler web settings and direct model tools, Fedora ARM64 | Detached X11 and hosted Wayland saved and reopened the automatic web settings. Both verified separate decisions for the request and its excerpts for search and webpage tools. [Fedora Scheduler web checks](PORTING-PARITY.md#december-2-scheduler-automatic-web-settings-and-direct-model-tools) |
+| December 2, Windows ARM64, `0e0a75c5a263` | Native formatting, strict workspace Clippy, 5,315 functional tests and one documentation test passed with a standard token. The suites reported zero failures, 105 ignored cases and 38 accessibility cases filtered out. [Windows ARM64 workspace recheck](PORTING-PARITY.md#windows-arm64-workspace-recheck) |
 
-A full run of the final source and native Linux desktop results for the
-latest Scheduler changes are still due. The last common macOS, Windows and
-Fedora workspace run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
+The release candidate still needs a common workspace run on macOS,
+Windows ARM64 and Fedora. Native Fedora desktop verification for
+later-round Scheduler web reviews remains open. The last common workspace
+run covered `ab5b101e`. [Three-platform workspace record](PORTING-PARITY.md#november-23-full-native-workspace-tests)
 
 The AI Manager now shows the planned backend and verified runtime states.
 The selected row owns the package actions, and a successful repair returns
@@ -102,7 +105,7 @@ notification service and recorded the delivery in the journal.
 | --- | --- | --- |
 | 1. Settings and primary dialogs | Java registers 21 Settings sections and Rust registers 18. Resources, Privacy, Language and Translation are separate Java tabs. Rust includes Agent Design. The port keeps its English UI, maps JVM resources to native controls and treats telemetry as a product decision. | First compare the deeper Settings pages and conditional AI Manager controls at matching sizes. Fix the remaining grouping, spacing, keyboard bindings and footer reachability. Continue with the Connection Manager and its editor, Quick Connect and Scheduler. Check visible focus, Save, Cancel and restart in hosted and detached layouts. [Rust Settings sections](src/workspace/settings_window.rs) · [Java comparison and section dispositions](#gui-dialog-design-parity) |
 | 2. Java backup and Scheduler migration | The Rust importer recognizes all 15 action types in Java v2.26.0. Execution options, target identities and imported job adoption still limit which combinations can run. Rust reports an omission for a job that disables host-key verification. | Compare the remaining option combinations using tagged backups on fresh and populated profiles. Record which settings can be adopted, which need a native implementation and which are deliberately omitted. Exercise approved protected transfers with the deployed helper. [Java action types](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/jobscheduler/JobActionType.java) · [Rust importer](src/profile_backup/java_scheduler.rs) · [Field and identity audit](#remaining-field-and-identity-audit) |
-| 3. Scheduler Action and Journal | Per-start lookup, model-tool calls and later Swarm rounds now have separate request, excerpt and command decisions. Protected transfers, imported actions, automation journals and webhooks have distinct forms and execution paths. | Finish the desktop comparison of the remaining Action forms. Repeat automatic lookup configuration on Linux. Verify direct model-tool and later-round Swarm reviews on native Wayland and X11. Qualify an actual configured web provider. [Action controls](#scheduler-action-source-and-execution-controls) · [Automatic web settings](#scheduler-action-automatic-web-lookup-accessibility) · [Runtime reviews](#scheduler-web-review-during-a-run) |
+| 3. Scheduler Action and Journal | Per-start lookup, model-tool calls and later Swarm rounds now have separate request, excerpt and command decisions. Windows ARM64 and Fedora X11 and Wayland have verified automatic lookup settings and direct model tools. Protected transfers, imported actions, automation journals and webhooks have distinct forms and execution paths. | Finish the desktop comparison of the remaining Action forms. Verify later-round Swarm reviews on native Wayland and X11. Qualify an actual configured web provider. [Action controls](#scheduler-action-source-and-execution-controls) · [Automatic web settings](#scheduler-action-automatic-web-lookup-accessibility) · [Runtime reviews](#scheduler-web-review-during-a-run) |
 
 Clean Quit now retains eligible file tabs in the final session snapshot.
 The macOS and Windows ARM64 desktops verified the reopened Editor, tab
@@ -1350,13 +1353,14 @@ The existing runtime fixtures also exercise the reviewed calls during a
 firing, including page requests guarded by their separate approvals.
 Workspace formatting and strict Clippy for all application targets passed.
 The [native runtime checks](#scheduler-web-review-during-a-run) cover
-the per-start and direct model-tool settings on Apple Silicon and Windows
-ARM64. The detached Windows ARM64 Scheduler also saved and reopened the
+the per-start and direct model-tool settings on Apple Silicon, Windows
+ARM64 and Fedora ARM64. The detached Windows ARM64 Scheduler, detached Fedora X11
+Scheduler and hosted Fedora Wayland Scheduler saved and reopened the
 iterative Swarm topic with follow-up lookups, per-target research and
-both later-round options. Repeat the automatic lookup configuration on
-Linux.
+both later-round options. The private listeners recorded zero requests
+while the settings were reviewed and saved.
 [Scheduler regressions](target/verification/20261201-scheduler-unattended-web/scheduler-tests.log) · [Strict Clippy](target/verification/20261201-scheduler-unattended-web/clippy.log)
-[Windows automatic lookup](PORTING-PARITY.md#december-2-scheduler-web-configuration-and-per-start-review)
+[Windows automatic lookup](PORTING-PARITY.md#december-2-scheduler-web-configuration-and-per-start-review) · [Fedora automatic lookup](PORTING-PARITY.md#fedora-arm64-automatic-web-lookup)
 
 #### Scheduler web review during a run
 
@@ -1471,9 +1475,13 @@ Fedora ARM64 passed the per-start flow in a detached X11 window and a
 hosted Wayland tab. Both cancelled the first request, reviewed the second
 search and gave the model only the second excerpt after explicit inclusion.
 Both proposed commands remained in the Journal until the run was cancelled.
-Verify direct model tools and later-round Swarm reviews on Linux Wayland
-and Linux X11. Verify the configured external provider services.
-[Fedora per-start results](PORTING-PARITY.md#fedora-arm64-per-start-web-review)
+Both Fedora layouts also declined a direct model-tool request, reviewed
+an edited search and a sanitized webpage URL, and separately approved the
+two requests and their returned excerpts. Each job ended successfully
+after the model received three ordered tool results.
+Verify later-round Swarm reviews on Linux Wayland and Linux X11. Verify
+the configured external provider services.
+[Fedora per-start results](PORTING-PARITY.md#fedora-arm64-per-start-web-review) · [Fedora model-tool results](PORTING-PARITY.md#fedora-arm64-direct-model-tools)
 
 #### Tunnel Editor bind warning and rapid keyboard input
 

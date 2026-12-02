@@ -38314,3 +38314,61 @@ Journal. Cancelling there recorded one cancelled run per session. Both
 private SSH listeners recorded zero connections. The X11 check also
 reviewed the exact webpage URL with its query string and fragment removed.
 [X11 desktop result](target/verification/scheduler-web-cross-desktop/fedora/x11/desktop.json) · [Reviewed webpage URL](target/verification/scheduler-web-cross-desktop/fedora/x11/sanitized-page-review.png) · [Wayland desktop result](target/verification/scheduler-web-cross-desktop/fedora/wayland-hosted/desktop.json) · [Pending command review](target/verification/scheduler-web-cross-desktop/fedora/wayland-hosted/command-pending-in-journal.png) · [Source hashes and cleanup](target/verification/scheduler-web-cross-desktop/verified-results.json)
+
+## December 2 Scheduler automatic web settings and direct model tools
+
+### Fedora ARM64 automatic web lookup
+
+The detached X11 Scheduler and hosted Wayland Scheduler each toggled
+the fresh lookup switch, reviewed a public topic and enabled follow-up
+lookups, research after each target probe, later-round searches and
+later-round webpage requests. The review left the saved job unchanged.
+After separate probe and model approval, an explicit Save and an
+application restart preserved the reviewed topic and all four options in
+the saved `scheduled-web-lookup-v5` scope. The model, webpage and SSH
+fixtures saw zero connections, and the Journal remained empty.
+[X11 reviewed options](target/verification/scheduler-linux-web-options/fedora/x11-scope/four-automatic-options.png) · [Wayland after restart](target/verification/scheduler-linux-web-options/fedora/wayland-scope/reopened-action.png)
+
+### Fedora ARM64 direct model tools
+
+Both layouts saved the model-tool setting and reopened it after restart.
+The loopback OpenAI-compatible test provider requested two searches and
+a webpage URL with a query and fragment. Both
+layouts declined the first search, reviewed the edited query and the
+sanitized URL, and separately approved each request and each excerpt.
+The model received exactly three ordered tool results after the last
+inclusion. They contained the decline, the approved query with its
+excerpt, and the sanitized URL with its excerpt. Both runs completed with
+a successful Journal entry and zero SSH connections.
+[X11 edited search](target/verification/scheduler-linux-web-options/fedora/x11-model/reviewed-search-request.png) · [Wayland page review](target/verification/scheduler-linux-web-options/fedora/wayland-model/reviewed-page-request.png) · [X11 result](target/verification/scheduler-linux-web-options/fedora/x11-model/desktop.json) · [Wayland result](target/verification/scheduler-linux-web-options/fedora/wayland-model/desktop.json)
+
+The first model-tool attempts exceeded the review window while the test
+driver navigated the prompts. Fresh runs completed in both layouts with
+the same native executable. The `dialog-preview` fixture supplied the search
+and webpage excerpts. Later-round Swarm execution on X11 and Wayland and
+an external provider qualification remain open.
+[Fedora build](target/verification/scheduler-linux-web-options/fedora-build.log) · [Verified results](target/verification/scheduler-linux-web-options/fedora-verified.json)
+
+### Windows ARM64 workspace recheck
+
+The original workspace Clippy run flagged a test module before production
+items in Quick Connect and an unnecessary struct update in a backup
+test. Commit `0e0a75c5a263` moved the test module to the end of its file
+and removed the redundant update. Workspace formatting and strict Clippy
+for all targets passed on the corrected source with the native Windows
+ARM64 toolchain and a standard interactive token.
+[Original Clippy log](target/verification/scheduler-linux-web-options/windows-baseline/clippy.log) · [Corrected Clippy log](target/verification/scheduler-linux-web-options/windows-arm64/clippy.log)
+
+The MSVC link stalled while building the application test executable.
+The native LLVM linker reused the compiled ARM64 objects and produced the
+test executable. It passed 4,646 application tests. Cargo passed 669 tests
+across the remaining workspace targets and one documentation test. The
+SSH worker target built and had zero test cases. The run had zero failures,
+105 ignored cases and 38 filtered accessibility cases. Both corrected
+tests passed, including the Quick Connect keyboard picker and backup
+retention validation.
+[Application tests](target/verification/scheduler-linux-web-options/windows-arm64/application-tests.log) · [Remaining workspace tests](target/verification/scheduler-linux-web-options/windows-arm64/workspace-tests.log) · [Verified results](target/verification/scheduler-linux-web-options/windows-arm64/verified-results.json)
+
+Cargo removed the development artifacts. The private run directory and
+both scheduled tasks were removed after all test processes exited.
+[Cleanup result](target/verification/scheduler-linux-web-options/windows-arm64/cleanup.json)
