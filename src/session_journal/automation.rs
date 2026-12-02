@@ -79,6 +79,21 @@ impl Default for Retention {
     }
 }
 
+impl Retention {
+    pub(crate) fn valid(&self) -> bool {
+        match self {
+            Self::Days { days } => (1..=MAX_DAYS).contains(days),
+            Self::Date { date } => {
+                date.len() == 10
+                    && date
+                        .parse::<Date>()
+                        .is_ok_and(|date| date.tomorrow().is_ok())
+            }
+            Self::Forever => true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Options {
@@ -118,17 +133,7 @@ impl Default for Options {
 
 impl Options {
     pub(crate) fn validate(&self) -> io::Result<()> {
-        let valid_retention = match &self.retention {
-            Retention::Days { days } => (1..=MAX_DAYS).contains(days),
-            Retention::Date { date } => {
-                date.len() == 10
-                    && date
-                        .parse::<Date>()
-                        .is_ok_and(|date| date.tomorrow().is_ok())
-            }
-            Retention::Forever => true,
-        };
-        if valid_retention
+        if self.retention.valid()
             && self.max_runs <= MAX_RUNS
             && self.max_storage_mib <= MAX_STORAGE_MIB
             && self

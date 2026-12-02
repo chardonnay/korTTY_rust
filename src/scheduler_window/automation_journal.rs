@@ -6,7 +6,9 @@ use iced::widget::{Id, button, checkbox, column, pick_list, row, text, text_inpu
 use iced::{Element, Length};
 
 use crate::ai_manager::JavaProfileSource;
-use crate::session_journal::automation::{Closing, Keep, Options, Retention};
+use crate::session_journal::automation::{
+    Closing, Keep, MAX_RUNS, MAX_STORAGE_MIB, Options, Retention,
+};
 use crate::session_journal::summary_queue::ProfileChoice;
 use crate::workspace::dialog_design::keyboard_table;
 
@@ -200,27 +202,34 @@ impl Draft {
     }
 
     pub(crate) fn build(&self) -> Result<Option<Options>, String> {
-        if !self.options.enabled {
-            return Ok(None);
+        if self.options.enabled {
+            return self.build_options().map(Some);
         }
-        self.build_options().map(Some)
+        // Disabled capture has no visible inputs to correct. Keep any valid
+        // edits and use the loaded value for an unfinished or invalid field.
+        let mut options = self.options.clone();
+        if let Ok(retention) = self.build_retention()
+            && retention.valid()
+        {
+            options.retention = retention;
+        }
+        if let Ok(runs) = self.runs.trim().parse()
+            && runs <= MAX_RUNS
+        {
+            options.max_runs = runs;
+        }
+        if let Ok(storage) = self.storage.trim().parse()
+            && storage <= MAX_STORAGE_MIB
+        {
+            options.max_storage_mib = storage;
+        }
+        options.validate().map_err(|error| error.to_string())?;
+        Ok((options != Options::default()).then_some(options))
     }
 
     pub(crate) fn build_options(&self) -> Result<Options, String> {
         let mut options = self.options.clone();
-        options.retention = match self.retention {
-            RetentionMode::Days => Retention::Days {
-                days: self
-                    .days
-                    .trim()
-                    .parse()
-                    .map_err(|_| "Enter the number of days to keep automation journals")?,
-            },
-            RetentionMode::Date => Retention::Date {
-                date: self.date.trim().into(),
-            },
-            RetentionMode::Forever => Retention::Forever,
-        };
+        options.retention = self.build_retention()?;
         options.max_runs = self
             .runs
             .trim()
@@ -233,6 +242,22 @@ impl Draft {
             .map_err(|_| "Enter a storage limit in MiB or zero for no limit")?;
         options.validate().map_err(|error| error.to_string())?;
         Ok(options)
+    }
+
+    fn build_retention(&self) -> Result<Retention, String> {
+        Ok(match self.retention {
+            RetentionMode::Days => Retention::Days {
+                days: self
+                    .days
+                    .trim()
+                    .parse()
+                    .map_err(|_| "Enter the number of days to keep automation journals")?,
+            },
+            RetentionMode::Date => Retention::Date {
+                date: self.date.trim().into(),
+            },
+            RetentionMode::Forever => Retention::Forever,
+        })
     }
 
     pub(super) fn view(
@@ -443,6 +468,7 @@ mod tests {
     #[test]
     fn automation_journal_keyboard_controls_edit_their_own_draft_settings() {
         let mut draft = Draft::from_options(None);
+        assert!(draft.build().unwrap().is_none());
         let edit = |draft: &Draft, control, keys: &[Named]| {
             let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
             let mut ui = UserInterface::build(
