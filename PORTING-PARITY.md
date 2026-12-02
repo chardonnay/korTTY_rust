@@ -38960,3 +38960,9 @@ the saved F7 to the existing main window and opened Quick Connect.
 Apple Silicon and Fedora each passed 155 Settings tests and strict
 application Clippy. Both cleaned the development build and profiles.
 [X11 desktop result](target/verification/keyboard-table-parity/x11-verified/desktop.json) · [Wayland desktop result](target/verification/keyboard-table-parity/wayland-verified/desktop.json) · [Wayland Quick Connect](target/verification/keyboard-table-parity/wayland-verified/wayland-quick-connect.png) · [Apple Silicon checks](target/verification/keyboard-table-parity/macos.log) · [Fedora checks](target/verification/keyboard-table-parity/fedora.log)
+
+Windows ARM64 verified the same application patch with the native
+toolchain and passed all 155 focused Settings tests. The test binary
+took 25 minutes and 32 seconds to build. The interactive desktop check
+is tracked separately.
+[Windows checks](target/verification/keyboard-table-parity/windows.log) · [Verified source archive and patch](target/verification/keyboard-table-parity/windows-inputs.sha256)
