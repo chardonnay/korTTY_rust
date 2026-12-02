@@ -49,12 +49,13 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, ANSI Alt escape mode, `d4424f7b12b5` | The Rust core matched 1,000 key results across ten pinned ANSI profiles and five mode states. Apple Silicon, Fedora ARM64 and Windows ARM64 passed 300 terminal tests each and strict terminal Clippy. The Mac delivered four exact key receipts to a local PTY. [Alt escape mode](#ansi-alt-escape-mode) |
 | December 2, ANSI host grid resize, `321899a7f1d0` | Ten ANSI profiles matched 110 pinned streams at three chunk sizes. The Mac verified grid and pixel reports over pinned Fedora OpenSSH. Mac and Fedora passed the native PTY and pointer tests. Windows ARM64 passed 5,355 functional tests and one documentation test with a standard token. [Host grid resize](#ansi-host-grid-resize) |
 | December 2, Fedora native resize and workspace recheck, `423364af5a6d` | Fedora X11 and Wayland verified ANSI host and native window resize and retained all 24 PETSCII rows through height and width changes. Fedora passed 5,523 functional tests and one documentation test after two Unix PTY fixture corrections. The Mac passed both corrected cases. [Native terminal evidence](PORTING-PARITY.md#december-2-native-ansi-and-petscii-resize) · [Workspace recheck](PORTING-PARITY.md#december-2-three-platform-workspace-recheck) |
+| December 2, visible Windows ANSI resize, `1602474bb8e9` | A standard-user, interactive ARM64 window verified the host resize, native viewport recalculation and the new pane cap in one SSH session. The rendered smaller grid and the peer's text-grid and pixel measurements were retained. [Visible Windows verification](PORTING-PARITY.md#december-2-windows-visible-ansi-resize) |
 
 The common runtime code at `321899a7f1d0` passed functional workspace
 checks on Apple Silicon, Windows ARM64 and Fedora ARM64. The Fedora
 recheck used the Unix fixture corrections in `423364af5a6d`. The Mac
-repeated both corrected cases. The native Windows resize and the
-remaining release gates still need acceptance.
+repeated both corrected cases. The remaining release gates still need
+acceptance.
 [December 2 workspace record](PORTING-PARITY.md#december-2-three-platform-workspace-recheck)
 
 The AI Manager now shows the planned backend and verified runtime states.
@@ -8647,10 +8648,10 @@ their configured geometry.
 
 Fedora ARM64 verified the host resize and a subsequent native window
 resize under X11 and Wayland. The Windows ARM64 desktop matched the host
-resize, pixel report and cap over live SSH. The scheduled desktop fixture
-still needs a working visible frame and a normal Windows resize that
-updates the pane grid.
-[Desktop checks](PORTING-PARITY.md#december-2-native-ansi-and-petscii-resize)
+resize and pixel report over live SSH. After a native window size
+change, the terminal and remote PTY agreed on the fresh raster. A later
+oversized request used the new pane cap.
+[Fedora desktop checks](PORTING-PARITY.md#december-2-native-ansi-and-petscii-resize) · [Visible Windows check](PORTING-PARITY.md#december-2-windows-visible-ansi-resize)
 
 #### HP 700/92 ANSI private modes
 

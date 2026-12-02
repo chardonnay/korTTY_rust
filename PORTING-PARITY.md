@@ -38860,9 +38860,10 @@ cap back to 100 by 17. The reported dimensions were unchanged when the
 Win32 window maximized from 900 by 620 to 2724 by 1763, both before the
 host request and with the smaller grid active. Posting an explicit
 size notification as a diagnostic also left the grid unchanged. The
-capture returned a black frame. The on-screen Windows resize remains
-open.
-[Windows window measurements](target/verification/fedora-v4-workspace/windows-desktop/redraw-desktop.json) · [Peer PTY measurements](target/verification/fedora-v4-workspace/peer-results.jsonl)
+capture returned a black frame. That fixture left the visible Windows
+resize unresolved. A follow-up identified the visible application
+window independently before applying the size.
+[Initial Windows measurements](target/verification/fedora-v4-workspace/windows-desktop/redraw-desktop.json) · [Initial peer PTY measurements](target/verification/fedora-v4-workspace/peer-results.jsonl) · [Visible Windows check](#december-2-windows-visible-ansi-resize)
 
 ## December 2 three-platform workspace recheck
 
@@ -38887,3 +38888,23 @@ recheck used `423364af5a6d`, which also includes the two Unix-only
 fixture changes and documentation. Workspace formatting and strict
 Clippy passed on all three platforms.
 [Apple Silicon and Windows full runs](target/verification/terminal-remote-resize/verified-results.json) · [Fedora and desktop results](target/verification/fedora-v4-workspace/verified-results.json)
+
+## December 2 Windows visible ANSI resize
+
+A native ARM64 build from `1602474bb8e9` ran with a standard token in
+the interactive desktop. The driver enumerated top-level windows owned
+by the application process. It selected the visible `Window Class`
+window titled `kortty · Window 1` and recorded the separate Winit event
+target. The application window measured 900 by 620 with an 882-by-573
+client area at 120 DPI.
+
+The Xterm SSH pane started at 78 by nine cells. The host selected 14 by
+six, and the peer verified the inline grid reply and a 150-by-135-pixel
+area. An oversized request returned to 78 by nine. After the host reduced
+the grid again, a native Windows resize to 770 by 692 yielded 65 by nine
+cells. The peer verified the corresponding grid reply and its own
+694-by-203-pixel PTY area. The pane then rendered the 14-by-six grid
+inside the resized window. A final oversized request used the fresh
+65-by-nine cap. The capture of the intermediate large grid was
+unavailable. The program and test tasks exited after verification.
+[Desktop result](target/verification/windows-visible-resize/desktop.json) · [Rendered terminal](target/verification/windows-visible-resize/ansi-small.png) · [Peer PTY measurements](target/verification/windows-visible-resize/peer-results.jsonl) · [Cleanup](target/verification/windows-visible-resize/cleanup.json)
