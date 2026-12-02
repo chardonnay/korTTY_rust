@@ -118,7 +118,7 @@ impl JournalSortColumn {
             Self::Started => "Started",
             Self::Status => "Status",
             Self::Job => "Job",
-            Self::SessionJournal => "Session journal",
+            Self::SessionJournal => "Journals",
             Self::Summary => "Summary",
         }
     }
@@ -2660,27 +2660,36 @@ impl SchedulerView {
         record: &'a RunRecord,
         session_journal_root: Option<&Path>,
     ) -> Element<'a, Message> {
-        let mut details = column![
-            text(&record.job_name).size(19),
-            text(format!(
+        let report = runtime.store.journal_swarm_report(record.id);
+        let mut details = column![].spacing(6);
+        if report.is_none()
+            && let Some(summary) = runtime.store.journal_detail(record.id)
+            && !summary.is_empty()
+        {
+            details = details.push(text(summary).wrapping(text::Wrapping::WordOrGlyph));
+        }
+        details = details
+            .push(text(&record.job_name).size(19))
+            .push(text(format!(
                 "{} · {}",
                 outcome(record.outcome),
                 trigger(record.trigger)
-            )),
-            text(format!("Started {}", runtime.local_time(record.started_at))),
-            text(format!(
+            )))
+            .push(text(format!(
+                "Started {}",
+                runtime.local_time(record.started_at)
+            )))
+            .push(text(format!(
                 "Finished {}",
                 runtime.local_time(record.finished_at)
-            )),
-        ]
-        .spacing(6);
+            )));
         if let RunOutcome::Failed {
             exit_code: Some(code),
         } = record.outcome
         {
             details = details.push(text(format!("Exit status {code}")));
         }
-        if let Some(report) = runtime.store.journal_swarm_report(record.id) {
+        if let Some(report) = report {
             details = details.push(swarm_report::view(report));
         }
         for target in runtime.store.journal_target_recordings(record.id) {
@@ -2964,11 +2973,20 @@ fn journal_press<'a>(
 }
 
 fn job_row(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
-    columns(cells, [4, 2, 4, 3, 3])
+    columns(cells, [4, 2, 4, 3, 3].map(Length::FillPortion))
 }
 
 fn journal_cells(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
-    columns(cells, [4, 2, 3, 3, 5])
+    columns(
+        cells,
+        [
+            Length::FillPortion(5),
+            Length::Fixed(76.0),
+            Length::FillPortion(3),
+            Length::Fixed(56.0),
+            Length::FillPortion(8),
+        ],
+    )
 }
 
 fn journal_row<'a>(
@@ -2984,7 +3002,7 @@ fn journal_row<'a>(
 
 fn columns<const N: usize>(
     cells: [Element<'_, Message>; N],
-    widths: [u16; N],
+    widths: [Length; N],
 ) -> Element<'_, Message> {
     cells
         .into_iter()
@@ -2994,7 +3012,7 @@ fn columns<const N: usize>(
             |row, (cell, width)| {
                 row.push(
                     container(cell)
-                        .width(Length::FillPortion(width))
+                        .width(width)
                         .height(22)
                         .align_y(Alignment::Center)
                         .clip(true),
