@@ -112,6 +112,7 @@ pub enum Message {
     Recent(u64),
     GroupTab(bool),
     Group(String),
+    MoveGroup(GroupMove),
     Protocol(Protocol),
     Profile(TerminalProfile),
     Font(u8),
@@ -147,6 +148,14 @@ pub enum Message {
     Cancel,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum GroupMove {
+    Previous,
+    Next,
+    First,
+    Last,
+}
+
 pub(super) struct Dialog {
     focus_scope: iced::widget::Id,
     form_scroll: iced::widget::Id,
@@ -156,6 +165,8 @@ pub(super) struct Dialog {
     saved_picker: iced::widget::Id,
     saved_results: iced::widget::Id,
     saved_result_row: iced::widget::Id,
+    group_list: iced::widget::Id,
+    group_row: iced::widget::Id,
     key_picker: iced::widget::Id,
     credential_picker: iced::widget::Id,
     appearance_pickers: [iced::widget::Id; 3],
@@ -214,6 +225,8 @@ impl Dialog {
             saved_picker: iced::widget::Id::unique(),
             saved_results: iced::widget::Id::unique(),
             saved_result_row: iced::widget::Id::unique(),
+            group_list: iced::widget::Id::unique(),
+            group_row: iced::widget::Id::unique(),
             key_picker: iced::widget::Id::unique(),
             credential_picker: iced::widget::Id::unique(),
             appearance_pickers: std::array::from_fn(|_| iced::widget::Id::unique()),
@@ -403,7 +416,10 @@ impl Dialog {
             return false;
         }
         if self.group_tab {
-            return self.group.is_some();
+            return self
+                .group
+                .as_deref()
+                .is_some_and(|group| self.group_members(group) > 0);
         }
         if self.section_visible(Section::Logging) && self.logging_form().config().is_err() {
             return false;
@@ -425,6 +441,34 @@ impl Dialog {
         self.store
             .as_ref()
             .map_or(0, |store| store.direct_group_ids(group).count())
+    }
+
+    fn groups(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.store
+            .iter()
+            .flat_map(Store::groups)
+            .filter_map(|name| {
+                let count = self.group_members(name);
+                (count > 0).then_some((name, count))
+            })
+    }
+
+    fn move_group(&mut self, movement: GroupMove) -> Task<Desktop> {
+        let groups: Vec<_> = self.groups().map(|(name, _)| name).collect();
+        let Some(last) = groups.len().checked_sub(1) else {
+            return Task::none();
+        };
+        let current = groups
+            .iter()
+            .position(|name| Some(*name) == self.group.as_deref());
+        let index = match movement {
+            GroupMove::Previous => current.map_or(last, |index| index.saturating_sub(1)),
+            GroupMove::Next => current.map_or(0, |index| (index + 1).min(last)),
+            GroupMove::First => 0,
+            GroupMove::Last => last,
+        };
+        self.group = Some(groups[index].to_owned());
+        self.reveal_group()
     }
 }
 
@@ -594,14 +638,14 @@ impl Workspace {
 
     pub(super) fn refresh_quick_connect(&mut self, store: &Store) {
         if let Some(dialog) = &mut self.quick_connect {
+            dialog.store = Some(store.clone());
             if dialog
                 .group
                 .as_deref()
-                .is_some_and(|name| !store.groups().any(|g| g == name))
+                .is_some_and(|name| dialog.group_members(name) == 0)
             {
                 dialog.group = None;
             }
-            dialog.store = Some(store.clone());
             dialog.saved_search_selection = None;
         }
     }
@@ -773,9 +817,20 @@ impl Workspace {
                     dialog.cancel_logging_pickers();
                 }
                 dialog.set_temporary_key_enabled(temporary_key_enabled);
+                if group && dialog.groups().next().is_some() {
+                    return dialog
+                        .focus_widget(dialog.group_list.clone())
+                        .chain(dialog.reveal_group());
+                }
             }
-            Message::Group(group) if !split && dialog.group_members(&group) > 0 => {
-                dialog.group = Some(group)
+            Message::Group(group)
+                if !split && dialog.group_tab && dialog.group_members(&group) > 0 =>
+            {
+                dialog.group = Some(group);
+                return dialog.reveal_group();
+            }
+            Message::MoveGroup(movement) if !split && dialog.group_tab => {
+                return dialog.move_group(movement);
             }
             Message::Protocol(protocol) if allowed.contains(&protocol) => {
                 let changed = protocol != dialog.protocol;

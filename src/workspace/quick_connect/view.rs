@@ -12,7 +12,7 @@ use iced::{
 use iced_runtime::accessibility::{NodeId, Role};
 
 use super::{
-    Connection, Desktop, Dialog, IbmKind, Message, Protocol, Section, Store, TerminalProfile,
+    Connection, Desktop, Dialog, GroupMove, IbmKind, Message, Protocol, Section, TerminalProfile,
     Workspace, wrap,
 };
 use crate::ssh_dialog::{self, LoginMessage};
@@ -86,16 +86,22 @@ impl Workspace {
             .quick_connect
             .as_ref()
             .filter(|dialog| dialog.id == id)?;
+        let content = container(self.quick_view(dialog))
+            .id(dialog.focus_scope.clone())
+            .into();
+        let content = if dialog.group_tab {
+            content
+        } else {
+            focus::reveal_native_focus(
+                content,
+                dialog.focus_scope.clone(),
+                dialog.form_scroll.clone(),
+            )
+        };
         Some(
             crate::workspace::dialog_placement::escape::on_key_press(
                 on_escape(
-                    focus::reveal_native_focus(
-                        container(self.quick_view(dialog))
-                            .id(dialog.focus_scope.clone())
-                            .into(),
-                        dialog.focus_scope.clone(),
-                        dialog.form_scroll.clone(),
-                    ),
+                    content,
                     if dialog.saved_search_selection.is_some() {
                         Message::DismissSavedSearch
                     } else {
@@ -134,8 +140,9 @@ impl Workspace {
         if !recent.is_empty() {
             let choices = row(recent.into_iter().map(|(id, label)| {
                 let message = (!dialog.saving).then_some(Message::Recent(id));
-                dialog.choice_action(
-                    format!("recent-{id}"),
+                press_control(
+                    dialog.choice_node(format!("recent-{id}")),
+                    Id::from(format!("quick-connect-recent-{id}")),
                     accessibility::named(Role::Button, &label),
                     button(text(label).size(13).wrapping(text::Wrapping::None))
                         .width(140)
@@ -144,7 +151,7 @@ impl Workspace {
                         .on_press_maybe(message.clone())
                         .into(),
                     message,
-                    None,
+                    true,
                 )
             }))
             .spacing(8)
@@ -531,30 +538,14 @@ impl Workspace {
 }
 
 impl Dialog {
-    fn choice_action<'a>(
-        &self,
-        key: String,
-        node: iced_runtime::accessibility::Node,
-        content: Element<'a, Message>,
-        action: Option<Message>,
-        parent: Option<NodeId>,
-    ) -> Element<'a, Message> {
+    fn choice_node(&self, key: String) -> u64 {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1 << 45);
-        let focus = Id::from(format!("quick-connect-{key}"));
-        let id = *self
+        *self
             .native_choices
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| NEXT.fetch_add(1, Ordering::Relaxed));
-        accessibility::press_in(
-            keyboard_table::action_with_id(content, action.clone(), true, Some(focus.clone())),
-            id,
-            node,
-            Some(focus),
-            action,
-            parent,
-        )
+            .or_insert_with(|| NEXT.fetch_add(1, Ordering::Relaxed))
     }
 
     pub(super) fn saved_choices(&self) -> Vec<SavedChoice> {
@@ -591,7 +582,8 @@ impl Dialog {
     }
 
     pub(super) fn first_saved_match(&self) -> Option<usize> {
-        (!self.query.trim().is_empty() && !self.saved_choices().is_empty()).then_some(0)
+        (!self.group_tab && !self.query.trim().is_empty() && !self.saved_choices().is_empty())
+            .then_some(0)
     }
 
     fn saved_view(&self) -> Element<'_, Message> {
@@ -704,66 +696,90 @@ impl Dialog {
     }
 
     fn group_view(&self) -> Element<'_, Message> {
-        let groups = self
-            .store
-            .iter()
-            .flat_map(Store::groups)
-            .filter_map(|name| {
-                let count = self.group_members(name);
-                if count == 0 {
-                    return None;
-                }
-                let selected = self.group.as_deref() == Some(name);
-                let label = if count == 1 {
-                    "connection"
+        use keyboard_table::TableKey;
+
+        let mut rows = column![].spacing(1);
+        let mut active_descendant = None;
+        let mut empty = true;
+        for (name, count) in self.groups() {
+            empty = false;
+            let selected = self.group.as_deref() == Some(name);
+            let unit = if count == 1 {
+                "connection"
+            } else {
+                "connections"
+            };
+            let label = format!("{name} ({count} {unit})");
+            let id = self.choice_node(format!("group-{name}"));
+            let mut node = accessibility::named(Role::ListBoxOption, &label);
+            node.set_selected(selected);
+            let action = (!self.saving).then(|| Message::Group(name.to_owned()));
+            let item = button(text(label).size(14))
+                .style(if selected {
+                    button::primary
                 } else {
-                    "connections"
-                };
-                let label = format!("{name} ({count} {label})");
-                let mut node = accessibility::named(Role::ListBoxOption, &label);
-                node.set_selected(selected);
-                let action = (!self.saving).then(|| Message::Group(name.to_owned()));
-                Some(
-                    self.choice_action(
-                        format!("group-{name}"),
-                        node,
-                        button(text(label))
-                            .style(if selected {
-                                button::primary
-                            } else {
-                                button::secondary
-                            })
-                            .on_press_maybe(action.clone())
-                            .width(Length::Fill)
-                            .into(),
-                        action,
-                        Some(GROUP_LIST),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
-        let body = if groups.is_empty() {
-            column![text("No connection groups with saved connections.")]
+                    button::text
+                })
+                .on_press_maybe(action.clone())
+                .width(Length::Fill);
+            let row = if selected {
+                active_descendant = Some(NodeId(id));
+                container(item).id(self.group_row.clone())
+            } else {
+                container(item)
+            };
+            rows = rows.push(accessibility::press_in(
+                row.into(),
+                id,
+                node,
+                Some(self.group_list.clone()),
+                action,
+                Some(GROUP_LIST),
+            ));
+        }
+        let body = if empty {
+            text("No connection groups with saved connections.").into()
         } else {
-            column(groups).spacing(5)
-        };
-        column![
-            text("Select a connection group").size(15),
-            iced_runtime::accessibility::control(
-                scrollable(container(body).width(Length::Fill))
-                    .id(self.form_scroll.clone())
-                    .height(Length::Fill)
-                    .into(),
+            let mut node = accessibility::named(Role::ListBox, "Connection groups");
+            node.add_action(iced_runtime::accessibility::Action::Focus);
+            if let Some(selected) = active_descendant {
+                node.set_active_descendant(selected);
+            }
+            let list = scrollable(rows)
+                .id(self.form_scroll.clone())
+                .height(Length::Fill);
+            let list = iced_runtime::accessibility::control(
+                container(list).style(container::bordered_box).into(),
                 GROUP_LIST,
-                accessibility::named(Role::ListBox, "Connection groups"),
-                None,
+                node,
+                Some(self.group_list.clone()),
                 |_| None,
-            ),
-        ]
-        .spacing(8)
-        .padding(10)
-        .height(Length::Fill)
-        .into()
+            );
+            keyboard_table::control_with_id_enabled(
+                list,
+                self.group_list.clone(),
+                !self.saving,
+                |key, modifiers, _| {
+                    if !modifiers.is_empty() {
+                        return TableKey::Ignored;
+                    }
+                    let movement = match key {
+                        Key::Named(Named::ArrowUp) => GroupMove::Previous,
+                        Key::Named(Named::ArrowDown) => GroupMove::Next,
+                        Key::Named(Named::Home) => GroupMove::First,
+                        Key::Named(Named::End) => GroupMove::Last,
+                        Key::Named(Named::Enter | Named::Space) => return TableKey::Handled(None),
+                        _ => return TableKey::Ignored,
+                    };
+                    TableKey::Handled(Some(Message::MoveGroup(movement)))
+                },
+            )
+        };
+        column![text("Select a connection group").size(15), body]
+            .spacing(8)
+            .padding(10)
+            .height(Length::Fill)
+            .into()
     }
 
     fn ibm_view(&self, models: [IbmKind; 2]) -> Element<'_, Message> {

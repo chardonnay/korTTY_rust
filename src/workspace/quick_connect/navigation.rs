@@ -28,7 +28,17 @@ impl Dialog {
         )
     }
 
+    pub(super) fn reveal_group(&self) -> Task<Desktop> {
+        crate::workspace::dialog_design::scroll::reveal_row(
+            self.form_scroll.clone(),
+            self.group_row.clone(),
+        )
+    }
+
     fn reveal_focus(&self) -> Task<Desktop> {
+        if self.group_tab {
+            return Task::none();
+        }
         crate::workspace::dialog_design::scroll::reveal_focused(
             self.focus_scope.clone(),
             self.form_scroll.clone(),
@@ -38,14 +48,205 @@ impl Dialog {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Message, Protocol, Workspace, local};
+    use super::super::{GroupMove, Message, Protocol, Workspace, local};
     use super::*;
+    use crate::connection_store::{LocalProfile, Store};
     use crate::settings_search::test_input;
     use iced::{
         Font, Renderer, Size,
         keyboard::{Key, key::Named},
     };
     use iced_runtime::{UserInterface, user_interface::Cache};
+
+    fn save_group_member(store: &mut Store, group: &str) -> u64 {
+        store.create_group(None, group).unwrap();
+        store
+            .save_local_in_group(
+                LocalProfile {
+                    id: 0,
+                    name: format!("{group} shell"),
+                    shell: Default::default(),
+                    command: None,
+                    working_directory: None,
+                    isolation: Default::default(),
+                    shell_integration: false,
+                    emulation: "xterm-256color".into(),
+                    terminal_effect: None,
+                    terminal: Default::default(),
+                },
+                Some(group),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn group_keyboard_has_one_tab_stop_and_leaves_startup_to_the_footer() {
+        use iced::advanced::widget::{Operation, operation::Scrollable};
+        use iced::{Rectangle, Vector};
+
+        struct GroupScroll<'a>(&'a iced::widget::Id, f32);
+        impl Operation for GroupScroll<'_> {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _: Rectangle,
+                _: Rectangle,
+                translation: Vector,
+                _: &mut dyn Scrollable,
+            ) {
+                if id == Some(self.0) {
+                    self.1 = translation.y;
+                }
+            }
+        }
+
+        let fixture = crate::snippets::tests::Profile::new();
+        let mut store = Store::open(fixture.0.join("connections.json")).unwrap();
+        save_group_member(&mut store, "Atlas");
+        store.create_group(None, "Empty").unwrap();
+        save_group_member(&mut store, "West");
+        for number in 1..16 {
+            save_group_member(&mut store, &format!("X-ray {number:02}"));
+        }
+        let last = save_group_member(&mut store, "Zenith");
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Loaded(Ok(store.clone())));
+        let focus = workspace.update_quick_connect(id, Message::GroupTab(true));
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            workspace.quick_connect_view(id).unwrap(),
+            Size::new(700.0, 400.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(&mut ui, &renderer, focus);
+        for key in [Named::Enter, Named::Space] {
+            assert!(test_input::press(&mut ui, &mut renderer, Key::Named(key), None).is_empty());
+        }
+        drop(ui);
+        assert!(!workspace.quick_connect.as_ref().unwrap().can_connect());
+
+        for (key, selected) in [
+            (Named::ArrowDown, "Atlas"),
+            (Named::ArrowDown, "West"),
+            (Named::End, "Zenith"),
+            (Named::ArrowDown, "Zenith"),
+            (Named::Home, "Atlas"),
+            (Named::ArrowUp, "Atlas"),
+            (Named::End, "Zenith"),
+        ] {
+            let dialog = workspace.quick_connect.as_ref().unwrap();
+            let mut ui = UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(
+                &mut ui,
+                &renderer,
+                dialog.focus_widget(dialog.group_list.clone()),
+            );
+            let messages = test_input::press(&mut ui, &mut renderer, Key::Named(key), None);
+            let [Desktop::QuickConnect(target, Message::MoveGroup(movement))] = messages.as_slice()
+            else {
+                panic!("expected one group movement")
+            };
+            assert_eq!(*target, id);
+            drop(ui);
+            let _ = workspace.update_quick_connect(id, Message::MoveGroup(*movement));
+            assert_eq!(
+                workspace.quick_connect.as_ref().unwrap().group.as_deref(),
+                Some(selected)
+            );
+        }
+
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        {
+            let mut ui = UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(
+                &mut ui,
+                &renderer,
+                dialog.focus_widget(dialog.group_list.clone()),
+            );
+            test_input::apply(&mut ui, &renderer, dialog.reveal_group());
+            let mut before = GroupScroll(&dialog.form_scroll, 0.0);
+            ui.operate(&renderer, &mut before);
+            assert!(before.1 > 0.0);
+            assert!(
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+                    .is_empty()
+            );
+            test_input::apply(&mut ui, &renderer, dialog.navigate(false));
+            let mut after = GroupScroll(&dialog.form_scroll, 0.0);
+            ui.operate(&renderer, &mut after);
+            assert_eq!(before.1, after.1);
+            assert!(matches!(
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+                    .as_slice(),
+                [Desktop::QuickConnect(_, Message::LoadProject)]
+            ));
+            test_input::apply(
+                &mut ui,
+                &renderer,
+                dialog.focus_widget(super::super::view::Control::Connect.widget()),
+            );
+            assert!(matches!(
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None)
+                    .as_slice(),
+                [Desktop::QuickConnect(_, Message::Connect)]
+            ));
+        }
+
+        store.delete(last).unwrap();
+        assert!(store.has_group("Zenith"));
+        workspace.refresh_quick_connect(&store);
+        assert!(!workspace.quick_connect.as_ref().unwrap().can_connect());
+        let _ = workspace.update_quick_connect(id, Message::Group("Zenith".into()));
+        assert!(workspace.quick_connect.as_ref().unwrap().group.is_none());
+    }
+
+    #[test]
+    fn groups_keep_delayed_search_results_and_stale_group_actions_out_of_other_tabs() {
+        let fixture = crate::snippets::tests::Profile::new();
+        let mut store = Store::open(fixture.0.join("connections.json")).unwrap();
+        save_group_member(&mut store, "Atlas");
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        for message in [
+            Message::Query("Atlas".into()),
+            Message::GroupTab(true),
+            Message::Loaded(Ok(store)),
+        ] {
+            let _ = workspace.update_quick_connect(id, message);
+        }
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(dialog.query, "Atlas");
+        assert_eq!(dialog.saved_choices().len(), 1);
+        assert!(dialog.saved_search_selection.is_none());
+        let _ = workspace.update_quick_connect(id, Message::GroupTab(false));
+        let _ = workspace.update_quick_connect(id, Message::Group("Atlas".into()));
+        let _ = workspace.update_quick_connect(id, Message::MoveGroup(GroupMove::First));
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert!(dialog.group.is_none());
+        assert_eq!(dialog.query, "Atlas");
+    }
 
     #[test]
     fn saved_connection_search_keeps_focus_and_only_applies_an_explicit_choice() {

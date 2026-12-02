@@ -37842,3 +37842,71 @@ nonzero teardown status. The native process record confirms exit of the app,
 Mutter, PipeWire and WirePlumber. Private profiles and development caches
 were removed on both machines.
 [Mac functional results](target/verification/quick-connect-ssh-forms/mac-functional-tests.log) · [Fedora functional results](target/verification/quick-connect-ssh-forms/fedora-functional-tests.log) · [Strict Mac Clippy](target/verification/quick-connect-ssh-forms/mac-accepted-checks.log) · [Source hashes](target/verification/quick-connect-ssh-forms/source-hashes-check.log) · [Native state assertions](target/verification/quick-connect-ssh-forms/native-assertions.log) · [Mac cleanup](target/verification/quick-connect-ssh-forms/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-ssh-forms/fedora-cleanup.log)
+
+## December 2 Quick Connect group keyboard navigation
+
+The tagged Java group `ListView` selects a group with the arrow keys.
+The reference client moved to the second row with Down and to the final
+row with End. Its separate Open Group footer owns startup. The released
+Java client showed all 24 fixture rows at the Normal size. Rust has the
+same list keyboard scope and an explicit footer action. Its Normal design
+uses taller rows, so the final rows still require scrolling at that size.
+[Tagged Java group list](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L1382-L1422) · [Java reference](target/verification/quick-connect-groups/java-group-list.png) · [Rust Normal group list](target/verification/quick-connect-groups/mac-normal-final-last.png)
+
+The Rust group list keeps its selected row visible on the way to the
+footer. The old X11 baseline had separate row focus and selection. Groups
+whose last member is removed are cleared on refresh. Delayed saved-profile
+loading preserves the individual search text and leaves its popup closed
+while Open Group owns the dialog. Group messages from the individual tab
+or split Quick Connect are ignored.
+[Previous X11 movement baseline](target/verification/quick-connect-ssh-forms/fedora-x11-group-after-down.png) · [New group keyboard handling](src/workspace/quick_connect/view.rs) · [Regression tests](src/workspace/quick_connect/navigation.rs)
+
+### Apple Silicon desktop
+
+Normal and compact Primer Light used private stores with 24 selectable
+groups and one empty group. Normal verified Down, Home and End, and
+Escape with an unchanged store. Switching tabs preserved the individual
+SSH draft. The 700 × 400 compact content kept the last group in view after
+Tab moved out of the list. Enter in the list created no startup marker.
+After three Tab steps reached Open Group, Enter started only the selected
+local shell. The fixture used no network connection.
+[Normal group selection](target/verification/quick-connect-groups/mac-normal-final-second.png) · [Individual draft retention](target/verification/quick-connect-groups/mac-normal-draft-retained.png) · [Compact footer focus](target/verification/quick-connect-groups/mac-compact-final-footer-focus.png) · [Mac native results](target/verification/quick-connect-groups/mac-native-desktop.json)
+
+### Fedora ARM64 desktop
+
+X11 verified the same compact list and footer sequence. Its Normal client
+verified Home, End and Escape with an unchanged store. Under native
+Wayland on a private Mutter virtual monitor, the compact list revealed
+the last group, Enter left its local shell stopped, and a separate footer
+click started only that shell. The native Wayland assertions completed
+before the D-Bus wrapper returned a nonzero teardown status. All owned
+child processes exited.
+[X11 after Tab](target/verification/quick-connect-groups/fedora-x11-compact-after-tab.png) · [X11 process and launch record](target/verification/quick-connect-groups/fedora-x11-desktop.json) · [Wayland last-group selection](target/verification/quick-connect-groups/fedora-wayland-group-last.png) · [Wayland process and launch record](target/verification/quick-connect-groups/fedora-wayland-desktop.json)
+
+### Windows ARM64 desktop
+
+The native ARM64 preview ran with a limited token in the interactive
+Windows session. The compact Primer Light dialog had 700 × 400 logical
+pixels at 125% scaling. Down and End selected the last of 24 groups.
+Enter in the list preserved the store and created no startup marker.
+Group 24 remained visible after Tab. Enter on Open Group started only
+its local shell. The preview exited after the check.
+[Windows footer focus](target/verification/quick-connect-groups/windows-native/windows-footer-focus.png) · [Windows native result](target/verification/quick-connect-groups/windows-native/windows-desktop.json)
+
+### Regression scope
+
+The focused regressions cover the bounded group selection, the explicit
+footer launch, stale or empty groups and saved-search results arriving
+while the group tab is open. The functional filters exclude accessibility
+tests. The Apple Silicon and Fedora ARM64 runs each passed 24 tests with
+zero failures and one ignored. Formatting and strict application Clippy
+passed on the Mac. Fedora linked the test binary with LLD and disabled
+debug symbols for the application test build. Windows ARM64 compiled the
+test objects with Rust 1.100.1 for `aarch64-pc-windows-msvc`. The native
+LLVM linker linked the same objects without generating a PDB. The resulting
+suite passed 20 tests with zero failures and one ignored. The initial
+MSVC linker was stopped after the LLVM-linked suite passed. The Windows
+preview also used `rust-lld` and disabled debug information for the
+application binary. All three machines removed their private test profiles
+and development caches after the checks.
+[Mac checks](target/verification/quick-connect-groups/mac-final-checks.log) · [Fedora checks](target/verification/quick-connect-groups/fedora-final-checks.log) · [Windows build](target/verification/quick-connect-groups/windows-arm64-checks.log) · [Windows tests](target/verification/quick-connect-groups/windows-arm64-lld.log) · [Source hashes](target/verification/quick-connect-groups/source-hashes-check.log) · [Desktop assertions](target/verification/quick-connect-groups/native-assertions.log) · [Mac cleanup](target/verification/quick-connect-groups/mac-cleanup.log) · [Fedora cleanup](target/verification/quick-connect-groups/fedora-cleanup.log) · [Windows cleanup](target/verification/quick-connect-groups/windows-cleanup.log)

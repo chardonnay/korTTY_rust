@@ -27,6 +27,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, AI Manager connection-test results, Apple Silicon and Fedora ARM64 | Native loopback checks verified progress, success, failure and cancellation on the Mac, X11 and Wayland. The Mac passed 590 AI Manager tests, formatting and strict application Clippy. Fedora passed 589 AI Manager tests with the test binary linked by LLD. [Connection-test results and runtime comparison](PORTING-PARITY.md#december-2-ai-manager-connection-test-results-and-runtime-comparison) |
 | December 2, AI Manager runtime inventory and repair, Apple Silicon and Fedora ARM64 | The final source passed 624 focused tests on the Mac and 625 on Fedora, with zero failures. Formatting and strict application Clippy passed on the Mac. Apple Silicon verified signed MLX and llama.cpp imports, CPU rejection for a Metal repair, return to the original model and its first successful reply. Fedora verified signed CPU installation, removal cancellation and explicit removal on X11, plus pending-state retention and Escape cancellation on Wayland. [Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair) |
 | December 2, Quick Connect saved search and SSH key selection, Apple Silicon and Fedora ARM64 | Each platform passed 35 focused functional tests with zero failures. The live search and explicit profile selection passed on Mac, X11 and Wayland. Mac and X11 verified registered-key selection and persistence after an editor restart. The Mac also verified file-chooser cancellation and draft discard. [Saved search and key selection](PORTING-PARITY.md#december-2-quick-connect-search-and-ssh-key-selection) |
+| December 2, Quick Connect group keyboard navigation, Apple Silicon, Fedora ARM64 and Windows ARM64 | The focused suite passed 24 tests on Apple Silicon, 24 on Fedora and 20 on Windows, with zero failures and one ignored per platform. The native runs on Mac, X11, Wayland and Windows confirmed explicit startup of the selected group. [Group keyboard navigation](PORTING-PARITY.md#december-2-quick-connect-group-keyboard-navigation) |
 
 A full run of the final source and native Linux desktop results for the
 latest Scheduler changes are still due. The last common macOS, Windows and
@@ -36,7 +37,8 @@ The AI Manager now shows the planned backend and verified runtime states.
 The selected row owns the package actions, and a successful repair returns
 to the original model for a separate Start or Test. The remaining runtime
 checks include signed version selection, withdrawal and fallback on the
-native desktops, Linux Vulkan and x64 packages, and Windows when available.
+native desktops, Linux Vulkan and x64 packages, and the Windows ARM64
+runtime inventory and repair workflow.
 [Runtime inventory and repair](PORTING-PARITY.md#december-2-ai-manager-runtime-inventory-and-repair)
 
 Quick Connect now shows live saved-connection matches and lets the user
@@ -44,19 +46,22 @@ choose a registered SSH identity from the private-key form. The Connection
 Editor distinguishes an unselected registered key from an explicit key file.
 [Saved-connection search and SSH key selection](PORTING-PARITY.md#december-2-quick-connect-search-and-ssh-key-selection)
 
-Continue the primary-dialog comparison with the remaining Quick Connect
-group and recent-connection layouts, the Connection Editor's conditional
-jump-server settings, and owned Scheduler selectors. Verify separate nested
-decisions, retained drafts and field focus at the compact window sizes.
-Start with the Quick Connect group list. The tagged Java `ListView` gives
-the group rows one keyboard navigation scope. Rust renders separately
-focusable row buttons and submits through the existing Open Group footer.
-The Fedora X11 baseline kept the first row selected after Down. Tab moved
-focus to the second row while preserving that selection. [After Down](target/verification/quick-connect-ssh-forms/fedora-x11-group-after-down.png) · [After Tab](target/verification/quick-connect-ssh-forms/fedora-x11-group-after-tab.png)
-Add grouped Up and Down navigation and verify that moving the selection
-leaves the connection startup decision at the footer.
-Check that a saved-connection load finishing after a switch to Open Group
-does not recreate a hidden search selection.
+The Open Group list now has one keyboard focus stop. Up, Down, Home and End
+select and reveal a nonempty group. Tab reaches the footer with the selected
+row still visible. Only an explicit Open Group action starts its members.
+[Group keyboard navigation](PORTING-PARITY.md#december-2-quick-connect-group-keyboard-navigation)
+
+Continue with the remaining Quick Connect group and recent-connection
+presentation, the Connection Editor's conditional jump-server settings,
+and owned Scheduler selectors. Verify separate nested decisions, retained
+drafts and field focus at compact window sizes. The Java recent buttons
+show the endpoint, tag, use count and last-used time on hover. Rust shows
+the connection name and records last-used time for native connections.
+The local Java profile importer omits both usage fields. The Teamwork
+reader imports last-used time for shared profiles. Compare both recent
+layouts and verify what the tagged Java backup writes before extending
+the tooltip or adopting history from an import.
+[Tagged Java recent controls](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/QuickConnectDialog.java#L295-L355) · [Local import](src/connection_store/import/kortty.rs) · [Teamwork import](src/connection_store/import/teamwork.rs)
 [Dialog acceptance](#gui-dialog-design-parity)
 
 <a id="confirmed-implementation-work"></a>
@@ -228,7 +233,7 @@ Use this Apple Silicon desktop for macOS checks, including new GUI designs.
 The reinstalled Windows ARM64 desktop is available for native checks.
 The Fedora 44 ARM64 VM accepts SSH with the configured public key and is
 the Linux host for separate Wayland and X11 checks.
-The December 1 test scope excludes accessibility tests on every platform.
+The current test scope excludes accessibility tests on every platform.
 The native GUI comparisons cover visible layout, ordinary keyboard and
 pointer input, focus, draft retention and execution. Earlier screen-reader
 results are historical. [Repository test instructions](AGENTS.md)
@@ -4398,7 +4403,7 @@ width. Continue comparing the presentation of each module around the shared
 sample.
 [AI dialog comparison](PORTING-PARITY.md#november-22-ai-manager-and-agent-design-on-windows-arm64)
 
-When the user makes the Windows desktop available again, build standalone previews with
+On the Windows ARM64 desktop, build standalone previews with
 `cargo rustc --locked -p kortty --bin kortty --features dialog-preview -- -C linker=rust-lld`.
 Run `scripts/preview-windows-dialog.ps1` with `-Dialog settings-sftp` to
 open the SFTP page directly. The other selectors are `settings`,
