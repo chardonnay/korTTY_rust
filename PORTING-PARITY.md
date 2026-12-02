@@ -38694,5 +38694,38 @@ ran out of memory. A retry with two Cargo jobs and LLD passed. Windows ran
 the native MSVC ARM64 binary with a standard token. The Mac passed formatting
 and strict application Clippy. The private desktop profiles, tunnel,
 container, build caches and Windows task were removed. The Windows and Fedora
-desktop forms and hosted layouts remain open for native acceptance.
+desktop forms remain open for native acceptance.
 [Cross-platform test and cleanup record](target/verification/scheduler-imported-ownership/verified-results.json)
+
+### Hosted macOS ownership review
+
+Source `49d071c` opened the same disabled draft in the JobScheduler tab
+of an 830 × 590 Apple Silicon workspace. The installed policy denied file
+transfers and Scheduler sudo. Cancel discarded a resolved GID and left
+the original group name in the draft. Reopening the group lookup required
+a fresh request and explicit acceptance. Three pinned lookups left the
+saved draft, Journal and test file unchanged.
+
+Save stored UID 4100 and GID 4200 without enabling the job. Closing and
+reopening the tab displayed both saved IDs and the disabled state without a
+new SSH connection. A separate Enable, Save and Run Now sequence produced
+one successful Journal entry. Fedora OpenSSH changed the GID and preserved
+the file's owner, mode, inode and digest. The app, profile, tunnel, server
+and test images were removed.
+[Hosted macOS record](target/verification/scheduler-hosted-ownership/mac-bundle-status.json) · [Fedora cleanup](target/verification/scheduler-hosted-ownership/fedora-cleanup.log)
+
+The compact Journal row clipped the ends of the status and summary. The
+saved entry retained the complete successful outcome and detail. Journal
+column sizing remains a compact-layout acceptance item.
+
+### Windows ARM64 workspace after named ownership
+
+Source `49d071cff3b8fa8e9dca32b0421174e20f7b8213` passed the native Windows
+ARM64 workspace run with Rust 1.100.1, the native LLVM linker and a
+standard interactive token. The main application passed 4,652 cases and
+other workspace targets passed 700. One documentation test passed. The
+run recorded zero failures, 105 ignored cases and 38 accessibility cases
+filtered out. It includes the grouped ownership and policy regressions
+and the isolated Journal CLI fixture. The private test directories,
+Cargo development outputs and scheduled task were removed.
+[Windows workspace record](target/verification/scheduler-hosted-ownership/verified-results.json)

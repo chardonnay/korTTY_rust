@@ -44,6 +44,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, Windows ARM64, `b81bc48c9eb8` | The native functional workspace run passed 5,319 tests and one documentation test with zero failures, 105 ignored tests and 38 accessibility cases filtered out. The 27 targeted tests and the isolated Journal CLI recheck also passed. [Windows ARM64 verification](PORTING-PARITY.md#windows-arm64-verification) |
 | December 2, native Scheduler Calendar and Vault | Apple Silicon ran a Vault-backed upload and a passwordless download at three real calendar times over pinned OpenSSH to Fedora ARM64. Both created absent receivers, merged into the same directories with recoverable originals and blocked replaced receivers. The locked Vault prevented upload review before SSH authentication. [Calendar and Vault verification](PORTING-PARITY.md#december-2-live-protected-folder-calendar-and-vault) |
 | December 2, imported Scheduler ownership by name, `ffbdeb1bf987` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 46 focused tests. The detached Mac resolved the names on pinned Fedora OpenSSH and saved the disabled job. A separately enabled run changed only the test file group with file transfers and Scheduler sudo denied. [Ownership import verification](PORTING-PARITY.md#december-2-imported-scheduler-ownership-by-name) |
+| December 2, hosted ownership and Windows ARM64 workspace, `49d071cff3b8` | The hosted Mac verified Cancel, fresh lookup, Save, reopening the disabled job and one successful SFTP change on pinned Fedora OpenSSH. Windows ARM64 passed 5,352 functional tests and one documentation test with zero failures, 105 ignored cases and 38 accessibility cases filtered. [Hosted ownership](PORTING-PARITY.md#hosted-macos-ownership-review) · [Windows workspace](PORTING-PARITY.md#windows-arm64-workspace-after-named-ownership) |
 
 The release candidate still needs a common workspace run on macOS,
 Windows ARM64 and Fedora. The last common workspace run covered
@@ -5644,9 +5645,11 @@ contracts, deployment checks and desktop checks on Windows and Fedora are open.
    reuse and optional local-copy replacement across successive schedules on
    deployed saved routes. The native helper and pinned client fixtures cover
    the existing ZIP-update and TAR-recreate paths.
-   The detached macOS Scheduler verified adopted Java ownership against a
-   pinned Fedora OpenSSH target. Verify the dialog on the Windows and
-   Fedora desktops, including hosted layouts.
+   The detached and hosted macOS Scheduler verified adopted Java ownership
+   against a pinned Fedora OpenSSH target. The hosted tab verified cancel
+   and reopen with the saved disabled job. Verify the dialog on the Windows
+   and Fedora desktops, including hosted layouts. Check the compact Journal
+   column widths against the full status and summary of the verified run.
    [Named ownership](PORTING-PARITY.md#december-2-imported-scheduler-ownership-by-name)
    Verify the implemented ordinary server-archive local copy, optional
    password ZIP and their digest and permission checks on native desktops.
