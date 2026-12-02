@@ -39177,3 +39177,29 @@ tests, six Java terminal-default restore tests, two TCP tests and strict
 application Clippy on the source tree from `1a765b7`. The runners removed
 their development builds and private test directories.
 [Verification record](target/verification/ssh-connection-retries/verified.json) · [Apple Silicon](target/verification/ssh-connection-retries/macos.log) · [Fedora ARM64](target/verification/ssh-connection-retries/fedora.log) · [Windows ARM64](target/verification/ssh-connection-retries/windows.log)
+
+## December 2 SSH terminal transport loss
+
+An authenticated terminal records a typed loss when its TCP stream
+ends before the terminal exits, when the socket reports a connection
+failure or when the liveness probe confirms a timeout. Remote exit
+status and exit signals end loss detection for that terminal. Local
+close and protocol errors retain their existing handling.
+
+The worker sends the loss after queued terminal output on its primary
+stream. The desktop keeps the original pane and renders the reason.
+This state is the input for the pending automatic reconnect timer.
+[SSH transport](crates/ssh/src/session.rs) · [Worker completion](src/ssh_worker/server.rs) · [Terminal status](src/session.rs)
+
+Apple Silicon and Windows ARM64 each passed 51 SSH library tests.
+Fedora ARM64 passed 49. All three passed 32 worker-runtime tests,
+including the ordered loss frame, and strict application Clippy.
+[Apple Silicon library and worker](target/verification/ssh-transport-loss/macos.log) · [Apple Silicon Clippy](target/verification/ssh-transport-loss/macos-clippy.log) · [Fedora ARM64](target/verification/ssh-transport-loss/fedora-final.log) · [Windows ARM64](target/verification/ssh-transport-loss/windows.log)
+
+Apple Silicon and Fedora ARM64 each passed three live OpenSSH tests
+on the transport change. The tests distinguish a closed socket and
+a liveness timeout from local cancellation and a remote exit with
+status 7. The two liveness fixtures use an immutable host pin. The
+Fedora fixture also uses a private directory under the user's home
+so OpenSSH can enforce its normal authorized-key permissions.
+[Apple Silicon OpenSSH](target/verification/ssh-transport-loss/macos-openssh-pinned.log) · [Fedora OpenSSH](target/verification/ssh-transport-loss/fedora-openssh-final.log)

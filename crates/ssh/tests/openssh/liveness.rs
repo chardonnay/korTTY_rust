@@ -8,6 +8,15 @@ use super::*;
 mod liveness_link;
 use liveness_link::Link;
 
+fn pinned_host(directory: &Path, endpoint: Endpoint) -> TrustStore {
+    let public = fs::read_to_string(directory.join("host.pub")).unwrap();
+    TrustStore::from_pins(vec![(
+        endpoint,
+        HostKey::from_openssh(public.trim()).unwrap(),
+    )])
+    .unwrap()
+}
+
 #[test]
 #[ignore = "requires installed OpenSSH ssh-keygen and sshd, and a usable local account"]
 fn openssh_terminal_distinguishes_transport_eof_from_local_close() {
@@ -18,12 +27,7 @@ fn openssh_terminal_distinguishes_transport_eof_from_local_close() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let endpoint = Endpoint::new("127.0.0.1", address.port()).unwrap();
-    let public = fs::read_to_string(temp.0.join("host.pub")).unwrap();
-    let trust = TrustStore::from_pins(vec![(
-        endpoint,
-        HostKey::from_openssh(public.trim()).unwrap(),
-    )])
-    .unwrap();
+    let trust = pinned_host(&temp.0, endpoint);
 
     for interrupted in [true, false] {
         let server = serve(&listener, &config);
@@ -107,8 +111,7 @@ fn openssh_liveness_keeps_late_probe_reply_owned_then_detects_a_blackhole() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let target = fixture_target(&temp.0, &user, "client", &listener);
-    let trust = TrustStore::new(temp.0.join("pins"), TrustMode::Strict);
-    pin(&trust, &target.endpoint, &temp.0, "host");
+    let trust = pinned_host(&temp.0, target.endpoint.clone());
     let link = Arc::new(Link::default());
     let relay = Arc::clone(&link);
     let proxy = thread::spawn(move || relay.run(listener, upstream));
