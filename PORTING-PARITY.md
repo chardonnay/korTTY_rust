@@ -7895,10 +7895,10 @@ scope changes, reopen and the persisted transition to the confirmed receiver.
 
 A subsequent run exercised the installed helper over pinned SSH for both
 directions and both sudo modes. The Mac also verified native Chain upload
-approval and execution. Calendar on a live route, actual vault interaction,
-the remaining desktop review and recovery flows, and updated release
-packages remain open under T3/Q1/Q2.
-[Live evidence](#december-2-protected-scheduler-folder-transfers-over-openssh)
+approval and execution, then exercised the Vault and live Calendar upload
+and download. The remaining desktop review and recovery flows and updated
+release packages remain open under T3/Q1/Q2.
+[Live Chain evidence](#december-2-protected-scheduler-folder-transfers-over-openssh) · [Live Calendar evidence](#december-2-live-protected-folder-calendar-and-vault)
 
 Verification uses the [final source manifest](target/verification/20261117-protected-root-creation-final-source.sha256),
 SHA-256 `62da690f5f86c001da68b4959e1569464c16f05ac10b84f27acc4e6277fe7adb`.
@@ -38623,3 +38623,29 @@ application and workspace suites reported 105 ignored cases and filtered
 38 accessibility cases. The native SSH worker target built and had zero
 test cases. The scheduled task and private run directory were removed.
 [First application run](target/verification/scheduler-protected-folder-live/windows/first-attempt/application-tests.log) · [Verified platform results](target/verification/scheduler-protected-folder-live/verified-results.json)
+
+## December 2 live protected folder Calendar and Vault
+
+In the detached Apple Silicon Scheduler, a reviewed upload used an exact
+account-scoped sudo password from a private test Vault. While locked, the
+Vault prevented the comparison before SSH authentication. Native Unlock
+made the saved account credential available. Fedora confirmed the upload
+account requires a password and the separate download account allows
+passwordless sudo. Both routes used pinned OpenSSH in an isolated Fedora
+ARM64 container with the installed Rust folder upload helper.
+
+The operator reviewed and saved each recurring approval separately. The
+compare and approval steps left the destinations absent and the Journal
+empty. The saved jobs retained distinct approvals for the three displayed
+Calendar times in Europe/Berlin. Each pair of runs started automatically
+within a second of its scheduled time.
+
+The first firing created private upload and download receivers. The second
+firing retained each directory identity, updated the reviewed file, added a
+file, kept the existing attachment and preserved the original bytes in the
+recovery directory. An independent replacement of each receiver blocked
+both third firings. The Journal asked for a fresh review after the tree or
+destination changed. The replacement and retired directories retained their
+contents. The private app profile, tunnel, server and build artifacts were
+removed after verification.
+[Calendar and Vault evidence](target/verification/scheduler-protected-calendar-live/verified-results.json)
