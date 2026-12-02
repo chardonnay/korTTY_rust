@@ -3549,6 +3549,7 @@ impl Draft {
         }
         if let Some(imported) = &self.imported_privileged {
             return self.imported_privileged_view(
+                scope,
                 imported,
                 sources.snippets,
                 permissions.privileged,
@@ -3579,22 +3580,24 @@ impl Draft {
             }
             if privileged_allowed && self.sudo != SudoMode::Disabled {
                 if self.can_replace_privileged_file() {
-                    fields = fields.push(
-                        checkbox(self.privileged_replace_existing)
-                            .label(if self.source == Source::RemoteUpload {
-                                "Review replacement of an existing server file"
-                            } else {
-                                "Review replacement of an existing local file"
-                            })
-                            .on_toggle(Message::PrivilegedReplaceExisting),
-                    );
+                    fields = fields.push(ActionControl::PrivilegedReplacement.toggle(
+                        scope,
+                        if self.source == Source::RemoteUpload {
+                            "Review replacement of an existing server file"
+                        } else {
+                            "Review replacement of an existing local file"
+                        },
+                        self.privileged_replace_existing,
+                        Message::PrivilegedReplaceExisting,
+                    ));
                 }
                 if self.privileged_replace_existing {
-                    fields = fields.push(
-                        checkbox(self.privileged_standing)
-                            .label("Allow recurring automatic replacements on this device")
-                            .on_toggle(Message::PrivilegedStanding),
-                    );
+                    fields = fields.push(ActionControl::PrivilegedRecurringReplacement.toggle(
+                        scope,
+                        "Allow recurring automatic replacements on this device",
+                        self.privileged_standing,
+                        Message::PrivilegedStanding,
+                    ));
                     if self.privileged_standing {
                         fields = fields.push(self.standing_limits_view(true));
                     }
@@ -3608,7 +3611,9 @@ impl Draft {
                         "Requires one saved Linux SSH route, verified host keys and a new destination for one regular file."
                     }).size(12))
                     .push(
-                        button("Review paths and SSH route…").on_press_maybe(
+                        ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Review paths and SSH route…",
                             (can_browse && self.connection.is_some() && self.additional_connections.is_empty())
                                 .then_some(Message::ReviewPrivileged),
                         ),
@@ -3628,7 +3633,9 @@ impl Draft {
                     } else {
                         "Requires a pinned Linux SSH route and an absent destination folder. Uploads up to 128 reviewed entries and 1 GiB as root with private permissions."
                     }).size(12),
-                    button("Review privileged folder transfer…").on_press_maybe(
+                    ActionControl::ReviewPrivilegedTransfer.button(
+                        scope,
+                        "Review privileged folder transfer…",
                         (can_browse && self.sudo != SudoMode::Disabled
                             && self.connection.is_some() && self.additional_connections.is_empty())
                             .then_some(Message::ReviewSync),
@@ -4200,6 +4207,7 @@ impl Draft {
 
     fn imported_privileged_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_privileged::Draft,
         snippets: &'a [SnippetChoice],
         privileged_allowed: bool,
@@ -4280,12 +4288,16 @@ impl Draft {
         if privileged_allowed {
             fields = fields.push(form_row(
                 "Sudo",
-                pick_list(
-                    &SudoMode::ALL[1..],
-                    self.imported_sudo_mode,
-                    Message::ImportedPrivilegedSudo,
-                )
-                .placeholder("Choose a sudo mode"),
+                ActionPicker::ImportedSudo.bind(
+                    scope,
+                    "Sudo",
+                    pick_list(
+                        &SudoMode::ALL[1..],
+                        self.imported_sudo_mode,
+                        Message::ImportedPrivilegedSudo,
+                    )
+                    .placeholder("Choose a sudo mode"),
+                ),
             ));
         } else {
             fields = fields
@@ -4293,7 +4305,9 @@ impl Draft {
         }
         fields
             .push(
-                button("Use native sudo action").on_press_maybe(
+                ActionControl::AdoptImportedSudoAction.button(
+                    scope,
+                    "Use native sudo action",
                     (privileged_allowed && self.imported_sudo_mode.is_some())
                         .then_some(Message::AdoptImportedPrivileged),
                 ),
@@ -4335,9 +4349,9 @@ impl Draft {
             self.local_path_row(scope, "Path on this device", "Enter an absolute local path", LocalTarget::Transfer),
             text("Choose a native transfer. File and folder transfers require a new destination. A folder comparison needs a separate review and starts with automatic runs turned off.").size(12),
             row![
-                button("Use regular file").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::File))),
-                button("Use new folder").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::Folder))),
-                button("Compare folders").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::Compare))),
+                ActionControl::AdoptImportedFile.button(scope, "Use regular file", ready.then_some(Message::AdoptImportedTransfer(Mode::File))),
+                ActionControl::AdoptImportedFolder.button(scope, "Use new folder", ready.then_some(Message::AdoptImportedTransfer(Mode::Folder))),
+                ActionControl::AdoptImportedComparison.button(scope, "Compare folders", ready.then_some(Message::AdoptImportedTransfer(Mode::Compare))),
             ].spacing(6).wrap(),
         ].spacing(8).into()
     }
@@ -4381,12 +4395,16 @@ impl Draft {
             if privileged_allowed {
                 form_row(
                     "Privileged staging",
-                    pick_list(
-                        [SudoMode::Passwordless, SudoMode::Vault],
-                        self.imported_sudo_mode,
-                        Message::ImportedStagingSudo,
-                    )
-                    .placeholder("Choose sudo authorization"),
+                    ActionPicker::ImportedSudo.bind(
+                        scope,
+                        "Privileged staging",
+                        pick_list(
+                            [SudoMode::Passwordless, SudoMode::Vault],
+                            self.imported_sudo_mode,
+                            Message::ImportedStagingSudo,
+                        )
+                        .placeholder("Choose sudo authorization"),
+                    ),
                 )
             } else {
                 text("Application policy forbids privileged staging.")
@@ -4394,18 +4412,30 @@ impl Draft {
                     .into()
             },
             row![
-                button("Use new file").on_press_maybe(adopt(StagedDestination::NewFile)),
-                button("Replace existing file")
-                    .on_press_maybe(adopt(StagedDestination::ReplaceFile)),
-                button("Use new folder").on_press_maybe(adopt(StagedDestination::NewFolder)),
-                button(
+                ActionControl::AdoptImportedFile.button(
+                    scope,
+                    "Use new file",
+                    adopt(StagedDestination::NewFile)
+                ),
+                ActionControl::AdoptImportedReplacement.button(
+                    scope,
+                    "Replace existing file",
+                    adopt(StagedDestination::ReplaceFile)
+                ),
+                ActionControl::AdoptImportedFolder.button(
+                    scope,
+                    "Use new folder",
+                    adopt(StagedDestination::NewFolder)
+                ),
+                ActionControl::AdoptImportedExistingFolder.button(
+                    scope,
                     if staged.settings.kind.direction() == imported_transfer::Direction::Download {
                         "Use existing local folder"
                     } else {
                         "Use existing server folder"
-                    }
-                )
-                .on_press_maybe(adopt(StagedDestination::ExistingFolder)),
+                    },
+                    adopt(StagedDestination::ExistingFolder),
+                ),
             ]
             .spacing(6)
             .wrap(),
