@@ -38757,3 +38757,27 @@ the Windows task and private directory, and the development build
 outputs were removed. The Windows and Fedora desktop layouts remain to
 be verified.
 [Cross-platform test record](target/verification/scheduler-journal-columns/verified-results.json)
+
+## December 2 ANSI Alt escape mode
+
+The pinned SithTermFX v1.2.7 stream parser changes the key encoder's Alt
+prefix setting with DEC private mode 1039. The capture takes the setting
+from a real parsed stream and encodes each chord with the reference
+profile's factory bindings. It records ten keys with two modifier
+combinations over five states on ten profiles. Rust replays each case as
+one chunk and one byte at a time. The baseline failed Alt+F1 after reset
+of mode 1039 because it kept an extra Escape. The patched encoder emits
+the numbered modifier in that state and retains the negotiated setting
+through RIS and DECSTR. A VT420 test covers the eight-bit key bytes and
+live mode response.
+[Reference capture](crates/terminal/tests/fixtures/sithtermfx/ansi-alt-escape.tsv) · [Capture generator](target/verification/terminal-reference-followup/AltEscapeCaptureTest.java) · [Baseline result](target/verification/terminal-reference-followup/rust-baseline.log)
+
+Source `d4424f7b12b5` passed all 300 terminal tests and strict terminal
+Clippy on Apple Silicon, Fedora ARM64 and Windows ARM64. The pinned Java
+core passed all 313 tests. On the Mac desktop a private Xterm pane
+delivered four exact byte receipts over its native PTY. The harness
+changed 1039 with mode-only output between physical input events. It
+verified Alt+F5 with the mode enabled, disabled and enabled again. It
+also verified Alt+Up in the disabled state. The private profiles, source
+archives, development outputs and Windows task were removed.
+[Platform and desktop results](target/verification/terminal-reference-followup/verified-results.json)

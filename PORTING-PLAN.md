@@ -46,6 +46,7 @@ PR #44 merge (`10f953b87d0bd`). The reference tags resolve to Java v2.26.0
 | December 2, imported Scheduler ownership by name, `ffbdeb1bf987` | Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 46 focused tests. The detached Mac resolved the names on pinned Fedora OpenSSH and saved the disabled job. A separately enabled run changed only the test file group with file transfers and Scheduler sudo denied. [Ownership import verification](PORTING-PARITY.md#december-2-imported-scheduler-ownership-by-name) |
 | December 2, hosted ownership and Windows ARM64 workspace, `49d071cff3b8` | The hosted Mac verified Cancel, fresh lookup, Save, reopening the disabled job and one successful SFTP change on pinned Fedora OpenSSH. Windows ARM64 passed 5,352 functional tests and one documentation test with zero failures, 105 ignored cases and 38 accessibility cases filtered. [Hosted ownership](PORTING-PARITY.md#hosted-macos-ownership-review) · [Windows workspace](PORTING-PARITY.md#windows-arm64-workspace-after-named-ownership) |
 | December 2, compact Scheduler Journal columns, `7d3dfe0df21d` | The hosted Mac displayed the full status and ownership summary. Both compact Mac layouts let the operator read the full retained summary and sort the rows. macOS and Windows ARM64 passed ten focused tests each with no failures. [Journal layout and tests](PORTING-PARITY.md#compact-scheduler-journal-columns-and-retained-details) |
+| December 2, ANSI Alt escape mode, `d4424f7b12b5` | The Rust core matched 1,000 key results across ten pinned ANSI profiles and five mode states. Apple Silicon, Fedora ARM64 and Windows ARM64 passed 300 terminal tests each and strict terminal Clippy. The Mac delivered four exact key receipts to a local PTY. [Alt escape mode](#ansi-alt-escape-mode) |
 
 The release candidate still needs a common workspace run on macOS,
 Windows ARM64 and Fedora. The last common workspace run covered
@@ -8607,6 +8608,25 @@ passed 295 terminal tests and strict terminal Clippy. Workspace formatting
 passed. The full pinned Java core passed 364 tests. The private Windows
 source and build directory was removed.
 [Verification summary](target/verification/20261130-ansi-mode-queries/verified-results.json) · [Failing Rust baseline](target/verification/20261130-ansi-mode-queries/rust-before.log) · [Java tests](target/verification/20261130-ansi-mode-queries/java-full.log) · [Apple Silicon tests](target/verification/20261130-ansi-mode-queries/rust-after.log) · [Windows ARM64 tests](target/verification/20261130-ansi-mode-queries/windows-tests.log) · [Windows cleanup](target/verification/20261130-ansi-mode-queries/windows-cleanup.json)
+
+#### ANSI Alt escape mode
+
+The ten ANSI profiles honor the host's private mode 1039 for named keys.
+The pinned SithTermFX stream parser and profile encoder supply 1,000
+captured results across factory state, disable, enable, RIS and DECSTR.
+Disabling the mode sends numbered modifiers for function and editing keys,
+removes the extra Escape from keypad arrows and sends Enter as a carriage
+return. Ordinary cursor keys and Backspace retain their profile bindings.
+RIS and DECSTR preserve the negotiated setting. A native VT420 fixture
+checks the mode report and key bytes with eight-bit controls.
+[Pinned mode parser](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/emulator/SithEmulator.java#L753-L758) · [Pinned key encoder](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/TerminalKeyEncoder.java#L116-L161) · [Recorded key bytes](crates/terminal/tests/fixtures/sithtermfx/ansi-alt-escape.tsv)
+
+The Apple Silicon desktop verified the new state through the normal key
+input route. A local PTY received the default Alt+F5 sequence, the numbered
+modifier after disabling 1039, the restored escape-prefixed sequence
+after enabling it and the cursor binding while the setting was disabled.
+Repeat the desktop check on Windows and Fedora.
+[Native and cross-platform evidence](PORTING-PARITY.md#december-2-ansi-alt-escape-mode)
 
 #### HP 700/92 ANSI private modes
 
