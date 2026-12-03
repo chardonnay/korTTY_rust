@@ -1358,7 +1358,7 @@ impl EditorWindow {
             })
         };
         let content = content.push(
-            row![editor, self.outline_view()]
+            row![editor, self.outline_view(reviewing)]
                 .height(Length::Fill)
                 .spacing(12),
         );
@@ -1387,7 +1387,7 @@ impl EditorWindow {
             .into()
     }
 
-    fn outline_view(&self) -> Element<'_, Message> {
+    fn outline_view(&self, reviewing: bool) -> Element<'_, Message> {
         let current = self.outline_is_current();
         let mut outline = column![].spacing(4);
         if !current {
@@ -1410,14 +1410,15 @@ impl EditorWindow {
         if self.outline.limited && current {
             outline = outline.push(text("Outline limit reached.").size(13));
         }
-        column![
-            row![
-                text("Structure").width(Length::Fill),
+        let mut heading = row![text("Structure").width(Length::Fill)];
+        if !reviewing {
+            heading = heading.push(
                 button("Refresh")
                     .on_press_maybe(self.available().then_some(Message::RefreshOutline)),
-            ]
-            .align_y(Alignment::Center)
-            .spacing(8),
+            );
+        }
+        column![
+            heading.align_y(Alignment::Center).spacing(8),
             scrollable(outline).height(Length::Fill),
         ]
         .spacing(8)
