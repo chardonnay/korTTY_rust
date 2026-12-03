@@ -30,7 +30,7 @@ use super::{
     appearance::Design,
     chrome::TOOLBAR_ICON_SIZE,
     dialog_design, highlight,
-    key_bindings::{Edit, Editor as KeyboardEditor},
+    key_bindings::{Edit, Editor as KeyboardEditor, TableLayout as KeyboardTableLayout},
     paste_protection::{MAX_PASTE_KIB, WarningMode},
     session_restore,
     sftp_access::SftpConflictPolicy,
@@ -45,6 +45,11 @@ const MAX_SEARCH_BYTES: usize = 192;
 const SEARCH_MAX_WIDTH: f32 = 640.0;
 const SEARCH_RESULTS_MAX_HEIGHT: f32 = 380.0;
 const SEARCH_ROW_HEIGHT: f32 = 32.0;
+const TERMINAL_LABEL_WIDTH: f32 = 162.0;
+const PASTE_KIB_BOUNDS: RangeInclusive<u8> = 0..=MAX_PASTE_KIB;
+const PASTE_DELAY_BOUNDS: RangeInclusive<u16> =
+    0..=crate::connection_store::MAX_PASTE_LINE_DELAY_MS;
+const KEEPALIVE_BOUNDS: RangeInclusive<u16> = KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS;
 
 mod agent_design_name;
 mod agent_design_settings;
@@ -55,8 +60,11 @@ mod editor_settings;
 mod export_settings;
 #[cfg(test)]
 mod focus_tests;
+mod folder_picker;
+mod frame;
 mod highlight_settings;
 mod logging_settings;
+mod messaging_settings;
 mod quick_select_settings;
 #[cfg(test)]
 mod remaining_focus_tests;
@@ -69,12 +77,14 @@ mod search_toggle;
 mod search_toggle_tests;
 mod section_tabs;
 mod security_settings;
+mod settings_palette;
 pub(super) mod sftp_settings;
 mod snippet_editor_settings;
 mod startup_settings;
 mod theme_settings;
 #[cfg(test)]
 mod transparency_tests;
+mod updates_settings;
 mod video_settings;
 mod window_page;
 
@@ -218,7 +228,8 @@ pub enum Setting {
     SftpIdleMinutes,
     SftpExternalEditor,
     SftpRsyncProgram,
-    InitialTerminalSize,
+    TerminalColumns,
+    TerminalRows,
     SerialDefaultEncoding,
     SshDefaultEncoding,
     ConfirmBusyTerminalClose,
@@ -235,10 +246,13 @@ pub enum Setting {
     ScrollbackCompression,
     SshKeepAlive,
     SshKeepAliveInterval,
+    SshConnectionRetries,
+    SshAutoReconnect,
     CodingAgentDetection,
     CodingAgentAppBadge,
     CodingAgentNotifications,
     TerminalNotifications,
+    CommandNotificationSeconds,
     CodingAgentDockAutomatic,
     BoldTextMode,
     SilenceThreshold,
@@ -253,6 +267,9 @@ pub enum Setting {
     JournalClickableLinks,
     JournalAiProfile,
     JournalAiSummaries,
+    JournalSummaryInterval,
+    JournalRecordingProfile,
+    JournalAutomationProfile,
     JournalScreenshotAnalysis,
     JournalVision,
     JournalAutomaticVision,
@@ -338,7 +355,8 @@ impl Setting {
         Self::SftpIdleMinutes,
         Self::SftpExternalEditor,
         Self::SftpRsyncProgram,
-        Self::InitialTerminalSize,
+        Self::TerminalColumns,
+        Self::TerminalRows,
         Self::SerialDefaultEncoding,
         Self::SshDefaultEncoding,
         Self::ConfirmBusyTerminalClose,
@@ -355,10 +373,13 @@ impl Setting {
         Self::ScrollbackCompression,
         Self::SshKeepAlive,
         Self::SshKeepAliveInterval,
+        Self::SshConnectionRetries,
+        Self::SshAutoReconnect,
         Self::CodingAgentDetection,
         Self::CodingAgentAppBadge,
         Self::CodingAgentNotifications,
         Self::TerminalNotifications,
+        Self::CommandNotificationSeconds,
         Self::CodingAgentDockAutomatic,
         Self::BoldTextMode,
         Self::SilenceThreshold,
@@ -373,6 +394,9 @@ impl Setting {
         Self::JournalClickableLinks,
         Self::JournalAiProfile,
         Self::JournalAiSummaries,
+        Self::JournalSummaryInterval,
+        Self::JournalRecordingProfile,
+        Self::JournalAutomationProfile,
         Self::JournalScreenshotAnalysis,
         Self::JournalVision,
         Self::JournalAutomaticVision,
@@ -464,7 +488,8 @@ impl Setting {
             Self::SftpArchiveCompression => "Default ZIP compression (0–9)",
             Self::SftpIdle => "Auto-close SFTP tabs after inactivity",
             Self::SftpIdleMinutes => "SFTP timeout (minutes)",
-            Self::InitialTerminalSize => "Initial terminal size",
+            Self::TerminalColumns => "Initial terminal columns",
+            Self::TerminalRows => "Initial terminal rows",
             Self::SerialDefaultEncoding => "Default serial character encoding",
             Self::SshDefaultEncoding => "Default SSH character encoding",
             Self::ConfirmBusyTerminalClose => "Confirm before closing busy or split terminals",
@@ -483,6 +508,8 @@ impl Setting {
             Self::ScrollbackCompression => "Compress the scrollback in the background while idle",
             Self::SshKeepAlive => "Enable SSH keepalive",
             Self::SshKeepAliveInterval => "SSH keepalive interval",
+            Self::SshConnectionRetries => "Retry SSH connections",
+            Self::SshAutoReconnect => "Automatically reconnect SSH sessions",
             Self::CodingAgentDetection => "Detect coding agents in local shell tabs",
             Self::CodingAgentAppBadge => {
                 "Show the number of agents waiting for a decision on the app icon"
@@ -491,6 +518,7 @@ impl Setting {
                 "Notify when a coding agent needs a decision or finishes in an unfocused pane"
             }
             Self::TerminalNotifications => "Terminal desktop notifications",
+            Self::CommandNotificationSeconds => "Minimum command runtime",
             Self::CodingAgentDockAutomatic => "Automatically show and hide the Coding Agents panel",
             Self::BoldTextMode => "Bold text",
             Self::SilenceThreshold => "Monitor for Silence reports after",
@@ -505,6 +533,9 @@ impl Setting {
             Self::JournalClickableLinks => "Make web addresses in journals clickable",
             Self::JournalAiProfile => "Enable local journal AI profile",
             Self::JournalAiSummaries => "Allow journal AI summaries",
+            Self::JournalSummaryInterval => "Default summary interval",
+            Self::JournalRecordingProfile => "AI profile for summaries",
+            Self::JournalAutomationProfile => "AI profile for automation journals",
             Self::JournalScreenshotAnalysis => "Allow journal screenshot analysis",
             Self::JournalVision => "Allow image input for this local model",
             Self::JournalAutomaticVision => "Automatically analyze screenshots with AI",
@@ -592,7 +623,8 @@ impl Setting {
             | Self::AutomaticLocalShellIntegration
             | Self::CommandTimestamps
             | Self::RemoteSidebar
-            | Self::InitialTerminalSize
+            | Self::TerminalColumns
+            | Self::TerminalRows
             | Self::SerialDefaultEncoding
             | Self::SshDefaultEncoding
             | Self::ConfirmBusyTerminalClose
@@ -608,6 +640,8 @@ impl Setting {
             | Self::ScrollbackCompression
             | Self::SshKeepAlive
             | Self::SshKeepAliveInterval
+            | Self::SshConnectionRetries
+            | Self::SshAutoReconnect
             | Self::CodingAgentDetection
             | Self::CodingAgentAppBadge
             | Self::CodingAgentDockAutomatic
@@ -615,6 +649,7 @@ impl Setting {
             Self::TerminalDragDrop => Section::Terminal,
             Self::CodingAgentNotifications
             | Self::TerminalNotifications
+            | Self::CommandNotificationSeconds
             | Self::SilenceThreshold => Section::Messaging,
             Self::RecordingAfterRestart | Self::RecordingColors => Section::Video,
             Self::BackupRetention | Self::BackupCredential | Self::AutomaticBackup => {
@@ -626,6 +661,9 @@ impl Setting {
             | Self::JournalClickableLinks
             | Self::JournalAiProfile
             | Self::JournalAiSummaries
+            | Self::JournalSummaryInterval
+            | Self::JournalRecordingProfile
+            | Self::JournalAutomationProfile
             | Self::JournalScreenshotAnalysis
             | Self::JournalVision
             | Self::JournalAutomaticVision => Section::Logging,
@@ -716,9 +754,10 @@ impl Setting {
             Self::SftpArchiveCompression => "sftp archive compression level zip",
             Self::SftpIdle => "sftp idle auto close inactive enable",
             Self::SftpIdleMinutes => "sftp auto close timeout duration minutes",
-            Self::InitialTerminalSize => {
-                "initial terminal grid dimensions columns rows pty shell ssh"
+            Self::TerminalColumns => {
+                "initial terminal size grid dimensions width columns pty shell ssh"
             }
+            Self::TerminalRows => "initial terminal size grid dimensions height rows pty shell ssh",
             Self::SerialDefaultEncoding => {
                 "serial device port character set charset utf-8 latin1 latin9 iso-8859 windows-1252"
             }
@@ -747,6 +786,8 @@ impl Setting {
             Self::ScrollbackCompression => "scrollback history memory compress idle background",
             Self::SshKeepAlive => "ssh keep-alive heartbeat idle connection network",
             Self::SshKeepAliveInterval => "ssh keep-alive heartbeat seconds interval",
+            Self::SshConnectionRetries => "ssh connection startup network retries attempts",
+            Self::SshAutoReconnect => "ssh automatically reconnect lost connection transport",
             Self::CodingAgentDetection => {
                 "coding agents Claude Code Codex Gemini local status monitor tab badge"
             }
@@ -758,6 +799,9 @@ impl Setting {
             }
             Self::TerminalNotifications => {
                 "desktop notifications bell BEL OSC 9 777 programs long commands duration AI approval"
+            }
+            Self::CommandNotificationSeconds => {
+                "long command duration minimum runtime finish notification seconds"
             }
             Self::CodingAgentDockAutomatic => {
                 "coding agents sidebar dock panel automatic visibility"
@@ -788,6 +832,13 @@ impl Setting {
             }
             Self::JournalVision => "session journal screenshot image vision consent local AI model",
             Self::JournalAiSummaries => "session journal summary generation AI",
+            Self::JournalSummaryInterval => "session journal recording summary interval minutes",
+            Self::JournalRecordingProfile => {
+                "session journal terminal recording summary model provider"
+            }
+            Self::JournalAutomationProfile => {
+                "scheduler job swarm automation journal summary model provider"
+            }
             Self::JournalScreenshotAnalysis => "session journal screenshot descriptions tags AI",
             Self::JournalAutomaticVision => {
                 "session journal automatically analyze screenshot capture description tags"
@@ -884,7 +935,7 @@ pub enum Message {
     Color(window::Id, color_settings::Edit),
     EditorCaret(window::Id, editor_settings::Edit),
     SnippetAppearance(window::Id, snippet_editor_settings::Edit),
-    SnippetAnalysisHistory(window::Id, u8),
+    SnippetAnalysisHistory(window::Id, String),
     SnippetVersionHistory(window::Id, u8),
     SnippetAlternativeCount(window::Id, u8),
     RecordSnippetCompletionShortcut(window::Id),
@@ -898,6 +949,7 @@ pub enum Message {
         Option<crate::snippet_analysis::store::RetentionPreview>,
     ),
     Theme(window::Id, theme_settings::Edit),
+    ThemeForm(window::Id, theme_settings::form_window::Action),
     Design(window::Id, Design),
     DesignAnimations(window::Id, bool),
     UiFontScaleStep(window::Id, bool),
@@ -905,11 +957,13 @@ pub enum Message {
     ChatColorProfile(window::Id, super::chat_appearance::Profile),
     AgentDesignCatalog(window::Id, agent_design_settings::Edit),
     AgentDesignName(window::Id, agent_design_name::Action),
+    Palette(window::Id, crate::connection_window::color_picker::Edit),
+    CustomColor(window::Id, crate::connection_window::custom_color::Event),
     ApplicationUpdates(window::Id, bool),
     ApplicationUpdateInterval(window::Id, u8),
     PasteWarning(window::Id, WarningMode),
-    LargePasteWarning(window::Id, u8),
-    PasteLineDelay(window::Id, u16),
+    LargePasteWarning(window::Id, String),
+    PasteLineDelay(window::Id, String),
     ToolbarIconSize(window::Id, u16),
     Transparency(window::Id, u8),
     ToolbarIconSizeSaved(window::Id, Result<(), String>),
@@ -955,18 +1009,20 @@ pub enum Message {
     QuickSelect(window::Id, quick_select_settings::Edit),
     TerminalScrollbar(window::Id, bool),
     ScrollbackCompression(window::Id, bool),
-    ScrollbackLines(window::Id, u32),
+    ScrollbackLines(window::Id, String),
     ScrollbackMemory(window::Id, u8),
     SshKeepAlive(window::Id, bool),
-    SshKeepAliveInterval(window::Id, u16),
+    SshKeepAliveInterval(window::Id, String),
+    SshConnectionRetries(window::Id, bool),
+    SshAutoReconnect(window::Id, bool),
     CodingAgentDetection(window::Id, bool),
     CodingAgentAppBadge(window::Id, bool),
     CodingAgentNotifications(window::Id, bool),
     TerminalNotifications(window::Id, super::terminal_notifications::Edit),
+    CommandNotificationSeconds(window::Id, String),
     CodingAgentDockAutomatic(window::Id, bool),
     BoldTextMode(window::Id, BoldTextMode),
     SilenceSeconds(window::Id, String),
-    StepSilenceSeconds(window::Id, bool),
     ClipboardWrite(window::Id, bool),
     ClipboardRead(window::Id, bool),
     Restore(window::Id, RestoreMode),
@@ -975,6 +1031,8 @@ pub enum Message {
     UseJavaSessionRestore(window::Id),
     KeyBinding(window::Id, Edit),
     Backup(window::Id, backup::Edit),
+    FolderPicked(window::Id, std::sync::Arc<()>, Option<std::path::PathBuf>),
+    JournalSummaryOptions(window::Id),
     Logging(window::Id, logging_settings::Edit),
     Export(window::Id, export_settings::Edit),
     Highlighting(window::Id, highlight_settings::Edit),
@@ -1264,6 +1322,12 @@ impl Draft {
         if edit.ssh_keepalive_interval != before.ssh_keepalive_interval {
             current.ssh_keepalive_interval = edit.ssh_keepalive_interval;
         }
+        if edit.ssh_connection_retries_enabled != before.ssh_connection_retries_enabled {
+            current.ssh_connection_retries_enabled = edit.ssh_connection_retries_enabled;
+        }
+        if edit.ssh_auto_reconnect_enabled != before.ssh_auto_reconnect_enabled {
+            current.ssh_auto_reconnect_enabled = edit.ssh_auto_reconnect_enabled;
+        }
         if edit.coding_agent_detection_enabled != before.coding_agent_detection_enabled {
             current.coding_agent_detection_enabled = edit.coding_agent_detection_enabled;
         }
@@ -1329,10 +1393,15 @@ struct Dialog {
     search_selection: usize,
     font_size_input: Option<String>,
     editor_cursor_color_input: Option<String>,
+    command_notification_seconds_input: Option<String>,
     silence_seconds_input: Option<String>,
     restore_output_lines_input: Option<String>,
     terminal_columns_input: Option<String>,
     terminal_rows_input: Option<String>,
+    scrollback_lines_input: Option<String>,
+    paste_large_warning_input: Option<String>,
+    paste_line_delay_input: Option<String>,
+    ssh_keepalive_interval_input: Option<String>,
     toolbar_icon_size: Option<u16>,
     saving_toolbar_icon_size: bool,
     saving_logging: bool,
@@ -1345,11 +1414,15 @@ struct Dialog {
     colors: color_settings::Editor,
     snippet_appearance: snippet_editor_settings::Editor,
     themes: theme_settings::Editor,
+    theme_window: Option<theme_settings::form_window::Window>,
     agent_design: agent_design_settings::Editor,
     agent_design_name: Option<agent_design_name::Prompt>,
     backup: backup::Editor,
+    folder_picker: Option<folder_picker::Pending>,
     logging: logging_settings::Editor,
     export: export_settings::Editor,
+    palette: crate::connection_window::color_picker::Picker,
+    custom_color: Option<settings_palette::CustomColor>,
     quick_select: quick_select_settings::Editor,
     video: video_settings::Editor,
 }
@@ -1393,21 +1466,16 @@ impl Dialog {
 
     fn select_section(&mut self, section: Section) {
         self.section = section;
+        self.palette.close();
         if section == Section::Sftp {
             self.installed_sftp_conflict_policy = SftpConflictPolicy::load();
         }
         self.sftp_program_picker = None;
-        if section != Section::Backup {
-            self.backup.close_browser();
-        }
-        if section != Section::Logging {
-            self.logging.close_browser();
-        }
+        self.folder_picker = None;
         if section != Section::Themes {
             self.themes.leave();
         }
         self.revealed = None;
-        self.keyboard.stop_recording();
         self.snippet_appearance.stop_recording_shortcut();
     }
 
@@ -1415,9 +1483,6 @@ impl Dialog {
         self.select_section(setting.section());
         self.revealed = Some(setting);
         self.search.clear();
-        if setting == Setting::JournalAutomaticVision {
-            self.logging.close_browser();
-        }
         let focus = match setting {
             Setting::QuickSelectAlphabet | Setting::QuickSelectPatterns => {
                 self.quick_select.focus(setting)
@@ -1492,16 +1557,6 @@ impl Dialog {
         self.problem = Some(message);
     }
 
-    fn focus_quick_select(&self, setting: Setting) -> Task<Desktop> {
-        Task::batch([
-            widget::operation::snap_to(
-                self.page_scroll.clone(),
-                widget::operation::RelativeOffset::START,
-            ),
-            self.quick_select.focus(setting),
-        ])
-    }
-
     fn reveal_invalid_input(&mut self, policy: &ClipboardPolicy) -> Option<Task<Desktop>> {
         if let Some(setting) = self.startup.first_problem() {
             self.problem = None;
@@ -1515,23 +1570,48 @@ impl Dialog {
             self.problem = None;
             return Some(self.reveal_result(Setting::RestoreOutputLines));
         }
-        if self.terminal_columns_input.is_some() || self.terminal_rows_input.is_some() {
+        if let Some(setting) = [
+            (
+                Setting::TerminalColumns,
+                self.terminal_columns_input.is_some(),
+            ),
+            (Setting::TerminalRows, self.terminal_rows_input.is_some()),
+            (
+                Setting::ScrollbackLines,
+                self.scrollback_lines_input.is_some(),
+            ),
+        ]
+        .into_iter()
+        .find_map(|(setting, invalid)| invalid.then_some(setting))
+        {
             self.problem = None;
-            return Some(self.reveal(Setting::InitialTerminalSize));
+            return Some(self.reveal_result(setting));
         }
         if let Some(setting) = self.quick_select.first_problem() {
-            self.select_section(Section::Terminal);
-            self.search.clear();
-            self.revealed = Some(setting);
             self.problem = None;
-            return Some(self.focus_quick_select(setting));
+            return Some(self.reveal_result(setting));
+        }
+        if self.paste_large_warning_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::LargePasteWarning));
+        }
+        if self.paste_line_delay_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::PasteLineDelay));
+        }
+        if self.ssh_keepalive_interval_input.is_some() {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::SshKeepAliveInterval));
+        }
+        if self.command_notification_seconds_input.is_some()
+            && messaging_settings::command_seconds_editable(&self.draft.preferences, policy)
+        {
+            self.problem = None;
+            return Some(self.reveal_result(Setting::CommandNotificationSeconds));
         }
         if self.silence_seconds_input.is_some() {
-            self.select_section(Section::Messaging);
-            self.search.clear();
-            self.revealed = Some(Setting::SilenceThreshold);
             self.problem = None;
-            return Some(Task::none());
+            return Some(self.reveal_result(Setting::SilenceThreshold));
         }
         if self.editor_cursor_color_input.is_some() {
             self.problem = None;
@@ -1539,7 +1619,7 @@ impl Dialog {
         }
         if let Some(setting) = self.snippet_appearance.first_problem() {
             self.problem = None;
-            return Some(self.reveal(setting));
+            return Some(self.reveal_result(setting));
         }
         None
     }
@@ -1593,6 +1673,20 @@ impl Settings {
 
     pub(super) fn title(&self, id: window::Id) -> Option<&'static str> {
         let dialog = self.0.as_ref()?;
+        if let Some(prompt) = dialog
+            .custom_color
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            return Some(prompt.title());
+        }
+        if let Some(prompt) = dialog
+            .theme_window
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            return Some(prompt.title());
+        }
         if dialog
             .agent_design_name
             .as_ref()
@@ -1633,19 +1727,12 @@ impl Workspace {
             if dialog.saving() {
                 return false;
             }
-            match dialog.section {
-                Section::Keyboard => {
-                    dialog
-                        .keyboard
-                        .key(&mut dialog.draft.preferences.key_bindings, key, modifiers)
-                }
-                Section::SnippetEditor => dialog.snippet_appearance.capture_shortcut(
+            dialog.section == Section::SnippetEditor
+                && dialog.snippet_appearance.capture_shortcut(
                     &mut dialog.draft.preferences.snippet_completion_shortcut,
                     key,
                     modifiers,
-                ),
-                _ => false,
-            }
+                )
         })
     }
 
@@ -1658,11 +1745,27 @@ impl Workspace {
         if let Some(close) = self.close_agent_design_name(id) {
             return Some(close);
         }
+        if let Some(close) = self.close_settings_color(id) {
+            return Some(close);
+        }
+        if let Some(child) = self.settings_color_for(id) {
+            return Some(window::gain_focus(child));
+        }
+        if let Some(close) = self.close_theme_form(id) {
+            return Some(close);
+        }
+        if let Some(child) = self.theme_form_for(id) {
+            return Some(window::gain_focus(child));
+        }
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
+        if self.journal_summaries.has_review(id) {
+            self.journal_summaries.close_review(id);
+            return Some(self.focus_settings_summary_options(id));
+        }
         if let Some(prompt) = &dialog.agent_design_name {
             return Some(window::gain_focus(prompt.id));
         }
-        if dialog.saving() {
+        if dialog.saving() || dialog.folder_picker.is_some() {
             return Some(Task::none());
         }
         if let Some(dialog) = self.openpgp_for_source(id) {
@@ -1692,6 +1795,26 @@ impl Workspace {
     ) -> Option<Task<Desktop>> {
         let dialog = self.settings.0.as_ref().filter(|dialog| dialog.id == id)?;
         Some(dialog.focus_next(backwards))
+    }
+
+    pub(super) fn focus_settings_summary_options(&self, id: window::Id) -> Task<Desktop> {
+        let Some(dialog) = self
+            .settings
+            .0
+            .as_ref()
+            .filter(|dialog| dialog.id == id && dialog.section == Section::Logging)
+        else {
+            return Task::none();
+        };
+        let target = logging_settings::summary_options_id(id);
+        dialog_design::scroll::reveal_row(dialog.page_scroll.clone(), target.clone())
+            .chain(widget::operation::focus(target))
+    }
+
+    pub(super) fn clear_logging_summary_draft(&mut self, id: window::Id) {
+        if let Some(dialog) = self.settings.dialog_mut(id) {
+            dialog.logging.summary = Default::default();
+        }
     }
 
     pub(super) fn update_settings(&mut self, message: Message) -> Task<Desktop> {
@@ -1734,6 +1857,11 @@ impl Workspace {
                         self.openpgp_for_source(id)
                             .or_else(|| self.highlight_rules_for_settings(id))
                             .or_else(|| self.agent_design_name_for(id))
+                            .or_else(|| self.settings_color_for(id))
+                            .or_else(|| {
+                                self.theme_form_for(id)
+                                    .map(|child| self.settings_color_for(child).unwrap_or(child))
+                            })
                             .unwrap_or(id),
                     )
                 });
@@ -1786,13 +1914,28 @@ impl Workspace {
             }
             Message::Cancel(id) => return self.close_settings(id).unwrap_or_else(Task::none),
             Message::Save(id) => {
-                return if let Some(prompt) = self.agent_design_name_for(id) {
+                return if let Some(prompt) = self
+                    .agent_design_name_for(id)
+                    .or_else(|| self.settings_color_for(id))
+                    .or_else(|| self.theme_form_for(id))
+                {
                     window::gain_focus(prompt)
                 } else {
                     self.save_settings(id)
                 };
             }
             Message::AgentDesignName(id, edit) => return self.update_agent_design_name(id, edit),
+            Message::ThemeForm(id, action) => return self.update_theme_form(id, action),
+            Message::CustomColor(id, event) => {
+                return self.update_settings_custom_color(id, event);
+            }
+            Message::Palette(id, edit) => {
+                return if let Some(child) = self.settings_color_for(id) {
+                    window::gain_focus(child)
+                } else {
+                    self.update_settings_palette(id, edit)
+                };
+            }
             Message::ToolbarIconSizeSaved(id, result) => {
                 return self.toolbar_icon_size_saved(id, result);
             }
@@ -1809,6 +1952,25 @@ impl Workspace {
                 return Task::none();
             }
             Message::VideoSaved(id, result) => return self.video_settings_saved(id, result),
+            Message::FolderPicked(id, ticket, path) => {
+                return self.finish_settings_folder(id, ticket, path);
+            }
+            Message::JournalSummaryOptions(id) => {
+                if self.journal_summaries_allowed()
+                    && !self.journal_summaries.has_review(id)
+                    && self.settings.0.as_ref().is_some_and(|dialog| {
+                        dialog.id == id
+                            && dialog.section == Section::Logging
+                            && dialog.folder_picker.is_none()
+                    })
+                {
+                    return self.update_journal_summary_review(
+                        id,
+                        super::journal_access::summaries::Event::Settings,
+                    );
+                }
+                return Task::none();
+            }
             Message::Backup(id, edit) => return self.update_backup_settings(id, edit),
             Message::Logging(id, edit) => return self.update_logging_settings(id, edit),
             Message::Highlighting(id, edit) => return self.update_highlight_settings(id, edit),
@@ -1896,14 +2058,16 @@ impl Workspace {
             | Message::ScrollbackCompression(id, _)
             | Message::SshKeepAlive(id, _)
             | Message::SshKeepAliveInterval(id, _)
+            | Message::SshConnectionRetries(id, _)
+            | Message::SshAutoReconnect(id, _)
             | Message::CodingAgentDetection(id, _)
             | Message::CodingAgentAppBadge(id, _)
             | Message::CodingAgentNotifications(id, _)
             | Message::TerminalNotifications(id, _)
+            | Message::CommandNotificationSeconds(id, _)
             | Message::CodingAgentDockAutomatic(id, _)
             | Message::BoldTextMode(id, _)
             | Message::SilenceSeconds(id, _)
-            | Message::StepSilenceSeconds(id, _)
             | Message::ClipboardWrite(id, _)
             | Message::ClipboardRead(id, _)
             | Message::Restore(id, _)
@@ -1912,6 +2076,9 @@ impl Workspace {
             | Message::UseJavaSessionRestore(id)
             | Message::KeyBinding(id, _)) => (id, message),
         };
+        if self.journal_summaries.has_review(id) {
+            return Task::none();
+        }
         let has_transparency = matches!(
             message,
             Message::SearchStep(..) | Message::SearchChoose(_) | Message::Reveal(..)
@@ -1926,6 +2093,12 @@ impl Workspace {
             });
         if let Some(child) = self.highlight_rules_for_settings(id) {
             return window::gain_focus(child);
+        }
+        if let Some(child) = self.settings_color_for(id) {
+            return window::gain_focus(child);
+        }
+        if let Some(child) = self.theme_form_for(id) {
+            return window::gain_focus(self.settings_color_for(child).unwrap_or(child));
         }
         if let Some(prompt) = self.agent_design_name_for(id)
             && !matches!(
@@ -1948,7 +2121,6 @@ impl Workspace {
                 dialog.search = query;
                 dialog.search_selection = 0;
                 dialog.revealed = None;
-                dialog.keyboard.stop_recording();
                 dialog.snippet_appearance.stop_recording_shortcut();
                 return widget::operation::snap_to(
                     dialog.search_scroll.clone(),
@@ -2022,6 +2194,12 @@ impl Workspace {
             Message::Color(_, edit) if dialog.section == Section::Colors => {
                 let selected = dialog.draft.preferences.themes.selected();
                 dialog.colors.update(&mut dialog.draft.preferences, edit);
+                if let Some(crate::connection_window::color_picker::Target::Terminal(channel)) =
+                    dialog.palette.active_target()
+                    && channel.palette_color(&dialog.draft.preferences).is_none()
+                {
+                    dialog.palette.close();
+                }
                 let themes = &dialog.draft.preferences.themes;
                 if themes.apply_font && themes.selected() != selected && themes.selected().is_some()
                 {
@@ -2030,8 +2208,15 @@ impl Workspace {
                 dialog.problem = None;
             }
             Message::Theme(_, edit) if dialog.section == Section::Themes => {
+                if matches!(
+                    edit,
+                    theme_settings::Edit::New
+                        | theme_settings::Edit::Modify
+                        | theme_settings::Edit::Duplicate
+                ) {
+                    return self.open_theme_form(id, edit);
+                }
                 let selected = dialog.draft.preferences.themes.selected();
-                let had_form = dialog.themes.form_open();
                 let task = dialog
                     .themes
                     .update(&mut dialog.draft.preferences.themes, edit);
@@ -2039,21 +2224,12 @@ impl Workspace {
                     dialog.colors.profile_changed();
                 }
                 dialog.problem = None;
-                let task = task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
-                if !had_form && dialog.themes.form_open() {
-                    let name =
-                        theme_settings::form_name_id(dialog.input_target(Setting::Themes, true));
-                    return task
-                        .chain(widget::operation::snap_to(
-                            dialog.page_scroll.clone(),
-                            widget::operation::RelativeOffset::START,
-                        ))
-                        .chain(widget::operation::focus(name.clone()))
-                        .chain(widget::operation::select_all(name));
-                }
-                return task;
+                return task.map(move |edit| Desktop::Settings(Message::Theme(id, edit)));
             }
             Message::Export(_, edit) if dialog.section == Section::Export => {
+                if matches!(edit, export_settings::Edit::Watermark(false)) {
+                    dialog.palette.close();
+                }
                 dialog.export.update(&mut dialog.draft.preferences, edit);
                 dialog.problem = None;
             }
@@ -2101,12 +2277,16 @@ impl Workspace {
                     .update(&mut dialog.draft.preferences.snippet_appearance, edit);
                 dialog.problem = None;
             }
-            Message::SnippetAnalysisHistory(_, limit)
-                if dialog.section == Section::SnippetEditor
-                    && crate::snippet_analysis::store::HISTORY_LIMITS.contains(&limit) =>
+            Message::SnippetAnalysisHistory(_, value)
+                if dialog.section == Section::SnippetEditor =>
             {
-                dialog.draft.preferences.snippet_analysis_history_limit = Some(limit);
                 dialog.problem = None;
+                let Some(limit) = dialog.snippet_appearance.update_history_limit(
+                    &mut dialog.draft.preferences.snippet_analysis_history_limit,
+                    value,
+                ) else {
+                    return Task::none();
+                };
                 let initial = dialog
                     .initial
                     .preferences
@@ -2177,12 +2357,21 @@ impl Workspace {
             {
                 dialog.draft.preferences.paste_warning = mode;
             }
-            Message::LargePasteWarning(_, value) => {
-                dialog.draft.preferences.paste_large_warning_kib = value.min(MAX_PASTE_KIB);
+            Message::LargePasteWarning(_, value) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.paste_large_warning_kib,
+                    &mut dialog.paste_large_warning_input,
+                    value,
+                    PASTE_KIB_BOUNDS,
+                );
             }
-            Message::PasteLineDelay(_, value) => {
-                dialog.draft.preferences.paste_line_delay_ms =
-                    value.min(crate::connection_store::MAX_PASTE_LINE_DELAY_MS);
+            Message::PasteLineDelay(_, value) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.paste_line_delay_ms,
+                    &mut dialog.paste_line_delay_input,
+                    value,
+                    PASTE_DELAY_BOUNDS,
+                );
             }
             Message::Transparency(_, percent)
                 if dialog.section == Section::Window
@@ -2412,9 +2601,13 @@ impl Workspace {
             Message::ScrollbackCompression(_, value) => {
                 dialog.draft.preferences.scrollback_compression_enabled = value;
             }
-            Message::ScrollbackLines(_, value) if dialog.section == Section::Terminal => {
-                dialog.draft.preferences.scrollback_lines =
-                    value.clamp(ScrollbackConfig::MIN_LINES, ScrollbackConfig::MAX_LINES);
+            Message::ScrollbackLines(_, input) if dialog.section == Section::Terminal => {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.scrollback_lines,
+                    &mut dialog.scrollback_lines_input,
+                    input,
+                    ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES,
+                );
             }
             Message::ScrollbackMemory(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.scrollback_memory_mib = value.clamp(
@@ -2424,10 +2617,26 @@ impl Workspace {
             }
             Message::SshKeepAlive(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.ssh_keepalive_enabled = value;
+                if !value {
+                    dialog.ssh_keepalive_interval_input = None;
+                }
             }
-            Message::SshKeepAliveInterval(_, value) if dialog.section == Section::Terminal => {
-                dialog.draft.preferences.ssh_keepalive_interval =
-                    value.clamp(KeepAlive::MIN_SECONDS, KeepAlive::MAX_SECONDS);
+            Message::SshKeepAliveInterval(_, value)
+                if dialog.section == Section::Terminal
+                    && dialog.draft.preferences.ssh_keepalive_enabled =>
+            {
+                update_bounded_number(
+                    &mut dialog.draft.preferences.ssh_keepalive_interval,
+                    &mut dialog.ssh_keepalive_interval_input,
+                    value,
+                    KEEPALIVE_BOUNDS,
+                );
+            }
+            Message::SshConnectionRetries(_, value) if dialog.section == Section::Terminal => {
+                dialog.draft.preferences.ssh_connection_retries_enabled = value;
+            }
+            Message::SshAutoReconnect(_, value) if dialog.section == Section::Terminal => {
+                dialog.draft.preferences.ssh_auto_reconnect_enabled = value;
             }
             Message::CodingAgentDetection(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_detection_enabled = value;
@@ -2444,16 +2653,29 @@ impl Workspace {
             }
             Message::TerminalNotifications(_, edit)
                 if dialog.section == Section::Messaging
-                    && self.clipboard.policy.desktop_notifications_allowed
-                    && self.clipboard.policy.problem.is_none()
+                    && messaging_settings::notifications_allowed(&self.clipboard.policy)
                     && (dialog.draft.preferences.prompt_navigation_enabled
-                        || !matches!(
-                            edit,
-                            super::terminal_notifications::Edit::Seconds(_)
-                                | super::terminal_notifications::Edit::Commands(_)
-                        )) =>
+                        || !matches!(edit, super::terminal_notifications::Edit::Commands(_))) =>
             {
                 dialog.draft.preferences.terminal_notifications.edit(edit);
+            }
+            Message::CommandNotificationSeconds(_, value)
+                if dialog.section == Section::Messaging
+                    && messaging_settings::command_seconds_editable(
+                        &dialog.draft.preferences,
+                        &self.clipboard.policy,
+                    ) =>
+            {
+                messaging_settings::set_duration(
+                    &mut dialog
+                        .draft
+                        .preferences
+                        .terminal_notifications
+                        .command_seconds,
+                    &mut dialog.command_notification_seconds_input,
+                    super::terminal_notifications::Preferences::COMMAND_SECONDS,
+                    value,
+                );
             }
             Message::CodingAgentDockAutomatic(_, value) if dialog.section == Section::Terminal => {
                 dialog.draft.preferences.coding_agent_dock_automatic = value;
@@ -2582,25 +2804,13 @@ impl Workspace {
             {
                 dialog.draft.preferences.application_updates.interval_days = days;
             }
-            Message::SilenceSeconds(_, mut value) if dialog.section == Section::Messaging => {
-                if let Some(seconds) = value.trim().parse::<u16>().ok().filter(|seconds| {
-                    (MIN_TERMINAL_SILENCE_SECONDS..=MAX_TERMINAL_SILENCE_SECONDS).contains(seconds)
-                }) {
-                    dialog.draft.preferences.terminal_silence_seconds = seconds;
-                    dialog.silence_seconds_input = None;
-                } else {
-                    value.truncate(value.floor_char_boundary(8));
-                    dialog.silence_seconds_input = Some(value);
-                }
-            }
-            Message::StepSilenceSeconds(_, up) if dialog.section == Section::Messaging => {
-                let seconds = &mut dialog.draft.preferences.terminal_silence_seconds;
-                *seconds = if up {
-                    seconds.saturating_add(1).min(MAX_TERMINAL_SILENCE_SECONDS)
-                } else {
-                    seconds.saturating_sub(1).max(MIN_TERMINAL_SILENCE_SECONDS)
-                };
-                dialog.silence_seconds_input = None;
+            Message::SilenceSeconds(_, value) if dialog.section == Section::Messaging => {
+                messaging_settings::set_duration(
+                    &mut dialog.draft.preferences.terminal_silence_seconds,
+                    &mut dialog.silence_seconds_input,
+                    messaging_settings::SILENCE_SECONDS,
+                    value,
+                );
             }
             Message::ClipboardWrite(_, value) if self.clipboard.policy.write_allowed => {
                 dialog.draft.preferences.clipboard_write_enabled = value;
@@ -2659,9 +2869,18 @@ impl Workspace {
                 }
             }
             Message::KeyBinding(_, edit) if dialog.section == Section::Keyboard => {
-                dialog
+                let focus_table = matches!(edit, Edit::RecordKey(..) | Edit::FocusTable);
+                let update = dialog
                     .keyboard
                     .update(&mut dialog.draft.preferences.key_bindings, edit);
+                return if focus_table {
+                    update.chain(dialog_design::scroll::reveal_focused(
+                        dialog.page_focus_scope.clone(),
+                        dialog.page_scroll.clone(),
+                    ))
+                } else {
+                    update
+                };
             }
             _ => {}
         }
@@ -2678,7 +2897,16 @@ impl Workspace {
             return self.update(focus);
         }
         if let Some(dialog) = &mut self.settings.0 {
+            if self.journal_summaries.has_review(dialog.id) {
+                return window::gain_focus(dialog.id);
+            }
             if let Some(prompt) = &dialog.agent_design_name {
+                return window::gain_focus(prompt.id);
+            }
+            if let Some(prompt) = &dialog.custom_color {
+                return window::gain_focus(prompt.id);
+            }
+            if let Some(prompt) = &dialog.theme_window {
                 return window::gain_focus(prompt.id);
             }
             let id = dialog.id;
@@ -2766,10 +2994,15 @@ impl Workspace {
             search_selection: 0,
             font_size_input: None,
             editor_cursor_color_input: None,
+            command_notification_seconds_input: None,
             silence_seconds_input: None,
             restore_output_lines_input: None,
             terminal_columns_input: None,
             terminal_rows_input: None,
+            scrollback_lines_input: None,
+            paste_large_warning_input: None,
+            paste_line_delay_input: None,
+            ssh_keepalive_interval_input: None,
             toolbar_icon_size: None,
             saving_toolbar_icon_size: false,
             saving_logging: false,
@@ -2782,11 +3015,15 @@ impl Workspace {
             colors: color_settings::Editor::default(),
             snippet_appearance: snippet_editor_settings::Editor::default(),
             themes: theme_settings::Editor::default(),
+            theme_window: None,
             agent_design: agent_design_settings::Editor::default(),
             agent_design_name: None,
             backup: backup::Editor::default(),
+            folder_picker: None,
             logging: logging_settings::Editor::default(),
             export: export_settings::Editor::default(),
+            palette: crate::connection_window::color_picker::Picker::default(),
+            custom_color: None,
             quick_select,
             video: video_settings::Editor::new(self.video.preferences()),
         });
@@ -2869,8 +3106,8 @@ impl Workspace {
         if let Some(reveal) = dialog.reveal_invalid_sftp_number(policy) {
             return reveal;
         }
-        if dialog.logging.browsing() || dialog.backup.browsing() {
-            return self.save_settings_to(id, save_preferences);
+        if dialog.folder_picker.is_some() || self.journal_summaries.has_review(id) {
+            return Task::none();
         }
         if let Err(error) = dialog.logging.merge_journal(
             &dialog.initial.preferences.session_journal,
@@ -3075,11 +3312,20 @@ impl Workspace {
         prepared: &mut Option<crate::app_logging::Candidate>,
         highlight_root: impl FnOnce() -> std::io::Result<std::path::PathBuf>,
     ) -> Task<Desktop> {
+        use super::journal_access::summaries::BasicsSave;
         if let Some(dialog) = self.openpgp_for_source(id) {
             return window::gain_focus(dialog);
         }
         let recording_allowed = self.recording_allowed();
         let manager_profile_ready = self.manager_journal_profile_ready();
+        let summary_save = self
+            .settings
+            .0
+            .as_ref()
+            .filter(|dialog| dialog.id == id)
+            .map_or(Ok(BasicsSave::None), |dialog| {
+                self.plan_journal_summary_basics(&dialog.logging.summary)
+            });
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
@@ -3098,22 +3344,30 @@ impl Workspace {
             dialog.problem = Some("Finish or cancel the theme edit before saving Settings.".into());
             return Task::none();
         }
-        if !dialog.colors.valid() {
-            dialog.section = Section::Colors;
-            dialog.search.clear();
-            dialog.revealed = None;
+        if let Some(channel) = dialog.colors.first_invalid() {
+            let reveal = dialog.reveal_result(Setting::Colors);
             dialog.problem = Some("Enter terminal colors as #RRGGBB.".into());
-            return Task::none();
+            if matches!(channel, color_settings::Channel::Ansi(_)) {
+                return reveal.chain(dialog.palette.focus_trigger(
+                    crate::connection_window::color_picker::Target::Terminal(channel),
+                ));
+            }
+            return reveal;
         }
         if !dialog
             .export
             .valid(&dialog.draft.preferences.export_branding)
         {
-            dialog.select_section(Section::Export);
-            dialog.search.clear();
-            dialog.revealed = Some(Setting::ExportWatermark);
+            let reveal = dialog.reveal(Setting::ExportWatermark);
             dialog.problem = Some("Enter a watermark color as #RRGGBB.".into());
-            return Task::none();
+            return reveal
+                .chain(widget::operation::focus(
+                    export_settings::watermark_color_id(),
+                ))
+                .chain(dialog_design::scroll::reveal_row(
+                    dialog.page_scroll.clone(),
+                    export_settings::watermark_color_id(),
+                ));
         }
         if dialog.font_size_input.is_some() {
             dialog.select_section(Section::Font);
@@ -3126,17 +3380,7 @@ impl Workspace {
             dialog.revealed = Some(Setting::FixedGeometry);
             return Task::none();
         }
-        if dialog.backup.browsing() && self.clipboard.policy.backup.directory.is_none() {
-            return Task::none();
-        }
-        if dialog.logging.browsing_unmanaged(
-            self.clipboard.policy.app_logging.directory().is_some(),
-            self.clipboard
-                .policy
-                .terminal_logging
-                .journal_directory()
-                .is_some(),
-        ) {
+        if dialog.folder_picker.is_some() || self.journal_summaries.has_review(id) {
             return Task::none();
         }
         let toolbar_icon_size = dialog
@@ -3162,11 +3406,15 @@ impl Workspace {
         let initial_highlighting = dialog.initial_highlighting.clone();
         let edited_highlighting = dialog.highlighting.clone();
         if let Some((_, actions)) = draft.preferences.key_bindings.conflicts().first() {
-            dialog.section = Section::Keyboard;
+            dialog.select_section(Section::Keyboard);
             dialog.search.clear();
-            dialog.revealed = None;
             dialog.problem = None;
-            return dialog.keyboard.reveal(actions[0]);
+            return dialog.keyboard.reveal(actions[0]).chain(
+                dialog_design::scroll::reveal_focused(
+                    dialog.page_focus_scope.clone(),
+                    dialog.page_scroll.clone(),
+                ),
+            );
         }
         let backup = match dialog.backup.merge(
             &draft.backup,
@@ -3295,6 +3543,43 @@ impl Workspace {
         let logging_changed = next.app_logging != self.window_settings.app_logging;
         let journal_directory_changed =
             next.session_journal.directory != self.window_settings.session_journal.directory;
+        let summary_save = match summary_save {
+            Ok(BasicsSave::None) => None,
+            Ok(BasicsSave::Save(preferences)) => Some(preferences),
+            Ok(BasicsSave::Review(draft)) => {
+                if journal_directory_changed || !next.journal_ai.allows_summaries() {
+                    dialog.select_section(Section::Logging);
+                    dialog.problem = Some(
+                        if journal_directory_changed {
+                            "Save the journal folder separately before approving profiles for it."
+                        } else {
+                            "Enable journal summaries before approving an outbound profile."
+                        }
+                        .into(),
+                    );
+                } else {
+                    self.open_journal_summary_settings(id, Some(&draft));
+                }
+                return Task::none();
+            }
+            Err(error) => {
+                let reveal = if dialog
+                    .logging
+                    .summary
+                    .interval
+                    .as_deref()
+                    .is_some_and(|value| {
+                        super::journal_access::summaries::summary_interval(value).is_none()
+                    }) {
+                    dialog.reveal_result(Setting::JournalSummaryInterval)
+                } else {
+                    dialog.select_section(Section::Logging);
+                    Task::none()
+                };
+                dialog.problem = Some(error.into());
+                return reveal;
+            }
+        };
         let preferences_changed = next != self.window_settings;
         let backgrounds_changed = !next
             .themes
@@ -3407,6 +3692,9 @@ impl Workspace {
                 next.agent_animations() != self.window_settings.agent_animations();
             let previous_transparency = self.window_settings.terminal_transparency;
             self.window_settings = next;
+            if !self.window_settings.ssh_auto_reconnect_enabled {
+                self.disable_ssh_auto_reconnects();
+            }
             self.sync_ai_general_snippet_defaults();
             transparency = self.activate_transparency(previous_transparency);
             self.sync_quick_temporary_key_preference();
@@ -3485,6 +3773,18 @@ impl Workspace {
                 return Task::batch([restore, sidebar, journals, geometry, transparency]);
             }
         }
+        if let Some(preferences) = summary_save {
+            if let Err(error) = self.commit_journal_summary_preferences(*preferences) {
+                if let Some(dialog) = self.settings.dialog_mut(id) {
+                    dialog.select_section(Section::Logging);
+                    dialog.problem = Some(format!(
+                        "Could not save journal summary settings ({error})."
+                    ));
+                }
+                return Task::batch([restore, sidebar, journals, geometry, transparency]);
+            }
+            self.clear_logging_summary_draft(id);
+        }
         let complete = if backup != self.backup_preferences
             && let Err(error) = self.commit_backup_preferences(backup)
         {
@@ -3523,6 +3823,28 @@ impl Workspace {
 
     pub(super) fn settings_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
         let dialog = self.settings.0.as_ref()?;
+        if let Some(custom) = dialog
+            .custom_color
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            return Some(custom.view());
+        }
+        if let Some(prompt) = dialog
+            .theme_window
+            .as_ref()
+            .filter(|prompt| prompt.id == id)
+        {
+            let content = dialog.themes.window_view(
+                prompt,
+                &dialog.draft.preferences,
+                &self.terminal_backgrounds,
+            )?;
+            let modal = self
+                .settings_color_for(id)
+                .map(|child| Desktop::Settings(Message::Focus(child)));
+            return Some(super::profile_tools::vault_modal::gate(content, modal));
+        }
         if let Some(prompt) = dialog
             .agent_design_name
             .as_ref()
@@ -3532,6 +3854,9 @@ impl Workspace {
         }
         if dialog.id != id {
             return None;
+        }
+        if let Some(review) = self.journal_summary_review(id) {
+            return Some(on_escape(review, Desktop::Settings(Message::Escape(id))));
         }
         let naming_modal = self
             .agent_design_name_for(id)
@@ -3600,6 +3925,8 @@ impl Workspace {
                 &dialog.search
             )
             .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Normal))
+            .style(frame::input)
             .padding(Padding {
                 top: 6.0,
                 right: 28.0,
@@ -3664,100 +3991,31 @@ impl Workspace {
             container(opaque(panel)).center_x(Length::Fill)
         });
 
-        let index = dialog.section.index();
-        let navigation = row![
-            button(text("◂").size(13))
-                .padding([4, 10])
-                .style(button::secondary)
-                .on_press_maybe(
-                    index
-                        .checked_sub(1)
-                        .map(|previous| msg(Message::Section(id, Section::ALL[previous])))
-                ),
-            text(format!(
-                "{} ({}/{})",
-                dialog.section.label(),
-                index + 1,
-                Section::ALL.len()
-            ))
-            .size(13),
-            button(text("▸").size(13))
-                .padding([4, 10])
-                .style(button::secondary)
-                .on_press_maybe(
-                    Section::ALL
-                        .get(index + 1)
-                        .copied()
-                        .map(|next| msg(Message::Section(id, next)))
-                ),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let navigation = row![
-            space::horizontal(),
-            navigation,
-            container(
-                button(text("Manual for this page").size(13).style(text::primary))
-                    .style(button::text)
-                    .on_press(msg(Message::Guide(id)))
-            )
-            .align_x(Alignment::End)
-            .width(Length::Fill),
-        ]
-        .align_y(Alignment::Center);
+        let navigation = frame::navigation(id, dialog.section);
         let tabs = section_tabs::view(dialog);
         let ui_scale =
             super::ui_font_scale::ratio(self.window_settings.appearance, self.ui_display_size);
-        let page = match dialog.section {
-            Section::Font => font_settings_page(dialog, ui_scale),
-            Section::Colors => highlighted(
+        let page = move || match dialog.section {
+            Section::Font => font_settings_page(
                 dialog,
-                Setting::Colors,
-                dialog
-                    .colors
-                    .view(
-                        &dialog.draft.preferences,
-                        dialog.input_target(Setting::Colors, true),
-                    )
-                    .map(move |edit| msg(Message::Color(id, edit))),
+                ui_scale,
+                self.window_settings.appearance.design() == Design::AtlantaFxPrimerLight,
             ),
-            Section::Themes => highlighted(
-                dialog,
-                Setting::Themes,
-                dialog
-                    .themes
-                    .view(
-                        &dialog.draft.preferences,
-                        &self.terminal_backgrounds,
-                        dialog.input_target(Setting::Themes, true),
-                    )
-                    .map(move |edit| msg(Message::Theme(id, edit))),
-            ),
+            Section::Colors => highlighted(dialog, Setting::Colors, color_settings::view(dialog)),
+            Section::Themes => unreachable!("Themes uses its viewport height"),
             Section::Appearance => {
                 appearance_settings::view(dialog, self.ui_display_size, ui_scale)
             }
             Section::Terminal => self.terminal_settings_page(dialog),
             Section::Sftp => self.sftp_settings_page(dialog),
-            Section::Messaging => messaging_settings_page(
-                dialog,
-                self.clipboard.policy.desktop_notifications_allowed
-                    && self.clipboard.policy.problem.is_none(),
-            ),
+            Section::Messaging => messaging_settings::view(dialog, &self.clipboard.policy),
             Section::Video => video_settings::view(dialog, self.recording_allowed()),
             Section::Backup => self.backup_settings_page(dialog),
             Section::Logging => self.logging_settings_page(dialog),
             Section::Export => export_settings::view(dialog),
             Section::Window => self.window_settings_page(dialog, transparency),
             Section::Security => self.security_settings_page(dialog),
-            Section::Keyboard => highlighted(
-                dialog,
-                Setting::Shortcuts,
-                dialog.keyboard.view(
-                    &dialog.draft.preferences.key_bindings,
-                    id,
-                    dialog.input_target(Setting::Shortcuts, true),
-                ),
-            ),
+            Section::Keyboard => unreachable!("Keyboard uses its viewport size"),
             Section::Editor => editor_settings::view(dialog),
             Section::SnippetEditor => snippet_editor_settings::view(
                 dialog,
@@ -3774,71 +4032,71 @@ impl Workspace {
                     dialog.agent_design.view(preferences, id),
                 )
             }
-            Section::Updates => {
-                let preferences = dialog.draft.preferences.application_updates;
-                let allowed = self.clipboard.policy.problem.is_none()
-                    && self.clipboard.policy.updates_allowed;
-                let interval: Element<'_, Desktop> = if allowed && preferences.enabled {
-                    pick_list(
-                        crate::application_update::Preferences::INTERVAL_DAYS.collect::<Vec<_>>(),
-                        Some(preferences.interval_days),
-                        move |days| msg(Message::ApplicationUpdateInterval(id, days)),
-                    )
-                    .keyboard_navigation(
-                        dialog.control_id(Setting::ApplicationUpdateInterval, true),
-                    )
-                    .into()
-                } else {
-                    text(preferences.interval_days.to_string()).into()
-                };
-                column![
-                    highlighted(
-                        dialog,
-                        Setting::ApplicationUpdates,
-                        dialog.toggle_maybe(Setting::ApplicationUpdates, preferences.enabled, allowed.then_some(move |enabled| {
-                                msg(Message::ApplicationUpdates(id, enabled))
-                            })),
-                    ),
-                    highlighted(
-                        dialog,
-                        Setting::ApplicationUpdateInterval,
-                        row![
-                            text(Setting::ApplicationUpdateInterval.label()),
-                            interval,
-                            text("days")
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    ),
-                    (allowed && !preferences.enabled && dialog.draft.preferences.java_update_opt_in)
-                        .then(|| text("Your Java backup enabled automatic update checks. Enable the checkbox and save to use automatic checks in Rust.").size(14)),
-                    text(self.application_update_channel()).size(14),
-                    text("Review available archives in Help → About kortty.").size(14),
-                    text(self.application_update_status()).size(14),
-                ]
-                .spacing(10)
-                .into()
-            }
+            Section::Updates => updates_settings::view(
+                dialog,
+                &self.clipboard.policy,
+                self.application_update_channel(),
+                self.application_update_status(),
+            ),
         };
-        let can_save = (!dialog.backup.browsing()
-            || self.clipboard.policy.backup.directory.is_some())
-            && !dialog.logging.browsing_unmanaged(
-                self.clipboard.policy.app_logging.directory().is_some(),
-                self.clipboard
-                    .policy
-                    .terminal_logging
-                    .journal_directory()
-                    .is_some(),
-            );
-        let save = can_save.then(|| msg(Message::Save(id)));
+        let scroll_page = move |page| {
+            scrollable(container(page).width(Length::Fill).padding(20))
+                .id(dialog.page_scroll.clone())
+                .translate_cursor_moves(dialog.section == Section::AgentDesign)
+                .height(Length::Fill)
+                .width(Length::Fill)
+        };
+        let panel = if dialog.section == Section::Themes {
+            container(iced::widget::responsive(move |size| {
+                let page = highlighted(
+                    dialog,
+                    Setting::Themes,
+                    dialog
+                        .themes
+                        .view(
+                            &dialog.draft.preferences,
+                            &self.terminal_backgrounds,
+                            dialog.input_target(Setting::Themes, true),
+                            size.height,
+                        )
+                        .map(move |edit| msg(Message::Theme(id, edit))),
+                );
+                scroll_page(page).into()
+            }))
+        } else if dialog.section == Section::Keyboard {
+            container(iced::widget::responsive(move |size| {
+                let page = highlighted(
+                    dialog,
+                    Setting::Shortcuts,
+                    dialog.keyboard.view(
+                        &dialog.draft.preferences.key_bindings,
+                        id,
+                        dialog.input_target(Setting::Shortcuts, true),
+                        KeyboardTableLayout {
+                            viewport: size,
+                            scale: ui_scale,
+                            primer_light: self.window_settings.appearance.design()
+                                == Design::AtlantaFxPrimerLight,
+                        },
+                    ),
+                );
+                scroll_page(page).into()
+            }))
+        } else {
+            container(scroll_page(page()))
+        };
+        let save = dialog
+            .folder_picker
+            .is_none()
+            .then(|| msg(Message::Save(id)));
         let cancel = msg(Message::Cancel(id));
         let footer = row![
             space::horizontal(),
             dialog_design::keyboard_table::action_with_id(
                 button(container(text("Cancel").size(13)).center_x(Length::Fill))
-                    .width(76)
+                    .width(70)
                     .padding([7, 5])
-                    .style(button::secondary)
+                    .style(frame::secondary)
                     .on_press(cancel.clone())
                     .into(),
                 Some(cancel),
@@ -3847,7 +4105,7 @@ impl Workspace {
             ),
             dialog_design::keyboard_table::action_with_id(
                 button(container(text("Save").size(13)).center_x(Length::Fill))
-                    .width(76)
+                    .width(70)
                     .padding([7, 5])
                     .on_press_maybe(save.clone())
                     .into(),
@@ -3866,17 +4124,12 @@ impl Workspace {
         let page = column![
             navigation,
             column![
+                frame::divider(),
                 tabs,
-                rule::horizontal(1),
-                container(
-                    scrollable(container(page).width(Length::Fill).padding(20))
-                        .id(dialog.page_scroll.clone())
-                        .translate_cursor_moves(dialog.section == Section::AgentDesign)
-                        .height(Length::Fill)
-                        .width(Length::Fill)
-                )
-                .id(dialog.page_focus_scope.clone())
-                .style(dialog_design::page),
+                frame::divider(),
+                panel
+                    .id(dialog.page_focus_scope.clone())
+                    .style(dialog_design::page),
             ],
         ]
         .spacing(8)
@@ -3888,18 +4141,24 @@ impl Workspace {
         }
 
         let content = column![
-            container(text("Global Terminal Settings").size(14))
-                .width(Length::Fill)
-                .center_y(44)
-                .padding([0, 12])
-                .style(dialog_design::header),
+            frame::header(),
             column![search, body, footer]
                 .spacing(8)
-                .padding(12)
+                .padding(Padding {
+                    top: 16.0,
+                    ..Padding::new(12.0)
+                })
                 .height(Length::Fill),
         ]
         .height(Length::Fill)
         .into();
+        let settings_key = move |key: &Key, modifiers| {
+            if crate::settings_search::find_shortcut(key, modifiers) {
+                Some(msg(Message::SearchFocus(id)))
+            } else {
+                (*key == Key::Named(Named::Escape)).then(|| msg(Message::Escape(id)))
+            }
+        };
         let content = if dialog.section == Section::SnippetEditor
             && dialog.snippet_appearance.recording_shortcut()
         {
@@ -3910,14 +4169,10 @@ impl Workspace {
                     modifiers,
                 )))
             })
+        } else if dialog.section == Section::Keyboard {
+            super::dialog_placement::escape::on_unhandled_key_press(content, settings_key)
         } else {
-            super::dialog_placement::escape::on_key_press(content, move |key, modifiers| {
-                if crate::settings_search::find_shortcut(key, modifiers) {
-                    Some(msg(Message::SearchFocus(id)))
-                } else {
-                    (*key == Key::Named(Named::Escape)).then(|| msg(Message::Escape(id)))
-                }
-            })
+            super::dialog_placement::escape::on_key_press(content, settings_key)
         };
         let content = if dialog.section == Section::AgentDesign {
             dialog
@@ -3929,7 +4184,19 @@ impl Workspace {
         let modal = self
             .highlight_rules_for_settings(id)
             .map(|id| Desktop::Highlight(highlight::Message::Focus(id)))
-            .or(naming_modal);
+            .or(naming_modal)
+            .or_else(|| {
+                self.theme_form_for(id)
+                    .map(|child| Desktop::Settings(Message::Focus(child)))
+            })
+            .or_else(|| {
+                self.settings_color_for(id).map(|child| {
+                    Desktop::Settings(Message::CustomColor(
+                        child,
+                        crate::connection_window::custom_color::Event::Focus,
+                    ))
+                })
+            });
         let content = container(content)
             .id(dialog.focus_scope.clone())
             .width(Length::Fill)
@@ -3939,15 +4206,33 @@ impl Workspace {
     }
 
     fn dismiss_settings(&mut self, id: window::Id) -> Task<Desktop> {
+        if self
+            .settings
+            .0
+            .as_ref()
+            .is_some_and(|dialog| dialog.id == id)
+            && self.journal_summaries.has_review(id)
+        {
+            self.journal_summaries.close_review(id);
+            return self.focus_settings_summary_options(id);
+        }
         if let Some(close) = self.close_agent_design_name(id) {
+            return close;
+        }
+        if let Some(close) = self.close_settings_color(id) {
             return close;
         }
         if let Some(child) = self
             .openpgp_for_source(id)
             .or_else(|| self.highlight_rules_for_settings(id))
             .or_else(|| self.agent_design_name_for(id))
+            .or_else(|| self.settings_color_for(id))
+            .or_else(|| self.theme_form_for(id))
         {
             return window::gain_focus(child);
+        }
+        if let Some(close) = self.close_theme_form(id) {
+            return close;
         }
         if self.capture_settings_shortcut(id, &Key::Named(Named::Escape), Modifiers::empty()) {
             return Task::none();
@@ -3959,18 +4244,16 @@ impl Workspace {
             Message::SearchClear(id)
         } else {
             match dialog.section {
+                Section::Colors | Section::Export | Section::Editor | Section::SnippetEditor => {
+                    if let Some(close) = dialog.dismiss_palette() {
+                        return close;
+                    }
+                    Message::Cancel(id)
+                }
                 Section::Themes => dialog
                     .themes
                     .cancel_message()
                     .map_or(Message::Cancel(id), |edit| Message::Theme(id, edit)),
-                Section::Backup if dialog.backup.browsing() => {
-                    dialog.backup.close_browser();
-                    return Task::none();
-                }
-                Section::Logging if dialog.logging.browsing() => {
-                    dialog.logging.close_browser();
-                    return Task::none();
-                }
                 _ => Message::Cancel(id),
             }
         };
@@ -3981,130 +4264,62 @@ impl Workspace {
         let id = dialog.id;
         let settings = &dialog.draft.preferences;
         let policy = &self.clipboard.policy;
-        let threshold = settings.paste_large_warning_kib;
-        let delay = settings.paste_line_delay_ms;
-        let paste_floor = policy.minimum_paste_warning;
-        let paste_modes: Vec<_> = WarningMode::ALL
-            .into_iter()
-            .filter(|mode| *mode >= paste_floor)
-            .collect();
-        let paste = column![
-            highlighted(
-                dialog,
-                Setting::PasteWarning,
-                column![
-                    text(Setting::PasteWarning.label()),
-                    pick_list(
-                        paste_modes,
-                        Some(settings.paste_warning.max(paste_floor)),
-                        move |mode| { Desktop::Settings(Message::PasteWarning(id, mode)) }
-                    )
-                    .keyboard_navigation(dialog.control_id(Setting::PasteWarning, true)),
-                ]
-                .spacing(5),
-            ),
-            highlighted(
-                dialog,
-                Setting::LargePasteWarning,
-                row![
-                    text(Setting::LargePasteWarning.label()),
-                    dialog.slider(
-                        Setting::LargePasteWarning,
-                        0..=MAX_PASTE_KIB,
-                        threshold,
-                        180,
-                        move |value| { Desktop::Settings(Message::LargePasteWarning(id, value)) }
-                    ),
-                    text(if threshold == 0 {
-                        "Off".to_owned()
-                    } else {
-                        format!("{threshold} KiB")
-                    }),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            ),
-            text(
-                "The size warning is independent of the line-break and control-character warning."
-            )
-            .size(13),
-            highlighted(
-                dialog,
-                Setting::PasteLineDelay,
-                column![
-                    row![
-                        text(Setting::PasteLineDelay.label()),
-                        dialog.slider(
-                            Setting::PasteLineDelay,
-                            0..=crate::connection_store::MAX_PASTE_LINE_DELAY_MS,
-                            delay,
-                            180,
-                            move |value| { Desktop::Settings(Message::PasteLineDelay(id, value)) }
-                        ),
-                        text(if delay == 0 {
-                            "Off".to_owned()
-                        } else {
-                            format!("{delay} ms")
-                        }),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                    text("Press Esc in the terminal to stop a paced paste.").size(13),
-                ]
-                .spacing(5),
-            ),
-            (paste_floor != WarningMode::Off)
-                .then(|| text("Your organization sets the minimum paste warning level.").size(13)),
-        ]
-        .spacing(7);
+        let paste = terminal_paste_protection(dialog, policy.minimum_paste_warning);
         let clipboard = column![
             highlighted(
                 dialog,
                 Setting::ClipboardWrite,
-                dialog.toggle_maybe(
+                dialog.toggle_with(
                     Setting::ClipboardWrite,
                     settings.clipboard_write_enabled && policy.write_allowed,
                     policy.write_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardWrite(id, enabled))
-                    })
+                    }),
+                    true,
+                    Some(13),
                 ),
             ),
             highlighted(
                 dialog,
                 Setting::ClipboardRead,
-                dialog.toggle_maybe(
+                dialog.toggle_with(
                     Setting::ClipboardRead,
                     settings.clipboard_read_enabled && policy.read_allowed,
                     policy.read_allowed.then_some(move |enabled| {
                         Desktop::Settings(Message::ClipboardRead(id, enabled))
-                    })
+                    }),
+                    true,
+                    Some(13),
                 ),
             ),
         ]
         .spacing(7);
         use super::ssh_access::DefaultEncoding;
         let mut page = column![
-            text("Terminal Settings").size(18),
-            initial_terminal_size(dialog),
+            terminal_size_and_scrollback(dialog),
             highlighted(
                 dialog,
-                Setting::ConfirmBusyTerminalClose,
-                dialog.toggle(Setting::ConfirmBusyTerminalClose, settings.confirm_busy_terminal_close, move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))),
-            ),
-            highlighted(
-                dialog,
-                Setting::SkipTerminalGroupCloseConfirmation,
-                dialog.toggle(Setting::SkipTerminalGroupCloseConfirmation, settings.skip_terminal_group_close_confirmation.unwrap_or_default(), move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))),
+                Setting::ScrollbackCompression,
+                terminal_help(
+                    dialog.toggle_with(Setting::ScrollbackCompression, settings.scrollback_compression_enabled, Some(move |enabled| {
+                            Desktop::Settings(Message::ScrollbackCompression(id, enabled))
+                        }), true, Some(13)),
+                    "Packs older scrollback lines while the terminal is idle. Applies to open panes when saved.",
+                ),
             ),
             highlighted(
                 dialog,
                 Setting::SshDefaultEncoding,
                 column![
-                    text(Setting::SshDefaultEncoding.label()),
-                    pick_list(DefaultEncoding::ALL, Some(settings.ssh_default_encoding.unwrap_or_default()), move |encoding| {
-                        Desktop::Settings(Message::SshDefaultEncoding(id, encoding))
-                    }).keyboard_navigation(dialog.control_id(Setting::SshDefaultEncoding, true)),
-                    text("Applies to SSH connections that use the default. Reconnect to apply changes.").size(13),
+                    terminal_control_row(
+                        "SSH encoding",
+                        terminal_help(
+                            pick_list(DefaultEncoding::ALL, Some(settings.ssh_default_encoding.unwrap_or_default()), move |encoding| {
+                                Desktop::Settings(Message::SshDefaultEncoding(id, encoding))
+                            }).text_size(13).width(180).keyboard_navigation(dialog.control_id(Setting::SshDefaultEncoding, true)).into(),
+                            "Applies to SSH connections that use the default. Reconnect to apply changes.",
+                        ),
+                    ),
                     settings.java_ssh_encoding_hint.filter(|_| settings.ssh_default_encoding.is_none()).map(|encoding| {
                         button(text(format!("Use Java encoding ({encoding})"))).on_press(
                             Desktop::Settings(Message::SshDefaultEncoding(id, DefaultEncoding::Text(encoding)))
@@ -4115,115 +4330,73 @@ impl Workspace {
             highlighted(
                 dialog,
                 Setting::SerialDefaultEncoding,
-                column![
-                    text(Setting::SerialDefaultEncoding.label()),
-                    pick_list(TextEncoding::ALL, Some(settings.serial_default_encoding), move |encoding| {
-                        Desktop::Settings(Message::SerialDefaultEncoding(id, encoding))
-                    }).keyboard_navigation(dialog.control_id(Setting::SerialDefaultEncoding, true)),
-                    text("Applies when a serial connection uses the default. Reconnect to apply changes.").size(13),
-                ].spacing(5),
-            ),
-            text("Links").size(16),
-            highlighted(
-                dialog,
-                Setting::TerminalLinkDetection,
-                dialog.toggle(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, move |enabled| {
-                        Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
-                    }),
-            ),
-            dialog.quick_select.view(dialog),
-            rule::horizontal(1),
-            highlighted(
-                dialog,
-                Setting::TerminalScrollbar,
-                dialog.toggle(Setting::TerminalScrollbar, settings.show_terminal_scrollbar, move |enabled| {
-                        Desktop::Settings(Message::TerminalScrollbar(id, enabled))
-                    }),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackLines,
-                column![
-                    text(format!("{} · {}", Setting::ScrollbackLines.label(), settings.scrollback_lines)),
-                    dialog.slider(Setting::ScrollbackLines, ScrollbackConfig::MIN_LINES..=ScrollbackConfig::MAX_LINES, settings.scrollback_lines, Length::Fill, move |lines| {
-                        Desktop::Settings(Message::ScrollbackLines(id, lines))
-                    }),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackMemory,
-                column![
-                    text(format!("{} · {} MiB", Setting::ScrollbackMemory.label(), settings.scrollback_memory_mib)),
-                    dialog.slider(Setting::ScrollbackMemory, ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB, settings.scrollback_memory_mib, Length::Fill, move |memory| {
-                        Desktop::Settings(Message::ScrollbackMemory(id, memory))
-                    }),
-                    text("The first limit reached removes the oldest lines. Applies to open panes when saved.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::ScrollbackCompression,
-                column![
-                    dialog.toggle(Setting::ScrollbackCompression, settings.scrollback_compression_enabled, move |enabled| {
-                            Desktop::Settings(Message::ScrollbackCompression(id, enabled))
-                        }),
-                    text("Packs older scrollback lines while the terminal is idle. Applies to open panes when saved.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::SshKeepAlive,
-                column![
-                    dialog.toggle(Setting::SshKeepAlive, settings.ssh_keepalive_enabled, move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
-                    text("Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.").size(12),
-                ].spacing(3),
-            ),
-            highlighted(
-                dialog,
-                Setting::SshKeepAliveInterval,
-                column![
-                    text(format!("{} · {} seconds", Setting::SshKeepAliveInterval.label(), settings.ssh_keepalive_interval)),
-                    settings.ssh_keepalive_enabled.then(|| dialog.slider(Setting::SshKeepAliveInterval, KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS, settings.ssh_keepalive_interval, Length::Fill, move |seconds| Desktop::Settings(Message::SshKeepAliveInterval(id, seconds)))),
-                ].spacing(3),
+                terminal_control_row(
+                    "Serial encoding",
+                    terminal_help(
+                        pick_list(TextEncoding::ALL, Some(settings.serial_default_encoding), move |encoding| {
+                            Desktop::Settings(Message::SerialDefaultEncoding(id, encoding))
+                        }).text_size(13).width(180).keyboard_navigation(dialog.control_id(Setting::SerialDefaultEncoding, true)).into(),
+                        "Applies when a serial connection uses the default. Reconnect to apply changes.",
+                    ),
+                ),
             ),
             highlighted(
                 dialog,
                 Setting::BoldTextMode,
-                column![
-                    row![
-                        text(Setting::BoldTextMode.label()),
+                terminal_control_row(
+                    Setting::BoldTextMode.label(),
+                    terminal_help(
                         pick_list(BoldTextMode::ALL, Some(settings.terminal_bold_text_mode), move |mode| {
                             Desktop::Settings(Message::BoldTextMode(id, mode))
-                        }).keyboard_navigation(dialog.control_id(Setting::BoldTextMode, true)),
-                    ].spacing(8).align_y(Alignment::Center),
-                    text("Bright colors uses the bright ANSI palette for bold text in the eight basic colors. Applies to open terminals and styled recordings when saved.").size(12),
-                ].spacing(4),
+                        }).text_size(13).width(190).keyboard_navigation(dialog.control_id(Setting::BoldTextMode, true)).into(),
+                        "Bright colors uses the bright ANSI palette for bold text in the eight basic colors. Applies to open terminals and styled recordings when saved.",
+                    ),
+                ),
+            ),
+            highlighted(
+                dialog,
+                Setting::TerminalScrollbar,
+                dialog.toggle_with(Setting::TerminalScrollbar, settings.show_terminal_scrollbar, Some(move |enabled| {
+                        Desktop::Settings(Message::TerminalScrollbar(id, enabled))
+                    }), true, Some(13)),
             ),
             highlighted(
                 dialog,
                 Setting::CommandTimestamps,
-                column![
-                    dialog.toggle(Setting::CommandTimestamps, settings.command_timestamps_enabled, move |enabled| {
+                terminal_help(
+                    dialog.toggle_with(Setting::CommandTimestamps, settings.command_timestamps_enabled, Some(move |enabled| {
                             Desktop::Settings(Message::CommandTimestamps(id, enabled))
-                        }),
-                    text("Default for new terminal tabs.").size(12),
-                ]
-                .spacing(3),
+                        }), true, Some(13)),
+                    "Default for new terminal tabs.",
+                ),
             ),
-            rule::horizontal(1),
-            self.highlight_settings_section(dialog),
-            rule::horizontal(1),
-            text("Paste Protection").size(16),
-            paste,
-            rule::horizontal(1),
-            text("Clipboard Access").size(16),
+            highlighted(
+                dialog,
+                Setting::TerminalDragDrop,
+                dialog.toggle_with(
+                    Setting::TerminalDragDrop,
+                    settings.terminal_drag_drop.unwrap_or(true),
+                    Some(move |enabled| Desktop::Settings(Message::TerminalDragDrop(id, enabled))),
+                    true,
+                    Some(13),
+                ),
+            ),
             highlighted(
                 dialog,
                 Setting::TerminalCopyOnSelect,
-                dialog.toggle(Setting::TerminalCopyOnSelect, settings.terminal_copy_on_select_enabled, move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))),
+                dialog.toggle_with(Setting::TerminalCopyOnSelect, settings.terminal_copy_on_select_enabled, Some(move |enabled| Desktop::Settings(Message::TerminalCopyOnSelect(id, enabled))), true, Some(13)),
             ),
             clipboard,
+            highlighted(
+                dialog,
+                Setting::ConfirmBusyTerminalClose,
+                dialog.toggle_with(Setting::ConfirmBusyTerminalClose, settings.confirm_busy_terminal_close, Some(move |enabled| Desktop::Settings(Message::ConfirmBusyTerminalClose(id, enabled))), true, Some(13)),
+            ),
+            highlighted(
+                dialog,
+                Setting::SkipTerminalGroupCloseConfirmation,
+                dialog.toggle_with(Setting::SkipTerminalGroupCloseConfirmation, settings.skip_terminal_group_close_confirmation.unwrap_or_default(), Some(move |skip| Desktop::Settings(Message::SkipTerminalGroupCloseConfirmation(id, skip))), true, Some(13)),
+            ),
         ];
         if !policy.read_allowed || !policy.write_allowed {
             page = page.push(
@@ -4236,51 +4409,61 @@ impl Workspace {
                 text("Terminal clipboard requests use the managed internal clipboard.").size(13),
             );
         }
-        let page = page.push(highlighted(
-            dialog,
-            Setting::TerminalDragDrop,
-            dialog.toggle(
-                Setting::TerminalDragDrop,
-                settings.terminal_drag_drop.unwrap_or(true),
-                move |enabled| Desktop::Settings(Message::TerminalDragDrop(id, enabled)),
+        page.extend([
+            rule::horizontal(1).into(),
+            self.highlight_settings_section(dialog),
+            rule::horizontal(1).into(),
+            terminal_group_heading("Links").into(),
+            highlighted(
+                dialog,
+                Setting::TerminalLinkDetection,
+                dialog.toggle_with(Setting::TerminalLinkDetection, settings.terminal_link_detection_enabled, Some(move |enabled| {
+                        Desktop::Settings(Message::TerminalLinkDetection(id, enabled))
+                    }), true, Some(13)),
             ),
-        ));
-        page.push(rule::horizontal(1))
-            .push(text("Shell Integration").size(16))
+            dialog.quick_select.view(dialog),
+            rule::horizontal(1).into(),
+            terminal_group_heading("Paste protection").into(),
+            paste,
+            rule::horizontal(1).into(),
+        ])
+            .push(terminal_group_heading("Shell integration"))
             .push(highlighted(
                 dialog,
                 Setting::AutomaticLocalShellIntegration,
-                dialog.toggle(Setting::AutomaticLocalShellIntegration, settings.automatic_local_shell_integration(), move |enabled| {
+                dialog.toggle_with(Setting::AutomaticLocalShellIntegration, settings.automatic_local_shell_integration(), Some(move |enabled| {
                         Desktop::Settings(Message::AutomaticLocalShellIntegration(id, enabled))
-                    }),
+                    }), true, Some(13)),
             ))
             .push(highlighted(
                 dialog,
                 Setting::CommandMarks,
-                dialog.toggle(Setting::CommandMarks, settings.prompt_navigation_enabled, move |enabled| {
+                dialog.toggle_with(Setting::CommandMarks, settings.prompt_navigation_enabled, Some(move |enabled| {
                         Desktop::Settings(Message::CommandMarks(id, enabled))
-                    }),
+                    }), true, Some(13)),
             ))
             .push(
-                button("Set Up Shell Integration…").on_press(Desktop::ShellIntegration(
-                    id,
-                    super::shell_integration::Message::Open(None),
-                )),
+                button(text("Set Up Shell Integration…").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press(Desktop::ShellIntegration(
+                        id,
+                        super::shell_integration::Message::Open(None),
+                    )),
             )
             .push(highlighted(
                 dialog,
                 Setting::RemoteSidebar,
-                row![
-                    text(Setting::RemoteSidebar.label()),
+                terminal_control_row(
+                    Setting::RemoteSidebar.label(),
                     pick_list(
                         RemoteSidebarPosition::ALL,
                         Some(settings.remote_sidebar_position),
                         move |position| Desktop::Settings(Message::RemoteSidebar(id, position)),
-                    ).keyboard_navigation(dialog.control_id(Setting::RemoteSidebar, true)),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                    ).text_size(13).width(106).keyboard_navigation(dialog.control_id(Setting::RemoteSidebar, true)).into(),
+                ),
             ))
+            .push(rule::horizontal(1))
+            .push(terminal_ssh_connection(dialog))
             .push(rule::horizontal(1))
             .push(text("Coding agents").size(16))
             .push(highlighted(
@@ -4308,7 +4491,7 @@ impl Workspace {
                         Desktop::Settings(Message::CodingAgentDockAutomatic(id, enabled))
                     }),
             ))
-            .spacing(12)
+            .spacing(9)
             .into()
     }
 }
@@ -4332,132 +4515,326 @@ fn update_grid_dimension(
     }
 }
 
-fn initial_terminal_size(dialog: &Dialog) -> Element<'_, Desktop> {
-    let id = dialog.id;
-    let settings = &dialog.draft.preferences;
-    let columns = settings
-        .terminal_columns
-        .map_or_else(String::new, |v| v.to_string());
-    let rows = settings
-        .terminal_rows
-        .map_or_else(String::new, |v| v.to_string());
-    highlighted(
-        dialog,
-        Setting::InitialTerminalSize,
-        column![
-            text(Setting::InitialTerminalSize.label()),
-            row![
-                column![
-                    text("Columns"),
-                    dialog.reveal_input(
-                        Setting::InitialTerminalSize,
-                        true,
-                        text_input("Automatic", dialog.terminal_columns_input.as_deref().unwrap_or(&columns))
-                            .on_input(move |value| Desktop::Settings(Message::TerminalColumns(id, value))),
-                    ),
-                ]
-                .spacing(3)
-                .width(120),
-                column![
-                    text("Rows"),
-                    text_input("Automatic", dialog.terminal_rows_input.as_deref().unwrap_or(&rows))
-                        .on_input(move |value| Desktop::Settings(Message::TerminalRows(id, value))),
-                ]
-                .spacing(3)
-                .width(120),
-            ]
-            .spacing(8)
-            .wrap(),
-            (dialog.terminal_columns_input.is_some() || dialog.terminal_rows_input.is_some())
-                .then(|| text("Enter 40 to 500 columns and 10 to 200 rows, or leave either field blank.")
-                    .style(text::danger)
-                    .size(13)),
-            text("Applies when starting local shells and SSH sessions. Blank fields use the terminal emulation’s default.")
-                .size(13),
-        ]
-        .spacing(5),
-    )
+fn update_bounded_number<T: std::str::FromStr + PartialOrd>(
+    value: &mut T,
+    invalid: &mut Option<String>,
+    mut input: String,
+    bounds: RangeInclusive<T>,
+) {
+    if let Some(number) = input
+        .trim()
+        .parse()
+        .ok()
+        .filter(|number| bounds.contains(number))
+    {
+        *value = number;
+        *invalid = None;
+    } else {
+        input.truncate(input.floor_char_boundary(16));
+        *invalid = Some(input);
+    }
 }
 
-fn messaging_settings_page(
-    dialog: &Dialog,
-    desktop_notifications_allowed: bool,
-) -> Element<'_, Desktop> {
+fn terminal_number_error(
+    invalid: &Option<String>,
+    min: i64,
+    max: i64,
+) -> Option<text::Text<'static>> {
+    invalid.is_some().then(|| {
+        text(format!("Enter a whole number between {min} and {max}."))
+            .size(13)
+            .style(text::danger)
+    })
+}
+
+fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
     let id = dialog.id;
-    let seconds = dialog.draft.preferences.terminal_silence_seconds;
-    let saved = seconds.to_string();
-    let value = dialog.silence_seconds_input.as_deref().unwrap_or(&saved);
+    let settings = &dialog.draft.preferences;
+    let defaults = crate::session::GridSize::default();
+    let columns = settings.terminal_columns.map(|value| value.to_string());
+    let rows = settings.terminal_rows.map(|value| value.to_string());
+    let lines = settings.scrollback_lines.to_string();
+    let column_bounds = i64::from(MIN_TERMINAL_COLUMNS)..=i64::from(MAX_TERMINAL_COLUMNS);
+    let row_bounds = i64::from(MIN_TERMINAL_ROWS)..=i64::from(MAX_TERMINAL_ROWS);
+    let line_bounds =
+        i64::from(ScrollbackConfig::MIN_LINES)..=i64::from(ScrollbackConfig::MAX_LINES);
+
     column![
-        text("Notifications").size(18),
+        terminal_number_row(
+            dialog,
+            Setting::TerminalColumns,
+            text_input(
+                "Automatic",
+                dialog.terminal_columns_input.as_deref().or(columns.as_deref()).unwrap_or_default(),
+            ),
+            i64::from(settings.terminal_columns.unwrap_or(defaults.columns)),
+            column_bounds.clone(),
+            1,
+            Some(move |value| Desktop::Settings(Message::TerminalColumns(id, value))),
+        ),
+        terminal_number_error(&dialog.terminal_columns_input, *column_bounds.start(), *column_bounds.end()),
+        terminal_number_row(
+            dialog,
+            Setting::TerminalRows,
+            text_input(
+                "Automatic",
+                dialog.terminal_rows_input.as_deref().or(rows.as_deref()).unwrap_or_default(),
+            ),
+            i64::from(settings.terminal_rows.unwrap_or(defaults.rows)),
+            row_bounds.clone(),
+            1,
+            Some(move |value| Desktop::Settings(Message::TerminalRows(id, value))),
+        ),
+        terminal_number_error(&dialog.terminal_rows_input, *row_bounds.start(), *row_bounds.end()),
+        terminal_number_row(
+            dialog,
+            Setting::ScrollbackLines,
+            text_input("", dialog.scrollback_lines_input.as_deref().unwrap_or(&lines)),
+            i64::from(settings.scrollback_lines),
+            line_bounds.clone(),
+            1000,
+            Some(move |value| Desktop::Settings(Message::ScrollbackLines(id, value))),
+        ),
+        terminal_number_error(&dialog.scrollback_lines_input, *line_bounds.start(), *line_bounds.end()),
         highlighted(
             dialog,
-            Setting::TerminalNotifications,
-            dialog.draft.preferences.terminal_notifications.view(
-                id,
-                desktop_notifications_allowed,
-                dialog.draft.preferences.prompt_navigation_enabled,
-                dialog.input_target(Setting::TerminalNotifications, desktop_notifications_allowed),
+            Setting::ScrollbackMemory,
+            terminal_control_row(
+                "Scrollback memory",
+                terminal_help(
+                    row![
+                        dialog.slider(
+                            Setting::ScrollbackMemory,
+                            ScrollbackConfig::MIN_MEMORY_MIB..=ScrollbackConfig::MAX_MEMORY_MIB,
+                            settings.scrollback_memory_mib,
+                            260,
+                            move |value| Desktop::Settings(Message::ScrollbackMemory(id, value)),
+                        ),
+                        text(format!("{} MiB", settings.scrollback_memory_mib)).size(13),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .into(),
+                    "The first limit reached removes the oldest lines. Applies to open panes when saved.",
+                ),
+            ),
+        ),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn terminal_number_row<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    input: text_input::TextInput<'a, Desktop>,
+    value: i64,
+    bounds: RangeInclusive<i64>,
+    step: i64,
+    on_input: Option<impl Fn(String) -> Desktop + Copy + 'a>,
+) -> Element<'a, Desktop> {
+    let input = dialog.reveal_input(setting, on_input.is_some(), input.on_input_maybe(on_input));
+    let control =
+        dialog_design::number_input(input, &value.to_string(), bounds, step, on_input, 74.0);
+    let (label, help, unit) = match setting {
+        Setting::TerminalColumns => (
+            "Columns",
+            "Leave blank to choose columns automatically when starting a local shell or SSH session.",
+            None,
+        ),
+        Setting::TerminalRows => (
+            "Rows",
+            "Leave blank to choose rows automatically when starting a local shell or SSH session.",
+            None,
+        ),
+        Setting::LargePasteWarning => (
+            "Large paste warning",
+            "Set 0 to turn off the size warning. The warning for line breaks and control characters is independent.",
+            Some("KiB (0 = off)"),
+        ),
+        Setting::PasteLineDelay => (
+            "Paste line delay",
+            "Set 0 to turn off pacing. Press Esc in the terminal to interrupt a paced paste.",
+            Some("ms (0 = off)"),
+        ),
+        Setting::SshKeepAliveInterval => (
+            "Keepalive interval",
+            "Sends an encrypted heartbeat when an SSH connection is idle. Applies to new connections and reconnects.",
+            Some("seconds"),
+        ),
+        _ => (
+            "Scrollback",
+            "Set the maximum number of retained lines. Applies to open panes when saved.",
+            None,
+        ),
+    };
+    let control = terminal_help(control, help);
+    let control = if let Some(unit) = unit {
+        row![control, text(unit).size(13)]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        control
+    };
+    highlighted(dialog, setting, terminal_control_row(label, control))
+}
+
+fn terminal_paste_protection(dialog: &Dialog, floor: WarningMode) -> Element<'_, Desktop> {
+    let id = dialog.id;
+    let settings = &dialog.draft.preferences;
+    let modes: Vec<_> = WarningMode::ALL
+        .into_iter()
+        .filter(|mode| *mode >= floor)
+        .collect();
+    let threshold = settings.paste_large_warning_kib.to_string();
+    let delay = settings.paste_line_delay_ms.to_string();
+    let max_kib = i64::from(*PASTE_KIB_BOUNDS.end());
+    let max_delay = i64::from(*PASTE_DELAY_BOUNDS.end());
+    column![
+        highlighted(
+            dialog,
+            Setting::PasteWarning,
+            terminal_control_row(
+                "Paste warning",
+                pick_list(
+                    modes,
+                    Some(settings.paste_warning.max(floor)),
+                    move |mode| { Desktop::Settings(Message::PasteWarning(id, mode)) }
+                )
+                .text_size(13)
+                .width(270)
+                .keyboard_navigation(dialog.control_id(Setting::PasteWarning, true))
+                .into(),
+            ),
+        ),
+        terminal_number_row(
+            dialog,
+            Setting::LargePasteWarning,
+            text_input(
+                "",
+                dialog
+                    .paste_large_warning_input
+                    .as_deref()
+                    .unwrap_or(&threshold)
+            ),
+            i64::from(settings.paste_large_warning_kib),
+            0..=max_kib,
+            1,
+            Some(move |value| Desktop::Settings(Message::LargePasteWarning(id, value))),
+        ),
+        terminal_number_error(&dialog.paste_large_warning_input, 0, max_kib),
+        terminal_number_row(
+            dialog,
+            Setting::PasteLineDelay,
+            text_input(
+                "",
+                dialog.paste_line_delay_input.as_deref().unwrap_or(&delay)
+            ),
+            i64::from(settings.paste_line_delay_ms),
+            0..=max_delay,
+            10,
+            Some(move |value| Desktop::Settings(Message::PasteLineDelay(id, value))),
+        ),
+        terminal_number_error(&dialog.paste_line_delay_input, 0, max_delay),
+        (floor != WarningMode::Off)
+            .then(|| text("Your organization sets the minimum paste warning level.").size(13)),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn terminal_group_heading(label: &str) -> text::Text<'_> {
+    text(label)
+        .size(13)
+        .font(dialog_design::ui_font(iced::font::Weight::Bold))
+}
+
+fn terminal_ssh_connection(dialog: &Dialog) -> Element<'_, Desktop> {
+    let id = dialog.id;
+    let settings = &dialog.draft.preferences;
+    let interval = settings.ssh_keepalive_interval.to_string();
+    let min = i64::from(*KEEPALIVE_BOUNDS.start());
+    let max = i64::from(*KEEPALIVE_BOUNDS.end());
+    column![
+        terminal_group_heading("SSH keepalive"),
+        highlighted(
+            dialog,
+            Setting::SshKeepAlive,
+            dialog.toggle_with(
+                Setting::SshKeepAlive,
+                settings.ssh_keepalive_enabled,
+                Some(move |enabled| Desktop::Settings(Message::SshKeepAlive(id, enabled))),
+                true,
+                Some(13),
+            ),
+        ),
+        terminal_number_row(
+            dialog,
+            Setting::SshKeepAliveInterval,
+            text_input(
+                "",
+                dialog
+                    .ssh_keepalive_interval_input
+                    .as_deref()
+                    .unwrap_or(&interval)
+            ),
+            i64::from(settings.ssh_keepalive_interval),
+            min..=max,
+            5,
+            settings.ssh_keepalive_enabled.then_some(move |value| {
+                Desktop::Settings(Message::SshKeepAliveInterval(id, value))
+            }),
+        ),
+        terminal_number_error(&dialog.ssh_keepalive_interval_input, min, max),
+        rule::horizontal(1),
+        terminal_group_heading("SSH connection"),
+        highlighted(
+            dialog,
+            Setting::SshConnectionRetries,
+            terminal_help(
+                dialog.toggle(
+                    Setting::SshConnectionRetries,
+                    settings.ssh_connection_retries_enabled,
+                    move |enabled| Desktop::Settings(Message::SshConnectionRetries(id, enabled)),
+                ),
+                "Use the connection's attempt limit for a terminal login. Turn off to try once.",
             ),
         ),
         highlighted(
             dialog,
-            Setting::CodingAgentNotifications,
-            column![
-                dialog.toggle_maybe(Setting::CodingAgentNotifications, desktop_notifications_allowed
-                        && dialog.draft.preferences.coding_agent_notifications_enabled, desktop_notifications_allowed.then_some(move |enabled| {
-                    Desktop::Settings(Message::CodingAgentNotifications(id, enabled))
-                })),
-                text(if desktop_notifications_allowed {
-                    "Uses the system notification service. Private tabs stay out of desktop notifications."
-                } else {
-                    "Desktop notifications are disabled by managed policy."
-                })
-                .size(13),
-            ]
-            .spacing(5),
-        ),
-        highlighted(
-            dialog,
-            Setting::SilenceThreshold,
-            column![
-                row![
-                    text(Setting::SilenceThreshold.label()),
-                    button("−").on_press_maybe(
-                        (seconds > MIN_TERMINAL_SILENCE_SECONDS)
-                            .then_some(Desktop::Settings(Message::StepSilenceSeconds(id, false)))
-                    ),
-                    dialog.reveal_input(
-                        Setting::SilenceThreshold,
-                        true,
-                        text_input("30", value)
-                            .width(72)
-                            .on_input(move |value| Desktop::Settings(Message::SilenceSeconds(id, value))),
-                    ),
-                    button("+").on_press_maybe(
-                        (seconds < MAX_TERMINAL_SILENCE_SECONDS)
-                            .then_some(Desktop::Settings(Message::StepSilenceSeconds(id, true)))
-                    ),
-                    text("seconds without output"),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .wrap(),
-                dialog.silence_seconds_input.as_ref().map(|_| {
-                    text("Enter a duration between 5 and 3600 seconds.")
-                        .style(text::danger)
-                        .size(13)
-                }),
-                text("Applies to tabs watched with Monitor for Silence in the tab’s context menu.")
-                    .size(13),
-            ]
-            .spacing(5)
+            Setting::SshAutoReconnect,
+            terminal_help(
+                dialog.toggle(
+                    Setting::SshAutoReconnect,
+                    settings.ssh_auto_reconnect_enabled,
+                    move |enabled| Desktop::Settings(Message::SshAutoReconnect(id, enabled)),
+                ),
+                "Reconnect saved SSH sessions after transport loss when sign-in can be completed in the background.",
+            ),
         ),
     ]
-    .spacing(12)
+    .spacing(8)
     .into()
 }
 
-fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
+fn terminal_control_row<'a>(
+    label: &'static str,
+    control: Element<'a, Desktop>,
+) -> Element<'a, Desktop> {
+    row![text(label).size(13).width(TERMINAL_LABEL_WIDTH), control]
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .wrap()
+        .into()
+}
+
+fn terminal_help<'a>(control: Element<'a, Desktop>, help: &'static str) -> Element<'a, Desktop> {
+    tooltip(control, text(help).size(13), tooltip::Position::Bottom).into()
+}
+
+fn font_settings_page(dialog: &Dialog, ui_scale: f32, primer_light: bool) -> Element<'_, Desktop> {
     let id = dialog.id;
     let preferences = &dialog.draft.preferences;
     let family = preferences
@@ -4467,73 +4844,82 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
     let font = installed_font(family);
     let size = preferences.terminal_font;
     let formatted_size = size.to_string();
-    let adjust_size = |label, message| {
-        button(
-            text(label)
-                .size(10)
-                .line_height(iced::widget::text::LineHeight::Absolute(13.0.into())),
-        )
-        .width(24.0 * ui_scale)
-        .padding([0, 4])
-        .style(button::secondary)
-        .on_press_maybe(message)
+    let ui_font = dialog_design::ui_font(iced::font::Weight::Normal);
+    let label_width = ["Font Family:", "Font Size:", "Preview:"]
+        .map(|label| dialog_design::label_width(label, ui_font))
+        .into_iter()
+        .fold(0.0, f32::max)
+        .ceil()
+        * ui_scale;
+    let label = |value| {
+        text(value)
+            .font(ui_font)
+            .size(13)
+            .width(label_width)
+            .wrapping(text::Wrapping::None)
     };
     column![
-        highlighted(
+        highlight_setting(
             dialog,
             Setting::FontFamily,
-            row![
-                text("Font Family:").size(13).width(70.0 * ui_scale),
-                pick_list(
-                    installed_families(),
-                    Some(family.to_owned()),
-                    move |value| { Desktop::Settings(Message::FontFamily(id, value)) }
-                )
-                .keyboard_navigation(dialog.control_id(Setting::FontFamily, true))
-                .width(200.0 * ui_scale)
-                .text_size(13),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+            container(
+                row![
+                    label("Font Family:"),
+                    pick_list(
+                        installed_families(),
+                        Some(family.to_owned()),
+                        move |value| { Desktop::Settings(Message::FontFamily(id, value)) }
+                    )
+                    .keyboard_navigation(dialog.control_id(Setting::FontFamily, true))
+                    .width(200.0 * ui_scale)
+                    .text_size(13)
+                    .font(ui_font)
+                    .padding([if primer_light { 7 } else { 5 }, 8])
+                    .style(frame::select),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+            )
+            .padding([0, 1])
+            .width(Length::Fill),
         ),
         font.is_none()
             .then(|| text("The selected font is unavailable. Using Monospaced.").size(13)),
-        highlighted(
+        highlight_setting(
             dialog,
             Setting::FontSize,
-            row![
-                text("Font Size:").size(13).width(70.0 * ui_scale),
+            container(
                 row![
-                    dialog.reveal_input(
-                        Setting::FontSize,
-                        true,
-                        text_input(
-                            "8–72",
-                            dialog.font_size_input.as_deref().unwrap_or(&formatted_size)
-                        )
-                        .width(56.0 * ui_scale)
-                        .size(13)
-                        .on_input(move |value| Desktop::Settings(Message::FontSizeInput(
-                            id, value
+                    label("Font Size:"),
+                    dialog_design::number_input(
+                        dialog.reveal_input(
+                            Setting::FontSize,
+                            true,
+                            text_input(
+                                "8–72",
+                                dialog.font_size_input.as_deref().unwrap_or(&formatted_size)
+                            )
+                            .font(ui_font)
+                            .on_input(move |value| Desktop::Settings(Message::FontSizeInput(
+                                id, value
+                            ))),
+                        ),
+                        &formatted_size,
+                        i64::from(profile::MIN_TERMINAL_FONT)
+                            ..=i64::from(profile::MAX_TERMINAL_FONT),
+                        1,
+                        Some(move |value: String| Desktop::Settings(Message::FontSize(
+                            id,
+                            value.parse().unwrap_or(size)
                         ))),
+                        54.0 * ui_scale,
                     ),
-                    column![
-                        adjust_size(
-                            "▴",
-                            (size < profile::MAX_TERMINAL_FONT)
-                                .then(|| Desktop::Settings(Message::FontSize(id, size + 1)))
-                        ),
-                        adjust_size(
-                            "▾",
-                            (size > profile::MIN_TERMINAL_FONT)
-                                .then(|| Desktop::Settings(Message::FontSize(id, size - 1)))
-                        ),
-                    ],
                 ]
-                .align_y(Alignment::Center),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center),
+                .spacing(10)
+                .align_y(Alignment::Center)
+            )
+            .padding([0, 1])
+            .width(Length::Fill),
         ),
         dialog
             .font_size_input
@@ -4542,7 +4928,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
                 .size(13)
                 .style(text::danger)),
         row![
-            text("Preview:").size(13).width(70.0 * ui_scale),
+            label("Preview:"),
             container(super::ui_font_scale::unscaled(
                 text("AaBbCcDdEe 0123456789")
                     .font(font.unwrap_or(iced::Font::MONOSPACE))
@@ -4553,7 +4939,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
             .padding(10)
             .style(|_| container::Style::default().background(Color::from_rgb8(30, 30, 30))),
         ]
-        .padding(4)
+        .padding([0, 1])
         .spacing(10)
         .align_y(Alignment::Center),
         preferences
@@ -4561,7 +4947,7 @@ fn font_settings_page(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
             .apply_font
             .then(|| text("The selected theme can override font family and size.").size(13)),
     ]
-    .spacing(4)
+    .spacing(9)
     .into()
 }
 
@@ -4599,7 +4985,7 @@ fn highlight_setting<'a>(
 ) -> widget::Container<'a, Desktop> {
     if dialog.revealed == Some(setting) {
         row.id(dialog.revealed_row.clone())
-            .style(container::secondary)
+            .style(frame::revealed_setting)
     } else {
         row.style(container::transparent)
     }
@@ -4843,6 +5229,9 @@ mod tests {
 
     #[test]
     fn ui_font_scale_settings_preserve_the_manual_draft_and_persist_only_on_save() {
+        use crate::settings_search::test_input;
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
         let mut workspace = Workspace {
             ui_display_size: Some(Size::new(3840.0, 2160.0)),
             ..Workspace::default()
@@ -4850,7 +5239,31 @@ mod tests {
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.open_settings(owner, Some(Section::Appearance));
         let id = workspace.settings.for_owner(owner).unwrap();
-        let _ = workspace.update_settings(Message::UiFontScaleStep(id, true));
+        let _ = workspace.update_settings(Message::Search(id, "UI font size".into()));
+        let focus = workspace.update_settings(Message::SearchChoose(id));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let step = {
+            let mut interface = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut interface, &renderer, focus);
+            let [step] = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            )
+            .try_into()
+            .expect("the focused spinner should emit a single step");
+            step
+        };
+        assert!(
+            matches!(step, Desktop::Settings(Message::UiFontScaleStep(target, true)) if target == id)
+        );
+        let _ = workspace.update(step);
         let _ = workspace.update_settings(Message::UiFontScaleAuto(id, true));
         let _ = workspace.update_settings(Message::UiFontScaleStep(id, true));
         let preferences = workspace
@@ -4977,8 +5390,10 @@ mod tests {
 
     #[test]
     fn theme_editor_validates_drafts_and_save_updates_application_palette() {
+        use crate::connection_window::color_picker::{Edit as PaletteEdit, Target, ThemeColor};
+        use crate::connection_window::custom_color::{Change, Event};
         use crate::terminal_theme::{Rgb, Scheme};
-        use theme_settings::{Channel, Edit as ThemeEdit};
+        use theme_settings::{Edit as ThemeEdit, form_window::Action};
 
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
@@ -4986,23 +5401,74 @@ mod tests {
         let _ = workspace.update_settings(Message::OpenAt(owner, Section::Themes));
         let id = workspace.settings.0.as_ref().unwrap().id;
         assert!(workspace.settings_view(id).is_some());
-        let mut edit = |message| workspace.update_settings(Message::Theme(id, message));
-        let _ = edit(ThemeEdit::New);
-        let _ = edit(ThemeEdit::Name("My theme".into()));
-        let _ = edit(ThemeEdit::Color(Channel::Background, "invalid".into()));
-        let _ = edit(ThemeEdit::Apply);
+        let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::New));
+        let child = workspace.theme_form_for(id).unwrap();
+        assert_eq!(workspace.placed_dialog_owner(child), Some(id));
+        assert_eq!(workspace.settings.title(child), Some("New Theme"));
+        let edit = |workspace: &mut Workspace, edit| {
+            workspace.update_settings(Message::ThemeForm(child, Action::Edit(edit)))
+        };
+        let _ = edit(&mut workspace, ThemeEdit::Name("My theme".into()));
+        let _ = edit(&mut workspace, ThemeEdit::FontSize("invalid".into()));
+        let _ = edit(&mut workspace, ThemeEdit::Apply);
         let _ = workspace.save_settings_to(id, |_| panic!("an invalid theme reached persistence"));
-        assert!(workspace.settings.title(id).is_some());
+        assert!(workspace.settings.title(child).is_some());
         assert!(workspace.window_settings.themes.appearance().is_none());
-        let _ = workspace.update_settings(Message::Theme(
-            id,
-            ThemeEdit::Color(Channel::Background, "#F5F6F7".into()),
-        ));
-        let _ = workspace.update_settings(Message::Theme(
-            id,
-            ThemeEdit::Color(Channel::Foreground, "#202122".into()),
-        ));
-        let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::Apply));
+        let _ = edit(&mut workspace, ThemeEdit::FontSize("16".into()));
+        let palette = |workspace: &mut Workspace, edit| {
+            workspace.update_settings(Message::ThemeForm(child, Action::Palette(edit)))
+        };
+        let background = Target::Theme(ThemeColor::Background);
+        for keep in [false, true] {
+            let _ = palette(&mut workspace, PaletteEdit::Open(background, None));
+            let _ = palette(&mut workspace, PaletteEdit::Custom);
+            let custom = workspace.settings_color_for(child).unwrap();
+            assert_eq!(workspace.placed_dialog_owner(custom), Some(child));
+            let _ = workspace.update_settings(Message::CustomColor(
+                custom,
+                Event::Change(Change::Hex("#F5F6F7".into())),
+            ));
+            let _ = workspace.update_settings(Message::Cancel(child));
+            assert_eq!(workspace.settings_color_for(child), Some(custom));
+            let _ = workspace.update_settings(Message::CustomColor(
+                custom,
+                if keep {
+                    Event::Apply { remember: true }
+                } else {
+                    Event::Cancel
+                },
+            ));
+            let dialog = workspace.settings.0.as_ref().unwrap();
+            assert_eq!(
+                dialog.themes.form_color(ThemeColor::Background),
+                Some(if keep {
+                    Rgb::from_hex(0xF5F6F7)
+                } else {
+                    Scheme::default().background
+                })
+            );
+            assert_eq!(workspace.settings_color_for(child), None);
+        }
+        for (channel, rgb) in [
+            (ThemeColor::Text, 0x202122),
+            (ThemeColor::AgentAccent, 0xAA88CC),
+        ] {
+            let _ = palette(
+                &mut workspace,
+                PaletteEdit::Open(Target::Theme(channel), None),
+            );
+            let _ = palette(
+                &mut workspace,
+                PaletteEdit::Select(Some(Rgb::from_hex(rgb))),
+            );
+        }
+        let _ = palette(
+            &mut workspace,
+            PaletteEdit::Open(Target::Theme(ThemeColor::AgentAccent), None),
+        );
+        let _ = palette(&mut workspace, PaletteEdit::Select(None));
+        let _ = edit(&mut workspace, ThemeEdit::Apply);
+        assert!(workspace.settings.title(child).is_none());
         let _ = workspace.update_settings(Message::Theme(id, ThemeEdit::ApplyFont(true)));
         assert!(workspace.window_settings.themes.appearance().is_none());
 
@@ -5019,9 +5485,17 @@ mod tests {
         let scheme = Scheme {
             foreground: Rgb::from_hex(0x202122),
             background: Rgb::from_hex(0xF5F6F7),
+            font_size: 16,
             ..Scheme::default()
         };
         assert_eq!(persisted.themes.appearance(), Some(scheme));
+        assert_eq!(
+            persisted
+                .themes
+                .agent_panel_colors(persisted.themes.selected().unwrap())
+                .unwrap_or_default()[4],
+            None
+        );
         assert!(persisted.themes.apply_font);
         let palette = workspace.window_theme(owner).palette();
         assert_eq!(palette.background, scheme.background.color());
@@ -5038,6 +5512,7 @@ mod tests {
 
     #[test]
     fn colors_validate_and_commit_profile_overrides_and_palette_in_one_save() {
+        use crate::connection_window::color_picker::AnsiSlot;
         use crate::terminal_theme::{Id, Preset, Rgb};
         use color_settings::{Channel, Edit};
 
@@ -5050,19 +5525,23 @@ mod tests {
             id,
             Edit::Rgb(Channel::Foreground, "invalid".into()),
         ));
+        let _ = workspace.update_settings(Message::Section(id, Section::Editor));
         let _ = workspace.save_settings_to(id, |_| panic!("invalid Colors reached persistence"));
         assert!(workspace.window_settings.colors.is_default());
-        assert!(workspace.settings.0.as_ref().unwrap().problem.is_some());
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert!(dialog.problem.is_some());
+        assert_eq!(dialog.revealed, Some(Setting::Colors));
 
         let profile = Id::BuiltIn(Preset::Dark);
+        let bright_red = Channel::Ansi(AnsiSlot::new(9).unwrap());
         for edit in [
             Edit::Rgb(Channel::Foreground, "#102030".into()),
             Edit::Rgb(Channel::Selection, "#4080C0".into()),
-            Edit::Rgb(Channel::Ansi(9), "#65AC32".into()),
+            Edit::Rgb(bright_red, "#65AC32".into()),
             Edit::CursorBlink(false),
             Edit::Profile(Some(profile)),
             Edit::EnableSgr(false),
-            Edit::Rgb(Channel::Ansi(9), "#123456".into()),
+            Edit::Rgb(bright_red, "#123456".into()),
         ] {
             let _ = workspace.update_settings(Message::Color(id, edit));
         }
@@ -5374,7 +5853,7 @@ mod tests {
         ] {
             let _ = workspace.update_settings(Message::SnippetAppearance(id, edit));
         }
-        let _ = workspace.update_settings(Message::SnippetAnalysisHistory(id, 8));
+        let _ = workspace.update_settings(Message::SnippetAnalysisHistory(id, "8".into()));
         let _ = workspace.update_settings(Message::SnippetAnalysisContentLimit(id, "0".into()));
         assert_eq!(
             workspace.window_settings.snippet_analysis_history_limit,
@@ -5890,15 +6369,16 @@ mod tests {
         let _ = workspace.update_settings(Message::FontSize(id, edited_font_size));
         let _ = workspace.update_settings(Message::Section(id, Section::Themes));
         let _ = workspace.update_settings(Message::Theme(id, theme_settings::Edit::New));
+        let theme = workspace.theme_form_for(id).unwrap();
 
-        let type_and_escape = |workspace: &mut Workspace| {
+        let type_and_escape = |workspace: &mut Workspace, window| {
             let dialog = workspace.settings.0.as_mut().unwrap();
-            dialog.revealed = Some(if dialog.section == Section::Themes {
-                Setting::Themes
+            let target = if window == theme {
+                dialog.theme_window.as_ref().unwrap().name.clone()
             } else {
-                Setting::FontSize
-            });
-            let target = dialog.revealed_input.clone();
+                dialog.revealed = Some(Setting::FontSize);
+                dialog.revealed_input.clone()
+            };
             let key_press = |key: Key, text: Option<&str>| {
                 Event::Keyboard(keyboard::Event::KeyPressed {
                     modified_key: key.clone(),
@@ -5912,7 +6392,7 @@ mod tests {
             };
             let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
             let mut interface = UserInterface::build(
-                workspace.settings_view(id).unwrap(),
+                workspace.settings_view(window).unwrap(),
                 Size::new(800.0, 550.0),
                 Cache::default(),
                 &mut renderer,
@@ -5933,11 +6413,11 @@ mod tests {
             messages
         };
 
-        let messages = type_and_escape(&mut workspace);
+        let messages = type_and_escape(&mut workspace, theme);
         assert!(matches!(messages.as_slice(),
-                [Desktop::Settings(Message::Theme(theme, theme_settings::Edit::Name(name))),
-                    Desktop::Settings(Message::Escape(escape))]
-                if *theme == id && *escape == id && name == "x"));
+                [Desktop::Settings(Message::ThemeForm(field, theme_settings::form_window::Action::Edit(theme_settings::Edit::Name(name)))),
+                    Desktop::Settings(Message::ThemeForm(escape, theme_settings::form_window::Action::Edit(theme_settings::Edit::Cancel)))]
+                if *field == theme && *escape == theme && name == "x"));
         for message in messages {
             let _ = workspace.update(message);
         }
@@ -5946,7 +6426,7 @@ mod tests {
         assert_eq!(dialog.draft.preferences.terminal_font, edited_font_size);
 
         let _ = workspace.update_settings(Message::Section(id, Section::Font));
-        let messages = type_and_escape(&mut workspace);
+        let messages = type_and_escape(&mut workspace, id);
         assert!(matches!(messages.as_slice(),
                 [Desktop::Settings(Message::FontSizeInput(font, _)),
                     Desktop::Settings(Message::Escape(escape))]
@@ -6436,6 +6916,38 @@ mod tests {
     }
 
     #[test]
+    fn ssh_connection_retries_apply_after_save_and_keep_other_startup_options() {
+        use kortty_ssh::ConnectOptions;
+
+        let options = ConnectOptions::new(25, 4)
+            .unwrap()
+            .with_keepalive(Some(KeepAlive::new(true, 90).unwrap()));
+        let legacy = WindowSettings::decode(b"{}").unwrap();
+        assert_eq!(legacy.interactive_ssh_options(options), options);
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
+        let id = workspace.settings.0.as_ref().unwrap().id;
+        let _ = workspace.update_settings(Message::SshConnectionRetries(id, false));
+        assert_eq!(
+            workspace.window_settings.interactive_ssh_options(options),
+            options
+        );
+
+        let scratch = crate::snippets::tests::Profile::new();
+        let path = scratch.0.join("window-settings.json");
+        let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+        let reloaded = WindowSettings::read(&path).unwrap();
+        for settings in [&workspace.window_settings, &reloaded] {
+            let effective = settings.interactive_ssh_options(options);
+            assert_eq!(effective.attempts(), 1);
+            assert_eq!(effective.timeout(), options.timeout());
+            assert_eq!(effective.keepalive(), options.keepalive());
+        }
+    }
+
+    #[test]
     fn ssh_keepalive_settings_save_keeps_disabled_interval() {
         let legacy: WindowSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.ssh_keepalive(), KeepAlive::default());
@@ -6443,7 +6955,13 @@ mod tests {
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
         let id = workspace.settings.0.as_ref().unwrap().id;
-        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, 120));
+        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, "120".into()));
+        let _ = workspace.update_settings(Message::SshKeepAliveInterval(id, "601".into()));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid interval must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::SshKeepAliveInterval)
+        );
         let _ = workspace.update_settings(Message::SshKeepAlive(id, false));
         assert_eq!(
             workspace.window_settings.ssh_keepalive(),
@@ -6469,7 +6987,11 @@ mod tests {
         );
         assert_eq!(
             search_matches("initial columns").next(),
-            Some(Setting::InitialTerminalSize)
+            Some(Setting::TerminalColumns)
+        );
+        assert_eq!(
+            search_matches("initial rows").next(),
+            Some(Setting::TerminalRows)
         );
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
@@ -6483,7 +7005,7 @@ mod tests {
         let _ = workspace.save_settings_to(id, |_| panic!("invalid dimensions must not be saved"));
         assert_eq!(
             workspace.settings.0.as_ref().unwrap().revealed,
-            Some(Setting::InitialTerminalSize)
+            Some(Setting::TerminalRows)
         );
         let scratch = crate::snippets::tests::Profile::new();
         let path = scratch.0.join("window-settings.json");
@@ -6499,6 +7021,41 @@ mod tests {
         );
         assert_eq!(workspace.window_settings, restored);
         assert!(WindowSettings::validate_backup(br#"{"terminal_columns":501}"#).is_err());
+    }
+
+    #[test]
+    fn paste_spinners_reveal_invalid_drafts_and_save_zero() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Terminal));
+        let id = workspace.settings.0.as_ref().unwrap().id;
+        let _ = workspace.update_settings(Message::LargePasteWarning(id, "65".into()));
+        let _ = workspace.update_settings(Message::PasteLineDelay(id, "1001".into()));
+        let _ = workspace.update_settings(Message::Section(id, Section::Messaging));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid threshold must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::LargePasteWarning)
+        );
+        let _ = workspace.update_settings(Message::LargePasteWarning(id, "0".into()));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid delay must not be saved"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::PasteLineDelay)
+        );
+        let _ = workspace.update_settings(Message::PasteLineDelay(id, "0".into()));
+        let scratch = crate::snippets::tests::Profile::new();
+        let path = scratch.0.join("window-settings.json");
+        let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+        let restored = WindowSettings::read(&path).unwrap();
+        assert_eq!(
+            (
+                restored.paste_large_warning_kib,
+                restored.paste_line_delay_ms
+            ),
+            (0, 0)
+        );
+        assert_eq!(workspace.window_settings, restored);
     }
 
     #[test]
@@ -6526,7 +7083,7 @@ mod tests {
         let existing = start_stream(&mut workspace);
         assert_eq!(requested(&workspace, existing), ScrollbackConfig::default());
         let edit = |workspace: &mut Workspace, id| {
-            let _ = workspace.update_settings(Message::ScrollbackLines(id, 125));
+            let _ = workspace.update_settings(Message::ScrollbackLines(id, "125".into()));
             let _ = workspace.update_settings(Message::ScrollbackMemory(id, 2));
             let _ = workspace.update_settings(Message::ScrollbackCompression(id, false));
         };
@@ -6536,6 +7093,15 @@ mod tests {
             compression: false,
         };
         let id = open(&mut workspace);
+        let _ = workspace.update_settings(Message::ScrollbackLines(id, "99".into()));
+        let _ = workspace.update_settings(Message::Section(id, Section::Font));
+        let _ = workspace.save_settings_to(id, |_| panic!("invalid scrollback must not be saved"));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert_eq!(dialog.revealed, Some(Setting::ScrollbackLines));
+        assert_eq!(
+            dialog.draft.preferences.scrollback_config(),
+            ScrollbackConfig::default()
+        );
         edit(&mut workspace, id);
         // Test double for a failed preference write. The live request stays unchanged.
         let _ = workspace.save_settings_to(id, |_| Err(std::io::Error::other("test write error")));
@@ -6859,7 +7425,6 @@ mod tests {
         );
 
         let _ = workspace.update_settings(Message::SilenceSeconds(id, "5".into()));
-        let _ = workspace.update_settings(Message::StepSilenceSeconds(id, false));
         let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
         let bytes = std::fs::read(path)?;
         WindowSettings::validate_backup(&bytes)?;
@@ -7161,7 +7726,32 @@ mod tests {
         let _ = workspace.save_settings_to(id, |_| panic!("invalid font size reached persistence"));
         assert!(workspace.settings.title(id).is_some());
 
-        let _ = workspace.update_settings(Message::FontSizeInput(id, "22".into()));
+        let _ = workspace.update_settings(Message::Search(id, "Font Size".into()));
+        let focus = workspace.update_settings(Message::Reveal(
+            id,
+            SearchTarget::Setting(Setting::FontSize),
+        ));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let messages = {
+            let mut ui = iced_runtime::UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            crate::settings_search::test_input::apply(&mut ui, &renderer, focus);
+            crate::settings_search::test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            )
+        };
+        let [step] = messages
+            .try_into()
+            .expect("arrow key should step from the last valid size");
+        assert!(matches!(step, Desktop::Settings(Message::FontSize(target, 22)) if target == id));
+        let _ = workspace.update(step);
         let _ = workspace.save_settings_to(id, |preferences| {
             let bytes = serde_json::to_vec(preferences).unwrap();
             let restored: WindowSettings = serde_json::from_slice(&bytes).unwrap();
@@ -7251,7 +7841,9 @@ mod tests {
         let _ = workspace.update_settings(Message::ShellTitles(old, false));
         let _ = workspace.update_settings(Message::Section(old, Section::Font));
         let _ = workspace.update_settings(Message::FontSize(old, 255));
-        let _ = workspace.update_settings(Message::LargePasteWarning(old, 255));
+        let _ = workspace.update_settings(Message::Section(old, Section::Terminal));
+        let _ =
+            workspace.update_settings(Message::LargePasteWarning(old, MAX_PASTE_KIB.to_string()));
         let edited = &workspace.settings.0.as_ref().unwrap().draft.preferences;
         assert_eq!(edited.terminal_font, profile::MAX_TERMINAL_FONT);
         assert_eq!(edited.paste_large_warning_kib, MAX_PASTE_KIB);
@@ -7293,6 +7885,50 @@ mod tests {
         use super::super::chrome::Action;
         use iced::keyboard::{Location, key::Named};
 
+        fn keyboard_event(
+            workspace: &Workspace,
+            settings: window::Id,
+            recorder_focused: bool,
+            key: Key,
+            modifiers: Modifiers,
+        ) -> (iced::event::Status, Vec<Desktop>) {
+            use iced::advanced::widget::operation::focusable;
+            use iced_runtime::{UserInterface, user_interface::Cache};
+
+            let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+            let mut interface = UserInterface::build(
+                workspace.settings_view(settings).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            if recorder_focused {
+                interface.operate(
+                    &renderer,
+                    &mut focusable::focus(widget::Id::new(KeyboardEditor::RECORDER_ID)),
+                );
+            }
+            let mut messages = Vec::new();
+            let (_, status) = interface.update(
+                &[iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    modified_key: key.clone(),
+                    key,
+                    physical_key: iced::keyboard::key::Physical::Unidentified(
+                        iced::keyboard::key::NativeCode::Unidentified,
+                    ),
+                    location: Location::Standard,
+                    modifiers,
+                    text: None,
+                    repeat: false,
+                })],
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (status[0], messages)
+        }
+
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let (other, _) = workspace.open_window(false);
@@ -7315,27 +7951,46 @@ mod tests {
             (Key::Named(Named::F2), Modifiers::COMMAND | Modifiers::SHIFT)
         };
         let _ = workspace.update_settings(edit(Edit::Select(Action::Broadcast)));
-        let _ = workspace.update_settings(edit(Edit::Record));
-        let _ = workspace.key(
+        for key in [Named::Tab, Named::Escape] {
+            let (status, messages) = keyboard_event(
+                &workspace,
+                settings,
+                true,
+                Key::Named(key),
+                Modifiers::empty(),
+            );
+            if key == Named::Tab {
+                assert_eq!(status, iced::event::Status::Ignored);
+                assert!(messages.is_empty());
+            } else {
+                assert_eq!(status, iced::event::Status::Captured);
+                assert!(matches!(
+                    messages.as_slice(),
+                    [Desktop::Settings(Message::KeyBinding(_, Edit::FocusTable))]
+                ));
+            }
+        }
+        let (status, messages) = keyboard_event(
+            &workspace,
             settings,
-            quick_connect_key.clone(),
-            Location::Standard,
-            modifiers,
-            None,
-        );
-        let _ = workspace.key(
-            settings,
-            Key::Named(Named::Escape),
-            Location::Standard,
+            false,
+            Key::Named(Named::F8),
             Modifiers::empty(),
-            None,
         );
-        assert_eq!(workspace.settings.title(settings), Some(TITLE));
-        assert!(!workspace.capture_settings_shortcut(
+        assert_eq!(status, iced::event::Status::Ignored);
+        assert!(messages.is_empty());
+        let (status, mut messages) = keyboard_event(
+            &workspace,
             settings,
-            &Key::Named(Named::F8),
-            Modifiers::empty()
-        ));
+            true,
+            quick_connect_key.clone(),
+            modifiers,
+        );
+        assert_eq!(status, iced::event::Status::Captured);
+        let Desktop::Settings(message) = messages.remove(0) else {
+            panic!("shortcut field must deliver a Settings message");
+        };
+        let _ = workspace.update_settings(message);
 
         let _ = workspace.update_settings(Message::Section(settings, Section::Font));
         let _ = workspace.save_settings_to(settings, |_| panic!("conflict reached persistence"));
@@ -7344,15 +7999,13 @@ mod tests {
             Section::Keyboard
         );
         let _ = workspace.update_settings(edit(Edit::Select(Action::QuickConnect)));
-        let _ = workspace.update_settings(edit(Edit::Record));
         let f7 = Key::Named(Named::F7);
-        let _ = workspace.key(
-            settings,
-            f7.clone(),
-            Location::Standard,
-            Modifiers::empty(),
-            None,
-        );
+        let (_, mut messages) =
+            keyboard_event(&workspace, settings, true, f7.clone(), Modifiers::empty());
+        let Desktop::Settings(message) = messages.remove(0) else {
+            panic!("shortcut field must deliver a Settings message");
+        };
+        let _ = workspace.update_settings(message);
 
         let mut random = [0; 8];
         getrandom::fill(&mut random).unwrap();

@@ -59,11 +59,8 @@ fn activate(
 
 fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
     match setting {
-        Setting::LargePasteWarning => preferences.paste_large_warning_kib.into(),
-        Setting::PasteLineDelay => preferences.paste_line_delay_ms.into(),
-        Setting::ScrollbackLines => preferences.scrollback_lines,
         Setting::ScrollbackMemory => preferences.scrollback_memory_mib.into(),
-        Setting::SshKeepAliveInterval => preferences.ssh_keepalive_interval.into(),
+        Setting::ApplicationUpdateInterval => preferences.application_updates.interval_days.into(),
         _ => panic!("not a slider"),
     }
 }
@@ -71,27 +68,12 @@ fn slider_value(setting: Setting, preferences: &WindowSettings) -> u32 {
 #[test]
 fn searched_sliders_accept_arrows_home_and_end_and_keep_changes_in_the_draft() {
     for (setting, min, max) in [
-        (Setting::LargePasteWarning, 0, u32::from(MAX_PASTE_KIB)),
-        (
-            Setting::PasteLineDelay,
-            0,
-            u32::from(crate::connection_store::MAX_PASTE_LINE_DELAY_MS),
-        ),
-        (
-            Setting::ScrollbackLines,
-            ScrollbackConfig::MIN_LINES,
-            ScrollbackConfig::MAX_LINES,
-        ),
         (
             Setting::ScrollbackMemory,
             u32::from(ScrollbackConfig::MIN_MEMORY_MIB),
             u32::from(ScrollbackConfig::MAX_MEMORY_MIB),
         ),
-        (
-            Setting::SshKeepAliveInterval,
-            u32::from(KeepAlive::MIN_SECONDS),
-            u32::from(KeepAlive::MAX_SECONDS),
-        ),
+        (Setting::ApplicationUpdateInterval, 1, 30),
     ] {
         for key in [Named::Home, Named::End, Named::ArrowLeft, Named::ArrowRight] {
             let (mut workspace, id) = workspace();
@@ -122,6 +104,48 @@ fn searched_sliders_accept_arrows_home_and_end_and_keep_changes_in_the_draft() {
 }
 
 #[test]
+fn searched_terminal_spinners_adjust_the_individual_draft_values() {
+    let (mut workspace, id) = workspace();
+    let defaults = crate::session::GridSize::default();
+    let lines = workspace.window_settings.scrollback_lines;
+    let paste_threshold = workspace.window_settings.paste_large_warning_kib;
+    let paste_delay = workspace.window_settings.paste_line_delay_ms;
+    let keepalive = workspace.window_settings.ssh_keepalive_interval;
+    for (setting, key) in [
+        (Setting::TerminalColumns, Named::ArrowUp),
+        (Setting::TerminalRows, Named::ArrowDown),
+        (Setting::ScrollbackLines, Named::ArrowUp),
+        (Setting::LargePasteWarning, Named::ArrowUp),
+        (Setting::PasteLineDelay, Named::ArrowUp),
+        (Setting::SshKeepAliveInterval, Named::ArrowUp),
+        (Setting::SnippetFontSize, Named::ArrowUp),
+        (Setting::SnippetAnalysisHistory, Named::ArrowDown),
+    ] {
+        let messages = activate(&mut workspace, id, setting, &[key]);
+        assert_eq!(messages.len(), 1, "{setting:?}: {messages:?}");
+        let _ = workspace.update(messages.into_iter().next().unwrap());
+    }
+    let draft = &workspace.settings.0.as_ref().unwrap().draft.preferences;
+    assert_eq!(draft.terminal_columns, Some(defaults.columns + 1));
+    assert_eq!(draft.terminal_rows, Some(defaults.rows - 1));
+    assert_eq!(draft.scrollback_lines, lines + 1000);
+    assert_eq!(draft.paste_large_warning_kib, paste_threshold + 1);
+    assert_eq!(draft.paste_line_delay_ms, paste_delay + 10);
+    assert_eq!(draft.ssh_keepalive_interval, keepalive + 5);
+    assert_eq!(draft.snippet_appearance.font_size, 1);
+    assert_eq!(draft.snippet_analysis_history_limit, Some(4));
+    assert_eq!(workspace.window_settings.terminal_columns, None);
+    assert_eq!(workspace.window_settings.terminal_rows, None);
+    assert_eq!(workspace.window_settings.scrollback_lines, lines);
+    assert_eq!(
+        workspace.window_settings.paste_large_warning_kib,
+        paste_threshold
+    );
+    assert_eq!(workspace.window_settings.paste_line_delay_ms, paste_delay);
+    assert_eq!(workspace.window_settings.ssh_keepalive_interval, keepalive);
+}
+
+#[test]
 fn searched_selectors_open_and_commit_the_corresponding_setting() {
     for setting in [
         Setting::FontFamily,
@@ -136,11 +160,8 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
         Setting::EditorCursorStyle,
         Setting::SnippetFontFamily,
         Setting::SnippetCursorStyle,
-        Setting::SnippetAnalysisHistory,
         Setting::SnippetVersionHistory,
         Setting::SnippetAlternativeCount,
-        Setting::ApplicationUpdateInterval,
-        Setting::BackupCredential,
     ] {
         let (mut workspace, id) = workspace();
         let messages = activate(
@@ -186,10 +207,6 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
                         )
                     )
                     | (
-                        Setting::SnippetAnalysisHistory,
-                        Message::SnippetAnalysisHistory(..)
-                    )
-                    | (
                         Setting::SnippetVersionHistory,
                         Message::SnippetVersionHistory(..)
                     )
@@ -197,16 +214,67 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
                         Setting::SnippetAlternativeCount,
                         Message::SnippetAlternativeCount(..)
                     )
-                    | (
-                        Setting::ApplicationUpdateInterval,
-                        Message::ApplicationUpdateInterval(..)
-                    )
-                    | (
-                        Setting::BackupCredential,
-                        Message::Backup(_, backup::Edit::Encryption(_))
-                    )
             ),
             "{setting:?}: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn searched_notification_durations_accept_up_and_down_on_the_input() {
+    for (setting, start) in [
+        (Setting::CommandNotificationSeconds, 30_u16),
+        (Setting::SilenceThreshold, 30),
+    ] {
+        let (mut workspace, id) = workspace();
+        for (key, expected) in [(Named::ArrowUp, start + 1), (Named::ArrowDown, start)] {
+            let messages = activate(&mut workspace, id, setting, &[key]);
+            let [Desktop::Settings(action)] = messages.as_slice() else {
+                panic!("{setting:?}: {messages:?}");
+            };
+            let value = match (setting, action) {
+                (
+                    Setting::CommandNotificationSeconds,
+                    Message::CommandNotificationSeconds(_, value),
+                )
+                | (Setting::SilenceThreshold, Message::SilenceSeconds(_, value)) => value,
+                _ => panic!("{setting:?}: {messages:?}"),
+            };
+            assert_eq!(value.parse::<u16>().unwrap(), expected);
+            let _ = workspace.update(messages.into_iter().next().unwrap());
+        }
+    }
+}
+
+#[test]
+fn backup_encryption_search_follows_the_selected_radio() {
+    use crate::profile_backup::preferences::EncryptionMode;
+
+    let (mut workspace, id) = workspace();
+    for mode in [EncryptionMode::OpenPgp, EncryptionMode::Password] {
+        let messages = activate(
+            &mut workspace,
+            id,
+            Setting::BackupCredential,
+            &[Named::ArrowDown],
+        );
+        let [Desktop::Settings(Message::Backup(target, backup::Edit::Encryption(next)))] =
+            messages.as_slice()
+        else {
+            panic!("expected an encryption choice, got {messages:?}");
+        };
+        assert_eq!((*target, *next), (id, mode));
+        let _ = workspace.update(messages.into_iter().next().unwrap());
+        assert_eq!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .draft
+                .backup
+                .encryption,
+            mode
         );
     }
 }
@@ -343,12 +411,16 @@ fn slider_keys_follow_focus_instead_of_pointer_position_and_pointer_still_works(
     }
     let (workspace, id) = workspace();
     let dialog = workspace.settings.0.as_ref().unwrap();
-    let first = dialog.control_id(Setting::ScrollbackLines, true);
+    let first = dialog.control_id(Setting::ApplicationUpdateInterval, true);
     let second = dialog.control_id(Setting::ScrollbackMemory, true);
     let content = iced::widget::column![
-        dialog.slider(Setting::ScrollbackLines, 0_u32..=10, 5, 180, move |v| {
-            Desktop::Settings(Message::ScrollbackLines(id, v))
-        }),
+        dialog.slider(
+            Setting::ApplicationUpdateInterval,
+            0_u8..=10,
+            5,
+            180,
+            move |v| { Desktop::Settings(Message::ApplicationUpdateInterval(id, v)) }
+        ),
         dialog.slider(Setting::ScrollbackMemory, 0_u8..=10, 5, 180, move |v| {
             Desktop::Settings(Message::ScrollbackMemory(id, v))
         }),
@@ -400,7 +472,7 @@ fn slider_keys_follow_focus_instead_of_pointer_position_and_pointer_still_works(
     );
     assert_eq!(statuses, [event::Status::Captured]);
     assert!(
-        matches!(messages.as_slice(), [Desktop::Settings(Message::ScrollbackLines(target, _))] if *target == id),
+        matches!(messages.as_slice(), [Desktop::Settings(Message::ApplicationUpdateInterval(target, _))] if *target == id),
         "{messages:?}"
     );
 }

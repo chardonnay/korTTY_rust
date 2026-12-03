@@ -89,6 +89,113 @@ fn press(
 }
 
 #[test]
+fn settings_navigation_can_be_activated_from_the_keyboard_without_losing_the_draft() {
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_settings(owner, Some(Section::Font));
+    let id = workspace.settings.for_owner(owner).unwrap();
+    let _ = workspace.update_settings(Message::FontSize(id, 21));
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        SIZE,
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        workspace.focus_settings_search(id).unwrap(),
+    );
+    let cache = ui.into_cache();
+    let cache = tab(&mut workspace, id, &mut renderer, cache, false);
+    let (_, messages) = press(
+        &workspace,
+        id,
+        &mut renderer,
+        cache,
+        Key::Named(Named::Enter),
+        None,
+    );
+    let [message] = messages
+        .try_into()
+        .expect("Next section should have keyboard focus");
+    assert!(
+        matches!(message, Desktop::Settings(Message::Section(owner, Section::Colors)) if owner == id)
+    );
+    let _ = workspace.update(message);
+
+    for (control, key, expected) in [
+        (frame::GUIDE, Named::Enter, None),
+        (frame::PREVIOUS_SECTION, Named::Space, Some(Section::Font)),
+    ] {
+        let mut ui = UserInterface::build(
+            workspace.settings_view(id).unwrap(),
+            SIZE,
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(
+            &mut ui,
+            &renderer,
+            widget::operation::focus(widget::Id::new(control)),
+        );
+        let messages = test_input::press(&mut ui, &mut renderer, Key::Named(key), None);
+        match (expected, messages.as_slice()) {
+            (None, [Desktop::Settings(Message::Guide(target))]) if *target == id => {}
+            (Some(expected), [Desktop::Settings(Message::Section(target, actual))])
+                if *target == id && *actual == expected => {}
+            _ => panic!("unexpected activation from {control}: {messages:?}"),
+        }
+    }
+    assert_eq!(
+        workspace
+            .settings
+            .0
+            .as_ref()
+            .unwrap()
+            .draft
+            .preferences
+            .terminal_font,
+        21
+    );
+}
+
+#[test]
+fn summary_review_escape_restores_the_action_for_keyboard_reopening() {
+    let mut workspace = Workspace::default();
+    workspace.window_settings.journal_ai.enabled = true;
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_settings(owner, Some(Section::Logging));
+    let id = workspace.settings.for_owner(owner).unwrap();
+    let _ = workspace.update_settings(Message::JournalSummaryOptions(id));
+    let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    let (cache, messages) = press(
+        &workspace,
+        id,
+        &mut renderer,
+        Cache::default(),
+        Key::Named(Named::Escape),
+        None,
+    );
+    let [message] = messages.try_into().expect("one Escape message");
+    let restore = workspace.update(message);
+    assert!(!workspace.journal_summaries.has_review(id));
+    let mut ui = UserInterface::build(
+        workspace.settings_view(id).unwrap(),
+        SIZE,
+        cache,
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, restore);
+    let messages = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(
+        messages.as_slice(),
+        [Desktop::Settings(Message::JournalSummaryOptions(target))] if *target == id
+    ));
+}
+
+#[test]
 fn settings_tab_wraps_between_search_save_and_cancel_without_losing_focus() {
     for section in [
         Section::Font,
@@ -176,7 +283,7 @@ fn settings_tab_wraps_between_search_save_and_cancel_without_losing_focus() {
 }
 
 #[test]
-fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
+fn owned_theme_forms_focus_name_without_moving_the_scrolled_settings_page() {
     use iced::advanced::widget::{Operation, operation};
     use iced::{Rectangle, Vector};
 
@@ -253,7 +360,7 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
             let before = serde_json::to_value(&dialog.draft.preferences).unwrap();
             let mut position = Position {
                 page: dialog.page_scroll.clone(),
-                name: theme_settings::form_name_id(dialog.input_target(Setting::Themes, true)),
+                name: widget::Id::unique(),
                 viewport: None,
                 focused_name: None,
             };
@@ -276,20 +383,39 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
                 ),
             );
             ui.operate(&renderer, &mut position);
-            assert!(position.viewport.unwrap().1.y > 0.0);
+            let parent_scroll = position.viewport.unwrap().1.y;
+            assert!(parent_scroll > 0.0);
             let cache = ui.into_cache();
 
-            let task = workspace.update_settings(Message::Theme(id, edit.clone()));
+            let _ = workspace.update_settings(Message::Theme(id, edit.clone()));
             let dialog = workspace.settings.0.as_ref().unwrap();
-            assert!(dialog.themes.form_open(), "{edit:?}, searched={searched}");
+            let child = dialog.theme_window.as_ref().unwrap();
+            let child_id = child.id;
+            assert_eq!(workspace.placed_dialog_owner(child_id), Some(id));
             assert_eq!(
                 serde_json::to_value(&dialog.draft.preferences).unwrap(),
                 before
             );
-            let mut ui = UserInterface::build(
+            let mut parent = UserInterface::build(
                 workspace.settings_view(id).unwrap(),
                 SIZE,
                 cache,
+                &mut renderer,
+            );
+            parent.operate(&renderer, &mut position);
+            assert_eq!(position.viewport.unwrap().1.y, parent_scroll);
+            drop(parent);
+            position.page = child.scroll.clone();
+            position.name = child.name.clone();
+            position.viewport = None;
+            let task = workspace.update_settings(Message::ThemeForm(
+                child_id,
+                theme_settings::form_window::Action::Focus,
+            ));
+            let mut ui = UserInterface::build(
+                workspace.settings_view(child_id).unwrap(),
+                Size::new(420.0, 340.0),
+                Cache::default(),
                 &mut renderer,
             );
             test_input::apply(&mut ui, &renderer, task);
@@ -307,11 +433,20 @@ fn theme_forms_open_at_the_top_with_the_name_focused_from_scrolled_pages() {
             );
             assert!(matches!(
                 messages.as_slice(),
-                [Desktop::Settings(Message::Theme(
-                    _,
-                    theme_settings::Edit::Name(_)
-                ))]
+                [Desktop::Settings(Message::ThemeForm(
+                    id,
+                    theme_settings::form_window::Action::Edit(theme_settings::Edit::Name(name))
+                ))] if *id == child_id && name == "x"
             ));
+            for _ in 0..8 {
+                let _ = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
+            }
+            position.viewport = None;
+            ui.operate(&renderer, &mut position);
+            assert!(
+                position.viewport.unwrap().1.y > 0.0,
+                "Tab should reveal the lower color fields"
+            );
         }
     }
 }

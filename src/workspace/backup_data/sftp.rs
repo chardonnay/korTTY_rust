@@ -61,6 +61,22 @@ fn valid_level(value: u8) -> bool {
     .valid()
 }
 
+pub(super) fn omitted_stored_sudo_approvals(root: Node<'_, '_>) -> usize {
+    // Java stores a repeated element for each connection. The approval is local device authority.
+    root.children()
+        .filter(|entry| {
+            entry.has_tag_name("sftpSudoEditStoredPasswordConnection")
+                && entry.tag_name().namespace().is_none()
+                && entry.children().any(|child| {
+                    child.is_element()
+                        || child
+                            .text()
+                            .is_some_and(|value| child.is_text() && !value.trim().is_empty())
+                })
+        })
+        .count()
+}
+
 impl Preferences {
     pub(super) fn overwrites(&self) -> bool {
         self.sftp_conflict_default == Some(ConflictDefault::Overwrite)

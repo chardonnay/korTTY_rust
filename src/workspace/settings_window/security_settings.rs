@@ -61,6 +61,7 @@ fn toggle(
             .text_size(13)
             .size(16)
             .spacing(8)
+            .style(dialog_design::form_checkbox)
             .on_toggle_maybe(message.clone().map(|message| move |_| message.clone()))
             .into(),
         message,
@@ -89,12 +90,16 @@ impl Workspace {
             .collect::<Vec<_>>();
         let isolation_control: Element<'_, Desktop> =
             if policy.problem.is_some() || allowed.len() == 1 {
-                text(isolation.to_string()).into()
+                text(isolation.to_string())
+                    .size(13)
+                    .style(text::secondary)
+                    .into()
             } else {
                 pick_list(allowed, Some(isolation), move |level| {
                     Desktop::Settings(Message::DefaultIsolation(id, level))
                 })
                 .text_size(13)
+                .style(dialog_design::form_select)
                 .keyboard_navigation(control_id(
                     dialog,
                     Setting::DefaultIsolation,
@@ -151,7 +156,7 @@ impl Workspace {
                 Setting::ChangeMasterPassword,
                 action(control_id(dialog, Setting::ChangeMasterPassword, "security-change-password", true), "Change master password…", Some(Desktop::Settings(Message::ChangeMasterPassword(id)))),
             ),
-            rule::horizontal(1),
+            frame::divider(),
             highlighted(
                 dialog,
                 Setting::StartupMasterPassword,
@@ -163,12 +168,27 @@ impl Workspace {
                         text("Managed by your organization.").size(12)
                     } else if policy.problem.is_some() {
                         text("The startup setting is locked until the policy can be read.").size(12)
+                    } else if !require_password && vault_exists
+                        && !matches!(startup_unlock, Some(StartupUnlockState::Enabled))
+                    {
+                        text("The vault stays locked at startup until you unlock it. Stored credentials are unavailable while it is locked.")
+                            .size(12)
+                            .style(text::danger)
                     } else {
                         text("Takes effect the next time korTTY starts.").size(12)
                     },
                 ]
                 .spacing(5),
             ),
+            imported.require_master_password.map(|required| {
+                row![
+                    text(if required { "Java backup · Password required at startup" } else { "Java backup · Password optional at startup" }).size(12),
+                    action(widget::Id::new("security-adopt-startup-password"), "Use Java setting",
+                        (password_editable && required != require_password)
+                            .then_some(Desktop::Settings(Message::Startup(id,
+                                startup_settings::Edit::MasterPassword(required))))),
+                ].spacing(8).align_y(Alignment::Center).wrap()
+            }),
             highlighted(
                 dialog,
                 Setting::AutomaticVaultUnlock,
@@ -180,7 +200,7 @@ impl Workspace {
                 ]
                 .spacing(5),
             ),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Temporary SSH keys"),
             help("Use temporary private keys in Quick Connect and saved SSH profiles. Quick Connect keeps the key in memory for its selected lifetime."),
             highlighted(
@@ -197,9 +217,9 @@ impl Workspace {
                     action(widget::Id::new("security-adopt-temporary-key"), "Use Java setting",
                         (policy.problem.is_none() && enabled != dialog.draft.preferences.temporary_ssh_key_enabled)
                             .then_some(Desktop::Settings(Message::TemporarySshKey(id, enabled)))),
-                ].spacing(8).align_y(Alignment::Center)
+                ].spacing(8).align_y(Alignment::Center).wrap()
             }),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Session isolation"),
             help("Set the default for new local and SSH sessions. Saved profiles and folders can specify their own level in Connection Manager."),
             highlighted(
@@ -208,7 +228,7 @@ impl Workspace {
                 row![
                     text(Setting::DefaultIsolation.label()).size(13),
                     isolation_control,
-                ].spacing(8).align_y(Alignment::Center),
+                ].spacing(8).align_y(Alignment::Center).wrap(),
             ),
             imported.default_isolation.map(|level| {
                 row![
@@ -221,7 +241,7 @@ impl Workspace {
                         (policy.problem.is_none() && level >= minimum
                             && dialog.draft.preferences.default_session_isolation != Some(level))
                             .then_some(Desktop::Settings(Message::DefaultIsolation(id, level)))),
-                ].spacing(8).align_y(Alignment::Center)
+                ].spacing(8).align_y(Alignment::Center).wrap()
             }),
             (minimum != IsolationLevel::None).then(|| text(format!("Managed minimum · {minimum}")).size(12)),
             highlighted(dialog, Setting::SandboxAvailability, text(dialog.sandbox_availability.clone().unwrap_or_else(|| "Checking sandbox availability…".into())).size(12)),
@@ -330,6 +350,51 @@ mod tests {
         assert!(workspace.settings.0.is_none());
         assert!(!workspace.window_settings.startup.require_master_password);
         assert!(!workspace.window_settings.temporary_ssh_key_enabled);
+    }
+
+    #[test]
+    fn java_startup_password_adoption_respects_policy_cancel_and_save() {
+        for required in [true, false] {
+            let scratch = crate::snippets::tests::Profile::new();
+            let path = scratch.0.join("window-settings.json");
+            let mut workspace = Workspace::default();
+            workspace.window_settings.startup.require_master_password = !required;
+            workspace
+                .window_settings
+                .java_security
+                .require_master_password = Some(required);
+            workspace.window_settings.save(&path).unwrap();
+            let (owner, _) = workspace.open_window(false);
+
+            let _ = workspace.open_settings(owner, Some(Section::Security));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            workspace.clipboard.policy.require_master_password = true;
+            assert!(press_space(&workspace, id, "security-adopt-startup-password").is_empty());
+            workspace.clipboard.policy.require_master_password = false;
+            workspace.clipboard.policy.problem = Some("Test policy unavailable".into());
+            assert!(press_space(&workspace, id, "security-adopt-startup-password").is_empty());
+            workspace.clipboard.policy.problem = None;
+            let messages = press_space(&workspace, id, "security-adopt-startup-password");
+            assert!(matches!(
+                messages.as_slice(),
+                [Desktop::Settings(Message::Startup(target, startup_settings::Edit::MasterPassword(value)))]
+                    if *target == id && *value == required
+            ));
+            for message in messages {
+                let _ = workspace.update(message);
+            }
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), !required);
+            let _ = workspace.update_settings(Message::Cancel(id));
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), !required);
+
+            let _ = workspace.open_settings(owner, Some(Section::Security));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            for message in press_space(&workspace, id, "security-adopt-startup-password") {
+                let _ = workspace.update(message);
+            }
+            let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), required);
+        }
     }
 
     #[test]

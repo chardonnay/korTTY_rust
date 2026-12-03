@@ -566,6 +566,7 @@ mod tests {
             reduced_motion: true,
             typeahead_enabled: false,
             plain_text_links: false,
+            file_links: None,
             selection: None,
             projected: None,
             search: None,

@@ -129,11 +129,22 @@ fn planning_requires_fixed_probe_approval_and_reuses_the_masked_snapshot() {
     )
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(6);
-    while session.frame().status == Status::Starting {
-        assert!(Instant::now() < deadline, "planning shell did not start");
+    loop {
+        if session.local_shell_running()
+            && session.local_shell_directory().is_ok_and(|reply| {
+                reply
+                    .recv_blocking()
+                    .is_ok_and(|result| result.is_ok_and(|path| path == root))
+            })
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "planning shell did not reach the fixture directory"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(session.local_shell_running());
     workspace.sessions.get_mut(&source).unwrap().session = session;
 
     let id = open_plan(&mut workspace, owner, source);
@@ -144,7 +155,7 @@ fn planning_requires_fixed_probe_approval_and_reuses_the_masked_snapshot() {
     let prepare = workspace.update_terminal_agent(id, RunMessage::Start);
     finish_review(&mut workspace, prepare);
     let run = &workspace.terminal_agents.runs[&id];
-    assert!(run.phase == Phase::ProbeApproval);
+    assert!(run.phase == Phase::ProbeApproval, "{}", run.notice);
     let command = run.reviewed_command().unwrap().1;
     assert!(command.contains("availableDiskKb") && command.contains("sudo -n -l"));
     let probe_epoch = run.epoch;

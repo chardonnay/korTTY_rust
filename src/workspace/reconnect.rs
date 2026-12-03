@@ -135,6 +135,12 @@ impl Workspace {
             .any(|pending| pending.owner == owner && pending.target == target)
     }
 
+    pub(super) fn reconnect_worker_pending_for_source(&self, source: SessionId) -> bool {
+        self.pending_reconnects
+            .values()
+            .any(|pending| pending.target.source == source)
+    }
+
     pub(super) fn cancel_reconnect_worker_for_target(
         &mut self,
         owner: window::Id,
@@ -308,11 +314,22 @@ impl Workspace {
                 None => Some("The Teamwork SSH route is unavailable. Select it again.".into()),
             }
         });
+        let automatic = self.ssh_auto_retries.contains_key(&target.source);
+        let automatic_stale = automatic
+            && self
+                .sessions
+                .get(&target.source)
+                .and_then(|old| old.ssh_reconnect_route.as_ref())
+                .is_none_or(|route| !route.is_current(self));
         let Some(next) = self.sessions.get_mut(&candidate) else {
             return Task::none();
         };
         next.frame = next.session.frame();
+        let transport_lost = matches!(next.frame.status, Status::SshTransportLost(_));
         let failure = match &next.frame.status {
+            Status::Running if automatic_stale => Some(
+                "SSH connection settings or trusted keys changed. Reconnect to review them.".into(),
+            ),
             Status::Running if !key_snapshots.is_current() => {
                 Some("A registered SSH key changed. Reconnect again to use the current key.".into())
             }
@@ -325,13 +342,20 @@ impl Workspace {
             }
             Status::Running => teamwork_failure,
             Status::Exited(_) if next.saved_local.is_some() => None,
-            Status::Error(error) => Some(format!("Could not reconnect ({error})")),
+            Status::Error(error) | Status::SshTransportLost(error) => {
+                Some(format!("Could not reconnect ({error})"))
+            }
             _ => Some("The new connection closed before it was ready.".into()),
         };
         if let Some(failure) = failure {
             self.project_candidate_failed(owner, target);
             self.stop_session(candidate);
-            self.notice(owner, failure);
+            if automatic && transport_lost && !automatic_stale {
+                self.retry_ssh_after_loss(target.source);
+            } else {
+                self.ssh_auto_retries.remove(&target.source);
+                self.notice(owner, failure);
+            }
             Task::none()
         } else {
             self.commit_reconnect(owner, target, candidate)
@@ -473,6 +497,16 @@ impl Workspace {
     }
 
     pub(super) fn cancel_reconnect_for_tab(&mut self, owner: window::Id, tab: u64) {
+        let sources: Vec<_> = self
+            .windows
+            .get(&owner)
+            .and_then(|window| window.terminal_tabs().find(|entry| entry.id == tab))
+            .into_iter()
+            .flat_map(|tab| tab.grid.iter().map(|(_, &source)| source))
+            .collect();
+        for source in sources {
+            self.cancel_ssh_auto_reconnect(source);
+        }
         self.cancel_reconnect_worker(|pending| pending.owner == owner && pending.target.tab == tab);
         self.cancel_ssh_reconnect_for_tab(owner, tab);
     }
@@ -501,7 +535,7 @@ impl Workspace {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 impl Workspace {
     pub(super) fn wait_for_test_reconnect(&mut self, candidate: SessionId) {
         let _ = self.complete_test_reconnect(candidate);

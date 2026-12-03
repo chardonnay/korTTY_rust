@@ -605,6 +605,23 @@ impl Workspace {
         if let Action::Hardening(pre, edit) = action {
             return self.update_snippet_hardening(id, pre, edit);
         }
+        if let Action::SaveMigrationDefault(pre) = action {
+            let target = self.snippets.get(&id).and_then(|surface| {
+                let page = surface.analysis.page(surface.analysis.active?)?;
+                if !matches!(page.state, State::Ready)
+                    || !page
+                        .record()
+                        .is_some_and(|record| record.id == pre && record.apply_recovery.is_none())
+                {
+                    return None;
+                }
+                current_migration(page, &surface.window)?.language()
+            });
+            if target.is_some() {
+                self.save_snippet_migration_default(id, target);
+            }
+            return Task::none();
+        }
         if !matches!(
             action,
             Action::Finding(..) | Action::Dependency(..) | Action::AllFindings(..)
@@ -1741,7 +1758,11 @@ fn migration_source(page: &Page, window: &SnippetWindow) -> Option<Inspection> {
         .then(|| mix::inspect(&language, &source))
 }
 
-fn migration_controls(page: &Page, window: &SnippetWindow) -> Option<view::Migration> {
+fn migration_controls(
+    page: &Page,
+    window: &SnippetWindow,
+    saved_language: Option<migration::Language>,
+) -> Option<view::Migration> {
     if !matches!(page.state, State::Ready) {
         return None;
     }
@@ -1760,6 +1781,7 @@ fn migration_controls(page: &Page, window: &SnippetWindow) -> Option<view::Migra
         migration::Language::platform_targets,
     );
     (!platforms.is_empty() || !languages.is_empty()).then_some(view::Migration {
+        saved_language: saved_language.filter(|target| languages.contains(target)),
         languages,
         platforms,
         plan,
@@ -1781,6 +1803,7 @@ pub(super) fn controls<'a>(
     page: &'a Page,
     window: &SnippetWindow,
     profile: Option<&ProfileChoice>,
+    saved_migration_language: Option<migration::Language>,
 ) -> view::Controls<'a> {
     let selected = page
         .record()
@@ -1790,7 +1813,7 @@ pub(super) fn controls<'a>(
         selection: selected,
         can_plan: can_plan(page, window, profile),
         hardening: hardening::controls(page, window),
-        migration: migration_controls(page, window),
+        migration: migration_controls(page, window, saved_migration_language),
     }
 }
 

@@ -42,6 +42,7 @@ pub(crate) mod imported_transfer;
 mod journal_retention_java;
 mod journal_search;
 pub(crate) mod journal_stats;
+pub(crate) mod local_path;
 mod notifications;
 pub(crate) mod ownership;
 pub(crate) mod privileged;
@@ -64,6 +65,8 @@ mod tests;
 pub(crate) use connection::{ConnectionChoice, ConnectionRef, MAX_SELECTED_GROUPS, MAX_TARGETS};
 pub(crate) use connection::{ConnectionGroup, SharedAuth, SharedTargets, TargetGroups};
 use firing::RunProposalView;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use form::Field as TestField;
 use form::{Draft, Field, Mode, Source};
 use journal_search::{JournalColumn, JournalSearchMode};
 pub(crate) use remote::{
@@ -373,8 +376,8 @@ impl SshCommand {
         if let Some(draft) = self.imported_transfer.as_ref() {
             return Err(draft.review_required());
         }
-        if self.imported_privileged.is_some() {
-            return Err(imported_privileged::REVIEW_REQUIRED);
+        if let Some(draft) = self.imported_privileged.as_ref() {
+            return Err(draft.review_required());
         }
         if let Some(action) = &self.remote {
             action.require_executable()?;
@@ -618,8 +621,8 @@ impl SshCommand {
             }
             ActionSource::ImportedAi(_) => return Err(IMPORTED_AI_REVIEW_REQUIRED),
             ActionSource::ImportedTransfer(draft) => return Err(draft.review_required()),
-            ActionSource::ImportedPrivileged(_) => {
-                return Err(imported_privileged::REVIEW_REQUIRED);
+            ActionSource::ImportedPrivileged(draft) => {
+                return Err(draft.review_required());
             }
         };
         self.with_working_directory(command)
@@ -808,6 +811,12 @@ pub enum Scope {
 }
 
 /// UI and runtime messages for the scheduler. Command and detail text is redacted from Debug.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TransferReviewId {
+    Privileged(String),
+    Folder(String),
+}
+
 #[derive(Clone)]
 pub enum Message {
     Close,
@@ -852,6 +861,8 @@ pub enum Message {
     ConfigureImportedPasswordlessMixedRsync,
     BrowseDirectory(DirectoryField),
     DirectoryBrowser(DirectoryMessage),
+    BrowseLocalPath(local_path::Request),
+    LocalPathPicked(Arc<()>, Option<PathBuf>),
     Ownership(ownership::Message),
     EditCommand(text_editor::Action),
     EditAgentGoal(text_editor::Action),
@@ -875,12 +886,11 @@ pub enum Message {
     SyncReplaceChanged(bool),
     ReviewSync,
     SyncPreviewed(String, Result<Arc<sync::Review>, String>),
-    ApproveSync,
     PrivilegedReplaceExisting(bool),
     PrivilegedStanding(bool),
     ReviewPrivileged,
     PrivilegedReplacementPreviewed(privileged::ReplacementPreviewed),
-    ApprovePrivileged,
+    TransferReviewDecision(TransferReviewId, bool),
     DiscardPrivileged,
     DiscardSync,
     ReviewRsyncProgram,
@@ -948,10 +958,7 @@ pub enum Message {
     AutomationJournal(automation_journal::Event),
     EstimateAutomationJournal,
     AutomationEstimateReady(u64, AutomationEstimate),
-    DesktopNotices(notifications::Settings),
-    AddWebhook(webhooks::Choice),
-    WebhookFormat(usize, webhooks::Format),
-    RemoveWebhook(usize),
+    Notification(Arc<()>, notifications::Edit),
     CaptureChanges(bool),
     LimitIsSuccess(bool),
     Weekday(Weekday, bool),
@@ -1142,6 +1149,7 @@ pub(crate) struct SchedulerView {
     confirmation_id: u64,
     diagram: DiagramView,
     directory_browser: Option<DirectoryBrowser>,
+    local_path_picker: Option<local_path::Pending>,
     ownership_review: Option<ownership::Review>,
     sync_review: sync::DraftReview,
     privileged_review: privileged::DraftReview,
@@ -1245,6 +1253,7 @@ impl SchedulerView {
 
     fn load_draft(&mut self, job: Option<&kortty_jobs::Job<SshCommand>>, rsync_program: &str) {
         self.directory_browser = None;
+        self.local_path_picker = None;
         self.ownership_review = None;
         self.sync_review = sync::DraftReview::default();
         self.privileged_review = privileged::DraftReview::default();
@@ -1285,7 +1294,7 @@ impl SchedulerView {
     }
 
     pub(crate) fn editing_imported_privileged(&self) -> bool {
-        self.draft.has_imported_privileged()
+        self.draft.imported_privileged_requires_sudo()
     }
 
     pub(crate) fn editing_privileged_tree(&self) -> bool {
@@ -1598,6 +1607,7 @@ impl SchedulerWindow {
 
     pub(crate) fn sync_view(&self, view: &mut SchedulerView) {
         view.reconcile_journal_selection(self);
+        view.reconcile_local_path_picker();
         if view.page != Page::Job || !view.draft.can_choose_saved_targets() {
             view.draft.target_picker = None;
         }
@@ -1804,6 +1814,7 @@ impl SchedulerWindow {
     }
 
     fn edit_target_picker(&mut self, view: &mut SchedulerView, event: target_picker::Event) {
+        use iced::keyboard::key::Named;
         use target_picker::{Choice, Event};
 
         match event {
@@ -1834,14 +1845,7 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        if let Some(first) = rows.first() {
-                            picker.key(
-                                &first.key,
-                                iced::keyboard::key::Named::Home,
-                                iced::keyboard::Modifiers::default(),
-                                &rows,
-                            );
-                        }
+                        picker.focus_first_row(&rows);
                     }
                     Event::AllRows => {
                         let rows = picker.rows(
@@ -1870,8 +1874,12 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        if rows.iter().any(|row| row.choice.as_ref() == Some(&choice)) {
-                            picker.select(choice, true);
+                        if !rows.iter().any(|row| row.choice.as_ref() == Some(&choice)) {
+                            return;
+                        }
+                        picker.select(choice.clone(), true);
+                        if picker.selected().contains(&choice) {
+                            self.apply_target_picker(view);
                         }
                     }
                     Event::RowKey(key, action, modifiers) => {
@@ -1880,7 +1888,13 @@ impl SchedulerWindow {
                             &self.connection_group_choices,
                             &self.connection_group_paths,
                         );
-                        picker.key(&key, action, modifiers, &rows);
+                        if action == Named::Enter {
+                            if rows.iter().any(|row| row.key == key) {
+                                self.apply_target_picker(view);
+                            }
+                        } else {
+                            picker.key(&key, action, modifiers, &rows);
+                        }
                     }
                     Event::Expand(key) => picker.expand(key),
                     Event::Search(query) => picker.search(query),
@@ -1897,21 +1911,29 @@ impl SchedulerWindow {
                         }
                     }
                     Event::Clear => picker.clear(),
-                    Event::Apply if !picker.selected().is_empty() => {
-                        let choices = picker.selected().to_vec();
-                        let mut applied = false;
-                        self.change_connection_groups(view, |draft, store, shared| {
-                            let result = draft.set_selected_targets(&choices, store, shared);
-                            applied = result.is_ok();
-                            group_change(result)
-                        });
-                        if applied {
-                            view.draft.target_picker = None;
-                        }
-                    }
+                    Event::Apply => self.apply_target_picker(view),
                     _ => {}
                 }
             }
+        }
+    }
+
+    fn apply_target_picker(&mut self, view: &mut SchedulerView) {
+        let Some(picker) = view.draft.target_picker.as_ref() else {
+            return;
+        };
+        if picker.selected().is_empty() {
+            return;
+        }
+        let choices = picker.selected().to_vec();
+        let mut applied = false;
+        self.change_connection_groups(view, |draft, store, shared| {
+            let result = draft.set_selected_targets(&choices, store, shared);
+            applied = result.is_ok();
+            group_change(result)
+        });
+        if applied {
+            view.draft.target_picker = None;
         }
     }
 
@@ -2421,7 +2443,7 @@ impl SchedulerWindow {
             Message::ImportedPrivilegedSudo(mode)
                 if self.can_edit()
                     && view.page == Page::Action
-                    && view.draft.has_imported_privileged() =>
+                    && view.draft.imported_privileged_requires_sudo() =>
             {
                 view.draft.select_imported_sudo(mode);
             }
@@ -2430,6 +2452,7 @@ impl SchedulerWindow {
                     && view.page == Page::Action
                     && view.draft.has_imported_privileged() =>
             {
+                let sudo = view.draft.imported_privileged_requires_sudo();
                 let result = self.current_connection_store().and_then(|store| {
                     let trust = crate::ssh_connection::trust_store()
                         .map_err(|_| "Could not access the SSH host-key trust store.")?;
@@ -2449,7 +2472,9 @@ impl SchedulerWindow {
                     Ok(file_action) => {
                         view.dirty = true;
                         view.privileged_review = privileged::DraftReview::default();
-                        view.status = Some(if file_action {
+                        view.status = Some(if !sudo {
+                            "Resolve the imported names or enter numeric IDs, then save the ownership action before enabling it."
+                        } else if file_action {
                             "Check the native file settings and approve the exact privileged action before enabling this job."
                         } else {
                             "Verify the native command settings and save the job before enabling it."
@@ -2639,11 +2664,6 @@ impl SchedulerWindow {
                     view.status = Some(status);
                 }
             }
-            Message::ApproveSync => {
-                if let Err(error) = self.approve_sync(view) {
-                    view.status = Some(error);
-                }
-            }
             Message::PrivilegedReplaceExisting(enabled)
                 if self.can_edit() && view.page == Page::Action =>
             {
@@ -2663,8 +2683,24 @@ impl SchedulerWindow {
                     view.dirty = true;
                 }
             }
-            Message::ApprovePrivileged => {
-                if let Err(error) = self.approve_privileged(view) {
+            Message::TransferReviewDecision(review, approved)
+                if view.transfer_review_id().as_ref() == Some(&review) =>
+            {
+                let result = match (review, approved) {
+                    (TransferReviewId::Privileged(_), true) => self.approve_privileged(view),
+                    (TransferReviewId::Folder(_), true) => self.approve_sync(view),
+                    (TransferReviewId::Privileged(_), false) => {
+                        view.privileged_review = privileged::DraftReview::default();
+                        view.status = None;
+                        Ok(())
+                    }
+                    (TransferReviewId::Folder(_), false) => {
+                        view.sync_review = sync::DraftReview::default();
+                        view.status = None;
+                        Ok(())
+                    }
+                };
+                if let Err(error) = result {
                     view.status = Some(error);
                 }
             }
@@ -2913,38 +2949,6 @@ impl SchedulerWindow {
                 }
                 view.draft.automation_journal.edit(event);
                 view.dirty = true;
-            }
-            Message::DesktopNotices(settings) => {
-                view.draft.desktop_notices = settings;
-                view.dirty = true;
-            }
-            Message::AddWebhook(choice) if !view.draft.has_unresolved_imported_ai() => {
-                let targets = &mut view.draft.webhook_targets;
-                if targets.len() < webhooks::MAX_TARGETS
-                    && self
-                        .webhook_choices
-                        .iter()
-                        .any(|entry| entry.id == choice.id && entry.settings.enabled)
-                    && targets.iter().all(|target| target.credential != choice.id)
-                {
-                    targets.push(webhooks::Target {
-                        credential: choice.id,
-                        format: webhooks::Format::default(),
-                    });
-                    view.dirty = true;
-                }
-            }
-            Message::WebhookFormat(index, format) => {
-                if let Some(target) = view.draft.webhook_targets.get_mut(index) {
-                    target.format = format;
-                    view.dirty = true;
-                }
-            }
-            Message::RemoveWebhook(index) => {
-                if index < view.draft.webhook_targets.len() {
-                    view.draft.webhook_targets.remove(index);
-                    view.dirty = true;
-                }
             }
             Message::CaptureChanges(enabled) => {
                 view.draft.virtual_terminal.capture_changes = enabled;

@@ -569,12 +569,31 @@ impl Profile {
     }
 
     pub(super) fn supports_model_discovery(&self) -> bool {
-        !self.uses_server_default_model()
-            && self.connection_mode.allows_automatic_model_selection()
+        !self.uses_server_default_model() && self.supports_automatic_model_selection()
+    }
+
+    fn supports_automatic_model_selection(&self) -> bool {
+        self.connection_mode.allows_automatic_model_selection()
             && (!self.connection_mode.uses_lm_studio_inventory()
                 || self
                     .lm_studio_endpoint()
                     .is_ok_and(|endpoint| endpoint.supports_metadata()))
+    }
+
+    fn can_choose_model_mode(&self, mode: ModelMode) -> bool {
+        !self.is_managed()
+            && !self.is_cli()
+            && match mode {
+                ModelMode::Manual => true,
+                ModelMode::Auto => self.supports_automatic_model_selection(),
+                ModelMode::ServerDefault => self.server_default_available(),
+            }
+    }
+
+    pub(super) fn shows_model_identifier(&self) -> bool {
+        !self.is_managed()
+            && !self.is_cli()
+            && (self.model_mode == ModelMode::Manual || self.ordinary_lm_studio_auto())
     }
 
     pub(super) fn lm_studio_auto_settings(&self) -> Option<Result<LmStudioAutoSettings, String>> {
@@ -969,7 +988,7 @@ impl Profile {
         if self.uses_server_default_model() {
             return self.can_be_server_selected_chat_default()
                 && match role {
-                    Role::Text | Role::Coding | Role::Security => true,
+                    Role::Text | Role::Coding | Role::Security | Role::SnippetAnalysis => true,
                     Role::Agent => {
                         self.remote_protocol().is_none() || self.permits_reviewed_agent_https()
                     }
@@ -986,7 +1005,11 @@ impl Profile {
         }
         self.remote_protocol().is_some()
             && match role {
-                Role::Text | Role::Coding | Role::Security | Role::Journal => true,
+                Role::Text
+                | Role::Coding
+                | Role::Security
+                | Role::Journal
+                | Role::SnippetAnalysis => true,
                 Role::Agent => self.allows_reviewed_agent_https(),
             }
     }
@@ -1796,6 +1819,7 @@ pub(super) struct Editor {
     mlx_models_load: Option<ModelInventory>,
     imported_model_review: Option<imported_model::Review>,
     status: Option<String>,
+    test_result: Option<(Profile, TestResult)>,
     deleting: bool,
     reserved_id: u64,
     wizard: Option<Wizard>,
@@ -1804,6 +1828,19 @@ pub(super) struct Editor {
     cli_review: cli_profile::Review,
     cli_catalog: Option<cli_profile::CatalogState>,
     cli_discovery: Option<cli_profile::DiscoveryState>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum TestState {
+    Running,
+    Passed,
+    Failed,
+    Cancelled,
+}
+
+pub(super) struct TestResult {
+    pub(super) state: TestState,
+    pub(super) message: String,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -2210,6 +2247,21 @@ impl Editor {
         }
     }
 
+    fn managed_vision_available(&self, profile: &Profile) -> bool {
+        self.managed_catalog(profile)
+            .choices
+            .iter()
+            .any(|choice| choice.id == profile.model && choice.vision)
+    }
+
+    pub(super) fn can_reveal_profile_vision(&self) -> bool {
+        self.selected().is_some_and(|profile| {
+            !profile.is_cli()
+                && profile.policy_definition().is_none()
+                && (!profile.is_managed() || self.managed_vision_available(profile))
+        })
+    }
+
     pub(super) fn managed_model_name(&self, profile: &Profile) -> Option<&str> {
         self.managed_catalog(profile)
             .choices
@@ -2230,6 +2282,32 @@ impl Editor {
 
     pub(super) fn set_status(&mut self, status: impl Into<String>) {
         self.status = Some(status.into());
+    }
+
+    pub(super) fn report_test(&mut self, state: TestState, message: String) {
+        self.test_result = self
+            .selected()
+            .map(|profile| (profile.clone(), TestResult { state, message }));
+    }
+
+    pub(super) fn test_result(&self) -> Option<&TestResult> {
+        let (tested, result) = self.test_result.as_ref()?;
+        (self.selected() == Some(tested)).then_some(result)
+    }
+
+    pub(super) fn clear_stale_test_result(&mut self) {
+        if self.test_result().is_none() {
+            self.test_result = None;
+        }
+    }
+
+    pub(super) fn clear_test_result(&mut self) {
+        self.test_result = None;
+    }
+
+    pub(super) fn testing_profile(&self) -> bool {
+        self.test_result()
+            .is_some_and(|result| result.state == TestState::Running)
     }
 
     pub(super) fn usage_profile(&self) -> Option<&Profile> {
@@ -2420,16 +2498,8 @@ impl Editor {
             }
             Message::ModelMode(mode) => {
                 if let Some(profile) = self.selected_mut()
-                    && !profile.is_managed()
-                    && !profile.is_cli()
                     && profile.model_mode != mode
-                    && (mode != ModelMode::ServerDefault || profile.server_default_available())
-                    && (mode != ModelMode::Auto
-                        || profile.connection_mode.allows_automatic_model_selection()
-                            && (!profile.connection_mode.uses_lm_studio_inventory()
-                                || profile
-                                    .lm_studio_endpoint()
-                                    .is_ok_and(|endpoint| endpoint.supports_metadata())))
+                    && profile.can_choose_model_mode(mode)
                 {
                     if profile.uses_server_default_model() || mode == ModelMode::ServerDefault {
                         profile.reviewed_agent_https = false;
@@ -2449,12 +2519,7 @@ impl Editor {
                 let supported = self.selected().is_some_and(|profile| {
                     !profile.is_managed() && !profile.is_cli()
                         || vision == Vision::Disabled
-                        || (vision == Vision::Enabled
-                            && self
-                                .managed_catalog(profile)
-                                .choices
-                                .iter()
-                                .any(|choice| choice.id == profile.model && choice.vision))
+                        || (vision == Vision::Enabled && self.managed_vision_available(profile))
                 });
                 if supported && let Some(profile) = self.selected_mut() {
                     profile.vision = vision;
@@ -2610,11 +2675,7 @@ impl Editor {
             .selected()
             .and_then(|profile| {
                 let catalog = self.managed_catalog(profile);
-                if catalog.loading
-                    || (profile.java_embedded_model.is_some()
-                        && profile.is_mlx()
-                        && !mlx_runtime::supported())
-                {
+                if catalog.loading || (profile.is_mlx() && !mlx_runtime::supported()) {
                     return None;
                 }
                 catalog.choices.iter().find(|choice| choice.id == model)
@@ -2647,6 +2708,7 @@ impl Editor {
         self.cancel_cli_catalog();
         self.cli_discovery = None;
         self.status = None;
+        self.clear_test_result();
         self.deleting = false;
     }
 

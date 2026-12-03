@@ -102,6 +102,11 @@ pub(super) struct WindowSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_translation_target_language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) snippet_language_migration_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) snippet_language_migration_target:
+        Option<crate::snippet_window::ai_assist::migration::Language>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_alternative_count: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_completion_shortcut: Option<super::SnippetCompletionChord>,
@@ -127,6 +132,11 @@ pub(super) struct WindowSettings {
     pub(super) quick_connect_effect_speed: Option<crate::terminal_effects::Speed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) quick_connect_appearance: Option<crate::connection_store::TerminalAppearance>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) quick_connect_ai_skills: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) java_quick_connect_ai_skills:
+        Option<super::backup_data::quick_connect_skills::Defaults>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) agent_activity_font_size: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,6 +149,8 @@ pub(super) struct WindowSettings {
     pub(super) agent_activity_keep_collapsed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) agent_activity_expand_all: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) agent_mirror_final_answer: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_library_divider: Option<u16>,
     #[serde(skip_serializing_if = "crate::snippet_window::library_columns::Widths::is_empty")]
@@ -194,6 +206,8 @@ pub(super) struct WindowSettings {
     pub(super) snippet_analysis_auto_diagram: bool,
     pub(super) snippet_analysis_auto_modularization: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) snippet_analysis_last_profile: Option<crate::ai_manager::ProfileRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_analysis_report_font_size: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) snippet_analysis_history_limit: Option<u8>,
@@ -219,7 +233,8 @@ pub(super) struct WindowSettings {
     pub(super) snippet_hardening: crate::snippet_analysis::model::hardening::Preferences,
     #[serde(skip_serializing_if = "WorkflowHeaderDefaults::is_default")]
     pub(super) workflow_header_defaults: WorkflowHeaderDefaults,
-    pub(super) workflow_single_language: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) workflow_single_language: Option<bool>,
     pub(super) workflow_script_font: u8,
     pub(super) job_menu_status_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +276,8 @@ pub(super) struct WindowSettings {
     pub(super) scrollback_compression_enabled: bool,
     pub(super) ssh_keepalive_enabled: bool,
     pub(super) ssh_keepalive_interval: u16,
+    pub(super) ssh_connection_retries_enabled: bool,
+    pub(super) ssh_auto_reconnect_enabled: bool,
     pub(super) coding_agent_detection_enabled: bool,
     pub(super) coding_agent_app_badge_enabled: bool,
     pub(super) coding_agent_notifications_enabled: bool,
@@ -346,6 +363,8 @@ impl Default for WindowSettings {
             journal_ai: crate::session_journal::topic_ai_settings::Preferences::default(),
             journal_note_translation_language: String::new(),
             snippet_translation_target_language: None,
+            snippet_language_migration_enabled: None,
+            snippet_language_migration_target: None,
             snippet_alternative_count: None,
             snippet_completion_shortcut: None,
             snippet_ai_additional_instructions: None,
@@ -359,12 +378,15 @@ impl Default for WindowSettings {
             quick_connect_expanded_sections: None,
             quick_connect_effect_speed: None,
             quick_connect_appearance: None,
+            quick_connect_ai_skills: Vec::new(),
+            java_quick_connect_ai_skills: None,
             agent_activity_font_size: None,
             agent_plan_font_size: None,
             agent_remember_activity_font: None,
             agent_activity_height: None,
             agent_activity_keep_collapsed: None,
             agent_activity_expand_all: None,
+            agent_mirror_final_answer: None,
             snippet_library_divider: None,
             snippet_library_columns: Default::default(),
             journal_marker_geometry: None,
@@ -400,6 +422,7 @@ impl Default for WindowSettings {
             snippet_appearance: crate::snippet_window::appearance::Preferences::default(),
             snippet_analysis_auto_diagram: true,
             snippet_analysis_auto_modularization: false,
+            snippet_analysis_last_profile: None,
             snippet_analysis_report_font_size: None,
             snippet_analysis_history_limit: None,
             snippet_history_limit: None,
@@ -412,7 +435,7 @@ impl Default for WindowSettings {
             custom_snippet_code_languages: Vec::new(),
             snippet_hardening: Default::default(),
             workflow_header_defaults: WorkflowHeaderDefaults::default(),
-            workflow_single_language: false,
+            workflow_single_language: None,
             workflow_script_font: DEFAULT_WORKFLOW_FONT,
             job_menu_status_enabled: true,
             scheduler_diagram_horizontal: None,
@@ -444,6 +467,8 @@ impl Default for WindowSettings {
             scrollback_compression_enabled: true,
             ssh_keepalive_enabled: kortty_ssh::KeepAlive::default().enabled(),
             ssh_keepalive_interval: kortty_ssh::KeepAlive::default().seconds(),
+            ssh_connection_retries_enabled: true,
+            ssh_auto_reconnect_enabled: true,
             coding_agent_detection_enabled: true,
             coding_agent_app_badge_enabled: true,
             coding_agent_notifications_enabled: true,
@@ -565,6 +590,17 @@ impl WindowSettings {
             return Err(io::Error::other("Invalid Agent activity height"));
         }
         Ok(())
+    }
+
+    pub(super) fn interactive_ssh_options(
+        &self,
+        options: kortty_ssh::ConnectOptions,
+    ) -> kortty_ssh::ConnectOptions {
+        if self.ssh_connection_retries_enabled {
+            options
+        } else {
+            options.without_retries()
+        }
     }
 
     pub(super) fn ssh_keepalive(&self) -> kortty_ssh::KeepAlive {
@@ -1610,7 +1646,10 @@ mod tests {
 
         fn host_title(workspace: &mut Workspace, id: SessionId, command: &[u8], title: &str) {
             let session = &workspace.sessions[&id].session;
-            session.send(command.to_vec()).unwrap();
+            // Bash startup hooks can emit another OSC title before the frame is published.
+            let mut input = b"unset PROMPT_COMMAND; ".to_vec();
+            input.extend_from_slice(command);
+            session.send(input).unwrap();
             let deadline = Instant::now() + Duration::from_secs(8);
             loop {
                 let frame = session.frame();

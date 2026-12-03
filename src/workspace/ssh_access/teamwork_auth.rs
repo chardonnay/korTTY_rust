@@ -4,12 +4,13 @@ use crate::vault_window::Kind;
 
 use super::{TeamworkSelection, Workspace};
 
+#[derive(Clone)]
 pub(super) struct AuthSnapshot {
     preference: Option<DefaultAuth>,
     method: AppliedAuth,
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 enum AppliedAuth {
     Prompt,
     Password(String),

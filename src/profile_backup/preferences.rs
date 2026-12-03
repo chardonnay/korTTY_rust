@@ -62,10 +62,6 @@ pub(crate) enum EncryptionMode {
     OpenPgp,
 }
 
-impl EncryptionMode {
-    pub(crate) const ALL: [Self; 2] = [Self::Password, Self::OpenPgp];
-}
-
 impl fmt::Display for EncryptionMode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
@@ -164,11 +160,13 @@ pub(crate) struct JavaDefaults {
     pub(crate) retention: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) interval: Option<Interval>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) encryption: Option<EncryptionMode>,
 }
 
 impl JavaDefaults {
     pub(crate) fn is_empty(&self) -> bool {
-        self.retention.is_none() && self.interval.is_none()
+        self.retention.is_none() && self.interval.is_none() && self.encryption.is_none()
     }
 
     pub(crate) fn valid(self) -> bool {
@@ -190,6 +188,9 @@ impl JavaDefaults {
         }
         if let Some(interval) = self.interval {
             settings.interval = interval;
+        }
+        if let Some(encryption) = self.encryption {
+            settings.encryption = encryption;
         }
         settings.validate()?;
         let bytes = serde_json::to_vec_pretty(&SettingsDocument {

@@ -478,7 +478,8 @@ fn scheduled_privileged_tree(download: bool) {
             &mut view,
             Message::SyncPreviewed(ticket, Ok(Arc::new(preview))),
         );
-        runtime.update_view(&mut view, Message::ApproveSync);
+        let review = view.transfer_review_id().unwrap();
+        runtime.update_view(&mut view, Message::TransferReviewDecision(review, true));
         runtime.update_view(&mut view, Message::Save);
     }
     let mut runtime = SchedulerWindow::open(path).unwrap();
@@ -3737,7 +3738,8 @@ fn approve_pinned_copy(
         &mut view,
         Message::SyncPreviewed(ticket, preview.map(Arc::new)),
     );
-    runtime.update_view(&mut view, Message::ApproveSync);
+    let review = view.transfer_review_id().unwrap();
+    runtime.update_view(&mut view, Message::TransferReviewDecision(review, true));
     runtime.update_view(&mut view, Message::Save);
 }
 

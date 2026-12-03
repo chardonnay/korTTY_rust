@@ -55,13 +55,29 @@ impl Editor {
 pub(super) fn view(dialog: &Dialog, allowed: bool) -> Element<'_, Desktop> {
     let id = dialog.id;
     let editor = &dialog.video;
+    let enabled = allowed && editor.enabled_edit.unwrap_or(editor.enabled_after_restart);
+    let colors = editor.color_edit.unwrap_or(editor.include_color);
+    let send = move |edit| Desktop::Settings(Message::Video(id, edit));
+    let enable_recording = dialog.toggle_with(
+        Setting::RecordingAfterRestart,
+        enabled,
+        allowed.then_some(move |value| send(Edit::EnableAfterRestart(value))),
+        true,
+        Some(13),
+    );
+    let capture_colors = dialog.toggle_with(
+        Setting::RecordingColors,
+        colors,
+        Some(move |value| send(Edit::CaptureColors(value))),
+        true,
+        Some(13),
+    );
     column![
-        text("Video").size(18),
         highlighted(
             dialog,
             Setting::RecordingAfterRestart,
             tooltip(
-                dialog.toggle_maybe(Setting::RecordingAfterRestart, allowed && editor.enabled_edit.unwrap_or(editor.enabled_after_restart), allowed.then_some(move |value| Desktop::Settings(Message::Video(id, Edit::EnableAfterRestart(value))))),
+                enable_recording,
                 text("Makes recording available on startup. Start a recording from the terminal when you need it."),
                 tooltip::Position::Bottom,
             ),
@@ -70,9 +86,12 @@ pub(super) fn view(dialog: &Dialog, allowed: bool) -> Element<'_, Desktop> {
         highlighted(
             dialog,
             Setting::RecordingColors,
-            dialog.toggle(Setting::RecordingColors, editor.color_edit.unwrap_or(editor.include_color), move |value| Desktop::Settings(Message::Video(id, Edit::CaptureColors(value)))),
+            tooltip(
+                capture_colors,
+                text("Stores terminal colors in new replay files and may increase file size."),
+                tooltip::Position::Bottom,
+            ),
         ),
-        text("Color capture applies to new recordings.").size(13),
     ].spacing(10).into()
 }
 

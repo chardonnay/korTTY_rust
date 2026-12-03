@@ -159,7 +159,7 @@ impl From<&Status> for ConnectionState {
             Status::Starting => Self::Connecting,
             Status::Running => Self::Connected,
             Status::Exited(_) => Self::Ended,
-            Status::Error(_) => Self::Error,
+            Status::Error(_) | Status::SshTransportLost(_) => Self::Error,
         }
     }
 }

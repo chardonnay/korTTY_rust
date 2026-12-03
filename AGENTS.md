@@ -6,6 +6,7 @@ Use English for source comments, project documentation, and application text. Ke
 
 - Skip accessibility tests on all platforms, including screen reader checks with tools such as VoiceOver.
 - Run macOS tests, including untested GUI designs, on the designated macOS desktop. Transfer any missing VM verification artifacts to that desktop when needed. Use the designated Windows ARM64 desktop for native Windows checks.
+- Compile native Rust tests and release packages on the designated local Apple Silicon, Fedora ARM64, and Windows ARM64 machines. Use their recorded results for native validation and leave GitHub-hosted native build jobs for explicit requests.
 
 - Use one shared Cargo target directory per working tree. For cross-builds, use the target-triple subdirectories of the same Cargo target directory. Use alternate profiles or separate caches only for a specific verification need and remove them afterward.
 - Use the compact development profiles defined in `Cargo.toml`. Use the default debug and incremental settings for routine checks.

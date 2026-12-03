@@ -599,12 +599,23 @@ fn picker<'a, T: Copy + Eq + std::fmt::Display + 'a>(
 }
 
 pub(crate) fn pick_folder(owner: window::Id, directory: PathBuf) -> Task<Option<PathBuf>> {
+    pick_folder_with_title(owner, Some(directory), "Choose terminal log directory")
+}
+
+pub(crate) fn pick_folder_with_title(
+    owner: window::Id,
+    directory: Option<PathBuf>,
+    title: &'static str,
+) -> Task<Option<PathBuf>> {
     window::run(owner, move |owner| {
-        rfd::AsyncFileDialog::new()
+        let dialog = rfd::AsyncFileDialog::new()
             .set_parent(owner)
-            .set_title("Choose terminal log directory")
-            .set_directory(directory)
-            .pick_folder()
+            .set_title(title);
+        match directory {
+            Some(directory) => dialog.set_directory(directory),
+            None => dialog,
+        }
+        .pick_folder()
     })
     .then(Task::future)
     .map(|folder| folder.map(|folder| folder.path().to_owned()))

@@ -6,6 +6,7 @@ use iced::{Alignment, Element};
 use super::super::dialog_design::{self, keyboard_table};
 use super::super::window_lifecycle::{FixedGeometry, StartupPreferences};
 use super::Setting;
+use super::window_page::{FIELD_GAP, LABEL_WIDTH};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Field {
@@ -36,10 +37,10 @@ impl Field {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Width => "Width",
-            Self::Height => "Height",
-            Self::X => "X Position",
-            Self::Y => "Y Position",
+            Self::Width => "Width:",
+            Self::Height => "Height:",
+            Self::X => "X Position:",
+            Self::Y => "Y Position:",
         }
     }
 
@@ -154,9 +155,11 @@ impl Editor {
             } else {
                 iced::Length::Fill
             };
-            let row = container(content).width(width).padding(4);
+            let row = container(content).width(width);
             if target.is_some_and(|(selected, _)| selected == setting) {
-                row.id(highlight.clone()).style(container::secondary).into()
+                row.id(highlight.clone())
+                    .style(super::frame::revealed_setting)
+                    .into()
             } else {
                 row.into()
             }
@@ -173,9 +176,10 @@ impl Editor {
         let fixed = keyboard_table::action_with_id(
             checkbox(enabled)
                 .label(Setting::FixedGeometry.label())
-                .size(18)
+                .size(16)
                 .text_size(13)
                 .spacing(8)
+                .style(dialog_design::form_checkbox)
                 .on_toggle(Edit::Fixed)
                 .into(),
             Some(Edit::Fixed(!enabled)),
@@ -185,9 +189,10 @@ impl Editor {
         let maximized = keyboard_table::action_with_id(
             checkbox(preferences.fixed.maximized)
                 .label(Setting::FixedMaximized.label())
-                .size(18)
+                .size(16)
                 .text_size(13)
                 .spacing(8)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(enabled.then_some(Edit::Maximize))
                 .into(),
             enabled.then_some(Edit::Maximize(!preferences.fixed.maximized)),
@@ -195,16 +200,16 @@ impl Editor {
             Some(control_id(Setting::FixedMaximized, enabled)),
         );
         column![
-            text("Fixed Window Geometry").size(14).font(dialog_design::ui_font(iced::font::Weight::Bold)),
+            text("Fixed Window Geometry").size(12).font(dialog_design::ui_font(iced::font::Weight::Bold)),
             mark(Setting::FixedGeometry, fixed),
-            row![text("Size:").size(13).width(128), field(Field::Width), field(Field::Height)]
-                .spacing(16).align_y(Alignment::Center).wrap(),
-            row![text("Position:").size(13).width(128), field(Field::X), field(Field::Y)]
-                .spacing(16).align_y(Alignment::Center).wrap(),
+            row![text("Size:").size(13).width(LABEL_WIDTH), field(Field::Width), field(Field::Height)]
+                .spacing(FIELD_GAP).align_y(Alignment::Center).wrap(),
+            row![text("Position:").size(13).width(LABEL_WIDTH), field(Field::X), field(Field::Y)]
+                .spacing(FIELD_GAP).align_y(Alignment::Center).wrap(),
             mark(Setting::FixedMaximized, maximized),
-            text("Applies when opening a new window. A restored project or session uses its saved layout.").size(12).style(text::secondary),
-            cfg!(target_os = "linux").then(|| text("On Wayland, the compositor chooses the window position.").size(12)),
-        ].spacing(8).into()
+            text("Applies when opening a new window. A restored project or session uses its saved layout.").size(11).style(text::secondary),
+            cfg!(target_os = "linux").then(|| text("On Wayland, the compositor chooses the window position.").size(11).style(text::secondary)),
+        ].spacing(10).into()
     }
 
     fn field(
@@ -233,7 +238,7 @@ impl Editor {
             76.0,
         );
         column![
-            row![text(field.label()).size(13).width(68), input]
+            row![text(field.label()).size(13).width(70), input]
                 .spacing(5)
                 .align_y(Alignment::Center),
             invalid.map(|_| text(format!("Enter {placeholder}."))

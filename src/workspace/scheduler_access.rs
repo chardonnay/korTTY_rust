@@ -586,6 +586,19 @@ impl Workspace {
             return Task::none();
         }
         let message = match message {
+            scheduler_window::Message::LocalPathPicked(ticket, path) => {
+                let owner = self.scheduler_local_picker_owner(id);
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_mut()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .local_path_picked(view, owner, &ticket, path.as_deref())
+                    .map(move |message| Message::Scheduler(id, message));
+            }
             scheduler_window::Message::Traverse(backwards) => {
                 return self
                     .scheduler_views
@@ -677,6 +690,11 @@ impl Workspace {
         let Some(message) = view.resolve_confirmation_answer(message) else {
             return Task::none();
         };
+        if let scheduler_window::Message::TransferReviewDecision(review, _) = &message
+            && view.transfer_review_id().as_ref() != Some(review)
+        {
+            return Task::none();
+        }
         if let scheduler_window::Message::MenuStatusVisible(visible) = message {
             if self.window_settings.job_menu_status_enabled != visible
                 && !self.exiting
@@ -982,7 +1000,8 @@ impl Workspace {
             }
             scheduler_window::Message::ImportedPrivilegedSudo(_)
             | scheduler_window::Message::AdoptImportedPrivileged
-                if !self.scheduler_privileged_action_allowed(view) =>
+                if view.editing_imported_privileged()
+                    && !self.scheduler_privileged_action_allowed(view) =>
             {
                 if let Some(view) = self.scheduler_views.get_mut(&id) {
                     view.report_status(
@@ -1000,7 +1019,10 @@ impl Workspace {
             {
                 return Task::none();
             }
-            scheduler_window::Message::ApprovePrivileged
+            scheduler_window::Message::TransferReviewDecision(
+                scheduler_window::TransferReviewId::Privileged(_),
+                true,
+            )
             | scheduler_window::Message::PrivilegedReplacementPreviewed(_)
                 if !self.scheduler_privileged_action_allowed(view) =>
             {
@@ -1012,7 +1034,10 @@ impl Workspace {
                 }
                 return task;
             }
-            scheduler_window::Message::ApproveSync
+            scheduler_window::Message::TransferReviewDecision(
+                scheduler_window::TransferReviewId::Folder(_),
+                true,
+            )
             | scheduler_window::Message::SyncPreviewed(_, _)
                 if !self.scheduler_sync_allowed()
                     || view.editing_privileged_tree() && !self.scheduler_privileged_allowed() =>
@@ -1021,6 +1046,21 @@ impl Workspace {
             }
             scheduler_window::Message::BrowseDirectory(field) => {
                 return self.browse_scheduler_directory(id, field);
+            }
+            scheduler_window::Message::BrowseLocalPath(request) => {
+                let Some(owner) = self.scheduler_local_picker_owner(id) else {
+                    return Task::none();
+                };
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_ref()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .pick_local_path(view, owner, request)
+                    .map(move |message| Message::Scheduler(id, message));
             }
             scheduler_window::Message::DirectoryBrowser(message) => {
                 let Some(view) = self.scheduler_views.get_mut(&id) else {
@@ -1037,6 +1077,19 @@ impl Workspace {
                     .copied()
                     .or_else(|| self.hosted_tool_owner(id));
                 return owner.map_or_else(Task::none, |owner| self.show_vault(owner));
+            }
+            scheduler_window::Message::Notification(draft, edit) => {
+                self.refresh_scheduler_credentials();
+                let Some((scheduler, view)) = self
+                    .scheduler
+                    .as_ref()
+                    .zip(self.scheduler_views.get_mut(&id))
+                else {
+                    return Task::none();
+                };
+                return scheduler
+                    .edit_notifications(view, &draft, edit)
+                    .map(move |message| Message::Scheduler(id, message));
             }
             scheduler_window::Message::Close => {
                 return if self.is_scheduler_window(id) {
@@ -1114,7 +1167,13 @@ impl Workspace {
             scheduler_window::Message::RefreshConnectionGroups
             | scheduler_window::Message::TargetPicker(
                 scheduler_window::target_picker::Event::Open
-                | scheduler_window::target_picker::Event::Apply,
+                | scheduler_window::target_picker::Event::Apply
+                | scheduler_window::target_picker::Event::Accept(_)
+                | scheduler_window::target_picker::Event::RowKey(
+                    _,
+                    iced::keyboard::key::Named::Enter,
+                    _,
+                ),
             )
             | scheduler_window::Message::ConnectionGroupAdded(
                 scheduler_window::ConnectionGroup::Teamwork(_),
@@ -1180,8 +1239,10 @@ impl Workspace {
             );
         let previous_web_focus = view.prior_unattended_web_focus(&message);
         let previous_confirmation = view.confirmation_focus();
+        let previous_transfer_review = view.transfer_review_id();
         let requests = scheduler.update_view(view, message);
         let web_focus = view.focus_after_unattended_web(previous_web_focus);
+        let transfer_focus = view.focus_after_transfer_review(previous_transfer_review);
         let agent_focus = if deciding_agent && view.agent_review_instance().is_none() {
             view.focus_agent_review_trigger()
         } else {
@@ -1229,6 +1290,7 @@ impl Workspace {
             job_focus,
             journal_focus,
             agent_focus,
+            transfer_focus,
             web_focus,
             confirmation_focus,
         ]);
@@ -1328,6 +1390,19 @@ impl Workspace {
             view.clear_automation_estimate();
         }
         self.invalidate_swarm_journal_estimates();
+    }
+
+    fn scheduler_local_picker_owner(&self, id: window::Id) -> Option<window::Id> {
+        if self.exiting || self.scheduler_draining {
+            return None;
+        }
+        if self.is_scheduler_window(id) {
+            return Some(id);
+        }
+        let owner = self.hosted_tool_owner(id)?;
+        self.active_hosted_tab(owner)
+            .filter(|tab| tab.instance == id)
+            .map(|_| owner)
     }
 
     fn browse_scheduler_directory(
@@ -1445,19 +1520,23 @@ impl Workspace {
         });
         match review {
             Ok(Some(preview)) => {
+                let focus = view.focus_transfer_review();
                 let credentials = preview.upload().map(|upload| {
                     self.scheduler_transfer_review_credentials(&upload.reference, upload.sudo)
                 });
-                Task::future(async move {
-                    Message::Scheduler(
-                        id,
-                        scheduler_window::Message::PrivilegedReplacementPreviewed(
-                            preview.inspect(credentials).await,
-                        ),
-                    )
-                })
+                Task::batch([
+                    focus,
+                    Task::future(async move {
+                        Message::Scheduler(
+                            id,
+                            scheduler_window::Message::PrivilegedReplacementPreviewed(
+                                preview.inspect(credentials).await,
+                            ),
+                        )
+                    }),
+                ])
             }
-            Ok(None) => Task::none(),
+            Ok(None) => view.focus_transfer_review(),
             Err(error) => {
                 view.report_status(error);
                 Task::none()
@@ -2622,25 +2701,29 @@ impl Workspace {
                 return Task::none();
             }
         };
+        let focus = view.focus_transfer_review();
         let ticket = request.ticket.clone();
         let credentials =
             self.scheduler_transfer_review_credentials(&request.connection, request.sudo);
         let result = match credentials {
             Ok(credentials) => {
                 let pending = job_executor::preview_sftp_sync(request, credentials);
-                return Task::future(async move {
-                    let result = pending
-                        .recv()
-                        .await
-                        .unwrap_or_else(|_| Err("The SFTP review worker stopped.".into()));
-                    Message::Scheduler(
-                        id,
-                        scheduler_window::Message::SyncPreviewed(
-                            ticket,
-                            result.map(std::sync::Arc::new),
-                        ),
-                    )
-                });
+                return Task::batch([
+                    focus,
+                    Task::future(async move {
+                        let result = pending
+                            .recv()
+                            .await
+                            .unwrap_or_else(|_| Err("The SFTP review worker stopped.".into()));
+                        Message::Scheduler(
+                            id,
+                            scheduler_window::Message::SyncPreviewed(
+                                ticket,
+                                result.map(std::sync::Arc::new),
+                            ),
+                        )
+                    }),
+                ]);
             }
             Err(error) => Err(error.into()),
         };

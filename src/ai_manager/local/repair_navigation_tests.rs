@@ -291,7 +291,7 @@ fn matching_activation_receipt_requires_a_separate_return_to_the_model() {
             0,
             Ok(Output::RuntimeActivated(
                 "fixture-cpu".into(),
-                Some(PackageBackend::Cpu),
+                runtime_package::PackageInventory::fixture("fixture-cpu", PackageBackend::Cpu),
                 false,
             )),
         ),
@@ -304,7 +304,23 @@ fn matching_activation_receipt_requires_a_separate_return_to_the_model() {
             0,
             Ok(Output::RuntimeActivated(
                 "fixture-metal".into(),
-                Some(PackageBackend::Metal),
+                runtime_package::PackageInventory::fixture(
+                    "different-metal-package",
+                    PackageBackend::Metal,
+                ),
+                false,
+            )),
+        ),
+    );
+    assert!(!manager.local.backend_repair.as_ref().unwrap().installed);
+    send(
+        &mut manager,
+        &mut ui,
+        Message::Finished(
+            0,
+            Ok(Output::RuntimeActivated(
+                "fixture-metal".into(),
+                runtime_package::PackageInventory::fixture("fixture-metal", PackageBackend::Metal),
                 false,
             )),
         ),

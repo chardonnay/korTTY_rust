@@ -121,6 +121,28 @@ pub(in crate::workspace) fn popover_options<'a, Message: Clone + 'a>(
     interactive_popover(trigger, contents, dismiss, true, |_, _| None)
 }
 
+/// Shows matching options without taking keyboard focus from the search input.
+pub(in crate::workspace) fn search_options<'a, Message: Clone + 'a>(
+    trigger: Element<'a, Message>,
+    contents: Option<Element<'a, Message>>,
+    dismiss: Message,
+    keyboard: impl Fn(&Key, Modifiers) -> Option<Message> + 'a,
+) -> Element<'a, Message> {
+    Element::new(Anchor {
+        trigger,
+        open_context: None,
+        popup: contents.map(|contents| AnchorContent {
+            contents,
+            placement: Placement::SearchOptions,
+            commands: Some(Commands {
+                dismiss,
+                keyboard: Box::new(keyboard),
+                forward_input: true,
+            }),
+        }),
+    })
+}
+
 /// Opens a context menu at the right-click position within its trigger.
 pub(in crate::workspace) fn context_action<'a, Message: Clone + 'a>(
     trigger: Element<'a, Message>,
@@ -228,6 +250,7 @@ pub(in crate::workspace) fn preview_left<'a, Message: Clone + 'a>(
 #[derive(Clone, Copy)]
 enum Placement {
     Below,
+    SearchOptions,
     Popover { nested: bool },
     Point(Point),
     Context(Point),
@@ -391,7 +414,11 @@ impl<'view, Message: Clone + 'view> Widget<Message, Theme, Renderer> for Anchor<
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if self.popup.is_some() {
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| !matches!(popup.placement, Placement::SearchOptions))
+        {
             mouse::Interaction::None
         } else {
             self.trigger.as_widget().mouse_interaction(
@@ -430,8 +457,10 @@ impl<'view, Message: Clone + 'view> Widget<Message, Theme, Renderer> for Anchor<
                 height: 0.0,
             };
         }
-        if matches!(popup.placement, Placement::Side | Placement::PreviewLeft)
-            && !viewport.intersects(&anchor)
+        if matches!(
+            popup.placement,
+            Placement::Side | Placement::PreviewLeft | Placement::SearchOptions
+        ) && !viewport.intersects(&anchor)
         {
             return None;
         }
@@ -560,7 +589,8 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
             self.placement,
             Placement::Popover { .. } | Placement::Context(_)
         );
-        if popover
+        let search_options = matches!(self.placement, Placement::SearchOptions);
+        if (popover || search_options)
             && matches!(event, Event::Window(iced::window::Event::Unfocused))
             && let Some(commands) = self.commands
         {
@@ -584,11 +614,12 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
         let over = cursor.is_over(bounds);
         if !over
             && (!popover || cursor.position().is_some())
+            && (!search_options || cursor.position().is_some() && !cursor.is_over(self.anchor))
             && matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
             && let Some(commands) = self.commands
         {
             shell.publish(commands.dismiss.clone());
-            if !matches!(self.placement, Placement::Popover { nested: true }) {
+            if !search_options && !matches!(self.placement, Placement::Popover { nested: true }) {
                 shell.capture_event();
             }
             return;
@@ -596,18 +627,18 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
         self.contents.as_widget_mut().update(
             self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
         );
-        if (popover || matches!(self.placement, Placement::Centered))
-            && matches!(
-                event,
-                Event::Keyboard(_) | Event::Mouse(mouse::Event::WheelScrolled { .. })
-            )
-            || (popover || matches!(self.placement, Placement::Centered | Placement::Side))
+        let modal_panel = popover || matches!(self.placement, Placement::Centered);
+        let keyboard = modal_panel && matches!(event, Event::Keyboard(_));
+        let mouse_wheel = (modal_panel || search_options && over)
+            && matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
+        let mouse_button =
+            (modal_panel || search_options || matches!(self.placement, Placement::Side))
                 && over
                 && matches!(
                     event,
                     Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_))
-                )
-        {
+                );
+        if keyboard || mouse_wheel || mouse_button {
             shell.capture_event();
         }
     }

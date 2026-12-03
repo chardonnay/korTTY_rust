@@ -38,6 +38,12 @@ pub(in crate::workspace) enum Kind {
     SavedChats,
     AsciiArt,
     GlobalSettings,
+    WatermarkColor,
+    EditorCursorColor,
+    SnippetColor,
+    TerminalColor,
+    ThemeEditor,
+    ThemeColor,
     AgentDesignName,
     QuickConnect,
     TerminalLink,
@@ -93,7 +99,12 @@ pub(in crate::workspace) enum Kind {
     SshKeyDelete,
     Manual,
     SnippetManager,
+    SnippetEditor,
     SnippetComparison,
+    SnippetAiDiff,
+    SnippetAiAlternatives,
+    SnippetAiImprovement,
+    SnippetLanguageMigration,
     Environments,
     RemoteHide,
     RemoteChooser,
@@ -124,6 +135,12 @@ impl Kind {
             Self::SavedChats => "saved-chats",
             Self::AsciiArt => "ascii-art",
             Self::GlobalSettings => "global-settings",
+            Self::WatermarkColor => "watermark-color",
+            Self::EditorCursorColor => "editor-cursor-color",
+            Self::SnippetColor => "snippet-color",
+            Self::TerminalColor => "terminal-color",
+            Self::ThemeEditor => "theme-editor",
+            Self::ThemeColor => "theme-color",
             Self::AgentDesignName => "agent-design-name",
             Self::QuickConnect => "quick-connect",
             Self::TerminalLink => "terminal-link",
@@ -179,7 +196,12 @@ impl Kind {
             Self::SshKeyDelete => "ssh-key-delete",
             Self::Manual => "manual",
             Self::SnippetManager => "snippet-manager",
+            Self::SnippetEditor => "snippet-editor",
             Self::SnippetComparison => "snippet-comparison",
+            Self::SnippetAiDiff => "snippet-ai-diff",
+            Self::SnippetAiAlternatives => "snippet-ai-alternatives",
+            Self::SnippetAiImprovement => "snippet-ai-improvement",
+            Self::SnippetLanguageMigration => "snippet-language-migration",
             Self::Environments => "environments",
             Self::RemoteHide => "remote-hide",
             Self::RemoteChooser => "remote-chooser",
@@ -726,6 +748,13 @@ impl Workspace {
             .map(|owner| owner.window)
     }
 
+    pub(super) fn has_live_dialog_placement(&self, id: window::Id) -> bool {
+        self.dialog_placement
+            .open
+            .get(&id)
+            .is_some_and(|placement| !placement.closing)
+    }
+
     fn native_dialog_owner_is_live(&self, dialog: window::Id, mut owner: window::Id) -> bool {
         while owner != dialog {
             if self.windows.contains_key(&owner) {
@@ -895,11 +924,27 @@ impl Workspace {
                 return None;
             }
             fallback.or_else(|| {
-                let minimum = settings.min_size.unwrap_or(Size::new(0.0, 0.0));
-                self.window_settings
-                    .java_dialog_geometry
-                    .get(kind.key())
-                    .map(|geometry| geometry.placement(minimum))
+                let geometry = match kind {
+                    Kind::JournalManager => self.window_settings.journal_manager_geometry,
+                    Kind::JournalViewer => self.window_settings.journal_viewer_geometry,
+                    Kind::JournalScreenshotEditor => {
+                        self.window_settings.journal_screenshot_geometry
+                    }
+                    _ => self
+                        .window_settings
+                        .java_dialog_geometry
+                        .get(kind.key())
+                        .copied(),
+                }?;
+                let font_scale = super::ui_font_scale::effective(
+                    self.window_settings.appearance,
+                    self.ui_display_size,
+                );
+                Some(geometry.opening_placement(
+                    settings.size,
+                    settings.min_size.unwrap_or(Size::ZERO),
+                    font_scale,
+                ))
             })
         });
         if let Some(saved) = saved {
@@ -1426,7 +1471,7 @@ mod tests {
 
         let mut workspace = Workspace::default();
         let kind = Kind::AiManager;
-        let imported = Geometry::from_java(1160.0, 780.0, Some([-900, 80])).unwrap();
+        let imported = Geometry::from_java(1160.0, 780.0, Some([-900, 80]), Some(100)).unwrap();
         workspace
             .window_settings
             .java_dialog_geometry
@@ -1495,6 +1540,65 @@ mod tests {
     }
 
     #[test]
+    fn java_dialog_geometry_compares_the_saved_font_scale_to_the_effective_scale() {
+        use super::super::backup_data::{merge_java_window_settings, portable_java_preferences};
+        use super::super::tab_titles::WindowSettings;
+
+        let xml = br#"<globalSettings>
+          <uiFontScalePercentAtGeometrySave>125</uiFontScalePercentAtGeometrySave>
+          <aiManagerDialogGeometry>
+            <width>1100</width><height>780</height><x>150</x><y>85</y>
+          </aiManagerDialogGeometry>
+          <sessionJournalViewerGeometry>
+            <width>930</width><height>700</height><x>100</x><y>70</y>
+          </sessionJournalViewerGeometry>
+          <windowGeometries>
+            <window key="de.kortty.ui.QuickConnectDialog">
+              <geometry><width>1050</width><height>500</height><x>40</x><y>90</y></geometry>
+            </window>
+          </windowGeometries>
+        </globalSettings>"#;
+        let imported = portable_java_preferences(xml, None).unwrap();
+        assert_eq!((imported.count, imported.omitted), (3, 0));
+        let imported = imported.contents.unwrap();
+        let native = br#"{"appearance":{"ui_font_scale_percent":125,"ui_font_scale_auto":true}}"#;
+        let merged = merge_java_window_settings(Some(native), &imported, &Default::default())
+            .unwrap()
+            .unwrap();
+        assert!(
+            merge_java_window_settings(Some(&merged), &imported, &Default::default())
+                .unwrap()
+                .is_none()
+        );
+        let mut workspace = Workspace {
+            window_settings: WindowSettings::decode(&merged).unwrap(),
+            ..Workspace::default()
+        };
+        let settings = || window::Settings {
+            size: Size::new(860.0, 620.0),
+            min_size: Some(Size::new(640.0, 480.0)),
+            ..window::Settings::default()
+        };
+        for (kind, expected_size, expected_position) in [
+            (Kind::AiManager, (1100.0, 780.0), (150.0, 85.0)),
+            (Kind::JournalViewer, (930.0, 700.0), (100.0, 70.0)),
+            (Kind::QuickConnect, (1050.0, 500.0), (40.0, 90.0)),
+        ] {
+            for (height, expected) in [(1800.0, expected_size), (1080.0, (860.0, 620.0))] {
+                workspace.ui_display_size = Some(Size::new(2400.0, height));
+                let (id, _) = workspace.open_placed_dialog(kind, settings());
+                let preferred = workspace.dialog_placement.open[&id].preferred;
+                assert_eq!((preferred.width, preferred.height), expected, "{kind:?}");
+                assert_eq!(
+                    preferred.position,
+                    SavedPosition::new(expected_position.0, expected_position.1),
+                    "{kind:?}",
+                );
+            }
+        }
+    }
+
+    #[test]
     fn journal_manager_applies_imported_bounds_until_native_bounds_exist() {
         use super::super::journal_access::{Message as JournalMessage, dialog_geometry::Geometry};
 
@@ -1503,7 +1607,7 @@ mod tests {
         workspace.window_settings.session_journal.directory =
             profile.0.canonicalize().unwrap().to_str().unwrap().into();
         workspace.window_settings.journal_manager_geometry =
-            Geometry::from_java(1030.0, 720.0, Some([-800, 100]));
+            Geometry::from_java(1030.0, 720.0, Some([-800, 100]), None);
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.update_session_journal(owner, JournalMessage::Open);
         let imported = workspace

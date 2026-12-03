@@ -266,6 +266,7 @@ pub enum Message {
     TerminalContext(window::Id, terminal_context::Message),
     TabContext(window::Id, tab_context::Message),
     TabWatchTick,
+    CancelSshAutoReconnect(SessionId),
     CloseAllDialog(window::Id, close_all_dialog::Message),
     RecentlyClosed(recently_closed::Message),
     OpenRecent(open_recent::Message),
@@ -394,6 +395,7 @@ pub enum Message {
     SnippetStructureTick,
     SnippetOverviewTick,
     SnippetComparison(window::Id, crate::snippet_window::compare::Message),
+    SnippetAssistDialog(window::Id, crate::snippet_window::ai_assist::Message),
     SnippetRun(window::Id, snippet_access::RunMessage),
     SnippetTransfer(window::Id, u64, crate::snippet_transfer::Event),
     SnippetAnalysis(window::Id, snippet_access::AnalysisEvent),
@@ -483,6 +485,7 @@ pub struct Workspace {
     recently_closed: recently_closed::History,
     open_recent: open_recent::History,
     pending_reconnects: HashMap<SessionId, reconnect::PendingReconnect>,
+    ssh_auto_retries: HashMap<SessionId, ssh_access::AutoReconnectRetry>,
     link_confirmations: HashMap<window::Id, terminal_link_dialog::Confirmation>,
     environments: environment_access::Environments,
     teamwork_auth: teamwork_auth::State,
@@ -720,6 +723,7 @@ struct PaneSession {
     saved_local: Option<crate::connection_store::LocalProfile>,
     local_use_pending: bool,
     ssh: Option<SshTarget>,
+    ssh_reconnect_route: Option<Box<ssh_access::ReconnectRoute>>,
     saved_serial: Option<SerialProfile>,
     serial_use_pending: bool,
     ibm_origin: Option<recently_closed::IbmOrigin>,
@@ -1213,6 +1217,9 @@ impl Workspace {
         if self.snippet_comparisons.contains_key(&id) {
             return crate::snippet_window::compare::TITLE.into();
         }
+        if let Some(title) = self.snippet_assist_dialog_title(id) {
+            return title.into();
+        }
         if let Some(title) = self.connection_editor_title(id) {
             return title.into();
         }
@@ -1629,6 +1636,12 @@ impl Workspace {
         self.revalidate_journal_summary();
         self.revalidate_remote_snippet_analysis();
         self.revalidate_remote_snippet_assistance();
+        let stale_dialogs = self.close_stale_snippet_assist_dialogs();
+        let task = if stale_dialogs.units() > 0 {
+            Task::batch([task, stale_dialogs])
+        } else {
+            task
+        };
         self.revalidate_journal_questions();
         self.revalidate_manual_question();
         self.revalidate_automation_journals();
@@ -2007,6 +2020,7 @@ impl Workspace {
                 self.remove_coding_agent_alias_dialogs(id);
                 self.journal_summary_progress_closed(id);
                 self.ai_manager_child_closed(id);
+                self.forget_snippet_assist_dialog(id);
                 let scheduler_targets = self.scheduler_target_closed(id);
                 let placed = self.finish_placed_dialog_closed(id);
                 let manager = self.connection_window_closed(id).unwrap_or_else(Task::none);
@@ -2559,18 +2573,23 @@ impl Workspace {
             }
             Message::SessionUpdate(id) => {
                 let mut bells = 0;
+                let mut ssh_lost = false;
                 #[cfg(target_os = "macos")]
                 let mut refresh_session_menu = false;
                 if let Some(pane) = self.sessions.get_mut(&id) {
                     bells = pane.session.take_bell_events();
                     let next = pane.session.frame();
+                    ssh_lost = pane.frame.status == Status::Running
+                        && matches!(next.status, Status::SshTransportLost(_));
                     if pane.frame.status != next.status {
                         let event = match next.status {
                             Status::Running => Some(crate::app_logging::Event::SessionStarted),
                             Status::Exited(_) | Status::Disconnected => {
                                 Some(crate::app_logging::Event::SessionStopped)
                             }
-                            Status::Error(_) => Some(crate::app_logging::Event::OperationFailed),
+                            Status::Error(_) | Status::SshTransportLost(_) => {
+                                Some(crate::app_logging::Event::OperationFailed)
+                            }
                             Status::Starting => None,
                         };
                         if let Some(event) = event {
@@ -2619,6 +2638,9 @@ impl Workspace {
                     });
                     pane.frame = next;
                 }
+                if ssh_lost {
+                    self.arm_ssh_auto_reconnect(id, std::time::Instant::now());
+                }
                 if self
                     .sessions
                     .get(&id)
@@ -2651,7 +2673,14 @@ impl Workspace {
                     self.clipboard_events(id),
                 ]);
             }
-            Message::TabWatchTick => return self.poll_tab_watches(std::time::Instant::now()),
+            Message::TabWatchTick => {
+                let now = std::time::Instant::now();
+                return Task::batch([
+                    self.poll_tab_watches(now),
+                    self.poll_ssh_auto_reconnects(now),
+                ]);
+            }
+            Message::CancelSshAutoReconnect(source) => self.cancel_ssh_auto_reconnect(source),
             Message::ReconnectHistoryReady(id, ready) => {
                 return self.finish_reconnect_history(id, ready);
             }
@@ -2803,6 +2832,9 @@ impl Workspace {
             Message::SnippetOverviewTick => return self.poll_snippet_analysis_overviews(),
             Message::SnippetComparison(id, message) => {
                 return self.update_snippet_comparison(id, message);
+            }
+            Message::SnippetAssistDialog(id, message) => {
+                return self.update_snippet_assist_dialog(id, message);
             }
             Message::JobFinished(outcome, journals) => return self.job_finished(outcome, journals),
             Message::JobAgentResend(resend) => {
@@ -3973,6 +4005,7 @@ impl Workspace {
                 journal_attempted: None,
                 local_use_pending: false,
                 ssh: None,
+                ssh_reconnect_route: None,
                 saved_serial: None,
                 serial_use_pending: false,
                 ibm_origin: None,
@@ -4180,7 +4213,10 @@ impl Workspace {
         (frame.serial.is_some()
             && matches!(
                 frame.status,
-                Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_)
             ))
         .then_some((tab, pane, previous))
     }
@@ -4529,7 +4565,10 @@ impl Workspace {
                     .is_some_and(|ibm| ibm.kind.same_protocol(kind))
                     && matches!(
                         pane.frame.status,
-                        Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                        Status::Disconnected
+                            | Status::Exited(_)
+                            | Status::Error(_)
+                            | Status::SshTransportLost(_)
                     )
             }) {
                 return Task::none();
@@ -5051,6 +5090,9 @@ impl Workspace {
         if let Some(close) = self.close_snippet_comparison(id) {
             return close;
         }
+        if let Some(close) = self.close_snippet_assist_dialog(id) {
+            return close;
+        }
         if self.is_profile_tool(id) {
             return self.close_profile_tool(id, false);
         }
@@ -5215,6 +5257,7 @@ impl Workspace {
     }
 
     fn take_session(&mut self, id: SessionId) -> Option<PaneSession> {
+        self.cancel_ssh_auto_reconnect(id);
         self.revoke_terminal_ai_source(id);
         self.terminal_agents.invalidate_session(id);
         self.control_agent_removed(id);
@@ -6146,6 +6189,7 @@ impl Workspace {
                     || self.shell_integration_title(id).is_some()
                     || self.is_snippet_window(id)
                     || self.snippet_comparisons.contains_key(&id)
+                    || self.snippet_assist_dialog_source(id).is_some()
                     || self.is_scheduler_window(id))
             {
                 return self.close_window(id);
@@ -6240,7 +6284,7 @@ impl Workspace {
             }
             return Task::none();
         }
-        if self.windows[&id].pending_ssh.is_some() && self.project_ssh_target(id).is_none() {
+        if self.windows[&id].pending_ssh.is_some() && !self.ssh_background_dial(id) {
             if key == Key::Named(Named::Escape) {
                 return self.update(Message::Ssh(ssh_access::Message::Cancel(id)));
             }
@@ -6858,7 +6902,7 @@ impl Workspace {
             return content.into();
         }
         if let Some(pending) = &window.pending_ssh
-            && self.project_ssh_target(id).is_none()
+            && !self.ssh_background_dial(id)
         {
             let mut content = column![self.ssh_dialog_view(id, pending)].height(Length::Fill);
             if let Some(notice) = &window.notice {
@@ -7295,7 +7339,7 @@ impl Workspace {
                     }
                     Status::Running => "Ready".into(),
                     Status::Exited(_) => "Host disconnected".into(),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("{} · {state}", ibm.kind.label());
                 if ibm.message_waiting {
@@ -7314,7 +7358,7 @@ impl Workspace {
                         format!("Scrollback · {}", frame.viewport_scroll_offset())
                     }
                     Status::Running => "Connected".into(),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!(
                     "Serial · {} @ {} · {state}",
@@ -7335,9 +7379,13 @@ impl Workspace {
                         || "Remote shell exited".into(),
                         |code| format!("Remote shell exited ({code})"),
                     ),
-                    Status::Error(error) => error.clone(),
+                    Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("SSH · {} · {status}", ssh.label());
+                if let Some(reconnect) = self.ssh_auto_reconnect_status(*session) {
+                    label.push_str(" · ");
+                    label.push_str(&reconnect);
+                }
                 if let Some(notice) = session_state.session.logfile_notice() {
                     label.push_str(" · ");
                     label.push_str(&notice);
@@ -7358,7 +7406,9 @@ impl Workspace {
                         || "Shell exited".into(),
                         |code| format!("Shell exited ({code})"),
                     ),
-                    Status::Error(error) => format!("Shell error ({error})"),
+                    Status::Error(error) | Status::SshTransportLost(error) => {
+                        format!("Shell error ({error})")
+                    }
                 }
             };
             let label = if focus { format!("● {state}") } else { state };
@@ -7369,6 +7419,13 @@ impl Workspace {
             };
             let mut controls = row![].spacing(4);
             let session_id = *session;
+            if self.ssh_auto_retries.contains_key(session) {
+                controls = controls.push(
+                    button("Cancel reconnect")
+                        .style(button::text)
+                        .on_press(Message::CancelSshAutoReconnect(session_id)),
+                );
+            }
             if session_state.session.supports_search() {
                 controls = controls.push(
                     button("Find")
@@ -7425,7 +7482,10 @@ impl Workspace {
                                 .on_press(Message::SerialBreak(id, session_id)),
                         );
                     }
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_) => {
+                    Status::Disconnected
+                    | Status::Exited(_)
+                    | Status::Error(_)
+                    | Status::SshTransportLost(_) => {
                         controls = controls.push(
                             button("Connect…")
                                 .style(button::text)
@@ -7438,7 +7498,10 @@ impl Workspace {
             if let Some(ibm) = &frame.ibm
                 && matches!(
                     frame.status,
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                    Status::Disconnected
+                        | Status::Exited(_)
+                        | Status::Error(_)
+                        | Status::SshTransportLost(_)
                 )
             {
                 controls = controls.push(
@@ -7450,7 +7513,10 @@ impl Workspace {
             if session_state.ssh.is_some()
                 && matches!(
                     frame.status,
-                    Status::Disconnected | Status::Exited(_) | Status::Error(_)
+                    Status::Disconnected
+                        | Status::Exited(_)
+                        | Status::Error(_)
+                        | Status::SshTransportLost(_)
                 )
             {
                 controls = controls.push(button("Connect…").style(button::text).on_press(
@@ -7522,6 +7588,7 @@ impl Workspace {
                     }),
                     inline_agent: self.agent_inline_interaction(id, session_id, frame),
                     plain_text_links: self.window_settings.terminal_link_detection_enabled,
+                    file_links: self.terminal_file_links(session_id),
                     selection: session_state
                         .selection
                         .or_else(|| session_state.selected_output.as_ref()?.visible(frame)),

@@ -1,5 +1,7 @@
 use iced::advanced::widget::operation::{focusable, scope};
-use iced::widget::{Id, button, canvas, column, container, row, slider, space, text, text_input};
+use iced::widget::{
+    Id, button, canvas, column, container, row, scrollable, slider, space, text, text_input,
+};
 use iced::{
     Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Task, Theme, mouse,
 };
@@ -210,7 +212,10 @@ impl Editor {
                 self.hsb.brightness = brightness.clamp(0.0, 1.0);
                 self.update_from_hsb();
             }
-            Change::Opacity(value) => self.opacity = value.min(100),
+            Change::Opacity(value) if self.target.allows_opacity() => {
+                self.opacity = value.min(100);
+            }
+            Change::Opacity(_) => {}
             Change::Channel(index, value) => {
                 let Some(channel) = self.channels.get_mut(index) else {
                     return;
@@ -354,13 +359,13 @@ impl Editor {
             preview,
             modes,
             channels,
-            row![
+            self.target.allows_opacity().then(|| row![
                 text("Opacity").size(13).width(78),
                 opacity_input(self.opacity),
                 text(format!("{}%", self.opacity)).size(13).width(57),
             ]
             .spacing(6)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)),
         ]
         .spacing(10)
         .width(Length::Fill);
@@ -396,7 +401,8 @@ impl Editor {
             action(42, "Cancel", self.actions[2].clone(), Some(Event::Cancel)),
         ]
         .spacing(7);
-        container(column![row![plane, controls].spacing(16), buttons].spacing(12))
+        let body = scrollable(row![plane, controls].spacing(16)).height(Length::Fill);
+        container(column![body, buttons].spacing(12))
             .id(self.scope.clone())
             .padding(14)
             .width(Length::Fill)

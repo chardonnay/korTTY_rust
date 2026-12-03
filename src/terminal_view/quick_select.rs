@@ -102,6 +102,7 @@ pub(crate) struct Target {
     windows_paths: bool,
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FileTarget {
     pub(crate) path: String,
     pub(crate) line: Option<usize>,
@@ -118,31 +119,36 @@ impl Target {
     }
 
     pub(crate) fn file(&self) -> Option<FileTarget> {
-        if self.kind != Kind::Path {
-            return None;
-        }
-        let captures = path_pattern(self.windows_paths).captures(&self.text)?;
+        (self.kind == Kind::Path)
+            .then(|| FileTarget::printed(&self.text, self.windows_paths))
+            .flatten()
+    }
+}
+
+impl FileTarget {
+    fn printed(text: &str, windows_paths: bool) -> Option<Self> {
+        let captures = path_pattern(windows_paths).captures(text)?;
         let full = captures.get(0)?;
-        if full.as_str() != self.text {
+        if full.as_str() != text {
             return None;
         }
         let (path, line, column) = if let Some(suffix) = captures.name("suffix") {
-            let text = suffix.as_str();
-            let (line, column) = if let Some(pair) = text.strip_prefix('(') {
+            let position_suffix = suffix.as_str();
+            let (line, column) = if let Some(pair) = position_suffix.strip_prefix('(') {
                 let (line, column) = pair.strip_suffix(')')?.split_once(',')?;
                 (line, Some(column))
             } else {
-                let rest = text.strip_prefix(':')?;
+                let rest = position_suffix.strip_prefix(':')?;
                 rest.split_once(':')
                     .map_or((rest, None), |(line, column)| (line, Some(column)))
             };
             (
-                &self.text[..suffix.start()],
+                text.get(..suffix.start())?,
                 position(line),
                 column.and_then(position),
             )
         } else {
-            (self.text.as_str(), None, None)
+            (text, None, None)
         };
         Some(FileTarget {
             path: path.into(),
@@ -524,6 +530,24 @@ pub(crate) fn printed_path_ranges(line: &str) -> impl Iterator<Item = Range<usiz
     path_pattern(true)
         .captures_iter(line)
         .filter_map(|hit| path(line, &hit, true))
+}
+
+pub(crate) fn printed_file_at(
+    line: &str,
+    offset: usize,
+    windows_paths: bool,
+    start_truncated: bool,
+    end_truncated: bool,
+) -> Option<FileTarget> {
+    let range = path_pattern(windows_paths)
+        .captures_iter(line)
+        .filter_map(|hit| path(line, &hit, windows_paths))
+        .find(|range| {
+            range.contains(&offset)
+                && !(start_truncated && range.start == 0)
+                && !(end_truncated && range.end == line.len())
+        })?;
+    FileTarget::printed(&line[range], windows_paths)
 }
 
 fn path(line: &str, hit: &Captures<'_>, windows_paths: bool) -> Option<Range<usize>> {

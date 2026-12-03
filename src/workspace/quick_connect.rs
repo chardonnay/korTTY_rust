@@ -105,10 +105,14 @@ pub enum Message {
     Loaded(Result<Store, String>),
     Saved(Result<(Store, u64), String>),
     Query(String),
+    SavedSearchStep(isize),
+    ChooseSavedSearchResult,
+    DismissSavedSearch,
     Select(u64),
     Recent(u64),
     GroupTab(bool),
     Group(String),
+    MoveGroup(GroupMove),
     Protocol(Protocol),
     Profile(TerminalProfile),
     Font(u8),
@@ -122,6 +126,13 @@ pub enum Message {
     EffectSpeed(String),
     AiProfile(Option<crate::ai_manager::ProfileRef>),
     AiSkill(u64, bool),
+    AiSkillSearch(String),
+    AiSkillFocus(u64),
+    AiSkillSelectAll,
+    AiSkillClear,
+    AiSkillSaveDefaults,
+    AiSkillReviewJavaDefaults,
+    AiSkillAddJavaMatches,
     Local(local::Edit),
     ShellIntegration(bool),
     AdHocLocal,
@@ -144,6 +155,14 @@ pub enum Message {
     Cancel,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum GroupMove {
+    Previous,
+    Next,
+    First,
+    Last,
+}
+
 pub(super) struct Dialog {
     focus_scope: iced::widget::Id,
     form_scroll: iced::widget::Id,
@@ -151,6 +170,10 @@ pub(super) struct Dialog {
     protocol_picker: iced::widget::Id,
     emulation_picker: iced::widget::Id,
     saved_picker: iced::widget::Id,
+    saved_results: iced::widget::Id,
+    saved_result_row: iced::widget::Id,
+    group_list: iced::widget::Id,
+    group_row: iced::widget::Id,
     key_picker: iced::widget::Id,
     credential_picker: iced::widget::Id,
     appearance_pickers: [iced::widget::Id; 3],
@@ -159,6 +182,7 @@ pub(super) struct Dialog {
     split: Option<SplitTarget>,
     store: Option<Store>,
     query: String,
+    saved_search_selection: Option<usize>,
     selected_ssh: Option<(u64, bool)>,
     selected_serial: Option<u64>,
     selected_local: Option<u64>,
@@ -178,6 +202,12 @@ pub(super) struct Dialog {
     effect_edited: bool,
     ai: AiAssignments,
     ai_edited: bool,
+    ai_skill_defaults: Vec<u64>,
+    java_ai_skills: Option<super::backup_data::quick_connect_skills::Defaults>,
+    review_java_ai_skills: bool,
+    ai_skill_search: String,
+    ai_skill_list: iced::widget::Id,
+    ai_skill_focus: Option<u64>,
     minimum_isolation: IsolationLevel,
     default_isolation: IsolationLevel,
     local_shell: LocalShell,
@@ -206,6 +236,10 @@ impl Dialog {
             protocol_picker: iced::widget::Id::unique(),
             emulation_picker: iced::widget::Id::unique(),
             saved_picker: iced::widget::Id::unique(),
+            saved_results: iced::widget::Id::unique(),
+            saved_result_row: iced::widget::Id::unique(),
+            group_list: iced::widget::Id::unique(),
+            group_row: iced::widget::Id::unique(),
             key_picker: iced::widget::Id::unique(),
             credential_picker: iced::widget::Id::unique(),
             appearance_pickers: std::array::from_fn(|_| iced::widget::Id::unique()),
@@ -214,6 +248,7 @@ impl Dialog {
             split,
             store: None,
             query: String::new(),
+            saved_search_selection: None,
             selected_ssh: None,
             selected_serial: None,
             selected_local: None,
@@ -233,6 +268,12 @@ impl Dialog {
             effect_edited: false,
             ai: AiAssignments::default(),
             ai_edited: false,
+            ai_skill_defaults: Vec::new(),
+            java_ai_skills: None,
+            review_java_ai_skills: false,
+            ai_skill_search: String::new(),
+            ai_skill_list: iced::widget::Id::unique(),
+            ai_skill_focus: None,
             minimum_isolation,
             default_isolation: IsolationLevel::None,
             local_shell: LocalShell::default(),
@@ -296,6 +337,7 @@ impl Dialog {
             return false;
         }
         self.cancel_logging_pickers();
+        self.saved_search_selection = None;
         self.save = false;
         self.name.clear();
         self.status = None;
@@ -393,7 +435,10 @@ impl Dialog {
             return false;
         }
         if self.group_tab {
-            return self.group.is_some();
+            return self
+                .group
+                .as_deref()
+                .is_some_and(|group| self.group_members(group) > 0);
         }
         if self.section_visible(Section::Logging) && self.logging_form().config().is_err() {
             return false;
@@ -415,6 +460,34 @@ impl Dialog {
         self.store
             .as_ref()
             .map_or(0, |store| store.direct_group_ids(group).count())
+    }
+
+    fn groups(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.store
+            .iter()
+            .flat_map(Store::groups)
+            .filter_map(|name| {
+                let count = self.group_members(name);
+                (count > 0).then_some((name, count))
+            })
+    }
+
+    fn move_group(&mut self, movement: GroupMove) -> Task<Desktop> {
+        let groups: Vec<_> = self.groups().map(|(name, _)| name).collect();
+        let Some(last) = groups.len().checked_sub(1) else {
+            return Task::none();
+        };
+        let current = groups
+            .iter()
+            .position(|name| Some(*name) == self.group.as_deref());
+        let index = match movement {
+            GroupMove::Previous => current.map_or(last, |index| index.saturating_sub(1)),
+            GroupMove::Next => current.map_or(0, |index| (index + 1).min(last)),
+            GroupMove::First => 0,
+            GroupMove::Last => last,
+        };
+        self.group = Some(groups[index].to_owned());
+        self.reveal_group()
     }
 }
 
@@ -529,6 +602,18 @@ impl Workspace {
             .quick_connect_effect_speed
             .unwrap_or(Speed::DEFAULT);
         dialog.reset_effect_draft();
+        if let Some(config) = self.ai_configuration() {
+            dialog.ai_skill_defaults = ai::available_skill_assignments(
+                &config,
+                &self.window_settings.quick_connect_ai_skills,
+            );
+            dialog.java_ai_skills = self
+                .window_settings
+                .java_quick_connect_ai_skills
+                .clone()
+                .filter(|defaults| !defaults.entries().is_empty());
+            dialog.reset_ai_draft();
+        }
         dialog.appearance_defaults = self
             .window_settings
             .quick_connect_appearance
@@ -584,14 +669,15 @@ impl Workspace {
 
     pub(super) fn refresh_quick_connect(&mut self, store: &Store) {
         if let Some(dialog) = &mut self.quick_connect {
+            dialog.store = Some(store.clone());
             if dialog
                 .group
                 .as_deref()
-                .is_some_and(|name| !store.groups().any(|g| g == name))
+                .is_some_and(|name| dialog.group_members(name) == 0)
             {
                 dialog.group = None;
             }
-            dialog.store = Some(store.clone());
+            dialog.saved_search_selection = None;
         }
     }
 
@@ -667,8 +753,20 @@ impl Workspace {
             return Task::none();
         }
         dialog.set_temporary_key_enabled(temporary_key_enabled);
+        let message = if matches!(message, Message::ChooseSavedSearchResult) {
+            let selected = dialog.saved_search_selection.unwrap_or_default();
+            let Some(choice) = dialog.saved_choices().get(selected).map(|choice| choice.id) else {
+                return Task::none();
+            };
+            Message::Select(choice)
+        } else {
+            message
+        };
         match message {
-            Message::Navigate(backwards) => return dialog.navigate(backwards),
+            Message::Navigate(backwards) => {
+                dialog.saved_search_selection = None;
+                return dialog.navigate(backwards);
+            }
             Message::FocusWidget(field)
             | Message::Ssh(ssh_dialog::Message::Focus(field))
             | Message::Serial(serial_dialog::Message::Focus(field)) => {
@@ -677,6 +775,7 @@ impl Workspace {
             Message::Loaded(Ok(store)) => {
                 if dialog.store.is_none() {
                     dialog.store = Some(store);
+                    dialog.saved_search_selection = dialog.first_saved_match();
                 }
             }
             Message::Loaded(Err(error)) => dialog.status = Some(error),
@@ -697,8 +796,31 @@ impl Workspace {
                 dialog.saving = false;
                 dialog.status = Some(error);
             }
-            Message::Query(query) if query.len() <= 240 => dialog.query = query,
-            Message::Select(connection) if dialog.choose(connection, temporary_key_enabled) => {
+            Message::Query(query) if !dialog.group_tab && query.len() <= 240 => {
+                dialog.query = query;
+                dialog.saved_search_selection = dialog.first_saved_match();
+                return dialog.reveal_saved_match();
+            }
+            Message::SavedSearchStep(direction) if !dialog.group_tab => {
+                if let Some(selected) = dialog
+                    .saved_search_selection
+                    .or_else(|| dialog.first_saved_match())
+                {
+                    let last = dialog.saved_choices().len().saturating_sub(1);
+                    dialog.saved_search_selection =
+                        Some(selected.saturating_add_signed(direction).min(last));
+                    return dialog.reveal_saved_match();
+                }
+            }
+            Message::DismissSavedSearch => dialog.saved_search_selection = None,
+            Message::Select(connection)
+                if !dialog.group_tab
+                    && dialog
+                        .saved_choices()
+                        .iter()
+                        .any(|choice| choice.id == connection)
+                    && dialog.choose(connection, temporary_key_enabled) =>
+            {
                 return dialog.focus_selected();
             }
             Message::Recent(connection) if split => {
@@ -721,13 +843,25 @@ impl Workspace {
             }
             Message::GroupTab(group) if !split => {
                 dialog.group_tab = group;
+                dialog.saved_search_selection = None;
                 if group {
                     dialog.cancel_logging_pickers();
                 }
                 dialog.set_temporary_key_enabled(temporary_key_enabled);
+                if group && dialog.groups().next().is_some() {
+                    return dialog
+                        .focus_widget(dialog.group_list.clone())
+                        .chain(dialog.reveal_group());
+                }
             }
-            Message::Group(group) if !split && dialog.group_members(&group) > 0 => {
-                dialog.group = Some(group)
+            Message::Group(group)
+                if !split && dialog.group_tab && dialog.group_members(&group) > 0 =>
+            {
+                dialog.group = Some(group);
+                return dialog.reveal_group();
+            }
+            Message::MoveGroup(movement) if !split && dialog.group_tab => {
+                return dialog.move_group(movement);
             }
             Message::Protocol(protocol) if allowed.contains(&protocol) => {
                 let changed = protocol != dialog.protocol;
@@ -846,6 +980,7 @@ impl Workspace {
                                 .any(|(available, _)| *available == id)
                     }) =>
             {
+                dialog.ai_skill_focus = Some(id);
                 if enabled {
                     if dialog.ai.skills.len() < MAX_ASSIGNED_AI_SKILLS
                         && !dialog.ai.skills.contains(&id)
@@ -856,6 +991,81 @@ impl Workspace {
                 } else {
                     dialog.ai.skills.retain(|skill| *skill != id);
                     dialog.ai_edited = true;
+                }
+            }
+            Message::AiSkillSearch(query)
+                if dialog.section_visible(Section::Ai) && ai.is_some() && query.len() <= 240 =>
+            {
+                dialog.ai_skill_search = query;
+                dialog.ai_skill_focus = None;
+                return iced::widget::operation::snap_to(
+                    dialog.ai_skill_list.clone(),
+                    iced::widget::operation::RelativeOffset::START,
+                );
+            }
+            Message::AiSkillFocus(skill) if dialog.section_visible(Section::Ai) && ai.is_some() => {
+                dialog.ai_skill_focus = Some(skill);
+                let list = dialog.ai_skill_list.clone();
+                let row = Dialog::ai_skill_row_id(skill);
+                return super::dialog_design::scroll::reveal_row(list.clone(), row.clone()).chain(
+                    super::dialog_design::scroll::reveal_nested_row(
+                        dialog.form_scroll.clone(),
+                        list,
+                        row,
+                    ),
+                );
+            }
+            Message::AiSkillSelectAll | Message::AiSkillClear
+                if dialog.section_visible(Section::Ai) && ai.is_some() =>
+            {
+                if let Some(config) = ai.as_deref() {
+                    dialog.update_skill_selection(
+                        config,
+                        matches!(message, Message::AiSkillSelectAll),
+                    );
+                }
+            }
+            Message::AiSkillSaveDefaults if dialog.section_visible(Section::Ai) && ai.is_some() => {
+                if let Some(config) = ai.as_deref() {
+                    let skills = ai::available_skill_assignments(config, &dialog.ai.skills);
+                    let finish_review = dialog.review_java_ai_skills;
+                    let result = profile::window_settings_path().and_then(|path| {
+                        ai::save_skill_defaults(
+                            &mut self.window_settings,
+                            &path,
+                            skills.clone(),
+                            finish_review,
+                        )
+                    });
+                    match result {
+                        Ok(()) => {
+                            dialog.ai_skill_defaults = skills;
+                            if finish_review {
+                                dialog.java_ai_skills = None;
+                                dialog.review_java_ai_skills = false;
+                            }
+                            dialog.status = Some("Default connection skills saved.".into());
+                        }
+                        Err(error) => {
+                            dialog.status = Some(format!(
+                                "Could not save default connection skills ({error})"
+                            ));
+                        }
+                    }
+                }
+            }
+            Message::AiSkillReviewJavaDefaults
+                if dialog.section_visible(Section::Ai)
+                    && ai.is_some()
+                    && dialog.java_ai_skills.is_some() =>
+            {
+                dialog.review_java_ai_skills = !dialog.review_java_ai_skills;
+            }
+            Message::AiSkillAddJavaMatches
+                if dialog.section_visible(Section::Ai) && dialog.review_java_ai_skills =>
+            {
+                if let Some(config) = ai.as_deref() {
+                    dialog.add_java_skill_matches(config);
                 }
             }
             Message::Effect(effect)
@@ -1112,9 +1322,21 @@ impl Workspace {
             dialog.section_visible(Section::Effect)
                 && self.allowed_terminal_effect(selection.effect)
         });
-        let ai_enabled = self.ai_features_enabled();
-        let ai = (dialog.ai_edited && dialog.section_visible(Section::Ai) && ai_enabled)
-            .then(|| dialog.ai.clone());
+        let ai_config = self.ai_configuration();
+        let ai_enabled = ai_config.is_some();
+        let ai = ai_config.and_then(|config| {
+            dialog.section_visible(Section::Ai).then_some(())?;
+            if dialog.ai_edited {
+                return Some(dialog.ai.clone());
+            }
+            let skills = ai::available_skill_assignments(&config, &dialog.ai.skills);
+            (dialog.selected_profile_id().is_none() && !skills.is_empty()).then_some(
+                AiAssignments {
+                    profile: None,
+                    skills,
+                },
+            )
+        });
         let Some(dialog) = self.quick_connect.as_mut() else {
             return Task::none();
         };

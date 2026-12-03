@@ -19,6 +19,7 @@ pub(in crate::scheduler_window) enum Picker {
     Sudo,
     JournalOutput,
     Knowledge,
+    ImportedSudo,
 }
 
 impl Picker {
@@ -79,6 +80,17 @@ pub(in crate::scheduler_window) enum Control {
     TerminalLimit,
     CaptureChanges,
     LimitIsSuccess,
+    AdoptImportedFile,
+    AdoptImportedFolder,
+    AdoptImportedComparison,
+    AdoptImportedReplacement,
+    AdoptImportedExistingFolder,
+    AdoptImportedSudoAction,
+    PrivilegedReplacement,
+    PrivilegedRecurringReplacement,
+    ReviewPrivilegedTransfer,
+    CancelTransferReview,
+    ApproveTransferReview,
 }
 
 impl Control {

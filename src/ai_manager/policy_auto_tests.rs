@@ -87,13 +87,13 @@ fn policy_auto_test_and_terminal_route_bind_the_loaded_model() {
             completed = true;
         }
     }
+    assert!(completed);
+    let result = dialog.profiles.test_result().unwrap();
+    assert_eq!(result.state, profiles::TestState::Passed);
     assert!(
-        completed
-            && dialog
-                .notice
-                .contains("Model responded successfully (reviewed-local-model)"),
-        "{}",
-        dialog.notice
+        result
+            .message
+            .contains("Model responded successfully (reviewed-local-model)")
     );
 
     let load_usage = dialog.update(Message::Profiles(profiles::Message::LoadUsage));

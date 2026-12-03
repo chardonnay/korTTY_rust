@@ -2507,7 +2507,12 @@ cannot be applied.
 
 On Windows with the native MSVC toolchain, build for the explicit target
 with a static C runtime so the ZIP can run without the Visual C++
-Redistributable.
+Redistributable. The release script packages Microsoft's pinned ConPTY
+redistributable with its license and notices. This console host preserves
+VT sequences such as ANSI newline mode for local shells. Pass
+`-ConptyPackage <path>` to supply the pinned NuGet archive from a local
+file. The application uses the system console host when the verified
+redistributable is unavailable.
 
 ```powershell
 ./scripts/release-windows.ps1
@@ -2521,7 +2526,7 @@ payloads and keeps the desktop, CLI and SSH worker in the same directory. Its
 per-machine `kortty Rust` product and default directory allow the Java
 distribution to remain installed during migration.
 
-Under `target/dist/kortty-<version>-<rust-target>/`, the archive and its SHA-256 file are created. Linux receives a tarball with both programs under `bin/`. The Windows ZIP contains `kortty.exe`, `kortty-cli.exe` and the sibling `kortty-ssh-worker.exe` for the SSH sandbox and the local sandbox console launcher. The macOS ZIP contains the locally signed `kortty.app` with desktop, CLI, and separately signed SSH helper under `Contents/Helpers`. The archives contain the project license and the licenses of the included vendor crates. For a cross-build, `--target` and `--bin-dir` specify the target and the directory of the previously built programs. For repetitions, point `--output-dir` to the private run folder. In the generated package folder, verify with `shasum -a 256 -c` and the generated SHA-256 file. Only then replace the previous local archive along with its checksum with the verified pair.
+Under `target/dist/kortty-<version>-<rust-target>/`, the archive and its SHA-256 file are created. Linux receives a tarball with both programs under `bin/`. The Windows ZIP contains `kortty.exe`, `kortty-cli.exe` and the sibling `kortty-ssh-worker.exe` for the SSH sandbox and the local sandbox console launcher. The native Windows release script places the console host and DLL in `conpty/`. The macOS ZIP contains the locally signed `kortty.app` with desktop, CLI, and separately signed SSH helper under `Contents/Helpers`. The archives contain the project license and the licenses of the included vendor crates. For a cross-build, `--target` and `--bin-dir` specify the target and the directory of the previously built programs. Pass `--windows-conpty <.nupkg>` to include the verified console host in a Windows cross-build archive. For repetitions, point `--output-dir` to the private run folder. In the generated package folder, verify with `shasum -a 256 -c` and the generated SHA-256 file. Only then replace the previous local archive along with its checksum with the verified pair.
 
 For `aarch64-pc-windows-gnullvm`, configure the appropriate LLVM MinGW linker and set `CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"` during the cross-build. `llvm-readobj --coff-imports` shows the DLL imports of desktop, CLI, and SSH worker. Before package release, start in a Windows ARM64 session with an empty kortty profile and check the visible main window and regular termination.
 
@@ -2578,13 +2583,15 @@ Run the native suite with the command for your platform.
 | Platform | Command |
 | --- | --- |
 | Windows (PowerShell) | `./scripts/test-windows.ps1` |
-| macOS | `bash scripts/with-scratch.sh --zsh-tests cargo test --locked --workspace --all-targets` |
-| Linux | `SHELL=/bin/sh bash scripts/with-scratch.sh cargo test --locked --workspace --all-targets` |
+| macOS and Linux | `bash scripts/test-unix.sh` |
 
 The Windows script gives tests a private directory for temporary files and
 application data. For focused checks, pass Cargo test arguments, for example
 `./scripts/test-windows.ps1 -CargoArguments @('-p', 'kortty-pty', '--lib')`.
-The macOS suite uses `/bin/zsh` with its own `ZDOTDIR` and file history disabled.
+Both runners exclude accessibility tests using
+[`scripts/functional-test-exclusions.txt`](scripts/functional-test-exclusions.txt).
+The macOS suite uses `/bin/zsh` with a private `ZDOTDIR` and disabled file
+history. Linux uses private XDG configuration, cache, data and state directories.
 Run the release commands above when a native package is needed. Follow
 [AGENTS.md](AGENTS.md) for build cleanup and package verification.
 

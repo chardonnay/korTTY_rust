@@ -213,6 +213,42 @@ fn keypad_state_and_legacy_cursor_encodings_reach_the_public_api() {
 }
 
 #[test]
+fn keypad_operators_follow_numeric_and_application_modes() {
+    let modifiers = KeyModifiers::default();
+    for (profile, prefix) in [
+        (TerminalProfile::Xterm, b"\x1bO".as_slice()),
+        (TerminalProfile::Vt220, b"\x8f".as_slice()),
+    ] {
+        let mut terminal = Terminal::with_profile(80, 24, profile);
+        terminal.advance(b"\x1b G");
+        for mode in [b"\x1b=".as_slice(), b"\x1b>"] {
+            terminal.advance(mode);
+            let screen = terminal.snapshot();
+            for (operator, application) in [
+                ('*', b'j'),
+                ('+', b'k'),
+                (',', b'l'),
+                ('-', b'm'),
+                ('.', b'n'),
+                ('/', b'o'),
+                ('=', b'X'),
+            ] {
+                let expected = if mode == b"\x1b=" {
+                    [prefix, &[application]].concat()
+                } else {
+                    vec![operator as u8]
+                };
+                assert_eq!(
+                    screen.encode_key(TerminalKey::KeypadOperator(operator), modifiers),
+                    Some(expected),
+                    "{profile:?} {operator} {mode:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn keypad_arrows_use_keypad_mode_and_keep_dec_c1_encoding() {
     let modifiers = KeyModifiers::default();
     for (profile, application, normal) in [

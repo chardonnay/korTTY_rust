@@ -143,6 +143,11 @@ impl ConnectOptions {
         self.attempts
     }
 
+    pub fn without_retries(mut self) -> Self {
+        self.attempts = 1;
+        self
+    }
+
     pub fn timeout(self) -> Duration {
         Duration::from_secs(self.seconds.into())
     }
@@ -700,10 +705,33 @@ impl Shared {
 #[derive(Clone)]
 pub struct SshAbort(Arc<Shared>);
 
+#[derive(Debug)]
+struct TransportLoss(io::Error);
+
+impl fmt::Display for TransportLoss {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl std::error::Error for TransportLoss {}
+
+fn transport_loss(error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), TransportLoss(error))
+}
+
 impl SshAbort {
     /// True after a full local or remote close, independent of receive EOF.
     pub fn is_closed(&self) -> bool {
         self.0.closed.load(Ordering::Acquire)
+    }
+
+    /// An authenticated terminal lost its underlying SSH transport.
+    pub fn transport_lost(&self) -> bool {
+        lock(&self.0.error)
+            .as_ref()
+            .and_then(|error| error.get_ref())
+            .is_some_and(|error| error.is::<TransportLoss>())
     }
 
     pub fn abort(&self) {
@@ -2727,6 +2755,9 @@ fn drive_connection(
     let mut buffer = [0; CHUNK_BYTES];
     let mut forwards = forward::Forwards::new(requests, transfer_helper);
     let mut remotes = remote::Remotes::new(remote_requests);
+    let mut watch_for_loss = main
+        .as_ref()
+        .is_some_and(|main| main.output.mode == ChannelMode::Terminal);
     loop {
         if shared.closed.load(Ordering::Acquire) {
             break;
@@ -2747,9 +2778,19 @@ fn drive_connection(
                     .as_ref()
                     .is_some_and(|main| channel == main.channel.num())
                 {
+                    watch_for_loss = false;
                     shared.exit_code.store(u64::from(status), Ordering::Release);
                 } else {
                     side_channels.exit_status(channel, status);
+                }
+                true
+            }
+            Event::Cli(CliEvent::SessionExit(CliSessionExit::Signal { channel, .. })) => {
+                if main
+                    .as_ref()
+                    .is_some_and(|main| channel == main.channel.num())
+                {
+                    watch_for_loss = false;
                 }
                 true
             }
@@ -2763,8 +2804,7 @@ fn drive_connection(
                 return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
             }
             Event::Cli(CliEvent::Defunct) | Event::None => false,
-            Event::Cli(CliEvent::Banner(_) | CliEvent::PollAgain | CliEvent::SessionExit(_))
-            | Event::Progressed => true,
+            Event::Cli(CliEvent::Banner(_) | CliEvent::PollAgain) | Event::Progressed => true,
             Event::Cli(_) | Event::Serv(_) => {
                 return Err(io::Error::other("unexpected SSH channel event"));
             }
@@ -2773,6 +2813,12 @@ fn drive_connection(
             match main.step(&mut wire.runner, &mut buffer, output_drained)? {
                 PumpStep::Active(made_progress) => progressed |= made_progress,
                 PumpStep::Done => {
+                    if watch_for_loss && wire.eof {
+                        return Err(transport_loss(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "SSH transport closed before the terminal exited",
+                        )));
+                    }
                     if !wire.eof {
                         let _ = wire.exchange();
                     }
@@ -2788,15 +2834,43 @@ fn drive_connection(
             .is_some_and(|probe| probe.receive(&mut wire.runner, Instant::now()));
         let overdue = wire.liveness.as_ref().is_some_and(liveness::Probe::overdue);
         progressed |= remotes.step(&mut wire.runner, shared, overdue)?;
-        let exchanged = wire.exchange().map_err(io::Error::other)?;
+        let exchanged = wire.exchange().map_err(|error| match error {
+            ConnectError::Io(error)
+                if watch_for_loss
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::UnexpectedEof
+                            | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::NotConnected
+                            | io::ErrorKind::NetworkDown
+                            | io::ErrorKind::NetworkUnreachable
+                            | io::ErrorKind::HostUnreachable
+                            | io::ErrorKind::WriteZero
+                    ) =>
+            {
+                transport_loss(error)
+            }
+            error => io::Error::other(error),
+        })?;
         let liveness_now = Instant::now();
         if let Some(probe) = &mut wire.liveness {
-            liveness_progressed |= probe.progress(
-                &mut wire.runner,
-                liveness_now,
-                wire.inbound_activity,
-                !wire.eof && wire.unread.is_empty(),
-            )?;
+            liveness_progressed |= probe
+                .progress(
+                    &mut wire.runner,
+                    liveness_now,
+                    wire.inbound_activity,
+                    !wire.eof && wire.unread.is_empty(),
+                )
+                .map_err(|error| {
+                    if watch_for_loss && error.kind() == io::ErrorKind::TimedOut {
+                        transport_loss(error)
+                    } else {
+                        error
+                    }
+                })?;
         }
         // Application/channel traffic postpones the idle heartbeat. The liveness
         // probe runs independently and must not suppress the user's heartbeat.

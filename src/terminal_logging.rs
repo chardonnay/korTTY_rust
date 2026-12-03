@@ -13,7 +13,9 @@ mod policy;
 mod writer;
 
 pub(crate) use capture::{Capture, Prepared, RedactionSecrets, Redactor, Secrets, Warning};
-pub(crate) use editor::{Action as EditorAction, ManagedFields, pick_folder};
+pub(crate) use editor::{
+    Action as EditorAction, ManagedFields, pick_folder, pick_folder_with_title,
+};
 pub(crate) use interchange::{JavaFields, JavaReview};
 pub(crate) use policy::Policy;
 

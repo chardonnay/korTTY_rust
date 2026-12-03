@@ -4,7 +4,10 @@ use iced::widget::{button, column, container, row, space, text};
 use iced::{Alignment, Element, Length, Size, Task, window};
 
 use crate::workspace::dialog_placement::Kind as DialogKind;
-use crate::{session::SessionId, terminal_links::Hit};
+use crate::{
+    session::SessionId,
+    terminal_links::{FileLink, Hit, Target},
+};
 
 use super::{Message as Desktop, Workspace};
 
@@ -13,10 +16,20 @@ const TITLE: &str = "Open Terminal Link?";
 #[derive(Clone, Debug)]
 pub enum Message {
     Open(SessionId, Arc<Hit>),
+    OpenFile(SessionId, Arc<FileLink>),
     Focus,
     Decide(bool),
     Approved(SessionId, Arc<Hit>),
     Opened(bool),
+}
+
+impl Message {
+    pub(crate) fn for_target(session: SessionId, target: Target) -> Self {
+        match target {
+            Target::Network(link) => Self::Open(session, Arc::new(link)),
+            Target::File(link) => Self::OpenFile(session, Arc::new(link)),
+        }
+    }
 }
 
 pub(super) struct Confirmation {
@@ -49,6 +62,7 @@ impl Workspace {
     ) -> Task<Desktop> {
         match message {
             Message::Open(session, link) => self.open_terminal_link(id, session, link),
+            Message::OpenFile(session, link) => self.open_terminal_file_link(id, session, &link),
             Message::Focus if self.link_confirmations.contains_key(&id) => window::gain_focus(id),
             Message::Decide(approved) => {
                 let Some(dialog) = self.link_confirmations.remove(&id) else {

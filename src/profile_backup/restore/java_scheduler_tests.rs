@@ -1133,7 +1133,7 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
         ),
         (
             "SFTP_CHOWN",
-            "<remotePath>/work/named</remotePath><owner>fixture</owner>",
+            "<remotePath>/work/named</remotePath><owner>fixture</owner><group>operators</group>",
             None,
         ),
         (
@@ -1160,7 +1160,8 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     for note in [
         "Imported recursive Scheduler deletions require exact-path confirmation in JobScheduler (1)",
         "Imported Scheduler copies use guarded SFTP at a new destination with native permissions (1)",
-        "Java Scheduler jobs with unsupported execution options omitted (4)",
+        "Imported Scheduler ownership names require numeric ID review on each saved SSH route (1)",
+        "Java Scheduler jobs with unsupported execution options omitted (3)",
         "unsupported Java Scheduler actions omitted (1)",
     ] {
         assert!(notes.iter().any(|actual| actual == note), "{notes:?}");
@@ -1172,9 +1173,38 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     let store = SchedulerStore::open(fixture.root.join(JOBS)).unwrap();
     let scheduler = store.restore_with_actions::<SshCommand>().unwrap();
     let restored = scheduler.graph();
-    assert_eq!(restored.jobs().len(), 7);
+    assert_eq!(restored.jobs().len(), 8);
     for (index, (_, _, expected)) in actions.iter().enumerate() {
         let id = JobId::new(format!("java-00000000000040008000{index:012x}")).unwrap();
+        if index == 12 {
+            let job = restored.job(&id).unwrap();
+            let action = job.action();
+            let draft = action.imported_privileged.as_ref().unwrap();
+            assert!(!job.enabled());
+            assert!(action.remote.is_none());
+            assert_eq!(draft.routes, [action.connection.clone().unwrap()]);
+            assert_eq!(draft.routes[0].target.host, "primary.example");
+            assert_eq!(
+                serde_json::to_value(&draft.settings).unwrap(),
+                json!({
+                    "kind": "file", "action": {"operation": "ordinary_chown",
+                        "path": "/work/named", "owner": "fixture", "group": "operators"}
+                })
+            );
+            assert!(
+                action
+                    .require_executable()
+                    .unwrap_err()
+                    .contains("ownership")
+            );
+            let enabled = job
+                .definition()
+                .with_action(action.clone())
+                .unwrap()
+                .with_enabled(true);
+            assert!(SshCommand::validate_definition(&enabled).is_err());
+            continue;
+        }
         let Some(expected) = expected else {
             assert!(restored.job(&id).is_none());
             continue;
@@ -1233,6 +1263,53 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     fixture.queue();
     fixture.apply();
     assert_eq!(fs::read(fixture.root.join(JOBS)).unwrap(), installed);
+}
+
+#[test]
+fn java_scheduler_splits_grouped_ownership_names_without_losing_dependencies() {
+    let scheduler = r#"<jobScheduler><jobs>
+        <job><id>00000000-0000-4000-8000-000000000001</id><name>Group ownership</name>
+          <targetGroupNames><groupName>Ops/Hosts</groupName></targetGroupNames>
+          <action><type>SFTP_CHOWN</type><remotePath>/srv/owned file</remotePath>
+            <owner>1200</owner><group>operators</group></action></job>
+        <job><id>00000000-0000-4000-8000-000000000002</id><name>After ownership</name>
+          <connectionId>b04d413f-9ee5-4b56-bc12-c72da52d4b3e</connectionId>
+          <dependsOn><jobId>00000000-0000-4000-8000-000000000001</jobId></dependsOn>
+          <action><type>COMMAND</type><command>true</command></action></job>
+        </jobs></jobScheduler>"#;
+    let fixture = Fixture::with_connections(scheduler, GROUP_CONNECTIONS.as_bytes(), None);
+    fixture.queue();
+    fixture.apply();
+
+    let store = SchedulerStore::open(fixture.root.join(JOBS)).unwrap();
+    let restored = store.restore_with_actions::<SshCommand>().unwrap();
+    let graph = restored.graph();
+    assert_eq!(graph.jobs().len(), 3);
+    let after = graph
+        .jobs()
+        .iter()
+        .find(|job| job.name() == "After ownership")
+        .unwrap();
+    assert_eq!(after.dependencies().len(), 2);
+    let hosts = after.dependencies().iter().map(|id| {
+        let job = graph.job(id).unwrap();
+        let action = job.action();
+        let route = action.connection.as_ref().unwrap();
+        let draft = action.imported_privileged.as_ref().unwrap();
+        assert_eq!(draft.routes.as_slice(), std::slice::from_ref(route));
+        assert!(action.additional_connections.is_empty() && action.target_groups.is_none());
+        assert!(!job.enabled() && action.require_executable().is_err());
+        assert!(matches!(&draft.settings, crate::scheduler_window::imported_privileged::Settings::File {
+            action: crate::scheduler_window::imported_privileged::FileAction::OrdinaryChown { path, owner, group },
+        } if path.as_str() == "/srv/owned file" && owner == "1200" && group.as_deref() == Some("operators")));
+        route.target.host.as_str()
+    }).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        hosts,
+        ["primary.example", "secondary.example"]
+            .into_iter()
+            .collect()
+    );
 }
 
 #[test]

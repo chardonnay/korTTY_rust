@@ -111,6 +111,12 @@ impl Workspace {
             {
                 run.diagnostics.runtime_enabled = enabled;
             }
+            Message::MirrorFinalAnswer(enabled)
+                if run.phase == Phase::Setup && run.can_mirror_final_answer() =>
+            {
+                run.mirror_final_answer = enabled;
+                run.mirror_choice_edited = true;
+            }
             Message::AutoApproveRoot(enabled) if run.phase == Phase::Setup => {
                 run.auto_approve_root = enabled;
             }

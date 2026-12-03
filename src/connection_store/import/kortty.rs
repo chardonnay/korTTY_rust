@@ -13,9 +13,9 @@ use roxmltree::Node;
 
 use super::xml::{has_unqualified_tag, optional_child, raw_scalar};
 use super::{
-    Auth, Format, ImportedLocal, ImportedProfile, ImportedSerial, LocalProfile, LoginTarget,
-    MAX_PROFILES, MAX_TUNNELS, Preview, SavedLogin, SerialProfile, TerminalProfile, TunnelConfig,
-    TunnelRule, TunnelTarget, invalid, normalize_host, port, ssh_profile,
+    Auth, Format, ImportedLocal, ImportedProfile, ImportedSerial, JavaUsage, LocalProfile,
+    LoginTarget, MAX_PROFILES, MAX_TUNNELS, Preview, SavedLogin, SerialProfile, TerminalProfile,
+    TunnelConfig, TunnelRule, TunnelTarget, invalid, normalize_host, port, ssh_profile,
 };
 use crate::clipboard_policy::PasteWarningMode;
 use crate::connection_store::{
@@ -123,6 +123,11 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
             preview.unsupported += 1;
             continue;
         }
+        let java_usage = if track_lineage && !rust_local {
+            backup_usage(entry)
+        } else {
+            JavaUsage::default()
+        };
         if rust_local
             || raw_scalar(entry, "protocol").is_ok_and(|value| {
                 value
@@ -134,6 +139,7 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
                 .and_then(|group| local_profile(entry, group, rust_local, supports_own_settings))
             {
                 Ok(mut local) => {
+                    local.java_usage = java_usage;
                     local.java_favorite_id = favorite();
                     if binding_field(entry, "connectionSource")
                         .is_ok_and(|source| matches!(source.map(str::trim), None | Some("LOCAL")))
@@ -153,6 +159,7 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
         }) {
             match group.and_then(|group| serial_profile(entry, group, supports_own_settings)) {
                 Ok(mut serial) => {
+                    serial.java_usage = java_usage;
                     serial.java_favorite_id = favorite();
                     if binding_field(entry, "connectionSource")
                         .is_ok_and(|source| matches!(source.map(str::trim), None | Some("LOCAL")))
@@ -178,6 +185,7 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
         }
         let connection = group.and_then(|group| connection(entry, group, supports_own_settings));
         match connection.and_then(|(mut profile, skipped)| {
+            profile.java_usage = java_usage;
             profile.connection.window_geometry = window_geometry(entry)?;
             profile.java_id = source_id.map(str::to_owned);
             if track_lineage && let Some(id) = source_id {
@@ -449,6 +457,7 @@ fn local_profile(
     profile.validate()?;
     Ok(ImportedLocal {
         profile,
+        java_usage: JavaUsage::default(),
         group,
         java_memory_id: None,
         java_favorite_id: None,
@@ -533,6 +542,7 @@ fn serial_profile(
     profile.validate()?;
     Ok(ImportedSerial {
         profile,
+        java_usage: JavaUsage::default(),
         group,
         java_memory_id: None,
         java_favorite_id: None,
@@ -690,8 +700,13 @@ pub(super) fn connection(
     if let Some(encoding) = raw_scalar(node, "encoding")? {
         connection.terminal.encoding = TextEncoding::from_name(encoding.trim());
     }
-    let timeout = number(node, "connectionTimeoutSeconds")?.unwrap_or(connection.startup.seconds());
-    let attempts = number(node, "retryCount")?.unwrap_or(connection.startup.attempts());
+    // Both Java XML schema versions use the ServerConnection defaults.
+    let timeout = number(node, "connectionTimeoutSeconds")?.unwrap_or(15);
+    let attempts = number::<i32>(node, "retryCount")?
+        .filter(|&attempts| attempts > 0)
+        .unwrap_or(4);
+    let attempts = u8::try_from(attempts)
+        .map_err(|_| invalid("invalid attempt count in kortty connection XML"))?;
     connection.startup =
         ConnectOptions::new(timeout, attempts)?.with_keepalive(ssh_keepalive(node)?);
     let log_config = logging(node, supports_own_settings);
@@ -1134,6 +1149,23 @@ fn tunnel(node: Node<'_, '_>) -> io::Result<TunnelConfig> {
 
 fn boolean(node: Node<'_, '_>, field: &str) -> io::Result<bool> {
     Ok(optional_boolean(node, field)?.unwrap_or(false))
+}
+
+fn backup_usage(node: Node<'_, '_>) -> JavaUsage {
+    if !matches!(boolean(node, "incognito"), Ok(false)) {
+        return JavaUsage::default();
+    }
+    let count = number::<i32>(node, "usageCount")
+        .ok()
+        .flatten()
+        .and_then(|count| u64::try_from(count).ok())
+        .unwrap_or_default();
+    let last_used = number::<i64>(node, "lastUsed")
+        .ok()
+        .flatten()
+        .filter(|&value| value > 0 && jiff::Timestamp::from_millisecond(value).is_ok())
+        .unwrap_or_default() as u64;
+    JavaUsage { count, last_used }
 }
 
 fn number<T: std::str::FromStr>(node: Node<'_, '_>, field: &str) -> io::Result<Option<T>> {

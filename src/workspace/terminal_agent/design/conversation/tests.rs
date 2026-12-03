@@ -82,7 +82,7 @@ fn conversation_keeps_retained_answers_in_order_and_rejects_revoked_sources() {
             .iter()
             .map(|turn| turn.transcript().final_answer.as_str())
             .collect::<Vec<_>>(),
-        ["First answer", "Second answer"]
+        ["First answer\nFinished", "Second answer\nFinished"]
     );
     fixture.workspace.revalidate_agent_conversations();
     assert!(fixture.run_mut(latest).conversation_enabled);

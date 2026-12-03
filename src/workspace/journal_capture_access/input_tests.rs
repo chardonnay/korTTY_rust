@@ -122,7 +122,7 @@ fn saved_shell_journal_captures_only_opted_in_commands_at_ready_prompts() {
                 record.kind == CaptureKind::Note
                     && record.text == "shell integration: command finished (exit 7)"
             })
-            .expect("recorded command completion");
+            .unwrap_or_else(|| panic!("missing recorded command completion: {page:?}"));
         if enabled {
             assert_eq!(input.len(), 1, "{page:?}");
             assert_eq!(input[0].text, "record ***");

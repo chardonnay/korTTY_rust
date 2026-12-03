@@ -355,6 +355,8 @@ pub(crate) struct Configuration {
     memory: memory::Settings,
     #[serde(skip_serializing_if = "JavaGeneralPreferences::is_empty")]
     java_general_preferences: JavaGeneralPreferences,
+    #[serde(skip_serializing_if = "JavaAiControls::is_empty")]
+    java_ai_controls: JavaAiControls,
     #[serde(skip_serializing_if = "Option::is_none")]
     java_memory_tokens: Option<u16>,
     #[serde(skip_serializing_if = "memory::JavaPreferences::is_empty")]
@@ -377,6 +379,10 @@ pub(crate) struct Configuration {
     java_roles: java_roles::Hints,
     #[serde(skip_serializing_if = "java_models::Hints::is_empty")]
     java_model_hints: java_models::Hints,
+    #[serde(skip_serializing_if = "java_models::Preferences::is_empty")]
+    java_model_preferences: java_models::Preferences,
+    #[serde(skip_serializing_if = "local::JavaRuntimePreferences::is_empty")]
+    java_runtime_preferences: local::JavaRuntimePreferences,
     #[serde(skip_serializing_if = "java_knowledge::Hints::is_empty")]
     java_knowledge_hints: java_knowledge::Hints,
     #[serde(skip)]
@@ -476,6 +482,7 @@ impl Default for Configuration {
             skills: skills::Store::default(),
             memory: memory::Settings::default(),
             java_general_preferences: JavaGeneralPreferences::default(),
+            java_ai_controls: JavaAiControls::default(),
             java_memory_tokens: None,
             java_memory_preferences: memory::JavaPreferences::default(),
             java_skill_preferences: skills::JavaPreferences::default(),
@@ -487,6 +494,8 @@ impl Default for Configuration {
             java_journal_profiles: JavaJournalProfiles::default(),
             java_roles: java_roles::Hints::default(),
             java_model_hints: java_models::Hints::default(),
+            java_model_preferences: java_models::Preferences::default(),
+            java_runtime_preferences: local::JavaRuntimePreferences::default(),
             java_knowledge_hints: java_knowledge::Hints::default(),
             origin: None,
             model_catalog: None,
@@ -534,6 +543,12 @@ struct JavaGeneralPreferences {
     agent_always_offer_web_tools: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent_run_presentation: Option<crate::terminal_agent::RunPresentation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_debug_messages: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_runtime_messages: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show_agent_setup: Option<bool>,
 }
 
 impl JavaGeneralPreferences {
@@ -543,6 +558,45 @@ impl JavaGeneralPreferences {
             && self.agent_triage.is_none()
             && self.agent_always_offer_web_tools.is_none()
             && self.agent_run_presentation.is_none()
+            && self.agent_debug_messages.is_none()
+            && self.agent_runtime_messages.is_none()
+            && self.show_agent_setup.is_none()
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct JavaAiControls {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    features_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirm_before_send: Option<bool>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ChatTerminalActions::deserialize_suggestion"
+    )]
+    chat_terminal_actions: Option<ChatTerminalActions>,
+}
+
+impl JavaAiControls {
+    fn is_empty(&self) -> bool {
+        self.count() == 0
+    }
+
+    fn count(&self) -> usize {
+        usize::from(self.features_enabled.is_some())
+            + usize::from(self.confirm_before_send.is_some())
+            + usize::from(self.chat_terminal_actions.is_some())
+    }
+
+    fn merge(&mut self, incoming: Self) -> bool {
+        let previous = *self;
+        self.features_enabled = self.features_enabled.or(incoming.features_enabled);
+        self.confirm_before_send = self.confirm_before_send.or(incoming.confirm_before_send);
+        self.chat_terminal_actions = self
+            .chat_terminal_actions
+            .or(incoming.chat_terminal_actions);
+        *self != previous
     }
 }
 
@@ -912,6 +966,7 @@ impl Configuration {
         self.java_journal_profiles.validate()?;
         self.java_roles.validate()?;
         self.java_model_hints.validate()?;
+        self.java_model_preferences.validate()?;
         self.java_knowledge_hints.validate()?;
         self.java_skill_providers.validate()?;
         self.skills.validate().map_err(invalid)
@@ -1460,6 +1515,10 @@ impl Configuration {
 
     pub(crate) fn connection_skill_choices(&self) -> Vec<(u64, String)> {
         self.skills.choices()
+    }
+
+    pub(crate) fn quick_connect_builtin_skill(&self, builtin: &str) -> Option<(u64, &str)> {
+        self.skills.connection_builtin(builtin)
     }
 
     pub(crate) fn connection_editor_skill_choices(&self) -> Vec<ConnectionSkillChoice<'_>> {
@@ -2198,6 +2257,10 @@ impl Configuration {
         self.reviewed_cli_revision(id, "kortty snippet analysis CLI profile v1")
     }
 
+    pub(crate) fn snippet_analysis_fallback_profile(&self) -> Option<&ProfileRef> {
+        self.local.profile(local::Role::SnippetAnalysis)
+    }
+
     pub(crate) fn preferred_snippet_analysis_profile_id(&self) -> Option<ProfileId> {
         let coding = self.local.profile(local::Role::Coding);
         coding
@@ -2707,6 +2770,11 @@ impl GeneralSection {
             | Setting::CodeTextLanguage
             | Setting::JournalSemanticSearch
             | Setting::ImportedGeneral(ImportedGeneral::JournalSearch) => Self::Defaults,
+            Setting::ImportedGeneral(
+                ImportedGeneral::Features
+                | ImportedGeneral::ConfirmBeforeSend
+                | ImportedGeneral::ChatTerminalActions,
+            ) => Self::Features,
             Setting::AgentShortcut
             | Setting::AgentHistoryLimit
             | Setting::AgentShortcutName
@@ -2831,8 +2899,15 @@ pub(crate) enum Reply {
 struct Request {
     ticket: u64,
     profile: profiles::Profile,
-    test_after_discovery: bool,
+    purpose: RequestPurpose,
     _cancel: local_ai::Cancel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RequestPurpose {
+    Discover,
+    Test,
+    DiscoverForTest,
 }
 
 fn save_guided_setup(
@@ -2984,12 +3059,14 @@ impl Dialog {
         self.refresh_focus.invalidate_intent();
         self.inventory_focus.invalidate_intent();
         self.repair_focus.invalidate_intent();
-        let profile_wizard = self.page == Page::Profiles && self.profile_wizard_open();
-        if !(matches!(
+        if !matches!(
             self.page,
-            Page::General | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
-        ) || profile_wizard)
-            || self.setup.is_some()
+            Page::General
+                | Page::Profiles
+                | Page::LocalModels
+                | Page::LocalPreferences
+                | Page::Knowledge
+        ) || self.setup.is_some()
             || (!self.search.is_empty() && self.close_token.is_none())
             || (self.close_token.is_none()
                 && (self.runtime_review_title().is_some()
@@ -3008,12 +3085,10 @@ impl Dialog {
             cycle
         };
         Some(
-            if profile_wizard
-                || matches!(
-                    self.page,
-                    Page::LocalModels | Page::LocalPreferences | Page::Knowledge
-                )
-            {
+            if matches!(
+                self.page,
+                Page::Profiles | Page::LocalModels | Page::LocalPreferences | Page::Knowledge
+            ) {
                 cycle.chain(dialog_design::scroll::reveal_focused(
                     self.revealed.content_scope.clone(),
                     self.revealed.viewport.clone(),
@@ -3679,6 +3754,10 @@ impl Dialog {
                 if !value {
                     self.profiles.cancel_cli_discovery();
                     self.profiles.cancel_cli_catalog();
+                    if self.request.is_some() {
+                        self.notice.clear();
+                    }
+                    self.profiles.clear_test_result();
                     self.request = None;
                     self.lm_studio_metadata = None;
                     self.local.suspend();
@@ -3810,6 +3889,7 @@ impl Dialog {
                     .profiles
                     .update_cli(action, profile_editable, discovery_root)
                     .map(Message::Profiles);
+                self.profiles.clear_stale_test_result();
                 return if reveal_focus {
                     task.chain(crate::workspace::dialog_design::scroll::reveal_focused(
                         self.revealed.content_scope.clone(),
@@ -3962,6 +4042,7 @@ impl Dialog {
                     _ => profile_editable,
                 };
                 self.profiles.update(event, event_editable);
+                self.profiles.clear_stale_test_result();
                 let next_wizard_step = self.profiles.wizard_step();
                 if profile_wizard != next_wizard_step.is_some() {
                     self.search.clear();
@@ -4026,6 +4107,51 @@ impl Dialog {
                     && let Some(hint) = self.saved.java_model_hints.get(kind, &id)
                 {
                     self.local.stage_java_model(hint);
+                }
+            }
+            Message::Local(local::Message::AdoptJavaModel(review))
+                if editable
+                    && self.general.features_enabled
+                    && self.page == Page::LocalModels
+                    && self.search.trim().is_empty() =>
+            {
+                if let Err(error) = java_models::require_review_policy() {
+                    self.notice = error.to_string();
+                } else if self
+                    .local
+                    .java_model_review(
+                        review.role(),
+                        &self.saved.java_model_preferences,
+                        &self.local_state,
+                    )
+                    .as_ref()
+                    != Some(&review)
+                {
+                    self.notice =
+                        "The selected model changed. Review the model selection again.".into();
+                } else if review.role() == java_models::Role::Default {
+                    if let Some(change) = self.local.java_default_change(&review, &self.local_state)
+                    {
+                        self.local.close_default_menu();
+                        self.saving = true;
+                        self.notice = "Saving the default managed model…".into();
+                        let profile = self.profile_dir.clone();
+                        return Task::perform(
+                            async move {
+                                review
+                                    .commit_default(&profile, change)
+                                    .map_err(|error| error.to_string())
+                            },
+                            Message::ManagedDefaultSaved,
+                        );
+                    }
+                } else {
+                    self.local.stage_java_embedding(
+                        review,
+                        &mut self.local_state,
+                        &self.saved.local,
+                    );
+                    self.notice = "Default embedding model selected. Save to apply it.".into();
                 }
             }
             Message::Local(local::Message::ReviewJavaKnowledgeStore(id)) => {
@@ -4158,6 +4284,11 @@ impl Dialog {
                     && self.local.backend_repair_open()
                     && matches!(&event, local::Message::CheckRuntimeOnline)
                     && !self.local.busy();
+                let returning_from_repair = self.page == Page::LocalModels
+                    && backend_repair
+                    && matches!(&event, local::Message::CloseBackendRepair);
+                let repair_installed =
+                    returning_from_repair && self.local.backend_repair_installed();
                 let finishes_repair_check = match &event {
                     local::Message::Finished(generation, result)
                         if self.local.active_request_generation() == Some(*generation) =>
@@ -4271,6 +4402,22 @@ impl Dialog {
                     self.revealed.setting = None;
                     self.pending_local_search_focus = None;
                 }
+                if returning_from_repair && !self.local.backend_repair_open() {
+                    let start = search::ManagedSetting::Start;
+                    let setting = if repair_installed
+                        && self.local.can_reveal_managed_setting(
+                            start,
+                            self.editable(),
+                            self.general.features_enabled,
+                            &self.local_state,
+                        ) {
+                        start
+                    } else {
+                        search::ManagedSetting::Select
+                    };
+                    self.revealed.setting = Some(search::Setting::Managed(setting));
+                    return Task::batch([task, self.apply_search_focus()]);
+                }
                 if !embedding_inventory_ready
                     && self.local.embedding_inventory_ready()
                     && let Some(ticket) = self.pending_local_search_focus.clone()
@@ -4284,8 +4431,17 @@ impl Dialog {
                 return task;
             }
             Message::CancelRequest => {
-                self.request = None;
-                self.notice = "Request cancelled.".into();
+                if let Some(request) = self.request.take() {
+                    if self.profiles.selected() == Some(&request.profile) {
+                        self.report_request(
+                            request.purpose,
+                            profiles::TestState::Cancelled,
+                            "Request cancelled.",
+                        );
+                    } else {
+                        self.notice = "Request cancelled.".into();
+                    }
+                }
             }
             Message::LmStudioMetadataDue(ticket) => return self.start_lm_studio_metadata(ticket),
             Message::LmStudioMetadataReady(ticket, result) => {
@@ -4310,23 +4466,16 @@ impl Dialog {
                         return Task::none();
                     }
                     if let Some(lock) = self.profile_form_lock() {
-                        self.notice = lock.into();
+                        self.report_request(request.purpose, profiles::TestState::Failed, lock);
                         return Task::none();
                     }
-                    self.notice = match result {
+                    let (state, notice) = match result {
                         Ok(Reply::LmStudioModels(catalog)) => {
                             let count = catalog.names().len();
                             if let Some(key) = request.profile.lm_studio_discovery_key() {
                                 self.profiles.set_lm_studio_catalog(key, catalog, true);
                             }
-                            if request.test_after_discovery && count > 0 {
-                                return self.request(false);
-                            }
-                            if count == 1 {
-                                "Found one model.".into()
-                            } else {
-                                format!("Found {count} models.")
-                            }
+                            return self.finish_model_discovery(request.purpose, count);
                         }
                         Ok(Reply::Models(models)) => {
                             let count = models.len();
@@ -4335,14 +4484,7 @@ impl Dialog {
                                 request.profile.endpoint.trim(),
                                 models,
                             );
-                            if request.test_after_discovery && count > 0 {
-                                return self.request(false);
-                            }
-                            if count == 1 {
-                                "Found one model.".into()
-                            } else {
-                                format!("Found {count} models.")
-                            }
+                            return self.finish_model_discovery(request.purpose, count);
                         }
                         Ok(Reply::Tested(model, usage)) => {
                             let mut notice = format!("Model responded successfully ({model}).");
@@ -4350,10 +4492,11 @@ impl Dialog {
                                 notice.push(' ');
                                 notice.push_str(&usage);
                             }
-                            notice
+                            (profiles::TestState::Passed, notice)
                         }
-                        Err(error) => error,
+                        Err(error) => (profiles::TestState::Failed, error),
                     };
+                    self.report_request(request.purpose, state, notice);
                 }
             }
             Message::Saved(result) => {
@@ -4471,6 +4614,15 @@ impl Dialog {
                         self.saved.java_agent_execution_enabled.is_some()
                     }
                     ImportedGeneral::AgentShortcut => self.saved.java_agent_shortcut.is_some(),
+                    ImportedGeneral::Features => {
+                        self.saved.java_ai_controls.features_enabled.is_some()
+                    }
+                    ImportedGeneral::ConfirmBeforeSend => {
+                        self.saved.java_ai_controls.confirm_before_send.is_some()
+                    }
+                    ImportedGeneral::ChatTerminalActions => {
+                        self.saved.java_ai_controls.chat_terminal_actions.is_some()
+                    }
                 }
             }
             search::Target::Setting(search::Setting::ClearSecurityProfile) => {
@@ -4500,6 +4652,9 @@ impl Dialog {
             search::Target::Setting(search::Setting::Profile(
                 search::ProfileSetting::CloudProvider,
             )) => self.editable() && self.profile_form_lock().is_none(),
+            search::Target::Setting(search::Setting::Profile(search::ProfileSetting::Vision)) => {
+                self.profiles.can_reveal_profile_vision()
+            }
             search::Target::Setting(search::Setting::Profile(search::ProfileSetting::Web(
                 setting,
             ))) => self.profiles.can_reveal_web_setting(setting),
@@ -4992,6 +5147,7 @@ impl Dialog {
                 skills: self.skill_store.clone(),
                 memory: self.memory.settings().clone(),
                 java_general_preferences: JavaGeneralPreferences::default(),
+                java_ai_controls: self.saved.java_ai_controls,
                 java_memory_tokens: self.saved.java_memory_tokens,
                 java_memory_preferences: self.saved.java_memory_preferences,
                 java_skill_preferences: self.saved.java_skill_preferences,
@@ -5003,6 +5159,8 @@ impl Dialog {
                 java_journal_profiles: self.saved.java_journal_profiles.clone(),
                 java_roles: self.saved.java_roles.clone(),
                 java_model_hints: self.saved.java_model_hints.clone(),
+                java_model_preferences: self.saved.java_model_preferences.clone(),
+                java_runtime_preferences: self.saved.java_runtime_preferences,
                 java_knowledge_hints: self.saved.java_knowledge_hints.clone(),
                 origin: Some(self.profile_dir.clone()),
                 model_catalog: self.saved.model_catalog.clone(),
@@ -5030,10 +5188,26 @@ impl Dialog {
         self.saving = true;
         let baseline = Arc::clone(&self.saved);
         let profile = self.profile_dir.clone();
+        let java_embedding = self.local.java_embedding_review();
         Task::perform(
             async move {
+                let model = java_embedding
+                    .as_ref()
+                    .map(|review| review.open(&profile))
+                    .transpose()
+                    .map_err(|error| error.to_string())?;
                 let warning = saved
-                    .save_with_indexes(&profile, &baseline, Some(indexes), None)
+                    .save_checked(
+                        &profile,
+                        &baseline,
+                        (Some(indexes), None),
+                        ClipboardPolicy::load,
+                        || {
+                            model
+                                .as_ref()
+                                .map_or(Ok(()), local::java_selection::LocalModel::revalidate)
+                        },
+                    )
                     .map_err(|error| error.to_string())?;
                 if saved.skills != baseline.skills {
                     skills::usage::observe_sizes(&profile);
@@ -5136,28 +5310,34 @@ impl Dialog {
             return Task::none();
         };
         if let Some(lock) = self.profile_form_lock() {
-            self.notice = lock.into();
+            self.report_request(RequestPurpose::Test, profiles::TestState::Failed, lock);
             return Task::none();
         }
         let policy = ClipboardPolicy::load();
         let error = result.as_ref().err().cloned();
         if !policy_auto::publish(Arc::clone(definition), started, result, &policy) {
-            self.notice =
-                "The policy profile or loaded model changed. Test the current selection again."
-                    .into();
+            self.report_request(
+                RequestPurpose::Test,
+                profiles::TestState::Failed,
+                "The policy profile or loaded model changed. Test the current selection again.",
+            );
             return Task::none();
         }
         let projected = match self.saved.as_ref().clone().with_policy_profiles(&policy) {
             Ok(projected) => projected,
             Err(error) => {
-                self.notice = error.to_string();
+                self.report_request(
+                    RequestPurpose::Test,
+                    profiles::TestState::Failed,
+                    error.to_string(),
+                );
                 return Task::none();
             }
         };
         self.install_policy_profile_projection(&projected);
         let refresh = Task::done(Message::PolicyProfilesRefreshed(Arc::clone(&self.saved)));
         if let Some(error) = error {
-            self.notice = error;
+            self.report_request(RequestPurpose::Test, profiles::TestState::Failed, error);
             refresh
         } else {
             Task::batch([refresh, self.request_with_resolution(false, false)])
@@ -5168,13 +5348,68 @@ impl Dialog {
         self.request_with_resolution(discover, true)
     }
 
+    fn report_request(
+        &mut self,
+        purpose: RequestPurpose,
+        state: profiles::TestState,
+        message: impl Into<String>,
+    ) {
+        let message = message.into();
+        if purpose == RequestPurpose::Discover || self.profiles.selected().is_none() {
+            self.notice = message;
+        } else {
+            self.notice.clear();
+            let message = if state == profiles::TestState::Failed {
+                format!("Connection test failed. {message}")
+            } else {
+                message
+            };
+            self.profiles.report_test(state, message);
+        }
+    }
+
+    fn finish_model_discovery(&mut self, purpose: RequestPurpose, count: usize) -> Task<Message> {
+        self.profiles.clear_stale_test_result();
+        if purpose == RequestPurpose::DiscoverForTest {
+            if count > 0 {
+                return self.request(false);
+            }
+            self.report_request(
+                purpose,
+                profiles::TestState::Failed,
+                "The endpoint did not return a model to test.",
+            );
+        } else {
+            self.notice = if count == 1 {
+                "Found one model.".into()
+            } else {
+                format!("Found {count} models.")
+            };
+        }
+        Task::none()
+    }
+
     fn request_with_resolution(&mut self, discover: bool, resolve_auto: bool) -> Task<Message> {
-        if self.profiles.cli_discovery_busy() {
-            self.notice = "Finish or cancel LM Studio model discovery first.".into();
+        use profiles::TestState;
+
+        let purpose = if discover {
+            RequestPurpose::Discover
+        } else {
+            RequestPurpose::Test
+        };
+        if self.request.is_some() {
             return Task::none();
         }
-        if !self.general.features_enabled || self.request.is_some() {
-            self.notice = "Enable AI features and finish the current request first.".into();
+        if self.profiles.cli_discovery_busy() {
+            self.report_request(
+                purpose,
+                TestState::Failed,
+                "Finish or cancel LM Studio model discovery first.",
+            );
+            return Task::none();
+        }
+        if !self.general.features_enabled {
+            self.report_request(purpose, TestState::Failed, "Enable AI features first.");
             return Task::none();
         }
         self.lm_studio_metadata = None;
@@ -5185,7 +5420,11 @@ impl Dialog {
         {
             let installed = ClipboardPolicy::load();
             if installed.problem.is_some() || !installed.ai_allowed {
-                self.notice = "Managed policy blocks AI model discovery.".into();
+                self.report_request(
+                    purpose,
+                    TestState::Failed,
+                    "Managed policy blocks AI model discovery.",
+                );
                 return Task::none();
             }
             let pending = settings.and_then(|settings| {
@@ -5199,7 +5438,7 @@ impl Dialog {
             let pending = match pending {
                 Ok(pending) => pending,
                 Err(error) => {
-                    self.notice = error;
+                    self.report_request(purpose, TestState::Failed, error);
                     return Task::none();
                 }
             };
@@ -5208,10 +5447,14 @@ impl Dialog {
             self.request = Some(Request {
                 ticket,
                 profile: profile.clone(),
-                test_after_discovery: false,
+                purpose,
                 _cancel: pending.cancel,
             });
-            self.notice = "Checking the loaded LM Studio model…".into();
+            self.report_request(
+                purpose,
+                TestState::Running,
+                "Checking the loaded LM Studio model…",
+            );
             return Task::perform(
                 async move {
                     pending
@@ -5232,7 +5475,7 @@ impl Dialog {
             let pending = match local_ai::resolve_policy_auto_model(definition) {
                 Ok(pending) => pending,
                 Err(error) => {
-                    self.notice = error;
+                    self.report_request(purpose, TestState::Failed, error);
                     return Task::none();
                 }
             };
@@ -5241,10 +5484,14 @@ impl Dialog {
             self.request = Some(Request {
                 ticket,
                 profile: profile.clone(),
-                test_after_discovery: false,
+                purpose,
                 _cancel: pending.cancel,
             });
-            self.notice = "Checking the loaded LM Studio model…".into();
+            self.report_request(
+                purpose,
+                TestState::Running,
+                "Checking the loaded LM Studio model…",
+            );
             return Task::perform(
                 async move {
                     pending
@@ -5424,24 +5671,29 @@ impl Dialog {
             });
         match result {
             Ok((profile, test_after_discovery, (reply, cancel))) => {
+                let purpose = if test_after_discovery {
+                    RequestPurpose::DiscoverForTest
+                } else {
+                    purpose
+                };
                 let ticket = self.next_request;
                 self.next_request = self.next_request.wrapping_add(1);
                 self.request = Some(Request {
                     ticket,
                     profile,
-                    test_after_discovery,
+                    purpose,
                     _cancel: cancel,
                 });
-                self.notice = if discover || test_after_discovery {
-                    "Loading models…"
-                } else {
+                let message = if purpose == RequestPurpose::Test {
                     "Testing connection…"
-                }
-                .into();
+                } else {
+                    "Loading models…"
+                };
+                self.report_request(purpose, TestState::Running, message);
                 reply.map(move |result| Message::RequestDone(ticket, result))
             }
             Err(error) => {
-                self.notice = error;
+                self.report_request(purpose, TestState::Failed, error);
                 Task::none()
             }
         }
@@ -5736,13 +5988,18 @@ impl Dialog {
                     Page::LocalModels => local::Page::Models {
                         tokens: hub_tokens,
                         hints: &self.saved.java_model_hints,
+                        preferences: &self.saved.java_model_preferences,
                         setup_available: self.can_open_guided_setup(None),
                     },
                     Page::Knowledge => local::Page::Knowledge(
                         &self.saved.java_knowledge_hints,
                         &self.saved.java_model_hints,
                     ),
-                    _ => local::Page::Preferences(self.local_section, hub_tokens),
+                    _ => local::Page::Preferences(
+                        self.local_section,
+                        hub_tokens,
+                        self.saved.java_runtime_preferences,
+                    ),
                 };
                 let mut content = self
                     .local
@@ -5783,9 +6040,16 @@ impl Dialog {
                 }
             }
         };
+        let notice_text = if self.page == Page::Profiles && self.notice.is_empty() {
+            self.profiles
+                .test_result()
+                .map_or("", |result| &result.message)
+        } else {
+            &self.notice
+        };
         let notice = container(
             scrollable(
-                text(self.notice.as_str())
+                text(notice_text)
                     .size(13)
                     .wrapping(text::Wrapping::WordOrGlyph),
             )
@@ -5958,6 +6222,26 @@ impl Dialog {
     fn general_view(&self, vault: Option<&VaultWindow>) -> Element<'_, Message> {
         use search::ImportedGeneral;
         use search::Setting::{Features, GlobalTimeout};
+        let suggested = self.saved.java_ai_controls;
+        let imported_control = |kind, summary, message: Message| {
+            let setting = search::Setting::ImportedGeneral(kind);
+            let action = self.editable().then_some(message);
+            self.revealed.wrap(
+                setting,
+                row![
+                    text(summary).size(13),
+                    self.revealed.keyboard_action(
+                        setting,
+                        button(setting.title()).on_press_maybe(action.clone()),
+                        action,
+                        true,
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .wrap(),
+            )
+        };
         let mut features = checkbox(self.general.features_enabled)
             .label(Features.title())
             .text_size(13);
@@ -6083,6 +6367,11 @@ impl Dialog {
                     column![
                         self.revealed.wrap(Features, features),
                         text("AI features use configured profiles. Local diagram generation remains available.").size(12),
+                        suggested.features_enabled.map(|enabled| imported_control(
+                            ImportedGeneral::Features,
+                            format!("Imported from Java: AI features {}", if enabled { "on" } else { "off" }),
+                            Message::Features(enabled),
+                        )),
                     ].spacing(8),
                 ],
                 iced::widget::rule::horizontal(1),
@@ -6099,12 +6388,22 @@ impl Dialog {
                     text("When off, Summarize, Summarize Recent Output and Solve Problem can send their initial terminal selection directly. Ask and follow-up questions still open the editor. Files, included memory, web tools and configured CLI requests still require review.").size(12),
                 ].spacing(6),
             ),
+            suggested.confirm_before_send.map(|enabled| imported_control(
+                ImportedGeneral::ConfirmBeforeSend,
+                format!("Imported from Java: confirmation before sending {}", if enabled { "on" } else { "off" }),
+                Message::ConfirmBeforeSend(enabled),
+            )),
             self.revealed.wrap(
                 terminal_actions_setting,
                 row![text("AI chat code blocks in the terminal:").size(13).width(212), terminal_actions]
                     .align_y(Alignment::Center)
                     .wrap(),
             ),
+            suggested.chat_terminal_actions.map(|actions| imported_control(
+                ImportedGeneral::ChatTerminalActions,
+                format!("Imported from Java: {actions}"),
+                Message::ChatTerminalActions(actions),
+            )),
             iced::widget::rule::horizontal(1),
             self.revealed.wrap(search::Setting::AgentDebugMessages,
                 self.revealed.keyboard_action(
@@ -6694,7 +6993,9 @@ mod tests {
         let _ = send(&mut dialog, ProfileMessage::Cli(CliAction::Approve));
         let test = send(&mut dialog, ProfileMessage::Test);
         finish(&mut dialog, test);
-        assert!(dialog.notice.contains("responded successfully"));
+        let result = dialog.profiles.test_result().unwrap();
+        assert_eq!(result.state, profiles::TestState::Passed);
+        assert!(result.message.contains("responded successfully"));
         assert_eq!(
             std::fs::read_to_string(&marker).unwrap(),
             "System prompt:\nReply with exactly OK.\n\nUser prompt:\nConnection test.\n"
@@ -6726,11 +7027,9 @@ mod tests {
         );
         let test = send(&mut reopened, ProfileMessage::Test);
         finish(&mut reopened, test);
-        assert!(
-            reopened.notice.contains("responded successfully"),
-            "{}",
-            reopened.notice
-        );
+        let result = reopened.profiles.test_result().unwrap();
+        assert_eq!(result.state, profiles::TestState::Passed);
+        assert!(result.message.contains("responded successfully"));
         assert_eq!(
             std::fs::read_to_string(&marker).unwrap(),
             "System prompt:\nReply with exactly OK.\n\nUser prompt:\nConnection test.\n"
@@ -7101,6 +7400,89 @@ mod tests {
             memory::Settings::default().max_tokens
         );
         assert!(!root.join("memory").exists());
+    }
+
+    #[test]
+    fn java_runtime_preferences_require_explicit_save_and_a_supported_backend() {
+        use crate::local_ai::runtime_package::online::policy::{Backend, Mode, Settings};
+        use iced::futures::{StreamExt, executor::block_on};
+
+        let profile = crate::snippets::tests::Profile::new();
+        let root = profile.0.canonicalize().unwrap();
+        let (bytes, _) = backup::portable_java_profiles(
+            br#"<globalSettings>
+                <llamaRuntimeUpdatePolicy>AUTOMATIC_STABLE</llamaRuntimeUpdatePolicy>
+                <preferredLlamaRuntimeBackend>CPU</preferredLlamaRuntimeBackend>
+            </globalSettings>"#,
+        )
+        .unwrap();
+        let imported = Arc::new(Configuration::decode(&bytes).unwrap());
+        imported
+            .save_against(&root, &Configuration::default())
+            .unwrap();
+        let mut dialog = Dialog::new(imported.clone(), root.clone(), Vec::new(), true, None);
+        dialog.page = Page::LocalPreferences;
+        dialog.local_section = LocalSection::Runtime;
+        assert_eq!(dialog.local_state.runtime_update, Settings::default());
+
+        let mode = Message::Local(local::Message::RuntimeUpdateMode(
+            imported.java_runtime_preferences.mode.unwrap(),
+        ));
+        let backend = Message::Local(local::Message::RuntimeUpdateBackend(
+            imported.java_runtime_preferences.backend.unwrap(),
+        ));
+        dialog.set_runtime_downloads_allowed(false);
+        let _ = dialog.update(mode.clone());
+        let _ = dialog.update(backend.clone());
+        assert_eq!(dialog.local_state.runtime_update, Settings::default());
+        dialog.set_runtime_downloads_allowed(true);
+        let unsupported = if cfg!(target_os = "macos") {
+            Backend::Vulkan
+        } else {
+            Backend::Metal
+        };
+        let _ = dialog.update(Message::Local(local::Message::RuntimeUpdateBackend(
+            unsupported,
+        )));
+        assert_eq!(dialog.local_state.runtime_update.backend, Backend::Auto);
+
+        let _ = dialog.update(mode);
+        let _ = dialog.update(backend);
+        assert_eq!(
+            dialog.local_state.runtime_update,
+            Settings {
+                mode: Mode::AutomaticStable,
+                backend: Backend::Cpu,
+            },
+        );
+        assert_eq!(
+            Configuration::load_fixture_from(&root)
+                .unwrap()
+                .runtime_update_settings(),
+            Settings::default(),
+        );
+        let mut outcomes = iced_runtime::task::into_stream(dialog.update(Message::Save)).unwrap();
+        let Some(iced_runtime::Action::Output(event)) = block_on(outcomes.next()) else {
+            panic!("expected saved settings");
+        };
+        assert!(matches!(event, Message::Saved(Ok(_))));
+        let _ = dialog.update(event);
+        let saved = Configuration::load_fixture_from(&root).unwrap();
+        assert_eq!(
+            saved.runtime_update_settings(),
+            Settings {
+                mode: Mode::AutomaticStable,
+                backend: Backend::Cpu
+            },
+        );
+        assert_eq!(
+            saved.java_runtime_preferences,
+            imported.java_runtime_preferences
+        );
+        let portable =
+            backup::portable_settings(&std::fs::read(root.join(FILE_NAME)).unwrap()).unwrap();
+        let restored = Configuration::decode(&portable).unwrap();
+        assert_eq!(restored.runtime_update_settings().mode, Mode::Off);
     }
 
     #[test]

@@ -1807,6 +1807,8 @@ fn run_action<'a, P, C>(
                             .raw
                             .primary_monitor()
                             .or_else(|| window.raw.current_monitor())
+                            // Wayland reports outputs before a new surface enters one.
+                            .or_else(|| window.raw.available_monitors().next())
                     })
                     .map(|monitor| {
                         let size = monitor.size().to_logical(monitor.scale_factor());

@@ -93,7 +93,7 @@ impl Workspace {
     }
 
     pub(super) fn terminal_effects_enabled(&self) -> bool {
-        self.terminal_effects_permitted() && self.window_settings.terminal_effects.enabled
+        self.terminal_effects_permitted() && self.window_settings.terminal_effects.enabled()
     }
 
     pub(super) fn allowed_terminal_effect(&self, effect: Effect) -> bool {
@@ -527,8 +527,8 @@ impl Workspace {
         }
         let mut next = self.window_settings.clone();
         match action {
-            Action::SetEnabled(enabled) => next.terminal_effects.enabled = enabled,
-            Action::SetEffectEnabled(effect, enabled) if next.terminal_effects.enabled => {
+            Action::SetEnabled(enabled) => next.terminal_effects.set_enabled(enabled),
+            Action::SetEffectEnabled(effect, enabled) if next.terminal_effects.enabled() => {
                 next.terminal_effects.set_effect_enabled(effect, enabled);
             }
             _ => return Task::none(),

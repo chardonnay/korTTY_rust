@@ -128,21 +128,13 @@ impl Effect {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
-    pub(crate) enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     disabled: BTreeSet<Effect>,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            disabled: BTreeSet::new(),
-        }
-    }
 }
 
 impl Preferences {
@@ -150,12 +142,20 @@ impl Preferences {
         *self == Self::default()
     }
 
+    pub(crate) fn enabled(&self) -> bool {
+        self.enabled.unwrap_or(true)
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = Some(enabled);
+    }
+
     pub(crate) fn effect_enabled(&self, effect: Effect) -> bool {
         !self.disabled.contains(&effect)
     }
 
     pub(crate) fn allows(&self, effect: Effect) -> bool {
-        self.enabled && self.effect_enabled(effect)
+        self.enabled() && self.effect_enabled(effect)
     }
 
     pub(crate) fn set_effect_enabled(&mut self, effect: Effect, enabled: bool) {

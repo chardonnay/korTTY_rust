@@ -87,20 +87,25 @@ impl SoftkeyPayload {
 #[derive(Default)]
 struct Csi {
     private: bool,
-    current: Option<u16>,
+    current: u32,
     bytes: u16,
-    values: [u16; 16],
+    values: [u32; 16],
     count: usize,
 }
 
 impl Csi {
-    fn push(&mut self) -> bool {
-        let Some(slot) = self.values.get_mut(self.count) else {
-            return false;
-        };
-        *slot = self.current.take().unwrap_or(0);
-        self.count += 1;
-        true
+    fn push(&mut self, ansi: bool) {
+        let value = std::mem::take(&mut self.current);
+        // The HP 700/92 consumes excess ANSI parameters without retaining them.
+        if let Some(slot) = self.values.get_mut(self.count) {
+            *slot = if ansi {
+                // The reference treats a value outside Java's signed int range as zero.
+                i32::try_from(value).map_or(0, |value| value as u32)
+            } else {
+                value.min(u32::from(u16::MAX))
+            };
+            self.count += 1;
+        }
     }
 }
 
@@ -581,16 +586,25 @@ impl Hp {
             return;
         }
         match byte {
-            b'?' if self.ansi && csi.bytes == 1 => {
+            b'?' if self.ansi => {
                 csi.private = true;
                 self.state = State::Csi(csi);
             }
             b'0'..=b'9' => {
-                append_digit(&mut csi.current, byte);
+                csi.current = csi
+                    .current
+                    .saturating_mul(10)
+                    .saturating_add(u32::from(byte - b'0'));
                 self.state = State::Csi(csi);
             }
-            b';' if self.ansi && csi.push() => self.state = State::Csi(csi),
-            0x40..=0x7e if csi.push() => self.csi_command(model, &csi, byte),
+            b';' if self.ansi => {
+                csi.push(true);
+                self.state = State::Csi(csi);
+            }
+            0x40..=0x7e => {
+                csi.push(self.ansi);
+                self.csi_command(model, &csi, byte);
+            }
             0x20..=0x3f => self.state = State::DiscardCsi,
             _ => {}
         }
@@ -598,14 +612,7 @@ impl Hp {
 
     fn csi_command(&self, model: &mut Model, csi: &Csi, byte: u8) {
         let first = csi.values[0];
-        if csi.private {
-            // The HP 700/92 ANSI parser dispatches only the first private mode.
-            if matches!(byte, b'h' | b'l') && matches!(first, 7 | 25) {
-                model.set_private_mode(first, byte == b'h');
-            }
-            return;
-        }
-        let count = usize::from(first.max(1));
+        let count = first.max(1) as usize;
         let delta = count as isize;
         match byte {
             b'A' => self.move_rows(model, -delta),
@@ -613,21 +620,21 @@ impl Hp {
             b'C' => model.move_columns(delta),
             b'D' => self.move_left(model, count),
             b'H' | b'f' if self.ansi => {
-                model.move_cursor(count - 1, usize::from(csi.values[1].saturating_sub(1)));
+                model.move_cursor(count - 1, csi.values[1].saturating_sub(1) as usize);
             }
-            b'J' => self.erase_display(model, first),
-            b'K' => self.erase_in_line(model, first),
+            b'J' if first <= 3 => self.erase_display(model, first as u16),
+            b'K' if first <= 2 => self.erase_in_line(model, first as u16),
             b'L' | b'M' => self.lines(model, byte == b'L', count),
             b'P' | b'@' => self.characters(model, byte == b'@', count),
             b'm' if self.ansi => ansi_style(model, &csi.values[..csi.count]),
             b'm' => minimal_style(model, first),
             b'r' if self.ansi => {
                 if csi.count >= 2 {
-                    let top = usize::from(first.saturating_sub(1));
+                    let top = first.saturating_sub(1) as usize;
                     let bottom = if csi.values[1] == 0 {
                         model.rows - 1
                     } else {
-                        usize::from(csi.values[1] - 1)
+                        (csi.values[1] - 1) as usize
                     };
                     if top == bottom && top < model.rows {
                         // HP 700/92 accepts a scrolling region of one row.
@@ -642,6 +649,10 @@ impl Hp {
                     model.scroll_bottom = model.rows - 1;
                     model.move_cursor(0, 0);
                 }
+            }
+            // Only h and l consult the private marker, using the first parameter.
+            b'h' | b'l' if csi.private && matches!(first, 7 | 25) => {
+                model.set_private_mode(first as u16, byte == b'h');
             }
             b'n' if self.ansi && first == 5 => model.reply(b"\x1b[0n"),
             b'n' if self.ansi && first == 6 => {
@@ -801,7 +812,7 @@ fn enhancement(model: &mut Model, byte: u8, hidden: bool) -> bool {
     true
 }
 
-fn minimal_style(model: &mut Model, parameter: u16) {
+fn minimal_style(model: &mut Model, parameter: u32) {
     if matches!(parameter, 0 | 1 | 4 | 5 | 7) {
         model.style = Style {
             bold: parameter == 1,
@@ -813,7 +824,7 @@ fn minimal_style(model: &mut Model, parameter: u16) {
     }
 }
 
-fn ansi_style(model: &mut Model, parameters: &[u16]) {
+fn ansi_style(model: &mut Model, parameters: &[u32]) {
     for &parameter in parameters {
         match parameter {
             0 => model.style = Style::default(),

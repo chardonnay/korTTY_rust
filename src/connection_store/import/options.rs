@@ -4,8 +4,8 @@ use std::io;
 use super::super::{AuthMethod, Document};
 use super::{
     Auth, Connection, ImportedLocal, ImportedProfile, ImportedSerial, JavaLibrarySettings,
-    LocalProfile, Outcome, Preview, SerialProfile, Store, ensure_group, invalid, library,
-    same_profile,
+    JavaUsage, LocalProfile, Outcome, Preview, SerialProfile, Store, ensure_group, invalid,
+    library, same_profile,
 };
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -266,6 +266,7 @@ pub(super) fn merge_java_backup(
     local: Option<&[u8]>,
     incoming: &[u8],
     highlight_sets: &BTreeMap<String, String>,
+    agent_design_ids: &BTreeMap<String, String>,
 ) -> io::Result<Option<Vec<u8>>> {
     let source = super::super::decode_document(incoming)?;
     let document = local
@@ -284,13 +285,28 @@ pub(super) fn merge_java_backup(
             .cloned()
             .unwrap_or_default()
     };
+    let usage = |id: u64| JavaUsage {
+        count: source
+            .library
+            .use_counts
+            .get(&id)
+            .copied()
+            .unwrap_or_default(),
+        last_used: source.library.used_at.get(&id).copied().unwrap_or_default(),
+    };
     let entries: Vec<_> = source
         .connections
         .into_iter()
         .map(|mut connection| {
             let id = connection.id;
             connection.terminal.remap_java_highlight(highlight_sets);
+            connection
+                .terminal
+                .remap_java_agent_design(agent_design_ids);
             let mut entry = ImportedProfile::new(connection, group(id));
+            if !entry.connection.incognito {
+                entry.java_usage = usage(id);
+            }
             entry.badge = source.library.os_badges.get(&id).cloned();
             entry.java_badge = source.library.java_os_badges.get(&id).cloned();
             if entry
@@ -311,8 +327,10 @@ pub(super) fn merge_java_backup(
         .into_iter()
         .map(|mut profile| {
             profile.terminal.remap_java_highlight(highlight_sets);
+            profile.terminal.remap_java_agent_design(agent_design_ids);
             ImportedLocal {
                 group: group(profile.id),
+                java_usage: usage(profile.id),
                 profile,
                 java_memory_id: None,
                 java_favorite_id: None,
@@ -328,6 +346,7 @@ pub(super) fn merge_java_backup(
             });
             ImportedSerial {
                 group: group(profile.id),
+                java_usage: usage(profile.id),
                 profile,
                 java_memory_id: None,
                 java_favorite_id: None,
@@ -560,6 +579,15 @@ impl Inserted<'_> {
             Self::Serial(entry, _) => entry.java_favorite_id.as_deref(),
         }
     }
+
+    fn restore_usage(&self, library: &mut library::Library) {
+        let usage = match self {
+            Self::Ssh(entry, _) => entry.java_usage,
+            Self::Local(entry, _) => entry.java_usage,
+            Self::Serial(entry, _) => entry.java_usage,
+        };
+        library.restore_use(self.ids().1, usage.count, usage.last_used);
+    }
 }
 
 pub(super) fn stage_with_java_library(
@@ -677,7 +705,9 @@ pub(super) fn stage_with_insertions(
                 .java_os_badges
                 .insert(connection.id, hint.clone());
         }
-        inserted(Inserted::Ssh(entry, &connection));
+        let row = Inserted::Ssh(entry, &connection);
+        row.restore_usage(&mut candidate.library);
+        inserted(row);
         candidate.connections.push(connection);
         outcome.imported += 1;
     }
@@ -699,7 +729,9 @@ pub(super) fn stage_with_insertions(
                 .membership
                 .insert(profile.id, entry.group.clone());
         }
-        inserted(Inserted::Local(entry, &profile));
+        let row = Inserted::Local(entry, &profile);
+        row.restore_usage(&mut candidate.library);
+        inserted(row);
         candidate.local_profiles.push(profile);
         outcome.imported += 1;
     }
@@ -723,7 +755,9 @@ pub(super) fn stage_with_insertions(
                 .membership
                 .insert(profile.id, entry.group.clone());
         }
-        inserted(Inserted::Serial(entry, &profile));
+        let row = Inserted::Serial(entry, &profile);
+        row.restore_usage(&mut candidate.library);
+        inserted(row);
         candidate.serial_profiles.push(profile);
         outcome.imported += 1;
     }
@@ -769,6 +803,65 @@ mod tests {
               <connection><name>Sibling</name><host>sibling.example</host><group>Ops-Legacy</group><username>sibling</username></connection>
             </connections>
         "#).unwrap()
+    }
+
+    #[test]
+    fn java_backup_use_history_follows_new_profiles_without_overwriting_local_counts() {
+        let xml = br#"
+            <connections>
+              <connection id="ssh"><name>Remote</name><host>example.test</host><username>fixture</username><usageCount>7</usageCount><lastUsed>1700000000000</lastUsed></connection>
+              <connection id="shell"><name>Shell</name><protocol>LOCAL_SHELL</protocol><usageCount>2</usageCount><lastUsed>1700000000123</lastUsed></connection>
+              <connection id="private"><name>Private</name><host>private.example.test</host><username>fixture</username><incognito>true</incognito><usageCount>9</usageCount><lastUsed>1700000000124</lastUsed></connection>
+              <connection id="bad"><name>Invalid history</name><host>bad.example.test</host><username>fixture</username><usageCount>-1</usageCount><lastUsed>9223372036854775807</lastUsed></connection>
+            </connections>"#;
+        let (source, imported) = Preview::java_backup(xml)
+            .unwrap()
+            .portable_java_backup()
+            .unwrap();
+        assert_eq!(imported, 4);
+        let profile = Profile::new();
+        let mut existing = profile.store();
+        let mut seed = preview().entries[1].connection.clone();
+        seed.id = 0;
+        let existing_id = existing.save(seed).unwrap();
+        let original = std::fs::read(existing.path()).unwrap();
+        let merged =
+            merge_java_backup(Some(&original), &source, &BTreeMap::new(), &BTreeMap::new())
+                .unwrap()
+                .unwrap();
+        std::fs::write(existing.path(), &merged).unwrap();
+        let mut reopened = profile.store();
+        assert_eq!(reopened.use_count(existing_id), None);
+        let remote = reopened
+            .connections()
+            .iter()
+            .find(|row| row.name == "Remote")
+            .unwrap()
+            .id;
+        let recent: Vec<_> = reopened.recent_ids().collect();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[1], remote);
+        assert_eq!(reopened.local(recent[0]).unwrap().name, "Shell");
+        assert_eq!(reopened.use_count(recent[0]), Some(2));
+        assert_eq!(reopened.use_count(remote), Some(7));
+        assert_eq!(reopened.last_used_at(remote), 1_700_000_000_000);
+        reopened.record_used_at(remote, 1_700_000_000_200).unwrap();
+        assert_eq!(reopened.use_count(remote), Some(8));
+        let local = std::fs::read(reopened.path()).unwrap();
+        assert!(
+            merge_java_backup(Some(&local), &source, &BTreeMap::new(), &BTreeMap::new())
+                .unwrap()
+                .is_none()
+        );
+
+        let plain_profile = Profile::new();
+        let mut ordinary = plain_profile.store();
+        let plain = Preview::parse_bytes(super::super::Format::Kortty, xml).unwrap();
+        let staged = plain.prepare(&Options::default(), &ordinary).unwrap();
+        assert_eq!(staged.outcome().imported, 4);
+        staged.apply(&mut ordinary).unwrap();
+        assert!(ordinary.document.library.use_counts.is_empty());
+        assert_eq!(ordinary.recent_ids().count(), 0);
     }
 
     #[test]

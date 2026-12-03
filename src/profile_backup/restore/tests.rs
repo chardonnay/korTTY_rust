@@ -3,6 +3,7 @@ use kortty_vault::{CredentialInput, CredentialKind, Secret, Vault};
 use super::*;
 use crate::ssh_key_catalog::{Edit, KeyDraft, KeyInput};
 
+mod java_agent_design;
 mod java_toolbar;
 mod java_web;
 mod tagged_java;
@@ -1968,6 +1969,18 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         <sftpDefaultZipPath>/srv/archives&amp;reports</sftpDefaultZipPath>
         <sftpDefaultZipCompression>9</sftpDefaultZipCompression>
         <sftpDiffAiFontSize>19</sftpDiffAiFontSize>
+        <sftpExternalEditorCommand>/fixture/imported-editor</sftpExternalEditorCommand>
+        <jobSchedulerRsyncBinaryPath>/fixture/imported-rsync</jobSchedulerRsyncBinaryPath>
+        <sftpSudoEditStoredPasswordConnection>discarded-sudo-approval</sftpSudoEditStoredPasswordConnection>
+        <sftpSudoEditStoredPasswordConnection>other-sudo-approval</sftpSudoEditStoredPasswordConnection>
+        <sftpSudoEditStoredPasswordConnection> </sftpSudoEditStoredPasswordConnection>
+        <autoBackupDirectory>C:/discarded-backup-directory</autoBackupDirectory>
+        <lastBackupPath>C:/discarded-backup-last-path</lastBackupPath>
+        <backupCredentialId>discarded-backup-credential</backupCredentialId>
+        <backupGpgKeyId>discarded-backup-gpg-key</backupGpgKeyId>
+        <backupEncryptionType>GPG</backupEncryptionType>
+        <maxBackupCount>11</maxBackupCount>
+        <autoBackupInterval>WEEKLY</autoBackupInterval>
         <sessionJournalPageSchemeId>ocean</sessionJournalPageSchemeId>
         <sessionJournalPageTheme>dark</sessionJournalPageTheme>
         <sessionJournalFontScalePercent>135</sessionJournalFontScalePercent>
@@ -1976,6 +1989,11 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         <sessionJournalClickableLinks>false</sessionJournalClickableLinks>
         <sessionJournalLogFormat>YAML</sessionJournalLogFormat>
         <sessionJournalStoragePath>/fixture/private-journals</sessionJournalStoragePath>
+        <terminalLogKnownFolders>
+            <folder path="/fixture/java-terminal-logs" retentionDays="30" manual="false"/>
+            <folder path="C:\Java logs" retentionDays="0" manual="true"/>
+            <folder path="/fixture/java-terminal-logs" retentionDays="10" manual="true"/>
+        </terminalLogKnownFolders>
         <pdfWatermarkEnabled>true</pdfWatermarkEnabled>
         <pdfWatermarkText>Archiv &amp; Pr&#252;fung</pdfWatermarkText>
         <pdfWatermarkColor>#123ABC</pdfWatermarkColor>
@@ -2083,6 +2101,8 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "session_journal":{"directory":"/fixture/native-journals","clickable_links":true},
         "export_branding":{"footer_text":"Local footer"},
         "paste_warning":"always","quick_select":{"alphabet":"xy"},
+        "sftp_external_editor":"/fixture/current-editor",
+        "job_scheduler_rsync_program":"/fixture/current-rsync",
         "restore_output":{"enabled":false,"lines":900},
         "startup":{"remember_geometry":true,"fixed":{"height":820}},
         "snippet_analysis_auto_diagram":true,
@@ -2093,15 +2113,23 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "snippet_analysis_panel":{"width":777},
         "snippet_hardening":{"classic":[]},
         "legacy_editor_font":{"name":"Preserved","weight":500}}"#;
+    let mut initial: serde_json::Value = serde_json::from_slice(initial).unwrap();
+    let local_editor = local.0.join("current-editor.exe");
+    let local_rsync = local.0.join("current-rsync.exe");
+    initial["sftp_external_editor"] = serde_json::json!(local_editor);
+    initial["job_scheduler_rsync_program"] = serde_json::json!(local_rsync);
     directory
-        .publish_copy(data::WINDOW_SETTINGS, initial)
+        .publish_copy(
+            data::WINDOW_SETTINGS,
+            &serde_json::to_vec(&initial).unwrap(),
+        )
         .unwrap();
     let installed_path = local.0.join(data::WINDOW_SETTINGS);
     let inspect = || {
         super::super::inspect_java_password(&path, &Secret::new("archive-password".into())).unwrap()
     };
     let preview = inspect();
-    let (_, entries, _) = preview.java_review().unwrap();
+    let (_, entries, omissions) = preview.java_review().unwrap();
     let count = crate::workspace::backup_data::portable_java_preferences(SETTINGS, None)
         .unwrap()
         .count;
@@ -2123,17 +2151,69 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
     assert!(entries.iter().any(|line| {
         line.contains("SFTP conflict default in this backup is Replace regular files")
     }));
+    assert!(omissions.iter().any(|line| {
+        line == "Java SFTP approvals to use a saved sudo password require a fresh review on this device (2)"
+    }));
+    assert!(omissions.iter().any(|line| {
+        line == "Java backup paths and credential or key assignments require selection on this device (4)"
+    }));
+    for note in [
+        "Java terminal logfile folders require selection in Logfile Manager on this device (2)",
+        "Java Session Journal storage folder requires selection on this device.",
+        "Java SFTP external editor requires selection in SFTP settings on this device.",
+        "Java Scheduler rsync executable requires selection on this device.",
+    ] {
+        assert!(omissions.iter().any(|line| line == note), "{note}");
+    }
     assert!(entries.iter().any(|line| {
         line == "Inactive Java session restore preferences for review in Window settings (3)"
     }));
+    assert!(entries.iter().any(|line| {
+        line == "Inactive Java security preferences for review in Global Settings (1)"
+    }));
+    assert!(entries.iter().any(|line| {
+        line == "Java backup encryption mode is OpenPGP. Existing local backup settings take precedence."
+    }));
     let pending: serde_json::Value =
         serde_json::from_slice(&preview.snapshot[data::WINDOW_SETTINGS]).unwrap();
+    assert!(!pending.to_string().contains("sudo-approval"));
+    assert!(!pending.to_string().contains("discarded-backup-"));
+    for path in [
+        "imported-editor",
+        "imported-rsync",
+        "private-journals",
+        "java-terminal-logs",
+        "Java logs",
+    ] {
+        assert!(!pending.to_string().contains(path), "{path}");
+    }
     assert_eq!(pending["java_display_preferences"]["manual_scale"], 210);
+    assert_eq!(
+        pending["java_display_preferences"]["java_security"]["require_master_password"],
+        true
+    );
     assert!(pending.get("remote_sidebar_position").is_none());
     super::super::queue_restore_at(&local.0, preview, RestoreMode::JavaAdditive).unwrap();
     drop(ProfileLease::acquire(&local.0, || false).unwrap());
     let mut active: serde_json::Value =
         serde_json::from_slice(&fs::read(&installed_path).unwrap()).unwrap();
+    assert!(!active.to_string().contains("sudo-approval"));
+    assert!(!active.to_string().contains("discarded-backup-"));
+    assert_eq!(
+        active["sftp_external_editor"],
+        initial["sftp_external_editor"]
+    );
+    assert_eq!(
+        active["job_scheduler_rsync_program"],
+        initial["job_scheduler_rsync_program"]
+    );
+    assert!(!local.0.join("terminal-log-folders.json").exists());
+    assert!(!active.to_string().contains("private-journals"));
+    assert_eq!(active["java_security"]["require_master_password"], true);
+    assert_eq!(
+        active["java_backup_defaults"],
+        json!({"retention": 11, "interval": "weekly", "encryption": "open-pgp"})
+    );
     for (key, value) in [
         ("open_tool_windows_as_tabs", json!(false)),
         ("connection_color_border_enabled", json!(false)),
@@ -2296,6 +2376,75 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
     super::super::queue_restore_at(&local.0, inspect(), RestoreMode::JavaAdditive).unwrap();
     drop(ProfileLease::acquire(&local.0, || false).unwrap());
     assert_eq!(fs::read(installed_path).unwrap(), updated);
+}
+
+#[test]
+fn java_automatic_vault_unlock_requires_a_local_device_credential() {
+    use zip::{AesMode, ZipWriter, write::SimpleFileOptions};
+
+    let source = Scratch::new();
+    let path = source.0.join("java-vault-startup.zip");
+    let mut archive = ZipWriter::new(File::create(&path).unwrap());
+    archive
+        .start_file(
+            "global-settings.xml",
+            SimpleFileOptions::default()
+                .with_aes_encryption_bytes(AesMode::Aes256, b"archive-password"),
+        )
+        .unwrap();
+    archive
+        .write_all(
+            br#"<globalSettings>
+                <requireMasterPasswordOnStartup>true</requireMasterPasswordOnStartup>
+                <skipMasterPasswordPrompt>true</skipMasterPasswordPrompt>
+                <openToolWindowsAsTabs>true</openToolWindowsAsTabs>
+            </globalSettings>"#,
+        )
+        .unwrap();
+    archive.finish().unwrap();
+
+    for existing in [
+        None,
+        Some(br#"{"startup":{"require_master_password":true}}"#.as_slice()),
+    ] {
+        let local = Scratch::new();
+        if let Some(settings) = existing {
+            Directory::open(&local.0, false)
+                .unwrap()
+                .publish_copy(data::WINDOW_SETTINGS, settings)
+                .unwrap();
+        }
+        let inspect = || {
+            super::super::inspect_java_password(&path, &Secret::new("archive-password".into()))
+                .unwrap()
+        };
+        let preview = inspect();
+        let (_, entries, omissions) = preview.java_review().unwrap();
+        assert!(omissions.iter().any(|line| {
+            line == "Java automatic vault unlock requires configuration in Security on this device."
+        }));
+        assert!(
+            !entries
+                .iter()
+                .any(|line| line.contains("Inactive Java security preferences"))
+        );
+        let restore = |preview| {
+            super::super::queue_restore_at(&local.0, preview, RestoreMode::JavaAdditive).unwrap();
+            drop(ProfileLease::acquire(&local.0, || false).unwrap());
+            fs::read(local.0.join(data::WINDOW_SETTINGS)).unwrap()
+        };
+        let bytes = restore(preview);
+        let restored: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(restored["open_tool_windows_as_tabs"], true);
+        assert_eq!(restored.get("java_security"), None);
+        assert_eq!(
+            crate::workspace::Workspace::startup_password_requested(&local.0),
+            existing.is_some()
+        );
+        let vault_path = crate::profile::vault_path_at(&local.0);
+        assert!(!vault_path.with_extension("bin.startup-unlock").exists());
+        assert_eq!(restore(inspect()), bytes);
+    }
 }
 
 #[test]

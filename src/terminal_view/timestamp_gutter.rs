@@ -425,6 +425,7 @@ mod tests {
                 typeahead_enabled: false,
                 owner,
                 plain_text_links: false,
+                file_links: None,
                 selection: None,
                 projected: None,
                 search: None,

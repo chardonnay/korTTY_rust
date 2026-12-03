@@ -362,7 +362,9 @@ pub struct ScreenSnapshot {
     dec_mode: DecMode,
     text_encoding: Option<TextEncoding>,
     application_cursor_keys: bool,
+    alt_sends_escape: bool,
     keypad_mode: KeypadMode,
+    backarrow_sends_bs: bool,
     mouse: MouseState,
     newline_mode: bool,
 }
@@ -454,8 +456,12 @@ impl ScreenSnapshot {
 
     /// Encodes a DEC key using the session's current conformance level and C1 mode.
     pub fn encode_dec_key(&self, key: TerminalKey) -> Option<Vec<u8>> {
-        self.dec_mode
-            .encode_key(key, self.application_cursor_keys, self.newline_mode)
+        self.dec_mode.encode_key(
+            key,
+            self.application_cursor_keys,
+            self.newline_mode,
+            self.backarrow_byte(),
+        )
     }
 
     /// Encodes a key according to the active profile and keypad modes.
@@ -492,8 +498,9 @@ impl ScreenSnapshot {
             if self.profile == TerminalProfile::Xterm || self.dec_mode.level != 0 {
                 // Shift and Control leave the DECKPAM/DECKPNM binding intact.
                 let prefix = self.keypad_mode.sequence_prefix();
-                let mut bytes = Vec::with_capacity(3 + usize::from(modifiers.alt));
-                if modifiers.alt {
+                let alt_prefix = modifiers.alt && self.alt_sends_escape;
+                let mut bytes = Vec::with_capacity(3 + usize::from(alt_prefix));
+                if alt_prefix {
                     bytes.push(0x1b);
                 }
                 self.dec_mode
@@ -725,27 +732,26 @@ impl Terminal {
         if (columns, rows) == (self.model.columns, self.model.rows) {
             return;
         }
-        let top = self.model.scroll_top;
-        // The reference keeps the bottom margin's distance from the bottom row.
-        let bottom = (rows + self.model.scroll_bottom)
-            .checked_sub(self.model.rows)
-            .filter(|&bottom| bottom >= top);
         let preserve_text = matches!(
             self.input,
             Input::Xterm(_) | Input::Petscii(_) | Input::Wyse(_) | Input::Tvi(_)
         );
-        self.model.resize(columns, rows, preserve_text);
-        match &mut self.input {
-            _ if preserve_text && let Some(bottom) = bottom => {
-                self.model.scroll_top = top;
-                self.model.scroll_bottom = bottom;
-            }
-            Input::Hp(input) => {
-                input.cancel_transfer();
-                input.apply_memory_lock(&mut self.model);
-            }
-            _ => {}
+        self.model
+            .resize_with_vertical_region(columns, rows, preserve_text);
+        if let Input::Hp(input) = &mut self.input {
+            input.cancel_transfer();
+            input.apply_memory_lock(&mut self.model);
         }
+    }
+
+    /// Enables ANSI host resize requests within the owning pane's measured grid.
+    pub fn set_remote_resize_limit(&mut self, columns: u16, rows: u16) {
+        self.model.remote_resize_limit = Some(dimensions(columns, rows));
+    }
+
+    /// Returns the last grid change requested by the host since it was polled.
+    pub fn take_remote_resize(&mut self) -> Option<(u16, u16)> {
+        self.model.remote_resize.take()
     }
 
     /// Sets the measured character cell and text area dimensions in physical pixels.
@@ -933,7 +939,9 @@ impl Terminal {
             dec_mode: model.dec_mode,
             text_encoding: model.text_encoding,
             application_cursor_keys: model.application_cursor_keys,
+            alt_sends_escape: model.alt_sends_escape,
             keypad_mode: model.keypad_mode,
+            backarrow_sends_bs: model.backarrow_sends_bs,
             mouse: model.mouse,
             newline_mode: model.newline_mode,
         }
@@ -1255,7 +1263,9 @@ struct Model {
     cursor_shape: Option<CursorShape>,
     cursor_blinking: Option<bool>,
     application_cursor_keys: bool,
+    alt_sends_escape: bool,
     keypad_mode: KeypadMode,
+    backarrow_sends_bs: bool,
     mouse: MouseState,
     bracketed_paste: bool,
     tabs: Vec<bool>,
@@ -1265,6 +1275,9 @@ struct Model {
     single_shift: Option<usize>,
     last_printed: Option<char>,
     first_csi_parameter: Option<usize>,
+    csi_size_operands: [Option<usize>; 2],
+    remote_resize_limit: Option<(usize, usize)>,
+    remote_resize: Option<(u16, u16)>,
     title: String,
     title_stack: VecDeque<String>,
     responses: Vec<u8>,
@@ -1330,7 +1343,9 @@ impl Model {
             cursor_shape: None,
             cursor_blinking: None,
             application_cursor_keys: false,
+            alt_sends_escape: true,
             keypad_mode: KeypadMode::ProfileDefault,
+            backarrow_sends_bs: false,
             mouse: MouseState::default(),
             bracketed_paste: false,
             tabs: (0..columns).map(is_default_tab).collect(),
@@ -1340,6 +1355,9 @@ impl Model {
             single_shift: None,
             last_printed: None,
             first_csi_parameter: None,
+            csi_size_operands: [None; 2],
+            remote_resize_limit: None,
+            remote_resize: None,
             title: String::new(),
             title_stack: VecDeque::new(),
             responses: Vec::new(),
@@ -1379,6 +1397,39 @@ impl Model {
             &mut self.alternate
         } else {
             &mut self.primary
+        }
+    }
+
+    fn resize_with_vertical_region(&mut self, columns: usize, rows: usize, preserve_content: bool) {
+        let top = self.scroll_top;
+        // The reference keeps the bottom margin's distance from the bottom row.
+        let bottom = (rows + self.scroll_bottom)
+            .checked_sub(self.rows)
+            .filter(|&bottom| bottom >= top);
+        self.resize(columns, rows, preserve_content);
+        if preserve_content && let Some(bottom) = bottom {
+            self.scroll_top = top;
+            self.scroll_bottom = bottom;
+        }
+    }
+
+    fn resize_from_host(&mut self, columns: u16, rows: u16) {
+        let Some((max_columns, max_rows)) = self.remote_resize_limit else {
+            return;
+        };
+        let requested_size = |value, current, minimum: usize, maximum| {
+            let size = if value == 0 {
+                current
+            } else {
+                usize::from(value)
+            };
+            size.clamp(minimum.min(maximum), maximum)
+        };
+        let columns = requested_size(columns, self.columns, 5, max_columns);
+        let rows = requested_size(rows, self.rows, 2, max_rows);
+        if (columns, rows) != (self.columns, self.rows) {
+            self.resize_with_vertical_region(columns, rows, true);
+            self.remote_resize = Some((columns as u16, rows as u16));
         }
     }
 
@@ -1851,7 +1902,9 @@ impl Model {
                     KeypadMode::Numeric
                 };
             }
+            67 if self.supports_backarrow_mode() => self.backarrow_sends_bs = enabled,
             69 if self.dec_mode.level >= 4 => self.set_horizontal_margins(enabled),
+            1039 => self.alt_sends_escape = enabled,
             1048 if enabled => self.save_cursor(),
             1048 => self.restore_cursor(),
             2004 => self.bracketed_paste = enabled,
@@ -1878,7 +1931,9 @@ impl Model {
                     (true, 42) if self.dec_mode.level >= 2 => Some(self.national_mode),
                     (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
                     (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
+                    (true, 67) if self.supports_backarrow_mode() => Some(self.backarrow_sends_bs),
                     (true, 69) if self.dec_mode.level >= 4 => Some(self.horizontal_margins),
+                    (true, 1039) => Some(self.alt_sends_escape),
                     (true, 2004) => Some(self.bracketed_paste),
                     _ => None,
                 };
@@ -1953,9 +2008,11 @@ impl Model {
         self.journal_boundary();
         let mut reset = Self::new(self.columns, self.rows, self.profile);
         reset.text_encoding = self.text_encoding;
+        reset.alt_sends_escape = self.alt_sends_escape;
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
+            reset.backarrow_sends_bs = self.backarrow_sends_bs;
         }
         reset.primary.scrollback_config = self.primary.scrollback_config;
         reset.title = std::mem::take(&mut self.title);
@@ -1968,6 +2025,8 @@ impl Model {
         reset.prompt_serial = self.prompt_serial;
         reset.command_timing = self.command_timing.after_reset();
         reset.pixel_metrics = self.pixel_metrics;
+        reset.remote_resize_limit = self.remote_resize_limit;
+        reset.remote_resize = self.remote_resize;
         reset.display_foreground = self.display_foreground;
         reset.display_background = self.display_background;
         reset.display_cursor = self.display_cursor;
@@ -2109,6 +2168,7 @@ impl Perform for Model {
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
         let first_parameter_index = self.first_csi_parameter.take();
+        let size_operands = std::mem::take(&mut self.csi_size_operands);
         if ignore {
             return;
         }
@@ -2351,6 +2411,16 @@ impl Perform for Model {
                 });
                 self.cursor_blinking = Some(first == 0 || first % 2 == 1);
             }
+            ([], 't')
+                if first_numeric() == Some(8) && params.iter().all(|value| value.len() == 1) =>
+            {
+                let [rows, columns] = size_operands.map(|index| {
+                    index
+                        .and_then(|index| params.iter().nth(index))
+                        .map_or(0, |value| value[0])
+                });
+                self.resize_from_host(columns, rows);
+            }
             ([], 't') if let Some(request @ (14 | 16)) = first_numeric() => {
                 let (code, (width, height)) = if request == 14 {
                     (4, self.pixel_metrics.area)
@@ -2388,6 +2458,13 @@ impl Model {
 
     fn is_dec_profile(&self) -> bool {
         DecMode::for_profile(self.profile).level >= 2
+    }
+
+    fn supports_backarrow_mode(&self) -> bool {
+        matches!(
+            self.profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt420 | TerminalProfile::Vt520
+        )
     }
 
     fn uses_dec_bytes(&self) -> bool {

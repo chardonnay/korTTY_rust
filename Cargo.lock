@@ -3163,6 +3163,7 @@ dependencies = [
  "toml_edit",
  "ttf-parser",
  "unicode-normalization",
+ "unicode-segmentation",
  "ureq",
  "url",
  "vte",
@@ -3248,6 +3249,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.3",
+ "serde_json",
  "sha2 0.10.9",
  "tar",
  "toml_edit",
@@ -3263,6 +3265,8 @@ dependencies = [
  "libc",
  "mio",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "windows-sys 0.61.2",
 ]
 

@@ -1,9 +1,10 @@
 use std::fmt;
 
-use iced::widget::{Responsive, button, container, pick_list, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use iced::font::Weight;
+use iced::widget::{Responsive, button, container, pick_list, row, rule, scrollable, stack, text};
+use iced::{Alignment, Color, Element, Length, Theme};
 
-use crate::workspace::dialog_design::{TAB_LABEL_SIZE, tab_label, tab_label_width};
+use crate::workspace::dialog_design::{TAB_LABEL_SIZE, tab_label};
 
 use super::{Desktop, Dialog, Message, Section, dialog_design};
 
@@ -31,28 +32,37 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
     let id = dialog.id;
     let conflicts = dialog.draft.preferences.key_bindings.conflicts().len();
     let conflict_label = (conflicts != 0).then(|| conflicts.to_string());
+    let font = dialog_design::ui_font(Weight::Normal);
 
     Responsive::new(move |size| {
         let tabs = Section::ALL.into_iter().fold(row![], |row, section| {
-            let mut label = row![tab_label(section.label())];
+            let mut label = row![tab_label(section.label()).font(font)];
             if section == Section::Keyboard
                 && let Some(conflicts) = &conflict_label
             {
                 label = label
                     .spacing(CONFLICT_SPACING)
-                    .push(tab_label(conflicts.clone()).style(text::danger));
+                    .push(tab_label(conflicts.clone()).font(font).style(text::danger));
             }
             let selected = dialog.section == section;
-            let tab = container(
-                button(label)
-                    .padding([8, TAB_HORIZONTAL_PADDING])
-                    .style(move |theme, status| dialog_design::tab(theme, status, selected))
-                    .on_press(Desktop::Settings(Message::Section(id, section))),
-            );
+            let tab = button(label)
+                .padding([8, TAB_HORIZONTAL_PADDING])
+                .style(move |theme, status| dialog_design::tab(theme, status, selected))
+                .on_press(Desktop::Settings(Message::Section(id, section)));
             row.push(if selected {
-                tab.id(dialog.selected_tab.clone())
+                let marker = rule::horizontal(2).style(|theme: &Theme| {
+                    let mut style = rule::default(theme);
+                    style.color = if dialog_design::is_primer_light(theme) {
+                        theme.palette().primary
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    style
+                });
+                container(stack![tab, container(marker).align_bottom(Length::Fill)])
+                    .id(dialog.selected_tab.clone())
             } else {
-                tab
+                container(tab)
             })
         });
         let tabs = scrollable(tabs)
@@ -60,6 +70,23 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
             .direction(scrollable::Direction::Horizontal(
                 scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
+            .style(|theme, status| {
+                let mut style = scrollable::default(theme, status);
+                if matches!(
+                    status,
+                    scrollable::Status::Active { .. }
+                        | scrollable::Status::Hovered {
+                            is_horizontal_scrollbar_hovered: false,
+                            ..
+                        }
+                ) {
+                    style.horizontal_rail.background = None;
+                    style.horizontal_rail.border.color = Color::TRANSPARENT;
+                    style.horizontal_rail.scroller.background = Color::TRANSPARENT.into();
+                    style.horizontal_rail.scroller.border.color = Color::TRANSPARENT;
+                }
+                style
+            })
             .width(Length::Fill);
 
         let bar = row![tabs].align_y(Alignment::Center);
@@ -76,6 +103,8 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         })
         .show_value(false)
         .keyboard_navigation(dialog.tab_menu.clone())
+        .font(font)
+        .style(dialog_design::form_select)
         .width(34)
         .menu_width(MENU_WIDTH)
         .text_size(TAB_LABEL_SIZE)
@@ -87,20 +116,19 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
 }
 
 fn total_width(conflicts: Option<&str>) -> f32 {
+    let font = dialog_design::ui_font(Weight::Normal);
+    let measure = |label: &str| dialog_design::label_width(label, font);
     let tabs = Section::ALL
         .iter()
-        .map(|section| tab_label_width(section.label()) + 2.0 * f32::from(TAB_HORIZONTAL_PADDING))
+        .map(|section| measure(section.label()) + 2.0 * f32::from(TAB_HORIZONTAL_PADDING))
         .sum::<f32>();
-    tabs + conflicts.map_or(0.0, |label| tab_label_width(label) + CONFLICT_SPACING)
+    tabs + conflicts.map_or(0.0, |label| measure(label) + CONFLICT_SPACING)
 }
 
 #[cfg(test)]
 mod tests {
     use iced::advanced::text as layout_text;
-    use iced::advanced::{
-        clipboard,
-        widget::operation::{Operation, Outcome, focusable},
-    };
+    use iced::advanced::{clipboard, widget::operation::focusable};
     use iced::keyboard::{
         self, Key, Location, Modifiers,
         key::{self, Named},
@@ -127,16 +155,7 @@ mod tests {
                 Cache::default(),
                 &mut renderer,
             );
-            interface.operate(
-                &renderer,
-                &mut focusable::focus(dialog.search_input.clone()),
-            );
-            let mut next = focusable::focus_next();
-            interface.operate(&renderer, &mut next);
-            let Outcome::Chain(mut next) = next.finish() else {
-                panic!("expected a focusable section menu");
-            };
-            interface.operate(&renderer, next.as_mut());
+            interface.operate(&renderer, &mut focusable::focus(dialog.tab_menu.clone()));
 
             let mut messages = Vec::new();
             let mut press = |named, modifiers, messages: &mut Vec<_>| {

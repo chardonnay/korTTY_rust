@@ -7,7 +7,7 @@ use iced::{Alignment, Color, Element, Length, Task, border};
 use iced_runtime::accessibility::{AccessibleNode, NodeId, Role};
 use iced_runtime::{Action, task};
 
-use crate::connection_store::TabColor;
+use crate::connection_store::{ANSI_NAMES, TabColor};
 use crate::terminal_theme::Rgb;
 use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
 use crate::workspace::native_popup;
@@ -29,19 +29,180 @@ pub(crate) enum Target {
     Foreground,
     Background,
     Tab,
+    Watermark,
+    EditorCursor,
+    SnippetForeground,
+    SnippetBackground,
+    SnippetCursor,
+    Terminal(TerminalColor),
+    Theme(ThemeColor),
+}
+
+const TARGET_COUNT: usize = 8 + TerminalColor::COUNT + ThemeColor::ALL.len();
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ThemeColor {
+    Text,
+    Background,
+    Cursor,
+    AgentBackground,
+    AgentBorder,
+    AgentText,
+    AgentMutedText,
+    AgentAccent,
+    AgentError,
+}
+
+impl ThemeColor {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Text,
+        Self::Background,
+        Self::Cursor,
+        Self::AgentBackground,
+        Self::AgentBorder,
+        Self::AgentText,
+        Self::AgentMutedText,
+        Self::AgentAccent,
+        Self::AgentError,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text Color",
+            Self::Background => "Background",
+            Self::Cursor => "Cursor",
+            Self::AgentBackground => "Agent background",
+            Self::AgentBorder => "Agent border",
+            Self::AgentText => "Agent text",
+            Self::AgentMutedText => "Agent muted text",
+            Self::AgentAccent => "Agent accent",
+            Self::AgentError => "Agent error/cancel",
+        }
+    }
+
+    pub(crate) fn agent_index(self) -> Option<usize> {
+        (self as usize).checked_sub(Self::AgentBackground as usize)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AnsiSlot(u8);
+
+impl AnsiSlot {
+    const COUNT: usize = ANSI_NAMES.len();
+
+    pub(crate) fn new(index: u8) -> Option<Self> {
+        (usize::from(index) < Self::COUNT).then_some(Self(index))
+    }
+
+    pub(crate) fn index(self) -> u8 {
+        self.0
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        ANSI_NAMES[usize::from(self.0)]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TerminalColor {
+    Foreground,
+    Background,
+    Cursor,
+    Selection,
+    Ansi(AnsiSlot),
+}
+
+impl TerminalColor {
+    pub(crate) const COUNT: usize = 4 + AnsiSlot::COUNT;
+
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Foreground => 0,
+            Self::Background => 1,
+            Self::Cursor => 2,
+            Self::Selection => 3,
+            Self::Ansi(slot) => 4 + usize::from(slot.index()),
+        }
+    }
+
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Foreground),
+            1 => Some(Self::Background),
+            2 => Some(Self::Cursor),
+            3 => Some(Self::Selection),
+            _ => AnsiSlot::new(u8::try_from(index - 4).ok()?).map(Self::Ansi),
+        }
+    }
 }
 
 impl Target {
+    pub(super) fn index(self) -> usize {
+        match self {
+            Self::Foreground => 0,
+            Self::Background => 1,
+            Self::Tab => 2,
+            Self::Watermark => 3,
+            Self::EditorCursor => 4,
+            Self::SnippetForeground => 5,
+            Self::SnippetBackground => 6,
+            Self::SnippetCursor => 7,
+            Self::Terminal(channel) => 8 + channel.index(),
+            Self::Theme(channel) => 8 + TerminalColor::COUNT + channel as usize,
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Foreground => "Text color",
             Self::Background => "Background color",
             Self::Tab => "Tab color",
+            Self::Watermark => "Watermark color",
+            Self::EditorCursor | Self::SnippetCursor | Self::Terminal(TerminalColor::Cursor) => {
+                "Cursor color"
+            }
+            Self::SnippetForeground | Self::Terminal(TerminalColor::Foreground) => {
+                "Foreground color"
+            }
+            Self::SnippetBackground | Self::Terminal(TerminalColor::Background) => {
+                "Background color"
+            }
+            Self::Terminal(TerminalColor::Selection) => "Selection color",
+            Self::Terminal(TerminalColor::Ansi(slot)) => slot.label(),
+            Self::Theme(channel) => channel.label(),
         }
     }
 
     fn trigger_node(self) -> u64 {
-        325 + self as u64
+        325 + self.index() as u64
+    }
+
+    pub(crate) fn can_inherit(self) -> bool {
+        matches!(
+            self,
+            Self::Foreground
+                | Self::Background
+                | Self::SnippetForeground
+                | Self::SnippetBackground
+                | Self::SnippetCursor
+        ) || matches!(self, Self::Theme(channel) if channel.agent_index().is_some())
+    }
+
+    pub(super) fn allows_opacity(self) -> bool {
+        matches!(self, Self::Foreground | Self::Background | Self::Tab)
+    }
+
+    fn scrolls(self) -> bool {
+        matches!(
+            self,
+            Self::EditorCursor
+                | Self::SnippetForeground
+                | Self::SnippetBackground
+                | Self::SnippetCursor
+                | Self::Terminal(_)
+                | Self::Theme(_)
+        )
     }
 }
 
@@ -72,12 +233,13 @@ impl Draft {
     }
 }
 
-pub(super) struct Picker {
+pub(crate) struct Picker {
     open: Option<Draft>,
-    triggers: [Id; 3],
+    triggers: [Id; TARGET_COUNT],
     panel: Id,
+    scroll: Id,
     custom: Id,
-    saved: [Vec<Rgb>; 3],
+    saved: [Vec<Rgb>; TARGET_COUNT],
 }
 
 impl Default for Picker {
@@ -86,34 +248,45 @@ impl Default for Picker {
             open: None,
             triggers: std::array::from_fn(|_| Id::unique()),
             panel: Id::unique(),
+            scroll: Id::unique(),
             custom: Id::unique(),
-            saved: [
-                Vec::new(),
-                Vec::new(),
-                TabColor::PRESETS.map(|(color, _)| color.rgb()).into(),
-            ],
+            saved: std::array::from_fn(|index| {
+                if index == Target::Tab.index() {
+                    TabColor::PRESETS.map(|(color, _)| color.rgb()).into()
+                } else {
+                    Vec::new()
+                }
+            }),
         }
     }
 }
 
 impl Picker {
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.open = None;
     }
 
-    pub(super) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(crate) fn active_target(&self) -> Option<Target> {
+        self.open.as_ref().map(|draft| draft.target)
+    }
+
+    pub(crate) fn update(&mut self, edit: Edit) -> Option<(Target, Option<Rgb>)> {
         match edit {
             Edit::Open(target, current) => {
                 self.open = Some(Draft::new(
                     target,
                     current,
-                    self.saved[target as usize].len(),
+                    self.saved[target.index()].len(),
                 ));
             }
             Edit::Close => self.close(),
             Edit::Select(color) => {
                 let draft = self.open.take()?;
-                if draft.target != Target::Tab || color.is_some() {
+                if draft.target.can_inherit() || color.is_some() {
                     return Some((draft.target, color));
                 }
             }
@@ -122,36 +295,40 @@ impl Picker {
         None
     }
 
-    pub(super) fn begin_custom(&mut self) -> Option<(Target, Option<Rgb>)> {
+    pub(crate) fn begin_custom(&mut self) -> Option<(Target, Option<Rgb>)> {
         let draft = self.open.take()?;
         Some((draft.target, draft.current))
     }
 
-    pub(super) fn save_custom(&mut self, target: Target, color: Rgb) {
-        let colors = &mut self.saved[target as usize];
+    pub(crate) fn save_custom(&mut self, target: Target, color: Rgb) {
+        let colors = &mut self.saved[target.index()];
         if !colors.contains(&color) {
             colors.push(color);
         }
     }
 
-    pub(super) fn focus_trigger<Message>(&self, target: Target) -> Task<Message> {
+    pub(crate) fn focus_trigger<Message>(&self, target: Target) -> Task<Message> {
         task::effect(Action::widget(focusable::focus(
-            self.triggers[target as usize].clone(),
+            self.triggers[target.index()].clone(),
         )))
     }
 
-    pub(super) fn focus<Message>(&self, edit: &Edit) -> Task<Message> {
+    pub(crate) fn focus<Message: 'static>(&self, edit: &Edit) -> Task<Message> {
         let operation = match edit {
-            Edit::Open(..) => {
-                return task::effect(Action::widget(focusable::focus(self.custom.clone())));
+            Edit::Open(target, _) => {
+                let focus = task::effect(Action::widget(focusable::focus(self.custom.clone())));
+                return self.reveal_palette_focus(*target, focus);
             }
-            Edit::Focus(backward) if self.open.is_some() => {
+            Edit::Focus(backward) => {
+                let Some(draft) = self.open.as_ref() else {
+                    return Task::none();
+                };
                 let advance = if *backward {
                     Action::widget(scope(self.panel.clone(), focusable::focus_previous()))
                 } else {
                     Action::widget(scope(self.panel.clone(), focusable::focus_next()))
                 };
-                return task::effect(advance);
+                return self.reveal_palette_focus(draft.target, task::effect(advance));
             }
             Edit::Close | Edit::Select(_) => self.open.as_ref(),
             _ => None,
@@ -159,13 +336,46 @@ impl Picker {
         operation.map_or_else(Task::none, |draft| self.focus_trigger(draft.target))
     }
 
-    pub(super) fn view(
+    fn reveal_palette_focus<Message: 'static>(
+        &self,
+        target: Target,
+        focus: Task<Message>,
+    ) -> Task<Message> {
+        if target.scrolls() {
+            focus.chain(dialog_design::scroll::reveal_focused(
+                self.panel.clone(),
+                self.scroll.clone(),
+            ))
+        } else {
+            focus
+        }
+    }
+
+    pub(crate) fn view(
         &self,
         target: Target,
         color: Option<Rgb>,
         enabled: bool,
     ) -> Element<'_, Edit> {
-        let current = color.map_or_else(|| "Inherit".to_owned(), |color| color.to_string());
+        self.view_with_inheritance(target, color, None, enabled)
+    }
+
+    pub(crate) fn view_with_inheritance(
+        &self,
+        target: Target,
+        color: Option<Rgb>,
+        inherited: Option<Rgb>,
+        enabled: bool,
+    ) -> Element<'_, Edit> {
+        let swatch = color.or(inherited);
+        let theme_color = matches!(target, Target::Theme(_));
+        let displayed = if theme_color { swatch } else { color };
+        let current = match displayed {
+            None => "Inherit".to_owned(),
+            Some(color) if theme_color && color == Rgb::from_hex(0xFFFFFF) => "White".to_owned(),
+            Some(color) => color.to_string(),
+        };
+        let compact = matches!(target, Target::Terminal(TerminalColor::Ansi(_)));
         let palette = self
             .open
             .as_ref()
@@ -173,32 +383,62 @@ impl Picker {
         let press = enabled.then_some(if palette.is_some() {
             Edit::Close
         } else {
-            Edit::Open(target, color)
+            Edit::Open(target, swatch)
         });
         let mut node = accessibility::named(Role::ComboBox, target.label());
         node.set_value(&current);
         node.set_expanded(palette.is_some());
+        let value = text(current).size(13).width(Length::Fill);
+        let value = if theme_color {
+            value.font(dialog_design::ui_font(iced::font::Weight::Normal))
+        } else {
+            value
+        };
         let trigger = accessibility::keyboard_press(
             button(
                 row![
-                    color.map(|color| swatch_with_state(color, enabled)),
-                    text(current).size(13).width(Length::Fill),
+                    swatch.map(|color| swatch_with_state(color, enabled)),
+                    (!compact).then_some(value),
                     text("▾").size(13),
                 ]
-                .spacing(6)
+                .spacing(if compact { 3 } else { 6 })
                 .align_y(Alignment::Center),
             )
-            .padding([5, 8])
-            .width(122)
-            .style(dialog_design::secondary_button)
+            .padding(if compact { [5, 4] } else { [5, 8] })
+            .width(if compact {
+                40
+            } else if theme_color {
+                142
+            } else if target.scrolls() {
+                150
+            } else {
+                122
+            })
+            .style(move |theme, status| {
+                if theme_color {
+                    dialog_design::form_button(theme, status)
+                } else {
+                    dialog_design::secondary_button(theme, status)
+                }
+            })
             .on_press_maybe(press.clone())
             .into(),
             target.trigger_node(),
             node,
-            self.triggers[target as usize].clone(),
+            self.triggers[target.index()].clone(),
             press,
             true,
         );
+        let trigger = if compact && palette.is_none() {
+            tooltip(
+                trigger,
+                text(target.label()).size(12),
+                tooltip::Position::Bottom,
+            )
+            .into()
+        } else {
+            trigger
+        };
         let contents = palette.map(|draft| self.palette(draft, color));
         native_popup::popover_with_keyboard(trigger, contents, Edit::Close, |key, modifiers| {
             (*key == Key::Named(Named::Tab) && (modifiers - Modifiers::SHIFT).is_empty())
@@ -218,7 +458,7 @@ impl Picker {
             .map(|value| row(HUES.map(|hue| mix(hue, 255, value)).map(&mut swatch)).spacing(2));
         let shades =
             SHADES.map(|value| row(HUES.map(|hue| mix(hue, 0, value)).map(&mut swatch)).spacing(2));
-        let saved = &self.saved[draft.target as usize];
+        let saved = &self.saved[draft.target.index()];
         let saved = (!saved.is_empty()).then(|| {
             column![
                 text("Custom colors").size(12),
@@ -249,7 +489,7 @@ impl Picker {
                     self.custom.clone(),
                     draft.node
                 ),
-                (draft.target != Target::Tab).then(|| action(
+                draft.target.can_inherit().then(|| action(
                     "Inherit",
                     Edit::Select(None),
                     draft.node.0 + 2,
@@ -261,9 +501,14 @@ impl Picker {
             .align_y(Alignment::Center),
         ]
         .spacing(6);
+        let (panel, width) = if draft.target.scrolls() {
+            (scrollable(panel).id(self.scroll.clone()).into(), 278)
+        } else {
+            (Element::from(panel), 268)
+        };
         let content = container(panel)
             .id(self.panel.clone())
-            .width(268)
+            .width(width)
             .padding(8)
             .style(|theme| {
                 dialog_design::sidebar(theme)

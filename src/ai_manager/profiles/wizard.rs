@@ -389,7 +389,7 @@ impl Editor {
                 })
                     .size(13),
                 reveal.button(Setting::WizardTest, button(if profile.is_cli() { "Run fixed CLI test" } else { "Test connection" })
-                    .style(button::secondary), editable.then_some(Message::Test)),
+                    .style(button::secondary), (editable && !self.testing_profile()).then_some(Message::Test)),
             ]
             .spacing(8)
             .into(),
@@ -423,6 +423,9 @@ impl Editor {
             column![
                 text("AI profile setup wizard").size(22),
                 text(wizard.step.title()).size(16),
+                (wizard.step == Step::Test)
+                    .then(|| self.test_result_view())
+                    .flatten(),
                 form_lock.map(|notice| text(notice).size(13)),
                 self.status.as_deref().map(|status| text(status).size(13)),
             ]

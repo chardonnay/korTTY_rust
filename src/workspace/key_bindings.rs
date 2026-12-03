@@ -13,7 +13,7 @@ mod editor;
 pub(in crate::workspace) mod java;
 mod snippet_completion;
 pub use editor::Edit;
-pub(super) use editor::Editor;
+pub(super) use editor::{Editor, TableLayout};
 pub(crate) use snippet_completion::SnippetCompletionChord;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]

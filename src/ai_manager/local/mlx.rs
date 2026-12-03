@@ -34,6 +34,7 @@ pub(crate) enum Action {
     NeverUnload(bool),
     Refresh,
     ReviewRuntime,
+    CheckStable,
     CheckOnline,
     SelectOnline(online::Choice),
     ReviewOnline,
@@ -56,13 +57,18 @@ impl Action {
     fn online_download(&self) -> bool {
         matches!(
             self,
-            Self::CheckOnline | Self::SelectOnline(_) | Self::ReviewOnline | Self::ConfirmOnline(_)
+            Self::CheckStable
+                | Self::CheckOnline
+                | Self::SelectOnline(_)
+                | Self::ReviewOnline
+                | Self::ConfirmOnline(_)
         )
     }
 
     pub(super) fn requires_ai(&self, state: &State) -> bool {
         match self {
             Self::ReviewRuntime
+            | Self::CheckStable
             | Self::CheckOnline
             | Self::ReviewOnline
             | Self::ConfirmOnline(_)
@@ -112,7 +118,7 @@ impl Review {
 #[derive(Clone)]
 pub(crate) enum ResultValue {
     Runtime(Arc<mlx_runtime::Review>),
-    OnlineCatalog(Arc<online::Catalog>),
+    OnlineCatalog(Arc<online::Catalog>, bool),
     OnlineInstalled(online::InstallOutcome),
     Unpinned(InstallationState),
     Catalog(Arc<mlx_runtime::CatalogReview>),
@@ -133,6 +139,7 @@ type Choice = mlx_models::Model;
 #[derive(Default)]
 pub(super) struct State {
     paths: [String; 3],
+    pub(super) offline_runtime_open: bool,
     source: String,
     name: String,
     idle: String,
@@ -145,7 +152,7 @@ pub(super) struct State {
     inventory_selected: BTreeSet<String>,
     row_statuses: BTreeMap<String, runtime_package::ModelStatus>,
     detached: bool,
-    runtime: InstallationState,
+    pub(super) runtime: InstallationState,
     online: Option<Arc<online::Catalog>>,
     online_choice: Option<online::Choice>,
     next_online_review: u64,
@@ -277,16 +284,6 @@ impl State {
         }
     }
 
-    pub(super) fn runtime_summary(&self) -> Option<(&str, &str)> {
-        mlx_runtime::supported().then(|| match self.runtime.active_installation_id() {
-            Some(version) if self.runtime.pending_first_launch() => {
-                (version, "First launch pending")
-            }
-            Some(version) => (version, "Installed"),
-            None => ("—", "Not installed"),
-        })
-    }
-
     fn choice(&self) -> Option<&Choice> {
         self.choices
             .iter()
@@ -368,6 +365,18 @@ impl State {
         matches!(self.review, Some(Review::RemoveRuntime(_)))
     }
 
+    pub(super) fn runtime_review_open(&self) -> bool {
+        matches!(
+            self.review,
+            Some(
+                Review::Runtime(_)
+                    | Review::Catalog(_)
+                    | Review::OnlineRuntime { .. }
+                    | Review::RemoveRuntime(_)
+            )
+        )
+    }
+
     pub(super) fn discard_runtime_removal(&mut self) {
         if self.runtime_removal_open() {
             self.review = None;
@@ -380,10 +389,12 @@ impl State {
                 self.review = Some(Review::Runtime(review));
                 "Review the signed MLX runtime before installing it.".into()
             }
-            ResultValue::OnlineCatalog(catalog) => {
+            ResultValue::OnlineCatalog(catalog, stable) => {
                 self.online_choice = catalog.choices().first().cloned();
                 self.online = Some(catalog);
-                if self.online_choice.is_some() {
+                if stable && self.review_online() {
+                    "Review the stable signed MLX release before installing it.".into()
+                } else if self.online_choice.is_some() {
                     "Select a signed MLX release to review its download.".into()
                 } else {
                     "The signed stable MLX catalog has no compatible package.".into()
@@ -621,12 +632,27 @@ impl State {
         ))
     }
 
+    fn review_online(&mut self) -> bool {
+        if let Some((catalog, choice)) = self.online.as_ref().zip(self.online_choice.as_ref())
+            && catalog.choices().contains(choice)
+        {
+            self.next_online_review = self.next_online_review.wrapping_add(1);
+            self.review = Some(Review::OnlineRuntime {
+                ticket: self.next_online_review,
+                catalog: Arc::clone(catalog),
+                choice: choice.clone(),
+            });
+            return true;
+        }
+        false
+    }
+
     pub(super) fn view(
         &self,
         can_edit: bool,
         ai_allowed: bool,
-        can_review_runtime_removal: bool,
         runtime_downloads_allowed: bool,
+        runtime_panel: bool,
         reveal: &Reveal,
     ) -> Option<Element<'_, Message>> {
         use MlxSetting as Target;
@@ -657,86 +683,10 @@ impl State {
                 enabled.then_some(Message::Mlx(action)),
             )
         };
-        let selected = self.choice();
-        Some(column![
-            text("Managed Apple MLX").size(18),
-            text("Install a signed runtime and import a local safetensors directory. MLX profiles serve text requests on this computer.").size(13),
-            text(self.runtime.active_installation_id().map(|id| {
-                if self.runtime.pending_first_launch() {
-                    format!("Installed MLX runtime · {id} · Pending first launch")
-                } else {
-                    format!("Active MLX runtime · {id}")
-                }
-            }).unwrap_or_else(|| "No active MLX runtime reported. Use Refresh MLX to check.".into())).size(13),
-            self.runtime.pinned_runtime_id().map(|pin| row![
-                text(if self.runtime.active_runtime_id() == Some(pin) {
-                    format!("Pinned MLX release · {pin}")
-                } else {
-                    format!("Pinned MLX release awaiting installation · {pin}")
-                }).size(13).wrapping(text::Wrapping::WordOrGlyph),
-                action(Target::Unpin, "Follow stable MLX releases", Action::Unpin(pin.to_owned()), editing),
-            ].spacing(8).wrap()),
-            text("The signed stable MLX catalog is hosted in the korTTY runtime release repository on GitHub.").size(13),
-            (!runtime_downloads_allowed).then(|| text("Managed policy blocks runtime downloads.").size(13)),
-            action(Target::CheckOnline, "Check signed MLX releases", Action::CheckOnline, can_download),
-            self.online.as_ref().filter(|catalog| !catalog.choices().is_empty()).map(|catalog| {
-                let picker: Element<'_, Message> = if can_download {
-                    pick_list(catalog.choices(), self.online_choice.as_ref(), |choice| {
-                        Message::Mlx(Action::SelectOnline(choice))
-                    })
-                    .placeholder("Select a signed MLX release")
-                    .keyboard_navigation(reveal.control_id(Setting::Mlx(Target::OnlineChoice)))
-                    .width(Length::Fill)
-                    .dismiss_on_escape()
-                } else {
-                    text(self.online_choice.as_ref().map(ToString::to_string).unwrap_or_default()).into()
-                };
-                column![
-                    reveal.wrap(Setting::Mlx(Target::OnlineChoice), picker),
-                    action(Target::ReviewOnline, "Review MLX download…", Action::ReviewOnline, can_download && self.online_choice.is_some()),
-                ].spacing(8)
-            }),
-            self.review.as_ref().and_then(|review| {
-                let Review::OnlineRuntime { ticket, catalog, choice } = review else {
-                    return None;
-                };
-                Some(column![
-                    text("Download and install this signed MLX runtime?").size(16),
-                    text(format!("{choice} · {} bytes\nDownload destination · {}\nPackage SHA-256 {}", choice.size, choice.url, choice.sha256))
-                        .size(13).wrapping(text::Wrapping::WordOrGlyph),
-                    text(if catalog.pins(choice) {
-                        "This selection pins the older MLX release while the signed channel offers it."
-                    } else {
-                        "This selection follows stable MLX releases."
-                    }).size(13),
-                    row![
-                        action(Target::CancelReview, "Cancel", Action::Discard, can_edit),
-                        action(Target::ConfirmOnline, "Download and install MLX runtime", Action::ConfirmOnline(*ticket), can_edit && ai_allowed && runtime_downloads_allowed),
-                    ].spacing(8).wrap(),
-                ].spacing(8))
-            }),
-            field(Target::RuntimeIndex, "Absolute path to mlx-runtime-index-v1.json", &self.paths[0], Field::Index),
-            field(Target::RuntimeSignature, "Absolute path to the detached signature", &self.paths[1], Field::Signature),
-            field(Target::RuntimeArchive, "Absolute path to the signed MLX package ZIP or TAR.ZST (optional for catalog review)", &self.paths[2], Field::Archive),
-            row![
-                action(Target::Refresh, "Refresh MLX", Action::Refresh, editing),
-                action(Target::ReviewRuntime, "Review signed runtime…", Action::ReviewRuntime, can_request && self.runtime_paths_ready()),
-                action(Target::ReviewRuntimeRemoval, "Remove installed MLX runtime…", Action::ReviewRuntimeRemoval, editing && can_review_runtime_removal),
-            ].spacing(8).wrap(),
-            field(Target::Source, "Absolute path to a local MLX model directory", &self.source, Field::Source),
-            action(Target::ReviewImport, "Review model import…", Action::ReviewModel, can_request && Path::new(self.source.trim()).is_absolute()),
-            selected.map(|choice| column![
-                text(format!("{} bytes · {}", choice.bytes, self.status.map_or_else(|| "Checking status".into(), |status| status.to_string()))).size(13),
-                row![
-                    self.detached.then(|| action(Target::ReviewReattachment, "Reattach local MLX…", Action::ReviewReattachment,
-                        can_request && Path::new(self.source.trim()).is_absolute())),
-                    action(Target::Start, "Start", Action::Start, can_request && !self.detached),
-                    action(Target::Test, "Test model", Action::Test, can_request && !self.detached),
-                    action(Target::Stop, "Stop", Action::Stop, editing),
-                    action(Target::ReviewRemoval, "Remove model…", Action::ReviewRemoval, editing),
-                ].spacing(8).wrap(),
-            ].spacing(8)),
-            self.review.as_ref().and_then(|review| {
+        let review = self.review.as_ref().filter(|review| {
+            matches!(review, Review::Runtime(_) | Review::Catalog(_) | Review::RemoveRuntime(_))
+                == runtime_panel
+        }).and_then(|review| {
                 let (heading, detail, confirm) = match review {
                     Review::Runtime(review) => (
                         "Install this signed MLX package?",
@@ -774,8 +724,129 @@ impl State {
                     reveal.button(Setting::Mlx(Target::CancelReview), button("Cancel"), can_edit.then_some(cancel)),
                     action(review.confirmation_setting(), confirm, Action::Confirm, can_edit && (ai_allowed || review.removal())),
                 ].spacing(8).wrap()].spacing(8))
+            });
+        if runtime_panel {
+            if let Some(review) = review {
+                return Some(review.into());
+            }
+            if let Some(Review::OnlineRuntime {
+                ticket,
+                catalog,
+                choice,
+            }) = &self.review
+            {
+                return Some(column![
+                    text("Download and install this signed MLX runtime?").size(16),
+                    text(format!("{choice} · {} bytes\nDownload destination · {}\nPackage SHA-256 {}", choice.size, choice.url, choice.sha256))
+                        .size(13).wrapping(text::Wrapping::WordOrGlyph),
+                    text(if catalog.pins(choice) {
+                        "This selection pins the older MLX release while the signed channel offers it."
+                    } else {
+                        "This selection follows stable MLX releases."
+                    }).size(13),
+                    row![
+                        action(Target::CancelReview, "Cancel", Action::Discard, can_edit),
+                        action(Target::ConfirmOnline, "Download and install MLX runtime", Action::ConfirmOnline(*ticket), can_edit && ai_allowed && runtime_downloads_allowed),
+                    ].spacing(8).wrap(),
+                ].spacing(8).into());
+            }
+            return Some(column![
+            self.runtime.pinned_runtime_id().map(|pin| row![
+                text(if self.runtime.active_runtime_id() == Some(pin) {
+                    format!("Pinned MLX release · {pin}")
+                } else {
+                    format!("Pinned MLX release awaiting installation · {pin}")
+                }).size(13).wrapping(text::Wrapping::WordOrGlyph),
+                action(Target::Unpin, "Follow stable MLX releases", Action::Unpin(pin.to_owned()), editing),
+            ].spacing(8).wrap()),
+            (!runtime_downloads_allowed).then(|| text("Managed policy blocks runtime downloads.").size(13)),
+            self.online.as_ref().filter(|catalog| !catalog.choices().is_empty()).map(|catalog| {
+                let picker: Element<'_, Message> = if can_download {
+                    pick_list(catalog.choices(), self.online_choice.as_ref(), |choice| {
+                        Message::Mlx(Action::SelectOnline(choice))
+                    })
+                    .placeholder("Select a signed MLX release")
+                    .keyboard_navigation(reveal.control_id(Setting::Mlx(Target::OnlineChoice)))
+                    .width(Length::Fill)
+                    .dismiss_on_escape()
+                } else {
+                    text(self.online_choice.as_ref().map(ToString::to_string).unwrap_or_default()).into()
+                };
+                column![
+                    reveal.wrap(Setting::Mlx(Target::OnlineChoice), picker),
+                    action(Target::ReviewOnline, "Review MLX download…", Action::ReviewOnline, can_download && self.online_choice.is_some()),
+                ].spacing(8)
             }),
-        ].spacing(8).into())
+            self.offline_runtime_open.then(|| column![
+                text("Offline Apple MLX runtime package").size(17),
+                field(Target::RuntimeIndex, "Absolute path to mlx-runtime-index-v1.json", &self.paths[0], Field::Index),
+                field(Target::RuntimeSignature, "Absolute path to the detached signature", &self.paths[1], Field::Signature),
+                field(Target::RuntimeArchive, "Absolute path to the signed MLX package ZIP or TAR.ZST (optional for catalog review)", &self.paths[2], Field::Archive),
+                action(Target::ReviewRuntime, "Review signed runtime…", Action::ReviewRuntime, can_request && self.runtime_paths_ready()),
+            ].spacing(8)),
+            ].spacing(8).into());
+        }
+        let selected = self.choice();
+        Some(
+            column![
+                text("Managed Apple MLX").size(18),
+                action(Target::Refresh, "Refresh MLX", Action::Refresh, editing),
+                field(
+                    Target::Source,
+                    "Absolute path to a local MLX model directory",
+                    &self.source,
+                    Field::Source
+                ),
+                action(
+                    Target::ReviewImport,
+                    "Review model import…",
+                    Action::ReviewModel,
+                    can_request && Path::new(self.source.trim()).is_absolute()
+                ),
+                selected.map(|choice| column![
+                    text(format!(
+                        "{} bytes · {}",
+                        choice.bytes,
+                        self.status
+                            .map_or_else(|| "Checking status".into(), |status| status.to_string())
+                    ))
+                    .size(13),
+                    row![
+                        self.detached.then(|| action(
+                            Target::ReviewReattachment,
+                            "Reattach local MLX…",
+                            Action::ReviewReattachment,
+                            can_request && Path::new(self.source.trim()).is_absolute()
+                        )),
+                        action(
+                            Target::Start,
+                            "Start",
+                            Action::Start,
+                            can_request && !self.detached
+                        ),
+                        action(
+                            Target::Test,
+                            "Test model",
+                            Action::Test,
+                            can_request && !self.detached
+                        ),
+                        action(Target::Stop, "Stop", Action::Stop, editing),
+                        action(
+                            Target::ReviewRemoval,
+                            "Remove model…",
+                            Action::ReviewRemoval,
+                            editing
+                        ),
+                    ]
+                    .spacing(8)
+                    .wrap(),
+                ]
+                .spacing(8)),
+                review,
+            ]
+            .spacing(8)
+            .into(),
+        )
     }
 
     fn runtime_paths_ready(&self) -> bool {
@@ -886,14 +957,15 @@ impl Dialog {
                 _ => return Task::none(),
             },
             _ if self.mlx.review.is_some() => return Task::none(),
-            Action::CheckOnline => {
+            Action::CheckStable | Action::CheckOnline => {
+                let stable = matches!(action, Action::CheckStable);
                 self.mlx.online = None;
                 self.mlx.online_choice = None;
                 return self.run_managed(
                     online::check(profile),
                     "Checking the signed MLX release catalog…",
                     true,
-                    |catalog| Output::Mlx(ResultValue::OnlineCatalog(catalog)),
+                    move |catalog| Output::Mlx(ResultValue::OnlineCatalog(catalog, stable)),
                 );
             }
             Action::SelectOnline(choice) => {
@@ -908,17 +980,7 @@ impl Dialog {
                 return Task::none();
             }
             Action::ReviewOnline => {
-                if let Some(catalog) = &self.mlx.online
-                    && let Some(choice) = &self.mlx.online_choice
-                    && catalog.choices().contains(choice)
-                {
-                    self.mlx.next_online_review = self.mlx.next_online_review.wrapping_add(1);
-                    self.mlx.review = Some(Review::OnlineRuntime {
-                        ticket: self.mlx.next_online_review,
-                        catalog: Arc::clone(catalog),
-                        choice: choice.clone(),
-                    });
-                }
+                self.mlx.review_online();
                 return Task::none();
             }
             Action::Unpin(expected)

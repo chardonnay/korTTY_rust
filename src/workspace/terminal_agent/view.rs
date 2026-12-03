@@ -160,6 +160,9 @@ impl Run {
                     checkbox(self.diagnostics.debug_enabled).label("Show Agent debug messages").on_toggle(Message::DebugMessages),
                     checkbox(self.diagnostics.runtime_enabled).label("Show Agent runtime messages")
                         .on_toggle_maybe((self.mode != Mode::Ask).then_some(Message::RuntimeMessages)),
+                    self.can_mirror_final_answer().then(|| checkbox(self.mirror_final_answer)
+                        .label("Mirror the final answer when the design renders outside the terminal")
+                        .on_toggle(Message::MirrorFinalAnswer)),
                     (self.mode == Mode::Run).then(|| checkbox(self.auto_approve_root).label("Auto-approve commands, including sudo, for this run (root=true)").on_toggle(Message::AutoApproveRoot)),
                     (self.mode == Mode::Run).then(|| checkbox(self.confirm_every_command).label("Confirm every command in this run").on_toggle(Message::ConfirmEveryCommand)),
                     text(match self.mode {

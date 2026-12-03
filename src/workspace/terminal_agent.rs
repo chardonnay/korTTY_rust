@@ -130,6 +130,7 @@ pub enum Message {
     DebugMessages(bool),
     Diagnostic(u64, Arc<diagnostics::Update>),
     RuntimeMessages(bool),
+    MirrorFinalAnswer(bool),
     AutoApproveRoot(bool),
     Clarification(clarification::Message),
     Implement(u64),
@@ -321,6 +322,8 @@ struct Run {
     notice: String,
     activity: VecDeque<String>,
     diagnostics: diagnostics::State,
+    mirror_final_answer: bool,
+    mirror_choice_edited: bool,
     activity_steps: HashMap<usize, u64>,
     journal_commands: HashMap<usize, Option<Arc<AtomicBool>>>,
     swarm_conclusion: Option<String>,
@@ -510,6 +513,8 @@ impl Run {
             notice: String::new(),
             activity: VecDeque::new(),
             diagnostics: diagnostics::State::default(),
+            mirror_final_answer: true,
+            mirror_choice_edited: false,
             activity_steps: HashMap::new(),
             journal_commands: HashMap::new(),
             swarm_conclusion: None,
@@ -707,6 +712,10 @@ impl Run {
 
     fn has_terminal_presentation(&self) -> bool {
         self.mode == Mode::Ask || !self.runs_in_chat_tab()
+    }
+
+    fn can_mirror_final_answer(&self) -> bool {
+        !self.swarm && self.mode == Mode::Run && !self.runs_in_chat_tab()
     }
 
     fn ordinary_command_review(&self) -> bool {
@@ -1350,6 +1359,10 @@ impl Workspace {
             run.diagnostics = diagnostics::State::configured(&config, mode);
         }
         run.profile_pending = profile_pending;
+        run.mirror_final_answer = self
+            .window_settings
+            .agent_mirror_final_answer
+            .unwrap_or(true);
         run.ask_file.filename = ask_filename;
         run.fonts = font::Sizes::load(&self.window_settings);
         run.presentation.load_activity(&self.window_settings);
@@ -1545,6 +1558,10 @@ impl Workspace {
         }
         let before = run.phase;
         let before_epoch = run.epoch;
+        let remember_mirror = matches!(message, Message::Start)
+            && run.mirror_choice_edited
+            && run.can_mirror_final_answer()
+            && !run.binding.private();
         let start_requested = matches!(
             message,
             Message::Start | Message::StartFromShortcut | Message::StartPlanWithoutProbe
@@ -1563,6 +1580,13 @@ impl Workspace {
             None
         };
         if started {
+            if remember_mirror
+                && self.window_settings.agent_mirror_final_answer != Some(run.mirror_final_answer)
+            {
+                self.window_settings.agent_mirror_final_answer = Some(run.mirror_final_answer);
+                let owner = self.current_run_pane(&run).ok().map(|(owner, _)| owner);
+                self.save_window_settings(owner);
+            }
             if let Some(submission) = spotlight_submission {
                 self.show_spotlight_departure(submission, self.run_uses_spotlight_status(&run));
             }
@@ -1607,6 +1631,7 @@ impl Workspace {
         }
         self.publish_agent_inline_history(&run);
         if run.phase.finished() && !before.finished() && !run.closing {
+            self.publish_agent_answer(&run);
             self.terminal_agents.activity.capture(&mut run);
         }
         if before != run.phase

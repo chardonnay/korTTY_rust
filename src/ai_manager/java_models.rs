@@ -192,6 +192,119 @@ impl Hint {
 #[serde(transparent)]
 pub(super) struct Hints(Vec<Hint>);
 
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Preferences {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default_model: Option<Preference>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embedding: Option<Preference>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Preference {
+    pub(super) id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) gguf: Option<Purpose>,
+    #[serde(default)]
+    pub(super) mlx: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Role {
+    Default,
+    Embedding,
+}
+
+impl Role {
+    pub(super) const ALL: [Self; 2] = [Self::Default, Self::Embedding];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Default model",
+            Self::Embedding => "Default embedding model",
+        }
+    }
+
+    pub(super) fn source_field(self) -> &'static str {
+        match self {
+            Self::Default => "defaultLocalModelId",
+            Self::Embedding => "ragEmbeddingModelId",
+        }
+    }
+}
+
+impl Preferences {
+    pub(super) fn is_empty(&self) -> bool {
+        self.default_model.is_none() && self.embedding.is_none()
+    }
+
+    pub(super) fn get(&self, role: Role) -> Option<&Preference> {
+        match role {
+            Role::Default => self.default_model.as_ref(),
+            Role::Embedding => self.embedding.as_ref(),
+        }
+    }
+
+    pub(super) fn set_source(&mut self, role: Role, id: &str) -> bool {
+        if !safe_identifier(id, 128) {
+            return false;
+        }
+        let preference = Some(Preference {
+            id: id.into(),
+            gguf: None,
+            mlx: false,
+        });
+        match role {
+            Role::Default => self.default_model = preference,
+            Role::Embedding => self.embedding = preference,
+        }
+        true
+    }
+
+    pub(super) fn associate(&mut self, hints: &Hints) {
+        if let Some(preference) = &mut self.default_model {
+            preference.gguf = hints.gguf_purpose(&preference.id);
+            preference.mlx = hints.get(Kind::Mlx, &preference.id).is_some();
+        }
+        if let Some(preference) = &mut self.embedding {
+            preference.gguf = hints
+                .gguf_purpose(&preference.id)
+                .filter(|purpose| *purpose == Purpose::Embedding);
+        }
+    }
+
+    pub(super) fn merge(&mut self, incoming: Self) -> bool {
+        let default_added = self.default_model.is_none() && incoming.default_model.is_some();
+        let embedding_added = self.embedding.is_none() && incoming.embedding.is_some();
+        if default_added {
+            self.default_model = incoming.default_model;
+        }
+        if embedding_added {
+            self.embedding = incoming.embedding;
+        }
+        default_added || embedding_added
+    }
+
+    pub(super) fn validate(&self) -> io::Result<()> {
+        if Role::ALL
+            .into_iter()
+            .filter_map(|role| self.get(role))
+            .any(|preference| !safe_identifier(&preference.id, 128))
+            || self.embedding.as_ref().is_some_and(|preference| {
+                preference.mlx
+                    || preference
+                        .gguf
+                        .is_some_and(|purpose| purpose != Purpose::Embedding)
+            })
+        {
+            return Err(invalid("Invalid imported Java model selection"));
+        }
+        Ok(())
+    }
+}
+
 impl Hints {
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -204,6 +317,13 @@ impl Hints {
     pub(super) fn get(&self, kind: Kind, id: &str) -> Option<&Hint> {
         self.iter()
             .find(|hint| hint.kind() == kind && hint.id == id)
+    }
+
+    fn gguf_purpose(&self, id: &str) -> Option<Purpose> {
+        match self.get(Kind::Gguf, id)?.metadata {
+            Metadata::Gguf { purpose, .. } => Some(purpose),
+            Metadata::Mlx { .. } => None,
+        }
     }
 
     pub(super) fn search_hint(&self, key: SearchKey) -> Option<&Hint> {

@@ -254,14 +254,20 @@ pub(crate) enum ImportedGeneral {
     AgentConfirmation,
     AgentExecution,
     AgentShortcut,
+    Features,
+    ConfirmBeforeSend,
+    ChatTerminalActions,
 }
 
 impl ImportedGeneral {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 7] = [
         Self::JournalSearch,
         Self::AgentConfirmation,
         Self::AgentExecution,
         Self::AgentShortcut,
+        Self::Features,
+        Self::ConfirmBeforeSend,
+        Self::ChatTerminalActions,
     ];
 
     fn title(self) -> &'static str {
@@ -270,6 +276,9 @@ impl ImportedGeneral {
             Self::AgentConfirmation => "Use imported confirmation preference",
             Self::AgentExecution => "Use imported execution preference",
             Self::AgentShortcut => "Use imported command preferences",
+            Self::Features => "Use imported AI availability",
+            Self::ConfirmBeforeSend => "Use imported send confirmation",
+            Self::ChatTerminalActions => "Use imported chat code block actions",
         }
     }
 
@@ -279,6 +288,9 @@ impl ImportedGeneral {
             Self::AgentConfirmation => "Java restore agent mutating command approval",
             Self::AgentExecution => "Java restore agent terminal execution",
             Self::AgentShortcut => "Java restore agent alias name case",
+            Self::Features => "Java restore enable disable AI features",
+            Self::ConfirmBeforeSend => "Java restore terminal request review approval",
+            Self::ChatTerminalActions => "Java restore insert run terminal chat code blocks",
         }
     }
 }
@@ -319,6 +331,7 @@ impl LocalPreference {
                 JavaRole::Coding => "Imported Java coding profile",
                 JavaRole::Agent => "Imported Java agent profile",
                 JavaRole::Security => "Imported Java security profile",
+                JavaRole::SnippetAnalysis => "Imported Java last snippet analysis profile",
                 JavaRole::Journal => "Imported Java journal profile",
             },
         }
@@ -1731,13 +1744,13 @@ impl ProfileSetting {
             ) || profile.searchable_cli_setting(self);
         }
         match self {
-            Self::Endpoint | Self::Trust | Self::Credential | Self::ModelMode | Self::Vision => {
+            Self::Endpoint | Self::Trust | Self::Credential | Self::ModelMode => {
                 !profile.is_managed()
             }
             Self::AvailableModels => !profile.is_managed() && profile.supports_model_discovery(),
-            Self::Model => {
-                !profile.is_managed() && profile.model_mode == profiles::ModelMode::Manual
-            }
+            Self::Model => profile.shows_model_identifier(),
+            Self::Reasoning => !profile.uses_server_default_model(),
+            Self::Vision => true,
             Self::ManagedModel => profile.is_managed(),
             Self::CloudProvider => profile.has_cloud_provider_presets(),
             Self::ReviewedAgentHttps => profile.remote_protocol().is_some(),
@@ -2147,6 +2160,11 @@ mod tests {
                     name: Some("fixture".into()),
                     case_insensitive: Some(false),
                 }),
+                java_ai_controls: super::super::JavaAiControls {
+                    features_enabled: Some(false),
+                    confirm_before_send: Some(false),
+                    chat_terminal_actions: Some(super::super::ChatTerminalActions::Off),
+                },
                 ..Configuration::default()
             }),
             PathBuf::new(),

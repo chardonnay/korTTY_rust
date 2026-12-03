@@ -46,6 +46,7 @@ impl DecMode {
         key: TerminalKey,
         application_cursor: bool,
         newline: bool,
+        backarrow: &[u8],
     ) -> Option<Vec<u8>> {
         if self.level == 0 {
             return None;
@@ -53,7 +54,7 @@ impl DecMode {
         let bytes: &[u8] = match key {
             TerminalKey::Enter if newline => b"\r\n",
             TerminalKey::Enter => b"\r",
-            TerminalKey::Backspace => b"\x7f",
+            TerminalKey::Backspace => backarrow,
             TerminalKey::Tab => b"\t",
             TerminalKey::Escape => b"\x1b",
             TerminalKey::Home if self.level >= 2 => b"\x1b[1~",

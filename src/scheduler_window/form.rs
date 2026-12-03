@@ -18,6 +18,7 @@ use crate::job_executor::virtual_terminal::Options as TerminalOptions;
 use crate::sftp_window::privileged_file::ProtectedOperation;
 use crate::snippets::SnippetId;
 
+use super::local_path::{FieldTarget as LocalTarget, Mode as LocalMode, Request as LocalRequest};
 use super::ownership;
 use super::privileged::{
     PrivilegedArchive, PrivilegedDirection, PrivilegedFileAction, PrivilegedTransfer,
@@ -208,6 +209,7 @@ pub(super) struct Draft {
     pub(super) journal_detail: JournalDetail,
     pub(super) automation_journal: super::automation_journal::Draft,
     pub(super) desktop_notices: super::notifications::Settings,
+    pub(super) notification_stamp: Arc<()>,
     pub(super) webhook_targets: Vec<super::webhooks::Target>,
     pub(super) sudo: SudoMode,
     from: String,
@@ -317,6 +319,7 @@ impl Default for Draft {
             journal_detail: JournalDetail::LimitedRedacted,
             automation_journal: super::automation_journal::Draft::from_options(None),
             desktop_notices: super::notifications::Settings::default(),
+            notification_stamp: Arc::new(()),
             webhook_targets: Vec::new(),
             sudo: SudoMode::Disabled,
             from: String::new(),
@@ -449,6 +452,118 @@ impl Draft {
             .into()
     }
 
+    fn local_path_modes(&self, target: LocalTarget) -> &[LocalMode] {
+        use LocalMode::{Destination, File, Folder};
+        if target == LocalTarget::ArchiveCopy {
+            return match &self.imported_archive {
+                Some(archive) if archive.settings.local_hint.is_some() => &[Destination],
+                None if self.source == Source::RemoteArchive => &[Destination],
+                _ => &[],
+            };
+        }
+        if let Some(imported) = self.imported_transfer.as_deref() {
+            return match imported {
+                imported_transfer::Draft::Sftp(transfer) => match transfer.kind {
+                    imported_transfer::Kind::Upload => &[File, Folder],
+                    imported_transfer::Kind::Download => &[Destination, Folder],
+                    imported_transfer::Kind::SyncUpload | imported_transfer::Kind::SyncDownload => {
+                        &[Folder]
+                    }
+                },
+                imported_transfer::Draft::StagedSftp(staged)
+                    if staged.settings.kind.direction() == super::sync::Direction::Download =>
+                {
+                    &[Destination, File, Folder]
+                }
+                imported_transfer::Draft::StagedSftp(_) => &[File, Folder],
+                imported_transfer::Draft::Rsync(_) => &[],
+            };
+        }
+        match self.source {
+            Source::RemoteUpload | Source::RsyncUpload => &[File],
+            Source::RemoteUploadFolder
+            | Source::SyncUpload
+            | Source::SyncDownload
+            | Source::PrivilegedTreeUpload
+            | Source::RsyncUploadTree => &[Folder],
+            Source::RemoteDownload
+                if self.sudo != SudoMode::Disabled && self.privileged_replace_existing =>
+            {
+                &[File]
+            }
+            Source::PrivilegedTreeDownload if self.sync_replace_changed => &[Folder],
+            Source::RsyncDownload | Source::RsyncDownloadTree
+                if self.rsync_mixed || !self.rsync_sources.text().trim().is_empty() =>
+            {
+                &[Folder]
+            }
+            Source::RsyncDownload
+                if self.rsync_existing.is_some() && !self.rsync_allow_vacant_file_download =>
+            {
+                &[File]
+            }
+            Source::RsyncDownloadTree
+                if self.rsync_existing.is_some() && !self.rsync_allow_vacant_directory_download =>
+            {
+                &[Folder]
+            }
+            Source::RemoteDownload
+            | Source::RemoteDownloadFolder
+            | Source::PrivilegedTreeDownload
+            | Source::RsyncDownload
+            | Source::RsyncDownloadTree => &[Destination],
+            _ => &[],
+        }
+    }
+
+    fn local_path(&self, target: LocalTarget) -> &str {
+        match target {
+            LocalTarget::Transfer => &self.local_file,
+            LocalTarget::ArchiveCopy => &self.archive_download,
+        }
+    }
+
+    pub(super) fn local_path_for_picker(&self, request: LocalRequest) -> Option<&str> {
+        self.local_path_modes(request.target)
+            .contains(&request.mode)
+            .then(|| self.local_path(request.target))
+    }
+
+    fn local_path_row<'a>(
+        &'a self,
+        scope: &Id,
+        label: &'static str,
+        placeholder: &'static str,
+        target: LocalTarget,
+    ) -> Element<'a, Message> {
+        let path = input(target.field(), placeholder, self.local_path(target));
+        let modes = self.local_path_modes(target);
+        let picker = |mode: LocalMode| {
+            let request = LocalRequest { target, mode };
+            let message = Message::BrowseLocalPath(request);
+            crate::workspace::dialog_design::keyboard_table::action_with_id(
+                button(mode.label())
+                    .style(button::secondary)
+                    .on_press(message.clone())
+                    .into(),
+                Some(message),
+                true,
+                Some(request.focus(scope)),
+            )
+        };
+        let content: Element<'_, Message> = match modes {
+            [] => path.into(),
+            [mode] => row![path, picker(*mode)].spacing(6).into(),
+            modes => column![
+                path,
+                row(modes.iter().copied().map(picker)).spacing(6).wrap()
+            ]
+            .spacing(6)
+            .into(),
+        };
+        form_row(label, content)
+    }
+
     pub(super) fn ownership_target(&self) -> Option<&ConnectionRef> {
         if (self.source == Source::RemoteChown || self.server_output_enabled())
             && self.additional_connections.is_empty()
@@ -478,7 +593,7 @@ impl Draft {
         *saved = Some(route);
     }
 
-    fn owner_id_field(&self, kind: AccountKind) -> (Field, &str) {
+    pub(super) fn owner_id_field(&self, kind: AccountKind) -> (Field, &str) {
         match (self.source, kind) {
             (Source::RemoteArchive, AccountKind::User) => (Field::ArchiveUid, &self.archive_uid),
             (Source::RemoteArchive, AccountKind::Group) => (Field::ArchiveGid, &self.archive_gid),
@@ -986,6 +1101,12 @@ impl Draft {
         self.imported_privileged.is_some()
     }
 
+    pub(super) fn imported_privileged_requires_sudo(&self) -> bool {
+        self.imported_privileged
+            .as_ref()
+            .is_some_and(|draft| draft.settings.requires_sudo())
+    }
+
     fn imported_staging(&self) -> Option<&imported_transfer::StagedSftpDraft> {
         match self.imported_transfer.as_deref() {
             Some(imported_transfer::Draft::StagedSftp(staged)) => Some(staged),
@@ -1029,9 +1150,12 @@ impl Draft {
             .imported_privileged
             .as_deref()
             .ok_or(imported_privileged::REVIEW_REQUIRED)?;
-        let mode = self
-            .imported_sudo_mode
-            .ok_or("Choose passwordless or vault-backed sudo.")?;
+        let mode = if imported.settings.requires_sudo() {
+            self.imported_sudo_mode
+                .ok_or("Choose passwordless or vault-backed sudo.")?
+        } else {
+            SudoMode::Disabled
+        };
         imported.validate(
             self.connection.iter().chain(&self.additional_connections),
             self.target_groups.is_some(),
@@ -1094,12 +1218,10 @@ impl Draft {
                 self.remote_mode = permissions;
             }
             FileAction::Chown { path, owner, group } => {
-                self.source = Source::RemoteChown;
-                self.remote_path = path;
-                self.remote_uid = owner;
-                self.remote_gid = group.unwrap_or_default();
-                self.reviewed_uid = None;
-                self.reviewed_gid = None;
+                self.set_imported_ownership(path, owner, group);
+            }
+            FileAction::OrdinaryChown { path, owner, group } => {
+                self.set_imported_ownership(path.into(), owner, group);
             }
             FileAction::Copy { from, to } => {
                 self.source = Source::RemoteCopy;
@@ -1114,6 +1236,15 @@ impl Draft {
                 self.remote_delete_confirmation.clear();
             }
         }
+    }
+
+    fn set_imported_ownership(&mut self, path: String, owner: String, group: Option<String>) {
+        self.source = Source::RemoteChown;
+        self.remote_path = path;
+        self.remote_uid = owner;
+        self.remote_gid = group.unwrap_or_default();
+        self.reviewed_uid = None;
+        self.reviewed_gid = None;
     }
 
     pub(super) fn adopt_imported_archive(
@@ -3427,16 +3558,21 @@ impl Draft {
         permissions: ActionPermissions,
     ) -> Element<'a, Message> {
         if let Some(imported) = &self.imported_archive {
-            return self.imported_archive_view(imported, sources.archive_passwords);
+            return self.imported_archive_view(scope, imported, sources.archive_passwords);
         }
         if let Some(imported) = &self.imported_transfer {
-            return self.imported_transfer_view(imported, permissions.privileged);
+            return self.imported_transfer_view(scope, imported, permissions.privileged);
         }
         if let Some(imported) = &self.imported_privileged {
             return self.imported_privileged_view(
+                scope,
                 imported,
                 sources.snippets,
-                permissions.privileged,
+                if imported.settings.requires_sudo() {
+                    permissions.privileged
+                } else {
+                    permissions.browse
+                },
             );
         }
         let ActionPermissions {
@@ -3464,22 +3600,24 @@ impl Draft {
             }
             if privileged_allowed && self.sudo != SudoMode::Disabled {
                 if self.can_replace_privileged_file() {
-                    fields = fields.push(
-                        checkbox(self.privileged_replace_existing)
-                            .label(if self.source == Source::RemoteUpload {
-                                "Review replacement of an existing server file"
-                            } else {
-                                "Review replacement of an existing local file"
-                            })
-                            .on_toggle(Message::PrivilegedReplaceExisting),
-                    );
+                    fields = fields.push(ActionControl::PrivilegedReplacement.toggle(
+                        scope,
+                        if self.source == Source::RemoteUpload {
+                            "Review replacement of an existing server file"
+                        } else {
+                            "Review replacement of an existing local file"
+                        },
+                        self.privileged_replace_existing,
+                        Message::PrivilegedReplaceExisting,
+                    ));
                 }
                 if self.privileged_replace_existing {
-                    fields = fields.push(
-                        checkbox(self.privileged_standing)
-                            .label("Allow recurring automatic replacements on this device")
-                            .on_toggle(Message::PrivilegedStanding),
-                    );
+                    fields = fields.push(ActionControl::PrivilegedRecurringReplacement.toggle(
+                        scope,
+                        "Allow recurring automatic replacements on this device",
+                        self.privileged_standing,
+                        Message::PrivilegedStanding,
+                    ));
                     if self.privileged_standing {
                         fields = fields.push(self.standing_limits_view(true));
                     }
@@ -3493,7 +3631,9 @@ impl Draft {
                         "Requires one saved Linux SSH route, verified host keys and a new destination for one regular file."
                     }).size(12))
                     .push(
-                        button("Review paths and SSH route…").on_press_maybe(
+                        ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Review paths and SSH route…",
                             (can_browse && self.connection.is_some() && self.additional_connections.is_empty())
                                 .then_some(Message::ReviewPrivileged),
                         ),
@@ -3513,7 +3653,9 @@ impl Draft {
                     } else {
                         "Requires a pinned Linux SSH route and an absent destination folder. Uploads up to 128 reviewed entries and 1 GiB as root with private permissions."
                     }).size(12),
-                    button("Review privileged folder transfer…").on_press_maybe(
+                    ActionControl::ReviewPrivilegedTransfer.button(
+                        scope,
+                        "Review privileged folder transfer…",
                         (can_browse && self.sudo != SudoMode::Disabled
                             && self.connection.is_some() && self.additional_connections.is_empty())
                             .then_some(Message::ReviewSync),
@@ -3538,7 +3680,9 @@ impl Draft {
                                 .size(12),
                         )
                         .push(
-                            button("Review archive and SSH route…").on_press_maybe(
+                            ActionControl::ReviewPrivilegedTransfer.button(
+                                scope,
+                                "Review archive and SSH route…",
                                 (can_browse
                                     && self.connection.is_some()
                                     && self.additional_connections.is_empty())
@@ -3580,7 +3724,9 @@ impl Draft {
                             .size(12),
                     )
                     .push(
-                        button("Review action and SSH route…").on_press_maybe(
+                        ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Review action and SSH route…",
                             (can_browse
                                 && self.connection.is_some()
                                 && self.additional_connections.is_empty())
@@ -3634,10 +3780,17 @@ impl Draft {
                 .then(|| self.automation_journal_view(automation_journal, summary_profiles)),
             form_row(
                 "Outcome notifications",
-                self.desktop_notices.view(!self.webhook_targets.is_empty()),
+                self.desktop_notices
+                    .view(scope, !self.webhook_targets.is_empty(), |edit| {
+                        self.notification_edit(edit)
+                    }),
             ),
-            (!self.has_unresolved_imported_ai())
-                .then(|| { form_row("Webhooks", self.webhook_view(sources.webhook_choices)) }),
+            (!self.has_unresolved_imported_ai()).then(|| {
+                form_row(
+                    "Webhooks",
+                    self.webhook_view(scope, sources.webhook_choices),
+                )
+            }),
         ]
         .spacing(8)
         .padding(8)
@@ -3671,66 +3824,96 @@ impl Draft {
         )
     }
 
-    fn webhook_view<'a>(&'a self, choices: &'a [super::webhooks::Choice]) -> Element<'a, Message> {
-        use super::webhooks::{Format, MAX_TARGETS};
-        use kortty_vault::WebhookFormat;
+    fn notification_edit(&self, edit: super::notifications::Edit) -> Message {
+        Message::Notification(self.notification_stamp.clone(), edit)
+    }
+
+    pub(super) fn can_add_webhook(&self, choice: &super::webhooks::Choice) -> bool {
+        choice.settings.enabled
+            && self.webhook_targets.len() < super::webhooks::MAX_TARGETS
+            && self
+                .webhook_targets
+                .iter()
+                .all(|target| target.credential != choice.id)
+    }
+
+    fn webhook_view<'a>(
+        &'a self,
+        scope: &Id,
+        choices: &'a [super::webhooks::Choice],
+    ) -> Element<'a, Message> {
+        use super::notifications::{Control, Edit};
+        use super::webhooks::Format;
+        use crate::workspace::dialog_design::keyboard_table;
 
         let mut targets = column![text(
             "Send selected outcomes by HTTPS. Each vault destination has its own format, enabled state and summary preference."
         ).size(12)]
         .spacing(6);
-        for (index, target) in self.webhook_targets.iter().enumerate() {
-            let choice = choices.iter().find(|choice| choice.id == target.credential);
+        for target in &self.webhook_targets {
+            let id = target.credential.as_str();
+            let choice = choices.iter().find(|choice| choice.id == id);
             let name = choice.map_or("Locked or missing destination", |choice| {
                 choice.label.as_str()
             });
-            let settings = choice.map(|choice| choice.settings);
-            let format: Element<'_, Message> = match settings {
-                Some(settings)
-                    if settings.enabled && settings.format == WebhookFormat::JobDefault =>
-                {
+            let format: Element<'_, Message> = match choice {
+                Some(choice) if choice.uses_job_format() => {
                     pick_list(Format::ALL, Some(target.format), move |format| {
-                        Message::WebhookFormat(index, format)
+                        self.notification_edit(Edit::Format(id.to_owned(), format))
                     })
+                    .keyboard_navigation(Control::Format(id).focus(scope))
                     .into()
                 }
-                Some(settings) if !settings.enabled => text("Disabled in vault").size(12).into(),
-                Some(settings) => text(settings.format.to_string()).size(12).into(),
+                Some(choice) if !choice.settings.enabled => {
+                    text("Disabled in vault").size(12).into()
+                }
+                Some(choice) => text(choice.settings.format.to_string()).size(12).into(),
                 None => text(target.format.to_string()).size(12).into(),
             };
+            let remove = self.notification_edit(Edit::Remove(id.to_owned()));
             targets = targets.push(
-                row![
-                    text(name).width(Length::Fill),
-                    format,
-                    button("Remove").on_press(Message::RemoveWebhook(index)),
+                column![
+                    text(name).wrapping(text::Wrapping::WordOrGlyph),
+                    row![
+                        format,
+                        keyboard_table::action_with_id(
+                            button("Remove").on_press(remove.clone()).into(),
+                            Some(remove),
+                            true,
+                            Some(Control::Remove(id).focus(scope)),
+                        ),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center)
+                    .wrap(),
                 ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
+                .spacing(4),
             );
         }
         let available: Vec<_> = choices
             .iter()
-            .filter(|choice| {
-                choice.settings.enabled
-                    && self
-                        .webhook_targets
-                        .iter()
-                        .all(|target| target.credential != choice.id)
-            })
+            .filter(|choice| self.can_add_webhook(choice))
             .cloned()
             .collect();
-        if self.webhook_targets.len() < MAX_TARGETS && !available.is_empty() {
+        if !available.is_empty() {
             targets = targets.push(
-                pick_list(
-                    available,
-                    None::<super::webhooks::Choice>,
-                    Message::AddWebhook,
-                )
-                .placeholder("Add webhook destination"),
+                pick_list(available, None::<super::webhooks::Choice>, |choice| {
+                    self.notification_edit(Edit::Add(choice.id))
+                })
+                .placeholder("Add webhook destination")
+                .width(Length::Fill)
+                .keyboard_navigation(Control::Add.focus(scope)),
             );
         }
         targets
-            .push(button("Open credential vault").on_press(Message::OpenCredentialVault))
+            .push(keyboard_table::action_with_id(
+                button("Open credential vault")
+                    .on_press(Message::OpenCredentialVault)
+                    .into(),
+                Some(Message::OpenCredentialVault),
+                true,
+                Some(Control::Vault.focus(scope)),
+            ))
             .into()
     }
 
@@ -3947,6 +4130,7 @@ impl Draft {
 
     fn imported_archive_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_archive::Draft,
         passwords: &'a [CredentialChoice],
     ) -> Element<'a, Message> {
@@ -3997,13 +4181,11 @@ impl Draft {
                     "Java download path",
                     text(local).wrapping(text::Wrapping::Glyph),
                 ))
-                .push(form_row(
+                .push(self.local_path_row(
+                    scope,
                     "Local archive path",
-                    input(
-                        Field::ArchiveDownload,
-                        "Enter a new absolute path on this device",
-                        &self.archive_download,
-                    ),
+                    "Enter a new absolute path on this device",
+                    LocalTarget::ArchiveCopy,
                 ));
             if settings.java_sudo {
                 fields = fields.push(text("The server administrator must allow archive copies from the remote destination.").size(12));
@@ -4049,13 +4231,23 @@ impl Draft {
 
     fn imported_privileged_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_privileged::Draft,
         snippets: &'a [SnippetChoice],
-        privileged_allowed: bool,
+        allowed: bool,
     ) -> Element<'a, Message> {
         use imported_privileged::{FileAction, Settings};
 
-        let mut fields = column![text("Imported Java sudo action").size(17)].spacing(8);
+        let sudo = imported.settings.requires_sudo();
+        let mut fields = column![
+            text(if sudo {
+                "Imported Java sudo action"
+            } else {
+                "Imported Java ownership action"
+            })
+            .size(17)
+        ]
+        .spacing(8);
         fields = match &imported.settings {
             Settings::Command { text: command, .. } => fields.push(form_row(
                 "Command",
@@ -4091,7 +4283,7 @@ impl Draft {
                     },
                 );
                 let note = match action {
-                    FileAction::Chown { .. } => Some(
+                    FileAction::Chown { .. } | FileAction::OrdinaryChown { .. } => Some(
                         "Review names on the server or enter the numeric IDs in the native action.",
                     ),
                     FileAction::Copy { .. } => {
@@ -4126,24 +4318,34 @@ impl Draft {
                 }
             }
         }
-        if privileged_allowed {
+        if sudo && allowed {
             fields = fields.push(form_row(
                 "Sudo",
-                pick_list(
-                    &SudoMode::ALL[1..],
-                    self.imported_sudo_mode,
-                    Message::ImportedPrivilegedSudo,
-                )
-                .placeholder("Choose a sudo mode"),
+                ActionPicker::ImportedSudo.bind(
+                    scope,
+                    "Sudo",
+                    pick_list(
+                        &SudoMode::ALL[1..],
+                        self.imported_sudo_mode,
+                        Message::ImportedPrivilegedSudo,
+                    )
+                    .placeholder("Choose a sudo mode"),
+                ),
             ));
-        } else {
+        } else if sudo {
             fields = fields
                 .push(text("Application policy forbids this Scheduler sudo action.").size(12));
         }
         fields
             .push(
-                button("Use native sudo action").on_press_maybe(
-                    (privileged_allowed && self.imported_sudo_mode.is_some())
+                ActionControl::AdoptImportedSudoAction.button(
+                    scope,
+                    if sudo {
+                        "Use native sudo action"
+                    } else {
+                        "Use native ownership action"
+                    },
+                    (allowed && (!sudo || self.imported_sudo_mode.is_some()))
                         .then_some(Message::AdoptImportedPrivileged),
                 ),
             )
@@ -4152,6 +4354,7 @@ impl Draft {
 
     fn imported_transfer_view<'a>(
         &'a self,
+        scope: &Id,
         imported: &'a imported_transfer::Draft,
         privileged_allowed: bool,
     ) -> Element<'a, Message> {
@@ -4160,7 +4363,7 @@ impl Draft {
         let imported = match imported {
             Draft::Sftp(imported) => imported,
             Draft::StagedSftp(staged) => {
-                return self.imported_staging_view(staged, privileged_allowed);
+                return self.imported_staging_view(scope, staged, privileged_allowed);
             }
             Draft::Rsync(imported) => {
                 return self.imported_rsync_view(imported, privileged_allowed);
@@ -4180,18 +4383,19 @@ impl Draft {
                 || "Choose one saved SSH target on the Job page.".into(),
                 route_label,
             ))),
-            form_row("Path on this device", input(Field::LocalFile, "Enter an absolute local path", &self.local_file)),
+            self.local_path_row(scope, "Path on this device", "Enter an absolute local path", LocalTarget::Transfer),
             text("Choose a native transfer. File and folder transfers require a new destination. A folder comparison needs a separate review and starts with automatic runs turned off.").size(12),
             row![
-                button("Use regular file").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::File))),
-                button("Use new folder").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::Folder))),
-                button("Compare folders").on_press_maybe(ready.then_some(Message::AdoptImportedTransfer(Mode::Compare))),
+                ActionControl::AdoptImportedFile.button(scope, "Use regular file", ready.then_some(Message::AdoptImportedTransfer(Mode::File))),
+                ActionControl::AdoptImportedFolder.button(scope, "Use new folder", ready.then_some(Message::AdoptImportedTransfer(Mode::Folder))),
+                ActionControl::AdoptImportedComparison.button(scope, "Compare folders", ready.then_some(Message::AdoptImportedTransfer(Mode::Compare))),
             ].spacing(6).wrap(),
         ].spacing(8).into()
     }
 
     fn imported_staging_view<'a>(
         &'a self,
+        scope: &Id,
         staged: &'a imported_transfer::StagedSftpDraft,
         privileged_allowed: bool,
     ) -> Element<'a, Message> {
@@ -4215,13 +4419,11 @@ impl Draft {
                 text(&staged.settings.remote_hint).wrapping(text::Wrapping::Glyph)
             ),
             form_row("SSH target", text(route_label(&staged.route))),
-            form_row(
+            self.local_path_row(
+                scope,
                 "Local path",
-                input(
-                    Field::LocalFile,
-                    "Absolute path on this device",
-                    &self.local_file
-                )
+                "Absolute path on this device",
+                LocalTarget::Transfer,
             ),
             form_row(
                 "Server path",
@@ -4230,12 +4432,16 @@ impl Draft {
             if privileged_allowed {
                 form_row(
                     "Privileged staging",
-                    pick_list(
-                        [SudoMode::Passwordless, SudoMode::Vault],
-                        self.imported_sudo_mode,
-                        Message::ImportedStagingSudo,
-                    )
-                    .placeholder("Choose sudo authorization"),
+                    ActionPicker::ImportedSudo.bind(
+                        scope,
+                        "Privileged staging",
+                        pick_list(
+                            [SudoMode::Passwordless, SudoMode::Vault],
+                            self.imported_sudo_mode,
+                            Message::ImportedStagingSudo,
+                        )
+                        .placeholder("Choose sudo authorization"),
+                    ),
                 )
             } else {
                 text("Application policy forbids privileged staging.")
@@ -4243,18 +4449,30 @@ impl Draft {
                     .into()
             },
             row![
-                button("Use new file").on_press_maybe(adopt(StagedDestination::NewFile)),
-                button("Replace existing file")
-                    .on_press_maybe(adopt(StagedDestination::ReplaceFile)),
-                button("Use new folder").on_press_maybe(adopt(StagedDestination::NewFolder)),
-                button(
+                ActionControl::AdoptImportedFile.button(
+                    scope,
+                    "Use new file",
+                    adopt(StagedDestination::NewFile)
+                ),
+                ActionControl::AdoptImportedReplacement.button(
+                    scope,
+                    "Replace existing file",
+                    adopt(StagedDestination::ReplaceFile)
+                ),
+                ActionControl::AdoptImportedFolder.button(
+                    scope,
+                    "Use new folder",
+                    adopt(StagedDestination::NewFolder)
+                ),
+                ActionControl::AdoptImportedExistingFolder.button(
+                    scope,
                     if staged.settings.kind.direction() == imported_transfer::Direction::Download {
                         "Use existing local folder"
                     } else {
                         "Use existing server folder"
-                    }
-                )
-                .on_press_maybe(adopt(StagedDestination::ExistingFolder)),
+                    },
+                    adopt(StagedDestination::ExistingFolder),
+                ),
             ]
             .spacing(6)
             .wrap(),
@@ -4389,6 +4607,9 @@ impl Draft {
             agent_profiles,
             ..
         } = *sources;
+        let local = |label, placeholder| {
+            self.local_path_row(scope, label, placeholder, LocalTarget::Transfer)
+        };
         let script = self.source == Source::Script;
         let mut editor = column![form_row(
             "Action type",
@@ -4639,7 +4860,7 @@ impl Draft {
                             .push(self.archive_password_picker(archive_passwords))
                             .push(text("The vault must be unlocked when the job starts. AES-256 protects file contents. File names remain visible.").size(12));
                     }
-                    archive = archive.push(form_row("Local archive path", input(Field::ArchiveDownload, "Optional absolute local archive path", &self.archive_download)));
+                    archive = archive.push(self.local_path_row(scope, "Local archive path", "Optional absolute local archive path", LocalTarget::ArchiveCopy));
                     let server_paths = self.archive_member_layout == ArchiveMemberLayout::ServerPath;
                     if self.archive_server_only {
                         if self.archive_format.supports_server_member_paths() {
@@ -4692,28 +4913,28 @@ impl Draft {
                     .push(form_row("Confirmation", input(Field::RemoteDeleteConfirmation, "Repeat the exact remote path to confirm", &self.remote_delete_confirmation)))
                     .push(text("Every run permanently deletes the configured path. A failed or cancelled recursive run may leave a partially deleted tree.").size(12)),
                 Source::RemoteUpload | Source::RemoteDownload => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute local file path", &self.local_file)))
+                    .push(local("Local path", "Absolute local file path"))
                     .push(text(if self.sudo == SudoMode::Disabled {
                         "Transfers require a new destination file and support up to 1 GiB per run."
                     } else {
                         "Privileged transfers require a new destination file and a separate saved approval."
                     }).size(12)),
                 Source::RemoteUploadFolder => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute local source folder", &self.local_file)))
+                    .push(local("Local path", "Absolute local source folder"))
                     .push(text("Creates a new private server folder and skips links and special files. Requires hard-link support. An interrupted upload can leave a private partial folder.").size(12)),
                 Source::RemoteDownloadFolder => editor
-                    .push(form_row("Local path", input(Field::LocalFile, "Absolute new local folder", &self.local_file)))
+                    .push(local("Local path", "Absolute new local folder"))
                     .push(text("Creates the local folder after the download completes. Links and special files are skipped.").size(12)),
                 Source::PrivilegedTreeDownload => editor
-                    .push(form_row("Local destination", input(Field::LocalFile,
-                        if self.sync_replace_changed { "Absolute existing local folder" } else { "Absolute new local folder" }, &self.local_file)))
+                    .push(local("Local destination",
+                        if self.sync_replace_changed { "Absolute existing local folder" } else { "Absolute new local folder" }))
                     .push(checkbox(self.sync_replace_changed)
                         .label("Review changes in an existing local folder")
                         .on_toggle(Message::SyncReplaceChanged))
                     .push(self.protected_tree_standing_view()),
                 Source::SyncUpload | Source::SyncDownload | Source::PrivilegedTreeUpload => {
                     let editor = editor
-                        .push(form_row("Local folder", input(Field::LocalFile, "Absolute existing local folder", &self.local_file)))
+                        .push(local("Local folder", "Absolute existing local folder"))
                         .push(form_row("Excludes", text_editor(&self.sync_excludes)
                             .placeholder("One optional relative glob per line")
                             .height(Length::Fixed(80.0))
@@ -4750,7 +4971,11 @@ impl Draft {
                         } else {
                             editor.push(text("Copy only the reviewed missing files and folders. Save one approval for Run Now or one scheduled date and time.").size(12))
                         };
-                        editor.push(button("Compare and review…").on_press(Message::ReviewSync))
+                        editor.push(ActionControl::ReviewPrivilegedTransfer.button(
+                            scope,
+                            "Compare and review…",
+                            Some(Message::ReviewSync),
+                        ))
                     }
                 }
                 Source::RsyncDownload | Source::RsyncDownloadTree | Source::RsyncUpload | Source::RsyncUploadTree => editor
@@ -4758,23 +4983,23 @@ impl Draft {
                     .push((self.supports_rsync_existing() || self.supports_rsync_existing_file())
                         .then(|| self.rsync_existing_controls(rsync_batch, privileged_allowed)))
                     .push((!self.rsync_mixed || !self.source.is_rsync_upload()).then(|| if rsync_batch && self.source.is_rsync_upload() {
-                        form_row("First local source", input(Field::LocalFile, "Absolute first local source path", &self.local_file))
+                        local("First local source", "Absolute first local source path")
                     } else if rsync_batch {
-                        form_row(if grouped_rsync { "Primary local destination folder" } else { "Local destination folder" }, input(Field::LocalFile, "Absolute existing local folder", &self.local_file))
+                        local(if grouped_rsync { "Primary local destination folder" } else { "Local destination folder" }, "Absolute existing local folder")
                     } else if self.source == Source::RsyncUpload {
-                        form_row("Local source", input(Field::LocalFile, "Absolute regular local file path", &self.local_file))
+                        local("Local source", "Absolute regular local file path")
                     } else if self.source == Source::RsyncUploadTree {
-                        form_row("Local source", input(Field::LocalFile, "Absolute local folder path", &self.local_file))
+                        local("Local source", "Absolute local folder path")
                     } else if self.source == Source::RsyncDownloadTree {
-                        form_row(if grouped_rsync { "Primary local destination" } else { "Local destination" }, input(Field::LocalFile,
+                        local(if grouped_rsync { "Primary local destination" } else { "Local destination" },
                             if self.rsync_mixed { "Absolute local destination folder" }
                             else if self.rsync_allow_vacant_directory_download && self.rsync_existing.is_some_and(|settings| !settings.include_source_name) { "Absolute local folder path" }
-                            else if self.rsync_existing.is_some() { "Absolute existing local folder" } else { "Absolute new local folder path" }, &self.local_file))
+                            else if self.rsync_existing.is_some() { "Absolute existing local folder" } else { "Absolute new local folder path" })
                     } else {
-                        form_row(if grouped_rsync { "Primary local destination" } else { "Local destination" }, input(Field::LocalFile,
+                        local(if grouped_rsync { "Primary local destination" } else { "Local destination" },
                             if self.rsync_existing.is_some() { "Absolute existing local file path" }
                             else if grouped_rsync && self.rsync_standing { "Absolute local file path" }
-                            else { "Absolute new local file path" }, &self.local_file))
+                            else { "Absolute new local file path" })
                     }))
                     .push(grouped_rsync.then(|| self.rsync_destination_fields(rsync_batch)))
                     .push((self.rsync_mixed || self.rsync_elevation == super::rsync::Elevation::Ordinary && self.rsync_existing.is_none() && !self.rsync_allow_vacant_file_download).then(|| form_row(if self.rsync_mixed { "Sources" } else { "Additional sources" }, text_editor(&self.rsync_sources)

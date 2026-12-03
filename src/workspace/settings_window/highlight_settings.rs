@@ -1,10 +1,13 @@
 use std::fmt;
 
 use iced::widget::{button, checkbox, column, pick_list, row, text};
-use iced::{Alignment, Element, Length, Task, window};
+use iced::{Alignment, Element, Task, window};
 
 use super::super::dialog_design::keyboard_table;
-use super::{Desktop, Dialog, Message, Section, Setting, Workspace, highlighted};
+use super::{
+    Desktop, Dialog, Message, Section, Setting, Workspace, dialog_design, highlighted,
+    terminal_control_row, terminal_group_heading,
+};
 use crate::workspace::highlight;
 
 #[derive(Clone, Debug)]
@@ -132,15 +135,23 @@ impl Workspace {
             self.highlight.connection_choices().sets,
             draft.default_set.as_deref(),
         );
+        let menu_width = options
+            .iter()
+            .map(|option| option.label.len())
+            .max()
+            .unwrap_or_default();
+        let menu_width = (menu_width as f32 * 8.0 + 26.0).max(156.0);
         let default: Element<'_, Desktop> = if draft.enabled {
             pick_list(options, Some(selected), move |choice: Choice| {
                 message(Edit::DefaultSet(choice.id))
             })
             .keyboard_navigation(iced::widget::Id::new("settings-highlighting-default"))
-            .width(Length::Fill)
+            .text_size(13)
+            .width(156)
+            .menu_width(menu_width)
             .into()
         } else {
-            text(selected.label).width(Length::Fill).into()
+            text(selected.label).size(13).width(156).into()
         };
         let triggers_allowed = self.clipboard.policy.terminal_triggers_allowed
             && self.clipboard.policy.problem.is_none();
@@ -148,11 +159,13 @@ impl Workspace {
             dialog,
             Setting::Highlighting,
             column![
-                text(Setting::Highlighting.label()).size(16),
+                terminal_group_heading(Setting::Highlighting.label()),
                 dialog.action(
                     Setting::Highlighting,
                     checkbox(draft.enabled)
                         .label("Enable terminal highlighting")
+                        .style(dialog_design::form_checkbox)
+                        .text_size(13)
                         .on_toggle(move |enabled| message(Edit::Enabled(enabled))),
                     Some(message(Edit::Enabled(!draft.enabled))),
                     false
@@ -160,6 +173,8 @@ impl Workspace {
                 keyboard_table::action(
                     checkbox(draft.alternate_screen)
                         .label("Highlight full-screen applications")
+                        .style(dialog_design::form_checkbox)
+                        .text_size(13)
                         .on_toggle_maybe(
                             draft
                                 .enabled
@@ -171,32 +186,31 @@ impl Workspace {
                         .then_some(message(Edit::AlternateScreen(!draft.alternate_screen))),
                     false
                 ),
-                row![
-                    text("Default rule set"),
-                    default,
-                    keyboard_table::action(
-                        button("Edit Rules…")
-                            .on_press_maybe(
-                                self.clipboard
-                                    .policy
-                                    .problem
-                                    .is_none()
-                                    .then_some(message(Edit::OpenRules))
-                            )
-                            .into(),
-                        self.clipboard
-                            .policy
-                            .problem
-                            .is_none()
-                            .then_some(message(Edit::OpenRules)),
-                        true,
-                    ),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                terminal_control_row(
+                    "Default rule set",
+                    row![
+                        default,
+                        keyboard_table::action(
+                            button(text("Edit Rules…").size(13))
+                                .style(dialog_design::secondary_button)
+                                .on_press_maybe(
+                                    self.clipboard.policy.problem.is_none().then_some(message(Edit::OpenRules))
+                                )
+                                .into(),
+                            self.clipboard.policy.problem.is_none().then_some(message(Edit::OpenRules)),
+                            true,
+                        ),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .into(),
+                ),
                 keyboard_table::action(
                     checkbox(triggers_allowed && draft.triggers_enabled)
                         .label("Allow rule notifications and reviewed snippet requests")
+                        .style(dialog_design::form_checkbox)
+                        .text_size(13)
                         .on_toggle_maybe(
                             (draft.enabled && triggers_allowed)
                                 .then_some(move |enabled| message(Edit::Triggers(enabled)))
@@ -206,6 +220,9 @@ impl Workspace {
                         .then_some(message(Edit::Triggers(!draft.triggers_enabled))),
                     false
                 ),
+                text("Applies to open terminals when saved. A terminal with its own rule set keeps that selection.")
+                    .size(12)
+                    .style(text::secondary),
                 (!triggers_allowed).then(|| text("Rule actions are disabled by policy.").size(13)),
             ]
             .spacing(8),

@@ -187,7 +187,7 @@ fn terminal_key(key: &Key, location: Location) -> Option<TerminalKey> {
     match key {
         Key::Character(text) if location == Location::Numpad => match text.as_bytes() {
             [digit @ b'0'..=b'9'] => Some(TerminalKey::Keypad(digit - b'0')),
-            [operator @ (b'*' | b'+' | b',' | b'-' | b'.' | b'/')] => {
+            [operator @ (b'*' | b'+' | b',' | b'-' | b'.' | b'/' | b'=')] => {
                 Some(TerminalKey::KeypadOperator(char::from(*operator)))
             }
             _ => None,
@@ -484,6 +484,66 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn keypad_equals_uses_application_mode_without_changing_the_main_keyboard() {
+        let mut terminal = kortty_terminal::Terminal::new(80, 24);
+        let equals = Key::Character("=".into());
+        for (request, expected) in [
+            (b"\x1b=".as_slice(), b"\x1bOX".as_slice()),
+            (b"\x1b>", b"=".as_slice()),
+        ] {
+            terminal.advance(request);
+            let screen = terminal.snapshot();
+            for (location, bytes) in [(Location::Numpad, expected), (Location::Standard, b"=")] {
+                assert_eq!(
+                    encode_stream_key(
+                        &screen,
+                        &equals,
+                        location,
+                        Modifiers::empty(),
+                        Some("="),
+                        false,
+                    )
+                    .as_deref(),
+                    Some(bytes),
+                    "{location:?} {request:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn stream_backspace_follows_the_host_backarrow_mode() {
+        for profile in [TerminalProfile::Xterm, TerminalProfile::Vt520] {
+            let mut terminal = kortty_terminal::Terminal::with_profile(80, 24, profile);
+            for (request, byte) in [
+                (b"\x1b[?67l", 0x7f),
+                (b"\x1b[?67h", 0x08),
+                (b"\x1b[?67l", 0x7f),
+            ] {
+                terminal.advance(request);
+                let screen = terminal.snapshot();
+                for (modifiers, expected) in [
+                    (Modifiers::empty(), vec![byte]),
+                    (Modifiers::ALT, vec![0x1b, byte]),
+                ] {
+                    assert_eq!(
+                        encode_stream_key(
+                            &screen,
+                            &Key::Named(Named::Backspace),
+                            Location::Standard,
+                            modifiers,
+                            None,
+                            false,
+                        ),
+                        Some(expected),
+                        "{profile:?} {request:?} {modifiers:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

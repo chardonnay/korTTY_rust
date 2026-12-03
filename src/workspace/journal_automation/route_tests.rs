@@ -12,6 +12,113 @@ use crate::terminal_logging::{Redactor, Secrets};
 use super::*;
 
 #[test]
+fn disabled_scheduler_journal_keeps_settings_without_starting_capture() {
+    use crate::scheduler_window::SwarmJournalEdit;
+    use crate::session_journal::automation::{Closing, Keep, Retention};
+    use crate::session_journal::summary_queue::ProfileChoice;
+
+    let profile = Profile::new();
+    let path = profile.0.join("jobs.json");
+    let id = JobId::new("journal-preferences").unwrap();
+    let saved = Options {
+        enabled: true,
+        capture_input: true,
+        keep: Keep::Failures,
+        closing: Closing::Failures,
+        summary_profile: Some(ProfileChoice {
+            id: crate::ai_manager::ProfileRef::Numeric(1),
+            model: "fixture".into(),
+            destination: "127.0.0.1:61002".into(),
+            policy_model_fingerprint: None,
+            https: None,
+            cli: None,
+        }),
+        retention: Retention::Date {
+            date: "2099-12-31".into(),
+        },
+        max_runs: 20,
+        max_storage_mib: 128,
+        deduplicate: false,
+        ..Options::default()
+    };
+    let action: SshCommand = serde_json::from_value(json!({
+        "host": "fixture.example",
+        "port": 22,
+        "username": "operator",
+        "key_file": profile.0.join("fixture-key"),
+        "command": "true",
+        "automation_journal": &saved,
+    }))
+    .unwrap();
+    let job = Job::new(id.clone(), "Journal preferences", action).unwrap();
+    SchedulerStore::open(&path)
+        .unwrap()
+        .commit_with_actions(&JobGraph::new(vec![job]).unwrap(), &[], &[])
+        .unwrap();
+    let stored = || {
+        let document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        serde_json::from_value::<Options>(
+            document["actions"][id.as_str()]["automation_journal"].clone(),
+        )
+        .unwrap()
+    };
+
+    let mut scheduler = SchedulerWindow::open(path.clone()).unwrap();
+    let mut view = scheduler.new_view();
+    scheduler.update_view(&mut view, SchedulerMessage::Page(Page::Action));
+    for edit in [
+        SwarmJournalEdit::Runs("27".into()),
+        SwarmJournalEdit::Date("2099-02-31".into()),
+        SwarmJournalEdit::Storage("9999999".into()),
+    ] {
+        scheduler.update_view(&mut view, SchedulerMessage::AutomationJournal(edit));
+    }
+    scheduler.update_view(&mut view, SchedulerMessage::Save);
+    assert_eq!(stored(), saved);
+    scheduler.update_view(
+        &mut view,
+        SchedulerMessage::AutomationJournal(SwarmJournalEdit::Enabled(false)),
+    );
+    scheduler.update_view(&mut view, SchedulerMessage::Save);
+    let mut expected = saved;
+    expected.enabled = false;
+    expected.max_runs = 27;
+    assert_eq!(stored(), expected);
+    drop(scheduler);
+
+    let mut reopened = SchedulerWindow::open(path.clone()).unwrap();
+    reopened.set_execution_allowed(true);
+    let mut view = reopened.new_view();
+    reopened.update_view(&mut view, SchedulerMessage::Page(Page::Action));
+    assert!(reopened.begin_automation_estimate(&mut view).is_none());
+    let request = reopened
+        .update_view(&mut view, SchedulerMessage::Run(false))
+        .pop()
+        .unwrap();
+    assert_eq!(request.action.automation_journal.as_ref(), Some(&expected));
+    let mut workspace = Workspace::default();
+    assert!(
+        workspace
+            .scheduler_automation_capture(&request)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!workspace.journal_automation.started);
+    drop(reopened);
+
+    let mut reopened = SchedulerWindow::open(path.clone()).unwrap();
+    let mut view = reopened.new_view();
+    reopened.update_view(
+        &mut view,
+        SchedulerMessage::AutomationJournal(SwarmJournalEdit::Enabled(true)),
+    );
+    reopened.update_view(&mut view, SchedulerMessage::Save);
+    expected.enabled = true;
+    assert_eq!(stored(), expected);
+}
+
+#[test]
 fn scheduled_automation_vision_describes_saved_frames_and_keeps_text_with_vision_disabled() {
     use std::io::Write as _;
 

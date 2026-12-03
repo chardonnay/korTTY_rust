@@ -217,11 +217,7 @@ impl Workspace {
         {
             return Task::none();
         }
-        let fallback = self
-            .window_settings
-            .journal_screenshot_geometry
-            .map(|geometry| geometry.placement(MIN_SIZE));
-        let (id, opened) = self.open_placed_dialog_with_fallback(
+        let (id, opened) = self.open_placed_dialog(
             DialogKind::JournalScreenshotEditor,
             window::Settings {
                 size: DEFAULT_SIZE,
@@ -230,7 +226,6 @@ impl Workspace {
                 exit_on_close_request: false,
                 ..window::Settings::default()
             },
-            fallback,
         );
         self.journal_screenshot_editors.dialogs.insert(
             id,

@@ -53,13 +53,23 @@ fn draft_replace_stdio_requires_exact_draft_and_eof_and_publishes_once() {
     #[cfg(unix)]
     fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
     #[cfg(windows)]
-    kortty_files::tree::Directory::open_path(root.parent().unwrap())
+    let directory = kortty_files::tree::Directory::open_path(root.parent().unwrap())
         .unwrap()
         .create_child(root.file_name().unwrap())
         .unwrap();
     let root = Scratch(root);
     let path = root.0.join("original.txt");
+    #[cfg(unix)]
     fs::write(&path, ORIGINAL).unwrap();
+    #[cfg(windows)]
+    {
+        directory
+            .create_file(path.file_name().unwrap())
+            .unwrap()
+            .write_all(ORIGINAL)
+            .unwrap();
+        drop(directory);
+    }
     #[cfg(unix)]
     let (destination, uid, gid, mode) = {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();

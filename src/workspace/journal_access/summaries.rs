@@ -10,8 +10,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt as _, stream::BoxStream};
-use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
-use iced::{Element, Length, Subscription, Task, window};
+use iced::widget::{
+    Id, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+};
+use iced::{Alignment, Element, Length, Subscription, Task, window};
 use jiff::Timestamp;
 
 use crate::ai_manager::ProfileRef;
@@ -30,6 +32,7 @@ use crate::session_journal::{
     self, Capture, Catalog, ConnectionConfig, JournalProfileSelection, Summary,
 };
 use crate::terminal_logging::{Redactor, Secrets};
+use crate::workspace::dialog_design::{focus, keyboard_table};
 use crate::workspace::terminal_ai::mask;
 
 use super::{Desktop, Manager, Message as JournalMessage, Mode, Workspace, label};
@@ -43,12 +46,15 @@ const TITLE_REQUEST_SCOPE: &str = "The additional request includes the masked co
 pub(in crate::workspace) const PROGRESS_TITLE: &str = "Journal Summary Progress";
 
 mod automation_probe;
+mod basics;
 mod https;
 pub(in crate::workspace) mod preflight;
 mod progress;
 #[cfg(test)]
 mod tests;
 mod vision;
+
+pub(in crate::workspace) use basics::{BasicsDraft, BasicsSave, interval as summary_interval};
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -269,6 +275,7 @@ enum Review {
         automation_edited: bool,
         imported_recording: bool,
         imported_automation: bool,
+        from_logging: bool,
         automation_source: Option<AutomationSourceChoice>,
         source_profile: Option<Box<Choice>>,
         source_full_output: bool,
@@ -366,6 +373,14 @@ impl State {
         if let Some((_, stop)) = &self.startup_recovery {
             stop.store(true, Ordering::Release);
         }
+    }
+
+    pub(in crate::workspace) fn has_review(&self, id: window::Id) -> bool {
+        self.reviews.contains_key(&id)
+    }
+
+    pub(in crate::workspace) fn default_interval(&self) -> u16 {
+        self.queue.preferences().interval_minutes
     }
 
     pub(in crate::workspace) fn close_review(&mut self, id: window::Id) {
@@ -592,10 +607,7 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn journal_summaries_allowed(&self) -> bool {
-        session_journal::topic_ai_settings::allowed(&self.clipboard.policy)
-            && self.window_settings.journal_ai.allows_summaries()
-            && self.ai_features_enabled()
-            && !self.exiting
+        self.journal_summary_basics_allowed() && self.window_settings.journal_ai.allows_summaries()
     }
 
     pub(super) fn journal_summary_live_ready(&self, source: &Source) -> bool {
@@ -726,7 +738,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn update_journal_summary_review(
+    pub(in crate::workspace) fn update_journal_summary_review(
         &mut self,
         id: window::Id,
         event: Event,
@@ -863,108 +875,11 @@ impl Workspace {
             },
             Event::SummarizeNow => return self.summarize_live_journal(id),
             Event::Start => return self.enqueue_reviewed_journal_summaries(id),
-            Event::Dismiss => self.journal_summaries.close_review(id),
-            Event::Settings => {
-                self.initialize_scheduler(id, true);
-                let settings = self.journal_summaries.queue.preferences();
-                let mut choices = vec![Choice {
-                    profile: None,
-                    label: "Use local journal profile".into(),
-                }];
-                choices.extend(self.journal_summary_choices());
-                let selected = if let Some(grant) = settings.reviewed_grant() {
-                    choices
-                        .iter()
-                        .find(|choice| choice.profile.as_ref() == Some(&grant.profile))
-                        .cloned()
-                } else if let Some(profile) = &settings.recording_profile {
-                    Some(
-                        choices
-                            .iter()
-                            .find(|choice| choice.profile.as_ref() == Some(profile))
-                            .cloned()
-                            .unwrap_or_else(|| Choice {
-                                profile: Some(profile.clone()),
-                                label: format!(
-                                    "Unavailable · {} · {}",
-                                    profile.display_model(),
-                                    profile.destination
-                                ),
-                            }),
-                    )
-                } else if !settings.enabled {
-                    self.preferred_journal_summary_cli(&choices).cloned()
-                } else {
-                    None
-                }
-                .unwrap_or_else(|| choices[0].clone());
-                let mut automation_choices =
-                    vec![AutomationChoice::Inherit, AutomationChoice::Local];
-                automation_choices.extend(
-                    choices
-                        .iter()
-                        .skip(1)
-                        .cloned()
-                        .map(|choice| AutomationChoice::Profile(Box::new(choice))),
-                );
-                let automation = match &settings.automation_profile {
-                    None => AutomationChoice::Inherit,
-                    Some(AutomationProfile::Local) => AutomationChoice::Local,
-                    Some(
-                        AutomationProfile::Selected(expected)
-                        | AutomationProfile::Reviewed(AutomaticApproval {
-                            profile: expected, ..
-                        }),
-                    ) => automation_choices
-                        .iter()
-                        .find(|candidate| {
-                            matches!(candidate, AutomationChoice::Profile(choice)
-                                    if choice.profile.as_ref() == Some(expected))
-                        })
-                        .cloned()
-                        .unwrap_or_else(|| {
-                            AutomationChoice::Profile(Box::new(Choice {
-                                profile: Some(expected.clone()),
-                                label: format!(
-                                    "Unavailable · {} · {}",
-                                    expected.display_model(),
-                                    expected.destination
-                                ),
-                            }))
-                        }),
-                };
-                self.journal_summaries.reviews.insert(
-                    id,
-                    Review::Settings {
-                        enabled: settings.enabled,
-                        interval: settings.interval_minutes.to_string(),
-                        imported_preferences: None,
-                        automatic_title: settings.automatic_title,
-                        recording_title_request: settings
-                            .reviewed_grant()
-                            .is_some_and(|grant| grant.title_since.is_some()),
-                        automation_title_request: settings.automation_profile.as_ref().is_some_and(
-                            |profile| {
-                                matches!(profile,
-                                AutomationProfile::Reviewed(grant) if grant.title_since.is_some())
-                            },
-                        ),
-                        full_output: settings.full_output,
-                        evidence_limits: EvidenceDraft::new(settings.evidence_limits),
-                        choices,
-                        selected,
-                        automation_choices,
-                        automation,
-                        automation_edited: false,
-                        imported_recording: false,
-                        imported_automation: false,
-                        automation_source: None,
-                        source_profile: None,
-                        source_full_output: false,
-                        source_title_request: false,
-                    },
-                );
+            Event::Dismiss => {
+                self.journal_summaries.close_review(id);
+                return self.focus_settings_summary_options(id);
             }
+            Event::Settings => self.open_journal_summary_settings(id, None),
             Event::Enable(value) => {
                 if let Some(Review::Settings { enabled, .. }) =
                     self.journal_summaries.reviews.get_mut(&id)
@@ -1092,9 +1007,10 @@ impl Workspace {
                     automation_edited,
                     imported_recording,
                     imported_automation,
+                    from_logging,
                     ..
                 }) = self.journal_summaries.reviews.get(&id)
-                    && let Ok(interval_minutes) = interval.parse()
+                    && let Some(interval_minutes) = summary_interval(interval)
                 {
                     let rename_allowed = self.journal_rename_allowed();
                     let now = Timestamp::now();
@@ -1170,9 +1086,12 @@ impl Workspace {
                         Some(grant) if grant.profile.cli.is_some() => (None, Some(grant)),
                         grant => (grant, None),
                     };
-                    if *imported_recording && !*enabled && selected.reviewed().is_some() {
+                    if (*imported_recording || *from_logging)
+                        && !*enabled
+                        && selected.reviewed().is_some()
+                    {
                         self.journal_summaries.status = Some(
-                            "Enable automatic recording summaries before approving the imported outbound profile."
+                            "Enable automatic recording summaries before approving the outbound profile."
                                 .into(),
                         );
                         return Task::none();
@@ -1295,23 +1214,14 @@ impl Workspace {
                         automation_profile,
                         source_approvals: preferences.source_approvals.clone(),
                     };
-                    match self.journal_summaries.queue.set_preferences(settings) {
+                    let from_logging = *from_logging;
+                    match self.commit_journal_summary_preferences(settings) {
                         Ok(()) => {
                             self.journal_summaries.close_review(id);
-                            let queue = &self.journal_summaries.queue;
-                            self.journal_summaries
-                                .live
-                                .retain(|live| queue.pending().contains(&live.receipt));
-                            self.revalidate_journal_summary();
-                            self.invalidate_automation_summary_estimates();
-                            if !self.journal_summaries.queue.preferences().enabled {
-                                self.journal_summaries.live.clear();
-                                if let Some(active) = &mut self.journal_summaries.active
-                                    && active.receipt.mode == PassMode::Closing
-                                {
-                                    active.cancel();
-                                }
+                            if from_logging {
+                                self.clear_logging_summary_draft(id);
                             }
+                            return self.focus_settings_summary_options(id);
                         }
                         Err(error) => {
                             self.journal_summaries.status =
@@ -2880,7 +2790,10 @@ impl Workspace {
         self.start_next_journal_summary()
     }
 
-    pub(super) fn journal_summary_review(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
+    pub(in crate::workspace) fn journal_summary_review(
+        &self,
+        id: window::Id,
+    ) -> Option<Element<'_, Desktop>> {
         let wrap = move |event| Desktop::SessionJournal(id, JournalMessage::Summary(event));
         let review = self.journal_summaries.reviews.get(&id)?;
         let content: Element<'_, Event> = match review {
@@ -2956,6 +2869,7 @@ impl Workspace {
                 source_title_request,
                 imported_recording,
                 imported_automation,
+                from_logging,
                 ..
             } => {
                 let reviewed = selected.reviewed().filter(|_| *enabled);
@@ -2981,8 +2895,9 @@ impl Workspace {
                     .as_ref()
                     .and_then(Profile::cli_command_review);
                 let scheduled_preset = scheduled_model.as_ref().and_then(summary_preset);
-                let imported_recording_needs_enable =
-                    *imported_recording && !*enabled && selected.reviewed().is_some();
+                let recording_needs_enable = (*imported_recording || *from_logging)
+                    && !*enabled
+                    && selected.reviewed().is_some();
                 let source_choices = self.automation_summary_sources();
                 let outbound_choices: Vec<_> = automation_choices
                     .iter()
@@ -3008,10 +2923,15 @@ impl Workspace {
                 let limits_unchanged = evidence_limits.limits() == Ok(saved_limits);
                 let imported_evidence = self.imported_summary_evidence_limits();
                 let rename_allowed = self.journal_rename_allowed();
+                let interval_valid = summary_interval(interval).is_some();
                 let body = column![
                 text("Journal summary settings").size(19),
                 checkbox(*enabled).label("Summarize eligible journal recordings automatically").on_toggle(Event::Enable),
-                text_input("Summary interval in minutes", interval).on_input(Event::Interval),
+                row![
+                    text("Default summary interval (minutes)").size(13),
+                    text_input("", interval).width(92).on_input(Event::Interval),
+                ].spacing(8).align_y(Alignment::Center),
+                (!interval_valid).then(|| text(format!("Enter a summary interval between 1 and {} minutes.", session_journal::MAX_SUMMARY_MINUTES)).size(13)),
                 self.ai_configuration().and_then(|config| config.imported_journal_preferences()).map(|(minutes, title)| row![
                     text(format!("Imported from Java · interval: {} · automatic title: {}",
                         minutes.map_or_else(|| "not specified".into(), |value| format!("{value} min")),
@@ -3036,9 +2956,10 @@ impl Workspace {
                     && !self.journal_summaries.queue.preferences().source_approvals.is_empty())
                     .then(|| text("Changing evidence limits requires new approvals for individual jobs and Swarm.").size(13)),
                 text("Terminal recordings"),
-                pick_list(choices.as_slice(), Some(selected), |choice| Event::Pick(Box::new(choice))).width(Length::Fill),
+                pick_list(choices.as_slice(), Some(selected), |choice| Event::Pick(Box::new(choice)))
+                    .keyboard_navigation(Id::from(format!("journal-summary-recording-{id:?}"))).width(Length::Fill),
                 self.imported_journal_profile_view(false, choices.iter(), Some(selected), *imported_recording),
-                imported_recording_needs_enable.then(|| text("Enable automatic recording summaries to approve this outbound profile.").size(13)),
+                recording_needs_enable.then(|| text("Enable automatic recording summaries to approve this outbound profile.").size(13)),
                 command.map(|command| text(command).font(iced::Font::MONOSPACE)),
                 preset.map(|preset| text(preset).size(13)),
                 (reviewed.is_some() && rename_allowed).then(|| column![
@@ -3048,7 +2969,10 @@ impl Workspace {
                 ].spacing(4)),
                 text("These choices apply to new recordings. The connection’s journal settings can override the interval."),
                 text("Automation journals"),
-                pick_list(automation_choices.as_slice(), Some(automation), |choice| Event::PickAutomation(Box::new(choice))).width(Length::Fill),
+                pick_list(automation_choices.as_slice(), Some(automation), |choice| Event::PickAutomation(Box::new(choice)))
+                    .keyboard_navigation(Id::from(format!("journal-summary-automation-{id:?}"))).width(Length::Fill),
+                (matches!(automation, AutomationChoice::Inherit) && reviewed.is_some())
+                    .then(|| text("Automation journals will use the displayed recording provider.").size(13)),
                 self.imported_journal_profile_view(true, automation_choices.iter().filter_map(|choice| match choice {
                     AutomationChoice::Profile(choice) => Some(choice.as_ref()),
                     _ => None,
@@ -3092,24 +3016,46 @@ impl Workspace {
                     button("Revoke source approval").on_press_maybe(source_grant.map(|_| Event::RevokeAutomationSource)),
                 ].spacing(8).wrap(),
                 ].spacing(10).width(Length::Fill);
-                column![
-                    scrollable(body).height(Length::Fill),
-                    row![
-                        button("Cancel").on_press(Event::Dismiss),
-                        button(if reviewed.is_some() || automation_reviewed.is_some() {
-                            "Approve and save"
-                        } else {
-                            "Save"
-                        })
-                        .on_press_maybe(
-                            (!imported_recording_needs_enable).then_some(Event::SaveSettings)
-                        )
-                    ]
-                    .spacing(8),
+                let root = Id::from(format!("journal-summary-settings-{id:?}"));
+                let page = Id::from(format!("journal-summary-settings-page-{id:?}"));
+                let viewport = Id::from(format!("journal-summary-settings-scroll-{id:?}"));
+                let save =
+                    (self.journal_summaries_allowed() && interval_valid && !recording_needs_enable)
+                        .then_some(Event::SaveSettings);
+                let cancel = keyboard_table::action(
+                    button("Cancel").on_press(Event::Dismiss).into(),
+                    Some(Event::Dismiss),
+                    true,
+                );
+                let save_button = keyboard_table::action(
+                    button(if reviewed.is_some() || automation_reviewed.is_some() {
+                        "Approve and save"
+                    } else {
+                        "Save"
+                    })
+                    .on_press_maybe(save.clone())
+                    .into(),
+                    save,
+                    true,
+                );
+                let content = column![
+                    scrollable(container(body).id(page.clone()))
+                        .id(viewport.clone())
+                        .height(Length::Fill),
+                    (*from_logging)
+                        .then_some(self.journal_summaries.status.as_deref())
+                        .flatten()
+                        .map(|message| text(message).size(13)),
+                    row![cancel, save_button,].spacing(8),
                 ]
                 .spacing(10)
-                .padding(14)
-                .into()
+                .padding(14);
+                focus::on_tab_cycle(
+                    container(content).id(root.clone()).into(),
+                    root,
+                    page,
+                    viewport,
+                )
             }
         };
         Some(content.map(wrap))

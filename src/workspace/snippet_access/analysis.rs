@@ -133,6 +133,7 @@ struct Page {
     files: Vec<FileChoice>,
     profiles: Vec<ProfileChoice>,
     profile: Option<ProfileRef>,
+    remembered_profile: Option<ProfileRef>,
     modularization_profile: Option<ProfileRef>,
     history: Option<Arc<History>>,
     record: Option<SnippetId>,
@@ -378,6 +379,8 @@ pub(crate) enum HistoryChange {
 
 pub(super) struct Presentation {
     pub(super) snippet_instructions_enabled: bool,
+    pub(super) saved_migration_language:
+        Option<crate::snippet_window::ai_assist::migration::Language>,
     pub(super) side_panel: analysis::panel::Preferences,
     pub(super) side_space: f32,
     pub(super) apply_progress_dock: bool,
@@ -528,6 +531,7 @@ impl Page {
             files: Vec::new(),
             profiles: Vec::new(),
             profile: None,
+            remembered_profile: None,
             modularization_profile: None,
             history: None,
             record: None,
@@ -745,7 +749,12 @@ impl Page {
             can_export: self.record().is_some(),
             can_compare: self.previous().is_some(),
             can_jump: !self.stale(),
-            apply: apply::controls(self, window, record_profile),
+            apply: apply::controls(
+                self,
+                window,
+                record_profile,
+                presentation.saved_migration_language,
+            ),
             verify_run: self
                 .record()
                 .and_then(|record| verification::preferred_run(record, self.hash.as_deref())),
@@ -837,6 +846,16 @@ impl Page {
             return self
                 .profile_for_reference(config, reference)
                 .filter(|choice| !choice.cli || cli_allowed);
+        }
+        if let Some(choice) = self
+            .remembered_profile
+            .iter()
+            .chain(config.snippet_analysis_fallback_profile())
+            .filter(|reference| reference.is_nonzero())
+            .filter_map(|reference| self.profile_for_reference(config, reference))
+            .find(|choice| !choice.cli || cli_allowed)
+        {
+            return Some(choice);
         }
         config
             .preferred_snippet_analysis_profile_id()
@@ -1055,6 +1074,10 @@ impl Workspace {
         }
         let analysis = &mut surface.analysis;
         if let Some(page) = analysis.page_mut(subject) {
+            if matches!(page.state, State::Ready) {
+                page.remembered_profile =
+                    self.window_settings.snippet_analysis_last_profile.clone();
+            }
             page.configure(config.as_deref());
             page.suggest_skills(&surface.window, config.as_deref());
             if let Err(error) = page.refresh(&surface.window) {
@@ -1069,6 +1092,7 @@ impl Workspace {
             return Task::none();
         }
         let mut page = Page::loading(subject, token);
+        page.remembered_profile = self.window_settings.snippet_analysis_last_profile.clone();
         page.hardening =
             analysis::hardening::Draft::new(self.window_settings.snippet_hardening.clone());
         page.hardening.set_classic_open(
@@ -1963,6 +1987,15 @@ impl Workspace {
         };
         let subject = page.subject;
         let local_ai::Pending { reply, cancel } = pending;
+        let remembered_profile = (verification.is_none()
+            && (page.profile.is_some()
+                || page
+                    .profiles
+                    .iter()
+                    .filter(|choice| !choice.cli || remote::cli_allowed(policy))
+                    .nth(1)
+                    .is_some()))
+        .then(|| profile.reference.clone());
         page.state = State::Requesting(Box::new(Run {
             token,
             config,
@@ -1987,6 +2020,12 @@ impl Workspace {
             diagram,
             plan,
         }));
+        if let Some(reference) = remembered_profile
+            && self.window_settings.snippet_analysis_last_profile.as_ref() != Some(&reference)
+        {
+            self.window_settings.snippet_analysis_last_profile = Some(reference);
+            self.save_window_settings(Some(id));
+        }
         let complete = Task::perform(
             async move {
                 reply
@@ -2893,6 +2932,7 @@ mod tests {
         };
         let presentation = |space, enabled| Presentation {
             snippet_instructions_enabled: false,
+            saved_migration_language: None,
             side_panel: analysis::panel::Preferences {
                 visible: Some(true),
                 width: Some(520),
@@ -3002,6 +3042,7 @@ mod tests {
             let view = page.view(
                 Presentation {
                     snippet_instructions_enabled: false,
+                    saved_migration_language: None,
                     side_panel: Default::default(),
                     side_space: 0.0,
                     apply_progress_dock: true,
@@ -3057,6 +3098,64 @@ mod tests {
             .snippet_analysis_diagram_options_expanded = Some(true);
         assert_eq!(workspace.analysis_diagram_options(diagram), Some(true));
         assert_eq!(workspace.analysis_diagram_options(standalone), None);
+    }
+
+    #[test]
+    fn new_analysis_uses_the_saved_profile_and_preserves_report_provenance() {
+        let config: Configuration = serde_json::from_value(serde_json::json!({
+            "profiles": {
+                "profiles": [
+                    {"id": 7, "name": "Default model", "model": "default-model"},
+                    {"id": 8, "name": "Last model", "model": "last-model"},
+                    {"id": 9, "name": "Adopted fallback", "model": "fallback-model"}
+                ],
+                "default": 7,
+                "last_id": 9
+            },
+            "local": {"snippet_analysis_profile": 9}
+        }))
+        .unwrap();
+        let scratch = Profile::new();
+        let settings_path = scratch.path().join("window-settings.json");
+        let mut settings = crate::workspace::tab_titles::WindowSettings::default();
+        assert!(settings.snippet_analysis_last_profile.is_none());
+        settings.snippet_analysis_last_profile = Some(ProfileRef::Numeric(8));
+        settings.save(&settings_path).unwrap();
+        let restored: crate::workspace::tab_titles::WindowSettings =
+            serde_json::from_slice(&std::fs::read(settings_path).unwrap()).unwrap();
+
+        let subject = Subject::Snippet(SnippetId::new().unwrap());
+        let mut page = Page::loading(subject, 1);
+        page.remembered_profile = restored.snippet_analysis_last_profile;
+        page.configure(Some(&config));
+        assert_eq!(page.selected_profile(&config, true).unwrap().id, 8);
+        page.profile = Some(ProfileRef::Numeric(7));
+        assert_eq!(page.selected_profile(&config, true).unwrap().id, 7);
+
+        page.profile = None;
+        page.history = Some(Arc::new(History {
+            subject,
+            records: vec![
+                Record::new(
+                    Purpose::Analysis,
+                    None,
+                    Source::new("echo ok", "bash", "en", "en", "Example").unwrap(),
+                    Provenance {
+                        profile_id: ProfileRef::Numeric(7),
+                        ..Provenance::default()
+                    },
+                    Analysis::default(),
+                )
+                .unwrap(),
+            ],
+            revision: 1,
+            updated_at: 0,
+        }));
+        assert_eq!(page.selected_profile(&config, true).unwrap().id, 7);
+
+        page.history = None;
+        page.remembered_profile = Some(ProfileRef::Numeric(10));
+        assert_eq!(page.selected_profile(&config, true).unwrap().id, 9);
     }
 
     #[test]

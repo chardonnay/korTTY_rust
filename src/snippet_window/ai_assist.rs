@@ -200,6 +200,7 @@ pub enum Message {
     Profile(ProfileId),
     TargetLanguage(String),
     MigrationLanguage(migration::Language),
+    SaveMigrationDefault(bool),
     MigrationPlatform(Option<super::languages::mix::HostFormat>),
     ClearMigrationLanguage,
     ReviewMigratedSecurityFix(u64),

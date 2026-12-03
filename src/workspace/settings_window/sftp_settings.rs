@@ -1,6 +1,7 @@
 use super::*;
-use iced::widget::{column, row};
-use iced::{Alignment, Font};
+use iced::Alignment;
+use iced::font::Weight;
+use iced::widget::{Row, column, row};
 
 pub(in crate::workspace) mod java;
 
@@ -47,20 +48,26 @@ impl Program {
             setting,
             true,
             text_input(
-                "Absolute native executable path",
+                match self {
+                    Self::Editor => "Absolute native executable path",
+                    Self::Rsync => "rsync",
+                },
                 self.value(&dialog.draft.preferences),
             )
             .size(13)
+            .font(dialog_design::ui_font(Weight::Normal))
+            .padding([7, 8])
             .on_input(move |path| Desktop::Settings(Message::SftpProgram(id, self, path)))
             .width(Length::Fill)
-            .style(super::super::dialog_design::form_input),
+            .style(frame::input),
         );
         let browse_action = dialog
             .sftp_program_picker
             .is_none()
             .then_some(Desktop::Settings(Message::SftpBrowseProgram(id, self)));
         let browse = dialog_design::keyboard_table::action_with_id(
-            button(text("Browse…").size(13))
+            dialog_design::secondary_action("Browse…")
+                .style(frame::secondary)
                 .on_press_maybe(browse_action.clone())
                 .into(),
             browse_action,
@@ -70,7 +77,7 @@ impl Program {
                 Self::Rsync => "sftp-rsync-browse",
             })),
         );
-        highlighted(
+        form_row(
             dialog,
             setting,
             column![
@@ -81,7 +88,7 @@ impl Program {
                         .align_y(Alignment::Center)
                         .width(Length::Fill)
                 ),
-                (!self.valid(&dialog.draft.preferences)).then(|| help(
+                (!self.valid(&dialog.draft.preferences)).then(|| input_error(
                     "Enter an absolute executable path without arguments, or leave it blank."
                 )),
             ]
@@ -217,7 +224,7 @@ impl Numbers {
         let preferences = &dialog.draft.preferences;
         let setting = number.setting();
         let enabled = number.editable(preferences, policy);
-        let value = match number {
+        let last_valid = match number {
             Number::Idle => preferences
                 .sftp_idle_minutes
                 .or(self.disabled_idle_minutes)
@@ -230,27 +237,29 @@ impl Numbers {
             Number::Compression => preferences.sftp_archive.level.to_string(),
         };
         let invalid = self.invalid[number as usize].as_deref().filter(|_| enabled);
-        let value = invalid.unwrap_or(&value);
+        let displayed = invalid.unwrap_or(&last_valid);
         let bounds = number.bounds(policy);
         let edit = enabled
             .then_some(move |input| Desktop::Settings(Message::SftpNumber(id, number, input)));
         let input = dialog.reveal_input(
             setting,
             enabled,
-            text_input("", value).size(13).on_input_maybe(edit),
+            text_input("", displayed)
+                .font(dialog_design::ui_font(Weight::Normal))
+                .on_input_maybe(edit),
         );
         let problem = invalid.map(|_| {
-            help(format!(
+            input_error(format!(
                 "Enter a whole number from {} to {}.",
                 bounds.start(),
                 bounds.end()
             ))
         });
-        let input = super::super::dialog_design::number_input(input, value, bounds, 1, edit, 54.0);
-        highlighted(
+        let input = dialog_design::number_input(input, &last_valid, bounds, 1, edit, 54.0);
+        form_row(
             dialog,
             setting,
-            column![labeled(setting, input), problem].spacing(5),
+            column![labeled(setting, input).wrap(), problem].spacing(5),
         )
     }
 }
@@ -274,9 +283,11 @@ impl Workspace {
             )
             .keyboard_navigation(dialog.control_id(Setting::SftpConflictDefault, true))
             .text_size(13)
+            .font(dialog_design::ui_font(Weight::Normal))
+            .style(frame::select)
             .into()
         } else {
-            text(effective_conflict_default.to_string()).into()
+            label(effective_conflict_default.to_string()).into()
         };
         let conflict_lock_reason = if conflict_policy.managed.is_some() {
             Some("Managed by your organization.")
@@ -291,85 +302,108 @@ impl Workspace {
             true,
             text_input("Current remote directory", &archive.remote_directory)
                 .size(13)
+                .font(dialog_design::ui_font(Weight::Normal))
+                .padding([7, 8])
                 .on_input(move |path| Desktop::Settings(Message::SftpArchiveDirectory(id, path)))
                 .width(250)
-                .style(super::super::dialog_design::form_input),
+                .style(frame::input),
         );
-        column![
+        let form = column![
             heading("SFTP Manager Settings"),
-            highlighted(dialog, Setting::SftpIdle,
+            form_row(dialog, Setting::SftpIdle,
                 dialog.toggle_with(Setting::SftpIdle, preferences.sftp_idle_minutes.is_some(), Some(move |enabled| Desktop::Settings(Message::SftpIdleEnabled(id, enabled))), true, Some(13))),
             dialog.sftp_numbers.view(dialog, Number::Idle, conflict_policy),
             help("Applies to detached windows and tabs. A project timeout takes precedence. Active transfers, reviews and remote editors keep the connection open."),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Transfers"),
             dialog.sftp_numbers.view(dialog, Number::Parallel, conflict_policy),
-            highlighted(dialog, Setting::SftpConflictDefault, column![
-                labeled(Setting::SftpConflictDefault, conflict_default),
+            form_row(dialog, Setting::SftpConflictDefault, column![
+                labeled(Setting::SftpConflictDefault, conflict_default).wrap(),
                 conflict_lock_reason.map(help),
             ].spacing(5)),
-            highlighted(dialog, Setting::SftpResume,
+            form_row(dialog, Setting::SftpResume,
                 dialog.toggle_with(Setting::SftpResume, preferences.sftp_resume_partial_transfers, allowed.then_some(move |enabled| Desktop::Settings(Message::SftpResume(id, enabled))), true, Some(13))),
-            highlighted(dialog, Setting::SftpKeepPartial,
+            form_row(dialog, Setting::SftpKeepPartial,
                 dialog.toggle_with(Setting::SftpKeepPartial, preferences.sftp_keep_partial_on_cancel, (allowed && preferences.sftp_resume_partial_transfers).then_some(move |enabled| Desktop::Settings(Message::SftpKeepPartial(id, enabled))), true, Some(13))),
             (!allowed).then(|| help("File transfers are disabled by policy.")),
             (allowed && cap < crate::sftp_window::parallel::MAX_PARALLEL).then(|| help(format!("Organization limit · {cap} parallel {}", if cap == 1 { "transfer" } else { "transfers" }))),
             help("Attached SSH sessions use at most two transfer lanes. Transfers to the same destination stay ordered. Turning off resume releases retained partial transfers."),
-            rule::horizontal(1),
+            frame::divider(),
             heading("External Editor"),
             Program::Editor.view(dialog),
             help("Choose the native program used for remote files. Review its executable and arguments in Edit in External Editor before use. Leave blank to use the editor selected there."),
-            rule::horizontal(1),
+            frame::divider(),
             heading("ZIP Creation Settings"),
-            highlighted(dialog, Setting::SftpArchive, column![
-                labeled(Setting::SftpArchive, directory),
-                (!archive.valid()).then(|| help("Enter an absolute remote directory with ordinary path components.")),
+            form_row(dialog, Setting::SftpArchive, column![
+                labeled(Setting::SftpArchive, directory).wrap(),
+                (!archive.valid()).then(|| input_error("Enter an absolute remote directory with ordinary path components.")),
             ].spacing(5)),
             dialog.sftp_numbers.view(dialog, Number::Compression, conflict_policy),
             help("Leave the path empty to use the current remote directory. Compression 0 stores files as-is and 9 applies the strongest compression."),
-            rule::horizontal(1),
+            frame::divider(),
             heading("Rsync (Scheduler)"),
             Program::Rsync.view(dialog),
             help("Used for new Scheduler jobs. Existing jobs keep their reviewed executable. Review each job's executable, SSH route and transfer before use."),
-            rule::horizontal(1),
-            dialog.sftp_xml.view(allowed, cap).map(move |action| Desktop::Settings(Message::SftpXml(id, action))),
-        ].spacing(10).max_width(540).into()
+        ].spacing(10).width(Length::Fill).max_width(520);
+        column![
+            form,
+            frame::divider(),
+            dialog
+                .sftp_xml
+                .view(allowed, cap)
+                .map(move |action| Desktop::Settings(Message::SftpXml(id, action))),
+        ]
+        .spacing(10)
+        .max_width(540)
+        .into()
     }
 }
 
-fn labeled<'a>(setting: Setting, field: impl Into<Element<'a, Desktop>>) -> Element<'a, Desktop> {
-    let (label, width) = match setting {
-        Setting::SftpIdleMinutes => ("Timeout (minutes):", 110),
-        Setting::SftpParallel => ("Parallel transfers:", 110),
-        Setting::SftpConflictDefault => ("When the target already exists:", 185),
-        Setting::SftpExternalEditor => ("Editor executable:", 110),
-        Setting::SftpRsyncProgram => ("Rsync binary path:", 120),
-        Setting::SftpArchive => ("Default ZIP path:", 110),
-        Setting::SftpArchiveCompression => ("Default compression (0–9):", 185),
-        _ => (setting.label(), 220),
+fn form_row<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    content: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    highlight_setting(dialog, setting, container(content).width(Length::Fill)).into()
+}
+
+fn labeled<'a>(setting: Setting, field: impl Into<Element<'a, Desktop>>) -> Row<'a, Desktop> {
+    let title = match setting {
+        Setting::SftpIdleMinutes => "Timeout (minutes):",
+        Setting::SftpParallel => "Parallel transfers:",
+        Setting::SftpConflictDefault => "When the target already exists:",
+        Setting::SftpExternalEditor => "Editor executable:",
+        Setting::SftpRsyncProgram => "Rsync binary path:",
+        Setting::SftpArchive => "Default ZIP path:",
+        Setting::SftpArchiveCompression => "Default compression (0–9):",
+        _ => setting.label(),
     };
-    row![text(label).size(13).width(width), field.into()]
+    row![label(title), field.into()]
         .align_y(Alignment::Center)
         .spacing(10)
-        .into()
+}
+
+fn label<'a>(title: impl iced::widget::text::IntoFragment<'a>) -> widget::Text<'a> {
+    text(title)
+        .size(13)
+        .font(dialog_design::ui_font(Weight::Normal))
 }
 
 fn heading(title: &'static str) -> Element<'static, Desktop> {
     text(title)
         .size(14)
-        .font(Font {
-            weight: iced::font::Weight::Bold,
-            ..Font::DEFAULT
-        })
+        .font(dialog_design::ui_font(Weight::Bold))
         .into()
 }
 
 fn help(value: impl Into<String>) -> Element<'static, Desktop> {
-    text(value.into())
-        .size(12)
-        .width(525)
-        .style(text::secondary)
+    container(label(value.into()).size(11).style(text::secondary))
+        .max_width(400)
         .into()
+}
+
+fn input_error(value: impl Into<String>) -> Element<'static, Desktop> {
+    label(value.into()).size(12).style(text::danger).into()
 }
 
 #[cfg(test)]
@@ -599,6 +633,9 @@ mod tests {
 
     #[test]
     fn sftp_number_search_opens_the_exact_field_and_preserves_valid_drafts() {
+        use crate::settings_search::test_input;
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
         let mut workspace = Workspace::default();
         workspace.window_settings.sftp_idle_minutes = Some(17);
         let (owner, _) = workspace.open_window(false);
@@ -626,6 +663,7 @@ mod tests {
         let _ = workspace.update_settings(Message::SftpNumber(id, Number::Idle, "37".into()));
         let _ = workspace.update_settings(Message::SftpIdleEnabled(id, false));
         let _ = workspace.update_settings(Message::SftpIdleEnabled(id, true));
+        let _ = workspace.update_settings(Message::SftpNumber(id, Number::Compression, "8".into()));
         let _ =
             workspace.update_settings(Message::SftpNumber(id, Number::Compression, "10".into()));
         let _ = workspace.apply_settings_to(
@@ -651,7 +689,33 @@ mod tests {
         let _ = workspace.update_settings(Message::SftpNumber(id, Number::Parallel, "1".into()));
         let dialog = workspace.settings.0.as_ref().unwrap();
         assert_eq!(dialog.draft.preferences.sftp_parallel_transfers, parallel);
-        let _ = workspace.update_settings(Message::SftpNumber(id, Number::Compression, "9".into()));
+        let _ = workspace.update_settings(Message::Search(id, "archive compression".into()));
+        let focus = workspace.update_settings(Message::SearchChoose(id));
+        let mut renderer = iced::Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let step = {
+            let mut interface = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(&mut interface, &renderer, focus);
+            let [step] = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            )
+            .try_into()
+            .expect("the focused spinner should step from the last valid value");
+            step
+        };
+        assert!(matches!(
+            &step,
+            Desktop::Settings(Message::SftpNumber(target, Number::Compression, value))
+                if *target == id && value == "9"
+        ));
+        let _ = workspace.update(step);
         let dialog = workspace.settings.0.as_ref().unwrap();
         assert_eq!(dialog.draft.preferences.sftp_archive.level, 9);
         let policy = SftpConflictPolicy::from_policy(&workspace.clipboard.policy);

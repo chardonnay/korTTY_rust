@@ -144,15 +144,7 @@ impl Workspace {
             }
             _ => {}
         }
-        let accept = matches!(event, Event::Accept(_));
-        let task = self.update_scheduler(owner, scheduler_window::Message::TargetPicker(event));
-        if accept {
-            let apply =
-                self.update_scheduler(owner, scheduler_window::Message::TargetPicker(Event::Apply));
-            Task::batch([task, apply])
-        } else {
-            task
-        }
+        self.update_scheduler(owner, scheduler_window::Message::TargetPicker(event))
     }
 
     pub(in crate::workspace) fn close_scheduler_targets(

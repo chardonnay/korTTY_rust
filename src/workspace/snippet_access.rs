@@ -43,6 +43,7 @@ pub(super) struct Surface {
     analysis: analysis::Tabs,
     overview_pending: bool,
     assist: ai_assist::State,
+    assist_dialog: Option<ai_assist::StandaloneDialog>,
     automatic_completion: Option<ai_assist::AutomaticCompletion>,
     inline_completion: Option<ai_assist::AutomaticCompletion>,
     inline_completion_due: Option<Instant>,
@@ -64,6 +65,7 @@ impl Surface {
             analysis: analysis::Tabs::default(),
             overview_pending: false,
             assist: ai_assist::State::default(),
+            assist_dialog: None,
             automatic_completion: None,
             inline_completion: None,
             inline_completion_due: None,
@@ -214,12 +216,22 @@ impl Workspace {
         snippets: SnippetWindow,
         hosted: bool,
     ) -> (window::Id, Task<Message>) {
-        let (id, opened) = if hosted {
-            let id = window::Id::unique();
-            (id, self.host_tool(source, Kind::Snippets, id))
-        } else {
+        self.install_snippet_surface_in(
+            source,
+            snippets,
+            (!hosted).then_some(DialogKind::SnippetManager),
+        )
+    }
+
+    fn install_snippet_surface_in(
+        &mut self,
+        source: window::Id,
+        snippets: SnippetWindow,
+        native_kind: Option<DialogKind>,
+    ) -> (window::Id, Task<Message>) {
+        let (id, opened) = if let Some(kind) = native_kind {
             let (id, opened) = self.open_placed_dialog(
-                DialogKind::SnippetManager,
+                kind,
                 window::Settings {
                     size: Size::new(1280.0, 820.0),
                     min_size: Some(Size::new(620.0, 380.0)),
@@ -228,12 +240,15 @@ impl Workspace {
                 },
             );
             (id, opened.map(|_| Message::Noop))
+        } else {
+            let id = window::Id::unique();
+            (id, self.host_tool(source, Kind::Snippets, id))
         };
         let mut surface = Surface::new(snippets, source);
         surface
             .window
             .apply_structure_preferences(self.window_settings.snippet_structure);
-        if hosted {
+        if native_kind.is_none() {
             surface.placement = Placement::Hosted;
         }
         surface.focused_at = self.allocate();
@@ -316,6 +331,13 @@ impl Workspace {
     }
 
     pub(super) fn snippet_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
+        if let Some(source) = self.snippet_assist_dialog_source(id) {
+            let surface = &self.snippets[&source];
+            return surface
+                .assist
+                .view(&surface.window, Some(&self.window_settings))
+                .map(|page| page.map(move |event| Message::SnippetAssistDialog(id, event)));
+        }
         if let Some(comparison) = self.snippet_comparisons.get(&id) {
             return Some(
                 comparison
@@ -326,6 +348,7 @@ impl Workspace {
         }
         self.snippets.get(&id).map(|surface| {
             if surface.window.can_open_assist()
+                && surface.assist_dialog.is_none()
                 && let Some(page) = surface
                     .assist
                     .view(&surface.window, Some(&self.window_settings))
@@ -379,6 +402,9 @@ impl Workspace {
                                 snippet_instructions_enabled: self
                                     .window_settings
                                     .snippet_ai_additional_instructions(),
+                                saved_migration_language: self
+                                    .window_settings
+                                    .snippet_language_migration_target,
                                 side_panel: self.window_settings.snippet_analysis_panel,
                                 side_space: surface.window.analysis_available_width(
                                     size.width,
@@ -1259,7 +1285,8 @@ impl Workspace {
             surface.window.finish_move(tab);
         }
         self.remember_snippet_tabs(from);
-        let (_, opened) = self.install_snippet_surface(source, target, false);
+        let (_, opened) =
+            self.install_snippet_surface_in(source, target, Some(DialogKind::SnippetEditor));
         opened
     }
 
@@ -1408,6 +1435,28 @@ impl Workspace {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Task<Message>> {
         use iced::keyboard::{Key, key::Named};
+        if let Some(source) = self.snippet_assist_dialog_source(id) {
+            if *key == Key::Named(Named::Escape)
+                || (modifiers.command()
+                    && !modifiers.alt()
+                    && !modifiers.shift()
+                    && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("w")))
+            {
+                return self.close_snippet_assist_dialog(id);
+            }
+            if (modifiers.command() || modifiers.control()) && !modifiers.alt() {
+                return match key {
+                    Key::Character(value) if matches!(value.as_str(), "+" | "=") => {
+                        self.snippet_ai_zoom(source, true)
+                    }
+                    Key::Character(value) if value.as_str() == "-" => {
+                        self.snippet_ai_zoom(source, false)
+                    }
+                    _ => None,
+                };
+            }
+            return None;
+        }
         let surface = self.focused_snippet_surface(id)?;
         if (modifiers.command() || modifiers.control()) && !modifiers.alt() {
             let zoom = match key {
@@ -1513,11 +1562,9 @@ impl Workspace {
         self.flush_snippet_recovery();
         let diagrams = self.close_snippet_analysis_diagrams(id);
         self.snippets.remove(&id);
-        Task::batch([
-            diagrams,
-            self.close_snippet_comparisons_for(id),
-            self.close_placed_dialog(id),
-        ])
+        let close = self.close_placed_dialog(id);
+        let close = self.close_placed_dialogs_for_owner_shutdown(id, close);
+        Task::batch([diagrams, self.close_snippet_comparisons_for(id), close])
     }
 
     pub(super) fn dismiss_snippets(&mut self, id: window::Id) -> Task<Message> {
@@ -1585,9 +1632,10 @@ impl Workspace {
             surface.window.discard_owned_recovery();
         }
         self.flush_snippet_recovery();
+        let assistance = self.detach_snippet_assist_dialog(id);
         let diagrams = self.close_snippet_analysis_diagrams(id);
         self.snippets.remove(&id);
-        Task::batch([diagrams, self.close_snippet_comparisons_for(id)])
+        Task::batch([diagrams, assistance, self.close_snippet_comparisons_for(id)])
     }
 
     fn close_snippet_analysis_diagrams(&mut self, id: window::Id) -> Task<Message> {

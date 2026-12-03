@@ -703,6 +703,10 @@ impl Session {
             .ok()
     }
 
+    pub(crate) fn transport_lost(&self) -> bool {
+        self.terminal && self.mux.terminal_transport_lost()
+    }
+
     pub(crate) fn abort_handle(&self) -> Abort {
         self.abort.clone()
     }

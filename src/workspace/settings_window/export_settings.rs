@@ -1,12 +1,23 @@
-use iced::widget::{column, container, row, rule, space, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::widget::{self, column, container, row, rule, text, text_input};
+use iced::{Alignment, Element, Length, Padding, font};
 
+use crate::connection_window::color_picker;
 use crate::session_journal::export_branding::{
     DEFAULT_FOOTER, DEFAULT_WATERMARK, Preferences, brand_input,
 };
 use crate::terminal_theme::Rgb;
+use crate::workspace::dialog_design;
 
-use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlighted};
+use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlight_setting};
+
+const LABEL_WIDTH: f32 = 97.0;
+const FIELD_WIDTH: f32 = 360.0;
+const COLUMN_GAP: f32 = 10.0;
+const FORM_WIDTH: f32 = LABEL_WIDTH + COLUMN_GAP + FIELD_WIDTH;
+
+pub(super) fn watermark_color_id() -> widget::Id {
+    widget::Id::new("settings-export-watermark-color")
+}
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -24,6 +35,11 @@ pub(super) struct Editor {
 }
 
 impl Editor {
+    pub(super) fn select_color(&mut self, preferences: &mut Preferences, color: Rgb) {
+        self.color_input = None;
+        preferences.watermark_color = color;
+    }
+
     pub(super) fn valid(&self, preferences: &Preferences) -> bool {
         !preferences.watermark_enabled
             || self
@@ -64,19 +80,49 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
     let preferences = &dialog.draft.preferences.export_branding;
     let color = preferences.watermark_color;
     let color_value = color.to_string();
+    let watermark_toggle = dialog.toggle_with(
+        Setting::ExportWatermark,
+        preferences.watermark_enabled,
+        Some(move |enabled| send(Edit::Watermark(enabled))),
+        !preferences.watermark_enabled,
+        Some(13),
+    );
+    let footer_toggle = dialog.toggle_with(
+        Setting::ExportFooter,
+        preferences.footer_enabled,
+        Some(move |enabled| send(Edit::Footer(enabled))),
+        !preferences.footer_enabled,
+        Some(13),
+    );
+    let script_toggle = dialog.toggle_with(
+        Setting::ExportSnippetCode,
+        dialog
+            .draft
+            .preferences
+            .snippet_analysis_export_include_code,
+        Some(move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
+        true,
+        Some(13),
+    );
     let watermark_text = dialog.reveal_input(
         Setting::ExportWatermark,
         preferences.watermark_enabled,
-        text_input(DEFAULT_WATERMARK, &preferences.watermark_text).on_input_maybe(
-            preferences
-                .watermark_enabled
-                .then_some(move |text| send(Edit::WatermarkText(text))),
-        ),
+        text_input(DEFAULT_WATERMARK, &preferences.watermark_text)
+            .size(13)
+            .style(dialog_design::form_input)
+            .on_input_maybe(
+                preferences
+                    .watermark_enabled
+                    .then_some(move |text| send(Edit::WatermarkText(text))),
+            ),
     );
     let watermark_color = text_input(
         "#RRGGBB",
         dialog.export.color_input.as_deref().unwrap_or(&color_value),
     )
+    .id(watermark_color_id())
+    .size(13)
+    .style(dialog_design::form_input)
     .on_input_maybe(
         preferences
             .watermark_enabled
@@ -86,37 +132,82 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
     let footer_text = dialog.reveal_input(
         Setting::ExportFooter,
         preferences.footer_enabled,
-        text_input(DEFAULT_FOOTER, &preferences.footer_text).on_input_maybe(
-            preferences
-                .footer_enabled
-                .then_some(move |text| send(Edit::FooterText(text))),
-        ),
+        text_input(DEFAULT_FOOTER, &preferences.footer_text)
+            .size(13)
+            .style(dialog_design::form_input)
+            .on_input_maybe(
+                preferences
+                    .footer_enabled
+                    .then_some(move |text| send(Edit::FooterText(text))),
+            ),
     );
-    let swatch = container(space::horizontal())
-        .width(20)
-        .height(20)
-        .style(move |_| container::Style::default().background(color.color()));
+    let palette = dialog
+        .palette
+        .view(
+            color_picker::Target::Watermark,
+            Some(color),
+            preferences.watermark_enabled,
+        )
+        .map(move |edit| Desktop::Settings(Message::Palette(id, edit)));
     column![
-        text("Exported documents").size(18),
-        text("Applies to supported session journal and snippet analysis exports.").size(13),
-        highlighted(dialog, Setting::ExportWatermark, column![
-            dialog.toggle_with(Setting::ExportWatermark, preferences.watermark_enabled, Some(move |enabled| send(Edit::Watermark(enabled))), !preferences.watermark_enabled, None),
-            row![text("Watermark text").width(Length::Fixed(140.0)), watermark_text].spacing(8).align_y(Alignment::Center),
-            row![text("Watermark colour").width(Length::Fixed(140.0)), watermark_color, swatch].spacing(8).align_y(Alignment::Center),
-            text("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark.").size(13),
+        text("Exported documents").size(14).font(dialog_design::ui_font(font::Weight::Bold)),
+        container(text("Applies to supported session journal and snippet analysis exports.").size(12).style(text::secondary)).max_width(560),
+        form_group(dialog, Setting::ExportWatermark, column![
+            watermark_toggle,
+            field("Watermark text", preferences.watermark_enabled, watermark_text),
+            field("Watermark colour", preferences.watermark_enabled, row![palette, watermark_color].spacing(8).align_y(Alignment::Center)),
+            field_help("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark."),
+        ].spacing(10)),
+        container(rule::horizontal(1)).max_width(FORM_WIDTH),
+        form_group(dialog, Setting::ExportFooter, column![
+            footer_toggle,
+            field("Footer text", preferences.footer_enabled, footer_text),
+            field_help("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link."),
+        ].spacing(10)),
+        container(rule::horizontal(1)).max_width(FORM_WIDTH),
+        form_group(dialog, Setting::ExportSnippetCode, column![
+            script_toggle,
+            text("Selects the full script for new PDF, HTML and Markdown analysis exports. The report dialog lets you change the choice.").size(12).style(text::secondary),
         ].spacing(8)),
-        rule::horizontal(1),
-        highlighted(dialog, Setting::ExportFooter, column![
-            dialog.toggle_with(Setting::ExportFooter, preferences.footer_enabled, Some(move |enabled| send(Edit::Footer(enabled))), !preferences.footer_enabled, None),
-            row![text("Footer text").width(Length::Fixed(140.0)), footer_text].spacing(8).align_y(Alignment::Center),
-            text("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link.").size(13),
-        ].spacing(8)),
-        rule::horizontal(1),
-        highlighted(dialog, Setting::ExportSnippetCode, column![
-            dialog.toggle(Setting::ExportSnippetCode, dialog.draft.preferences.snippet_analysis_export_include_code, move |enabled| send(Edit::IncludeScriptByDefault(enabled))),
-            text("Selects the full script for new PDF, HTML and Markdown analysis exports. The report dialog lets you change the choice.").size(13),
-        ].spacing(8)),
-    ].spacing(12).into()
+    ].spacing(10).into()
+}
+
+fn form_group<'a>(
+    dialog: &Dialog,
+    setting: Setting,
+    content: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    highlight_setting(
+        dialog,
+        setting,
+        container(content).width(Length::Fill).max_width(FORM_WIDTH),
+    )
+    .into()
+}
+
+fn field<'a>(
+    label: &'static str,
+    enabled: bool,
+    input: impl Into<Element<'a, Desktop>>,
+) -> Element<'a, Desktop> {
+    row![
+        text(label).size(13).width(LABEL_WIDTH).style(if enabled {
+            text::default
+        } else {
+            text::secondary
+        }),
+        container(input).max_width(FIELD_WIDTH),
+    ]
+    .spacing(COLUMN_GAP)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn field_help(copy: &'static str) -> Element<'static, Desktop> {
+    container(text(copy).size(11).style(text::secondary))
+        .padding(Padding::default().left(LABEL_WIDTH + COLUMN_GAP))
+        .max_width(FORM_WIDTH)
+        .into()
 }
 
 #[cfg(test)]
@@ -133,6 +224,100 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn watermark_palette_and_custom_color_edit_only_the_active_settings_draft() {
+        use crate::connection_window::custom_color::{Change, Event, Mode};
+        use color_picker::{Edit as PaletteEdit, Target};
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Export));
+        let id = workspace.settings.0.as_ref().unwrap().id;
+        let palette = |workspace: &mut Workspace, edit| {
+            let _ = workspace.update_settings(Message::Palette(id, edit));
+        };
+        let open = || PaletteEdit::Open(Target::Watermark, None);
+        let original = workspace.window_settings.export_branding.watermark_color;
+        let blue = Rgb::from_hex(0x0000ff);
+        palette(&mut workspace, open());
+        palette(&mut workspace, PaletteEdit::Select(Some(blue)));
+        assert_eq!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .draft
+                .preferences
+                .export_branding
+                .watermark_color,
+            original
+        );
+
+        let _ = workspace.update_settings(Message::Export(id, Edit::Watermark(true)));
+        let _ = workspace.update_settings(Message::Export(id, Edit::WatermarkColor("#123".into())));
+        palette(&mut workspace, open());
+        palette(&mut workspace, PaletteEdit::Select(Some(blue)));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert_eq!(
+            dialog.draft.preferences.export_branding.watermark_color,
+            blue
+        );
+        assert!(
+            dialog
+                .export
+                .valid(&dialog.draft.preferences.export_branding)
+        );
+
+        palette(&mut workspace, open());
+        palette(&mut workspace, PaletteEdit::Custom);
+        let child = workspace.settings_color_for(id).unwrap();
+        let _ = workspace.update_settings(Message::Section(id, Section::Video));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().section,
+            Section::Export
+        );
+        let _ = workspace.update_settings(Message::CustomColor(child, Event::Cancel));
+        assert!(workspace.settings_color_for(id).is_none());
+        palette(&mut workspace, open());
+        palette(&mut workspace, PaletteEdit::Custom);
+        let replacement = workspace.settings_color_for(id).unwrap();
+        assert_ne!(replacement, child);
+        let change = |workspace: &mut Workspace, control, edit| {
+            let _ = workspace.update_settings(Message::CustomColor(control, Event::Change(edit)));
+        };
+        change(&mut workspace, replacement, Change::Mode(Mode::Web));
+        change(&mut workspace, child, Change::Hex("#445566".into()));
+        change(&mut workspace, replacement, Change::Hex("#12".into()));
+        let apply = |workspace: &mut Workspace| {
+            let _ = workspace.update_settings(Message::CustomColor(
+                replacement,
+                Event::Apply { remember: true },
+            ));
+        };
+        apply(&mut workspace);
+        assert!(workspace.settings_color_for(id).is_some());
+        change(&mut workspace, replacement, Change::Hex("#123456".into()));
+        apply(&mut workspace);
+        assert!(workspace.settings_color_for(id).is_none());
+        assert_eq!(
+            workspace
+                .settings
+                .0
+                .as_ref()
+                .unwrap()
+                .draft
+                .preferences
+                .export_branding
+                .watermark_color,
+            Rgb::from_hex(0x123456)
+        );
+        assert_eq!(
+            workspace.window_settings.export_branding.watermark_color,
+            original
+        );
     }
 
     #[test]

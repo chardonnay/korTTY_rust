@@ -53,6 +53,14 @@ pub(in crate::ai_manager) struct Change {
 
 impl Change {
     pub(in crate::ai_manager) fn commit(self, root: &Path) -> io::Result<Option<ModelId>> {
+        self.commit_checked(root, || Ok(()))
+    }
+
+    pub(in crate::ai_manager) fn commit_checked(
+        self,
+        root: &Path,
+        authorize: impl Fn() -> io::Result<()>,
+    ) -> io::Result<Option<ModelId>> {
         if self
             .model_id
             .as_ref()
@@ -98,11 +106,12 @@ impl Change {
                 || {
                     let current = directory.open_private_file(FILE_NAME)?;
                     require_single_link(&current)?;
-                    stamp.require_unchanged(&current)
+                    stamp.require_unchanged(&current)?;
+                    authorize()
                 },
             )?;
         } else {
-            directory.publish_copy(FILE_NAME, &bytes)?;
+            directory.publish_checked(FILE_NAME, |file| file.write_all(&bytes), authorize)?;
         }
         Ok(self.model_id)
     }

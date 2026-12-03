@@ -407,6 +407,76 @@ fn imported_general_preferences_need_explicit_keyboard_adoption() {
 }
 
 #[test]
+fn imported_ai_controls_change_only_the_editable_draft_until_save() {
+    let profile = crate::snippets::tests::Profile::new();
+    let controls = JavaAiControls {
+        features_enabled: Some(false),
+        confirm_before_send: Some(false),
+        chat_terminal_actions: Some(ChatTerminalActions::InsertOnly),
+    };
+    let imported = Configuration {
+        java_ai_controls: controls,
+        ..Configuration::default()
+    };
+    imported
+        .save_fixture_at(&profile.0, &Configuration::default())
+        .unwrap();
+    let saved = Arc::new(Configuration::load_fixture_from(&profile.0).unwrap());
+    let mut readonly = Dialog::new(saved.clone(), profile.0.clone(), Vec::new(), false, None);
+    let _ = readonly.update(Message::Features(false));
+    let _ = readonly.update(Message::ConfirmBeforeSend(false));
+    let _ = readonly.update(Message::ChatTerminalActions(
+        ChatTerminalActions::InsertOnly,
+    ));
+    assert_eq!(readonly.general, saved.general);
+
+    let mut dialog = Dialog::new(saved.clone(), profile.0.clone(), Vec::new(), true, None);
+    for imported in [
+        ImportedGeneral::ConfirmBeforeSend,
+        ImportedGeneral::ChatTerminalActions,
+        ImportedGeneral::Features,
+    ] {
+        let messages = search_and_press(
+            &mut dialog,
+            Setting::ImportedGeneral(imported),
+            &[Named::Enter],
+        );
+        assert!(matches!(
+            (imported, messages.as_slice()),
+            (
+                ImportedGeneral::ConfirmBeforeSend,
+                [Message::ConfirmBeforeSend(false)]
+            ) | (
+                ImportedGeneral::ChatTerminalActions,
+                [Message::ChatTerminalActions(
+                    ChatTerminalActions::InsertOnly
+                )]
+            ) | (ImportedGeneral::Features, [Message::Features(false)])
+        ));
+        for message in messages {
+            let _ = dialog.update(message);
+        }
+    }
+    assert_eq!(dialog.saved.general, saved.general);
+    assert!(!dialog.general.features_enabled);
+    assert!(!dialog.general.confirm_before_send);
+    assert_eq!(
+        dialog.general.chat_terminal_actions,
+        ChatTerminalActions::InsertOnly
+    );
+
+    save_security_dialog(&mut dialog);
+    let reopened = Configuration::load_fixture_from(&profile.0).unwrap();
+    assert!(!reopened.general.features_enabled);
+    assert!(!reopened.confirm_before_send());
+    assert_eq!(
+        reopened.chat_terminal_actions(),
+        ChatTerminalActions::InsertOnly
+    );
+    assert!(reopened.java_ai_controls == controls);
+}
+
+#[test]
 fn general_tab_navigation_moves_between_fields_and_reaches_save() {
     let profile = crate::snippets::tests::Profile::new();
     let mut dialog = Dialog::new(

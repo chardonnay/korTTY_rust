@@ -2367,9 +2367,11 @@ impl Workspace {
     }
 
     #[cfg(target_os = "macos")]
-    fn native_focused_snippet_comparison(&self) -> Option<window::Id> {
-        self.native_focused_window
-            .filter(|id| self.snippet_comparisons.contains_key(id))
+    fn native_focused_snippet_dialog(&self) -> Option<window::Id> {
+        self.native_focused_window.filter(|id| {
+            self.snippet_comparisons.contains_key(id)
+                || self.snippet_assist_dialog_source(*id).is_some()
+        })
     }
 
     #[cfg(target_os = "macos")]
@@ -2442,7 +2444,7 @@ impl Workspace {
     pub(super) fn sync_native_menus(&self) {
         let active = self.native_active_window();
         let modal_blocks = self.native_modal_blocks_fallback(active);
-        let comparison_focused = self.native_focused_snippet_comparison().is_some();
+        let snippet_dialog_focused = self.native_focused_snippet_dialog().is_some();
         let snippet_focused = self
             .native_focused_window
             .and_then(|id| self.focused_snippet_surface(id));
@@ -2455,7 +2457,7 @@ impl Workspace {
                 .native_focused_window
                 .is_some_and(|id| self.ai_manager_title(id).is_some())
             || self.native_focused_vault_unlock().is_some()
-            || comparison_focused
+            || snippet_dialog_focused
             || snippet_focused.is_some()
             || self.native_focused_connection_dialog().is_some()
             || self.native_focused_owner_modal().is_some()
@@ -2523,7 +2525,7 @@ impl Workspace {
                     self.sleep_prevention_checked(),
                 ));
             }
-            if comparison_focused && action == CloseTab {
+            if snippet_dialog_focused && action == CloseTab {
                 return Some((false, false));
             }
             if snippet_focused.is_some() && action == CloseTab {
@@ -2688,7 +2690,7 @@ impl Workspace {
         {
             return self.request_openpgp_close(id);
         }
-        if let Some(id) = self.native_focused_snippet_comparison() {
+        if let Some(id) = self.native_focused_snippet_dialog() {
             match action {
                 CloseWindow => return self.close_window(id),
                 CloseTab => return Task::none(),

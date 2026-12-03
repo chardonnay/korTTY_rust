@@ -1,4 +1,5 @@
 use std::io;
+use std::net::Shutdown;
 use std::sync::atomic::Ordering;
 
 use super::*;
@@ -6,6 +7,72 @@ use super::*;
 #[path = "../support/liveness_link.rs"]
 mod liveness_link;
 use liveness_link::Link;
+
+fn pinned_host(directory: &Path, endpoint: Endpoint) -> TrustStore {
+    let public = fs::read_to_string(directory.join("host.pub")).unwrap();
+    TrustStore::from_pins(vec![(
+        endpoint,
+        HostKey::from_openssh(public.trim()).unwrap(),
+    )])
+    .unwrap()
+}
+
+#[test]
+#[ignore = "requires installed OpenSSH ssh-keygen and sshd, and a usable local account"]
+fn openssh_terminal_distinguishes_transport_eof_from_local_close() {
+    let temp = TempDirectory::new("ssh-loss");
+    let user = fixture_user();
+    generate_keys(&temp.0, &["host", "client"]);
+    let config = write_config(&temp.0, "host", &user);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let endpoint = Endpoint::new("127.0.0.1", address.port()).unwrap();
+    let trust = pinned_host(&temp.0, endpoint);
+
+    for interrupted in [true, false] {
+        let server = serve(&listener, &config);
+        let socket = TcpStream::connect(address).unwrap();
+        let link = socket.try_clone().unwrap();
+        let target = fixture_target(&temp.0, &user, "client", &listener);
+        let mut ssh = SshSession::connect_preconnected_with_options(
+            socket,
+            (target, Vec::new()),
+            trust.clone(),
+            StartupChannel::Terminal {
+                term: "xterm",
+                size: fixture_size(),
+            },
+            ConnectOptions::default(),
+            || false,
+        )
+        .unwrap();
+        let mut input = ssh.take_writer().unwrap();
+        let mut output = ssh.take_reader().unwrap();
+        let abort = ssh.abort_handle();
+        assert_shell_usable(&mut input, &mut output, "before-close");
+
+        if interrupted {
+            link.shutdown(Shutdown::Both).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(!left.is_zero());
+                match output.read_timeout(&mut [0; 1024], left) {
+                    Ok(0) => panic!("missing transport loss"),
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+        } else {
+            abort.abort();
+        }
+        ssh.close().unwrap();
+        drop(link);
+        assert_eq!(abort.transport_lost(), interrupted);
+        assert_eq!(ssh.exit_code(), None);
+        let _ = server.join().unwrap();
+    }
+}
 
 #[test]
 #[ignore = "requires installed OpenSSH ssh-keygen and sshd, and a usable local account"]
@@ -44,8 +111,7 @@ fn openssh_liveness_keeps_late_probe_reply_owned_then_detects_a_blackhole() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let target = fixture_target(&temp.0, &user, "client", &listener);
-    let trust = TrustStore::new(temp.0.join("pins"), TrustMode::Strict);
-    pin(&trust, &target.endpoint, &temp.0, "host");
+    let trust = pinned_host(&temp.0, target.endpoint.clone());
     let link = Arc::new(Link::default());
     let relay = Arc::clone(&link);
     let proxy = thread::spawn(move || relay.run(listener, upstream));
@@ -121,6 +187,7 @@ fn openssh_liveness_keeps_late_probe_reply_owned_then_detects_a_blackhole() {
     assert_eq!(error.to_string(), "SSH server stopped responding");
     assert!(start.elapsed() >= Duration::from_secs(5));
     assert!(abort.is_closed());
+    assert!(abort.transport_lost());
     ssh.close().unwrap();
     proxy.join().unwrap().unwrap();
     let _ = sshd.join().unwrap();

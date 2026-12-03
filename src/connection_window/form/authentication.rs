@@ -26,6 +26,164 @@ impl fmt::Display for KeySource {
 }
 
 impl Login {
+    pub(super) fn jump_authentication_fields<'a>(
+        &'a self,
+        choices: &ViewChoices<'_>,
+        enabled: bool,
+        browse_enabled: bool,
+    ) -> Element<'a, Message> {
+        let edit = |edit| Message::Edit(Edit::Login(true, edit));
+        let method: Element<'_, Message> = if enabled {
+            let mut methods = vec![
+                Method::Ask,
+                Method::Vault,
+                Method::Key,
+                Method::StoredKey,
+                Method::Interactive,
+            ];
+            if self.method == Method::TemporaryKey {
+                methods.push(Method::TemporaryKey);
+            }
+            PickerControl::JumpMethod
+                .bind(
+                    pick_list(methods, Some(self.method), move |method| {
+                        edit(LoginEdit::Method(method))
+                    })
+                    .width(300)
+                    .text_size(13)
+                    .keyboard_navigation(self.method_picker.clone()),
+                )
+                .into()
+        } else {
+            read_only(PickerControl::JumpMethod, self.method.to_string())
+        };
+        let password_enabled = enabled && matches!(self.method, Method::Ask | Method::Vault);
+        let file_enabled = enabled && self.method == Method::Key;
+        let mut fields = column![
+            login_field(true, "Authentication", method),
+            login_field(
+                true,
+                "Password",
+                self.inline_password_field(true, password_enabled)
+            ),
+            login_field(
+                true,
+                "Key file",
+                self.key_file_field(true, file_enabled, browse_enabled)
+            ),
+        ]
+        .spacing(10);
+        match self.method {
+            Method::Vault => {
+                let (passwords, selected) =
+                    CredentialChoice::options(choices.passwords, &self.password, false);
+                let hint = if choices.vault_unlocked {
+                    "Select a saved password"
+                } else {
+                    "Unlock the vault to select a password"
+                };
+                let control = if enabled {
+                    PickerControl::JumpPassword
+                        .bind(
+                            pick_list(passwords, selected, move |choice| {
+                                edit(LoginEdit::Password(choice))
+                            })
+                            .placeholder(hint)
+                            .width(300)
+                            .keyboard_navigation(self.password_source_picker.clone())
+                            .accessibility_key(|choice| choice.id.clone()),
+                        )
+                        .into()
+                } else {
+                    read_only(
+                        PickerControl::JumpPassword,
+                        selected.map_or_else(|| hint.to_owned(), |choice| choice.to_string()),
+                    )
+                };
+                fields = fields.push(login_field(true, "Saved credentials", control));
+            }
+            Method::Key => {
+                let (passphrases, selected) =
+                    CredentialChoice::options(choices.passphrases, &self.passphrase, true);
+                let control = if enabled {
+                    PickerControl::JumpPassphrase
+                        .bind(
+                            pick_list(passphrases, selected, move |choice| {
+                                edit(LoginEdit::Passphrase(choice))
+                            })
+                            .width(300)
+                            .keyboard_navigation(self.credential_picker.clone())
+                            .accessibility_key(|choice| choice.id.clone()),
+                        )
+                        .into()
+                } else {
+                    read_only(
+                        PickerControl::JumpPassphrase,
+                        selected.map_or_else(String::new, |choice| choice.to_string()),
+                    )
+                };
+                fields = fields
+                    .push(login_field(true, "Stored passphrase", control))
+                    .push(login_field(
+                        true,
+                        "Passphrase",
+                        self.inline_passphrase_field(true, file_enabled),
+                    ));
+            }
+            Method::StoredKey => {
+                let selected = KeyChoice::selected(choices.keys, self.stored_key);
+                let hint = "Select a registered SSH key";
+                let control = if enabled {
+                    PickerControl::JumpKey
+                        .bind(
+                            pick_list(choices.keys.to_vec(), selected, move |key| {
+                                edit(LoginEdit::StoredKey(key))
+                            })
+                            .placeholder(hint)
+                            .width(300)
+                            .keyboard_navigation(self.key_source_picker.clone())
+                            .accessibility_key(|choice| choice.id.to_string()),
+                        )
+                        .into()
+                } else {
+                    read_only(
+                        PickerControl::JumpKey,
+                        selected.map_or_else(|| hint.to_owned(), |choice| choice.name),
+                    )
+                };
+                fields = fields.push(login_field(true, "Registered SSH key", control));
+            }
+            Method::TemporaryKey if enabled => {
+                fields = fields.push(self.temporary_key_fields(true, choices))
+            }
+            Method::TemporaryKey => {
+                fields = fields.push(login_field(
+                    true,
+                    "Expiration",
+                    self.temporary_key_lifetime(true, false, 300.0),
+                ))
+            }
+            Method::Ask | Method::Interactive => {}
+        }
+        if enabled && !choices.vault_unlocked && self.method != Method::TemporaryKey {
+            fields = fields.push(login_field(
+                true,
+                "",
+                keyboard_table::action(
+                    button("Open Credential Vault…")
+                        .on_press(Message::OpenVault)
+                        .into(),
+                    Some(Message::OpenVault),
+                    true,
+                ),
+            ));
+        }
+        if self.method != Method::Interactive {
+            fields = fields.push(login_field(true, "", self.follow_up(true, enabled)));
+        }
+        fields.into()
+    }
+
     pub(super) fn temporary_key_feedback(
         &self,
         vault: Option<&crate::vault_window::VaultWindow>,
@@ -226,14 +384,23 @@ impl Login {
         } else {
             read_only(PickerControl::PasswordSource, password.to_string())
         };
-        let selected_key = KeyChoice::selected(choices.keys, self.stored_key);
+        let selected_key = if self.method == Method::Key {
+            None
+        } else {
+            KeyChoice::selected(choices.keys, self.stored_key)
+        };
         let mut keys = choices.keys.to_vec();
         if let Some(key) = &selected_key
             && !keys.iter().any(|choice| choice.id == key.id)
         {
             keys.push(key.clone());
         }
-        let key = KeySource(selected_key);
+        let key = if self.method == Method::Key {
+            Some(KeySource(None))
+        } else {
+            selected_key.map(|key| KeySource(Some(key)))
+        };
+        let key_prompt = "Select a registered SSH key";
         let key_control = if key_enabled {
             PickerControl::KeySource
                 .bind(
@@ -241,9 +408,10 @@ impl Login {
                         std::iter::once(KeySource(None))
                             .chain(keys.into_iter().map(|choice| KeySource(Some(choice))))
                             .collect::<Vec<_>>(),
-                        Some(key),
+                        key,
                         move |source| edit(LoginEdit::KeySource(source.0)),
                     )
+                    .placeholder(key_prompt)
                     .width(300)
                     .text_size(13)
                     .keyboard_navigation(self.key_source_picker.clone())
@@ -257,7 +425,10 @@ impl Login {
                 )
                 .into()
         } else {
-            read_only(PickerControl::KeySource, key.to_string())
+            read_only(
+                PickerControl::KeySource,
+                key.map_or_else(|| key_prompt.to_owned(), |source| source.to_string()),
+            )
         };
         let (passphrases, passphrase) =
             CredentialChoice::options(choices.passphrases, &self.passphrase, true);
@@ -742,6 +913,117 @@ mod tests {
         )));
         edited.update(LoginEdit::InlinePassphrase(Password::default()));
         assert_eq!(edited.saved().unwrap(), saved);
+    }
+
+    #[test]
+    fn jump_password_and_key_rows_keep_their_positions_and_method_scoped_focus() {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::{Rectangle, Renderer, Size};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        #[derive(Default)]
+        struct Fields {
+            inputs: Vec<(Id, Rectangle)>,
+            focusable: Vec<Id>,
+        }
+        impl Operation for Fields {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+            fn text_input(
+                &mut self,
+                id: Option<&Id>,
+                bounds: Rectangle,
+                _: &mut dyn operation::TextInput,
+            ) {
+                if let Some(id) = id {
+                    self.inputs.push((id.clone(), bounds));
+                }
+            }
+            fn focusable(
+                &mut self,
+                id: Option<&Id>,
+                _: Rectangle,
+                _: &mut dyn operation::Focusable,
+            ) {
+                if let Some(id) = id {
+                    self.focusable.push(id.clone());
+                }
+            }
+        }
+
+        let themes = crate::terminal_theme::Themes::default();
+        let choices = test_choices(&themes);
+        let mut renderer = Renderer::new(iced::Font::DEFAULT, 16.0.into());
+        let mut draft = Draft::new();
+        let mut baseline = None;
+        for (step, (enabled, method)) in [
+            (false, Method::Ask),
+            (true, Method::Ask),
+            (true, Method::Key),
+            (false, Method::Key),
+            (true, Method::Interactive),
+            (true, Method::Ask),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            draft.update(Edit::UseJump(true));
+            draft.update(Edit::Login(true, LoginEdit::Method(method)));
+            if step == 1 {
+                draft.update(Edit::Login(
+                    true,
+                    LoginEdit::InlinePassword(Password::new("jump fixture".into())),
+                ));
+            }
+            if enabled && method == Method::Ask {
+                draft.update(Edit::Login(
+                    true,
+                    LoginEdit::KeyPath("late inactive edit".into()),
+                ));
+            } else if enabled && method == Method::Key {
+                draft.update(Edit::Login(
+                    true,
+                    LoginEdit::KeyPath("/fixture/private-key".into()),
+                ));
+                draft.update(Edit::Login(
+                    true,
+                    LoginEdit::InlinePassword(Password::new("late inactive edit".into())),
+                ));
+            }
+            draft.update(Edit::UseJump(enabled));
+            let login = &draft.jump;
+            let mut interface = UserInterface::build(
+                login.jump_authentication_fields(&choices, enabled, true),
+                Size::new(430.0, 360.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            let mut fields = Fields::default();
+            interface.operate(&renderer, &mut fields);
+            let positions = [&login.inline_password_field, &login.key_path_field].map(|id| {
+                fields
+                    .inputs
+                    .iter()
+                    .find(|(input, _)| input == id)
+                    .unwrap()
+                    .1
+                    .y
+            });
+            assert_eq!(positions, *baseline.get_or_insert(positions));
+            assert_eq!(
+                fields.focusable.contains(&login.inline_password_field),
+                enabled && method == Method::Ask
+            );
+            for id in [&login.key_path_field, &login.key_browse] {
+                assert_eq!(
+                    fields.focusable.contains(id),
+                    enabled && method == Method::Key
+                );
+            }
+        }
+        assert_eq!(draft.jump.inline_password.as_str(), "jump fixture");
+        assert_eq!(draft.jump.key_path, "/fixture/private-key");
     }
 
     #[test]

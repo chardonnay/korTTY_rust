@@ -254,3 +254,23 @@ fn oversized_inputs_cannot_expand_the_rendered_annotation_without_bound() {
         assert!(lines.iter().all(|line| line.columns() <= 80));
     }
 }
+
+#[test]
+fn mirrored_answer_wraps_only_the_completion_text() {
+    let model = Transcript {
+        state: State::Finished,
+        goal: "Hidden initial task".into(),
+        steps: vec![Step {
+            title: "Hidden activity".into(),
+            ..Step::default()
+        }],
+        final_answer: "first line\nsecond line \u{202e}".into(),
+        ..Transcript::default()
+    };
+    let lines = render(Style::Answer, &model, 16, "*");
+    assert_eq!(
+        lines.iter().map(Line::plain).collect::<Vec<_>>(),
+        ["Agent answer", "first line", "second line"]
+    );
+    assert!(lines.iter().all(|line| line.columns() <= 16));
+}

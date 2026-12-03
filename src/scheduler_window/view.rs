@@ -20,7 +20,8 @@ use kortty_jobs::{
 use super::journal_search::{JournalColumn, JournalSearchMode};
 use super::{
     Confirmation, DiagramColorMode, JournalDetail, MAX_JOURNAL_RETENTION_DAYS, Message, Page,
-    RemoteAction, RunProposalView, SchedulerView, SchedulerWindow, Scope, SshCommand, sync,
+    RemoteAction, RunProposalView, SchedulerView, SchedulerWindow, Scope, SshCommand,
+    TransferReviewId, sync,
 };
 use crate::diagram_window::Format;
 use crate::workspace::dialog_design::{
@@ -117,7 +118,7 @@ impl JournalSortColumn {
             Self::Started => "Started",
             Self::Status => "Status",
             Self::Job => "Job",
-            Self::SessionJournal => "Session journal",
+            Self::SessionJournal => "Journals",
             Self::Summary => "Summary",
         }
     }
@@ -1249,6 +1250,59 @@ impl SchedulerView {
         self.focus_action_form(action_controls::Control::ReviewAi.focus(&self.layout.scope))
     }
 
+    pub(crate) fn transfer_review_id(&self) -> Option<TransferReviewId> {
+        if self.page != Page::Action
+            || self.agent_review.is_some()
+            || self.confirm.is_some()
+            || self.directory_browser.is_some()
+            || self.ownership_review.is_some()
+            || self.hosted_close.is_some()
+        {
+            return None;
+        }
+        self.privileged_review
+            .ticket()
+            .map(|ticket| TransferReviewId::Privileged(ticket.to_owned()))
+            .or_else(|| {
+                self.sync_review
+                    .ticket()
+                    .map(|ticket| TransferReviewId::Folder(ticket.to_owned()))
+            })
+    }
+
+    pub(crate) fn focus_transfer_review<Message: Send + 'static>(&self) -> iced::Task<Message> {
+        self.focus_action_form(
+            action_controls::Control::CancelTransferReview.focus(&self.layout.scope),
+        )
+    }
+
+    pub(crate) fn focus_after_transfer_review<Message: Send + 'static>(
+        &self,
+        previous: Option<TransferReviewId>,
+    ) -> iced::Task<Message> {
+        if previous.is_none() || self.transfer_review_id().is_some() {
+            return iced::Task::none();
+        }
+        self.focus_action_form(Control::ActionTab.focus(&self.layout))
+            .chain(self.focus_action_form(
+                action_controls::Control::ReviewPrivilegedTransfer.focus(&self.layout.scope),
+            ))
+    }
+
+    pub(super) fn focus_local_path_picker(
+        &self,
+        request: super::local_path::Request,
+    ) -> iced::Task<Message> {
+        self.focus_action_form(request.focus(&self.layout.scope))
+    }
+
+    pub(super) fn focus_notification_control(
+        &self,
+        control: super::notifications::Control<'_>,
+    ) -> iced::Task<Message> {
+        self.focus_action_form(control.focus(&self.layout.scope))
+    }
+
     fn focus_action_form<Message: Send + 'static>(&self, widget: Id) -> iced::Task<Message> {
         use iced::advanced::widget::operation::{focusable, scope};
 
@@ -1320,14 +1374,22 @@ impl SchedulerView {
         .spacing(10)
         .padding(12)
         .height(Length::Fill);
+        let transfer_review = self.transfer_review_id();
         dialog_design::on_key_press(
             container(body).id(self.layout.scope.clone()).into(),
-            |key, modifiers| {
-                (key == &iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
-                    && !modifiers.control()
-                    && !modifiers.logo()
-                    && !modifiers.alt())
-                .then_some(Message::Traverse(modifiers.shift()))
+            move |key, modifiers| {
+                use iced::keyboard::{Key, key::Named};
+                match key {
+                    Key::Named(Named::Escape) if modifiers.is_empty() => transfer_review
+                        .clone()
+                        .map(|review| Message::TransferReviewDecision(review, false)),
+                    Key::Named(Named::Tab)
+                        if !modifiers.control() && !modifiers.logo() && !modifiers.alt() =>
+                    {
+                        Some(Message::Traverse(modifiers.shift()))
+                    }
+                    _ => None,
+                }
             },
         )
     }
@@ -1765,9 +1827,12 @@ impl SchedulerView {
         if self.page == Page::Action
             && self.agent_review.is_none()
             && let Some(review) = privileged_allowed
-                .then(|| self.privileged_review.view())
+                .then(|| self.privileged_review.view(&self.layout.scope))
                 .flatten()
-                .or_else(|| self.sync_review.view(runtime.scheduler.graph()))
+                .or_else(|| {
+                    self.sync_review
+                        .view(&self.layout.scope, runtime.scheduler.graph())
+                })
                 .or_else(|| self.rsync_review.view())
         {
             body = body.push(review);
@@ -2595,27 +2660,36 @@ impl SchedulerView {
         record: &'a RunRecord,
         session_journal_root: Option<&Path>,
     ) -> Element<'a, Message> {
-        let mut details = column![
-            text(&record.job_name).size(19),
-            text(format!(
+        let report = runtime.store.journal_swarm_report(record.id);
+        let mut details = column![].spacing(6);
+        if report.is_none()
+            && let Some(summary) = runtime.store.journal_detail(record.id)
+            && !summary.is_empty()
+        {
+            details = details.push(text(summary).wrapping(text::Wrapping::WordOrGlyph));
+        }
+        details = details
+            .push(text(&record.job_name).size(19))
+            .push(text(format!(
                 "{} · {}",
                 outcome(record.outcome),
                 trigger(record.trigger)
-            )),
-            text(format!("Started {}", runtime.local_time(record.started_at))),
-            text(format!(
+            )))
+            .push(text(format!(
+                "Started {}",
+                runtime.local_time(record.started_at)
+            )))
+            .push(text(format!(
                 "Finished {}",
                 runtime.local_time(record.finished_at)
-            )),
-        ]
-        .spacing(6);
+            )));
         if let RunOutcome::Failed {
             exit_code: Some(code),
         } = record.outcome
         {
             details = details.push(text(format!("Exit status {code}")));
         }
-        if let Some(report) = runtime.store.journal_swarm_report(record.id) {
+        if let Some(report) = report {
             details = details.push(swarm_report::view(report));
         }
         for target in runtime.store.journal_target_recordings(record.id) {
@@ -2899,11 +2973,20 @@ fn journal_press<'a>(
 }
 
 fn job_row(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
-    columns(cells, [4, 2, 4, 3, 3])
+    columns(cells, [4, 2, 4, 3, 3].map(Length::FillPortion))
 }
 
 fn journal_cells(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
-    columns(cells, [4, 2, 3, 3, 5])
+    columns(
+        cells,
+        [
+            Length::FillPortion(5),
+            Length::Fixed(76.0),
+            Length::FillPortion(3),
+            Length::Fixed(56.0),
+            Length::FillPortion(8),
+        ],
+    )
 }
 
 fn journal_row<'a>(
@@ -2919,7 +3002,7 @@ fn journal_row<'a>(
 
 fn columns<const N: usize>(
     cells: [Element<'_, Message>; N],
-    widths: [u16; N],
+    widths: [Length; N],
 ) -> Element<'_, Message> {
     cells
         .into_iter()
@@ -2929,7 +3012,7 @@ fn columns<const N: usize>(
             |row, (cell, width)| {
                 row.push(
                     container(cell)
-                        .width(Length::FillPortion(width))
+                        .width(width)
                         .height(22)
                         .align_y(Alignment::Center)
                         .clip(true),

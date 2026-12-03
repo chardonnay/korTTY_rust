@@ -22,10 +22,24 @@ pub(super) mod desktop_notification;
 pub(super) mod password_prompt;
 mod subclass;
 
+#[derive(Clone, Copy, Default)]
+enum ModalParent {
+    #[default]
+    Unbound,
+    Bound(HWND),
+    Released,
+}
+
 #[derive(Clone, Copy)]
-enum ModalInput {
-    Owner { dialogs: usize, disabling: bool },
-    Dialog { owner: Option<HWND> },
+struct InputLock {
+    dialogs: usize,
+    disabling: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ModalInput {
+    parent: ModalParent,
+    lock: Option<InputLock>,
 }
 
 thread_local! {
@@ -43,14 +57,22 @@ fn bind_dialog_owner(dialog: HWND, owner: HWND) -> bool {
             || GetWindowThreadProcessId(owner, null_mut()) != current
             || GetAncestor(dialog, GA_ROOT) != dialog
             || GetAncestor(owner, GA_ROOT) != owner
-            || !GetWindow(owner, GW_OWNER).is_null()
         {
             return false;
         }
         let previous = GetWindow(dialog, GW_OWNER);
-        if previous.is_null() {
-            SetWindowLongPtrW(dialog, GWLP_HWNDPARENT, owner as isize);
+        if !previous.is_null() {
+            return previous == owner;
         }
+
+        let mut ancestor = owner;
+        while !ancestor.is_null() {
+            if ancestor == dialog {
+                return false;
+            }
+            ancestor = GetWindow(ancestor, GW_OWNER);
+        }
+        SetWindowLongPtrW(dialog, GWLP_HWNDPARENT, owner as isize);
         GetWindow(dialog, GW_OWNER) == owner
     }
 }
@@ -66,8 +88,12 @@ pub(super) fn bind_modal_dialog_owner(dialog: HWND, owner: HWND) -> bool {
         if !on_current_thread(dialog) {
             return false;
         }
-        if let Some(input) = modal_input_state(dialog) {
-            return matches!(input, ModalInput::Dialog { owner: Some(bound) } if bound == owner);
+        let dialog_state = modal_input_state(dialog);
+        let mut dialog_input = dialog_state.unwrap_or_default();
+        match dialog_input.parent {
+            ModalParent::Bound(bound) => return bound == owner,
+            ModalParent::Released => return false,
+            ModalParent::Unbound => {}
         }
         if !bind_dialog_owner(dialog, owner) {
             return false;
@@ -75,36 +101,48 @@ pub(super) fn bind_modal_dialog_owner(dialog: HWND, owner: HWND) -> bool {
         let Some(api) = subclass::Api::get() else {
             return false;
         };
-        let (dialogs, disabling, first) = match modal_input_state(owner) {
-            Some(ModalInput::Owner { dialogs, disabling }) => (dialogs, disabling, false),
+        let owner_state = modal_input_state(owner);
+        let mut owner_input = owner_state.unwrap_or_default();
+        let (dialogs, disabling, first) = match owner_input.lock {
+            Some(InputLock { dialogs, disabling }) => (dialogs, disabling, false),
             None if IsWindowEnabled(owner) != 0 => (0, true, true),
             _ => return true,
         };
-        if (api.install)(dialog, Some(modal_input), 0, 0) == 0 {
+        if dialog_state.is_none() && (api.install)(dialog, Some(modal_input), 0, 0) == 0 {
             return false;
         }
-        if first && (api.install)(owner, Some(modal_input), 0, 0) == 0 {
-            (api.remove)(dialog, Some(modal_input), 0);
+        if owner_state.is_none() && (api.install)(owner, Some(modal_input), 0, 0) == 0 {
+            if dialog_state.is_none() {
+                (api.remove)(dialog, Some(modal_input), 0);
+            }
             return false;
         }
-        remember_modal_input(dialog, ModalInput::Dialog { owner: Some(owner) });
-        remember_modal_input(
-            owner,
-            ModalInput::Owner {
-                dialogs: dialogs + 1,
-                disabling,
-            },
-        );
+        dialog_input.parent = ModalParent::Bound(owner);
+        owner_input.lock = Some(InputLock {
+            dialogs: dialogs + 1,
+            disabling,
+        });
+        remember_modal_input(dialog, dialog_input);
+        remember_modal_input(owner, owner_input);
         if first {
             EnableWindow(owner, 0);
             // A callback can release the last dialog during WM_CANCELMODE.
             if on_current_thread(owner)
-                && let Some(ModalInput::Owner {
+                && let Some(input) = modal_input_state(owner)
+                && let Some(InputLock {
                     dialogs,
                     disabling: true,
-                }) = modal_input_state(owner)
+                }) = input.lock
             {
-                update_owner_input(api, owner, dialogs, false);
+                update_owner_input(
+                    api,
+                    owner,
+                    input,
+                    InputLock {
+                        dialogs,
+                        disabling: false,
+                    },
+                );
             }
         }
         true
@@ -121,13 +159,27 @@ pub(super) fn release_modal_dialog_owner(dialog: HWND) {
             return;
         };
         match modal_input_state(dialog) {
-            Some(ModalInput::Dialog { owner: Some(owner) }) => {
-                remember_modal_input(dialog, ModalInput::Dialog { owner: None });
-                release_owner_input(api, owner);
-            }
+            Some(mut input) => match input.parent {
+                ModalParent::Bound(owner) => {
+                    input.parent = ModalParent::Released;
+                    remember_modal_input(dialog, input);
+                    release_owner_input(api, owner);
+                }
+                ModalParent::Unbound => {
+                    input.parent = ModalParent::Released;
+                    remember_modal_input(dialog, input);
+                }
+                ModalParent::Released => {}
+            },
             // A delayed bind must not acquire a lock after close was queued.
             None if (api.install)(dialog, Some(modal_input), 0, 0) != 0 => {
-                remember_modal_input(dialog, ModalInput::Dialog { owner: None });
+                remember_modal_input(
+                    dialog,
+                    ModalInput {
+                        parent: ModalParent::Released,
+                        lock: None,
+                    },
+                );
             }
             _ => {}
         }
@@ -162,23 +214,36 @@ unsafe fn release_owner_input(api: &subclass::Api, owner: HWND) {
     // dialog before its owner and the owner's subclass anchors the input state.
     unsafe {
         if on_current_thread(owner)
-            && let Some(ModalInput::Owner { dialogs, disabling }) = modal_input_state(owner)
-            && let Some(remaining) = dialogs.checked_sub(1)
+            && let Some(input) = modal_input_state(owner)
+            && let Some(mut lock) = input.lock
+            && let Some(remaining) = lock.dialogs.checked_sub(1)
         {
-            update_owner_input(api, owner, remaining, disabling);
+            lock.dialogs = remaining;
+            update_owner_input(api, owner, input, lock);
         }
     }
 }
 
-unsafe fn update_owner_input(api: &subclass::Api, owner: HWND, dialogs: usize, disabling: bool) {
+unsafe fn update_owner_input(
+    api: &subclass::Api,
+    owner: HWND,
+    mut input: ModalInput,
+    lock: InputLock,
+) {
     // SAFETY: This is the owning thread, and the subclass belongs to this lock.
     unsafe {
-        if dialogs == 0 && !disabling {
-            take_modal_input(owner);
-            (api.remove)(owner, Some(modal_input), 0);
+        if lock.dialogs == 0 && !lock.disabling {
+            input.lock = None;
+            if matches!(input.parent, ModalParent::Unbound) {
+                take_modal_input(owner);
+                (api.remove)(owner, Some(modal_input), 0);
+            } else {
+                remember_modal_input(owner, input);
+            }
             EnableWindow(owner, 1);
         } else {
-            remember_modal_input(owner, ModalInput::Owner { dialogs, disabling });
+            input.lock = Some(lock);
+            remember_modal_input(owner, input);
         }
     }
 }
@@ -200,7 +265,11 @@ unsafe extern "system" fn modal_input(
         if message == WM_NCDESTROY {
             let input = take_modal_input(window);
             (api.remove)(window, Some(modal_input), id);
-            if let Some(ModalInput::Dialog { owner: Some(owner) }) = input {
+            if let Some(ModalInput {
+                parent: ModalParent::Bound(owner),
+                ..
+            }) = input
+            {
                 release_owner_input(api, owner);
             }
         }
@@ -356,6 +425,42 @@ mod tests {
         drop(second);
         // SAFETY: The owner remains live on the test thread.
         assert_ne!(unsafe { IsWindowEnabled(owner.0) }, 0);
+    }
+
+    #[test]
+    fn nested_native_dialogs_restore_input_to_each_immediate_owner() {
+        let main = TestWindow::new();
+        let settings = TestWindow::new();
+        let editor = TestWindow::new();
+        let color = TestWindow::new();
+
+        assert!(bind_modal_dialog_owner(settings.0, main.0));
+        assert!(bind_modal_dialog_owner(editor.0, settings.0));
+        assert!(bind_modal_dialog_owner(color.0, editor.0));
+        assert!(!bind_modal_dialog_owner(main.0, color.0));
+        // SAFETY: All four HWNDs are live and owned by the test thread.
+        unsafe {
+            assert_eq!(GetWindow(settings.0, GW_OWNER), main.0);
+            assert_eq!(GetWindow(editor.0, GW_OWNER), settings.0);
+            assert_eq!(GetWindow(color.0, GW_OWNER), editor.0);
+            assert_eq!(IsWindowEnabled(main.0), 0);
+            assert_eq!(IsWindowEnabled(settings.0), 0);
+            assert_eq!(IsWindowEnabled(editor.0), 0);
+            assert_ne!(IsWindowEnabled(color.0), 0);
+
+            release_modal_dialog_owner(color.0);
+            drop(color);
+            assert_ne!(IsWindowEnabled(editor.0), 0);
+            assert_eq!(IsWindowEnabled(settings.0), 0);
+            assert_eq!(IsWindowEnabled(main.0), 0);
+
+            drop(editor);
+            assert_ne!(IsWindowEnabled(settings.0), 0);
+            assert_eq!(IsWindowEnabled(main.0), 0);
+
+            drop(settings);
+            assert_ne!(IsWindowEnabled(main.0), 0);
+        }
     }
 
     #[test]

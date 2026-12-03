@@ -725,7 +725,7 @@ mod tests {
         );
         assert_eq!(
             fixture.workspace.clipboard.buffer.get().as_deref(),
-            Some("Latest answer")
+            Some("Latest answer\nFinished")
         );
         let displayed = Action {
             epoch: fixture.run_mut(earlier).epoch,
@@ -734,7 +734,7 @@ mod tests {
         drop(fixture.send(earlier, Message::DesignAction(displayed)));
         assert_eq!(
             fixture.workspace.clipboard.buffer.get().as_deref(),
-            Some("Earlier answer")
+            Some("Earlier answer\nFinished")
         );
 
         drop(fixture.send(latest, Message::Close));
@@ -747,7 +747,7 @@ mod tests {
         );
         assert_eq!(
             fixture.workspace.clipboard.buffer.get().as_deref(),
-            Some("Latest answer")
+            Some("Latest answer\nFinished")
         );
         assert!(!fixture.workspace.terminal_agents.runs.contains_key(&id));
         assert!(

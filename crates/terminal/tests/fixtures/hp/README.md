@@ -27,6 +27,20 @@ or unsupported first parameter, and changes issued in separate sequences.
 The capture records cursor visibility, text across the right margin, and
 the cursor position reply. Rust repeats each stream with three chunk sizes.
 
+`hp70092-ansi-parameters.tsv` checks the HP 700/92 ANSI parser's
+16-parameter limit. Both implementations apply the retained prefix when
+the stream supplies 16, 17 or 20 parameters or adds omitted parameters.
+The checks cover the leading bold attribute, the color at the limit,
+the ignored reset and color attributes, and the next cursor reply.
+
+`hp70092-ansi-parser.tsv` covers the numeric range used by the HP 700/92
+ANSI parser. Values through the signed 32-bit maximum keep their value.
+Larger values default to zero, including counts for movement and modes
+for erasure. The capture checks question marks at the start and inside
+parameters, private mode changes, ordinary status replies and absolute
+cursor addresses around the scrolling region. Rust repeats the capture
+at three chunk sizes.
+
 The shared `hp-stream-operations.bin` capture verifies both HP stream profiles.
 Horizontal tab extends the visible text with underlined blanks, and a tab at
 the right margin preserves the pending wrap. CSI 2 J and the native `ESC U`
@@ -104,6 +118,8 @@ bash scripts/with-scratch.sh bash -euo pipefail -c '
     cp "$fixtures/HpReferenceReplayTest.java" \
         "$reference/sithtermfx-core/src/test/java/com/sithtermfx/core/emulator/"
     cp "$fixtures"/hp*-modes.bin "$fixtures/hp-stream-operations.bin" "$captures/"
+    cp "$fixtures/hp70092-private-modes.tsv" "$fixtures/hp70092-ansi-parameters.tsv" "$captures/"
+    cp "$fixtures/hp70092-ansi-parser.tsv" "$captures/"
     cp "$fixtures/hp-right-margin-edits.tsv" "$captures/"
     cp "$fixtures/hp-scroll-region-edits.tsv" "$captures/"
     cp "$fixtures/hp-virtual-cursor.tsv" "$captures/"
@@ -117,6 +133,8 @@ bash scripts/with-scratch.sh bash -euo pipefail -c '
         -Dhp.reference.fixtures="$captures" -Dhp.reference.record=true test
     cmp "$fixtures/hp2392-modes.after.txt" "$captures/hp2392-modes.after.txt"
     cmp "$fixtures/hp70092-modes.after.txt" "$captures/hp70092-modes.after.txt"
+    cmp "$fixtures/hp70092-private-modes.after.txt" "$captures/hp70092-private-modes.after.txt"
+    cmp "$fixtures/hp70092-ansi-parser.after.txt" "$captures/hp70092-ansi-parser.after.txt"
     cmp "$fixtures/hp-stream-operations.after.txt" "$captures/hp-stream-operations.after.txt"
     cmp "$fixtures/hp-right-margin-edits.after.txt" "$captures/hp-right-margin-edits.after.txt"
     cmp "$fixtures/hp-scroll-region-edits.after.txt" "$captures/hp-scroll-region-edits.after.txt"

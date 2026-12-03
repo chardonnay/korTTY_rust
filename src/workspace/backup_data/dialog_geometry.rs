@@ -18,6 +18,20 @@ const EXPLICIT: &[(&str, Kind)] = &[
     ("savedChatsDialogGeometry", Kind::SavedChats),
     ("asciiArtDialogGeometry", Kind::AsciiArt),
     ("snippetManagerGeometry", Kind::SnippetManager),
+    ("snippetEditGeometry", Kind::SnippetEditor),
+    ("aiDiffDialogGeometry", Kind::SnippetAiDiff),
+    (
+        "alternativeSnippetSolutionsDialogGeometry",
+        Kind::SnippetAiAlternatives,
+    ),
+    (
+        "customAiImprovementDialogGeometry",
+        Kind::SnippetAiImprovement,
+    ),
+    (
+        "languageMigrationDialogGeometry",
+        Kind::SnippetLanguageMigration,
+    ),
     ("jobSchedulerDialogGeometry", Kind::JobScheduler),
     ("guideViewerGeometry", Kind::Manual),
     ("workflowScriptDialogGeometry", Kind::AgentWorkflow),
@@ -101,10 +115,14 @@ pub(in crate::workspace) fn validate(placements: &Placements) -> io::Result<()> 
     Ok(())
 }
 
-pub(super) fn read(root: Node<'_, '_>, omitted: &mut usize) -> Placements {
+pub(super) fn read(
+    root: Node<'_, '_>,
+    font_scale_percent: Option<u16>,
+    omitted: &mut usize,
+) -> Placements {
     let mut entries = Placements::new();
     for &(name, kind) in EXPLICIT {
-        if let Some(geometry) = read_geometry(root, name, omitted) {
+        if let Some(geometry) = read_geometry(root, name, font_scale_percent, omitted) {
             entries.insert(kind.key().into(), geometry);
         }
     }
@@ -139,7 +157,7 @@ pub(super) fn read(root: Node<'_, '_>, omitted: &mut usize) -> Placements {
         }
         match preference_node(window, "geometry")
             .and_then(|node| node.ok_or(()))
-            .and_then(parse_geometry)
+            .and_then(|node| parse_geometry(node, font_scale_percent))
         {
             Ok(geometry) => {
                 entries.insert(kind.key().into(), geometry);
@@ -153,9 +171,13 @@ pub(super) fn read(root: Node<'_, '_>, omitted: &mut usize) -> Placements {
 pub(super) fn read_geometry(
     root: Node<'_, '_>,
     name: &str,
+    font_scale_percent: Option<u16>,
     omitted: &mut usize,
 ) -> Option<Geometry> {
-    match preference_node(root, name).and_then(|node| node.map(parse_geometry).transpose()) {
+    match preference_node(root, name).and_then(|node| {
+        node.map(|node| parse_geometry(node, font_scale_percent))
+            .transpose()
+    }) {
         Ok(geometry) => geometry,
         Err(()) => {
             *omitted += 1;
@@ -164,7 +186,7 @@ pub(super) fn read_geometry(
     }
 }
 
-fn parse_geometry(node: Node<'_, '_>) -> Result<Geometry, ()> {
+fn parse_geometry(node: Node<'_, '_>, font_scale_percent: Option<u16>) -> Result<Geometry, ()> {
     let number = |name| -> Result<Option<f64>, ()> {
         preference_text(node, name)?
             .map(|value| value.parse().map_err(|_| ()))
@@ -182,6 +204,7 @@ fn parse_geometry(node: Node<'_, '_>) -> Result<Geometry, ()> {
         number("width")?.ok_or(())?,
         number("height")?.ok_or(())?,
         position,
+        font_scale_percent,
     )
     .ok_or(())
 }
@@ -283,5 +306,35 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn malformed_or_repeated_geometry_font_scales_keep_legacy_bounds() {
+        for stamp in [
+            "",
+            "<uiFontScalePercentAtGeometrySave>161</uiFontScalePercentAtGeometrySave>",
+            "<uiFontScalePercentAtGeometrySave>125</uiFontScalePercentAtGeometrySave>
+             <uiFontScalePercentAtGeometrySave>140</uiFontScalePercentAtGeometrySave>",
+        ] {
+            let xml = format!(
+                "<globalSettings>{stamp}<aiManagerDialogGeometry>
+                 <width>1040</width><height>700</height>
+                 </aiManagerDialogGeometry></globalSettings>"
+            );
+            let imported = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!(imported.count, 1);
+            assert_eq!(imported.omitted, usize::from(!stamp.is_empty()));
+            let payload = imported.contents.unwrap();
+            let merged = merge_java_window_settings(None, &payload, &Default::default())
+                .unwrap()
+                .unwrap();
+            let settings = WindowSettings::decode(&merged).unwrap();
+            let placement = settings.java_dialog_geometry[Kind::AiManager.key()].opening_placement(
+                iced::Size::new(860.0, 620.0),
+                iced::Size::ZERO,
+                140,
+            );
+            assert_eq!((placement.width, placement.height), (1040.0, 700.0));
+        }
     }
 }

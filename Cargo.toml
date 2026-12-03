@@ -68,6 +68,7 @@ toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 url = "2.5.9"
 ureq = { version = "=3.5.1", default-features = false, features = ["native-tls-no-default"] }
 unicode-normalization = "0.1"
+unicode-segmentation = "1.13"
 vte = { version = "0.15", default-features = false }
 zeroize = { version = "1.9.1", default-features = false, features = ["alloc"] }
 zip = { version = "=9.4.1", default-features = false, features = ["aes-crypto", "deflate-flate2"] }

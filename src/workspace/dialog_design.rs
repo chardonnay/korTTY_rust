@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -5,9 +6,12 @@ use iced::advanced::text::{self as layout_text, Paragraph as _};
 use iced::theme::Base as _;
 use iced::{
     Alignment, Color, Element, Font, Length, Pixels, Size, Theme, border,
-    widget::{button, checkbox, column, container, radio, row, rule, stack, text, text_input},
+    widget::{
+        button, checkbox, column, container, pick_list, radio, row, rule, stack, text, text_input,
+    },
 };
 use iced_tiny_skia::font_scale::Paragraph;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) use super::dialog_placement::escape::{
     on_key_operations, on_key_press, on_unhandled_key_press,
@@ -48,13 +52,47 @@ pub(crate) fn tab_label<'a>(
 }
 
 pub(crate) fn tab_label_width(label: &str) -> f32 {
+    label_width(label, Font::DEFAULT)
+}
+
+pub(in crate::workspace) fn label_with_ellipsis(
+    label: &str,
+    width: f32,
+    measure: impl Fn(&str) -> f32,
+) -> Cow<'_, str> {
+    if measure(label) <= width {
+        return Cow::Borrowed(label);
+    }
+    const ELLIPSIS: &str = "…";
+    if measure(ELLIPSIS) > width {
+        return Cow::Borrowed("");
+    }
+    let boundaries: Vec<usize> = label
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .collect();
+    let mut shortened = String::new();
+    let count = boundaries.partition_point(|&end| {
+        shortened.clear();
+        shortened.push_str(&label[..end]);
+        shortened.push_str(ELLIPSIS);
+        measure(&shortened) <= width
+    });
+    shortened.clear();
+    let end = boundaries[..count].last().copied().unwrap_or(0);
+    shortened.push_str(&label[..end]);
+    shortened.push_str(ELLIPSIS);
+    Cow::Owned(shortened)
+}
+
+pub(in crate::workspace) fn label_width(label: &str, font: Font) -> f32 {
     // Measure labels inside the same font-scale scope as their actual widgets.
     Paragraph::with_text(layout_text::Text {
         content: label,
         bounds: Size::INFINITE,
         size: Pixels(TAB_LABEL_SIZE),
         line_height: layout_text::LineHeight::default(),
-        font: Font::DEFAULT,
+        font,
         align_x: layout_text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: layout_text::Shaping::Advanced,
@@ -82,8 +120,12 @@ pub(super) fn normal_theme() -> Theme {
     NORMAL.clone()
 }
 
+pub(in crate::workspace) fn is_normal(theme: &Theme) -> bool {
+    theme.name() == NAME
+}
+
 pub(super) fn page_color(theme: &Theme) -> Color {
-    if theme.name() == NAME {
+    if is_normal(theme) {
         PAGE
     } else {
         theme.palette().background
@@ -212,9 +254,7 @@ impl FormControlColors {
                 outline: Color::from_rgb8(79, 79, 79),
                 step: Color::from_rgb8(49, 49, 49),
             })
-        } else if theme.palette().background == Color::WHITE
-            && theme.palette().primary == Color::from_rgb8(9, 105, 218)
-        {
+        } else if is_primer_light(theme) {
             Some(Self {
                 surface: Color::WHITE,
                 hover: Color::from_rgb8(234, 238, 242),
@@ -226,6 +266,11 @@ impl FormControlColors {
             None
         }
     }
+}
+
+pub(in crate::workspace) fn is_primer_light(theme: &Theme) -> bool {
+    theme.palette().background == Color::WHITE
+        && theme.palette().primary == Color::from_rgb8(9, 105, 218)
 }
 
 pub(crate) fn tab(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
@@ -276,6 +321,39 @@ pub(crate) fn secondary_button(theme: &Theme, status: button::Status) -> button:
         } else {
             theme.palette().text
         };
+    }
+    style
+}
+
+pub(crate) fn form_button(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = secondary_button(theme, status);
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        style.background = Some(
+            match status {
+                button::Status::Active => colors.step,
+                button::Status::Hovered | button::Status::Pressed => colors.hover,
+                button::Status::Disabled => colors.inactive,
+            }
+            .into(),
+        );
+        style.border = border::rounded(4).width(1).color(colors.outline);
+        style.text_color = if status == button::Status::Disabled {
+            theme.palette().text.scale_alpha(0.42)
+        } else {
+            theme.palette().text
+        };
+    }
+    style
+}
+
+pub(crate) fn form_select(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
+    let mut style = pick_list::default(theme, status);
+    if let Some(colors) = FormControlColors::for_theme(theme) {
+        style.background = colors.surface.into();
+        style.border.radius = 4.0.into();
+        if status == pick_list::Status::Active {
+            style.border.color = colors.outline;
+        }
     }
     style
 }
@@ -346,11 +424,20 @@ pub(crate) fn number_input<'a, Message: Clone + 'a>(
             }
             style
         });
-    let increment = spinner_step(true, up);
-    let decrement = spinner_step(false, down);
-    row![input, column![increment, decrement]]
-        .align_y(Alignment::Center)
-        .into()
+    spinner(input.into(), up, down)
+}
+
+pub(in crate::workspace) fn spinner<'a, Message: Clone + 'a>(
+    value: Element<'a, Message>,
+    up: Option<Message>,
+    down: Option<Message>,
+) -> Element<'a, Message> {
+    row![
+        value,
+        column![spinner_step(true, up), spinner_step(false, down)]
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn spinner_step<'a, Message: Clone + 'a>(

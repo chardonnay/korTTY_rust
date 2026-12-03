@@ -880,9 +880,6 @@ impl Workspace {
     }
 
     fn queue_connection_use(&mut self, id: u64, target: UsedConnection) -> Task<Message> {
-        self.connection_usage
-            .pending
-            .retain(|(queued, _, _)| *queued != id);
         let time = crate::connection_store::use_timestamp()
             .max(self.open_recent_cutoff().saturating_add(1));
         self.connection_usage.pending.push_back((id, target, time));

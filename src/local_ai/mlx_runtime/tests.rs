@@ -570,6 +570,7 @@ fn mlx_catalog_only_withdrawal_is_persistent_and_cannot_be_replayed() {
     assert_eq!(review.revoked_count(), 1);
     store::accept_catalog(&root, &review, host, &public, &cancelled).unwrap();
     assert!(store::active(&root).unwrap().is_none());
+    assert!(store::installed(&root).unwrap().revoked());
     assert!(Runtime::open_on(&root, host, &public, &cancelled).is_err());
     assert!(store::install(&root, &approved, host, &public, &cancelled).is_err());
 

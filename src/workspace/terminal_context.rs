@@ -5,7 +5,7 @@ use kortty_terminal::PromptDirection;
 use crate::terminal_effects::Effect;
 use crate::{
     session::{Frame, SessionId},
-    terminal_links::Hit,
+    terminal_links::Target,
     terminal_view::Selection,
 };
 
@@ -86,6 +86,8 @@ impl PaneSession {
 pub enum Action {
     OpenLink,
     CopyLink,
+    OpenFile,
+    CopyPath,
     Copy,
     Paste,
     ClearBuffer,
@@ -124,6 +126,8 @@ impl Action {
         match self {
             Self::OpenLink => "Open Link",
             Self::CopyLink => "Copy Link Address",
+            Self::OpenFile => "Open File",
+            Self::CopyPath => "Copy Path",
             Self::Copy => "Copy",
             Self::Paste => "Paste",
             Self::ClearBuffer => "Clear Buffer",
@@ -171,7 +175,7 @@ use Entry::{Action as Item, Branch, Separator};
 
 #[derive(Clone, Debug)]
 pub enum Message {
-    Open(SessionId, Point, Option<Arc<Hit>>),
+    Open(SessionId, Point, Option<Arc<Target>>),
     Point(u64, Section, Entry),
     Invoke(u64, Section, Entry),
     Navigate(u64, Navigation),
@@ -184,7 +188,7 @@ pub(super) struct Context {
     request: u64,
     session: SessionId,
     point: Point,
-    link: Option<Arc<Hit>>,
+    link: Option<Arc<Target>>,
     section: Section,
     selected: Option<Entry>,
 }
@@ -289,7 +293,7 @@ impl Workspace {
             return Task::none();
         };
         let choices = |section| {
-            self.terminal_context_entries(owner, section, menu.session, pane, menu.link.is_some())
+            self.terminal_context_entries(owner, section, menu.session, pane, menu.link.as_deref())
                 .into_iter()
                 .filter(|entry| {
                     self.terminal_context_entry_enabled(*entry, owner, menu.session, tab, pane)
@@ -361,12 +365,16 @@ impl Workspace {
         if let Some(tab) = self.active_tab_mut(owner) {
             tab.focused = target;
         }
-        match (action, menu.link) {
-            (OpenLink, Some(link)) => self.update_terminal_link(
+        match (action, menu.link.as_deref()) {
+            (OpenLink, Some(Target::Network(link))) => self.update_terminal_link(
                 owner,
-                super::terminal_link_dialog::Message::Open(menu.session, link),
+                super::terminal_link_dialog::Message::Open(menu.session, Arc::new(link.clone())),
             ),
-            (CopyLink, Some(link)) => self.write_clipboard(link.address()),
+            (CopyLink, Some(Target::Network(link))) => self.write_clipboard(link.address()),
+            (OpenFile, Some(Target::File(link))) => {
+                self.open_terminal_file_link(owner, menu.session, link)
+            }
+            (CopyPath, Some(Target::File(link))) => self.write_clipboard(link.file.path.clone()),
             _ => self.invoke_terminal_context(owner, menu.session, target, action),
         }
     }
@@ -379,7 +387,7 @@ impl Workspace {
         action: Action,
     ) -> Task<Desktop> {
         match action {
-            OpenLink | CopyLink => Task::none(),
+            OpenLink | CopyLink | OpenFile | CopyPath => Task::none(),
             Copy => self.copy_terminal_selection(session),
             Agent(action) => action.agent_mode().map_or_else(Task::none, |mode| {
                 self.open_terminal_agent(owner, session, mode)
@@ -639,7 +647,7 @@ impl Workspace {
         section: Section,
         session: SessionId,
         pane: &PaneSession,
-        has_link: bool,
+        link: Option<&Target>,
     ) -> Vec<Entry> {
         let chat_allowed =
             self.clipboard.policy.ai_allowed && self.clipboard.policy.ai_chat_allowed;
@@ -649,8 +657,14 @@ impl Workspace {
                 if self.menu_bar_hidden(owner) {
                     entries.extend([Item(ShowMenuBar), Separator]);
                 }
-                if has_link {
-                    entries.extend([Item(OpenLink), Item(CopyLink), Separator]);
+                match link {
+                    Some(Target::Network(_)) => {
+                        entries.extend([Item(OpenLink), Item(CopyLink), Separator])
+                    }
+                    Some(Target::File(_)) => {
+                        entries.extend([Item(OpenFile), Item(CopyPath), Separator])
+                    }
+                    None => {}
                 }
                 entries.extend([Item(Copy), Item(Paste), Item(ClearBuffer), Item(Find)]);
                 if self
@@ -898,7 +912,7 @@ impl Workspace {
             section,
             menu.session,
             pane,
-            menu.link.is_some(),
+            menu.link.as_deref(),
         ) {
             if entry == Separator {
                 content = content.push(rule::horizontal(1));
@@ -1131,7 +1145,7 @@ mod tests {
         let pane = &workspace.sessions[&session];
         assert!(
             workspace
-                .terminal_context_entries(owner, Section::Root, session, pane, false)
+                .terminal_context_entries(owner, Section::Root, session, pane, None)
                 .ends_with(&[
                     Separator,
                     Item(Reconnect),
@@ -1257,7 +1271,7 @@ mod tests {
                 section,
                 session,
                 &workspace.sessions[&session],
-                false,
+                None,
             )
         };
         let run = Item(Agent(chrome::Action::TerminalAgent));
@@ -1329,7 +1343,7 @@ mod tests {
                     Section::Extras,
                     source,
                     &workspace.sessions[&source],
-                    false
+                    None
                 )
                 .ends_with(&[Item(Broadcast), Item(MultiExec)])
         );

@@ -13,6 +13,7 @@ const MAX_TEXT: usize = 4096;
 pub(crate) enum Style {
     Inline,
     Focus,
+    Answer,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

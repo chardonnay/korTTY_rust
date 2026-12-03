@@ -2320,3 +2320,89 @@ fn native_local_sudo_preflight_rechecks_the_reviewed_directory() {
     assert!(run.sudo_terminal.is_none());
     assert!(matches!(model.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock));
 }
+
+#[test]
+fn terminal_run_completion_shares_the_deduplicated_answer_with_history() {
+    use crate::terminal_agent::design::History;
+
+    let mut fixture = Fixture::new(false, true);
+    let id = fixture.open(Mode::Run);
+    let run = fixture.run_mut(id);
+    run.goal = "Inspect the fixture".into();
+    run.design.history = History::Transcript;
+    run.started_order = 1;
+    run.next(Phase::Thinking, "Waiting for the decision");
+
+    for (action, summary, detail, expected) in [
+        (
+            engine::Action::Done,
+            "  No files changed.  ",
+            "  The test passed.  ",
+            "The test passed.\nNo files changed.",
+        ),
+        (engine::Action::Done, "Passed", "Passed", "Passed"),
+        (
+            engine::Action::Done,
+            "Passed",
+            "Passed the test.",
+            "Passed the test.",
+        ),
+        (
+            engine::Action::Done,
+            "Passed the test.",
+            "Passed",
+            "Passed the test.",
+        ),
+        (
+            engine::Action::Blocked,
+            "Access denied.",
+            " ",
+            "Access denied.",
+        ),
+        (engine::Action::Done, " ", "Passed.", "Passed."),
+    ] {
+        let phase = if matches!(action, engine::Action::Blocked) {
+            Phase::Blocked
+        } else {
+            Phase::Finished
+        };
+        let _ = run.inline_decision(&action, summary, detail);
+        run.next(phase, "Fixture complete");
+        assert_eq!(run.status_transcript().unwrap().0.final_answer, expected);
+        assert_eq!(
+            run.mirrored_answer().unwrap().transcript.final_answer,
+            expected
+        );
+    }
+}
+
+#[test]
+fn completion_mirroring_applies_only_to_the_live_terminal_run_fallback() {
+    use crate::terminal_agent::design::{History, inline::Style};
+
+    let mut fixture = Fixture::new(false, true);
+    let id = fixture.open(Mode::Run);
+    let run = fixture.workspace.terminal_agents.runs.get_mut(&id).unwrap();
+    run.goal = "Inspect the fixture".into();
+    run.design.history = History::Transcript;
+    run.started_order = 1;
+    run.next(Phase::Finished, "Fixture answer");
+    let update = run.mirrored_answer().unwrap();
+    assert_eq!(update.style, Style::Answer);
+    assert_eq!(update.transcript.final_answer, "Fixture answer");
+    assert!(update.transcript.steps.is_empty());
+    assert!(update.transcript.prompt.is_none());
+    run.mirror_final_answer = false;
+    assert!(run.mirrored_answer().is_none());
+    run.mirror_final_answer = true;
+    run.design.history = History::InlineBlocks;
+    assert!(run.mirrored_answer().is_none());
+    run.design.history = History::Transcript;
+    run.surface = RunPresentation::ChatTab;
+    assert!(run.mirrored_answer().is_none());
+    run.surface = RunPresentation::TerminalWindow;
+    run.mode = Mode::Ask;
+    assert!(run.mirrored_answer().is_none());
+    run.mode = Mode::Plan;
+    assert!(run.mirrored_answer().is_none());
+}

@@ -4,47 +4,21 @@ use std::sync::Arc;
 
 use iced::font::Weight;
 use iced::widget::image;
-use iced::widget::{
-    button, checkbox, column, container, pick_list, row, scrollable, slider, space, text,
-    text_input,
-};
-use iced::{Alignment, Color, ContentFit, Element, Font, Length, Task};
+use iced::widget::{button, checkbox, column, container, responsive, row, scrollable, space, text};
+use iced::{Alignment, Color, ContentFit, Element, Font, Length, Task, Theme};
 use kortty_terminal::CursorShape;
 
+use crate::connection_window::color_picker::ThemeColor;
 use crate::profile::{MAX_TERMINAL_FONT, MIN_TERMINAL_FONT};
-use crate::terminal_theme::{AgentPanelColors, CursorStyle, FontFamily, Id, Rgb, Scheme, Themes};
-use crate::terminal_view::ansi_color;
+use crate::terminal_theme::{
+    AgentPanelColors, Appearance, CursorStyle, FontFamily, Id, Rgb, Scheme, Themes,
+};
 use crate::terminal_view::background_image::{AssetId, Images, Prepared};
+use crate::workspace::dialog_design::{self, keyboard_table};
 
 pub(super) mod background;
 pub(super) mod exchange;
-
-#[derive(Clone, Copy, Debug)]
-pub enum Channel {
-    Foreground,
-    Background,
-    Cursor,
-}
-
-impl Channel {
-    const ALL: [Self; 3] = [Self::Foreground, Self::Background, Self::Cursor];
-
-    fn index(self) -> usize {
-        match self {
-            Self::Foreground => 0,
-            Self::Background => 1,
-            Self::Cursor => 2,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Foreground => "Foreground",
-            Self::Background => "Background",
-            Self::Cursor => "Cursor color",
-        }
-    }
-}
+pub(super) mod form_window;
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -58,11 +32,9 @@ pub enum Edit {
     Cancel,
     Name(String),
     Family(FontFamily),
-    FontSize(u8),
-    Color(Channel, String),
+    FontSize(String),
     Cursor(CursorStyle),
     Apply,
-    AgentColor(usize, String),
     Background(background::Action),
     Java(exchange::Action),
 }
@@ -81,19 +53,10 @@ struct Form {
     id: Option<Id>,
     name: String,
     scheme: Scheme,
-    colors: [String; 3],
-    agent_colors: [String; 6],
+    font_size: String,
+    agent_colors: AgentPanelColors,
     background: background::Draft,
 }
-
-const AGENT_FIELDS: [&str; 6] = [
-    "Background",
-    "Border",
-    "Text",
-    "Muted text",
-    "Accent",
-    "Error",
-];
 
 impl Form {
     fn new(id: Option<Id>, name: String, scheme: Scheme) -> Self {
@@ -101,8 +64,7 @@ impl Form {
             id,
             name,
             scheme,
-            colors: [scheme.foreground, scheme.background, scheme.cursor]
-                .map(|color| color.to_string()),
+            font_size: scheme.font_size.to_string(),
             agent_colors: Default::default(),
             background: background::Draft::default(),
         }
@@ -115,10 +77,7 @@ impl Form {
         themes: &Themes,
     ) -> Self {
         let mut form = Self::new(id, name, theme.scheme);
-        form.agent_colors = themes
-            .agent_panel_colors(theme.id)
-            .unwrap_or_default()
-            .map(|color| color.map_or_else(String::new, |color| color.to_string()));
+        form.agent_colors = themes.agent_panel_colors(theme.id).unwrap_or_default();
         form.background = background::Draft::new(
             themes.background_asset(theme.id),
             id.and_then(|id| themes.java_background_path(id)),
@@ -126,33 +85,56 @@ impl Form {
         form
     }
 
-    fn agent_colors(&self) -> Option<AgentPanelColors> {
-        let mut colors = [None; 6];
-        for (output, input) in colors.iter_mut().zip(&self.agent_colors) {
-            if !input.trim().is_empty() {
-                *output = Some(Rgb::parse(input)?);
+    fn parsed_size(&self) -> Option<u8> {
+        self.font_size
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|size| (MIN_TERMINAL_FONT..=MAX_TERMINAL_FONT).contains(size))
+    }
+
+    fn color(&self, channel: ThemeColor) -> (Option<Rgb>, Rgb) {
+        let terminal_color = match channel {
+            ThemeColor::Text => self.scheme.foreground,
+            ThemeColor::Background => self.scheme.background,
+            ThemeColor::Cursor => self.scheme.cursor,
+            _ => {
+                let index = channel.agent_index().expect("Agent color");
+                let resolved = crate::terminal_theme::panel_colors::resolved_panel_colors(
+                    self.scheme,
+                    self.agent_colors,
+                );
+                return (self.agent_colors[index], resolved[index]);
+            }
+        };
+        (Some(terminal_color), terminal_color)
+    }
+
+    fn select_color(&mut self, channel: ThemeColor, color: Option<Rgb>) {
+        match (channel, color) {
+            (ThemeColor::Text, Some(color)) => self.scheme.foreground = color,
+            (ThemeColor::Background, Some(color)) => self.scheme.background = color,
+            (ThemeColor::Cursor, Some(color)) => self.scheme.cursor = color,
+            _ => {
+                if let Some(index) = channel.agent_index() {
+                    self.agent_colors[index] = color;
+                }
             }
         }
-        Some(colors)
     }
-
-    fn parsed(&self) -> Option<Scheme> {
-        Some(Scheme {
-            foreground: Rgb::parse(&self.colors[0])?,
-            background: Rgb::parse(&self.colors[1])?,
-            cursor: Rgb::parse(&self.colors[2])?,
-            ..self.scheme
-        })
-    }
-}
-
-pub(super) fn form_name_id(target: Option<&iced::widget::Id>) -> iced::widget::Id {
-    target
-        .cloned()
-        .unwrap_or_else(|| "settings-theme-name".into())
 }
 
 impl Editor {
+    pub(super) fn form_color(&self, channel: ThemeColor) -> Option<Rgb> {
+        Some(self.form.as_ref()?.color(channel).1)
+    }
+
+    pub(super) fn select_form_color(&mut self, channel: ThemeColor, color: Option<Rgb>) {
+        if let Some(form) = &mut self.form {
+            form.select_color(channel, color);
+        }
+    }
+
     pub(super) fn form_open(&self) -> bool {
         self.form.is_some()
     }
@@ -224,20 +206,14 @@ impl Editor {
                     form.name = name;
                 }
                 Edit::Family(family) => form.scheme.family = family,
-                Edit::FontSize(size) => {
-                    form.scheme.font_size = size.clamp(MIN_TERMINAL_FONT, MAX_TERMINAL_FONT)
-                }
-                Edit::Color(channel, mut color) => {
-                    color.truncate(color.floor_char_boundary(12));
-                    form.colors[channel.index()] = color;
-                }
-                Edit::Cursor(style) => form.scheme.cursor_style = style,
-                Edit::AgentColor(index, mut color) => {
-                    color.truncate(color.floor_char_boundary(12));
-                    if let Some(value) = form.agent_colors.get_mut(index) {
-                        *value = color;
+                Edit::FontSize(mut size) => {
+                    size.truncate(size.floor_char_boundary(8));
+                    form.font_size = size;
+                    if let Some(size) = form.parsed_size() {
+                        form.scheme.font_size = size;
                     }
                 }
+                Edit::Cursor(style) => form.scheme.cursor_style = style,
                 Edit::Background(action) => {
                     return form
                         .background
@@ -247,20 +223,13 @@ impl Editor {
                 Edit::Cancel => self.form = None,
                 Edit::Apply if !form.background.working() => {
                     let result = form
-                        .parsed()
-                        .ok_or("Enter all three colors as #RRGGBB.")
-                        .and_then(|scheme| {
-                            let colors = form.agent_colors().ok_or(
-                                "Enter Agent panel colors as #RRGGBB or leave them blank.",
-                            )?;
-                            themes
-                                .store(form.id, &form.name, scheme)
-                                .map(|id| (id, colors))
-                        });
+                        .parsed_size()
+                        .ok_or("Enter a font size between 8 and 72.")
+                        .and_then(|_| themes.store(form.id, &form.name, form.scheme));
                     match result {
-                        Ok((id, colors)) => {
+                        Ok(id) => {
                             themes.set_background_asset(id, form.background.asset);
-                            themes.set_agent_panel_colors(id, colors);
+                            themes.set_agent_panel_colors(id, form.agent_colors);
                             if let Some(prepared) = form.background.prepared.take() {
                                 self.staged_backgrounds.insert(prepared.id(), prepared);
                             }
@@ -332,17 +301,11 @@ impl Editor {
         preferences: &'a super::WindowSettings,
         images: &'a Images,
         target: Option<&iced::widget::Id>,
+        viewport_height: f32,
     ) -> Element<'a, Edit> {
         let themes = &preferences.themes;
         if let Some(page) = self.exchange.view(themes, target) {
             return page.map(Edit::Java);
-        }
-        if let Some(form) = &self.form {
-            return self.form_view(
-                form,
-                self.background_handle(images, form.background.asset),
-                target,
-            );
         }
         if let Some(theme) = self.deletion.and_then(|id| themes.find(id)) {
             return column![
@@ -360,81 +323,101 @@ impl Editor {
             .into();
         }
         let selected = themes.selected().and_then(|id| themes.find(id));
-        let mut choices = column![choice("kortty defaults", None, themes.selected())].spacing(2);
+        let primer_light = preferences.appearance.design()
+            == crate::workspace::appearance::Design::AtlantaFxPrimerLight;
+        let mut choices = column![choice(
+            "Custom (no profile)",
+            None,
+            themes.selected(),
+            primer_light
+        )];
         for theme in themes.iter() {
             let label = if theme.id.built_in() {
                 format!("{} (built-in)", theme.name)
             } else {
                 theme.name.into()
             };
-            choices = choices.push(choice(label, Some(theme.id), themes.selected()));
+            choices = choices.push(choice(
+                label,
+                Some(theme.id),
+                themes.selected(),
+                primer_light,
+            ));
         }
         let list = column![
-            container(scrollable(choices).height(260)).style(container::bordered_box),
-            crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button("Add")
+            container(scrollable(choices).height(Length::Fill))
+                .height(Length::Fill)
+                .style(move |theme: &Theme| {
+                    let mut style = dialog_design::page(theme);
+                    if primer_light {
+                        style.border =
+                            iced::border::width(1).color(Color::from_rgb8(208, 215, 222));
+                    }
+                    style
+                }),
+            keyboard_table::action_with_id(
+                inventory_action("Add")
                     .width(Length::Fill)
                     .on_press_maybe(themes.can_add().then_some(Edit::New))
                     .into(),
                 themes.can_add().then_some(Edit::New),
                 true,
-                Some(
-                    target
-                        .cloned()
-                        .unwrap_or(iced::widget::Id::new("settings-theme-add"))
-                ),
+                Some(action_id(&Edit::New, target, themes.can_add())),
             ),
-            crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button("Edit")
+            keyboard_table::action_with_id(
+                inventory_action("Edit")
                     .width(Length::Fill)
                     .on_press_maybe(selected.is_some().then_some(Edit::Modify))
                     .into(),
                 selected.is_some().then_some(Edit::Modify),
                 true,
-                Some(
-                    target
-                        .filter(|_| !themes.can_add())
-                        .cloned()
-                        .unwrap_or(iced::widget::Id::new("settings-theme-edit"))
+                Some(action_id(&Edit::Modify, target, themes.can_add())),
+            ),
+            keyboard_table::action_with_id(
+                inventory_action("Duplicate")
+                    .width(Length::Fill)
+                    .on_press_maybe(
+                        (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate)
+                    )
+                    .into(),
+                (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate),
+                true,
+                Some(action_id(&Edit::Duplicate, target, themes.can_add())),
+            ),
+            inventory_action("Delete")
+                .width(Length::Fill)
+                .on_press_maybe(
+                    selected
+                        .is_some_and(|theme| !theme.id.built_in())
+                        .then_some(Edit::Delete)
                 ),
-            ),
-            button("Duplicate").width(Length::Fill).on_press_maybe(
-                (selected.is_some() && themes.can_add()).then_some(Edit::Duplicate)
-            ),
-            button("Delete").width(Length::Fill).on_press_maybe(
-                selected
-                    .is_some_and(|theme| !theme.id.built_in())
-                    .then_some(Edit::Delete)
-            ),
         ]
-        .width(235)
-        .spacing(5);
-        let (name, scheme) = selected.map_or_else(
-            || {
-                (
-                    "kortty",
-                    Scheme {
-                        foreground: Rgb::from_hex(0xDBE3ED),
-                        background: Rgb::from_hex(0x0E1014),
-                        cursor: Rgb::from_hex(0xDBE3ED),
-                        ..Scheme::default()
-                    },
-                )
-            },
-            |theme| (theme.name, theme.scheme),
-        );
-        let size = if themes.apply_font && selected.is_some() {
-            scheme.font_size
-        } else {
-            preferences.terminal_font
-        };
-        let font = preferences.terminal_font_face(selected.map(|theme| theme.scheme));
+        .width(240)
+        .height(Length::Fill)
+        .spacing(6);
+        let scheme = selected.map(|theme| theme.scheme);
+        let name = selected.map_or("kortty", |theme| theme.name);
+        let size = scheme
+            .filter(|_| themes.apply_font)
+            .map_or(preferences.terminal_font, |scheme| scheme.font_size);
+        let font = preferences.terminal_font_face(scheme);
         let mut preview_pane = column![
-            text("Theme Preview").size(16),
-            preview(name, scheme, font, size)
+            heading("Theme Preview", 13.0),
+            preview(
+                name,
+                preferences.terminal_appearance(),
+                font,
+                size,
+                Length::Fill
+            )
         ]
         .spacing(8)
-        .width(Length::Fill);
+        .width(Length::Fill)
+        .height(Length::Fill);
+        if let Some(theme) = selected {
+            let colors = themes.agent_panel_colors(theme.id).unwrap_or_default();
+            preview_pane = preview_pane.push(agent_preview(theme.scheme, colors));
+        }
         let asset = selected.and_then(|theme| themes.background_asset(theme.id));
         if let Some(handle) = self.background_handle(images, asset) {
             preview_pane = preview_pane.push(
@@ -447,16 +430,21 @@ impl Editor {
             preview_pane = preview_pane.push(text("Background image unavailable.").size(12));
         }
         let mut page = column![
-            text("Terminal Themes").size(20),
-            text("Create and manage color themes for the terminal and application.").size(13),
+            heading("Terminal Themes", 14.0),
+            text("Create and manage color themes. Select a theme in the connection settings or Quick Connect dialog.")
+                .size(11)
+                .style(text::secondary),
             checkbox(themes.apply_font)
                 .label("When enabled, applying a theme also changes font family and size.")
+                .size(18)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle(Edit::ApplyFont),
-            row![list, preview_pane].spacing(16),
+            row![list, preview_pane].spacing(16).height(Length::Fill),
             row![
-                button("Import Java Themes…")
+                dialog_design::secondary_action("Import Java Themes…")
                     .on_press(Edit::Java(exchange::Action::Open(exchange::Mode::Import))),
-                button("Export Java Themes…").on_press_maybe(
+                dialog_design::secondary_action("Export Java Themes…").on_press_maybe(
                     themes
                         .iter()
                         .any(|theme| !theme.id.built_in())
@@ -466,149 +454,96 @@ impl Editor {
             .spacing(8)
             .wrap(),
         ]
-        .spacing(12);
+        .spacing(12)
+        .height((viewport_height - 40.0).max(500.0));
         if let Some(notice) = self.exchange.notice() {
             page = page.push(text(notice).size(13));
         }
         page.into()
     }
+}
 
-    fn form_view<'a>(
-        &'a self,
-        form: &'a Form,
-        background: Option<&image::Handle>,
-        target: Option<&iced::widget::Id>,
-    ) -> Element<'a, Edit> {
-        let mut controls = column![
-            text(if form.id.is_some() {
-                "Edit Theme"
-            } else {
-                "New Theme"
-            })
-            .size(20),
-            field(
-                "Name",
-                text_input("Theme name", &form.name)
-                    .on_input(Edit::Name)
-                    .id(form_name_id(target)),
-            ),
-            field(
-                "Font family",
-                pick_list(FontFamily::ALL, Some(form.scheme.family), Edit::Family)
-            ),
-            text("Unavailable families use the system monospace font.").size(12),
-            field(
-                "Font size",
-                row![
-                    slider(
-                        MIN_TERMINAL_FONT..=MAX_TERMINAL_FONT,
-                        form.scheme.font_size,
-                        Edit::FontSize
-                    )
-                    .width(165),
-                    text(format!("{} pt", form.scheme.font_size)),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-            ),
-        ]
-        .spacing(8);
-        for channel in Channel::ALL {
-            let input = &form.colors[channel.index()];
-            controls = controls.push(field(
-                channel.label(),
-                row![
-                    text_input("#RRGGBB", input)
-                        .width(110)
-                        .on_input(move |value| Edit::Color(channel, value)),
-                    swatch(
-                        Rgb::parse(input).map_or(Color::TRANSPARENT, Rgb::color),
-                        24.0,
-                        20.0
-                    ),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            ));
-        }
-        controls = controls.push(field(
-            "Cursor style",
-            pick_list(
-                CursorStyle::ALL,
-                Some(form.scheme.cursor_style),
-                Edit::Cursor,
-            ),
-        ));
-        controls = controls
-            .push(form.background.view(background).map(Edit::Background))
-            .push(text("Agent panel colors").size(16));
-        let scheme = form.parsed().unwrap_or(form.scheme);
-        let derived = form
-            .agent_colors()
-            .filter(|colors| colors.iter().any(Option::is_some))
-            .map(|colors| {
-                crate::workspace::terminal_agent::palette::resolved_panel_colors(scheme, colors)
-            });
-        for (index, (label, input)) in AGENT_FIELDS.into_iter().zip(&form.agent_colors).enumerate()
-        {
-            let color = Rgb::parse(input).or_else(|| derived.map(|colors| colors[index]));
-            controls = controls.push(field(
-                label,
-                row![
-                    text_input("Default", input)
-                        .width(110)
-                        .on_input(move |value| Edit::AgentColor(index, value)),
-                    swatch(color.map_or(Color::TRANSPARENT, Rgb::color), 24.0, 20.0),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            ));
-        }
-        if let Some(problem) = self.problem {
-            controls = controls.push(text(problem).style(text::danger).size(13));
-        }
-        controls = controls.push(
-            row![
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(Edit::Cancel),
-                button("Save theme").on_press_maybe(
-                    (!form.name.trim().is_empty() && !form.background.working())
-                        .then_some(Edit::Apply),
-                ),
-            ]
-            .spacing(8),
-        );
-        row![
-            controls,
-            preview(&form.name, scheme, scheme.family.font(), scheme.font_size)
-        ]
-        .spacing(14)
-        .into()
+fn action_id(edit: &Edit, target: Option<&iced::widget::Id>, can_add: bool) -> iced::widget::Id {
+    match (edit, can_add, target) {
+        (Edit::New, true, Some(target)) | (Edit::Modify, false, Some(target)) => target.clone(),
+        (Edit::New, _, _) => "settings-theme-add".into(),
+        (Edit::Modify, _, _) => "settings-theme-edit".into(),
+        _ => "settings-theme-duplicate".into(),
     }
 }
 
-fn field<'a>(label: &'static str, widget: impl Into<Element<'a, Edit>>) -> Element<'a, Edit> {
-    row![text(label).width(115), widget.into()]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .into()
+fn heading(label: &'static str, size: f32) -> text::Text<'static> {
+    text(label)
+        .size(size)
+        .font(dialog_design::ui_font(Weight::Bold))
+}
+
+fn agent_preview(scheme: Scheme, colors: AgentPanelColors) -> Element<'static, Edit> {
+    let [background, border, foreground, _, accent, error] =
+        crate::workspace::terminal_agent::palette::resolved_panel_colors(scheme, colors);
+    let sample = |label, foreground: Rgb, background: Rgb, outline: Option<Rgb>| {
+        container(text(label).size(12).color(foreground.color()))
+            .padding([2, 8])
+            .style(move |_| {
+                let mut border = iced::border::rounded(4);
+                if let Some(outline) = outline {
+                    border = border.width(1).color(outline.color());
+                }
+                container::Style::default()
+                    .background(background.color())
+                    .border(border)
+            })
+    };
+    row![
+        sample("AI BG", foreground, background, Some(border)),
+        sample("AI RUN", background, accent, None),
+        sample("AI ERR", foreground, error, None),
+    ]
+    .spacing(6)
+    .wrap()
+    .into()
 }
 
 fn choice<'a>(
     label: impl iced::widget::text::IntoFragment<'a>,
     id: Option<Id>,
     selected: Option<Id>,
+    primer_light: bool,
 ) -> Element<'a, Edit> {
-    button(text(label).size(13))
-        .width(Length::Fill)
-        .style(if id == selected {
-            button::primary
-        } else {
-            button::text
-        })
-        .on_press(Edit::Select(id))
-        .into()
+    let style = move |theme: &Theme, status| {
+        let mut style = button::text(theme, status);
+        if id == selected {
+            style.background = if primer_light {
+                Some(Color::from_rgb8(234, 238, 242).into())
+            } else {
+                dialog_design::header(theme).background
+            };
+        }
+        style.border.radius = 0.0.into();
+        style
+    };
+    button(
+        text(label)
+            .size(13)
+            .font(dialog_design::ui_font(Weight::Normal)),
+    )
+    .width(Length::Fill)
+    .padding(if primer_light { [11, 8] } else { [4, 8] })
+    .style(style)
+    .on_press(Edit::Select(id))
+    .into()
+}
+
+fn inventory_action(label: &'static str) -> button::Button<'static, Edit> {
+    button(
+        text(label)
+            .size(13)
+            .font(dialog_design::ui_font(Weight::Normal))
+            .width(Length::Fill)
+            .center(),
+    )
+    .padding([6, 8])
+    .style(dialog_design::form_button)
 }
 
 fn swatch(color: Color, width: f32, height: f32) -> Element<'static, Edit> {
@@ -619,21 +554,54 @@ fn swatch(color: Color, width: f32, height: f32) -> Element<'static, Edit> {
         .into()
 }
 
-fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static, Edit> {
+fn preview(
+    name: &str,
+    appearance: Appearance,
+    font: Font,
+    size: u8,
+    height: Length,
+) -> Element<'static, Edit> {
+    let host = preview_host(name);
+    let terminal = responsive(move |bounds| {
+        scrollable(sample_session(&host, appearance, font, size, bounds.width))
+            .direction(scrollable::Direction::Both {
+                horizontal: scrollable::Scrollbar::default(),
+                vertical: scrollable::Scrollbar::default(),
+            })
+            .height(Length::Fill)
+            .width(Length::Fill)
+            .into()
+    })
+    .height(height);
+    column![
+        terminal,
+        text("Sample session with the selected colors, font and cursor. The 16 ANSI colors come from the Colors tab.")
+            .size(11)
+            .style(text::secondary),
+    ].spacing(6).width(Length::Fill).into()
+}
+
+fn sample_session(
+    host: &str,
+    appearance: Appearance,
+    font: Font,
+    size: u8,
+    width: f32,
+) -> Element<'static, Edit> {
     let bright = Font {
         weight: Weight::Bold,
         ..font
     };
     let size = f32::from(size);
-    let fg = scheme.foreground.color();
-    let bg = scheme.background.color();
+    let fg = appearance.foreground.color();
+    let bg = appearance.background.color();
+    let ansi_color = |index| Rgb::from_bytes(appearance.palette.rgb(index)).color();
     let run = |value: String, color, bold| {
         text(value)
             .size(size)
             .color(color)
             .font(if bold { bright } else { font })
     };
-    let host = preview_host(name);
     let prompt = |command: &str| {
         row![
             run(format!("user@{host}"), ansi_color(10), true),
@@ -649,17 +617,20 @@ fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static,
             run(name.into(), color, true)
         ]
     };
-    let colors = (0..16).fold(row![].spacing(1), |row, index| {
-        row.push(swatch(ansi_color(index), size * 1.22, size))
-    });
-    let (width, height) = match scheme.cursor_style.behavior().0 {
+    let colors =
+        |start| row((start..start + 8).map(|index| swatch(ansi_color(index), size * 1.22, size)));
+    let (cursor_width, cursor_height) = match appearance.cursor_shape {
         CursorShape::Block => (size * 0.61, size),
         CursorShape::Underline => (size * 0.61, 2.0),
         CursorShape::Bar => (2.0, size),
     };
-    let cursor = container(swatch(scheme.cursor.color(), width, height))
-        .height(size)
-        .align_y(Alignment::End);
+    let cursor = container(swatch(
+        appearance.cursor.color(),
+        cursor_width,
+        cursor_height,
+    ))
+    .height(size)
+    .align_y(Alignment::End);
     let sample = column![
         prompt("ls --color -l"),
         file(
@@ -731,22 +702,22 @@ fn preview(name: &str, scheme: Scheme, font: Font, size: u8) -> Element<'static,
             run("SKIP".into(), ansi_color(5), true),
             run(" 3".into(), fg, false)
         ],
-        colors,
+        row![colors(0), colors(8)].spacing(8),
         prompt("").push(cursor),
+        space::horizontal().width((width - 28.0).max(0.0)),
     ]
     .spacing(2)
     .padding([12, 14]);
-    let terminal = scrollable(sample)
-        .direction(scrollable::Direction::Both {
-            horizontal: scrollable::Scrollbar::default(),
-            vertical: scrollable::Scrollbar::default(),
+    container(sample)
+        .style(move |_| {
+            container::Style::default().background(bg).border(
+                iced::border::rounded(6)
+                    .width(1)
+                    .color(Color { a: 0.25, ..fg }),
+            )
         })
-        .height(360)
-        .width(Length::Fill);
-    column![
-        container(terminal).style(move |_| container::Style::default().background(bg)).width(Length::Fill),
-        text("Sample session showing the theme’s colors, font and cursor with the terminal’s 16 ANSI colors.").size(12),
-    ].spacing(6).width(Length::Fill).into()
+        .clip(true)
+        .into()
 }
 
 fn preview_host(name: &str) -> String {
@@ -804,7 +775,11 @@ mod tests {
         let loaded = load(&mut editor, &mut themes);
         let _ = editor.update(&mut themes, loaded);
         let _ = editor.update(&mut themes, Edit::Name("Preview".into()));
-        let _ = editor.update(&mut themes, Edit::AgentColor(4, "#AA88CC".into()));
+        editor
+            .form
+            .as_mut()
+            .unwrap()
+            .select_color(ThemeColor::AgentAccent, Some(Rgb::from_hex(0xAA88CC)));
         let _ = editor.update(&mut themes, Edit::Apply);
         let id = themes.selected().unwrap();
         let asset = themes.background_asset(id).unwrap();

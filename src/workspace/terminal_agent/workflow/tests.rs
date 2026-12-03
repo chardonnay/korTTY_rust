@@ -443,7 +443,7 @@ fn workflow_loads_shared_preferences_and_keeps_optional_rules_conditional() {
             input: vec![InputOption::FileSizeLimit],
             max_file_size_mib: 7,
         },
-        workflow_single_language: true,
+        workflow_single_language: Some(true),
         workflow_script_font: 18,
         ..WindowSettings::default()
     };

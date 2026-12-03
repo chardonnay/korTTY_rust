@@ -64,6 +64,17 @@ impl Backend {
             Self::Vulkan => Some(PackageBackend::Vulkan),
         }
     }
+
+    pub(crate) fn planned(self) -> Option<PackageBackend> {
+        use super::super::Host;
+
+        Host::current().ok()?;
+        let macos = cfg!(target_os = "macos");
+        match self.required() {
+            Some(PackageBackend::Metal) if !macos => None,
+            explicit => explicit.or(Some(backend_preference(macos)[0])),
+        }
+    }
 }
 
 impl fmt::Display for Backend {
@@ -200,12 +211,16 @@ pub(super) fn select<'a>(
     if let Some(backend) = backend {
         return best(backend);
     }
-    let (preferred, fallback) = if macos {
-        (PackageBackend::Metal, PackageBackend::Cpu)
-    } else {
-        (PackageBackend::Cpu, PackageBackend::Vulkan)
-    };
+    let [preferred, fallback] = backend_preference(macos);
     best(preferred).or_else(|| best(fallback))
+}
+
+fn backend_preference(macos: bool) -> [PackageBackend; 2] {
+    if macos {
+        [PackageBackend::Metal, PackageBackend::Cpu]
+    } else {
+        [PackageBackend::Cpu, PackageBackend::Vulkan]
+    }
 }
 
 pub(super) fn runtime_id(id: &str) -> Option<&str> {

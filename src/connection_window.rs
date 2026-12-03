@@ -18,7 +18,7 @@ use crate::session_security::{IsolationChoice, IsolationLevel};
 use crate::terminal_effects::Effect;
 
 mod color;
-mod color_picker;
+pub(crate) mod color_picker;
 pub(crate) mod custom_color;
 mod folder_moves;
 mod form;

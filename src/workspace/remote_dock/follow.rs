@@ -1,11 +1,10 @@
-use std::net::IpAddr;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use kortty_terminal::ScreenSnapshot;
 use regex::Regex;
 
-use crate::session::ShellActivity;
+use crate::{connection_store::same_host, session::ShellActivity};
 
 const SETTLE: Duration = Duration::from_millis(250);
 const TYPED_WINDOW: Duration = Duration::from_secs(3);
@@ -289,28 +288,6 @@ fn prompt_line(screen: &ScreenSnapshot) -> Option<String> {
             (!line.trim().is_empty()).then_some(line)
         })
         .filter(|line| line.trim_end().ends_with(['$', '#', '%', '>']))
-}
-
-fn same_host(reported: &str, expected: &str) -> bool {
-    let reported = reported.trim_matches(['[', ']']);
-    let expected = expected.trim_matches(['[', ']']);
-    match (reported.parse::<IpAddr>(), expected.parse::<IpAddr>()) {
-        (Ok(a), Ok(b)) => a == b,
-        (Err(_), Err(_)) => {
-            let a = reported.trim_end_matches('.');
-            let b = expected.trim_end_matches('.');
-            a.eq_ignore_ascii_case(b)
-                || (!a.contains('.')
-                    && b.split('.')
-                        .next()
-                        .is_some_and(|label| label.eq_ignore_ascii_case(a)))
-                || (!b.contains('.')
-                    && a.split('.')
-                        .next()
-                        .is_some_and(|label| label.eq_ignore_ascii_case(b)))
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn join(parent: &[u8], name: &[u8]) -> Vec<u8> {

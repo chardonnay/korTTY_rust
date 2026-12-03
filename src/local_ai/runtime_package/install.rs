@@ -761,18 +761,64 @@ fn installed_in(root: &Directory, include_revoked: bool) -> io::Result<Installed
     })
 }
 
-pub(crate) fn active_package_backend(profile: &Path) -> io::Result<Option<PackageBackend>> {
-    let installed = installed(profile, false)?;
-    Ok(installed.package.map(|package| package.backend()))
+#[derive(Clone, Debug, Default)]
+pub(crate) enum PackageInventory {
+    #[default]
+    Missing,
+    Package(PackageSummary),
+    Unavailable,
 }
 
-pub(crate) fn active_package_summary(
-    profile: &Path,
-) -> io::Result<Option<(String, PackageBackend)>> {
-    let installed = installed(profile, false)?;
-    Ok(installed
-        .package
-        .map(|package| (package.installation_id().to_owned(), package.backend())))
+#[derive(Clone, Debug)]
+pub(crate) struct PackageSummary {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    pub(crate) backend: PackageBackend,
+    pub(crate) pending_first_launch: bool,
+    pub(crate) pinned: bool,
+    pub(crate) revoked: bool,
+}
+
+impl PackageInventory {
+    pub(crate) fn read(profile: &Path) -> Self {
+        let Ok(installed) = installed(profile, true) else {
+            return Self::Unavailable;
+        };
+        let Some(status) = installed.policy_status() else {
+            return Self::Missing;
+        };
+        let package = installed
+            .package
+            .as_ref()
+            .expect("verified installation package");
+        Self::Package(PackageSummary {
+            id: status.id.to_owned(),
+            version: package.runtime_id().to_owned(),
+            backend: status.backend,
+            pending_first_launch: status.pending_first_launch,
+            pinned: installed.pinned_runtime().is_some(),
+            revoked: status.revoked,
+        })
+    }
+
+    pub(crate) fn active(&self) -> Option<&PackageSummary> {
+        match self {
+            Self::Package(package) if !package.revoked => Some(package),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(id: &str, backend: PackageBackend) -> Self {
+        Self::Package(PackageSummary {
+            id: id.into(),
+            version: id.into(),
+            backend,
+            pending_first_launch: false,
+            pinned: false,
+            revoked: false,
+        })
+    }
 }
 
 pub(crate) fn active_package(profile: &Path) -> io::Result<Option<Choice>> {
@@ -1684,10 +1730,12 @@ mod tests {
         println!("Activated release-signed runtime {installed}");
         let selected = active_package(&profile.0).unwrap().unwrap();
         assert_eq!(selected.id, installed);
-        assert_eq!(
-            active_package_backend(&profile.0).unwrap(),
-            Some(selected.backend)
-        );
+        let inventory = PackageInventory::read(&profile.0);
+        let package = inventory.active().unwrap();
+        assert_eq!(package.id, installed);
+        assert!(package.pending_first_launch);
+        assert!(!package.pinned);
+        assert_eq!(package.backend, selected.backend);
         let guard = lock_active_package(&profile.0, &selected).unwrap();
         let runtime_root = Directory::open(&profile.0, false)
             .unwrap()
@@ -1741,7 +1789,9 @@ mod tests {
         let verify_cpu_options = std::env::var("KORTTY_SMOKE_CPU_OPTIONS").as_deref() == Ok("1");
         if verify_cpu_options {
             assert_eq!(
-                active_package_backend(&profile.0).unwrap(),
+                PackageInventory::read(&profile.0)
+                    .active()
+                    .map(|package| package.backend),
                 Some(PackageBackend::Cpu)
             );
             let pointer = profile.0.join(DIRECTORY).join(POINTER);

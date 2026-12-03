@@ -31,11 +31,13 @@ use super::{
 };
 
 pub(crate) use chrome::java_toolbar;
+mod agent_design;
 pub(super) mod dialog_geometry;
 mod editor;
 mod hardening;
 mod journal;
 mod maintenance;
+pub(super) mod quick_connect_skills;
 pub(crate) mod recording;
 pub(super) mod session_recovery;
 mod sftp;
@@ -80,6 +82,8 @@ struct JavaDisplayPreferences {
     java_local_dock: JavaLocalDock,
     #[serde(skip_serializing_if = "AgentDock::is_empty")]
     ai_agent_panel: AgentDock,
+    #[serde(skip_serializing_if = "agent_design::Import::is_empty")]
+    java_agent_designs: agent_design::Import,
     #[serde(skip_serializing_if = "Option::is_none")]
     ai_agent_design_auto_hide_seconds: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -123,6 +127,11 @@ struct JavaDisplayPreferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     snippet_translation_target_language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    snippet_language_migration_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snippet_language_migration_target:
+        Option<crate::snippet_window::ai_assist::migration::Language>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     snippet_alternative_count: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     snippet_completion_shortcut: Option<super::SnippetCompletionChord>,
@@ -145,7 +154,11 @@ struct JavaDisplayPreferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     quick_connect_expanded_sections: Option<super::quick_connect::ExpandedSections>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    java_quick_connect_ai_skills: Option<quick_connect_skills::Defaults>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     quick_connect_effect_speed: Option<crate::terminal_effects::Speed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_effects_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     quick_connect_appearance: Option<crate::connection_store::TerminalAppearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,6 +173,8 @@ struct JavaDisplayPreferences {
     agent_activity_keep_collapsed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent_activity_expand_all: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_mirror_final_answer: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     snippet_library_divider: Option<u16>,
     #[serde(skip_serializing_if = "crate::snippet_window::library_columns::Widths::is_empty")]
@@ -182,6 +197,8 @@ struct JavaDisplayPreferences {
     show_terminal_scrollbar: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hide_terminal_scrollbars_in_fullscreen: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workflow_single_language: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workflow_script_font: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -539,6 +556,7 @@ impl JavaDisplayPreferences {
         }
         dialog_geometry::validate(&self.java_dialog_geometry)?;
         self.java_local_dock.validate()?;
+        self.java_agent_designs.validate()?;
         if !self.ai_agent_panel.valid() {
             return Err(io::Error::other("Invalid Java Agent panel width"));
         }
@@ -670,6 +688,7 @@ impl JavaDisplayPreferences {
         fields.remove("journal");
         fields.remove("terminal_input");
         fields.remove("terminal_defaults");
+        fields.remove("terminal_effects_enabled");
         fields.remove("startup");
         fields.remove("editor");
         fields.remove("snippet_diagram_appearance");
@@ -685,6 +704,7 @@ impl JavaDisplayPreferences {
         fields.remove("java_workflow_header_defaults");
         fields.remove("java_local_dock");
         fields.remove("ai_agent_panel");
+        fields.remove("java_agent_designs");
         fields.remove("ascii_art_java");
         fields.remove("java_backup_defaults");
         fields.remove("java_session_restore");
@@ -700,6 +720,8 @@ pub(super) struct JavaSecurityPreferences {
     pub(super) default_isolation: Option<crate::session_security::IsolationLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) temporary_ssh_keys: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) require_master_password: Option<bool>,
 }
 
 impl JavaSecurityPreferences {
@@ -710,15 +732,23 @@ impl JavaSecurityPreferences {
     fn count(&self) -> usize {
         usize::from(self.default_isolation.is_some())
             + usize::from(self.temporary_ssh_keys.is_some())
+            + usize::from(self.require_master_password.is_some())
     }
 
-    fn read(root: Node<'_, '_>, omitted: &mut usize) -> Self {
-        Self {
+    fn read(root: Node<'_, '_>, omitted: &mut usize) -> (Self, bool) {
+        let automatic_unlock =
+            preference(root, "skipMasterPasswordPrompt", omitted, java_flag) == Some(true);
+        let require_master_password =
+            preference(root, "requireMasterPasswordOnStartup", omitted, java_flag);
+        let preferences = Self {
             default_isolation: preference(root, "connectionIsolationDefault", omitted, |value| {
                 crate::session_security::IsolationLevel::from_id(&value.to_ascii_lowercase())
             }),
             temporary_ssh_keys: preference(root, "temporarySshKeyEnabled", omitted, java_flag),
-        }
+            // Java's automatic unlock takes precedence over its password requirement.
+            require_master_password: require_master_password.filter(|_| !automatic_unlock),
+        };
+        (preferences, automatic_unlock)
     }
 }
 
@@ -731,6 +761,9 @@ pub(crate) struct JavaPreferences {
     pub(crate) java_update_opt_in: bool,
     pub(crate) session_restore_preferences: usize,
     pub(crate) java_log_directory: bool,
+    pub(crate) terminal_log_folders_omitted: usize,
+    pub(crate) journal_storage_omitted: bool,
+    pub(crate) analysis_export_directory_omitted: bool,
     pub(crate) contents: Option<Vec<u8>>,
     pub(crate) count: usize,
     pub(crate) omitted: usize,
@@ -740,6 +773,7 @@ pub(crate) struct JavaPreferences {
     pub(crate) toolbar: Option<java_toolbar::Source>,
     pub(crate) snippet_tabs: crate::snippet_window::session::State,
     pub(crate) workflow_header_defaults: usize,
+    pub(crate) agent_design_preferences: usize,
     pub(crate) manual_questions: Option<(Vec<u8>, usize)>,
     pub(crate) terminal_questions: Option<(Vec<u8>, usize)>,
     pub(crate) workflow_instructions: Option<(Vec<u8>, usize)>,
@@ -747,6 +781,13 @@ pub(crate) struct JavaPreferences {
     pub(crate) recent_projects: usize,
     pub(crate) recent_list_cutoff: bool,
     pub(crate) sftp_overwrite: bool,
+    pub(crate) sftp_sudo_approvals_omitted: usize,
+    pub(crate) sftp_external_editor_omitted: bool,
+    pub(crate) scheduler_rsync_executable_omitted: bool,
+    pub(crate) backup_device_bindings_omitted: usize,
+    pub(crate) java_backup_encryption: Option<crate::profile_backup::preferences::EncryptionMode>,
+    pub(crate) automatic_vault_unlock_omitted: bool,
+    pub(crate) quick_connect_skill_references: usize,
     pub(crate) paste_warning_off: bool,
     pub(crate) analysis_export_includes_code: bool,
 }
@@ -840,6 +881,24 @@ pub(crate) fn portable_java_preferences(
         .is_some_and(|value| value.enablement == Some(true));
     let java_log_directory = preference_text(root, "logDirectoryPath")
         .is_ok_and(|value| value.is_some_and(|path| !path.is_empty()));
+    let terminal_log_folders_omitted = read_java_logfile_folder_count(root, &mut omitted);
+    let mut device_path = |name| match preference_value(root, name, true) {
+        Ok(path) => path.is_some_and(|path| !path.trim().is_empty()),
+        Err(()) => {
+            omitted += 1;
+            false
+        }
+    };
+    let journal_storage_omitted = device_path("sessionJournalStoragePath");
+    let sftp_external_editor_omitted = device_path("sftpExternalEditorCommand");
+    let scheduler_rsync_executable_omitted = device_path("jobSchedulerRsyncBinaryPath");
+    let analysis_export_directory_omitted = preference(
+        root,
+        "snippetAnalysisExportDirectory",
+        &mut omitted,
+        |path| (!path.is_empty()).then_some(true),
+    )
+    .unwrap_or(false);
     let icon_size = preference(
         root,
         "toolbarIconSize",
@@ -952,6 +1011,12 @@ pub(crate) fn portable_java_preferences(
         &mut omitted,
         |value| crate::snippet_window::ai_assist::translation_language(value).map(str::to_owned),
     );
+    let snippet_language_migration_target = preference(
+        root,
+        "snippetLanguageMigrationTarget",
+        &mut omitted,
+        crate::snippet_window::ai_assist::migration::Language::from_java_name,
+    );
     let snippet_completion_shortcut = preference(
         root,
         "snippetCompletionShortcut",
@@ -980,16 +1045,36 @@ pub(crate) fn portable_java_preferences(
                 .flatten()
         },
     );
-    let journal_manager_geometry =
-        dialog_geometry::read_geometry(root, "sessionJournalManagerGeometry", &mut omitted);
-    let journal_viewer_geometry =
-        dialog_geometry::read_geometry(root, "sessionJournalViewerGeometry", &mut omitted);
+    let geometry_font_scale = preference(
+        root,
+        "uiFontScalePercentAtGeometrySave",
+        &mut omitted,
+        |value| {
+            let percent = value.parse().ok()?;
+            (super::ui_font_scale::MIN_PERCENT..=super::ui_font_scale::MAX_PERCENT)
+                .contains(&percent)
+                .then_some(percent)
+        },
+    );
+    let journal_manager_geometry = dialog_geometry::read_geometry(
+        root,
+        "sessionJournalManagerGeometry",
+        geometry_font_scale,
+        &mut omitted,
+    );
+    let journal_viewer_geometry = dialog_geometry::read_geometry(
+        root,
+        "sessionJournalViewerGeometry",
+        geometry_font_scale,
+        &mut omitted,
+    );
     let journal_screenshot_geometry = dialog_geometry::read_geometry(
         root,
         "sessionJournalScreenshotEditorGeometry",
+        geometry_font_scale,
         &mut omitted,
     );
-    let java_dialog_geometry = dialog_geometry::read(root, &mut omitted);
+    let java_dialog_geometry = dialog_geometry::read(root, geometry_font_scale, &mut omitted);
     let java_local_dock = JavaLocalDock::read(root, &mut omitted);
     let ai_agent_panel = AgentDock {
         placement: preference(
@@ -1093,7 +1178,9 @@ pub(crate) fn portable_java_preferences(
         |value| crate::snippet_window::diff_summary::parts(value.parse().ok()?),
     );
     let ascii_art_java = super::ascii_art::ImportedPreferences::read(root, &mut omitted);
-    use crate::profile_backup::preferences::{Interval, JavaDefaults, MAX_RETENTION};
+    use crate::profile_backup::preferences::{
+        EncryptionMode, Interval, JavaDefaults, MAX_RETENTION,
+    };
     let java_backup_defaults = JavaDefaults {
         retention: preference(root, "maxBackupCount", &mut omitted, |value| {
             value
@@ -1104,9 +1191,31 @@ pub(crate) fn portable_java_preferences(
         interval: preference(root, "autoBackupInterval", &mut omitted, |value| {
             Interval::from_id(&value.to_ascii_lowercase())
         }),
+        encryption: preference(
+            root,
+            "backupEncryptionType",
+            &mut omitted,
+            |value| match value {
+                "PASSWORD" => Some(EncryptionMode::Password),
+                "GPG" => Some(EncryptionMode::OpenPgp),
+                _ => None,
+            },
+        ),
     };
+    let backup_device_bindings_omitted = [
+        "autoBackupDirectory",
+        "lastBackupPath",
+        "backupCredentialId",
+        "backupGpgKeyId",
+    ]
+    .into_iter()
+    .filter(|field| {
+        matches!(preference_value(root, field, true), Ok(Some(value)) if !value.trim().is_empty())
+    })
+    .count();
     let java_session_restore = session_recovery::Preferences::read(root, &mut omitted);
-    let java_security = JavaSecurityPreferences::read(root, &mut omitted);
+    let (java_security, automatic_vault_unlock_omitted) =
+        JavaSecurityPreferences::read(root, &mut omitted);
     let agent_activity_font_size =
         preference(root, "terminalAgentPanelFontSize", &mut omitted, |value| {
             super::terminal_agent::font::View::Activity.read_java(value)
@@ -1122,6 +1231,10 @@ pub(crate) fn portable_java_preferences(
         super::terminal_agent::design::Height::read_java,
     );
     let quick_connect_expanded_sections = read_quick_connect_sections(root, &mut omitted);
+    let java_quick_connect_ai_skills = quick_connect_skills::Defaults::read(root, &mut omitted);
+    let quick_connect_skill_references = java_quick_connect_ai_skills
+        .as_ref()
+        .map_or(0, |defaults| defaults.entries().len());
     let quick_connect_appearance = read_quick_connect_appearance(root, &mut omitted);
     let quick_connect_effect_speed = preference(
         root,
@@ -1144,6 +1257,7 @@ pub(crate) fn portable_java_preferences(
             )
         },
     );
+    let java_agent_designs = agent_design::Import::read(root, &mut omitted);
     let mut flag = |name| preference(root, name, &mut omitted, java_flag);
     let display = JavaDisplayPreferences {
         java_security,
@@ -1158,6 +1272,7 @@ pub(crate) fn portable_java_preferences(
         java_workflow_header_defaults,
         java_local_dock,
         ai_agent_panel,
+        java_agent_designs,
         ai_agent_design_auto_hide_seconds,
         ai_agent_design_reduced_animations: flag("aiAgentDesignReducedAnimations"),
         scheduler_journal_divider,
@@ -1180,6 +1295,8 @@ pub(crate) fn portable_java_preferences(
         prevent_system_sleep: flag("preventSystemSleep"),
         journal_note_translation_language,
         snippet_translation_target_language,
+        snippet_language_migration_enabled: flag("snippetLanguageMigrationEnabled"),
+        snippet_language_migration_target,
         snippet_alternative_count,
         snippet_completion_shortcut,
         snippet_ai_additional_instructions: flag("aiSnippetEditorAdditionalInstructionsEnabled"),
@@ -1191,7 +1308,9 @@ pub(crate) fn portable_java_preferences(
         snippet_security_report_font_size,
         ai_result_font_size,
         quick_connect_expanded_sections,
+        java_quick_connect_ai_skills,
         quick_connect_effect_speed,
+        terminal_effects_enabled: flag("terminalEffectsEnabled"),
         quick_connect_appearance,
         agent_activity_font_size,
         agent_plan_font_size,
@@ -1199,6 +1318,7 @@ pub(crate) fn portable_java_preferences(
         agent_activity_height,
         agent_activity_keep_collapsed: flag("terminalAgentPanelKeepCollapsed"),
         agent_activity_expand_all: flag("terminalAgentPanelExpandAll"),
+        agent_mirror_final_answer: flag("terminalAgentMirrorFinalAnswerToTerminal"),
         snippet_library_divider,
         snippet_library_columns,
         scheduler_diagram_horizontal: flag("jobSchedulerDependencyDiagramHorizontal"),
@@ -1231,6 +1351,12 @@ pub(crate) fn portable_java_preferences(
                     .ok()
                     .filter(|seconds| TERMINAL_SILENCE_SECONDS.contains(seconds))
             },
+        ),
+        workflow_single_language: preference(
+            root,
+            "workflowSingleLanguageEnforced",
+            &mut omitted,
+            java_flag,
         ),
         workflow_script_font: preference(root, "workflowScriptFontSize", &mut omitted, |text| {
             text.parse()
@@ -1421,11 +1547,14 @@ pub(crate) fn portable_java_preferences(
         key_bindings,
     };
     let session_restore_preferences = display.java_session_restore.count();
+    let agent_design_preferences = display.java_agent_designs.count();
     let count = display.fields()?.len()
+        + usize::from(display.terminal_effects_enabled.is_some())
         + display.snippet_library_columns.len()
         + display.ascii_art_java.count()
         + usize::from(display.java_backup_defaults.retention.is_some())
         + usize::from(display.java_backup_defaults.interval.is_some())
+        + usize::from(display.java_backup_defaults.encryption.is_some())
         + usize::from(display.appearance.design.is_some())
         + usize::from(display.appearance.animations.is_some())
         + usize::from(display.appearance.chat_color_profile.is_some())
@@ -1492,6 +1621,7 @@ pub(crate) fn portable_java_preferences(
         && !swarm_journal_proposal
         && session_restore_preferences == 0
         && workflow_header_defaults == 0
+        && agent_design_preferences == 0
         && java_security.is_empty()
     {
         None
@@ -1518,6 +1648,9 @@ pub(crate) fn portable_java_preferences(
         java_update_opt_in,
         session_restore_preferences,
         java_log_directory,
+        terminal_log_folders_omitted,
+        journal_storage_omitted,
+        analysis_export_directory_omitted,
         contents,
         count,
         omitted,
@@ -1527,6 +1660,7 @@ pub(crate) fn portable_java_preferences(
         toolbar,
         snippet_tabs,
         workflow_header_defaults,
+        agent_design_preferences,
         manual_questions,
         terminal_questions,
         workflow_instructions,
@@ -1534,6 +1668,13 @@ pub(crate) fn portable_java_preferences(
         recent_projects,
         recent_list_cutoff: recent_list_cutoff.is_some_and(|value| value != 0),
         sftp_overwrite,
+        sftp_sudo_approvals_omitted: sftp::omitted_stored_sudo_approvals(root),
+        sftp_external_editor_omitted,
+        scheduler_rsync_executable_omitted,
+        quick_connect_skill_references,
+        backup_device_bindings_omitted,
+        java_backup_encryption: java_backup_defaults.encryption,
+        automatic_vault_unlock_omitted,
         paste_warning_off,
         analysis_export_includes_code: display.snippet_analysis_export_include_code == Some(true),
     })
@@ -1723,6 +1864,32 @@ fn read_quick_connect_sections(
     (!malformed || !sections.is_empty()).then_some(sections)
 }
 
+fn read_java_logfile_folder_count(root: Node<'_, '_>, omitted: &mut usize) -> usize {
+    let folders = match preference_node(root, "terminalLogKnownFolders") {
+        Ok(Some(folders)) => folders,
+        Ok(None) => return 0,
+        Err(()) => {
+            *omitted += 1;
+            return 0;
+        }
+    };
+    let mut paths = std::collections::BTreeSet::new();
+    for folder in folders.children().filter(|node| node.is_element()) {
+        if folder.has_tag_name("folder")
+            && folder.tag_name().namespace().is_none()
+            && let Some(path) = folder
+                .attribute("path")
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+        {
+            paths.insert(path);
+        } else {
+            *omitted += 1;
+        }
+    }
+    paths.len()
+}
+
 fn preference_text<'a>(root: Node<'a, '_>, name: &str) -> Result<Option<&'a str>, ()> {
     preference_value(root, name, false).map(|text| text.map(str::trim))
 }
@@ -1783,11 +1950,25 @@ pub(super) fn preference<T>(
     parsed
 }
 
+pub(crate) struct JavaWindowMerge {
+    pub(crate) contents: Option<Vec<u8>>,
+    pub(crate) agent_design_ids: BTreeMap<String, String>,
+}
+
+#[cfg(test)]
 pub(crate) fn merge_java_window_settings(
     local: Option<&[u8]>,
     incoming: &[u8],
     highlight_set_ids: &BTreeMap<String, String>,
 ) -> io::Result<Option<Vec<u8>>> {
+    Ok(merge_java_window_settings_with_ids(local, incoming, highlight_set_ids)?.contents)
+}
+
+pub(crate) fn merge_java_window_settings_with_ids(
+    local: Option<&[u8]>,
+    incoming: &[u8],
+    highlight_set_ids: &BTreeMap<String, String>,
+) -> io::Result<JavaWindowMerge> {
     let mut settings = local
         .map(WindowSettings::decode)
         .transpose()?
@@ -1894,6 +2075,9 @@ pub(crate) fn merge_java_window_settings(
         && merge_unset_section(&mut fields, "java_local_dock", &display.java_local_dock)?;
     let ai_agent_panel_added = !display.ai_agent_panel.is_empty()
         && merge_unset_section(&mut fields, "ai_agent_panel", &display.ai_agent_panel)?;
+    let (agent_design_ids, agent_designs_added) = display
+        .java_agent_designs
+        .merge(&settings.ai_agent_designs, &mut fields)?;
     let maintenance_added = display
         .maintenance
         .as_ref()
@@ -1928,6 +2112,15 @@ pub(crate) fn merge_java_window_settings(
         .terminal_input
         .as_ref()
         .map(|settings| settings.merge(&mut fields))
+        .transpose()?
+        .unwrap_or(false);
+    let terminal_effects_added = display
+        .terminal_effects_enabled
+        .map(|enabled| {
+            let mut preferences = crate::terminal_effects::Preferences::default();
+            preferences.set_enabled(enabled);
+            merge_unset_section(&mut fields, "terminal_effects", &preferences)
+        })
         .transpose()?
         .unwrap_or(false);
     let terminal_defaults_added = display
@@ -1982,6 +2175,7 @@ pub(crate) fn merge_java_window_settings(
         && !dialog_geometry_added
         && !local_dock_added
         && !ai_agent_panel_added
+        && !agent_designs_added
         && !maintenance_added
         && !dock_added
         && !notifications_added
@@ -1989,17 +2183,24 @@ pub(crate) fn merge_java_window_settings(
         && !journal_added
         && !input_added
         && !terminal_defaults_added
+        && !terminal_effects_added
         && !startup_added
         && !editor_added
         && !languages_added
         && !logfile_added
         && !shortcuts_added
     {
-        return Ok(None);
+        return Ok(JavaWindowMerge {
+            contents: None,
+            agent_design_ids,
+        });
     }
     let result = serde_json::to_vec(&fields)?;
     WindowSettings::validate_backup(&result)?;
-    Ok(Some(result))
+    Ok(JavaWindowMerge {
+        contents: Some(result),
+        agent_design_ids,
+    })
 }
 
 fn raw_fields(bytes: &[u8]) -> io::Result<RawFields> {
@@ -2041,6 +2242,40 @@ pub(crate) fn keep_legacy_job_journal_retention(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn java_startup_password_distinguishes_optional_and_automatic_unlock() {
+        let xml = br#"<globalSettings>
+            <requireMasterPasswordOnStartup>false</requireMasterPasswordOnStartup>
+            <skipMasterPasswordPrompt>false</skipMasterPasswordPrompt>
+        </globalSettings>"#;
+        let import = portable_java_preferences(xml, None).unwrap();
+        assert_eq!((import.security_proposals, import.omitted), (1, 0));
+        assert!(!import.automatic_vault_unlock_omitted);
+        let contents = import.contents.unwrap();
+        let local = br#"{"startup":{"require_master_password":true}}"#;
+        let restored = merge_java_window_settings(Some(local), &contents, &Default::default())
+            .unwrap()
+            .unwrap();
+        let settings = WindowSettings::decode(&restored).unwrap();
+        assert!(settings.startup.require_master_password);
+        assert_eq!(settings.java_security.require_master_password, Some(false));
+        assert!(
+            merge_java_window_settings(Some(&restored), &contents, &Default::default())
+                .unwrap()
+                .is_none()
+        );
+
+        let xml = br#"<globalSettings>
+            <requireMasterPasswordOnStartup>true</requireMasterPasswordOnStartup>
+            <requireMasterPasswordOnStartup>false</requireMasterPasswordOnStartup>
+            <skipMasterPasswordPrompt>invalid</skipMasterPasswordPrompt>
+        </globalSettings>"#;
+        let import = portable_java_preferences(xml, None).unwrap();
+        assert_eq!((import.security_proposals, import.omitted), (0, 2));
+        assert!(!import.automatic_vault_unlock_omitted);
+        assert!(import.contents.is_none());
+    }
 
     #[test]
     fn java_snippet_alternative_limit_preserves_local_choice() {
@@ -2132,6 +2367,89 @@ mod tests {
     }
 
     #[test]
+    fn java_workflow_single_language_fills_only_an_unset_native_preference() {
+        for enabled in [true, false] {
+            let xml = format!(
+                "<globalSettings><workflowSingleLanguageEnforced>{enabled}</workflowSingleLanguageEnforced></globalSettings>"
+            );
+            let imported = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!((imported.count, imported.omitted), (1, 0));
+            let bytes = imported.contents.unwrap();
+            let fresh = serde_json::to_vec(&WindowSettings::default()).unwrap();
+            let restored = merge_java_window_settings(Some(&fresh), &bytes, &Default::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                WindowSettings::decode(&restored)
+                    .unwrap()
+                    .workflow_single_language,
+                Some(enabled)
+            );
+            let existing = format!("{{\"workflow_single_language\":{}}}", !enabled);
+            for local in [restored.as_slice(), existing.as_bytes()] {
+                assert!(
+                    merge_java_window_settings(Some(local), &bytes, &Default::default())
+                        .unwrap()
+                        .is_none()
+                );
+            }
+        }
+        let invalid = portable_java_preferences(
+            b"<globalSettings><workflowSingleLanguageEnforced>unknown</workflowSingleLanguageEnforced></globalSettings>",
+            None,
+        )
+        .unwrap();
+        assert_eq!((invalid.count, invalid.omitted), (0, 1));
+        assert!(invalid.contents.is_none());
+    }
+
+    #[test]
+    fn java_terminal_effects_master_switch_is_additive() {
+        use crate::terminal_effects::Effect;
+
+        assert!(WindowSettings::default().terminal_effects.enabled());
+        for enabled in [false, true] {
+            let xml = format!(
+                "<globalSettings><terminalEffectsEnabled>{enabled}</terminalEffectsEnabled></globalSettings>"
+            );
+            let incoming = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!((incoming.count, incoming.omitted), (1, 0));
+            let bytes = incoming.contents.unwrap();
+            let local = br#"{"terminal_effects":{"disabled":["digital-rain"]}}"#;
+            let merged = merge_java_window_settings(Some(local), &bytes, &Default::default())
+                .unwrap()
+                .unwrap();
+            let preferences = WindowSettings::decode(&merged).unwrap().terminal_effects;
+            assert_eq!(preferences.enabled(), enabled);
+            assert!(!preferences.effect_enabled(Effect::DigitalRain));
+            assert_eq!(preferences.allows(Effect::HologramHud), enabled);
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&merged).unwrap()["terminal_effects"]["enabled"],
+                enabled,
+            );
+
+            let mut native = WindowSettings::default();
+            native.terminal_effects.set_enabled(!enabled);
+            let native = serde_json::to_vec(&native).unwrap();
+            for local in [merged.as_slice(), native.as_slice()] {
+                assert!(
+                    merge_java_window_settings(Some(local), &bytes, &Default::default())
+                        .unwrap()
+                        .is_none()
+                );
+            }
+        }
+
+        let malformed = portable_java_preferences(
+            b"<globalSettings><terminalEffectsEnabled>?</terminalEffectsEnabled></globalSettings>",
+            None,
+        )
+        .unwrap();
+        assert_eq!((malformed.count, malformed.omitted), (0, 1));
+        assert!(malformed.contents.is_none());
+    }
+
+    #[test]
     fn java_snippet_translation_language_keeps_native_choice() {
         let incoming = portable_java_preferences(
             "<globalSettings><snippetTranslationTargetLanguage> 日本語 </snippetTranslationTargetLanguage></globalSettings>".as_bytes(),
@@ -2160,6 +2478,56 @@ mod tests {
             None,
         ).unwrap();
         assert_eq!((invalid.count, invalid.omitted), (0, 1));
+    }
+
+    #[test]
+    fn java_snippet_migration_defaults_merge_each_field_and_report_invalid_values() {
+        use crate::snippet_window::ai_assist::migration::Language;
+
+        let incoming = portable_java_preferences(
+            br#"<globalSettings>
+                <snippetLanguageMigrationEnabled>true</snippetLanguageMigrationEnabled>
+                <snippetLanguageMigrationTarget> WINDOWS_CMD </snippetLanguageMigrationTarget>
+            </globalSettings>"#,
+            None,
+        )
+        .unwrap();
+        assert_eq!((incoming.count, incoming.omitted), (2, 0));
+        let bytes = incoming.contents.unwrap();
+        for (local, enabled, language) in [
+            (None, true, Language::WindowsCmd),
+            (
+                Some(br#"{"snippet_language_migration_enabled":false}"#.as_slice()),
+                false,
+                Language::WindowsCmd,
+            ),
+            (
+                Some(br#"{"snippet_language_migration_target":"ruby"}"#.as_slice()),
+                true,
+                Language::Ruby,
+            ),
+        ] {
+            let restored = merge_java_window_settings(local, &bytes, &Default::default())
+                .unwrap()
+                .unwrap();
+            let settings = WindowSettings::decode(&restored).unwrap();
+            assert_eq!(settings.snippet_language_migration_enabled, Some(enabled));
+            assert_eq!(settings.snippet_language_migration_target, Some(language));
+            assert!(
+                merge_java_window_settings(Some(&restored), &bytes, &Default::default())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        for fields in [
+            "<snippetLanguageMigrationEnabled>yes</snippetLanguageMigrationEnabled><snippetLanguageMigrationTarget>ANSIBLE</snippetLanguageMigrationTarget>",
+            "<snippetLanguageMigrationEnabled>true</snippetLanguageMigrationEnabled><snippetLanguageMigrationEnabled>false</snippetLanguageMigrationEnabled><snippetLanguageMigrationTarget>RUBY</snippetLanguageMigrationTarget><snippetLanguageMigrationTarget>PYTHON</snippetLanguageMigrationTarget>",
+        ] {
+            let xml = format!("<globalSettings>{fields}</globalSettings>");
+            let invalid = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!((invalid.count, invalid.omitted), (0, 2));
+            assert!(invalid.contents.is_none());
+        }
     }
 
     #[test]
@@ -2649,13 +3017,14 @@ mod tests {
     #[test]
     fn java_backup_defaults_adopt_only_portable_fields_when_native_settings_are_absent() {
         use crate::profile_backup::preferences::{
-            self, Interval, JavaDefaults, Preferences, Progress,
+            self, EncryptionMode, Interval, JavaDefaults, Preferences, Progress,
         };
 
         let restored = portable_java_preferences(
             br#"<globalSettings>
                 <maxBackupCount>0</maxBackupCount>
                 <autoBackupInterval>DAILY</autoBackupInterval>
+                <backupEncryptionType>GPG</backupEncryptionType>
                 <autoBackupDirectory>C:/other-machine</autoBackupDirectory>
                 <backupCredentialId>old-id</backupCredentialId>
                 <lastAutoBackupAt>456</lastAutoBackupAt>
@@ -2663,7 +3032,11 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!((restored.count, restored.omitted), (2, 0));
+        assert_eq!((restored.count, restored.omitted), (3, 0));
+        assert_eq!(
+            restored.java_backup_encryption,
+            Some(EncryptionMode::OpenPgp)
+        );
         let incoming = restored.contents.unwrap();
         let merged = merge_java_window_settings(None, &incoming, &Default::default())
             .unwrap()
@@ -2675,7 +3048,8 @@ mod tests {
             choice,
             JavaDefaults {
                 retention: Some(0),
-                interval: Some(Interval::Daily)
+                interval: Some(Interval::Daily),
+                encryption: Some(EncryptionMode::OpenPgp),
             }
         );
 
@@ -2684,6 +3058,7 @@ mod tests {
         let expected = Preferences {
             retention: 0,
             interval: Interval::Daily,
+            encryption: EncryptionMode::OpenPgp,
             ..Preferences::default()
         };
         assert_eq!(
@@ -2693,6 +3068,7 @@ mod tests {
         JavaDefaults {
             retention: Some(100),
             interval: Some(Interval::Off),
+            encryption: Some(EncryptionMode::Password),
         }
         .adopt(&migrated.0)
         .unwrap();
@@ -2704,7 +3080,7 @@ mod tests {
         choice.adopt(&native.0).unwrap();
         assert_eq!(preferences::load(&native.0).unwrap().0, defaults);
 
-        let local = br#"{"java_backup_defaults":{"retention":12}}"#;
+        let local = br#"{"java_backup_defaults":{"retention":12,"encryption":"password"}}"#;
         let merged = merge_java_window_settings(Some(local), &incoming, &Default::default())
             .unwrap()
             .unwrap();
@@ -2714,6 +3090,20 @@ mod tests {
             settings.java_backup_defaults.interval,
             Some(Interval::Daily)
         );
+        assert_eq!(
+            settings.java_backup_defaults.encryption,
+            Some(EncryptionMode::Password)
+        );
+        for invalid in [
+            "<backupEncryptionType>ZIP</backupEncryptionType>",
+            "<backupEncryptionType>PASSWORD</backupEncryptionType><backupEncryptionType>GPG</backupEncryptionType>",
+        ] {
+            let xml = format!("<globalSettings>{invalid}</globalSettings>");
+            let report = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!(report.omitted, 1);
+            assert!(report.java_backup_encryption.is_none());
+            assert!(report.contents.is_none());
+        }
     }
 
     #[test]
@@ -2842,11 +3232,11 @@ mod tests {
     #[test]
     fn java_agent_presentation_keeps_fractional_values_and_native_choices() {
         let imported = portable_java_preferences(
-            b"<globalSettings><terminalAgentPanelFontSize>15.5</terminalAgentPanelFontSize><terminalAgentPlanFontSize>24.5</terminalAgentPlanFontSize><terminalAgentRememberPanelLayout>true</terminalAgentRememberPanelLayout><terminalAgentPanelHeight>287.5</terminalAgentPanelHeight><terminalAgentPanelKeepCollapsed>true</terminalAgentPanelKeepCollapsed><terminalAgentPanelExpandAll>true</terminalAgentPanelExpandAll></globalSettings>",
+            b"<globalSettings><terminalAgentPanelFontSize>15.5</terminalAgentPanelFontSize><terminalAgentPlanFontSize>24.5</terminalAgentPlanFontSize><terminalAgentRememberPanelLayout>true</terminalAgentRememberPanelLayout><terminalAgentPanelHeight>287.5</terminalAgentPanelHeight><terminalAgentPanelKeepCollapsed>true</terminalAgentPanelKeepCollapsed><terminalAgentPanelExpandAll>true</terminalAgentPanelExpandAll><terminalAgentMirrorFinalAnswerToTerminal>false</terminalAgentMirrorFinalAnswerToTerminal></globalSettings>",
             None,
         )
         .unwrap();
-        assert_eq!((imported.count, imported.omitted), (6, 0));
+        assert_eq!((imported.count, imported.omitted), (7, 0));
         let incoming = imported.contents.unwrap();
         let restore = |local: Option<&[u8]>| {
             let merged = merge_java_window_settings(local, &incoming, &Default::default())
@@ -2862,14 +3252,16 @@ mod tests {
         assert_eq!(settings.agent_activity_height, Some(287.5));
         assert_eq!(settings.agent_activity_keep_collapsed, Some(true));
         assert_eq!(settings.agent_activity_expand_all, Some(true));
+        assert_eq!(settings.agent_mirror_final_answer, Some(false));
         let settings = restore(Some(
-            br#"{"agent_activity_font_size":19.5,"agent_remember_activity_font":false,"agent_activity_expand_all":false}"#,
+            br#"{"agent_activity_font_size":19.5,"agent_remember_activity_font":false,"agent_activity_expand_all":false,"agent_mirror_final_answer":true}"#,
         ));
         assert_eq!(settings.agent_activity_font_size, Some(19.5));
         assert_eq!(settings.agent_plan_font_size, Some(22.0));
         assert_eq!(settings.agent_remember_activity_font, Some(false));
         assert_eq!(settings.agent_activity_height, Some(287.5));
         assert_eq!(settings.agent_activity_expand_all, Some(false));
+        assert_eq!(settings.agent_mirror_final_answer, Some(true));
         assert!(WindowSettings::validate_backup(br#"{"agent_activity_font_size":21}"#).is_err());
 
         let invalid = portable_java_preferences(

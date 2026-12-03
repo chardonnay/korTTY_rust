@@ -59,6 +59,12 @@ configurations with fresh encoders for each chord. The native Rust checks
 cover the host's exact horizontal-arrow bindings and supported eight-bit
 controls.
 
+`ansi-newline-keys.tsv` covers Return and Backspace across all ten ANSI
+profiles. Each row has an incremental host sequence in hex (or a dash for
+startup), followed by Return and Backspace bytes in Shift/Alt/Control
+bit-mask order. ANSI mode 20 changes Return from CR to CR LF. DEC mode 1039
+controls the Alt prefix for Return, and Alt+Backspace always sends ESC DEL.
+
 The raw `dec-tabs.bin` stream covers horizontal tabulation on all ten ANSI
 parser profiles. It checks styled blank suffixes, preservation
 of text and styled spaces on a repeated tab, custom and cleared tab stops,
@@ -300,6 +306,16 @@ metrics are present. Rust uses the supplied physical area and reports the
 same dimensions when that area equals the cell size times the grid. The
 corresponding Rust resize regression keeps the cell report and invalidates
 the old area until a new measurement arrives.
+
+`ansi-remote-resize.tsv` records the profile, case number, input hex,
+final grid as columns by rows, and reply hex for eleven streams on each
+of the ten ANSI profiles. Each capture starts at 20 columns and eight
+rows. It covers omitted and explicit zero dimensions, empty parameter
+fields, the five-column and two-row minimum, and size reports between
+multiple resize requests. Rust checks the capture at three input chunk
+sizes. Separate coverage verifies the pane limit, eight-bit controls,
+and fixed-grid emulation.
+[Pinned window operations](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/emulator/SithEmulator.java#L559-L582)
 
 `ansi-attribute-queries.tsv` records eleven primary and secondary device
 attribute requests and the expected number of profile-identity replies for

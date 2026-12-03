@@ -127,6 +127,13 @@ impl Connected {
         }
     }
 
+    pub(crate) fn transport_lost(&self) -> bool {
+        match self {
+            Self::Direct(ssh) => ssh.abort_handle().transport_lost(),
+            Self::Worker(ssh) => ssh.transport_lost(),
+        }
+    }
+
     pub(crate) fn close(&mut self) -> io::Result<()> {
         match self {
             Self::Direct(ssh) => ssh.close(),

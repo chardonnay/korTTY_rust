@@ -1248,6 +1248,7 @@ fn openssh_exec_waits_for_pty_before_running_the_command() {
     assert!(text.contains("\x1b[32mpty-stdout\x1b[0m"), "{text}");
     assert!(text.lines().any(|line| line == "pty-stderr"), "{text}");
     assert_eq!(session.exit_code(), Some(7));
+    assert!(!session.abort_handle().transport_lost());
     session.close().unwrap();
     server.join().unwrap();
 }

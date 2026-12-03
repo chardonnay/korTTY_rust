@@ -155,6 +155,7 @@ pub enum LoginMessage {
     Port(String),
     Username(String),
     Authentication(Method),
+    QuickKeySource(Option<KeyChoice>),
     KeyboardFollowUp(bool),
     Password(Password),
     Passphrase(Password),
@@ -173,6 +174,7 @@ impl fmt::Debug for LoginMessage {
             Self::Port(_) => "Port",
             Self::Username(_) => "Username",
             Self::Authentication(_) => "Authentication",
+            Self::QuickKeySource(_) => "QuickKeySource",
             Self::KeyboardFollowUp(_) => "KeyboardFollowUp",
             Self::Password(_) => "Password([redacted])",
             Self::Passphrase(_) => "Passphrase([redacted])",
@@ -611,6 +613,18 @@ impl SshDialog {
             startup: StartupFields::new(connection.startup),
             logging: crate::terminal_logging::Form::new(connection.logging.clone()),
         }
+    }
+
+    pub(crate) fn for_reusable_login(
+        profile: TerminalProfile,
+        target: &SavedLogin,
+        jump: Option<&SavedLogin>,
+    ) -> Self {
+        let mut form =
+            Self::with_target(profile, &target.endpoint, jump.map(|login| &login.endpoint));
+        form.target = LoginForm::for_saved(target);
+        form.jump = jump.map(LoginForm::for_saved);
+        form.with_fixed_route()
     }
 
     pub(crate) fn with_fixed_route(mut self) -> Self {
@@ -1308,6 +1322,16 @@ impl LoginForm {
                 }
                 self.method = method;
                 self.clear_password();
+            }
+            LoginMessage::QuickKeySource(source)
+                if matches!(self.method, Method::PrivateKey | Method::StoredKey) =>
+            {
+                if let Some(key) = source {
+                    self.select_registered_key(key.id, true);
+                } else if self.method != Method::PrivateKey {
+                    self.method = Method::PrivateKey;
+                    self.clear_password();
+                }
             }
             LoginMessage::KeyboardFollowUp(enabled) => self.keyboard_interactive = enabled,
             LoginMessage::Password(password) if self.method == Method::Password => {

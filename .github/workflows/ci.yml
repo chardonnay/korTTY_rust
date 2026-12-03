@@ -10,8 +10,11 @@ jobs:
   native:
     name: Native checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # macOS can exceed an hour across the cold test and release builds.
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 90 || 60 }}
+    env:
+      # Limit contention between PTY fixtures on hosted runners.
+      RUST_TEST_THREADS: '2'
+    # Cold macOS runs can reach the release build after more than 70 minutes.
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 150 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,15 +56,9 @@ jobs:
       - name: Check lints
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Run macOS tests with zsh
-        if: runner.os == 'macOS'
-        run: bash scripts/with-scratch.sh --zsh-tests cargo +stable test --locked --workspace --all-targets
-
-      - name: Run Linux tests
-        if: runner.os == 'Linux'
-        env:
-          SHELL: /bin/sh
-        run: bash scripts/with-scratch.sh cargo +stable test --locked --workspace --all-targets
+      - name: Run native Unix functional tests
+        if: runner.os != 'Windows'
+        run: bash scripts/test-unix.sh
 
       - name: Run Windows tests
         if: runner.os == 'Windows'

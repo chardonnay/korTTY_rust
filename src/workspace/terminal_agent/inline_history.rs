@@ -12,7 +12,9 @@ use crate::session::{
     Frame, SessionId,
     inline_history::{Interaction, Key, Update},
 };
-use crate::terminal_agent::design::inline::{Kind, Prompt, State, Step, StepState, Transcript};
+use crate::terminal_agent::design::inline::{
+    Kind, Prompt, State, Step, StepState, Style, Transcript,
+};
 use crate::terminal_agent::design::{Arrangement, Status};
 use crate::terminal_view::agent_cursor::{Binding, Key as CursorKey};
 
@@ -22,6 +24,18 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 mod follow_up;
 mod usage;
+
+fn terminal_completion_text(summary: &str, detail: &str) -> String {
+    let summary = summary.trim();
+    let detail = detail.trim();
+    if detail.contains(summary) {
+        detail.into()
+    } else if summary.contains(detail) {
+        summary.into()
+    } else {
+        format!("{detail}\n{summary}")
+    }
+}
 
 pub(super) struct FollowUpTrace {
     pub(super) goal: String,
@@ -216,10 +230,15 @@ impl Run {
         summary: &str,
         detail: &str,
     ) -> Option<u64> {
+        let terminal_run = self.is_terminal_command_run();
         let history = self.inline.as_mut()?;
         match decision {
             engine::Action::Done | engine::Action::Blocked => {
-                history.transcript.final_answer = detail.into();
+                history.transcript.final_answer = if terminal_run {
+                    terminal_completion_text(summary, detail)
+                } else {
+                    detail.into()
+                };
                 history.transcript.final_answer_at = Some(SystemTime::now());
                 None
             }
@@ -302,6 +321,46 @@ impl Run {
         })
     }
 
+    pub(super) fn mirrored_answer(&self) -> Option<Update> {
+        if !self.can_mirror_final_answer()
+            || !self.mirror_final_answer
+            || self.reopened_history
+            || self.started_order == 0
+            || !self.phase.finished()
+            || self.design.history.inline_style().is_some()
+        {
+            return None;
+        }
+        let history = self.inline.as_ref()?;
+        let state = match self.phase {
+            Phase::Finished => State::Finished,
+            Phase::Failed | Phase::Blocked => State::Failed,
+            Phase::Cancelled => State::Cancelled,
+            _ => return None,
+        };
+        let answer = history.transcript.final_answer.trim();
+        let answer = if answer.is_empty() {
+            self.notice.trim()
+        } else {
+            answer
+        };
+        let final_answer = mask::prompt(&self.finished_redactor().ok()?, answer).ok()?;
+        if final_answer.trim().is_empty() {
+            return None;
+        }
+        Some(Update {
+            id: history.id,
+            epoch: self.epoch,
+            style: Style::Answer,
+            transcript: Transcript {
+                state,
+                final_answer,
+                ..Transcript::default()
+            },
+            animations: false,
+        })
+    }
+
     pub(super) fn masked_command_review(&self) -> Option<Prompt> {
         let (purpose, command) = self.reviewed_command()?;
         if self.reviewed_password_sudo().is_some() {
@@ -342,6 +401,14 @@ impl Workspace {
         if let Some((_, pane, tab)) = self.agent_pane(source.session)
             && pane.stream_generation == source.stream
             && tab.incognito == source.private
+        {
+            pane.session.publish_agent_history(update);
+        }
+    }
+
+    pub(super) fn publish_agent_answer(&self, run: &Run) {
+        if let Some(update) = run.mirrored_answer()
+            && let Ok((_, pane)) = self.current_run_pane(run)
         {
             pane.session.publish_agent_history(update);
         }

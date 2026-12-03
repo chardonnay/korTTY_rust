@@ -1,20 +1,27 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use iced::widget::Id;
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, rule, scrollable, space, text, text_input,
+    button, checkbox, column, container, pick_list, responsive, row, rule, scrollable, space, text,
+    text_input, tooltip,
 };
-use iced::{Alignment, Color, Element, Length, Theme, window};
+use iced::{
+    Alignment, Color, Element, Length, Theme,
+    keyboard::{Key, key::Named},
+    window,
+};
 use iced_runtime::accessibility::{NodeId, Role};
 
 use super::{
-    Connection, Desktop, Dialog, IbmKind, Message, Protocol, Section, Store, TerminalProfile,
-    Workspace, wrap,
+    Connection, Desktop, Dialog, GroupMove, IbmKind, Message, Protocol, Section, Store,
+    TerminalProfile, Workspace, wrap,
 };
 use crate::ssh_dialog::{self, LoginMessage};
 use crate::terminal_logging::EditorAction;
 use crate::vault_window::Kind;
-use crate::workspace::dialog_design::{accessibility, focus, keyboard_table};
+use crate::workspace::dialog_design::{
+    TAB_LABEL_SIZE, accessibility, focus, keyboard_table, label_with_ellipsis, tab_label_width,
+};
 use crate::workspace::dialog_placement::escape::on_escape;
 
 const RECENT_COUNT: usize = 10;
@@ -22,7 +29,7 @@ const LABEL_WIDTH: f32 = 220.0;
 const GROUP_LIST: NodeId = NodeId(525);
 
 #[derive(Clone, Copy, Debug)]
-enum Control {
+pub(super) enum Control {
     Individual,
     GroupTab,
     LoadProject,
@@ -34,14 +41,20 @@ enum Control {
     Save,
     Name,
     Reset,
+    SkillSearch = 30,
+    SkillAll,
+    SkillClear,
+    SkillSave,
+    SkillReviewJava,
+    SkillAddJava,
 }
 
 impl Control {
-    fn node(self) -> u64 {
+    pub(super) fn node(self) -> u64 {
         510 + self as u64
     }
 
-    fn widget(self) -> Id {
+    pub(super) fn widget(self) -> Id {
         Id::from(format!("quick-connect-{self:?}"))
     }
 
@@ -82,17 +95,27 @@ impl Workspace {
             .quick_connect
             .as_ref()
             .filter(|dialog| dialog.id == id)?;
+        let content = container(self.quick_view(dialog))
+            .id(dialog.focus_scope.clone())
+            .into();
+        let content = if dialog.group_tab {
+            content
+        } else {
+            focus::reveal_native_focus(
+                content,
+                dialog.focus_scope.clone(),
+                dialog.form_scroll.clone(),
+            )
+        };
         Some(
             crate::workspace::dialog_placement::escape::on_key_press(
                 on_escape(
-                    focus::reveal_native_focus(
-                        container(self.quick_view(dialog))
-                            .id(dialog.focus_scope.clone())
-                            .into(),
-                        dialog.focus_scope.clone(),
-                        dialog.form_scroll.clone(),
-                    ),
-                    Message::Cancel,
+                    content,
+                    if dialog.saved_search_selection.is_some() {
+                        Message::DismissSavedSearch
+                    } else {
+                        Message::Cancel
+                    },
                 ),
                 |key, modifiers| {
                     (key == &iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
@@ -109,38 +132,15 @@ impl Workspace {
             .store
             .iter()
             .flat_map(|store| {
-                store.recent_ids().filter_map(|id| {
-                    let label = if let Some(connection) = store.get(id) {
-                        connection.name.clone()
-                    } else if let Some(profile) = store.serial(id) {
-                        profile.display_name()
-                    } else {
-                        store.local(id)?.display_name()
-                    };
-                    Some((id, label))
-                })
+                store
+                    .recent_ids()
+                    .filter_map(|id| dialog.recent_button(store, id))
             })
             .take(RECENT_COUNT)
             .collect();
         let mut content = column![].spacing(10);
         if !recent.is_empty() {
-            let choices = row(recent.into_iter().map(|(id, label)| {
-                let message = (!dialog.saving).then_some(Message::Recent(id));
-                dialog.choice_action(
-                    format!("recent-{id}"),
-                    accessibility::named(Role::Button, &label),
-                    button(text(label).size(13).wrapping(text::Wrapping::None))
-                        .width(140)
-                        .clip(true)
-                        .style(neutral_button)
-                        .on_press_maybe(message.clone())
-                        .into(),
-                    message,
-                    None,
-                )
-            }))
-            .spacing(8)
-            .wrap();
+            let choices = row(recent).spacing(8).wrap();
             let buttons = column![
                 text("Recently used connections").size(13).font(
                     crate::workspace::dialog_design::ui_font(iced::font::Weight::Bold)
@@ -523,33 +523,106 @@ impl Workspace {
 }
 
 impl Dialog {
-    fn choice_action<'a>(
-        &self,
-        key: String,
-        node: iced_runtime::accessibility::Node,
-        content: Element<'a, Message>,
-        action: Option<Message>,
-        parent: Option<NodeId>,
-    ) -> Element<'a, Message> {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT: AtomicU64 = AtomicU64::new(1 << 45);
-        let focus = Id::from(format!("quick-connect-{key}"));
-        let id = *self
-            .native_choices
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| NEXT.fetch_add(1, Ordering::Relaxed));
-        accessibility::press_in(
-            keyboard_table::action_with_id(content, action.clone(), true, Some(focus.clone())),
-            id,
-            node,
-            Some(focus),
-            action,
-            parent,
+    fn recent_button(&self, store: &Store, id: u64) -> Option<Element<'static, Message>> {
+        let (label, endpoint, tag) = if let Some(connection) = store.get(id) {
+            if connection.incognito {
+                return None;
+            }
+            (
+                connection.name.clone(),
+                connection.login.endpoint.label(),
+                connection.tag.as_str(),
+            )
+        } else if let Some(profile) = store.serial(id) {
+            (
+                profile.display_name(),
+                format!(
+                    "Serial · {} · {} baud",
+                    profile.connection.device.display(),
+                    profile.connection.settings.baud_rate
+                ),
+                profile.tag.as_str(),
+            )
+        } else {
+            let profile = store.local(id)?;
+            let shell = if profile.command.is_some() {
+                "Custom program".to_owned()
+            } else {
+                profile.shell.to_string()
+            };
+            (profile.display_name(), format!("Local shell · {shell}"), "")
+        };
+        let last_used = store.last_used_at(id);
+        let last_used = i64::try_from(last_used)
+            .ok()
+            .filter(|&value| value > 0)
+            .and_then(|value| jiff::Timestamp::from_millisecond(value).ok());
+        let detail = |value: String| text(value).size(13).wrapping(text::Wrapping::WordOrGlyph);
+        let details = column![
+            detail(label.clone()),
+            detail(endpoint),
+            (!tag.is_empty()).then(|| detail(format!("Tag  {tag}"))),
+            store
+                .use_count(id)
+                .map(|count| detail(format!("Recorded uses  {count}"))),
+            last_used.map(|timestamp| detail(format!(
+                "Last used  {}",
+                timestamp
+                    .to_zoned(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M:%S %Z")
+            ))),
+        ]
+        .spacing(4);
+        let name = accessibility::named(Role::Button, &label);
+        let caption = responsive(move |size| {
+            text(label_with_ellipsis(&label, size.width, tab_label_width).into_owned())
+                .size(TAB_LABEL_SIZE)
+                .shaping(text::Shaping::Advanced)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill)
+                .center()
+                .into()
+        })
+        .height(Length::Shrink);
+        let message = (!self.saving).then_some(Message::Recent(id));
+        let button = press_control(
+            self.choice_node(format!("recent-{id}")),
+            Id::from(format!("quick-connect-recent-{id}")),
+            name,
+            button(caption)
+                .width(140)
+                .clip(true)
+                .style(neutral_button)
+                .on_press_maybe(message.clone())
+                .into(),
+            message,
+            true,
+        );
+        Some(
+            tooltip(
+                button,
+                container(details).max_width(360),
+                tooltip::Position::Bottom,
+            )
+            .style(container::bordered_box)
+            .padding(8)
+            .gap(4)
+            .delay(Duration::from_millis(450))
+            .into(),
         )
     }
 
-    fn saved_view(&self) -> Element<'_, Message> {
+    fn choice_node(&self, key: String) -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1 << 45);
+        *self
+            .native_choices
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub(super) fn saved_choices(&self) -> Vec<SavedChoice> {
         let serial_choice = |profile: &crate::connection_store::SerialProfile| SavedChoice {
             id: profile.id,
             label: format!(
@@ -563,8 +636,7 @@ impl Dialog {
                 profile.line()
             ),
         };
-        let options: Vec<_> = self
-            .store
+        self.store
             .iter()
             .flat_map(|store| {
                 let (pinned, serials): (Vec<_>, Vec<_>) = store
@@ -580,28 +652,89 @@ impl Dialog {
                         label: format!("{} (Local Shell)", profile.display_name()),
                     }))
             })
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn first_saved_match(&self) -> Option<usize> {
+        (!self.group_tab && !self.query.trim().is_empty() && !self.saved_choices().is_empty())
+            .then_some(0)
+    }
+
+    fn saved_view(&self) -> Element<'_, Message> {
+        let options = self.saved_choices();
         let empty = options.is_empty();
         let selected = options
             .iter()
             .find(|choice| Some(choice.id) == self.selected_profile_id())
             .cloned();
-        let first = options.first().map(|choice| Message::Select(choice.id));
         let search = accessibility::text_value(
             text_input(
-                "Search saved connections by name, host or tag (* wildcard)",
+                "Search by name, host, user or tag (* wildcard)",
                 &self.query,
             )
+            .style(crate::workspace::dialog_design::form_input)
             .size(13)
+            .width(400)
             .id(Control::SavedSearch.widget())
-            .on_input(Message::Query)
-            .on_submit_maybe(first)
+            .on_input_maybe((!self.saving).then_some(Message::Query))
+            .on_submit_maybe((!empty).then_some(Message::ChooseSavedSearchResult))
             .into(),
             Control::SavedSearch.node(),
             "Search saved connections",
             Control::SavedSearch.widget(),
             &self.query,
             (!self.saving).then_some(Message::Query),
+        );
+        let matches = self
+            .saved_search_selection
+            .filter(|_| !empty)
+            .map(|selected| {
+                let rows = column(options.iter().enumerate().map(|(index, choice)| {
+                    let active = selected == index;
+                    let result = button(
+                        text(choice.label.clone())
+                            .size(13)
+                            .wrapping(text::Wrapping::None),
+                    )
+                    .width(Length::Fill)
+                    .clip(true)
+                    .style(if active {
+                        button::primary
+                    } else {
+                        button::text
+                    })
+                    .on_press(Message::Select(choice.id));
+                    let row = container(result);
+                    if active {
+                        row.id(self.saved_result_row.clone())
+                    } else {
+                        row
+                    }
+                    .into()
+                }));
+                container(scrollable(rows).id(self.saved_results.clone()))
+                    .width(400)
+                    .max_height(180)
+                    .padding(3)
+                    .style(container::bordered_box)
+                    .into()
+            });
+        let search = crate::workspace::chrome::popup::search_options(
+            search,
+            matches,
+            Message::DismissSavedSearch,
+            |key, modifiers| {
+                if !modifiers.is_empty() {
+                    return None;
+                }
+                match key {
+                    Key::Named(Named::ArrowUp) => Some(Message::SavedSearchStep(-1)),
+                    Key::Named(Named::ArrowDown) => Some(Message::SavedSearchStep(1)),
+                    Key::Named(Named::Enter) => Some(Message::ChooseSavedSearchResult),
+                    Key::Named(Named::Escape) => Some(Message::DismissSavedSearch),
+                    _ => None,
+                }
+            },
         );
         let mut fields = column![
             text("Saved Connections:").size(13),
@@ -637,66 +770,90 @@ impl Dialog {
     }
 
     fn group_view(&self) -> Element<'_, Message> {
-        let groups = self
-            .store
-            .iter()
-            .flat_map(Store::groups)
-            .filter_map(|name| {
-                let count = self.group_members(name);
-                if count == 0 {
-                    return None;
-                }
-                let selected = self.group.as_deref() == Some(name);
-                let label = if count == 1 {
-                    "connection"
+        use keyboard_table::TableKey;
+
+        let mut rows = column![].spacing(1);
+        let mut active_descendant = None;
+        let mut empty = true;
+        for (name, count) in self.groups() {
+            empty = false;
+            let selected = self.group.as_deref() == Some(name);
+            let unit = if count == 1 {
+                "connection"
+            } else {
+                "connections"
+            };
+            let label = format!("{name} ({count} {unit})");
+            let id = self.choice_node(format!("group-{name}"));
+            let mut node = accessibility::named(Role::ListBoxOption, &label);
+            node.set_selected(selected);
+            let action = (!self.saving).then(|| Message::Group(name.to_owned()));
+            let item = button(text(label).size(14))
+                .style(if selected {
+                    button::primary
                 } else {
-                    "connections"
-                };
-                let label = format!("{name} ({count} {label})");
-                let mut node = accessibility::named(Role::ListBoxOption, &label);
-                node.set_selected(selected);
-                let action = (!self.saving).then(|| Message::Group(name.to_owned()));
-                Some(
-                    self.choice_action(
-                        format!("group-{name}"),
-                        node,
-                        button(text(label))
-                            .style(if selected {
-                                button::primary
-                            } else {
-                                button::secondary
-                            })
-                            .on_press_maybe(action.clone())
-                            .width(Length::Fill)
-                            .into(),
-                        action,
-                        Some(GROUP_LIST),
-                    ),
-                )
-            })
-            .collect::<Vec<_>>();
-        let body = if groups.is_empty() {
-            column![text("No connection groups with saved connections.")]
+                    button::text
+                })
+                .on_press_maybe(action.clone())
+                .width(Length::Fill);
+            let row = if selected {
+                active_descendant = Some(NodeId(id));
+                container(item).id(self.group_row.clone())
+            } else {
+                container(item)
+            };
+            rows = rows.push(accessibility::press_in(
+                row.into(),
+                id,
+                node,
+                Some(self.group_list.clone()),
+                action,
+                Some(GROUP_LIST),
+            ));
+        }
+        let body = if empty {
+            text("No connection groups with saved connections.").into()
         } else {
-            column(groups).spacing(5)
-        };
-        column![
-            text("Select a connection group").size(15),
-            iced_runtime::accessibility::control(
-                scrollable(container(body).width(Length::Fill))
-                    .id(self.form_scroll.clone())
-                    .height(Length::Fill)
-                    .into(),
+            let mut node = accessibility::named(Role::ListBox, "Connection groups");
+            node.add_action(iced_runtime::accessibility::Action::Focus);
+            if let Some(selected) = active_descendant {
+                node.set_active_descendant(selected);
+            }
+            let list = scrollable(rows)
+                .id(self.form_scroll.clone())
+                .height(Length::Fill);
+            let list = iced_runtime::accessibility::control(
+                container(list).style(container::bordered_box).into(),
                 GROUP_LIST,
-                accessibility::named(Role::ListBox, "Connection groups"),
-                None,
+                node,
+                Some(self.group_list.clone()),
                 |_| None,
-            ),
-        ]
-        .spacing(8)
-        .padding(10)
-        .height(Length::Fill)
-        .into()
+            );
+            keyboard_table::control_with_id_enabled(
+                list,
+                self.group_list.clone(),
+                !self.saving,
+                |key, modifiers, _| {
+                    if !modifiers.is_empty() {
+                        return TableKey::Ignored;
+                    }
+                    let movement = match key {
+                        Key::Named(Named::ArrowUp) => GroupMove::Previous,
+                        Key::Named(Named::ArrowDown) => GroupMove::Next,
+                        Key::Named(Named::Home) => GroupMove::First,
+                        Key::Named(Named::End) => GroupMove::Last,
+                        Key::Named(Named::Enter | Named::Space) => return TableKey::Handled(None),
+                        _ => return TableKey::Ignored,
+                    };
+                    TableKey::Handled(Some(Message::MoveGroup(movement)))
+                },
+            )
+        };
+        column![text("Select a connection group").size(15), body]
+            .spacing(8)
+            .padding(10)
+            .height(Length::Fill)
+            .into()
     }
 
     fn ibm_view(&self, models: [IbmKind; 2]) -> Element<'_, Message> {
@@ -733,8 +890,8 @@ impl Dialog {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-struct SavedChoice {
-    id: u64,
+pub(super) struct SavedChoice {
+    pub(super) id: u64,
     label: String,
 }
 
@@ -778,7 +935,7 @@ pub(super) fn labeled<'a>(
         .into()
 }
 
-fn action<'a>(
+pub(super) fn action<'a>(
     id: Control,
     label: &'a str,
     message: Option<Message>,
@@ -888,6 +1045,30 @@ fn readable_text(background: Color, preferred: Color) -> Color {
 mod tests {
     use super::*;
     use crate::workspace::appearance::Design;
+
+    #[test]
+    fn recent_captions_fit_the_button_at_the_active_font_scale() {
+        let first = "A\u{301}";
+        let label =
+            format!("{first} very long profile name that should extend past a recent button");
+        for scale in [1.0, 1.5] {
+            iced_tiny_skia::font_scale::with(scale, || {
+                let width = 140.0 - button::DEFAULT_PADDING.x();
+                let caption = label_with_ellipsis(&label, width, tab_label_width);
+                assert!(caption.ends_with('…'));
+                assert!(tab_label_width(&caption) <= width);
+                assert_eq!(
+                    label_with_ellipsis(
+                        &label,
+                        tab_label_width(&format!("{first}…")),
+                        tab_label_width
+                    ),
+                    format!("{first}…")
+                );
+                assert_eq!(label_with_ellipsis("Lab", width, tab_label_width), "Lab");
+            });
+        }
+    }
 
     fn luminance(color: Color) -> f32 {
         let linear = |channel: f32| {

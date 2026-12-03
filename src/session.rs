@@ -98,12 +98,56 @@ impl Default for GridSize {
     }
 }
 
+struct StreamGrid {
+    pane: GridSize,
+    current: GridSize,
+}
+
+impl StreamGrid {
+    fn new(pane: GridSize) -> Self {
+        Self {
+            pane,
+            current: pane,
+        }
+    }
+
+    fn remote_size(&self, columns: u16, rows: u16) -> GridSize {
+        let scale = |pixels, cells, pane_cells: u16| {
+            let pane_cells = u32::from(pane_cells.max(1));
+            ((u32::from(pixels) * u32::from(cells) + pane_cells / 2) / pane_cells) as u16
+        };
+        GridSize {
+            columns,
+            rows,
+            pixel_width: scale(self.pane.pixel_width, columns, self.pane.columns),
+            pixel_height: scale(self.pane.pixel_height, rows, self.pane.rows),
+            ..self.pane
+        }
+    }
+
+    fn apply_pane_size(
+        &mut self,
+        terminal: &mut Terminal,
+        transport: &mut StreamTransport,
+        requested: GridSize,
+    ) -> io::Result<bool> {
+        if self.pane == requested {
+            return Ok(false);
+        }
+        transport.apply_size(terminal, requested)?;
+        terminal.set_remote_resize_limit(requested.columns, requested.rows);
+        *self = Self::new(requested);
+        Ok(true)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Disconnected,
     Starting,
     Running,
     Exited(Option<i32>),
+    SshTransportLost(String),
     Error(String),
 }
 
@@ -2286,9 +2330,9 @@ fn run_session(
         _ => None,
     };
     if let Some(status) = disconnected {
-        let mut grid = requested_view(shared).grid;
+        let mut grid = StreamGrid::new(requested_view(shared).grid);
         inputs.close();
-        resize_terminal(&mut terminal, grid);
+        resize_terminal(&mut terminal, grid.current);
         show_ended_session(
             &mut terminal,
             shared,
@@ -2323,8 +2367,8 @@ fn run_session(
         return transport.close();
     }
     // Layout may have measured the pane while its transport was opening.
-    let mut grid = requested_view(shared).grid;
-    transport.apply_size(&mut terminal, grid)?;
+    let mut grid = StreamGrid::new(requested_view(shared).grid);
+    transport.apply_size(&mut terminal, grid.current)?;
     if let Some(logging) = logging.filter(|logging| logging.enabled()) {
         match logging.start(shared.logfile_warning.clone()) {
             Ok(capture) => state.logfile = Some(capture),
@@ -2451,13 +2495,20 @@ fn run_session(
     shared.recording.terminal_ended(&shared.redraw);
     clipboard::lock(&shared.clipboard).revoke();
     if !events.is_closed() {
-        let status = match (result, shutdown) {
+        let mut status = match (result, shutdown) {
             (Ok(Status::Exited(None)), Ok(())) => {
                 Status::Exited(transport.exit_code().ok().flatten())
             }
             (Ok(status), Ok(())) => status,
             (Err(error), _) | (_, Err(error)) => Status::Error(error.to_string()),
         };
+        if matches!(&transport, StreamTransport::Ssh(ssh) if ssh.transport_lost()) {
+            let reason = match status {
+                Status::Error(reason) => reason,
+                _ => "SSH transport lost".into(),
+            };
+            status = Status::SshTransportLost(reason);
+        }
         // The process has ended, but the pane can still inspect its output.
         let released = state.serial_released.take();
         show_ended_session(
@@ -2826,7 +2877,7 @@ fn emulate(
     events: &Receiver<Event>,
     input: &Sender<StreamInput>,
     transport: &mut StreamTransport,
-    grid: &mut GridSize,
+    grid: &mut StreamGrid,
     state: &mut EmulationState,
 ) -> io::Result<Status> {
     let EmulationState {
@@ -2837,6 +2888,7 @@ fn emulate(
         journal,
         serial_released,
     } = state;
+    terminal.set_remote_resize_limit(grid.pane.columns, grid.pane.rows);
     apply_view_preferences(terminal, &requested_view(shared));
     publish(shared, make_frame(terminal, Status::Running, 0, search));
     let mut last_frame = Instant::now();
@@ -2883,7 +2935,7 @@ fn emulate(
             } else {
                 terminal.scrollback_offset(view.raw_anchor())
             },
-            *grid,
+            grid.pane,
         );
         let queued =
             std::iter::from_fn(|| poll_stream_event(shared, events, pacer.as_mut(), true).ok());
@@ -2903,8 +2955,23 @@ fn emulate(
                         search.invalidate();
                         screen_changed = true;
                     }
+                    if grid.apply_pane_size(terminal, transport, current.grid)? {
+                        typeahead.clear();
+                        search.invalidate();
+                        screen_changed = true;
+                    }
                     apply_view_preferences(terminal, &current);
                     terminal.advance_timed(&bytes, SystemTime::now(), received_at);
+                    if let Some((columns, rows)) = terminal.take_remote_resize() {
+                        let requested = grid.remote_size(columns, rows);
+                        if requested != grid.current {
+                            transport.apply_size(terminal, requested)?;
+                            grid.current = requested;
+                        } else {
+                            resize_terminal(terminal, requested);
+                        }
+                        typeahead.clear();
+                    }
                     applied_output = Some(received_at);
                     let shell_events = terminal.take_shell_events();
                     journal.output(terminal, &shell_events);
@@ -3086,11 +3153,11 @@ fn emulate(
                 Event::Recording(command) => {
                     let appearance = requested_view(shared).appearance;
                     if screen_changed || recording.appearance_changed(appearance) {
-                        recording.frame(terminal, *grid, appearance);
-                        recording.tab_frame(terminal, *grid, appearance, screen_changed);
+                        recording.frame(terminal, grid.current, appearance);
+                        recording.tab_frame(terminal, grid.current, appearance, screen_changed);
                         screen_changed = false;
                     }
-                    recording.command(command, terminal, *grid, appearance);
+                    recording.command(command, terminal, grid.current, appearance);
                 }
                 Event::Journal(command) => {
                     let prompt = shared
@@ -3293,19 +3360,16 @@ fn emulate(
             search.invalidate();
             screen_changed = true;
         }
-        if status == Status::Running && *grid != view.grid {
-            transport.apply_size(terminal, view.grid)?;
-            if (grid.columns, grid.rows) != (view.grid.columns, view.grid.rows) {
-                search.invalidate();
-            }
-            *grid = view.grid;
+        if status == Status::Running && grid.apply_pane_size(terminal, transport, view.grid)? {
+            typeahead.clear();
+            search.invalidate();
             screen_changed = true;
         }
         recording.check_overflow();
         if screen_changed || recording.appearance_changed(view.appearance) {
-            recording.frame(terminal, *grid, view.appearance);
+            recording.frame(terminal, grid.current, view.appearance);
         }
-        recording.tab_frame(terminal, *grid, view.appearance, screen_changed);
+        recording.tab_frame(terminal, grid.current, view.appearance, screen_changed);
         if let Some((revision, row)) = reveal {
             search.reveal(shared, revision, row);
         }
@@ -3342,8 +3406,13 @@ fn emulate(
                 .map(Arc::new);
         }
         let offset = if frame.at_live_viewport() { 0 } else { 1 };
-        let can_predict =
-            sync_typeahead(&mut typeahead, &mut typeahead_request, &view, offset, *grid);
+        let can_predict = sync_typeahead(
+            &mut typeahead,
+            &mut typeahead_request,
+            &view,
+            offset,
+            grid.pane,
+        );
         typeahead.expire(Instant::now());
         if let Some(monitor) = &coding_agent {
             frame.coding_agent = monitor.status();
@@ -3605,7 +3674,7 @@ fn show_ended_session(
     events: &Receiver<Event>,
     status: &Status,
     presentation: (&mut SearchState, &mut inline_history::History),
-    grid: &mut GridSize,
+    grid: &mut StreamGrid,
     serial_released: Option<Sender<()>>,
 ) {
     let (search, inline) = presentation;
@@ -3658,12 +3727,14 @@ fn show_ended_session(
                 let view = requested_view(shared);
                 apply_view_preferences(terminal, &view);
                 let requested = view.grid;
-                if requested != *grid {
-                    if (grid.columns, grid.rows) != (requested.columns, requested.rows) {
+                if requested != grid.pane {
+                    if (grid.current.columns, grid.current.rows)
+                        != (requested.columns, requested.rows)
+                    {
                         search.invalidate();
                     }
                     resize_terminal(terminal, requested);
-                    *grid = requested;
+                    *grid = StreamGrid::new(requested);
                 }
             }
             Event::ScrollbackChanged => search.invalidate(),
@@ -4681,7 +4752,7 @@ mod search_tests {
         )
         .as_bytes();
         #[cfg(windows)]
-        let command = b"[Console]::WriteLine('kortty_search_'+'3149_old'); 1..12 | ForEach-Object {[Console]::WriteLine('')}; [Console]::WriteLine('kortty_search_'+'3149_live')\r";
+        let command = b"Write-Output ('kortty_search_'+'3149_old'); 1..12 | ForEach-Object { Write-Output '' }; Write-Output ('kortty_search_'+'3149_live')\r";
         session.send(command.to_vec()).unwrap();
         wait_for_frame(&session, |frame| {
             visible_text(frame, "kortty_search_3149_live")
@@ -5045,6 +5116,54 @@ mod search_tests {
             .unwrap();
         let strict = wait_for_frame(&session, |frame| visible_text(frame, "kitty-strict"));
         assert!(strict.screen.images.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn local_pty_applies_the_host_resize_before_the_size_reply() {
+        let command = concat!(
+            "stty -echo -icanon min 1 time 0 || exit 1; ",
+            "printf '\\033[8;6;14t\\033[18t'; ",
+            "want=$(printf '\\033[8;6;14t'); ",
+            "got=$(dd bs=1 count=\"${#want}\" 2>/dev/null); ",
+            "set -- $(stty size); ",
+            "[ \"$got\" = \"$want\" ] && [ \"$*\" = '6 14' ] || exit 2; ",
+            "printf 'resize-ok\\r\\n'; ",
+            "IFS= read -r gate || exit 3; ",
+            "set -- $(stty size); [ \"$*\" = '12 40' ]"
+        );
+        let session = Session::start_local(
+            GridSize {
+                columns: 32,
+                rows: 10,
+                pixel_width: 322,
+                pixel_height: 150,
+                cell_width: 10,
+                cell_height: 15,
+            },
+            TerminalProfile::Xterm,
+            LaunchOptions {
+                command: Some(vec!["/bin/sh".into(), "-c".into(), command.into()]),
+                ..LaunchOptions::default()
+            },
+            true,
+            None,
+        )
+        .unwrap();
+        let frame = wait_for_frame(&session, |frame| visible_text(frame, "resize-ok"));
+        assert_eq!((frame.screen.columns, frame.screen.rows), (14, 6));
+
+        session.resize(GridSize {
+            columns: 40,
+            rows: 12,
+            ..GridSize::default()
+        });
+        wait_for_frame(&session, |frame| {
+            frame.screen.columns == 40 && frame.screen.rows == 12
+        });
+        session.send(b"continue\n".to_vec()).unwrap();
+        let frame = wait_for_frame(&session, |frame| matches!(frame.status, Status::Exited(_)));
+        assert_eq!(frame.status, Status::Exited(Some(0)));
     }
 
     #[cfg(unix)]
