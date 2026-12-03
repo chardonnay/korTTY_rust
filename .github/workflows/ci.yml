@@ -10,6 +10,9 @@ jobs:
   native:
     name: Native checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      # Match the native verification runs and limit contention between PTY fixtures.
+      RUST_TEST_THREADS: '4'
     # macOS can exceed an hour across the cold test and release builds.
     timeout-minutes: ${{ matrix.os == 'macos-15' && 90 || 60 }}
     strategy:

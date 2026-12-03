@@ -1636,7 +1636,12 @@ impl Workspace {
         self.revalidate_journal_summary();
         self.revalidate_remote_snippet_analysis();
         self.revalidate_remote_snippet_assistance();
-        let task = Task::batch([task, self.close_stale_snippet_assist_dialogs()]);
+        let stale_dialogs = self.close_stale_snippet_assist_dialogs();
+        let task = if stale_dialogs.units() > 0 {
+            Task::batch([task, stale_dialogs])
+        } else {
+            task
+        };
         self.revalidate_journal_questions();
         self.revalidate_manual_question();
         self.revalidate_automation_journals();

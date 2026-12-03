@@ -2113,8 +2113,16 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "snippet_analysis_panel":{"width":777},
         "snippet_hardening":{"classic":[]},
         "legacy_editor_font":{"name":"Preserved","weight":500}}"#;
+    let mut initial: serde_json::Value = serde_json::from_slice(initial).unwrap();
+    let local_editor = local.0.join("current-editor.exe");
+    let local_rsync = local.0.join("current-rsync.exe");
+    initial["sftp_external_editor"] = serde_json::json!(local_editor);
+    initial["job_scheduler_rsync_program"] = serde_json::json!(local_rsync);
     directory
-        .publish_copy(data::WINDOW_SETTINGS, initial)
+        .publish_copy(
+            data::WINDOW_SETTINGS,
+            &serde_json::to_vec(&initial).unwrap(),
+        )
         .unwrap();
     let installed_path = local.0.join(data::WINDOW_SETTINGS);
     let inspect = || {
@@ -2191,10 +2199,13 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         serde_json::from_slice(&fs::read(&installed_path).unwrap()).unwrap();
     assert!(!active.to_string().contains("sudo-approval"));
     assert!(!active.to_string().contains("discarded-backup-"));
-    assert_eq!(active["sftp_external_editor"], "/fixture/current-editor");
+    assert_eq!(
+        active["sftp_external_editor"],
+        initial["sftp_external_editor"]
+    );
     assert_eq!(
         active["job_scheduler_rsync_program"],
-        "/fixture/current-rsync"
+        initial["job_scheduler_rsync_program"]
     );
     assert!(!local.0.join("terminal-log-folders.json").exists());
     assert!(!active.to_string().contains("private-journals"));

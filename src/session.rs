@@ -4752,7 +4752,7 @@ mod search_tests {
         )
         .as_bytes();
         #[cfg(windows)]
-        let command = b"[Console]::WriteLine('kortty_search_'+'3149_old'); 1..12 | ForEach-Object {[Console]::WriteLine('')}; [Console]::WriteLine('kortty_search_'+'3149_live')\r";
+        let command = b"Write-Output ('kortty_search_'+'3149_old'); 1..12 | ForEach-Object { Write-Output '' }; Write-Output ('kortty_search_'+'3149_live')\r";
         session.send(command.to_vec()).unwrap();
         wait_for_frame(&session, |frame| {
             visible_text(frame, "kortty_search_3149_live")
