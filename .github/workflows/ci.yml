@@ -13,8 +13,8 @@ jobs:
     env:
       # Limit contention between PTY fixtures on hosted runners.
       RUST_TEST_THREADS: '2'
-    # macOS can exceed an hour across the cold test and release builds.
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 90 || 60 }}
+    # Cold macOS runs can reach the release build after more than 70 minutes.
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 150 || 60 }}
     strategy:
       fail-fast: false
       matrix:
