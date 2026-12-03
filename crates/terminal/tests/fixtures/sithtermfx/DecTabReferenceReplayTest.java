@@ -4,6 +4,8 @@ import com.sithtermfx.core.ArrayTerminalDataStream;
 import com.sithtermfx.core.RequestOrigin;
 import com.sithtermfx.core.Terminal;
 import com.sithtermfx.core.TextStyle;
+import com.sithtermfx.core.input.InputEvent;
+import com.sithtermfx.core.input.KeyEvent;
 import com.sithtermfx.core.model.StyleState;
 import com.sithtermfx.core.model.TerminalTextBuffer;
 import com.sithtermfx.core.util.BackBufferTerminal;
@@ -28,6 +30,47 @@ class DecTabReferenceReplayTest {
             EmulationType.XTERM, EmulationType.VT100, EmulationType.VT102,
             EmulationType.VT220, EmulationType.VT320, EmulationType.VT420, EmulationType.VT520,
             EmulationType.SUN_CDE, EmulationType.SCOANSI, EmulationType.CTERM);
+
+    @Test
+    void backarrowModeLeavesTheJavaBindingAtDelete() throws IOException {
+        for (var profile : PROFILES) {
+            var terminal = new TestSession(12, 4).getTerminal();
+            for (var input : List.of("", "\033[?67h", "\033[?67l")) {
+                replay(profile, terminal, input);
+                assertEquals("7f", HexFormat.of().formatHex(terminal.getCodeForKey(KeyEvent.VK_BACK_SPACE, 0)),
+                        profile + " " + input);
+            }
+        }
+    }
+
+    @Test
+    void returnAndBackspaceFollowNewlineAndAltModes() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-newline-keys.tsv");
+        var steps = Files.readAllLines(fixture);
+        var hex = HexFormat.of();
+        int[] keys = {KeyEvent.VK_ENTER, KeyEvent.VK_BACK_SPACE};
+        for (var profile : PROFILES) {
+            var input = new StringBuilder();
+            for (var step : steps) {
+                var fields = step.split("\\t");
+                if (!fields[0].equals("-")) {
+                    input.append(new String(hex.parseHex(fields[0]), StandardCharsets.US_ASCII));
+                }
+                var terminal = new TestSession(12, 4).getTerminal();
+                replay(profile, terminal, input.toString());
+                for (int key = 0; key < keys.length; key++) {
+                    var expected = fields[key + 1].split(",");
+                    for (int mask = 0; mask < expected.length; mask++) {
+                        int modifiers = ((mask & 1) != 0 ? InputEvent.SHIFT_MASK : 0)
+                                | ((mask & 2) != 0 ? InputEvent.ALT_MASK : 0)
+                                | ((mask & 4) != 0 ? InputEvent.CTRL_MASK : 0);
+                        assertEquals(expected[mask], hex.formatHex(terminal.getCodeForKey(keys[key], modifiers)),
+                                profile + " " + fields[0] + " key=" + keys[key] + " modifiers=" + mask);
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     void heightShrinkRetainsTextAndHeightGrowthKeepsHistoryInPlace() throws IOException {

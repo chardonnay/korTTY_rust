@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::Preset;
 
-const MAX_DESIGNS: usize = 32;
+pub(crate) const MAX_DESIGNS: usize = 32;
 pub(crate) const MAX_NAME_BYTES: usize = 100;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -240,6 +240,25 @@ struct Combination {
     name: String,
     #[serde(default)]
     layout: Layout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    java_source: Option<JavaDesign>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct JavaDesign {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) layout: Layout,
+}
+
+impl JavaDesign {
+    pub(crate) fn valid(&self) -> bool {
+        super::valid_id(&self.id)
+            && !matches!(self.id.as_str(), "standard" | "classic")
+            && self.name == self.name.trim()
+            && valid_name(&self.name)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -286,6 +305,13 @@ impl<'de> Deserialize<'de> for Catalog {
             };
             catalog.last_id = catalog.last_id.max(number);
             design.name = design.name.trim().to_owned();
+            if design
+                .java_source
+                .as_ref()
+                .is_some_and(|source| !source.valid())
+            {
+                design.java_source = None;
+            }
             if catalog.designs.len() < MAX_DESIGNS
                 && catalog.available_name(&design.name, None)
                 && catalog.find(&design.id).is_none()
@@ -325,6 +351,10 @@ impl Catalog {
 
     pub(crate) fn default_id(&self, builtin: Preset) -> &str {
         self.default_id.as_deref().unwrap_or_else(|| builtin.id())
+    }
+
+    pub(crate) fn has_custom_default(&self) -> bool {
+        self.default_id.is_some()
     }
 
     pub(crate) fn set_custom_default(&mut self, id: &str) -> bool {
@@ -385,6 +415,10 @@ impl Catalog {
             Some(preset) => preset.combination_name(),
             None => &self.designs.iter().find(|design| design.id == id)?.name,
         };
+        self.numbered_name(source)
+    }
+
+    fn numbered_name(&self, source: &str) -> Option<String> {
         (2..=MAX_DESIGNS + 2).find_map(|number| {
             let suffix = format!(" {number}");
             let end = source.floor_char_boundary(MAX_NAME_BYTES - suffix.len());
@@ -399,17 +433,41 @@ impl Catalog {
         if !self.can_duplicate() || !self.available_name(name, None) {
             return None;
         }
+        Some(self.add(name.to_owned(), layout, None))
+    }
+
+    pub(crate) fn adopt_java_design(&mut self, source: &JavaDesign) -> Option<String> {
+        if !source.valid() {
+            return None;
+        }
+        if let Some(design) = self
+            .designs
+            .iter()
+            .find(|design| design.java_source.as_ref() == Some(source))
+        {
+            return Some(design.id.clone());
+        }
+        if !self.can_duplicate() {
+            return None;
+        }
+        let name = if self.available_name(&source.name, None) {
+            source.name.clone()
+        } else {
+            self.numbered_name(&source.name)?
+        };
+        Some(self.add(name, source.layout, Some(source.clone())).id)
+    }
+
+    fn add(&mut self, name: String, layout: Layout, java_source: Option<JavaDesign>) -> Choice {
         self.last_id += 1;
         let id = format!("custom-{}", self.last_id);
         self.designs.push(Combination {
             id: id.clone(),
-            name: name.to_owned(),
+            name: name.clone(),
             layout,
+            java_source,
         });
-        Some(Choice {
-            id,
-            name: name.to_owned(),
-        })
+        Choice { id, name }
     }
 
     pub(crate) fn rename(&mut self, id: &str, name: &str) -> bool {
@@ -438,12 +496,7 @@ impl Catalog {
     }
 
     pub(crate) fn available_name(&self, name: &str, except: Option<&str>) -> bool {
-        if name.is_empty()
-            || name.len() > MAX_NAME_BYTES
-            || name.chars().any(|character| {
-                character.is_control() || !crate::session_journal::is_display_character(character)
-            })
-        {
+        if !valid_name(name) {
             return false;
         }
         let name = name.to_lowercase();
@@ -452,6 +505,14 @@ impl Catalog {
                 Some(design.id.as_str()) != except && design.name.to_lowercase() == name
             })
     }
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_NAME_BYTES
+        && name.chars().all(|character| {
+            !character.is_control() && crate::session_journal::is_display_character(character)
+        })
 }
 
 #[cfg(test)]

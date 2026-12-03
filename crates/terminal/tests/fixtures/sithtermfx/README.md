@@ -59,6 +59,12 @@ configurations with fresh encoders for each chord. The native Rust checks
 cover the host's exact horizontal-arrow bindings and supported eight-bit
 controls.
 
+`ansi-newline-keys.tsv` covers Return and Backspace across all ten ANSI
+profiles. Each row has an incremental host sequence in hex (or a dash for
+startup), followed by Return and Backspace bytes in Shift/Alt/Control
+bit-mask order. ANSI mode 20 changes Return from CR to CR LF. DEC mode 1039
+controls the Alt prefix for Return, and Alt+Backspace always sends ESC DEL.
+
 The raw `dec-tabs.bin` stream covers horizontal tabulation on all ten ANSI
 parser profiles. It checks styled blank suffixes, preservation
 of text and styled spaces on a repeated tab, custom and cleared tab stops,

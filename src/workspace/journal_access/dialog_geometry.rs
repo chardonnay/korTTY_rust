@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::profile::{SavedPosition, WindowPlacement};
 
+use super::super::ui_font_scale;
+
 const MAX_SIZE: u16 = 4096;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -14,6 +16,8 @@ pub(in crate::workspace) struct Geometry {
     position: Option<[i32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scale_milli: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    java_font_scale_percent: Option<u16>,
 }
 
 impl Geometry {
@@ -21,6 +25,9 @@ impl Geometry {
         (100..=MAX_SIZE).contains(&self.width)
             && (100..=MAX_SIZE).contains(&self.height)
             && self.scale_milli.is_none()
+            && self.java_font_scale_percent.is_none_or(|percent| {
+                (ui_font_scale::MIN_PERCENT..=ui_font_scale::MAX_PERCENT).contains(&percent)
+            })
             && self
                 .position
                 .is_none_or(|[x, y]| SavedPosition::new(x as f32, y as f32).is_some())
@@ -30,6 +37,7 @@ impl Geometry {
         width: f64,
         height: f64,
         position: Option<[i32; 2]>,
+        java_font_scale_percent: Option<u16>,
     ) -> Option<Self> {
         let dimension = |value: f64| {
             (value.is_finite() && value >= 100.0)
@@ -40,7 +48,25 @@ impl Geometry {
             height: dimension(height)?,
             position,
             scale_milli: None,
+            java_font_scale_percent,
         })
+    }
+
+    pub(in crate::workspace) fn opening_placement(
+        self,
+        default_size: Size,
+        minimum: Size,
+        font_scale_percent: u16,
+    ) -> WindowPlacement {
+        let mut placement = self.placement(minimum);
+        if self
+            .java_font_scale_percent
+            .is_some_and(|saved| saved != font_scale_percent)
+        {
+            placement.width = default_size.width;
+            placement.height = default_size.height;
+        }
+        placement
     }
 
     pub(in crate::workspace) fn placement(self, minimum: Size) -> WindowPlacement {

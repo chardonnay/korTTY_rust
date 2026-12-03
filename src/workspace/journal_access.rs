@@ -1002,27 +1002,19 @@ impl Workspace {
             let id = window::Id::unique();
             (id, self.host_tool(owner, kind, id), None)
         } else {
-            let (dialog_kind, geometry) = if kind == Kind::SessionJournalManager {
-                (
-                    DialogKind::JournalManager,
-                    self.window_settings.journal_manager_geometry,
-                )
+            let dialog_kind = if kind == Kind::SessionJournalManager {
+                DialogKind::JournalManager
             } else {
-                (
-                    DialogKind::JournalViewer,
-                    self.window_settings.journal_viewer_geometry,
-                )
+                DialogKind::JournalViewer
             };
-            let minimum = Size::new(620.0, 400.0);
-            let (id, opened) = self.open_placed_dialog_with_fallback(
+            let (id, opened) = self.open_placed_dialog(
                 dialog_kind,
                 window::Settings {
                     size,
-                    min_size: Some(minimum),
+                    min_size: Some(Size::new(620.0, 400.0)),
                     exit_on_close_request: false,
                     ..window::Settings::default()
                 },
-                geometry.map(|geometry| geometry.placement(minimum)),
             );
             (id, opened.map(|_| Desktop::Noop), Some(owner))
         };

@@ -59,6 +59,87 @@ const CAPTURES: &[Capture] = &[
 ];
 
 #[test]
+fn xterm_and_later_dec_backspace_follows_backarrow_mode() {
+    let default = KeyModifiers::default();
+    let alt = KeyModifiers {
+        alt: true,
+        ..default
+    };
+    for profile in ANSI_PROFILES {
+        let supported = matches!(
+            profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt420 | TerminalProfile::Vt520
+        );
+        for chunk_size in [1, 7, 64] {
+            let mut terminal = Terminal::with_profile(12, 4, profile);
+            for (request, set) in [
+                (b"\x1b[?67$p".as_slice(), false),
+                (b"\x1b[?67h\x1b[?67$p", true),
+                (b"\x1b[!p\x1b[?67$p", true),
+                (b"\x1b[?67l\x1b[?67$p", false),
+                (b"\x1b[?67h\x1bc\x1b[?67$p", false),
+            ] {
+                for chunk in request.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let context = format!("{profile:?}, chunk={chunk_size}, {request:?}");
+                let expected = if supported && set { 8 } else { 127 };
+                let screen = terminal.snapshot();
+                assert_eq!(
+                    screen.encode_key(TerminalKey::Backspace, default),
+                    Some(vec![expected]),
+                    "{context}"
+                );
+                assert_eq!(
+                    screen.encode_key(TerminalKey::Backspace, alt),
+                    Some(vec![0x1b, expected]),
+                    "{context}"
+                );
+                let report = match (profile, supported, set) {
+                    (_, true, true) => b"\x1b[?67;1$y".as_slice(),
+                    (_, true, false) => b"\x1b[?67;2$y",
+                    (TerminalProfile::Vt320 | TerminalProfile::Cterm, false, _) => b"\x1b[?67;0$y",
+                    _ => b"",
+                };
+                assert_eq!(terminal.take_responses(), report, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dec_backarrow_mode_reports_in_eight_bit_controls() {
+    let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Vt420);
+    terminal.advance(b"\x1b G\x9b?67h\x9b?67$p");
+    let screen = terminal.snapshot();
+    assert_eq!(
+        screen.encode_dec_key(TerminalKey::Backspace).as_deref(),
+        Some(b"\x08".as_slice())
+    );
+    assert_eq!(terminal.take_responses(), b"\x9b?67;1$y");
+
+    terminal.advance(b"\x9b?69h\x9b!p\x9b?67$p");
+    assert_eq!(
+        terminal
+            .snapshot()
+            .encode_dec_key(TerminalKey::Backspace)
+            .as_deref(),
+        Some(b"\x08".as_slice())
+    );
+    assert_eq!(terminal.take_responses(), b"\x9b?67;1$y");
+
+    terminal.advance(b"\x9b?67l\x9b?67$p");
+    assert_eq!(
+        terminal
+            .snapshot()
+            .encode_dec_key(TerminalKey::Backspace)
+            .as_deref(),
+        Some(b"\x7f".as_slice())
+    );
+    assert_eq!(terminal.take_responses(), b"\x9b?67;2$y");
+}
+
+#[test]
 fn height_shrink_keeps_text_below_the_cursor_and_growth_restores_history() {
     for profile in ANSI_PROFILES {
         for (last, moved) in [("", 1), ("tail", 2)] {
@@ -808,6 +889,42 @@ fn ansi_alt_escape_follows_the_pinned_profile_bindings() {
         screen.encode_key(TerminalKey::KeypadUp, alt),
         Some(b"\x9bA".to_vec())
     );
+}
+
+#[test]
+fn ansi_return_and_backspace_follow_newline_and_alt_modes() {
+    let fixture = include_str!("fixtures/sithtermfx/ansi-newline-keys.tsv");
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 4, profile);
+        for step in fixture.lines() {
+            let [input, return_keys, backspace_keys] =
+                step.split('\t').collect::<Vec<_>>().try_into().unwrap();
+            if input != "-" {
+                for byte in decode_fixture_hex(input) {
+                    terminal.advance(&[byte]);
+                }
+            }
+            let screen = terminal.snapshot();
+            for (key, expected) in [
+                (TerminalKey::Enter, return_keys),
+                (TerminalKey::Backspace, backspace_keys),
+            ] {
+                assert_eq!(expected.split(',').count(), 8);
+                for (mask, hex) in expected.split(',').enumerate() {
+                    let modifiers = KeyModifiers {
+                        shift: mask & 1 != 0,
+                        alt: mask & 2 != 0,
+                        control: mask & 4 != 0,
+                    };
+                    assert_eq!(
+                        screen.encode_key(key, modifiers),
+                        Some(decode_fixture_hex(hex)),
+                        "{profile:?} {key:?} {modifiers:?}, step={input}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]

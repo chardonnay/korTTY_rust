@@ -53,15 +53,9 @@ jobs:
       - name: Check lints
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Run macOS tests with zsh
-        if: runner.os == 'macOS'
-        run: bash scripts/with-scratch.sh --zsh-tests cargo +stable test --locked --workspace --all-targets
-
-      - name: Run Linux tests
-        if: runner.os == 'Linux'
-        env:
-          SHELL: /bin/sh
-        run: bash scripts/with-scratch.sh cargo +stable test --locked --workspace --all-targets
+      - name: Run native Unix functional tests
+        if: runner.os != 'Windows'
+        run: bash scripts/test-unix.sh
 
       - name: Run Windows tests
         if: runner.os == 'Windows'

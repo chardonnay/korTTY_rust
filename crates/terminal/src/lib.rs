@@ -364,6 +364,7 @@ pub struct ScreenSnapshot {
     application_cursor_keys: bool,
     alt_sends_escape: bool,
     keypad_mode: KeypadMode,
+    backarrow_sends_bs: bool,
     mouse: MouseState,
     newline_mode: bool,
 }
@@ -455,8 +456,12 @@ impl ScreenSnapshot {
 
     /// Encodes a DEC key using the session's current conformance level and C1 mode.
     pub fn encode_dec_key(&self, key: TerminalKey) -> Option<Vec<u8>> {
-        self.dec_mode
-            .encode_key(key, self.application_cursor_keys, self.newline_mode)
+        self.dec_mode.encode_key(
+            key,
+            self.application_cursor_keys,
+            self.newline_mode,
+            self.backarrow_byte(),
+        )
     }
 
     /// Encodes a key according to the active profile and keypad modes.
@@ -936,6 +941,7 @@ impl Terminal {
             application_cursor_keys: model.application_cursor_keys,
             alt_sends_escape: model.alt_sends_escape,
             keypad_mode: model.keypad_mode,
+            backarrow_sends_bs: model.backarrow_sends_bs,
             mouse: model.mouse,
             newline_mode: model.newline_mode,
         }
@@ -1259,6 +1265,7 @@ struct Model {
     application_cursor_keys: bool,
     alt_sends_escape: bool,
     keypad_mode: KeypadMode,
+    backarrow_sends_bs: bool,
     mouse: MouseState,
     bracketed_paste: bool,
     tabs: Vec<bool>,
@@ -1338,6 +1345,7 @@ impl Model {
             application_cursor_keys: false,
             alt_sends_escape: true,
             keypad_mode: KeypadMode::ProfileDefault,
+            backarrow_sends_bs: false,
             mouse: MouseState::default(),
             bracketed_paste: false,
             tabs: (0..columns).map(is_default_tab).collect(),
@@ -1894,6 +1902,7 @@ impl Model {
                     KeypadMode::Numeric
                 };
             }
+            67 if self.supports_backarrow_mode() => self.backarrow_sends_bs = enabled,
             69 if self.dec_mode.level >= 4 => self.set_horizontal_margins(enabled),
             1039 => self.alt_sends_escape = enabled,
             1048 if enabled => self.save_cursor(),
@@ -1922,6 +1931,7 @@ impl Model {
                     (true, 42) if self.dec_mode.level >= 2 => Some(self.national_mode),
                     (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
                     (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
+                    (true, 67) if self.supports_backarrow_mode() => Some(self.backarrow_sends_bs),
                     (true, 69) if self.dec_mode.level >= 4 => Some(self.horizontal_margins),
                     (true, 1039) => Some(self.alt_sends_escape),
                     (true, 2004) => Some(self.bracketed_paste),
@@ -2002,6 +2012,7 @@ impl Model {
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
+            reset.backarrow_sends_bs = self.backarrow_sends_bs;
         }
         reset.primary.scrollback_config = self.primary.scrollback_config;
         reset.title = std::mem::take(&mut self.title);
@@ -2447,6 +2458,13 @@ impl Model {
 
     fn is_dec_profile(&self) -> bool {
         DecMode::for_profile(self.profile).level >= 2
+    }
+
+    fn supports_backarrow_mode(&self) -> bool {
+        matches!(
+            self.profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt420 | TerminalProfile::Vt520
+        )
     }
 
     fn uses_dec_bytes(&self) -> bool {

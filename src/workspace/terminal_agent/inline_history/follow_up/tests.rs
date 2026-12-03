@@ -78,7 +78,7 @@ fn settled_non_inline_run_keeps_masked_decisions_and_executed_commands_for_chat(
 
     let trace = run.follow_up_trace().unwrap();
     assert_eq!(trace.goal, "Inspect ***");
-    assert_eq!(trace.answer, "Review the reported exit.");
+    assert_eq!(trace.answer, "Review the reported exit.\nDone");
     assert_eq!(trace.steps.len(), 2);
     assert!(matches!(trace.steps[0].kind, StepKind::Decision));
     assert_eq!(trace.steps[0].detail, "Inspecting ***");

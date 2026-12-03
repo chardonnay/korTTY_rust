@@ -65,6 +65,8 @@ mod tests;
 pub(crate) use connection::{ConnectionChoice, ConnectionRef, MAX_SELECTED_GROUPS, MAX_TARGETS};
 pub(crate) use connection::{ConnectionGroup, SharedAuth, SharedTargets, TargetGroups};
 use firing::RunProposalView;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use form::Field as TestField;
 use form::{Draft, Field, Mode, Source};
 use journal_search::{JournalColumn, JournalSearchMode};
 pub(crate) use remote::{

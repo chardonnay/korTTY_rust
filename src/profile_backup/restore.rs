@@ -24,7 +24,7 @@ use crate::session_journal::markers;
 use crate::snippet_window::session as snippet_session;
 use crate::ssh_key_catalog::{self, Catalog, KeySource};
 use crate::terminal_agent::history as agent_history;
-use crate::workspace::backup_data::{java_toolbar, workflow_headers};
+use crate::workspace::backup_data::{self, java_toolbar, workflow_headers};
 use crate::{snippets, terminal_highlight};
 
 #[cfg(test)]
@@ -1213,8 +1213,29 @@ fn prepare_java_updates<'a>(
             .catalogues
             .push((terminal_highlight::FILE, Zeroizing::new(bytes)));
     }
+    let mut agent_design_ids = BTreeMap::new();
+    if let Some(incoming) = snapshot.get(data::WINDOW_SETTINGS) {
+        let path = data::WINDOW_SETTINGS;
+        let settings = (|| {
+            let local = missing(directory.open_file(path))?
+                .map(|file| read_bounded(file, data::file_limit(path)))
+                .transpose()?;
+            backup_data::merge_java_window_settings_with_ids(
+                local.as_deref().map(Vec::as_slice),
+                incoming,
+                &highlights.set_ids,
+            )
+        })()
+        .map_err(|error| path_error(path, error))?;
+        agent_design_ids = settings.agent_design_ids;
+        if let Some(bytes) = settings.contents {
+            // Install design targets before connections that refer to them.
+            updates.catalogues.push((path, Zeroizing::new(bytes)));
+        }
+    }
     for (path, incoming) in snapshot {
         if path == terminal_highlight::FILE
+            || path == data::WINDOW_SETTINGS
             || path == snippet_session::FILE_NAME
             || data::analysis::filename(path).is_some()
         {
@@ -1246,6 +1267,7 @@ fn prepare_java_updates<'a>(
                 local.as_deref().map(Vec::as_slice),
                 incoming,
                 &highlights.set_ids,
+                &agent_design_ids,
                 allow_headers,
             )
             .map_err(|error| path_error(path, error))?

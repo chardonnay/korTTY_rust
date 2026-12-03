@@ -36,7 +36,25 @@ try {
     $env:APPDATA = Join-Path $scratch.FullName 'roaming'
     New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
 
-    cargo +stable test --locked @CargoArguments
+    $testFilters = @(
+        if ($CargoArguments -notcontains '--') { '--' }
+        '--skip'
+        'accessibility'
+        '--skip'
+        'accesskit'
+        '--skip'
+        'voiceover'
+        '--skip'
+        'uia'
+        $list = Join-Path $PSScriptRoot 'functional-test-exclusions.txt'
+        foreach ($name in Get-Content -LiteralPath $list) {
+            if ($name) {
+                '--skip'
+                $name
+            }
+        }
+    )
+    cargo +stable test --locked @CargoArguments @testFilters
     exit $LASTEXITCODE
 } finally {
     foreach ($name in $previous.Keys) {

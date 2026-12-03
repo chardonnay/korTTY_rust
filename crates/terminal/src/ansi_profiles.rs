@@ -4,6 +4,14 @@ use crate::{
 };
 
 impl ScreenSnapshot {
+    pub(crate) fn backarrow_byte(&self) -> &'static [u8] {
+        if self.backarrow_sends_bs {
+            b"\x08"
+        } else {
+            b"\x7f"
+        }
+    }
+
     pub(crate) fn encode_ansi_key(
         &self,
         key: TerminalKey,
@@ -20,6 +28,7 @@ impl ScreenSnapshot {
                 '-' => (b'-', b'm'),
                 '.' => (b'.', b'n'),
                 '/' => (b'/', b'o'),
+                '=' => (b'=', b'X'),
                 _ => return None,
             }),
             _ => None,
@@ -112,13 +121,11 @@ impl ScreenSnapshot {
         let control_key = match ordinary_enter(key) {
             TerminalKey::Enter if self.newline_mode => Some(b"\r\n".as_slice()),
             TerminalKey::Enter => Some(b"\r".as_slice()),
-            TerminalKey::Backspace => Some(b"\x7f".as_slice()),
+            TerminalKey::Backspace => Some(self.backarrow_byte()),
             _ => None,
         };
-        if modifiers.alt
-            && let Some(sequence) = control_key
-        {
-            if self.alt_sends_escape || key == TerminalKey::Backspace {
+        if let Some(sequence) = control_key {
+            if modifiers.alt && (self.alt_sends_escape || key == TerminalKey::Backspace) {
                 bytes.push(0x1b);
             }
             bytes.extend_from_slice(sequence);

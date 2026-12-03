@@ -85,35 +85,39 @@ fn publish_java_profiles_with_policy(
         return Ok(());
     }
     let candidate = Configuration::decode(contents)?;
-    let (stamp, edits_profiles, adds_local_ai_hints, changes_web_offer) = match root
-        .open_file(SETTINGS)
-    {
-        Ok(file) => {
-            require_single_link(&file)?;
-            let stamp = FileStamp::read(&file)?;
-            let current = Configuration::read_preference(file)?;
-            (
-                Some(stamp),
-                current
-                    .profiles
-                    .changes_existing_java_profiles(&candidate.profiles),
-                current.java_model_hints != candidate.java_model_hints
-                    || current.java_knowledge_hints != candidate.java_knowledge_hints,
-                current.general.agent_always_offer_web_tools
-                    != candidate.general.agent_always_offer_web_tools
-                    || current.general.agent_web_offer_revision
-                        != candidate.general.agent_web_offer_revision,
-            )
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (
-            None,
-            false,
-            !candidate.java_model_hints.is_empty() || !candidate.java_knowledge_hints.is_empty(),
-            candidate.general.agent_always_offer_web_tools.is_some()
-                || candidate.general.agent_web_offer_revision.is_some(),
-        ),
-        Err(error) => return Err(error),
-    };
+    let (stamp, edits_profiles, adds_local_ai_hints, changes_web_offer) =
+        match root.open_file(SETTINGS) {
+            Ok(file) => {
+                require_single_link(&file)?;
+                let stamp = FileStamp::read(&file)?;
+                let current = Configuration::read_preference(file)?;
+                (
+                    Some(stamp),
+                    current
+                        .profiles
+                        .changes_existing_java_profiles(&candidate.profiles),
+                    current.java_model_hints != candidate.java_model_hints
+                        || current.java_model_preferences != candidate.java_model_preferences
+                        || current.java_runtime_preferences != candidate.java_runtime_preferences
+                        || current.java_knowledge_hints != candidate.java_knowledge_hints,
+                    current.general.agent_always_offer_web_tools
+                        != candidate.general.agent_always_offer_web_tools
+                        || current.general.agent_web_offer_revision
+                            != candidate.general.agent_web_offer_revision,
+                )
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (
+                None,
+                false,
+                !candidate.java_model_hints.is_empty()
+                    || !candidate.java_model_preferences.is_empty()
+                    || !candidate.java_runtime_preferences.is_empty()
+                    || !candidate.java_knowledge_hints.is_empty(),
+                candidate.general.agent_always_offer_web_tools.is_some()
+                    || candidate.general.agent_web_offer_revision.is_some(),
+            ),
+            Err(error) => return Err(error),
+        };
     if edits_profiles && !current_policy.ai_profile_edit_allowed()
         || adds_local_ai_hints && !java_ai_hints_allowed(&current_policy)
         || changes_web_offer && !current_policy.ai_web_search_allowed
@@ -206,6 +210,9 @@ pub(crate) fn portable_java_model_hints(
         .transpose()?
         .unwrap_or_default();
     let merge = settings.java_model_hints.merge(imported.hints);
+    settings
+        .java_model_preferences
+        .associate(&settings.java_model_hints);
     Ok(JavaModelReport {
         bytes: (merge.added != 0)
             .then(|| encode_java_profiles(&settings))
@@ -218,11 +225,14 @@ pub(crate) fn portable_java_model_hints(
 
 pub(crate) struct JavaProfileReport {
     pub(crate) general_preferences: bool,
+    pub(crate) ai_controls_hints: usize,
+    pub(crate) ai_controls_omitted: usize,
     pub(crate) request_timeout_omitted: bool,
     pub(crate) code_text_language_omitted: bool,
     pub(crate) agent_triage_omitted: bool,
     pub(crate) agent_always_offer_web_tools_omitted: bool,
     pub(crate) agent_run_presentation_omitted: bool,
+    pub(crate) agent_display_preferences_omitted: usize,
     pub(crate) https_imported: usize,
     pub(crate) loopback_imported: usize,
     pub(crate) embedded_imported: usize,
@@ -258,6 +268,11 @@ pub(crate) struct JavaProfileReport {
     pub(crate) agent_confirmation_omitted: bool,
     pub(crate) journal_semantic_search_hint: bool,
     pub(crate) journal_semantic_search_omitted: bool,
+    pub(crate) runtime_preferences_hint: bool,
+    pub(crate) runtime_preferences_omitted: usize,
+    pub(crate) hub_token_omitted: bool,
+    pub(crate) model_preferences_hint: bool,
+    pub(crate) model_preferences_omitted: usize,
     sources: Vec<JavaProfileSource>,
 }
 
@@ -272,6 +287,7 @@ pub(crate) fn portable_java_profiles(bytes: &[u8]) -> io::Result<(Vec<u8>, JavaP
     let settings = Configuration {
         profiles,
         java_general_preferences: report.general_preferences,
+        java_ai_controls: report.ai_controls,
         java_journal_profiles: report.journal_profiles,
         java_roles: report.roles,
         java_memory_tokens: report.memory_tokens,
@@ -282,6 +298,8 @@ pub(crate) fn portable_java_profiles(bytes: &[u8]) -> io::Result<(Vec<u8>, JavaP
         java_agent_execution_enabled: report.agent_execution_enabled,
         java_agent_confirm_mutating: report.agent_confirm_mutating,
         java_journal_semantic_search: report.journal_semantic_search,
+        java_runtime_preferences: report.runtime_preferences,
+        java_model_preferences: report.model_preferences,
         ..Configuration::default()
     };
     let encoded = encode_java_profiles(&settings)?;
@@ -289,11 +307,14 @@ pub(crate) fn portable_java_profiles(bytes: &[u8]) -> io::Result<(Vec<u8>, JavaP
         encoded,
         JavaProfileReport {
             general_preferences: !settings.java_general_preferences.is_empty(),
+            ai_controls_hints: settings.java_ai_controls.count(),
+            ai_controls_omitted: report.ai_controls_omitted,
             request_timeout_omitted: report.request_timeout_omitted,
             code_text_language_omitted: report.code_text_language_omitted,
             agent_triage_omitted: report.agent_triage_omitted,
             agent_always_offer_web_tools_omitted: report.agent_always_offer_web_tools_omitted,
             agent_run_presentation_omitted: report.agent_run_presentation_omitted,
+            agent_display_preferences_omitted: report.agent_display_preferences_omitted,
             https_imported: report.https_imported,
             loopback_imported: report.loopback_imported,
             embedded_imported: report.embedded_imported,
@@ -329,6 +350,11 @@ pub(crate) fn portable_java_profiles(bytes: &[u8]) -> io::Result<(Vec<u8>, JavaP
             agent_confirmation_omitted: report.agent_confirmation_omitted,
             journal_semantic_search_hint: settings.java_journal_semantic_search.is_some(),
             journal_semantic_search_omitted: report.journal_semantic_search_omitted,
+            runtime_preferences_hint: !settings.java_runtime_preferences.is_empty(),
+            runtime_preferences_omitted: report.runtime_preferences_omitted,
+            hub_token_omitted: report.hub_token_omitted,
+            model_preferences_hint: !settings.java_model_preferences.is_empty(),
+            model_preferences_omitted: report.model_preferences_omitted,
             sources: settings.profiles.java_profile_sources().cloned().collect(),
         },
     ))
@@ -374,6 +400,7 @@ pub(crate) fn merge_java_profiles(
         general_preferences.agent_always_offer_web_tools = None;
     }
     let general_added = merge_java_general(&mut local, saved, general_preferences)?;
+    let ai_controls_added = local.java_ai_controls.merge(incoming.java_ai_controls);
     let toolpack_hints_added = policy.ai_profile_edit_allowed()
         && local
             .profiles
@@ -431,6 +458,14 @@ pub(crate) fn merge_java_profiles(
             .java_knowledge_hints
             .merge(incoming.java_knowledge_hints)
             != 0;
+    let runtime_preferences_added = java_ai_hints_allowed(policy)
+        && local
+            .java_runtime_preferences
+            .merge(incoming.java_runtime_preferences);
+    let model_preferences_added = java_ai_hints_allowed(policy)
+        && local
+            .java_model_preferences
+            .merge(incoming.java_model_preferences);
     let journal = &mut local.java_journal_profiles;
     let incoming_journal = incoming.java_journal_profiles;
     let mut hints_added = journal.evidence.is_none() && incoming_journal.evidence.is_some();
@@ -463,6 +498,7 @@ pub(crate) fn merge_java_profiles(
     }
     if added == 0
         && !general_added
+        && !ai_controls_added
         && !confirmation_added
         && !execution_added
         && !memory_preferences_added
@@ -476,6 +512,8 @@ pub(crate) fn merge_java_profiles(
         && !role_hints_added
         && !model_hints_added
         && !knowledge_hints_added
+        && !runtime_preferences_added
+        && !model_preferences_added
     {
         return Ok(None);
     }
@@ -526,6 +564,30 @@ fn merge_java_general(
     {
         config.general.agent_run_presentation = target;
         changed = true;
+    }
+    for (key, value, preference) in [
+        (
+            "agent_debug_messages",
+            incoming.agent_debug_messages,
+            &mut config.general.agent_debug_messages,
+        ),
+        (
+            "agent_runtime_messages",
+            incoming.agent_runtime_messages,
+            &mut config.general.agent_runtime_messages,
+        ),
+        (
+            "show_agent_setup",
+            incoming.show_agent_setup,
+            &mut config.general.show_agent_setup,
+        ),
+    ] {
+        if let Some(value) = value
+            && unset(key)
+        {
+            *preference = value;
+            changed = true;
+        }
     }
     Ok(changed)
 }
@@ -634,6 +696,49 @@ pub(crate) fn safe_memory(path: &str, bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod java_profile_tests {
     #[test]
+    fn java_runtime_preferences_keep_the_first_valid_suggestion_for_each_field() {
+        use crate::local_ai::runtime_package::online::policy::{Backend, Mode};
+
+        let (first, report) = portable_java_profiles(
+            br#"<globalSettings>
+                <llamaRuntimeUpdatePolicy>NOTIFY</llamaRuntimeUpdatePolicy>
+                <preferredLlamaRuntimeBackend>METAL</preferredLlamaRuntimeBackend>
+                <preferredLlamaRuntimeBackend>VULKAN</preferredLlamaRuntimeBackend>
+            </globalSettings>"#,
+        )
+        .unwrap();
+        assert!(report.runtime_preferences_hint);
+        assert_eq!(report.runtime_preferences_omitted, 1);
+        let policy = ClipboardPolicy::default();
+        let current = merge_java_profiles(None, &first, &policy).unwrap().unwrap();
+        let (later, _) = portable_java_profiles(
+            br#"<globalSettings>
+                <llamaRuntimeUpdatePolicy>OFF</llamaRuntimeUpdatePolicy>
+                <preferredLlamaRuntimeBackend>VULKAN</preferredLlamaRuntimeBackend>
+            </globalSettings>"#,
+        )
+        .unwrap();
+        let updated = merge_java_profiles(Some(&current), &later, &policy)
+            .unwrap()
+            .unwrap();
+        let saved = Configuration::decode(&updated).unwrap();
+        assert_eq!(saved.java_runtime_preferences.mode, Some(Mode::Notify));
+        assert_eq!(
+            saved.java_runtime_preferences.backend,
+            Some(Backend::Vulkan)
+        );
+        let denied = ClipboardPolicy {
+            ai_allowed: false,
+            ..policy
+        };
+        assert!(
+            merge_java_profiles(None, &first, &denied)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
     fn java_agent_presentation_fills_only_an_unset_preference() {
         use crate::terminal_agent::RunPresentation;
 
@@ -664,6 +769,65 @@ mod java_profile_tests {
         )
         .unwrap();
         assert!(report.agent_run_presentation_omitted && !report.general_preferences);
+    }
+
+    #[test]
+    fn java_agent_message_and_setup_preferences_report_each_invalid_field() {
+        let (incoming, report) = portable_java_profiles(
+            br#"<globalSettings>
+                <terminalAgentShowDebugMessages>1</terminalAgentShowDebugMessages>
+                <terminalAgentShowRuntimeMessages>unknown</terminalAgentShowRuntimeMessages>
+                <terminalAgentShowRunDialog>1</terminalAgentShowRunDialog>
+                <terminalAgentShowRunDialog>0</terminalAgentShowRunDialog>
+            </globalSettings>"#,
+        )
+        .unwrap();
+        assert!(report.general_preferences);
+        assert_eq!(report.agent_display_preferences_omitted, 2);
+        let merged = merge_java_profiles(None, &incoming, &ClipboardPolicy::default())
+            .unwrap()
+            .unwrap();
+        let ai = Configuration::decode(&merged).unwrap();
+        assert!(ai.agent_debug_messages());
+        assert!(!ai.agent_runtime_messages());
+        assert!(ai.show_agent_setup());
+    }
+
+    #[test]
+    fn java_ai_controls_omit_invalid_and_ambiguous_values_independently() {
+        let (incoming, report) = portable_java_profiles(
+            br#"<globalSettings>
+                <aiFeaturesEnabled>true</aiFeaturesEnabled>
+                <aiFeaturesEnabled>false</aiFeaturesEnabled>
+                <aiConfirmBeforeSend>0</aiConfirmBeforeSend>
+                <aiChatTerminalActions>unknown</aiChatTerminalActions>
+            </globalSettings>"#,
+        )
+        .unwrap();
+        assert_eq!(report.ai_controls_hints, 1);
+        assert_eq!(report.ai_controls_omitted, 2);
+        let policy = ClipboardPolicy::default();
+        let merged = merge_java_profiles(None, &incoming, &policy)
+            .unwrap()
+            .unwrap();
+        let settings = Configuration::decode(&merged).unwrap();
+        assert_eq!(settings.java_ai_controls.features_enabled, None);
+        assert_eq!(settings.java_ai_controls.confirm_before_send, Some(false));
+        assert_eq!(settings.java_ai_controls.chat_terminal_actions, None);
+        assert!(settings.confirm_before_send());
+        assert!(
+            Configuration::decode(br#"{"java_ai_controls":{"chat_terminal_actions":"unknown"}}"#)
+                .is_err()
+        );
+        let denied = ClipboardPolicy {
+            ai_profile_creation_allowed: false,
+            ..policy
+        };
+        assert!(
+            merge_java_profiles(None, &incoming, &denied)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

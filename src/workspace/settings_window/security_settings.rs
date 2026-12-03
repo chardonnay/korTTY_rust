@@ -180,6 +180,15 @@ impl Workspace {
                 ]
                 .spacing(5),
             ),
+            imported.require_master_password.map(|required| {
+                row![
+                    text(if required { "Java backup · Password required at startup" } else { "Java backup · Password optional at startup" }).size(12),
+                    action(widget::Id::new("security-adopt-startup-password"), "Use Java setting",
+                        (password_editable && required != require_password)
+                            .then_some(Desktop::Settings(Message::Startup(id,
+                                startup_settings::Edit::MasterPassword(required))))),
+                ].spacing(8).align_y(Alignment::Center).wrap()
+            }),
             highlighted(
                 dialog,
                 Setting::AutomaticVaultUnlock,
@@ -341,6 +350,51 @@ mod tests {
         assert!(workspace.settings.0.is_none());
         assert!(!workspace.window_settings.startup.require_master_password);
         assert!(!workspace.window_settings.temporary_ssh_key_enabled);
+    }
+
+    #[test]
+    fn java_startup_password_adoption_respects_policy_cancel_and_save() {
+        for required in [true, false] {
+            let scratch = crate::snippets::tests::Profile::new();
+            let path = scratch.0.join("window-settings.json");
+            let mut workspace = Workspace::default();
+            workspace.window_settings.startup.require_master_password = !required;
+            workspace
+                .window_settings
+                .java_security
+                .require_master_password = Some(required);
+            workspace.window_settings.save(&path).unwrap();
+            let (owner, _) = workspace.open_window(false);
+
+            let _ = workspace.open_settings(owner, Some(Section::Security));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            workspace.clipboard.policy.require_master_password = true;
+            assert!(press_space(&workspace, id, "security-adopt-startup-password").is_empty());
+            workspace.clipboard.policy.require_master_password = false;
+            workspace.clipboard.policy.problem = Some("Test policy unavailable".into());
+            assert!(press_space(&workspace, id, "security-adopt-startup-password").is_empty());
+            workspace.clipboard.policy.problem = None;
+            let messages = press_space(&workspace, id, "security-adopt-startup-password");
+            assert!(matches!(
+                messages.as_slice(),
+                [Desktop::Settings(Message::Startup(target, startup_settings::Edit::MasterPassword(value)))]
+                    if *target == id && *value == required
+            ));
+            for message in messages {
+                let _ = workspace.update(message);
+            }
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), !required);
+            let _ = workspace.update_settings(Message::Cancel(id));
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), !required);
+
+            let _ = workspace.open_settings(owner, Some(Section::Security));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            for message in press_space(&workspace, id, "security-adopt-startup-password") {
+                let _ = workspace.update(message);
+            }
+            let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
+            assert_eq!(Workspace::startup_password_requested(&scratch.0), required);
+        }
     }
 
     #[test]

@@ -28,8 +28,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     OPEN_EXISTING, PIPE_ACCESS_INBOUND, PIPE_ACCESS_OUTBOUND, ReadFile, WriteFile,
 };
 use windows_sys::Win32::System::Console::{
-    COORD, ClosePseudoConsole, CreatePseudoConsole, GetStdHandle, HPCON, ResizePseudoConsole,
-    STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    COORD, GetStdHandle, HPCON, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::JobObjects::{
@@ -54,6 +53,10 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::shell_integration::windows::{self as shell_integration, Startup};
 use crate::{JobProcessIdentity, LaunchOptions, LocalShell, Size, closed};
+
+#[path = "windows/console.rs"]
+mod console;
+use console::Console;
 
 #[path = "windows/job_processes.rs"]
 pub(crate) mod job_processes;
@@ -217,9 +220,7 @@ impl Control {
 
     pub(crate) fn resize(&mut self, size: Size, _width: u16, _height: u16) -> io::Result<()> {
         let console = self.console.lock().unwrap_or_else(|err| err.into_inner());
-        let handle = console.as_ref().ok_or_else(closed)?.0;
-        // SAFETY: the console mutex prevents ClosePseudoConsole during resize.
-        hresult(unsafe { ResizePseudoConsole(handle, coordinate(size)) })
+        console.as_ref().ok_or_else(closed)?.resize(size)
     }
 
     pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
@@ -437,33 +438,6 @@ impl Drop for HostPipe {
     }
 }
 
-struct Console(HPCON);
-
-impl Console {
-    fn new(size: Size, input: &OwnedHandle, output: &OwnedHandle) -> io::Result<Self> {
-        let mut handle = 0;
-        // SAFETY: the input and output are live synchronous pipe endpoints.
-        hresult(unsafe {
-            CreatePseudoConsole(
-                coordinate(size),
-                input.as_raw_handle(),
-                output.as_raw_handle(),
-                0,
-                &mut handle,
-            )
-        })?;
-        Ok(Self(handle))
-    }
-}
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        // SAFETY: this guard owns the HPCON from CreatePseudoConsole. Its
-        // output pipe is either being drained or has been closed.
-        unsafe { ClosePseudoConsole(self.0) };
-    }
-}
-
 struct ProcessAttributes(Vec<usize>);
 
 impl ProcessAttributes {
@@ -487,7 +461,7 @@ impl ProcessAttributes {
             unsafe {
                 attributes.set(
                     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
-                    console.0 as *const c_void,
+                    console.handle() as *const c_void,
                     size_of::<HPCON>(),
                 )
             }?;

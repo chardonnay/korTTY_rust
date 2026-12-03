@@ -58,8 +58,8 @@ pub(super) fn view(dialog: &Dialog, display: Option<Size>, ui_scale: f32) -> Ele
             ),
         ),
         row![
-            step(Setting::PreviousAppDesign, false, "◀"),
-            step(Setting::NextAppDesign, true, "▶"),
+            step(Setting::PreviousAppDesign, false, frame::PREVIOUS_ARROW),
+            step(Setting::NextAppDesign, true, frame::NEXT_ARROW),
         ]
         .spacing(8)
         .align_y(Alignment::Center),

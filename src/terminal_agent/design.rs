@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 mod custom;
 pub(crate) mod inline;
 pub(crate) use custom::{
-    Approval, Arrangement, Catalog, Choice, History, Layout, MAX_NAME_BYTES, Status,
+    Approval, Arrangement, Catalog, Choice, History, JavaDesign, Layout, MAX_DESIGNS,
+    MAX_NAME_BYTES, Status,
 };
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

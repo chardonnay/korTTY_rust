@@ -451,7 +451,7 @@ impl Search {
                 .is_some_and(|path| self.matches(&path.to_string_lossy()))
     }
 
-    fn matches(&self, value: &str) -> bool {
+    pub(crate) fn matches(&self, value: &str) -> bool {
         match self {
             Self::Substring(query) => query.is_empty() || value.to_lowercase().contains(query),
             Self::Glob(query) => {

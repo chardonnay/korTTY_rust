@@ -30,7 +30,7 @@ use crate::vault_window::VaultWindow;
 use crate::workspace::ai_quota;
 
 use super::super::tab_titles::WindowSettings;
-use super::{Message, Workspace};
+use super::{DialogKind, Message, Placement, Workspace};
 
 mod automatic;
 mod cli;
@@ -40,6 +40,71 @@ type DispatchGuard = Box<dyn Fn() -> Result<(), String> + Send>;
 
 #[derive(Default)]
 pub(crate) struct State(Option<Panel>);
+
+#[derive(Clone, Copy)]
+pub(super) struct StandaloneDialog {
+    id: window::Id,
+    page: DialogPage,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DialogPage {
+    Diff,
+    Alternatives,
+    Improvement,
+    Migration,
+}
+
+impl DialogPage {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Diff => "kortty · Snippet AI Review",
+            Self::Alternatives => "kortty · Alternative Snippet Solutions",
+            Self::Improvement => "kortty · Improve Snippet",
+            Self::Migration => "kortty · Migrate Snippet Language",
+        }
+    }
+
+    fn open(self, workspace: &mut Workspace, owner: window::Id) -> (window::Id, Task<Message>) {
+        let (kind, size, minimum, modal) = match self {
+            Self::Diff => (
+                DialogKind::SnippetAiDiff,
+                (1040.0, 700.0),
+                (580.0, 320.0),
+                false,
+            ),
+            Self::Alternatives => (
+                DialogKind::SnippetAiAlternatives,
+                (940.0, 680.0),
+                (580.0, 370.0),
+                false,
+            ),
+            Self::Improvement => (
+                DialogKind::SnippetAiImprovement,
+                (690.0, 490.0),
+                (520.0, 350.0),
+                true,
+            ),
+            Self::Migration => (
+                DialogKind::SnippetLanguageMigration,
+                (690.0, 470.0),
+                (520.0, 350.0),
+                true,
+            ),
+        };
+        let settings = window::Settings {
+            size: iced::Size::new(size.0, size.1),
+            min_size: Some(iced::Size::new(minimum.0, minimum.1)),
+            exit_on_close_request: false,
+            ..window::Settings::default()
+        };
+        if modal {
+            workspace.open_owned_placed_dialog(owner, kind, settings, None)
+        } else {
+            workspace.open_modeless_placed_dialog(owner, kind, settings)
+        }
+    }
+}
 
 struct Panel {
     source: Snapshot,
@@ -271,6 +336,7 @@ struct Context<'a> {
     vault_revision: Weak<()>,
     file: Option<&'a FileScope>,
     snippet_translation_language: Option<&'a str>,
+    snippet_migration_default: Option<migration::Language>,
     snippet_alternative_count: Option<u8>,
     additional_instructions: bool,
 }
@@ -451,11 +517,32 @@ impl State {
             editor.clear_completion_candidates();
         }
         if let Some(panel) = self.0.as_mut()
-            && panel.phase.outbound().is_some()
+            && (panel.phase.outbound().is_some()
+                || matches!(&panel.phase, Phase::Result(result) if result.diff.is_some() || !result.outcome.alternatives.is_empty()))
             && !panel.current(editor)
         {
             panel.phase = Phase::Configure;
             panel.status = Some("The snippet changed. Review a new AI request.".into());
+        }
+    }
+
+    fn dialog_page(&self) -> Option<DialogPage> {
+        let panel = self.0.as_ref()?;
+        if panel.recipe.completion.is_some() {
+            return None;
+        }
+        match &panel.phase {
+            Phase::Last(..) => Some(DialogPage::Diff),
+            Phase::Result(result) if result.diff.is_some() => Some(DialogPage::Diff),
+            _ if panel.recipe.action == Action::Alternatives => Some(DialogPage::Alternatives),
+            Phase::Configure | Phase::Review(_) | Phase::Running { .. } => {
+                match panel.recipe.action {
+                    Action::Improve => Some(DialogPage::Improvement),
+                    Action::MigrateScript => Some(DialogPage::Migration),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
 
@@ -565,10 +652,22 @@ impl State {
                 }
                 if panel.offers_migration() {
                     let targets = panel.migration_targets();
+                    let has_targets = !targets.is_empty();
                     let language = panel
                         .recipe
                         .migration_language
                         .filter(|language| targets.contains(language));
+                    let saved = settings.and_then(|settings| {
+                        settings.snippet_language_migration_target
+                    });
+                    let use_default = settings
+                        .is_some_and(|settings| settings.snippet_language_migration_enabled == Some(true));
+                    let saved_choice = saved.filter(|target| {
+                        targets.contains(target) && Some(*target) != language
+                    });
+                    let can_save = settings.is_some()
+                        && language.is_some()
+                        && (language != saved || !use_default);
                     let platforms = panel.migration_platforms();
                     let platform = panel
                         .recipe
@@ -590,7 +689,7 @@ impl State {
                                     .on_press(ActionMessage::MigrationPlatform(None))),
                             ]
                             .spacing(6)),
-                            (!targets.is_empty()).then(|| row![
+                            has_targets.then(|| row![
                                 pick_list(targets, language, ActionMessage::MigrationLanguage)
                                     .placeholder(if platform.is_some() {
                                         "Keep step languages where supported"
@@ -603,6 +702,14 @@ impl State {
                                     .on_press(ActionMessage::ClearMigrationLanguage)),
                             ]
                             .spacing(6)),
+                            (saved_choice.is_some() || can_save || use_default && has_targets).then(|| row![
+                                saved_choice.map(|target| button(text(format!("Use saved {target}")))
+                                    .on_press(ActionMessage::MigrationLanguage(target))),
+                                can_save.then(|| button("Save language default")
+                                    .on_press(ActionMessage::SaveMigrationDefault(true))),
+                                use_default.then(|| button("Turn off automatic language selection")
+                                    .on_press(ActionMessage::SaveMigrationDefault(false))),
+                            ].spacing(6).wrap()),
                         ]
                         .spacing(4),
                     );
@@ -873,6 +980,23 @@ impl State {
 }
 
 impl Workspace {
+    pub(super) fn save_snippet_migration_default(
+        &mut self,
+        owner: window::Id,
+        target: Option<migration::Language>,
+    ) {
+        let settings = &mut self.window_settings;
+        let enabled = Some(target.is_some());
+        let target = target.or(settings.snippet_language_migration_target);
+        if settings.snippet_language_migration_enabled != enabled
+            || settings.snippet_language_migration_target != target
+        {
+            settings.snippet_language_migration_enabled = enabled;
+            settings.snippet_language_migration_target = target;
+            self.save_window_settings(Some(owner));
+        }
+    }
+
     pub(super) fn snippet_ai_zoom(
         &mut self,
         id: window::Id,
@@ -926,6 +1050,7 @@ impl Workspace {
             vault_revision: self.vault_change_revision(),
             file: None,
             snippet_translation_language: None,
+            snippet_migration_default: None,
             snippet_alternative_count: None,
             additional_instructions: self.window_settings.snippet_ai_additional_instructions(),
         };
@@ -1014,6 +1139,158 @@ impl Workspace {
         id: window::Id,
         action: ActionMessage,
     ) -> Task<Message> {
+        if matches!(action, ActionMessage::Open)
+            && let Some(dialog) = self
+                .snippets
+                .get(&id)
+                .and_then(|surface| surface.assist_dialog)
+        {
+            return window::gain_focus(dialog.id);
+        }
+        let task = self.update_snippet_assist_state(id, action);
+        Task::batch([task, self.sync_snippet_assist_dialog(id)])
+    }
+
+    pub(in crate::workspace) fn snippet_assist_dialog_source(
+        &self,
+        id: window::Id,
+    ) -> Option<window::Id> {
+        self.snippets
+            .iter()
+            .find_map(|(&source, surface)| (surface.assist_dialog?.id == id).then_some(source))
+    }
+
+    pub(in crate::workspace) fn snippet_assist_dialog_title(
+        &self,
+        id: window::Id,
+    ) -> Option<&'static str> {
+        let source = self.snippet_assist_dialog_source(id)?;
+        self.snippets[&source]
+            .assist_dialog
+            .map(|dialog| dialog.page.title())
+    }
+
+    pub(in crate::workspace) fn update_snippet_assist_dialog(
+        &mut self,
+        id: window::Id,
+        action: ActionMessage,
+    ) -> Task<Message> {
+        if matches!(action, ActionMessage::Close) {
+            return self
+                .close_snippet_assist_dialog(id)
+                .unwrap_or_else(Task::none);
+        }
+        self.snippet_assist_dialog_source(id)
+            .filter(|&source| {
+                self.snippet_assist_dialog_page(source)
+                    == self.snippets[&source]
+                        .assist_dialog
+                        .map(|dialog| dialog.page)
+            })
+            .map_or_else(Task::none, |source| {
+                self.update_snippet_assist(source, action)
+            })
+    }
+
+    pub(in crate::workspace) fn close_snippet_assist_dialog(
+        &mut self,
+        id: window::Id,
+    ) -> Option<Task<Message>> {
+        if !self.forget_snippet_assist_dialog(id) {
+            return None;
+        }
+        Some(if let Some(owner) = self.placed_dialog_owner(id) {
+            self.close_placed_dialog_and_focus(id, owner)
+        } else {
+            self.close_placed_dialog(id)
+        })
+    }
+
+    pub(in crate::workspace) fn forget_snippet_assist_dialog(&mut self, id: window::Id) -> bool {
+        let Some(surface) = self
+            .snippets
+            .values_mut()
+            .find(|surface| surface.assist_dialog.is_some_and(|dialog| dialog.id == id))
+        else {
+            return false;
+        };
+        surface.assist = State::default();
+        surface.assist_dialog = None;
+        true
+    }
+
+    pub(super) fn detach_snippet_assist_dialog(&mut self, source: window::Id) -> Task<Message> {
+        self.snippets
+            .get_mut(&source)
+            .and_then(|surface| surface.assist_dialog.take())
+            .map_or_else(Task::none, |dialog| self.close_placed_dialog(dialog.id))
+    }
+
+    fn snippet_assist_dialog_page(&self, id: window::Id) -> Option<DialogPage> {
+        let surface = self.snippets.get(&id)?;
+        if self.exiting
+            || self.scheduler_draining
+            || self.hosted_close_locks(id)
+            || !surface.window.can_open_assist()
+            || surface.transfer.is_some()
+            || surface.analysis.export_open()
+        {
+            return None;
+        }
+        surface.assist.dialog_page()
+    }
+
+    pub(in crate::workspace) fn close_stale_snippet_assist_dialogs(&mut self) -> Task<Message> {
+        let stale: Vec<_> = self
+            .snippets
+            .iter()
+            .filter_map(|(&source, surface)| {
+                (Some(surface.assist_dialog?.page) != self.snippet_assist_dialog_page(source))
+                    .then_some(source)
+            })
+            .collect();
+        Task::batch(
+            stale
+                .into_iter()
+                .map(|source| self.detach_snippet_assist_dialog(source)),
+        )
+    }
+
+    fn sync_snippet_assist_dialog(&mut self, source: window::Id) -> Task<Message> {
+        let Some(surface) = self.snippets.get(&source) else {
+            return Task::none();
+        };
+        let previous = surface.assist_dialog;
+        let Some(page) = self.snippet_assist_dialog_page(source) else {
+            return self.detach_snippet_assist_dialog(source);
+        };
+        if previous.is_some_and(|dialog| dialog.page == page) {
+            return Task::none();
+        }
+        let owner = match surface.placement {
+            Placement::Hosted => self.hosted_tool_owner(source),
+            Placement::Native { .. } if self.has_live_dialog_placement(source) => Some(source),
+            Placement::Native { .. } => None,
+        };
+        let Some(owner) = owner else {
+            return Task::none();
+        };
+        let (id, opened) = page.open(self, owner);
+        self.snippets
+            .get_mut(&source)
+            .expect("AI assistance source")
+            .assist_dialog = Some(StandaloneDialog { id, page });
+        match previous {
+            Some(dialog) => self.close_placed_dialog_then(dialog.id, opened),
+            None => opened,
+        }
+    }
+
+    fn update_snippet_assist_state(
+        &mut self,
+        id: window::Id,
+        action: ActionMessage,
+    ) -> Task<Message> {
         if self.exiting
             || self.scheduler_draining
             || (self.hosted_close_locks(id) && !matches!(action, ActionMessage::QuotaFinished(..)))
@@ -1044,6 +1321,28 @@ impl Workspace {
                 if *slot != Some(size) {
                     *slot = Some(size);
                     self.save_window_settings(Some(id));
+                }
+            }
+            return Task::none();
+        }
+        if let ActionMessage::SaveMigrationDefault(enable) = action {
+            let panel = self.snippets.get(&id).and_then(|surface| {
+                let panel = surface.assist.0.as_ref()?;
+                (matches!(panel.phase, Phase::Configure)
+                    && panel.offers_migration()
+                    && panel.current(&surface.window))
+                .then_some(panel)
+            });
+            if let Some(panel) = panel {
+                let targets = panel.migration_targets();
+                let selection = panel
+                    .recipe
+                    .migration_language
+                    .filter(|language| targets.contains(language));
+                if enable && selection.is_some() {
+                    self.save_snippet_migration_default(id, selection);
+                } else if !enable && !targets.is_empty() {
+                    self.save_snippet_migration_default(id, None);
                 }
             }
             return Task::none();
@@ -1080,6 +1379,10 @@ impl Workspace {
                 .window_settings
                 .snippet_translation_target_language
                 .as_deref(),
+            snippet_migration_default: self
+                .window_settings
+                .snippet_language_migration_target
+                .filter(|_| self.window_settings.snippet_language_migration_enabled == Some(true)),
             snippet_alternative_count: self.window_settings.snippet_alternative_count,
             additional_instructions: self.window_settings.snippet_ai_additional_instructions(),
         };
@@ -1377,6 +1680,7 @@ impl Workspace {
             vault_revision,
             file: Some(&scope),
             snippet_translation_language: None,
+            snippet_migration_default: None,
             snippet_alternative_count: None,
             additional_instructions: true,
         };
@@ -1617,6 +1921,11 @@ impl State {
                 if panel.recipe.action != action {
                     panel.recipe.migration_language = None;
                     panel.recipe.migration_platform = None;
+                    if action == Action::MigrateScript {
+                        panel.recipe.migration_language = context
+                            .snippet_migration_default
+                            .filter(|target| panel.migration_targets().contains(target));
+                    }
                 }
                 panel.recipe.action = action;
                 if action == Action::SecurityReview {
@@ -2654,6 +2963,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saved_snippet_migration_language_only_prefills_a_compatible_dedicated_migration() {
+        use migration::Language;
+
+        let scratch = Scratch::new();
+        let mut workspace = Workspace::default();
+        workspace.window_settings.snippet_language_migration_target = Some(Language::Ruby);
+        let (owner, _) = workspace.open_window(false);
+        for (language, source, enabled, expected) in [
+            (
+                "bash",
+                "#!/usr/bin/env bash\npython3 -c 'print(1)'",
+                true,
+                Some(Language::Ruby),
+            ),
+            (
+                "bash",
+                "#!/usr/bin/env bash\npython3 -c 'print(1)'",
+                false,
+                None,
+            ),
+            (
+                "yaml",
+                "steps:\n  - bash: echo one\n  - pwsh: Write-Host two",
+                true,
+                None,
+            ),
+        ] {
+            workspace.window_settings.snippet_language_migration_enabled = Some(enabled);
+            let mut editor = SnippetWindow::open(scratch.path()).unwrap();
+            let _ = editor.update(snippet_window::Message::New);
+            let _ = editor.update(snippet_window::Message::Language(language.into()));
+            let _ = editor.update(snippet_window::Message::Edit(EditorAction::Edit(
+                Edit::Paste(Arc::new(source.into())),
+            )));
+            let (id, _) = workspace.install_snippet_surface(owner, editor, false);
+            let _ = workspace.update_snippet_assist(id, ActionMessage::Open);
+            let _ = workspace.update_snippet_assist(id, ActionMessage::Choose(Action::Improve));
+            let improvement = workspace.snippets[&id].assist_dialog.unwrap();
+            assert!(improvement.page == DialogPage::Improvement);
+            assert_eq!(workspace.placed_dialog_owner(improvement.id), Some(id));
+            let _ = workspace.update_snippet_assist_dialog(
+                improvement.id,
+                ActionMessage::Choose(Action::MigrateScript),
+            );
+            let migration = workspace.snippets[&id].assist_dialog.unwrap();
+            assert!(migration.page == DialogPage::Migration);
+            assert_ne!(migration.id, improvement.id);
+            assert_eq!(workspace.placed_dialog_owner(migration.id), Some(id));
+            let panel = workspace.snippets[&id].assist.0.as_ref().unwrap();
+            assert_eq!(panel.recipe.action, Action::MigrateScript);
+            assert_eq!(panel.recipe.migration_language, expected);
+            assert_eq!(panel.recipe.migration_platform, None);
+            assert!(matches!(panel.phase, Phase::Configure));
+            let _ = workspace.update_snippet_assist(id, ActionMessage::ClearMigrationLanguage);
+            let _ =
+                workspace.update_snippet_assist(id, ActionMessage::Choose(Action::MigrateScript));
+            assert_eq!(
+                workspace.snippets[&id]
+                    .assist
+                    .0
+                    .as_ref()
+                    .unwrap()
+                    .recipe
+                    .migration_language,
+                None
+            );
+            let _ = workspace.close_snippet_assist_dialog(migration.id).unwrap();
+            assert!(workspace.snippets[&id].assist_dialog.is_none());
+        }
+    }
+
+    #[test]
     fn alternatives_expand_copy_and_open_diff_without_changing_source() {
         use crate::snippet_window::ai_assist::{Alternative, Target};
 
@@ -2668,12 +3049,17 @@ mod tests {
         workspace.set_test_ai_configuration(Configuration::default());
         workspace.clipboard.policy.internal = true;
         let config = workspace.ai_configuration().unwrap();
-        let id = window::Id::unique();
-        workspace
-            .snippets
-            .insert(id, super::super::Surface::new(editor, id));
+        let (owner, _) = workspace.open_window(false);
+        let (id, _) = workspace.install_snippet_surface(owner, editor, false);
         let send = |workspace: &mut Workspace, action| workspace.update_snippet_assist(id, action);
         let _ = send(&mut workspace, ActionMessage::Open);
+        let _ = send(&mut workspace, ActionMessage::Choose(Action::Alternatives));
+        let alternatives_dialog = workspace.snippets[&id].assist_dialog.unwrap();
+        assert!(alternatives_dialog.page == DialogPage::Alternatives);
+        assert_eq!(
+            workspace.placed_dialog_owner(alternatives_dialog.id),
+            Some(id)
+        );
         let make = |code: &str| {
             let diff = compare::Request::texts(
                 ("Before".into(), original.into()),
@@ -2772,11 +3158,22 @@ mod tests {
             Some("echo second")
         );
         let _ = send(&mut workspace, ActionMessage::ChooseAlternative(Some(1)));
+        let stale_diff = workspace.snippets[&id].assist_dialog.unwrap().id;
+        assert_eq!(workspace.placed_dialog_owner(stale_diff), Some(id));
+        assert!(workspace.snippet_view(stale_diff).is_some());
+        let _ = workspace
+            .update_snippet_assist_dialog(stale_diff, ActionMessage::ChooseAlternative(None));
+        assert!(workspace.snippet_assist_dialog_source(stale_diff).is_none());
+        let _ = send(&mut workspace, ActionMessage::ChooseAlternative(Some(1)));
+        let diff = workspace.snippets[&id].assist_dialog.unwrap().id;
+        assert_ne!(diff, stale_diff);
+        let ignored = workspace.update_snippet_assist_dialog(stale_diff, ActionMessage::Apply);
+        assert_eq!(ignored.units(), 0);
         let _ = send(&mut workspace, ActionMessage::FontSize(FontView::Diff, 49));
         assert!(
             workspace
                 .snippet_shortcut(
-                    id,
+                    diff,
                     &iced::keyboard::Key::Character("=".into()),
                     iced::keyboard::Modifiers::CTRL,
                 )
@@ -3252,6 +3649,7 @@ mod tests {
             vault_revision: Weak::new(),
             file: None,
             snippet_translation_language: None,
+            snippet_migration_default: None,
             snippet_alternative_count: None,
             additional_instructions: false,
         };
@@ -3829,6 +4227,9 @@ mod tests {
             .save_fixture_at(&root, &Configuration::default())
             .unwrap();
         let mut workspace = Workspace::default();
+        workspace.window_settings.snippet_language_migration_enabled = Some(true);
+        workspace.window_settings.snippet_language_migration_target =
+            Some(migration::Language::PowerShell);
         workspace.set_test_ai_configuration(Configuration::load_fixture_from(&root).unwrap());
         let original = "#!/usr/bin/env bash\npython3 -c 'print(\"hello\")'";
         let migrated = "#!/usr/bin/env python3\nprint(\"hello\")";
@@ -3872,6 +4273,16 @@ mod tests {
         panel.recipe.findings =
             Some(security::Selection::new(panel.source.clone(), [&finding].into_iter()).unwrap());
         let _ = send(&mut workspace, ActionMessage::Choose(Action::SecurityFix));
+        assert_eq!(
+            workspace.snippets[&id]
+                .assist
+                .0
+                .as_ref()
+                .unwrap()
+                .recipe
+                .migration_language,
+            None
+        );
         let _ = send(
             &mut workspace,
             ActionMessage::MigrationLanguage(migration::Language::Python),

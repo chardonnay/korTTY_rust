@@ -127,7 +127,7 @@ impl Manager {
                 .into(),
         };
         let mut body = column![
-            checkbox(preferences.enabled)
+            checkbox(preferences.enabled())
                 .label("Enable terminal effects")
                 .on_toggle(Action::SetEnabled),
             row![table, column![text("Preview").size(14), preview].spacing(6)]
@@ -149,7 +149,7 @@ impl Manager {
 
     fn selected_preview(&self, preferences: &Preferences) -> Option<Effect> {
         // Individual activation controls live panes. A disabled effect can still be previewed.
-        self.selected.filter(|_| preferences.enabled)
+        self.selected.filter(|_| preferences.enabled())
     }
 
     fn effect_row(
@@ -164,10 +164,10 @@ impl Manager {
             .size(16)
             .on_toggle_maybe(
                 preferences
-                    .enabled
+                    .enabled()
                     .then_some(move |enabled| Action::SetEffectEnabled(effect, enabled)),
             );
-        let selected = preferences.enabled && self.selected == Some(effect);
+        let selected = preferences.enabled() && self.selected == Some(effect);
         let mut label = row![text(effect.name()).size(14).width(name_width)];
         if show_description {
             label = label.push(text(effect.description()).size(13).width(Length::Fill));
@@ -180,7 +180,7 @@ impl Manager {
             } else {
                 button::text
             })
-            .on_press_maybe(preferences.enabled.then_some(Action::Select(effect)));
+            .on_press_maybe(preferences.enabled().then_some(Action::Select(effect)));
         row![container(active).center_x(active_width), select]
             .align_y(Alignment::Center)
             .into()
@@ -249,9 +249,9 @@ mod tests {
         preferences.set_effect_enabled(effect, false);
         assert!(!preferences.allows(effect));
         assert!(manager.is_previewing(&preferences));
-        preferences.enabled = false;
+        preferences.set_enabled(false);
         assert!(!manager.is_previewing(&preferences));
-        preferences.enabled = true;
+        preferences.set_enabled(true);
         assert!(manager.is_previewing(&preferences));
     }
 }

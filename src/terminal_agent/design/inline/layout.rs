@@ -271,12 +271,20 @@ pub(crate) fn render(style: Style, model: &Transcript, columns: usize, spinner: 
     let width = match style {
         Style::Inline => available.saturating_sub(6).clamp(32, 120).min(available),
         Style::Focus => available.saturating_sub(2).max(32).min(available),
+        Style::Answer => available,
     };
     let spinner = clean(spinner, false);
     let spinner = if spinner.is_empty() { "…" } else { &spinner };
     let mut lines = match style {
         Style::Inline => inline(model, width, spinner),
         Style::Focus => focus(model, width, spinner),
+        Style::Answer => std::iter::once(line(vec![segment("Agent answer", Role::Title)], width))
+            .chain(
+                wrap(&model.final_answer, width, MAX_LINES)
+                    .into_iter()
+                    .map(|text| line(vec![segment(text, Role::Text)], width)),
+            )
+            .collect(),
     };
     if lines.len() > MAX_LINES {
         lines.truncate(MAX_LINES - 1);

@@ -21,6 +21,7 @@ pub enum Action {
     AllFindings(SnippetId, bool),
     Hardening(SnippetId, hardening::Edit),
     MigrationLanguage(SnippetId, Option<migration::Language>),
+    SaveMigrationDefault(SnippetId),
     MigrationPlatform(SnippetId, Option<HostFormat>),
     Plan(SnippetId, bool),
     Recover(SnippetId),
@@ -54,12 +55,14 @@ pub(crate) struct Migration {
     pub(crate) languages: Vec<migration::Language>,
     pub(crate) platforms: Vec<HostFormat>,
     pub(crate) plan: Option<migration::Plan>,
+    pub(crate) saved_language: Option<migration::Language>,
 }
 
 impl Migration {
     fn view<'a>(&self, id: SnippetId) -> Column<'a, WindowMessage> {
         let language = self.plan.and_then(migration::Plan::language);
         let platform = self.plan.and_then(migration::Plan::destination);
+        let saved = self.saved_language.filter(|value| Some(*value) != language);
         column![
             (!self.platforms.is_empty()).then(|| row![
                 pick_list(self.platforms.clone(), platform, move |value| {
@@ -76,7 +79,15 @@ impl Migration {
                 .placeholder("Keep current programming language"),
                 language.map(|_| control("Clear language", Action::MigrationLanguage(id, None))),
             ]
-            .spacing(6))
+            .spacing(6)),
+            (saved.is_some() || language.is_some()).then(|| row![
+                saved.map(|target| button(text(format!("Use saved {target}")))
+                    .on_press(msg(Action::MigrationLanguage(id, Some(target))))),
+                language
+                    .map(|_| control("Save language default", Action::SaveMigrationDefault(id))),
+            ]
+            .spacing(6)
+            .wrap()),
         ]
         .spacing(6)
     }

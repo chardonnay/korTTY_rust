@@ -266,6 +266,7 @@ pub(super) fn merge_java_backup(
     local: Option<&[u8]>,
     incoming: &[u8],
     highlight_sets: &BTreeMap<String, String>,
+    agent_design_ids: &BTreeMap<String, String>,
 ) -> io::Result<Option<Vec<u8>>> {
     let source = super::super::decode_document(incoming)?;
     let document = local
@@ -299,6 +300,9 @@ pub(super) fn merge_java_backup(
         .map(|mut connection| {
             let id = connection.id;
             connection.terminal.remap_java_highlight(highlight_sets);
+            connection
+                .terminal
+                .remap_java_agent_design(agent_design_ids);
             let mut entry = ImportedProfile::new(connection, group(id));
             if !entry.connection.incognito {
                 entry.java_usage = usage(id);
@@ -323,6 +327,7 @@ pub(super) fn merge_java_backup(
         .into_iter()
         .map(|mut profile| {
             profile.terminal.remap_java_highlight(highlight_sets);
+            profile.terminal.remap_java_agent_design(agent_design_ids);
             ImportedLocal {
                 group: group(profile.id),
                 java_usage: usage(profile.id),
@@ -820,9 +825,10 @@ mod tests {
         seed.id = 0;
         let existing_id = existing.save(seed).unwrap();
         let original = std::fs::read(existing.path()).unwrap();
-        let merged = merge_java_backup(Some(&original), &source, &BTreeMap::new())
-            .unwrap()
-            .unwrap();
+        let merged =
+            merge_java_backup(Some(&original), &source, &BTreeMap::new(), &BTreeMap::new())
+                .unwrap()
+                .unwrap();
         std::fs::write(existing.path(), &merged).unwrap();
         let mut reopened = profile.store();
         assert_eq!(reopened.use_count(existing_id), None);
@@ -843,7 +849,7 @@ mod tests {
         assert_eq!(reopened.use_count(remote), Some(8));
         let local = std::fs::read(reopened.path()).unwrap();
         assert!(
-            merge_java_backup(Some(&local), &source, &BTreeMap::new())
+            merge_java_backup(Some(&local), &source, &BTreeMap::new(), &BTreeMap::new())
                 .unwrap()
                 .is_none()
         );

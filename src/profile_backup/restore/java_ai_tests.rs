@@ -131,6 +131,322 @@ fn write_backup(path: &Path, password: &Secret, contents: &[u8]) {
 }
 
 #[test]
+fn java_runtime_preferences_restore_as_inactive_suggestions() {
+    use crate::local_ai::runtime_package::online::policy::{Backend, Mode, Settings};
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("java-runtime.zip");
+    let password = Secret::new("java-archive-password".into());
+    write_backup(
+        &path,
+        &password,
+        br#"<globalSettings>
+            <llamaRuntimeUpdatePolicy>AUTOMATIC_STABLE</llamaRuntimeUpdatePolicy>
+            <preferredLlamaRuntimeBackend>METAL</preferredLlamaRuntimeBackend>
+            <encryptedHuggingFaceToken>fixture-encrypted-hub-token</encryptedHuggingFaceToken>
+        </globalSettings>"#,
+    );
+    let inspect = || super::super::inspect_java_password(&path, &password).unwrap();
+    let preview = inspect();
+    assert_eq!(preview.entries().collect::<Vec<_>>(), [ai_backup::SETTINGS]);
+    let (_, entries, omissions) = preview.java_review().unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.contains("runtime preferences requiring review"))
+    );
+    assert!(
+        omissions
+            .iter()
+            .any(|entry| entry.contains("encrypted Java Hugging Face token was omitted"))
+    );
+    for (name, existing) in [
+        ("fresh", None),
+        (
+            "populated",
+            Some(Settings {
+                mode: Mode::Notify,
+                backend: Backend::Cpu,
+            }),
+        ),
+    ] {
+        let destination = scratch.0.join(name);
+        let live = destination.join(ai_backup::SETTINGS);
+        if let Some(settings) = existing {
+            Directory::open(&destination, true).unwrap();
+            fs::write(
+                &live,
+                serde_json::to_vec(&serde_json::json!({ "local": { "runtime_update": settings } }))
+                    .unwrap(),
+            )
+            .unwrap();
+        }
+        let restore = || {
+            super::super::queue_restore_at(&destination, inspect(), RestoreMode::JavaAdditive)
+                .unwrap();
+            drop(ProfileLease::acquire(&destination, || false).unwrap());
+        };
+        restore();
+        let installed = fs::read(&live).unwrap();
+        let raw = std::str::from_utf8(&installed).unwrap();
+        assert!(!raw.contains("fixture-encrypted-hub-token"));
+        let stored: serde_json::Value = serde_json::from_slice(&installed).unwrap();
+        assert_eq!(
+            stored["java_runtime_preferences"]["mode"],
+            "automatic_stable"
+        );
+        assert_eq!(stored["java_runtime_preferences"]["backend"], "metal");
+        assert_eq!(
+            Configuration::load_from(&destination)
+                .unwrap()
+                .runtime_update_settings(),
+            existing.unwrap_or_default(),
+        );
+        restore();
+        assert_eq!(fs::read(&live).unwrap(), installed);
+    }
+}
+
+#[test]
+fn java_agent_message_and_setup_preferences_fill_only_unset_native_fields() {
+    const SETTINGS: &[u8] = br#"<globalSettings>
+        <terminalAgentShowDebugMessages>true</terminalAgentShowDebugMessages>
+        <terminalAgentShowRuntimeMessages>1</terminalAgentShowRuntimeMessages>
+        <terminalAgentShowRunDialog>0</terminalAgentShowRunDialog>
+    </globalSettings>"#;
+    let scratch = Scratch::new();
+    let path = scratch.0.join("java-agent-settings.zip");
+    let password = Secret::new("java-archive-password".into());
+    write_backup(&path, &password, SETTINGS);
+    let inspect = || super::super::inspect_java_password(&path, &password).unwrap();
+    let preview = inspect();
+    let (_, imported, _) = preview.java_review().unwrap();
+    assert!(
+        imported
+            .iter()
+            .any(|line| line.contains("Agent message and setup choices"))
+    );
+
+    let destination = scratch.0.join("profile");
+    let live = destination.join(ai_backup::SETTINGS);
+    fs::create_dir_all(&destination).unwrap();
+    fs::write(&live, br#"{"general":{"agent_debug_messages":false}}"#).unwrap();
+
+    super::super::queue_restore_at(&destination, preview, RestoreMode::JavaAdditive).unwrap();
+    drop(ProfileLease::acquire(&destination, || false).unwrap());
+    let saved = fs::read(&live).unwrap();
+    let ai = Configuration::load_from(&destination).unwrap();
+    assert!(!ai.agent_debug_messages());
+    assert!(ai.agent_runtime_messages());
+    assert!(!ai.show_agent_setup());
+
+    super::super::queue_restore_at(&destination, inspect(), RestoreMode::JavaAdditive).unwrap();
+    drop(ProfileLease::acquire(&destination, || false).unwrap());
+    assert_eq!(fs::read(&live).unwrap(), saved);
+}
+
+#[test]
+fn java_ai_controls_restore_as_inactive_suggestions_and_replay_additively() {
+    use serde_json::{Value, json};
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("java-ai-controls.zip");
+    let password = Secret::new("java-archive-password".into());
+    write_backup(
+        &archive,
+        &password,
+        br#"<globalSettings>
+            <aiFeaturesEnabled>false</aiFeaturesEnabled>
+            <aiConfirmBeforeSend>false</aiConfirmBeforeSend>
+            <aiChatTerminalActions> INSERT_ONLY </aiChatTerminalActions>
+        </globalSettings>"#,
+    );
+    let inspect = || super::super::inspect_java_password(&archive, &password).unwrap();
+    let preview = inspect();
+    let (_, entries, _) = preview.java_review().unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry == "Java AI controls to review in AI Manager (3)")
+    );
+
+    for populated in [false, true] {
+        let destination = scratch
+            .0
+            .join(if populated { "populated" } else { "fresh" });
+        let installed = destination.join(ai_backup::SETTINGS);
+        if populated {
+            fs::create_dir_all(&destination).unwrap();
+            fs::write(
+                &installed,
+                br#"{"general":{"chat_terminal_actions":"off"},"java_ai_controls":{"features_enabled":true}}"#,
+            )
+            .unwrap();
+        }
+        let restore = || {
+            super::super::queue_restore_at(&destination, inspect(), RestoreMode::JavaAdditive)
+                .unwrap();
+            drop(ProfileLease::acquire(&destination, || false).unwrap());
+        };
+        restore();
+        let bytes = fs::read(&installed).unwrap();
+        let stored: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            stored["java_ai_controls"],
+            json!({
+                "features_enabled": populated,
+                "confirm_before_send": false,
+                "chat_terminal_actions": "insert_only",
+            })
+        );
+        assert_eq!(stored["general"]["features_enabled"], true);
+        assert_eq!(stored["general"]["confirm_before_send"], true);
+        assert_eq!(
+            stored["general"]["chat_terminal_actions"],
+            if populated { "off" } else { "insert_and_run" }
+        );
+        restore();
+        assert_eq!(fs::read(&installed).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn java_quick_connect_skill_defaults_are_inactive_additive_references() {
+    use serde_json::{Value, json};
+
+    const SETTINGS: &[u8] = br#"<globalSettings>
+        <defaultConnectionAiSkillIds>
+            <skillId>java-rust</skillId><skillId>custom</skillId><skillId>7</skillId>
+            <skillId>java-python</skillId><skillId>java-rust</skillId>
+            <skillId><nested>invalid</nested></skillId>
+        </defaultConnectionAiSkillIds>
+        <aiSkills>
+            <skill><id>java-rust</id><name>Rust archive label</name><builtinId>builtin.lang.rust</builtinId></skill>
+            <skill><id>custom</id><name>Local equivalent</name><content>Unreviewed Java skill body</content></skill>
+            <skill><id>java-python</id><name>Python archive label</name><builtinId>builtin.lang.python</builtinId></skill>
+            <skill><id>second-python</id><builtinId>builtin.lang.python</builtinId></skill>
+        </aiSkills>
+    </globalSettings>"#;
+    let scratch = Scratch::new();
+    let path = scratch.0.join("quick-connect-skills.zip");
+    let password = Secret::new("java-archive-password".into());
+    write_backup(&path, &password, SETTINGS);
+    let inspect = || super::super::inspect_java_password(&path, &password).unwrap();
+    let preview = inspect();
+    let (_, entries, _) = preview.java_review().unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry
+                == "Default connection skill references to review in Quick Connect (4)")
+    );
+
+    let expected = json!([
+        {"id":"java-rust","name":"Rust archive label","builtin":"builtin.lang.rust"},
+        {"id":"custom","name":"Local equivalent"},
+        {"id":"7"},
+        {"id":"java-python","name":"Python archive label"}
+    ]);
+    for existing in [false, true] {
+        let destination = scratch.0.join(if existing { "populated" } else { "fresh" });
+        let live = destination.join(data::WINDOW_SETTINGS);
+        if existing {
+            Directory::open(&destination, true).unwrap();
+            fs::write(&live, br#"{"quick_connect_ai_skills":[7]}"#).unwrap();
+        }
+        let restore = || {
+            super::super::queue_restore_at(&destination, inspect(), RestoreMode::JavaAdditive)
+                .unwrap();
+            drop(ProfileLease::acquire(&destination, || false).unwrap());
+        };
+        restore();
+        let installed = fs::read(&live).unwrap();
+        let mut settings: Value = serde_json::from_slice(&installed).unwrap();
+        assert_eq!(settings["java_quick_connect_ai_skills"], expected);
+        assert_eq!(
+            settings["quick_connect_ai_skills"],
+            if existing { json!([7]) } else { Value::Null }
+        );
+        assert!(!String::from_utf8_lossy(&installed).contains("Unreviewed Java skill body"));
+        restore();
+        assert_eq!(fs::read(&live).unwrap(), installed);
+
+        settings["java_quick_connect_ai_skills"] = json!([]);
+        fs::write(&live, serde_json::to_vec(&settings).unwrap()).unwrap();
+        restore();
+        let reviewed: Value = serde_json::from_slice(&fs::read(&live).unwrap()).unwrap();
+        assert_eq!(reviewed, settings);
+    }
+}
+
+#[test]
+fn legacy_ai_backup_replays_as_one_inactive_draft_on_fresh_and_populated_profiles() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("legacy-ai.zip");
+    let password = Secret::new("java-archive-password".into());
+    write_backup(
+        &path,
+        &password,
+        br#"<globalSettings>
+            <aiApiUrl>https://legacy.example.test/v1</aiApiUrl>
+            <aiModel>original-model</aiModel>
+            <encryptedAiApiKey>fixture-legacy-key</encryptedAiApiKey>
+        </globalSettings>"#,
+    );
+    let current = scratch.0.join("current-ai.zip");
+    write_backup(&current, &password, GLOBAL_SETTINGS);
+    let restore = |destination: &Path, archive: &Path| {
+        let preview = super::super::inspect_java_password(archive, &password).unwrap();
+        if archive == path {
+            let (_, imported, omitted) = preview.java_review().unwrap();
+            assert!(
+                imported
+                    .iter()
+                    .any(|line| line == "HTTPS AI profiles requiring destination review (1)")
+            );
+            assert!(
+                omitted
+                    .iter()
+                    .any(|line| line == "Java AI API keys omitted (1)")
+            );
+        }
+        super::super::queue_restore_at(destination, preview, RestoreMode::JavaAdditive).unwrap();
+        drop(ProfileLease::acquire(destination, || false).unwrap());
+    };
+    for (profile, existing) in [("fresh", 0), ("populated", 3)] {
+        let destination = scratch.0.join(profile);
+        let live = destination.join(ai_backup::SETTINGS);
+        let prior = if existing == 0 {
+            Vec::new()
+        } else {
+            restore(&destination, &current);
+            let saved: serde_json::Value =
+                serde_json::from_slice(&fs::read(&live).unwrap()).unwrap();
+            saved["profiles"]["profiles"].as_array().unwrap().clone()
+        };
+        restore(&destination, &path);
+        let installed = fs::read(&live).unwrap();
+        let settings: serde_json::Value = serde_json::from_slice(&installed).unwrap();
+        assert!(settings["profiles"]["default"].is_null());
+        let profiles = settings["profiles"]["profiles"].as_array().unwrap();
+        assert_eq!(profiles.len(), existing + 1);
+        assert_eq!(&profiles[..existing], prior);
+        let draft = &profiles[existing];
+        assert_eq!(
+            draft["endpoint"],
+            "https://legacy.example.test/v1/chat/completions"
+        );
+        assert_eq!(draft["model"], "original-model");
+        assert_eq!(draft["restore_review"], true);
+        assert_eq!(draft["trusted_remote_endpoint"], false);
+        assert_eq!(draft["credential_env"], "");
+        assert!(!String::from_utf8_lossy(&installed).contains("fixture-legacy-key"));
+        restore(&destination, &path);
+        assert_eq!(fs::read(live).unwrap(), installed);
+    }
+}
+
+#[test]
 fn java_connection_ai_assignments_restore_inactive_with_exact_profile_provenance() {
     use crate::connection_store::Store;
 
@@ -615,6 +931,63 @@ fn java_embedded_ai_backup_preserves_only_reviewable_model_provenance() {
     super::super::queue_restore_at(&destination, inspect(), RestoreMode::JavaAdditive).unwrap();
     drop(ProfileLease::acquire(&destination, || false).unwrap());
     assert_eq!(fs::read(live).unwrap(), installed);
+}
+
+#[test]
+fn java_model_preferences_preserve_typed_sources_for_review_without_activating_them() {
+    let scratch = Scratch::new();
+    let source = scratch.0.join("java-model-preferences.zip");
+    let destination = scratch.0.join("profile");
+    let password = Secret::new("model-preference-fixture".into());
+    let options = SimpleFileOptions::default()
+        .with_aes_encryption_bytes(AesMode::Aes256, password.as_str().as_bytes());
+    let mut zip = ZipWriter::new(File::create(&source).unwrap());
+    for (name, data) in [
+        ("global-settings.xml", br#"<globalSettings>
+          <defaultLocalModelId>shared-java-id</defaultLocalModelId>
+          <ragEmbeddingModelId>embedding-java-id</ragEmbeddingModelId>
+        </globalSettings>"#.as_slice()),
+        ("llm/models.xml", br#"<llamaModels><schemaVersion>1</schemaVersion>
+          <model><id>shared-java-id</id><displayName>Chat</displayName><purpose>CHAT</purpose></model>
+          <model><id>embedding-java-id</id><displayName>Embedding</displayName><purpose>EMBEDDING</purpose></model>
+        </llamaModels>"#.as_slice()),
+        ("llm/mlx-models.json", br#"{"schemaVersion":1,"models":[{"id":"shared-java-id","displayName":"MLX chat"}]}"#.as_slice()),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+
+    Directory::open(&destination, true).unwrap();
+    let settings = destination.join(ai_backup::SETTINGS);
+    let existing_default = "0123456789abcdef0123456789abcdef";
+    fs::write(&settings, serde_json::to_vec(&serde_json::json!({
+        "local": {"default_managed_model": existing_default, "managed_embedding": existing_default}
+    })).unwrap()).unwrap();
+
+    let restore = || {
+        let preview = super::super::inspect_java_password(&source, &password).unwrap();
+        assert!(preview.java_review().unwrap().1.iter().any(|entry| {
+            entry.contains("default and embedding model selections requiring local model review")
+        }));
+        super::super::queue_restore_at(&destination, preview, RestoreMode::JavaAdditive).unwrap();
+        drop(ProfileLease::acquire(&destination, || false).unwrap());
+    };
+    restore();
+    let first = fs::read(&settings).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&first).unwrap();
+    assert_eq!(
+        stored["java_model_preferences"],
+        serde_json::json!({
+            "default_model": {"id":"shared-java-id", "gguf":"chat", "mlx":true},
+            "embedding": {"id":"embedding-java-id", "gguf":"embedding", "mlx":false},
+        })
+    );
+    assert_eq!(stored["local"]["default_managed_model"], existing_default);
+    assert_eq!(stored["local"]["managed_embedding"], existing_default);
+    assert!(!destination.join("managed-model-default.json").exists());
+    restore();
+    assert_eq!(fs::read(&settings).unwrap(), first);
 }
 
 #[test]

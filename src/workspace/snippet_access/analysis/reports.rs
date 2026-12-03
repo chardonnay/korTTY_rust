@@ -1,7 +1,7 @@
 //! Native export options for selected stored analysis records.
 
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,6 +28,8 @@ use crate::workspace::tab_titles::WindowSettings;
 use super::{Event as AnalysisEvent, Message, Workspace, file_task, store};
 
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
+const EXPORT_DIRECTORY_FILE: &str = "snippet-report-directory.json";
+const MAX_EXPORT_PATH: usize = 4096;
 static OUTPUTS: [Output; 5] = [
     Output::Report(Format::Html),
     Output::Report(Format::Pdf),
@@ -59,6 +61,7 @@ pub enum Action {
     Run(Option<SnippetId>),
     IncludeCode(bool),
     Path(String),
+    Browse,
     Export,
     ShowInFolder,
     Cancel,
@@ -69,6 +72,7 @@ pub(crate) enum Event {
     Loaded(u64, Result<Arc<Batch>, String>),
     Progress(u64, Progress),
     Exported(u64, Result<Arc<Outcome>, String>),
+    DestinationPicked(u64, window::Id, Option<PathBuf>),
     FolderRevealed(u64, Result<(), String>),
 }
 
@@ -195,6 +199,7 @@ pub(super) struct Page {
     include_code: bool,
     run: Option<SnippetId>,
     path: String,
+    destination_picker: Option<u64>,
     batch: Option<Arc<Batch>>,
     cancel: Option<Arc<AtomicBool>>,
     progress: Option<Progress>,
@@ -213,6 +218,7 @@ impl Page {
             include_code,
             run: None,
             path: String::new(),
+            destination_picker: None,
             batch: None,
             cancel: None,
             progress: None,
@@ -239,6 +245,44 @@ impl Page {
             .as_ref()
             .is_some_and(|batch| !batch.items.is_empty())
             && (self.output != Output::Script || self.script().is_some())
+    }
+
+    fn destination_filename(&self) -> Option<(String, &'static str)> {
+        match self.output {
+            Output::Report(format) => {
+                let extension = self.packing.extension(format);
+                let stem = if self.packing == Packing::Single {
+                    "code-analysis"
+                } else {
+                    "code-analysis-reports"
+                };
+                let stamp = jiff::Zoned::now().strftime("%Y%m%d-%H%M");
+                Some((format!("{stem}-{stamp}.{extension}"), extension))
+            }
+            Output::Script => {
+                let script = self.script()?;
+                Some((script_filename(script.name, self.run.is_some()), ""))
+            }
+        }
+    }
+
+    fn complete_destination(&mut self, ticket: u64, path: Option<PathBuf>) {
+        if self.destination_picker != Some(ticket) {
+            return;
+        }
+        self.destination_picker = None;
+        let Some(path) = path else {
+            return;
+        };
+        match native_export_destination(&path) {
+            Ok(path) => {
+                self.path = path;
+                self.status = None;
+            }
+            Err(error) => {
+                self.status = Some(format!("Could not use the selected export path ({error})."));
+            }
+        }
     }
 
     fn show_in_folder(&mut self, id: window::Id) -> Task<Message> {
@@ -497,6 +541,9 @@ impl Workspace {
         id: window::Id,
         action: Action,
     ) -> Task<Message> {
+        if matches!(action, Action::Browse) {
+            return self.choose_snippet_report_destination(id);
+        }
         let Some(surface) = self.snippets.get_mut(&id) else {
             return Task::none();
         };
@@ -508,6 +555,9 @@ impl Workspace {
                 cancel.store(true, Ordering::Release);
                 page.status = Some("Cancelling export…".into());
             }
+            return Task::none();
+        }
+        if page.destination_picker.is_some() && !matches!(action, Action::Cancel) {
             return Task::none();
         }
         match action {
@@ -541,12 +591,68 @@ impl Workspace {
                     crate::profile::window_settings_path().and_then(|path| settings.save(&path))
                 });
             }
-            Action::Path(path) if path.len() <= 4096 => page.path = path,
+            Action::Path(path) if path.len() <= MAX_EXPORT_PATH => page.path = path,
             Action::Export => return self.write_snippet_analysis_reports(id),
             Action::ShowInFolder => return page.show_in_folder(id),
             _ => {}
         }
         Task::none()
+    }
+
+    fn choose_snippet_report_destination(&mut self, id: window::Id) -> Task<Message> {
+        let owner = self.hosted_tool_owner(id).unwrap_or(id);
+        let ticket = self.allocate();
+        let Some(page) = self
+            .snippets
+            .get_mut(&id)
+            .and_then(|surface| surface.analysis.export.as_mut())
+            .filter(|page| {
+                page.cancel.is_none() && page.destination_picker.is_none() && page.can_export()
+            })
+        else {
+            return Task::none();
+        };
+        let Some((suggestion, extension)) = page.destination_filename() else {
+            return Task::none();
+        };
+        let typed = Path::new(page.path.trim());
+        let name = typed
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| valid_component(name))
+            .unwrap_or(&suggestion)
+            .to_owned();
+        let directory = typed
+            .parent()
+            .filter(|parent| parent.is_absolute() && parent.is_dir())
+            .map(Path::to_owned)
+            .or_else(|| {
+                crate::profile::root()
+                    .ok()
+                    .and_then(|root| read_export_directory(&root))
+            });
+        page.destination_picker = Some(ticket);
+        window::run(owner, move |parent| {
+            let mut picker = rfd::AsyncFileDialog::new()
+                .set_parent(parent)
+                .set_title("Choose an analysis export destination")
+                .set_file_name(name);
+            if let Some(directory) = directory {
+                picker = picker.set_directory(directory);
+            }
+            if !extension.is_empty() {
+                picker = picker.add_filter(extension.to_ascii_uppercase(), &[extension]);
+            }
+            picker.save_file()
+        })
+        .then(Task::future)
+        .map(move |file| {
+            let path = file.map(|file| file.path().to_owned());
+            Message::SnippetAnalysis(
+                id,
+                AnalysisEvent::Reports(Event::DestinationPicked(ticket, owner, path)),
+            )
+        })
     }
 
     fn write_snippet_analysis_reports(&mut self, id: window::Id) -> Task<Message> {
@@ -606,9 +712,24 @@ impl Workspace {
                         .script(selected_run)
                         .ok_or_else(|| io::Error::other("The selected script is unavailable"))
                         .and_then(|script| report::export_script(path, script.content, &cancelled))
-                }
-                .map(Arc::new)
-                .map_err(|error| error.to_string());
+                };
+                let result = result
+                    .map(|mut outcome| {
+                        let saved = crate::profile::root().and_then(|root| {
+                            save_export_directory(&root, outcome.folder.current_path()?)
+                        });
+                        if let Err(error) = saved {
+                            let warning = outcome.warning.get_or_insert_with(String::new);
+                            if !warning.is_empty() {
+                                warning.push(' ');
+                            }
+                            warning.push_str(&format!(
+                                "Could not remember the export folder ({error})."
+                            ));
+                        }
+                        Arc::new(outcome)
+                    })
+                    .map_err(|error| error.to_string());
                 let _ = send.try_send(Event::Exported(token, result));
             });
         if let Err(error) = worker {
@@ -644,6 +765,7 @@ impl Workspace {
         id: window::Id,
         event: Event,
     ) -> Task<Message> {
+        let owner = self.hosted_tool_owner(id).unwrap_or(id);
         let Some(page) = self
             .snippets
             .get_mut(&id)
@@ -652,6 +774,9 @@ impl Workspace {
             return Task::none();
         };
         match event {
+            Event::DestinationPicked(ticket, parent, path) => {
+                page.complete_destination(ticket, path.filter(|_| parent == owner));
+            }
             Event::Loaded(token, result) if token == page.token => match result {
                 Ok(batch) => page.batch = Some(batch),
                 Err(error) => page.status = Some(error),
@@ -734,6 +859,7 @@ fn reveal_export_folder(folder: &ExportFolder) -> io::Result<()> {
 
 pub(super) fn view(page: &Page) -> Element<'_, SnippetMessage> {
     let busy = page.cancel.is_some();
+    let choosing = page.destination_picker.is_some();
     let mut body = column![text("Export analysis reports").size(20)].spacing(8);
     if let Some(batch) = &page.batch {
         body = body.push(text(format!("{} report(s) available", batch.items.len())));
@@ -800,7 +926,7 @@ pub(super) fn view(page: &Page) -> Element<'_, SnippetMessage> {
                             .size(13),
                         )
                         .push(text(format!(
-                            "Enter a new absolute path. A .{extension} suffix is added when missing."
+                                "Choose a destination or enter an absolute path. A .{extension} suffix is added when missing."
                         )));
                     if format == Format::Markdown {
                         body = body.push(
@@ -834,7 +960,14 @@ pub(super) fn view(page: &Page) -> Element<'_, SnippetMessage> {
                 }
             }
             body = body.push(
-                text_input("Export path", &page.path).on_input(|path| action(Action::Path(path))),
+                row![
+                    text_input("Export path", &page.path)
+                        .on_input_maybe((!choosing).then_some(|path| action(Action::Path(path)))),
+                    button("Browse…").on_press_maybe(
+                        (!choosing && page.can_export()).then_some(action(Action::Browse))
+                    ),
+                ]
+                .spacing(8),
             );
         }
     } else if page.status.is_none() {
@@ -871,7 +1004,7 @@ pub(super) fn view(page: &Page) -> Element<'_, SnippetMessage> {
     let actions = row![
         button(if busy { "Cancel" } else { "Close" }).on_press(action(Action::Cancel)),
         button("Export").on_press_maybe(
-            (!busy && page.can_export() && !page.path.trim().is_empty())
+            (!busy && !choosing && page.can_export() && !page.path.trim().is_empty())
                 .then_some(action(Action::Export))
         ),
         (!busy && page.published_folder.is_some()).then(|| {
@@ -885,6 +1018,53 @@ pub(super) fn view(page: &Page) -> Element<'_, SnippetMessage> {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+fn native_export_destination(path: &Path) -> io::Result<String> {
+    let (parent, name) = path
+        .parent()
+        .filter(|parent| parent.is_absolute())
+        .zip(path.file_name())
+        .ok_or_else(|| io::Error::other("Choose a destination filename"))?;
+    // macOS Save panels can return aliases such as /tmp for an existing folder.
+    // Resolve the folder chosen by the system dialog before staging the export.
+    let path = if crate::private_files::Directory::open(parent, false).is_ok() {
+        parent.join(name)
+    } else {
+        parent.canonicalize()?.join(name)
+    };
+    path.to_str()
+        .filter(|path| path.len() <= MAX_EXPORT_PATH)
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other("The destination path cannot be entered"))
+}
+
+fn read_export_directory(profile: &Path) -> Option<PathBuf> {
+    let file = crate::profile::open_preference(&profile.join(EXPORT_DIRECTORY_FILE)).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take((MAX_EXPORT_PATH * 6 + 2) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let path: String = serde_json::from_slice(&bytes).ok()?;
+    if path.len() > MAX_EXPORT_PATH {
+        return None;
+    }
+    let path = PathBuf::from(path);
+    (path.is_absolute() && path.is_dir()).then_some(path)
+}
+
+fn save_export_directory(profile: &Path, path: &Path) -> io::Result<()> {
+    let value = path
+        .to_str()
+        .filter(|value| value.len() <= MAX_EXPORT_PATH && path.is_absolute())
+        .ok_or_else(|| io::Error::other("The export directory path cannot be saved"))?;
+    crate::profile::save_atomic(
+        &profile.join(EXPORT_DIRECTORY_FILE),
+        &serde_json::to_vec(value)?,
+    )
 }
 
 fn script_filename(name: &str, after: bool) -> String {
@@ -916,6 +1096,55 @@ fn action(value: Action) -> SnippetMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_destination_picker_ignores_stale_replies_and_preserves_a_cancelled_choice() {
+        let mut page = Page::new(1, Packing::Combined, false);
+        page.path = "previous destination".into();
+        page.destination_picker = Some(2);
+        let profile = crate::snippets::tests::Profile::new();
+        let chosen = profile.0.canonicalize().unwrap().join("chosen report.pdf");
+        page.complete_destination(1, Some(chosen.clone()));
+        assert_eq!(page.destination_picker, Some(2));
+        assert_eq!(page.path, "previous destination");
+        page.complete_destination(2, None);
+        assert!(page.destination_picker.is_none());
+        assert_eq!(page.path, "previous destination");
+
+        page.destination_picker = Some(3);
+        page.complete_destination(3, Some(chosen.clone()));
+        assert_eq!(Path::new(&page.path), chosen);
+        assert!(page.destination_picker.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_report_destination_resolves_the_selected_folder_alias() {
+        let profile = crate::snippets::tests::Profile::new();
+        let folder = profile.0.join("reports");
+        std::fs::create_dir(&folder).unwrap();
+        let alias = profile.0.join("chosen");
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+        assert_eq!(
+            Path::new(&native_export_destination(&alias.join("combined.pdf")).unwrap()),
+            folder.canonicalize().unwrap().join("combined.pdf")
+        );
+    }
+
+    #[test]
+    fn report_export_directory_survives_reload_and_ignores_an_unavailable_directory() {
+        let profile = crate::snippets::tests::Profile::new();
+        let folder = profile.0.join("Export folder");
+        assert_eq!(read_export_directory(&profile.0), None);
+        std::fs::create_dir(&folder).unwrap();
+        save_export_directory(&profile.0, &folder).unwrap();
+        assert_eq!(
+            read_export_directory(&profile.0).as_deref(),
+            Some(folder.as_path())
+        );
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(read_export_directory(&profile.0), None);
+    }
 
     #[test]
     fn formatted_report_export_records_only_a_published_file_on_its_saved_analysis() {

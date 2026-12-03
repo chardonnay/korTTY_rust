@@ -988,7 +988,7 @@ impl Profile {
         if self.uses_server_default_model() {
             return self.can_be_server_selected_chat_default()
                 && match role {
-                    Role::Text | Role::Coding | Role::Security => true,
+                    Role::Text | Role::Coding | Role::Security | Role::SnippetAnalysis => true,
                     Role::Agent => {
                         self.remote_protocol().is_none() || self.permits_reviewed_agent_https()
                     }
@@ -1005,7 +1005,11 @@ impl Profile {
         }
         self.remote_protocol().is_some()
             && match role {
-                Role::Text | Role::Coding | Role::Security | Role::Journal => true,
+                Role::Text
+                | Role::Coding
+                | Role::Security
+                | Role::Journal
+                | Role::SnippetAnalysis => true,
                 Role::Agent => self.allows_reviewed_agent_https(),
             }
     }

@@ -11,10 +11,13 @@ use super::{
     Reasoning, Vision, cli_profile,
 };
 use crate::ai_manager::{
-    CodeTextLanguage, JavaAgentShortcut, JavaAiProfileHint, JavaGeneralPreferences,
-    JavaJournalEvidence, JavaJournalPreferences, JavaJournalProfiles,
+    ChatTerminalActions, CodeTextLanguage, JavaAgentShortcut, JavaAiControls, JavaAiProfileHint,
+    JavaGeneralPreferences, JavaJournalEvidence, JavaJournalPreferences, JavaJournalProfiles,
 };
 use crate::local_ai::cli::{self, catalog::Provider};
+use crate::local_ai::runtime_package::online::policy::{
+    Backend as RuntimeBackend, Mode as RuntimeMode,
+};
 use crate::local_ai::web_search::{McpMode, McpSettings};
 use crate::local_ai::{self, PromptPreset, RemoteProtocol, Tokenizer, UsageBudget};
 use crate::session_journal::summary_plan::EvidenceLimits;
@@ -26,6 +29,8 @@ mod minimax;
 
 const MAX_XML_BYTES: usize = 4 * 1024 * 1024;
 const MAX_XML_NODES: u32 = 65_536;
+const LEGACY_AI_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
+const LEGACY_AI_ID: &str = "legacy-default";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
@@ -159,11 +164,14 @@ impl From<JavaEmbeddedModel> for EmbeddedModelRecord {
 #[derive(Default)]
 pub(in crate::ai_manager) struct Report {
     pub(in crate::ai_manager) general_preferences: JavaGeneralPreferences,
+    pub(in crate::ai_manager) ai_controls: JavaAiControls,
+    pub(in crate::ai_manager) ai_controls_omitted: usize,
     pub(in crate::ai_manager) request_timeout_omitted: bool,
     pub(in crate::ai_manager) code_text_language_omitted: bool,
     pub(in crate::ai_manager) agent_triage_omitted: bool,
     pub(in crate::ai_manager) agent_always_offer_web_tools_omitted: bool,
     pub(in crate::ai_manager) agent_run_presentation_omitted: bool,
+    pub(in crate::ai_manager) agent_display_preferences_omitted: usize,
     pub(in crate::ai_manager) roles: crate::ai_manager::java_roles::Hints,
     pub(in crate::ai_manager) roles_omitted: usize,
     pub(in crate::ai_manager) https_imported: usize,
@@ -197,6 +205,11 @@ pub(in crate::ai_manager) struct Report {
     pub(in crate::ai_manager) agent_confirmation_omitted: bool,
     pub(in crate::ai_manager) journal_semantic_search: Option<bool>,
     pub(in crate::ai_manager) journal_semantic_search_omitted: bool,
+    pub(in crate::ai_manager) runtime_preferences: crate::ai_manager::local::JavaRuntimePreferences,
+    pub(in crate::ai_manager) runtime_preferences_omitted: usize,
+    pub(in crate::ai_manager) hub_token_omitted: bool,
+    pub(in crate::ai_manager) model_preferences: crate::ai_manager::java_models::Preferences,
+    pub(in crate::ai_manager) model_preferences_omitted: usize,
 }
 
 fn document(bytes: &[u8]) -> io::Result<Document<'_>> {
@@ -259,8 +272,8 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
         .flat_map(|wrapper| wrapper.children())
         .filter(|node| named(*node, "profile"))
         .peekable();
-    let has_profiles = profiles.peek().is_some();
-    let first_id = profiles
+    let mut has_profiles = profiles.peek().is_some();
+    let mut first_id = profiles
         .peek()
         .and_then(|node| scalar(*node, "id").ok().flatten())
         .and_then(JavaProfileSource::parse_id);
@@ -323,6 +336,29 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
             .transpose()?;
         catalog.append_draft(profile)?;
     }
+    let legacy_key = scalar_text(root, "encryptedAiApiKey")
+        .map(|value| value.is_some_and(|key| !key.chars().all(java_whitespace)));
+    if legacy_key != Ok(false) {
+        report.keys_omitted += 1;
+    }
+    if !has_profiles {
+        match legacy_key.and_then(|key| read_legacy_profile(root, key)) {
+            Ok(Some(mut profile)) => {
+                if profile.is_loopback() {
+                    report.loopback_imported += 1;
+                } else {
+                    report.https_imported += 1;
+                }
+                profile.java_source = Some(JavaProfileSource::for_draft(LEGACY_AI_ID, &profile)?);
+                catalog.append_draft(profile)?;
+                has_profiles = true;
+                first_id = Some(LEGACY_AI_ID);
+                ids.insert(LEGACY_AI_ID);
+            }
+            Ok(None) => {}
+            Err(()) => report.omitted += 1,
+        }
+    }
     (report.roles, report.roles_omitted) =
         crate::ai_manager::java_roles::read(&catalog, |name| scalar(root, name));
     let selection = |element| -> io::Result<Option<&str>> {
@@ -349,6 +385,34 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
             .find(|source| source.id() == id)
             .cloned(),
     };
+    match scalar(root, "llamaRuntimeUpdatePolicy") {
+        Ok(Some("OFF")) => report.runtime_preferences.mode = Some(RuntimeMode::Off),
+        Ok(Some("NOTIFY")) => report.runtime_preferences.mode = Some(RuntimeMode::Notify),
+        Ok(Some("AUTOMATIC_STABLE")) => {
+            report.runtime_preferences.mode = Some(RuntimeMode::AutomaticStable)
+        }
+        Ok(None) => {}
+        _ => report.runtime_preferences_omitted += 1,
+    }
+    match scalar(root, "preferredLlamaRuntimeBackend") {
+        Ok(Some("AUTO")) => report.runtime_preferences.backend = Some(RuntimeBackend::Auto),
+        Ok(Some("CPU")) => report.runtime_preferences.backend = Some(RuntimeBackend::Cpu),
+        Ok(Some("METAL")) => report.runtime_preferences.backend = Some(RuntimeBackend::Metal),
+        Ok(Some("VULKAN")) => report.runtime_preferences.backend = Some(RuntimeBackend::Vulkan),
+        Ok(None) => {}
+        _ => report.runtime_preferences_omitted += 1,
+    }
+    report.hub_token_omitted = !matches!(
+        scalar(root, "encryptedHuggingFaceToken"),
+        Ok(None | Some(""))
+    );
+    for role in crate::ai_manager::java_models::Role::ALL {
+        match scalar(root, role.source_field()) {
+            Ok(None | Some("")) => {}
+            Ok(Some(id)) if report.model_preferences.set_source(role, id) => {}
+            _ => report.model_preferences_omitted += 1,
+        }
+    }
     match scalar(root, "aiMemoryMaxTokens").and_then(|value| {
         value
             .map(|value| value.parse::<i32>().map_err(|_| ()))
@@ -439,6 +503,31 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
         Ok(shortcut) => report.agent_shortcut = shortcut,
         Err(()) => report.agent_shortcut_omitted = true,
     }
+    for (field, preference) in [
+        (
+            "aiFeaturesEnabled",
+            &mut report.ai_controls.features_enabled,
+        ),
+        (
+            "aiConfirmBeforeSend",
+            &mut report.ai_controls.confirm_before_send,
+        ),
+    ] {
+        match scalar(root, field) {
+            Ok(None) => {}
+            Ok(Some("true" | "1")) => *preference = Some(true),
+            Ok(Some("false" | "0")) => *preference = Some(false),
+            Ok(Some(_)) | Err(()) => report.ai_controls_omitted += 1,
+        }
+    }
+    match scalar(root, "aiChatTerminalActions").and_then(|value| {
+        value
+            .map(|id| ChatTerminalActions::from_id(id).ok_or(()))
+            .transpose()
+    }) {
+        Ok(actions) => report.ai_controls.chat_terminal_actions = actions,
+        Err(()) => report.ai_controls_omitted += 1,
+    }
     match scalar(root, "aiRequestTimeoutMinutes").and_then(|value| {
         value
             .map(|text| text.parse::<u16>().map_err(|_| ()))
@@ -495,6 +584,27 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
     }) {
         Ok(target) => report.general_preferences.agent_run_presentation = target,
         Err(()) => report.agent_run_presentation_omitted = true,
+    }
+    for (field, preference) in [
+        (
+            "terminalAgentShowDebugMessages",
+            &mut report.general_preferences.agent_debug_messages,
+        ),
+        (
+            "terminalAgentShowRuntimeMessages",
+            &mut report.general_preferences.agent_runtime_messages,
+        ),
+        (
+            "terminalAgentShowRunDialog",
+            &mut report.general_preferences.show_agent_setup,
+        ),
+    ] {
+        match scalar(root, field) {
+            Ok(None) => {}
+            Ok(Some("true" | "1")) => *preference = Some(true),
+            Ok(Some("false" | "0")) => *preference = Some(false),
+            Ok(Some(_)) | Err(()) => report.agent_display_preferences_omitted += 1,
+        }
     }
     report.journal_profiles = JavaJournalProfiles {
         preferences: match journal_preferences(root) {
@@ -910,9 +1020,57 @@ fn read_http_profile(node: Node<'_, '_>, profile: &mut Profile) -> Result<(), ()
     let endpoint = scalar(node, "apiUrl")?.ok_or(())?;
     let internet = scalar(node, "internetAccessMode")?;
     let model = scalar_text(node, "model")?.unwrap_or_default();
+    read_http_destination(
+        profile,
+        endpoint,
+        model,
+        scalar(node, "modelSelectionMode")?,
+        internet,
+    )?;
+    profile.vision = match scalar(node, "visionSupport")? {
+        None | Some("AUTO") => Vision::Auto,
+        Some("ENABLED") => Vision::Enabled,
+        Some("DISABLED") => Vision::Disabled,
+        _ => return Err(()),
+    };
+    profile.reasoning = read_reasoning(node)?;
+    profile.max_output_tokens = number(node, "maxOutputTokens")?;
+    Ok(())
+}
+
+fn read_legacy_profile(
+    root: Node<'_, '_>,
+    encrypted_key_present: bool,
+) -> Result<Option<Profile>, ()> {
+    let endpoint = scalar_text(root, "aiApiUrl")?.unwrap_or(LEGACY_AI_ENDPOINT);
+    let model = scalar_text(root, "aiModel")?.unwrap_or_default();
+    if (endpoint.chars().all(java_whitespace) || trim_java(endpoint) == LEGACY_AI_ENDPOINT)
+        && model.chars().all(java_whitespace)
+        && !encrypted_key_present
+    {
+        return Ok(None);
+    }
+    // Java initializes this HTTP profile only when the explicit profile list is empty.
+    let mut profile = Profile {
+        name: "Default".into(),
+        restore_review: true,
+        prompt_preset: Some(PromptPreset::Auto),
+        ..Profile::default()
+    };
+    read_http_destination(&mut profile, endpoint.trim(), model, None, None)?;
+    profile.is_java_draft().then_some(Some(profile)).ok_or(())
+}
+
+fn read_http_destination(
+    profile: &mut Profile,
+    endpoint: &str,
+    model: &str,
+    selection: Option<&str>,
+    internet: Option<&str>,
+) -> Result<(), ()> {
     let model_is_blank = model.chars().all(java_whitespace);
     let inferred_mode = if model_is_blank { "AUTO" } else { "MANUAL" };
-    let selection = scalar(node, "modelSelectionMode")?.unwrap_or(inferred_mode);
+    let selection = selection.unwrap_or(inferred_mode);
     let messages = if java_selects_messages(endpoint) {
         Some(java_anthropic_destination(endpoint, selection).ok_or(())?)
     } else {
@@ -963,14 +1121,6 @@ fn read_http_profile(node: Node<'_, '_>, profile: &mut Profile) -> Result<(), ()
         }
         _ => return Err(()),
     }
-    profile.vision = match scalar(node, "visionSupport")? {
-        None | Some("AUTO") => Vision::Auto,
-        Some("ENABLED") => Vision::Enabled,
-        Some("DISABLED") => Vision::Disabled,
-        _ => return Err(()),
-    };
-    profile.reasoning = read_reasoning(node)?;
-    profile.max_output_tokens = number(node, "maxOutputTokens")?;
     Ok(())
 }
 
@@ -1743,6 +1893,76 @@ mod tests {
             assert_eq!((report.web_hints, report.web_hints_omitted), (4, 3));
             assert!(catalog.profiles[4].java_web_hint.is_none());
             assert_eq!(catalog.profiles[4].java_source.as_ref(), original);
+        }
+    }
+
+    #[test]
+    fn legacy_ai_backup_matches_java_normalization_and_keeps_named_profiles_authoritative() {
+        let legacy =
+            br#"<globalSettings><aiApiUrl> https://gateway.example.test/custom/chat </aiApiUrl>
+            <aiModel>example-model</aiModel><encryptedAiApiKey>fixture</encryptedAiApiKey>
+            <aiProfiles/></globalSettings>"#;
+        let normalized = br#"<globalSettings><aiProfiles><profile>
+            <id>legacy-default</id><name>Default</name>
+            <apiUrl>https://gateway.example.test/custom/chat</apiUrl><model>example-model</model>
+            <encryptedApiKey>fixture</encryptedApiKey>
+        </profile></aiProfiles></globalSettings>"#;
+        let (legacy, report) = decode(legacy).unwrap();
+        let (normalized, _) = decode(normalized).unwrap();
+        assert!(legacy.profiles == normalized.profiles);
+        assert_eq!(
+            (report.https_imported, report.omitted, report.keys_omitted),
+            (1, 0, 1)
+        );
+        let journal = report.journal_profiles.recording.unwrap();
+        assert_eq!(journal.id(), LEGACY_AI_ID);
+        assert_eq!(journal.source(), legacy.profiles[0].java_source.as_ref());
+
+        let xml = br#"<globalSettings><aiApiUrl>https://legacy.example.test/v1</aiApiUrl>
+            <aiModel>legacy-model</aiModel><aiProfiles><profile><id>current</id><name>Current</name>
+            <apiUrl>http://unsupported.example.test/v1</apiUrl><model>unsupported</model>
+            </profile></aiProfiles></globalSettings>"#;
+        let (catalog, report) = decode(xml).unwrap();
+        assert!(catalog.profiles.is_empty());
+        assert_eq!(report.omitted, 1);
+    }
+
+    #[test]
+    fn legacy_ai_backup_applies_java_defaults_and_reports_unsupported_entries() {
+        let (catalog, report) =
+            decode(br#"<globalSettings><aiModel>fixture</aiModel></globalSettings>"#).unwrap();
+        assert_eq!(catalog.profiles[0].endpoint, LEGACY_AI_ENDPOINT);
+        assert_eq!(report.https_imported, 1);
+        let (catalog, report) = decode(
+            br#"<globalSettings><aiApiUrl>http://127.0.0.1:1234/v1</aiApiUrl></globalSettings>"#,
+        )
+        .unwrap();
+        assert_eq!(catalog.profiles[0].model_mode, ModelMode::Auto);
+        assert_eq!(report.loopback_imported, 1);
+
+        for (fields, omitted, keys_omitted) in [
+            (
+                "<aiApiUrl>https://api.openai.com/v1/chat/completions</aiApiUrl>",
+                0,
+                0,
+            ),
+            ("<encryptedAiApiKey> </encryptedAiApiKey>", 0, 0),
+            ("<encryptedAiApiKey>fixture</encryptedAiApiKey>", 1, 1),
+            (
+                "<aiApiUrl>http://unsafe.example.test/v1</aiApiUrl><aiModel>fixture</aiModel>",
+                1,
+                0,
+            ),
+            ("<aiModel>one</aiModel><aiModel>two</aiModel>", 1, 0),
+        ] {
+            let xml = format!("<globalSettings>{fields}</globalSettings>");
+            let (catalog, report) = decode(xml.as_bytes()).unwrap();
+            assert!(catalog.profiles.is_empty(), "{fields}");
+            assert_eq!(
+                (report.omitted, report.keys_omitted),
+                (omitted, keys_omitted),
+                "{fields}"
+            );
         }
     }
 

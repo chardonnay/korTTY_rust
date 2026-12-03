@@ -55,6 +55,21 @@ impl Language {
         self.properties().1
     }
 
+    pub(crate) fn from_java_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "BASH" => Self::Bash,
+            "PYTHON" => Self::Python,
+            "PERL" => Self::Perl,
+            "RUBY" => Self::Ruby,
+            "POWERSHELL" => Self::PowerShell,
+            "WINDOWS_CMD" => Self::WindowsCmd,
+            "APPLESCRIPT" => Self::AppleScript,
+            "JAVASCRIPT" => Self::JavaScript,
+            "GROOVY" => Self::Groovy,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn available(mix: &Inspection) -> Vec<Self> {
         if !mix.mixed() {
             return Vec::new();

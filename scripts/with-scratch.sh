@@ -34,13 +34,12 @@ cleanup() {
 
 # Keep the caller's working directory and isolate the command's temp files.
 main() {
-  local zsh_tests=false
-  if [[ "${1:-}" == --zsh-tests ]]; then
-    zsh_tests=true
-    shift
-  fi
+  local test_mode=
+  case "${1:-}" in
+    --zsh-tests|--xdg-tests) test_mode="$1"; shift ;;
+  esac
   if (( $# == 0 )); then
-    printf 'Usage: %s [--zsh-tests] command [argument ...]\n' "$0" >&2
+    printf 'Usage: %s [--zsh-tests|--xdg-tests] command [argument ...]\n' "$0" >&2
     return 2
   fi
 
@@ -57,7 +56,7 @@ main() {
   export TMP="${scratch_dir}"
   export TEMP="${scratch_dir}"
 
-  if [[ "${zsh_tests}" == true ]]; then
+  if [[ "${test_mode}" == --zsh-tests ]]; then
     if [[ ! -x /bin/zsh ]]; then
       printf 'zsh tests require /bin/zsh\n' >&2
       return 1
@@ -69,6 +68,14 @@ main() {
     mkdir -m 700 -- "${ZDOTDIR}" "${KORTTY_TEST_PROFILE_ROOT}"
     # macOS zsh otherwise shares one history lock across concurrent test PTYs.
     printf '%s\n' 'unset HISTFILE' 'SAVEHIST=0' > "${ZDOTDIR}/.zshrc"
+  elif [[ "${test_mode}" == --xdg-tests ]]; then
+    export XDG_CONFIG_HOME="${scratch_dir}/config"
+    export XDG_CACHE_HOME="${scratch_dir}/cache"
+    export XDG_DATA_HOME="${scratch_dir}/data"
+    export XDG_STATE_HOME="${scratch_dir}/state"
+    export HISTFILE="${scratch_dir}/history"
+    mkdir -m 700 -- "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}" \
+      "${XDG_DATA_HOME}" "${XDG_STATE_HOME}"
   fi
 
   # Bash job control creates a separate process group for the owned command.

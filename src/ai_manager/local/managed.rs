@@ -471,7 +471,7 @@ impl Models {
         self.selected_ids.contains(&choice.model.id) || self.selected.as_ref() == Some(choice)
     }
 
-    fn selected_models(&self) -> impl Iterator<Item = &Model> {
+    pub(super) fn selected_models(&self) -> impl Iterator<Item = &Model> {
         self.choices
             .iter()
             .filter(|choice| self.is_selected(choice))
@@ -2104,6 +2104,131 @@ mod tests {
 
     fn loaded(models: Vec<Model>, root: &Path) -> ManagerMessage {
         loaded_with_mlx(models, None, root)
+    }
+
+    #[test]
+    fn java_model_preferences_bind_reviewed_local_models_and_reject_stale_targets() {
+        use super::super::PolicyEmbeddings;
+        use crate::ai_manager::{backup, java_models::Role};
+
+        let profile = crate::snippets::tests::Profile::new();
+        let root = profile.0.canonicalize().unwrap();
+        let gguf = root.join("fixture.gguf");
+        std::fs::write(&gguf, managed_models::test_fixture(4096, 0)).unwrap();
+        let registry = managed_models::Registry::new(root.clone());
+        let cancelled = AtomicBool::new(false);
+        let chat = registry.import(&gguf, Purpose::Chat, &cancelled).unwrap();
+        let embedding = registry
+            .import(&gguf, Purpose::Embedding, &cancelled)
+            .unwrap();
+        let (bytes, _) = backup::portable_java_profiles(
+            br#"<globalSettings>
+            <defaultLocalModelId>shared-java-id</defaultLocalModelId>
+            <ragEmbeddingModelId>java-embedding-id</ragEmbeddingModelId>
+        </globalSettings>"#,
+        )
+        .unwrap();
+        let bytes = backup::portable_java_model_hints(
+            Some(&bytes), java_models::Kind::Gguf,
+            br#"<llamaModels><schemaVersion>1</schemaVersion>
+                <model><id>shared-java-id</id><displayName>Chat</displayName><purpose>CHAT</purpose></model>
+                <model><id>java-embedding-id</id><displayName>Embedding</displayName><purpose>EMBEDDING</purpose></model>
+            </llamaModels>"#,
+        ).unwrap().bytes.unwrap();
+        let bytes = backup::portable_java_model_hints(
+            Some(&bytes),
+            java_models::Kind::Mlx,
+            br#"{"schemaVersion":1,"models":[{"id":"shared-java-id","displayName":"MLX chat"}]}"#,
+        )
+        .unwrap()
+        .bytes
+        .unwrap();
+        let initial = Configuration::decode(&bytes).unwrap();
+        initial
+            .save_against(&root, &Configuration::default())
+            .unwrap();
+        let source = initial.java_model_preferences.clone();
+        let baseline = std::fs::read(root.join(FILE_NAME)).unwrap();
+        let mut manager = Manager::new(Arc::new(initial), root.clone(), Vec::new(), true, None);
+        manager.page = Page::LocalModels;
+        let _ = manager.update(loaded(vec![chat.clone(), embedding.clone()], &root));
+        manager.local.policy_embeddings = Some(PolicyEmbeddings {
+            user_allowed: true,
+            ..PolicyEmbeddings::default()
+        });
+        let candidate = |manager: &Manager, role| {
+            manager
+                .local
+                .java_model_review(role, &source, &manager.local_state)
+        };
+        let select = |manager: &mut Manager, model: &Model| {
+            let _ = manager.update(ManagerMessage::Local(Managed(Message::SelectInstalled(
+                ModelId::Gguf(model.id.clone()),
+                Some(iced::keyboard::Modifiers::empty()),
+            ))));
+        };
+        let finish = |manager: &mut Manager, message| {
+            let mut events = iced_runtime::task::into_stream(manager.update(message)).unwrap();
+            let Some(iced_runtime::Action::Output(event)) = block_on(events.next()) else {
+                panic!("expected a model preference result");
+            };
+            event
+        };
+
+        assert!(candidate(&manager, Role::Default).is_none());
+        select(&mut manager, &chat);
+        assert!(candidate(&manager, Role::Embedding).is_none());
+        let default = candidate(&manager, Role::Default).unwrap();
+        select(&mut manager, &embedding);
+        let _ = manager.update(ManagerMessage::Local(LocalMessage::AdoptJavaModel(default)));
+        assert_eq!(preference::load(&root).unwrap(), SavedDefault::Missing);
+        assert!(candidate(&manager, Role::Default).is_none());
+
+        select(&mut manager, &chat);
+        let default = candidate(&manager, Role::Default).unwrap();
+        let event = finish(
+            &mut manager,
+            ManagerMessage::Local(LocalMessage::AdoptJavaModel(default)),
+        );
+        assert!(
+            matches!(event, ManagerMessage::ManagedDefaultSaved(Ok(Some(ModelId::Gguf(ref id)))) if *id == chat.id)
+        );
+        let _ = manager.update(event);
+        assert_eq!(std::fs::read(root.join(FILE_NAME)).unwrap(), baseline);
+
+        select(&mut manager, &embedding);
+        let review = candidate(&manager, Role::Embedding).unwrap();
+        let _ = manager.update(ManagerMessage::Local(LocalMessage::AdoptJavaModel(review)));
+        assert_eq!(
+            manager.local_state.managed_embedding.as_deref(),
+            Some(embedding.id.as_str())
+        );
+        assert_eq!(std::fs::read(root.join(FILE_NAME)).unwrap(), baseline);
+        let mut edited = embedding.clone();
+        edited.name = "Changed local model".into();
+        let edited = registry.configure(edited).unwrap();
+        let event = finish(&mut manager, ManagerMessage::Save);
+        assert!(matches!(event, ManagerMessage::Saved(Err(_))));
+        let _ = manager.update(event);
+        assert_eq!(std::fs::read(root.join(FILE_NAME)).unwrap(), baseline);
+
+        let _ = manager.update(loaded(vec![chat, edited.clone()], &root));
+        select(&mut manager, &edited);
+        let _ = manager.update(ManagerMessage::Local(LocalMessage::EmbeddingSource(
+            super::super::EmbeddingScope::Default,
+            None,
+        )));
+        let review = candidate(&manager, Role::Embedding).unwrap();
+        let _ = manager.update(ManagerMessage::Local(LocalMessage::AdoptJavaModel(review)));
+        let event = finish(&mut manager, ManagerMessage::Save);
+        assert!(matches!(event, ManagerMessage::Saved(Ok(_))));
+        let _ = manager.update(event);
+        let saved = Configuration::load_from(&root).unwrap();
+        assert_eq!(
+            saved.local.managed_embedding.as_deref(),
+            Some(edited.id.as_str())
+        );
+        assert_eq!(saved.java_model_preferences, source);
     }
 
     fn loaded_with_mlx(

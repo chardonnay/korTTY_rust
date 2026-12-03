@@ -10,6 +10,8 @@ const LIGHT_RULE: Color = Color::from_rgb8(208, 215, 222);
 pub(super) const PREVIOUS_SECTION: &str = "settings-previous-section";
 pub(super) const NEXT_SECTION: &str = "settings-next-section";
 pub(super) const GUIDE: &str = "settings-guide";
+pub(super) const PREVIOUS_ARROW: &str = "◂";
+pub(super) const NEXT_ARROW: &str = "▸";
 
 pub(super) fn header<'a>() -> Element<'a, Desktop> {
     let label = container(
@@ -41,11 +43,7 @@ pub(super) fn divider<'a>() -> rule::Rule<'a> {
 }
 
 pub(super) fn revealed_setting(theme: &Theme) -> container::Style {
-    if dialog_design::is_primer_light(theme) {
-        container::Style::default().background(theme.palette().primary.scale_alpha(0.10))
-    } else {
-        container::secondary(theme)
-    }
+    container::Style::default().background(theme.palette().primary.scale_alpha(0.10))
 }
 
 pub(super) fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
@@ -104,7 +102,7 @@ pub(super) fn navigation(id: window::Id, section: Section) -> Element<'static, D
     };
     let section_step = row![
         arrow(
-            "◀",
+            PREVIOUS_ARROW,
             "Previous section",
             PREVIOUS_SECTION,
             action_at(index.checked_sub(1))
@@ -119,7 +117,7 @@ pub(super) fn navigation(id: window::Id, section: Section) -> Element<'static, D
         .size(12)
         .wrapping(text::Wrapping::None),
         arrow(
-            "▶",
+            NEXT_ARROW,
             "Next section",
             NEXT_SECTION,
             action_at(Some(index + 1))

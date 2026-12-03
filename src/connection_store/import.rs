@@ -311,8 +311,9 @@ impl Preview {
         local: Option<&[u8]>,
         incoming: &[u8],
         highlight_sets: &std::collections::BTreeMap<String, String>,
+        agent_design_ids: &std::collections::BTreeMap<String, String>,
     ) -> io::Result<Option<Vec<u8>>> {
-        options::merge_java_backup(local, incoming, highlight_sets)
+        options::merge_java_backup(local, incoming, highlight_sets, agent_design_ids)
     }
 
     #[cfg(test)]

@@ -93,7 +93,8 @@ impl Workspace {
             .then_some(source)
             .or_else(|| self.windows.keys().copied().next())
             .unwrap_or(source);
-        self.install_snippet_surface(owner, snippets, false).1
+        self.install_snippet_surface_in(owner, snippets, Some(super::DialogKind::SnippetEditor))
+            .1
     }
 }
 

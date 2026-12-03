@@ -1,6 +1,8 @@
 //! Local model discovery, profile roles and knowledge-store configuration.
 
 pub(super) mod huggingface;
+pub(super) mod java_selection;
+pub(super) use java_selection::Review as JavaModelReview;
 mod knowledge;
 mod knowledge_backend;
 mod knowledge_inventory;
@@ -139,10 +141,36 @@ pub(super) enum Page<'a> {
     Models {
         tokens: Vec<CredentialChoice>,
         hints: &'a Hints,
+        preferences: &'a java_models::Preferences,
         setup_available: bool,
     },
     Knowledge(&'a java_knowledge::Hints, &'a Hints),
-    Preferences(LocalSection, Vec<CredentialChoice>),
+    Preferences(LocalSection, Vec<CredentialChoice>, JavaRuntimePreferences),
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct JavaRuntimePreferences {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) mode: Option<runtime_policy::Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) backend: Option<runtime_policy::Backend>,
+}
+
+impl JavaRuntimePreferences {
+    pub(super) fn is_empty(&self) -> bool {
+        self.mode.is_none() && self.backend.is_none()
+    }
+
+    pub(super) fn merge(&mut self, incoming: Self) -> bool {
+        let merged = Self {
+            mode: self.mode.or(incoming.mode),
+            backend: self.backend.or(incoming.backend),
+        };
+        let changed = *self != merged;
+        *self = merged;
+        changed
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,15 +180,17 @@ pub(crate) enum Role {
     Agent,
     Journal,
     Security,
+    SnippetAnalysis,
 }
 
 impl Role {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Text,
         Self::Coding,
         Self::Agent,
         Self::Journal,
         Self::Security,
+        Self::SnippetAnalysis,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -170,6 +200,7 @@ impl Role {
             Self::Agent => "Terminal agent profile",
             Self::Journal => "Session journal profile",
             Self::Security => "Snippet security profile",
+            Self::SnippetAnalysis => "Snippet analysis fallback profile",
         }
     }
 }
@@ -180,6 +211,8 @@ pub(super) struct State {
     roles: [Option<ProfileRef>; 4],
     #[serde(skip_serializing_if = "Option::is_none")]
     security_profile: Option<ProfileRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    snippet_analysis_profile: Option<ProfileRef>,
     endpoint: String,
     embedding: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,6 +229,7 @@ impl Default for State {
         Self {
             roles: [const { None }; 4],
             security_profile: None,
+            snippet_analysis_profile: None,
             endpoint: local_ai::DEFAULT_ENDPOINT.into(),
             embedding: String::new(),
             managed_embedding: None,
@@ -215,10 +249,10 @@ impl State {
     }
 
     pub(super) fn set_profile(&mut self, role: Role, reference: Option<ProfileRef>) {
-        if role == Role::Security {
-            self.security_profile = reference;
-        } else {
-            self.roles[role as usize] = reference;
+        match role {
+            Role::Security => self.security_profile = reference,
+            Role::SnippetAnalysis => self.snippet_analysis_profile = reference,
+            _ => self.roles[role as usize] = reference,
         }
     }
 
@@ -242,10 +276,10 @@ impl State {
     }
 
     pub(super) fn profile(&self, role: Role) -> Option<&ProfileRef> {
-        if role == Role::Security {
-            self.security_profile.as_ref()
-        } else {
-            self.roles[role as usize].as_ref()
+        match role {
+            Role::Security => self.security_profile.as_ref(),
+            Role::SnippetAnalysis => self.snippet_analysis_profile.as_ref(),
+            _ => self.roles[role as usize].as_ref(),
         }
     }
 
@@ -262,11 +296,10 @@ impl State {
     }
 
     pub(super) fn retain_profiles(&mut self, has_profile: impl Fn(&ProfileRef) -> bool) {
-        for role in self
-            .roles
-            .iter_mut()
-            .chain(std::iter::once(&mut self.security_profile))
-        {
+        for role in self.roles.iter_mut().chain([
+            &mut self.security_profile,
+            &mut self.snippet_analysis_profile,
+        ]) {
             if role
                 .as_ref()
                 .is_some_and(|reference| !has_profile(reference))
@@ -331,7 +364,7 @@ impl State {
             let bound = match role {
                 Role::Text => store.text_profile.as_ref(),
                 Role::Coding => store.coding_profile.as_ref(),
-                Role::Agent | Role::Journal | Role::Security => None,
+                Role::Agent | Role::Journal | Role::Security | Role::SnippetAnalysis => None,
             };
             bound.and_then(resolve) == Some(id)
         })
@@ -598,6 +631,7 @@ pub(super) struct Dialog {
     automatic_status: BTreeMap<String, knowledge_sync::Status>,
     active_automatic_sources: Option<(String, Arc<knowledge_sync::SourceReport>)>,
     runtime_update_status: Option<String>,
+    java_embedding_review: Option<JavaModelReview>,
     confirm_remove: bool,
     consent: bool,
     consent_policy_model: Option<[u8; 32]>,
@@ -762,6 +796,7 @@ pub(crate) enum Message {
     ManagedFilesPicked(Arc<()>, Option<Vec<PathBuf>>),
     Mlx(mlx::Action),
     ReviewJavaModel(java_models::Kind, String),
+    AdoptJavaModel(JavaModelReview),
     ReviewJavaKnowledgeStore(String),
     ReviewJavaKnowledgeSource(String, String),
     CancelJavaKnowledgeStore,
@@ -1681,6 +1716,7 @@ impl Dialog {
     }
 
     pub(super) fn mark_saved(&mut self) {
+        self.java_embedding_review = None;
         self.drafts.clear();
     }
 
@@ -1815,7 +1851,9 @@ impl Dialog {
                 state.runtime_update.mode = mode;
             }
             Message::RuntimeUpdateBackend(backend)
-                if self.runtime_downloads_allowed && self.request.is_none() =>
+                if self.runtime_downloads_allowed
+                    && self.request.is_none()
+                    && runtime_policy::Backend::choices().contains(&backend) =>
             {
                 state.runtime_update.backend = backend;
             }
@@ -2028,7 +2066,10 @@ impl Dialog {
                     && id.as_deref().is_none_or(|id| self.embedding_available(id)) =>
             {
                 match scope {
-                    EmbeddingScope::Default => state.managed_embedding = id,
+                    EmbeddingScope::Default => {
+                        self.java_embedding_review = None;
+                        state.managed_embedding = id;
+                    }
                     EmbeddingScope::Store => {
                         let defaults = state.default_embedding();
                         let Some(store) =
@@ -2181,7 +2222,7 @@ impl Dialog {
                     match role {
                         Role::Text => store.text_profile = binding,
                         Role::Coding => store.coding_profile = binding,
-                        Role::Agent | Role::Journal | Role::Security => {}
+                        Role::Agent | Role::Journal | Role::Security | Role::SnippetAnalysis => {}
                     }
                 }
             }
@@ -4225,7 +4266,7 @@ impl Dialog {
         }
         let shows_embedding = matches!(
             page,
-            Page::Knowledge(..) | Page::Preferences(LocalSection::Runtime, _)
+            Page::Knowledge(..) | Page::Preferences(LocalSection::Runtime, ..)
         );
         let inventory_status: Option<Element<'_, Message>> = if !shows_embedding {
             None
@@ -4266,6 +4307,7 @@ impl Dialog {
             Page::Models {
                 tokens,
                 hints,
+                preferences,
                 setup_available,
             } => container(
                 scrollable(self.models_view(
@@ -4273,7 +4315,7 @@ impl Dialog {
                     can_edit,
                     can_request,
                     tokens,
-                    (hints, setup_available),
+                    (hints, preferences, setup_available),
                     reveal,
                 ))
                 .id(reveal.viewport.clone())
@@ -4302,11 +4344,12 @@ impl Dialog {
             .id(reveal.content_scope.clone())
             .height(Length::Fill)
             .into(),
-            Page::Preferences(section, tokens) => match section {
+            Page::Preferences(section, tokens, imported_runtime) => match section {
                 LocalSection::Roles => profile_roles(state, profiles, can_edit, reveal),
                 LocalSection::Runtime => column![
                     runtime_preferences(
                         state.runtime_update,
+                        imported_runtime,
                         can_edit,
                         self.runtime_downloads_allowed,
                         self.runtime_update_status.as_deref(),
@@ -4354,7 +4397,7 @@ impl Dialog {
         can_edit: bool,
         can_request: bool,
         hub_tokens: Vec<CredentialChoice>,
-        (hints, setup_available): (&'a Hints, bool),
+        (hints, preferences, setup_available): (&'a Hints, &'a java_models::Preferences, bool),
         reveal: &Reveal,
     ) -> Element<'a, Message> {
         use super::search::{Control::*, Setting};
@@ -4471,6 +4514,7 @@ impl Dialog {
                 reveal,
             ),
             self.java_models_view(hints, can_request, reveal),
+            self.java_model_preferences_view(preferences, state, can_request),
             self.online.view(
                 can_request && self.runtime_downloads_allowed && self.runtime_removal.is_none(),
                 can_edit,
@@ -5577,6 +5621,7 @@ fn embedding_preference(
 
 fn runtime_preferences(
     settings: runtime_policy::Settings,
+    imported: JavaRuntimePreferences,
     editable: bool,
     runtime_downloads_allowed: bool,
     status: Option<&str>,
@@ -5601,9 +5646,10 @@ fn runtime_preferences(
     } else {
         text(settings.mode.to_string()).into()
     };
+    let backends = runtime_policy::Backend::choices();
     let backend: Element<_> = if can_edit {
         pick_list(
-            runtime_policy::Backend::choices(),
+            backends,
             Some(settings.backend),
             Message::RuntimeUpdateBackend,
         )
@@ -5615,15 +5661,41 @@ fn runtime_preferences(
     } else {
         text(settings.backend.to_string()).into()
     };
+    let imported_choice = |label: String, message: Option<Message>| {
+        dialog_design::keyboard_table::action(
+            button(text(label).size(13))
+                .style(button::secondary)
+                .on_press_maybe(message.clone())
+                .into(),
+            message,
+            true,
+        )
+    };
     column![
         reveal.wrap(
             Setting::LocalPreference(LocalPreference::RuntimeUpdatePolicy),
             preference_field("Runtime updates", mode),
         ),
+        imported.mode.filter(|mode| *mode != settings.mode).map(|mode| {
+            imported_choice(
+                format!("Use Java update policy ({mode})"),
+                can_edit.then_some(Message::RuntimeUpdateMode(mode)),
+            )
+        }),
         reveal.wrap(
             Setting::LocalPreference(LocalPreference::RuntimeBackend),
             preference_field("Preferred backend", backend),
         ),
+        imported.backend.filter(|backend| *backend != settings.backend).map(|backend| {
+            if !backends.contains(&backend) {
+                preference_hint(format!("Java backend {backend} is unavailable on this platform."))
+            } else {
+                imported_choice(
+                    format!("Use Java backend ({backend})"),
+                    can_edit.then_some(Message::RuntimeUpdateBackend(backend)),
+                )
+            }
+        }),
         preference_hint(if runtime_downloads_allowed {
             "Notify and Automatic Stable check for signed releases on startup and daily. Automatic Stable installs compatible packages when managed models are idle."
         } else {

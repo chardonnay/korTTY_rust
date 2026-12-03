@@ -395,6 +395,7 @@ pub enum Message {
     SnippetStructureTick,
     SnippetOverviewTick,
     SnippetComparison(window::Id, crate::snippet_window::compare::Message),
+    SnippetAssistDialog(window::Id, crate::snippet_window::ai_assist::Message),
     SnippetRun(window::Id, snippet_access::RunMessage),
     SnippetTransfer(window::Id, u64, crate::snippet_transfer::Event),
     SnippetAnalysis(window::Id, snippet_access::AnalysisEvent),
@@ -1216,6 +1217,9 @@ impl Workspace {
         if self.snippet_comparisons.contains_key(&id) {
             return crate::snippet_window::compare::TITLE.into();
         }
+        if let Some(title) = self.snippet_assist_dialog_title(id) {
+            return title.into();
+        }
         if let Some(title) = self.connection_editor_title(id) {
             return title.into();
         }
@@ -1632,6 +1636,7 @@ impl Workspace {
         self.revalidate_journal_summary();
         self.revalidate_remote_snippet_analysis();
         self.revalidate_remote_snippet_assistance();
+        let task = Task::batch([task, self.close_stale_snippet_assist_dialogs()]);
         self.revalidate_journal_questions();
         self.revalidate_manual_question();
         self.revalidate_automation_journals();
@@ -2010,6 +2015,7 @@ impl Workspace {
                 self.remove_coding_agent_alias_dialogs(id);
                 self.journal_summary_progress_closed(id);
                 self.ai_manager_child_closed(id);
+                self.forget_snippet_assist_dialog(id);
                 let scheduler_targets = self.scheduler_target_closed(id);
                 let placed = self.finish_placed_dialog_closed(id);
                 let manager = self.connection_window_closed(id).unwrap_or_else(Task::none);
@@ -2821,6 +2827,9 @@ impl Workspace {
             Message::SnippetOverviewTick => return self.poll_snippet_analysis_overviews(),
             Message::SnippetComparison(id, message) => {
                 return self.update_snippet_comparison(id, message);
+            }
+            Message::SnippetAssistDialog(id, message) => {
+                return self.update_snippet_assist_dialog(id, message);
             }
             Message::JobFinished(outcome, journals) => return self.job_finished(outcome, journals),
             Message::JobAgentResend(resend) => {
@@ -5076,6 +5085,9 @@ impl Workspace {
         if let Some(close) = self.close_snippet_comparison(id) {
             return close;
         }
+        if let Some(close) = self.close_snippet_assist_dialog(id) {
+            return close;
+        }
         if self.is_profile_tool(id) {
             return self.close_profile_tool(id, false);
         }
@@ -6172,6 +6184,7 @@ impl Workspace {
                     || self.shell_integration_title(id).is_some()
                     || self.is_snippet_window(id)
                     || self.snippet_comparisons.contains_key(&id)
+                    || self.snippet_assist_dialog_source(id).is_some()
                     || self.is_scheduler_window(id))
             {
                 return self.close_window(id);

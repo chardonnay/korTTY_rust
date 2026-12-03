@@ -2,7 +2,7 @@ use kortty_jobs::{DependencyMode, Job, JobGraph, SchedulerStore};
 
 use crate::job_executor::JobAuth;
 use crate::job_executor::remote::sync::preview_with_trust;
-use crate::scheduler_window::{Page, SudoMode, sync};
+use crate::scheduler_window::{Page, SudoMode, TestField, imported_transfer, sync};
 
 use super::*;
 
@@ -49,6 +49,255 @@ fn replacement_credentials(
         unreachable!();
     };
     *auth.unwrap()
+}
+
+#[test]
+#[ignore = "requires the isolated OpenSSH fixture and a tagged Java Scheduler backup"]
+fn openssh_imported_protected_folder_requires_fresh_review_after_cancellation_and_receiver_change()
+{
+    use crate::profile_backup::{ProfileLease, RestoreMode, inspect_java_password, queue_restore};
+
+    let (fixture_account, pins, trust) = replacement_fixture();
+    let root = crate::profile::root().unwrap();
+    assert_eq!(root, Path::new("/profiles/kortty"));
+    let path = root.join("jobs.json");
+    assert!(
+        !path.exists(),
+        "Expected a fresh isolated Scheduler profile"
+    );
+    let archive = Path::new("/fixture-input/tagged-scheduler.zip");
+    let password = Secret::new("scheduler-route-archive-fixture".into());
+    let preview = inspect_java_password(archive, &password)
+        .and_then(|preview| preview.prepare_java_restore_review())
+        .unwrap();
+    queue_restore(preview, RestoreMode::JavaAdditive, Default::default()).unwrap();
+    let _lease = ProfileLease::acquire(&root, || false).unwrap();
+
+    let imported = SchedulerStore::open(&path)
+        .unwrap()
+        .restore_with_actions::<SshCommand>()
+        .unwrap();
+    let [draft] = imported.graph().jobs() else {
+        panic!("Expected one imported transfer");
+    };
+    let id = draft.id().clone();
+    assert!(!draft.enabled());
+    assert!(matches!(
+        draft.action().imported_transfer.as_deref(),
+        Some(imported_transfer::Draft::StagedSftp(_))
+    ));
+    assert!(draft.action().require_executable().is_err());
+
+    let reference = draft.action().connection.as_ref().unwrap().clone();
+    let mut connections = Store::open(crate::profile::connections_path_at(&root)).unwrap();
+    let mut account = connections.get(reference.id).unwrap().clone();
+    assert_eq!(
+        account.login.endpoint.host,
+        fixture_account.login.endpoint.host
+    );
+    assert_eq!(
+        account.login.endpoint.port,
+        fixture_account.login.endpoint.port
+    );
+    assert_eq!(account.login.endpoint.username, "fixtureplain");
+    account.login.auth = fixture_account.login.auth;
+    connections.save(account.clone()).unwrap();
+    let credentials = || replacement_credentials(&reference, &account, SudoMode::Passwordless);
+
+    let local = root.join("native-payload");
+    let remote = Path::new("/fixtures/imported-receiver");
+    let retired = remote.with_extension("retired");
+    let pause = Path::new("/fixtures/.pause-imported-helper");
+    let waiting = Path::new("/fixtures/.imported-helper-waiting");
+    let seed = |directory: &Path, contents: &[u8]| {
+        fs::DirBuilder::new().mode(0o700).create(directory).unwrap();
+        fs::write(directory.join("report.txt"), contents).unwrap();
+    };
+    seed(&local, b"native source");
+    seed(remote, b"original receiver");
+
+    let open = || {
+        let mut runtime = SchedulerWindow::open(path.clone()).unwrap();
+        runtime.set_execution_allowed(true);
+        runtime.set_connections(Some(&connections));
+        let mut view = runtime.new_view();
+        runtime.update_view(&mut view, Message::Select(id.clone()));
+        runtime.update_view(&mut view, Message::Page(Page::Action));
+        (runtime, view)
+    };
+    let (mut runtime, mut view) = open();
+    assert!(
+        runtime
+            .update_view(&mut view, Message::Run(false))
+            .is_empty()
+    );
+    runtime.update_view(
+        &mut view,
+        Message::ImportedStagingSudo(SudoMode::Passwordless),
+    );
+    runtime.update_view(
+        &mut view,
+        Message::Edit(TestField::LocalFile, local.to_str().unwrap().into()),
+    );
+    runtime.update_view(
+        &mut view,
+        Message::AdoptImportedTransfer(imported_transfer::Mode::Staged(
+            imported_transfer::StagedDestination::ExistingFolder,
+        )),
+    );
+    runtime.update_view(&mut view, Message::Save);
+    drop(runtime);
+    let (mut runtime, mut view) = open();
+
+    let review = |runtime: &mut SchedulerWindow, view: &mut _, approve: bool| {
+        runtime.update_view(view, Message::Page(Page::Action));
+        let request = runtime.begin_sync_review(view).unwrap();
+        let ticket = request.ticket.clone();
+        let pinned = trust.clone();
+        let result = preview_with_trust(request, credentials(), move || Ok(pinned))
+            .recv_blocking()
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.pins, sync::fingerprints(&pins));
+        let [replacement] = result.preview.replacements.as_slice() else {
+            panic!("Expected one reviewed receiver file");
+        };
+        assert_eq!(replacement.target, "report.txt");
+        runtime.update_view(view, Message::SyncPreviewed(ticket, Ok(Arc::new(result))));
+        let review = view.transfer_review_id().unwrap();
+        runtime.update_view(view, Message::TransferReviewDecision(review, approve));
+        if approve {
+            runtime.update_view(view, Message::Enabled(true));
+            runtime.update_view(view, Message::Save);
+        }
+    };
+    let start = |runtime: &mut SchedulerWindow, view: &mut _| {
+        let request = runtime
+            .update_view(view, Message::Run(false))
+            .pop()
+            .unwrap();
+        let mut policy = ExecutionPolicy::unrestricted(true);
+        policy.sync = Some(runtime.sync_run_context(&request).unwrap());
+        (request, policy)
+    };
+    let execute = |request: &RunRequest<SshCommand>, policy: &ExecutionPolicy| {
+        run(
+            request,
+            None,
+            None,
+            policy,
+            Ok(Some(credentials())),
+            Ok(None),
+            || Ok(trust.clone()),
+        )
+    };
+
+    let (request, policy) = start(&mut runtime, &mut view);
+    let unapproved = execute(&request, &policy);
+    assert_eq!(
+        unapproved.outcome,
+        RunOutcome::Blocked,
+        "{:?}",
+        unapproved.detail
+    );
+    assert_eq!(
+        fs::read(remote.join("report.txt")).unwrap(),
+        b"original receiver"
+    );
+    assert!(
+        !fs::read_to_string("/profiles/sshd.log")
+            .unwrap()
+            .contains("Accepted publickey")
+    );
+    runtime.update_runtime(Message::Finished(unapproved));
+
+    review(&mut runtime, &mut view, true);
+    fs::write(pause, b"").unwrap();
+    let (request, policy) = start(&mut runtime, &mut view);
+    let interrupted_run = request.id;
+    let interrupted = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| execute(&request, &policy));
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !waiting.exists() && Instant::now() < deadline && !worker.is_finished() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let reached_helper = waiting.exists();
+        runtime.update_view(&mut view, Message::Page(Page::Journal));
+        runtime.update_view(&mut view, Message::CancelRun(request.id));
+        fs::remove_file(pause).unwrap();
+        assert!(reached_helper && request.cancellation.is_requested());
+        worker.join().unwrap()
+    });
+    assert_eq!(
+        interrupted.outcome,
+        RunOutcome::Cancelled,
+        "{:?}",
+        interrupted.detail
+    );
+    assert_eq!(
+        fs::read(remote.join("report.txt")).unwrap(),
+        b"original receiver"
+    );
+    runtime.update_runtime(Message::Finished(interrupted));
+    drop(runtime);
+
+    fs::rename(remote, &retired).unwrap();
+    seed(remote, b"replacement receiver");
+    let replacement_inode = fs::metadata(remote).unwrap().ino();
+    let (mut runtime, mut view) = open();
+    let (request, policy) = start(&mut runtime, &mut view);
+    let stale_run = request.id;
+    let stale = execute(&request, &policy);
+    assert_eq!(stale.outcome, RunOutcome::Blocked, "{:?}", stale.detail);
+    runtime.update_runtime(Message::Finished(stale));
+    review(&mut runtime, &mut view, false);
+    assert_eq!(
+        fs::read(remote.join("report.txt")).unwrap(),
+        b"replacement receiver"
+    );
+    review(&mut runtime, &mut view, true);
+    drop(runtime);
+
+    let (mut runtime, mut view) = open();
+    let (request, policy) = start(&mut runtime, &mut view);
+    let completed_run = request.id;
+    let completed = execute(&request, &policy);
+    assert_eq!(
+        completed.outcome,
+        RunOutcome::Success,
+        "{:?}",
+        completed.detail
+    );
+    runtime.update_runtime(Message::Finished(completed));
+    assert_eq!(fs::metadata(remote).unwrap().ino(), replacement_inode);
+    assert_eq!(
+        fs::read(remote.join("report.txt")).unwrap(),
+        b"native source"
+    );
+    assert_eq!(
+        fs::read(retired.join("report.txt")).unwrap(),
+        b"original receiver"
+    );
+    assert!(fs::read_dir(remote).unwrap().any(|entry| {
+        let path = entry.unwrap().path();
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(".kortty-")
+            && fs::read(path.join("original")).as_deref().ok() == Some(b"replacement receiver")
+    }));
+
+    drop(runtime);
+    let store = SchedulerStore::open(&path).unwrap();
+    for (run, outcome) in [
+        (interrupted_run, RunOutcome::Cancelled),
+        (stale_run, RunOutcome::Blocked),
+        (completed_run, RunOutcome::Success),
+    ] {
+        let record = store.journal_record(run).unwrap();
+        assert_eq!((&record.job, record.outcome), (&id, outcome));
+    }
+    println!("Imported job journal verified: cancelled, blocked, success");
 }
 
 #[test]
@@ -567,6 +816,206 @@ fn openssh_recurring_protected_folder_creates_then_merges_the_same_receiver() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires the isolated OpenSSH fixture with protected folder reply interruption"]
+fn openssh_recurring_protected_folder_requires_review_after_lost_publication_replies() {
+    let (mut account, pins, trust) = replacement_fixture();
+    let profile = Profile::new();
+    let mode = SudoMode::Passwordless;
+    account.id = 0;
+    account.login.endpoint.username = std::env::var("KORTTY_SSH_PRIVILEGED_PASSWORDLESS_USER")
+        .expect("the isolated passwordless account");
+    let mut connections = Store::open(crate::profile::connections_path_at(&profile.0)).unwrap();
+    account.id = connections.save(account.clone()).unwrap();
+    let reference = ConnectionRef::from(&account);
+    let credentials = || replacement_credentials(&reference, &account, mode);
+
+    let source = profile.0.join("folder");
+    let receiver = Path::new("/fixtures/uncertain-protected-folder");
+    for path in [source.as_path(), receiver] {
+        fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+    }
+    let target = receiver.join("report.txt");
+    let original = b"reviewed receiver bytes";
+    let replacement = b"first replacement bytes";
+    let confirmed = b"last confirmed bytes";
+    fs::write(&target, original).unwrap();
+    fs::write(receiver.join("untouched.txt"), b"receiver-only bytes").unwrap();
+    fs::write(source.join("report.txt"), replacement).unwrap();
+    let original_inode = fs::metadata(&target).unwrap().ino();
+
+    let jobs = profile.0.join("jobs.json");
+    let predecessor = JobId::new("prepare").unwrap();
+    let id = JobId::new("protected-folder").unwrap();
+    let prepare: SshCommand = serde_json::from_value(json!({
+        "connection": reference, "command": "true"
+    }))
+    .unwrap();
+    let transfer: SshCommand = serde_json::from_value(json!({
+        "connection": reference, "sudo": mode,
+        "remote": { "kind": "privileged_tree_upload", "direction": "upload",
+            "local": source, "remote": receiver, "replace_changed": true,
+            "standing": { "days": 2, "limits": {
+                "max_firings": 3, "max_actions": 8, "max_bytes": 1_048_576
+            }}
+        }
+    }))
+    .unwrap();
+    let graph = JobGraph::new(vec![
+        Job::new(predecessor.clone(), "Prepare", prepare).unwrap(),
+        Job::new(id.clone(), "Protected folder", transfer)
+            .unwrap()
+            .with_enabled(false)
+            .with_dependencies(DependencyMode::Chain, vec![predecessor.clone()], None),
+    ])
+    .unwrap();
+    SchedulerStore::open(&jobs)
+        .unwrap()
+        .commit_with_actions(&graph, &[], &[])
+        .unwrap();
+    let reopen = || {
+        let mut runtime = SchedulerWindow::open(jobs.clone()).unwrap();
+        runtime.set_execution_allowed(true);
+        runtime.set_connections(Some(&connections));
+        runtime
+    };
+    let review = |runtime: &mut SchedulerWindow| {
+        let mut view = runtime.new_view();
+        runtime.update_view(&mut view, Message::Select(id.clone()));
+        runtime.update_view(&mut view, Message::Page(Page::Action));
+        let request = runtime.begin_sync_review(&mut view).unwrap();
+        let ticket = request.ticket.clone();
+        let pinned = trust.clone();
+        let result = preview_with_trust(request, credentials(), move || Ok(pinned))
+            .recv_blocking()
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.pins, sync::fingerprints(&pins));
+        assert!(result.standing_roots.is_some());
+        let [replacement] = result.preview.replacements.as_slice() else {
+            panic!("Expected one proposed replacement");
+        };
+        assert_eq!(replacement.target, "report.txt");
+        runtime.update_view(
+            &mut view,
+            Message::SyncPreviewed(ticket, Ok(Arc::new(result))),
+        );
+        let review = view.transfer_review_id().unwrap();
+        runtime.update_view(&mut view, Message::TransferReviewDecision(review, true));
+        runtime.update_view(&mut view, Message::Enabled(true));
+        runtime.update_view(&mut view, Message::Save);
+    };
+    let fire = |runtime: &mut SchedulerWindow, approved| {
+        let mut view = runtime.new_view();
+        runtime.update_view(&mut view, Message::Select(predecessor.clone()));
+        let started = runtime
+            .update_view(&mut view, Message::Run(false))
+            .pop()
+            .unwrap();
+        let request = runtime
+            .update_runtime(Message::Finished(Completion::from_result(
+                started.id,
+                Ok(0),
+            )))
+            .pop()
+            .expect("the predecessor starts the protected folder transfer");
+        assert_eq!(
+            (&request.job, request.trigger),
+            (&id, RunTrigger::Dependency)
+        );
+        let mut policy = ExecutionPolicy::unrestricted(true);
+        policy.sync = runtime.sync_run_context(&request);
+        assert_eq!(policy.sync.is_some(), approved);
+        let completion = run(
+            &request,
+            None,
+            None,
+            &policy,
+            Ok(Some(credentials())),
+            Ok(None),
+            || Ok(trust.clone()),
+        );
+        let retained = (request.id, completion.outcome, completion.detail.clone());
+        runtime.update_runtime(Message::Finished(completion));
+        retained
+    };
+    let accepted_connections = || {
+        fs::read_to_string("/profiles/sshd.log")
+            .unwrap()
+            .matches("Accepted publickey")
+            .count()
+    };
+    let mut journal = Vec::new();
+    for (reply, expected) in [
+        ("quarantined", original.as_slice()),
+        ("applied", replacement.as_slice()),
+    ] {
+        let mut runtime = reopen();
+        review(&mut runtime);
+        let marker = Path::new("/fixtures").join(format!(".drop-{reply}-reply"));
+        let event = Path::new("/fixtures/.receipt-events").join(format!("{reply}.json"));
+        assert!(!event.exists());
+        fs::write(&marker, b"").unwrap();
+        let (run, outcome, detail) = fire(&mut runtime, true);
+        fs::remove_file(marker).unwrap();
+        assert!(matches!(outcome, RunOutcome::Failed { .. }), "{detail:?}");
+        assert!(
+            detail
+                .as_deref()
+                .unwrap()
+                .contains("may have been published"),
+            "{detail:?}"
+        );
+        let observed: serde_json::Value =
+            serde_json::from_slice(&fs::read(event).unwrap()).unwrap();
+        assert_eq!(observed["status"], reply);
+        assert_eq!(fs::read(&target).unwrap(), expected);
+        if reply == "quarantined" {
+            assert_eq!(fs::metadata(&target).unwrap().ino(), original_inode);
+        }
+        journal.push((run, outcome));
+        drop(runtime);
+
+        let mut reopened = reopen();
+        let before = accepted_connections();
+        let (run, outcome, detail) = fire(&mut reopened, false);
+        assert_eq!(outcome, RunOutcome::Blocked, "{detail:?}");
+        assert_eq!(accepted_connections(), before);
+        assert_eq!(fs::read(&target).unwrap(), expected);
+        journal.push((run, outcome));
+    }
+
+    fs::write(source.join("report.txt"), confirmed).unwrap();
+    let mut runtime = reopen();
+    review(&mut runtime);
+    let (run, outcome, detail) = fire(&mut runtime, true);
+    assert_eq!(outcome, RunOutcome::Success, "{detail:?}");
+    journal.push((run, outcome));
+    drop(runtime);
+
+    assert_eq!(fs::read(&target).unwrap(), confirmed);
+    assert_eq!(
+        fs::read(receiver.join("untouched.txt")).unwrap(),
+        b"receiver-only bytes"
+    );
+    let recovery = fs::read_dir(receiver)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter_map(|path| fs::read(path.join("original")).ok())
+        .collect::<Vec<_>>();
+    assert_eq!(recovery.len(), 2);
+    assert!(recovery.iter().any(|bytes| bytes.as_slice() == original));
+    assert!(recovery.iter().any(|bytes| bytes.as_slice() == replacement));
+    let store = SchedulerStore::open(&jobs).unwrap();
+    for (run, outcome) in journal {
+        let record = store.journal_record(run).unwrap();
+        assert_eq!((&record.job, record.outcome), (&id, outcome));
+    }
+    println!(
+        "Protected folder reply loss verified before and after publication; reopening required fresh review"
+    );
 }
 
 #[test]

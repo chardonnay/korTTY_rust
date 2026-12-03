@@ -18,6 +18,7 @@ mod msi;
 #[path = "../../src/native_executable.rs"]
 mod native_executable;
 mod target;
+mod windows_conpty;
 
 use target::{Platform, Target};
 
@@ -26,7 +27,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const USAGE: &str = "usage: kortty-package [--target <rust-target>] [--bin-dir <directory>]
                       [--output-dir <directory> | --stage-app <kortty.app>]
                       [--linux-zip] [--linux-deb] [--linux-rpm] [--linux-pacman] [--linux-flatpak]
-                      [--windows-msi]
+                      [--windows-msi] [--windows-conpty <.nupkg>]
        kortty-package --macos-dmg <kortty.app> [--target <apple-target>] [--output-dir <directory>]
 
 Run from the kortty workspace root.
@@ -39,6 +40,7 @@ Use --linux-flatpak on a matching Linux host with Flatpak and Freedesktop Platfo
 Pacman packages use numeric release versions and package name kortty. Switching from a
 newer-numbered Java kortty package requires explicitly installing the Rust package with pacman -U.
 Use --windows-msi on Windows with the WiX CLI and UI extension to add an installer and checksum.
+Use --windows-conpty with the pinned Microsoft redistributable for a Windows archive.
 The macOS --stage-app mode creates a signed local app bundle instead of an archive.
 Use --macos-dmg on macOS to create a read-only disk image and checksum from an existing
 signed bundle. The bundle must match the workspace version and requested architecture.
@@ -56,6 +58,7 @@ struct Options {
 struct ArchivePackages {
     linux: linux::Packages,
     windows_msi: bool,
+    windows_conpty: Option<PathBuf>,
 }
 
 enum Destination {
@@ -106,6 +109,9 @@ impl Options {
                 Some("--linux-pacman") if !packages.linux.pacman => packages.linux.pacman = true,
                 Some("--linux-flatpak") if !packages.linux.flatpak => packages.linux.flatpak = true,
                 Some("--windows-msi") if !packages.windows_msi => packages.windows_msi = true,
+                Some("--windows-conpty") if packages.windows_conpty.is_none() => {
+                    packages.windows_conpty = Some(PathBuf::from(args.next().ok_or_else(value)?));
+                }
                 _ => {
                     return Err(invalid(format!(
                         "unknown, repeated, or conflicting option {}",
@@ -119,7 +125,8 @@ impl Options {
             && (bin_dir.is_some()
                 || matches!(destination, Some(Destination::App(_)))
                 || packages.linux.selected()
-                || packages.windows_msi)
+                || packages.windows_msi
+                || packages.windows_conpty.is_some())
         {
             return Err(
                 invalid("--macos-dmg requires an existing app bundle and archive output").into(),
@@ -200,6 +207,12 @@ fn run() -> Result<()> {
             || !matches!(&options.destination, Destination::Archive(_)))
     {
         return Err(invalid("--windows-msi requires Windows archive output").into());
+    }
+    if options.packages.windows_conpty.is_some()
+        && (target.platform != Platform::Windows
+            || !matches!(&options.destination, Destination::Archive(_)))
+    {
+        return Err(invalid("--windows-conpty requires Windows archive output").into());
     }
     options.packages.linux.require_host(&triple)?;
     let version = version(&root)?;
@@ -307,7 +320,12 @@ fn package(
                 icons.join("kortty.png"),
             )?;
         }
-        Platform::Windows => copy_binaries(binaries, &payload)?,
+        Platform::Windows => {
+            copy_binaries(binaries, &payload)?;
+            if let Some(package) = &packages.windows_conpty {
+                windows_conpty::stage(package, &payload, triple)?;
+            }
+        }
         Platform::Macos => macos_bundle(root, &payload.join("kortty.app"), version, binaries)?,
     }
     copy_licenses(root, &payload)?;

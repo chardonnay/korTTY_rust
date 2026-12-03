@@ -17,6 +17,8 @@ use super::native_wire::{
 };
 use super::*;
 
+mod password_auth;
+
 #[cfg(unix)]
 const AUTO_RECONNECT_TEST: &str = "workspace::ssh_access::tests::native_transport_loss::openssh_transport_loss_reconnects_the_same_pane";
 #[cfg(unix)]
@@ -338,6 +340,40 @@ impl Relay {
     }
 }
 
+fn wait_for_transport_loss(session: &Session) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(session.frame().status, Status::SshTransportLost(_)) {
+        assert!(
+            Instant::now() < deadline,
+            "terminal did not report transport loss"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn saved_connection(login: SavedLogin, jump: Option<SavedLogin>) -> Connection {
+    Connection {
+        id: 0,
+        name: "Transport loss fixture".into(),
+        tag: String::new(),
+        login,
+        jump,
+        emulation: PROFILE.term_name().into(),
+        tunnels: Vec::new(),
+        incognito: false,
+        isolation: IsolationLevel::None,
+        inherit_isolation: true,
+        startup: Default::default(),
+        logging: Default::default(),
+        terminal_effect: None,
+        command_timestamps: None,
+        tab_color: None,
+        paste_warning: None,
+        window_geometry: None,
+        terminal: Default::default(),
+    }
+}
+
 fn exercise<F: FnOnce()>(
     root: &Path,
     mut target: PinnedLogin,
@@ -357,26 +393,7 @@ fn exercise<F: FnOnce()>(
         jump.trust();
     }
 
-    let mut connection = Connection {
-        id: 0,
-        name: "Transport loss fixture".into(),
-        tag: String::new(),
-        login: target.saved(),
-        jump: jump.as_ref().map(PinnedLogin::saved),
-        emulation: PROFILE.term_name().into(),
-        tunnels: Vec::new(),
-        incognito: false,
-        isolation: IsolationLevel::None,
-        inherit_isolation: true,
-        startup: Default::default(),
-        logging: Default::default(),
-        terminal_effect: None,
-        command_timestamps: None,
-        tab_color: None,
-        paste_warning: None,
-        window_geometry: None,
-        terminal: Default::default(),
-    };
+    let mut connection = saved_connection(target.saved(), jump.as_ref().map(PinnedLogin::saved));
 
     let mut workspace = Workspace::default();
     let (owner, _) = workspace.open_window(false);
@@ -445,17 +462,7 @@ fn exercise<F: FnOnce()>(
     first.stop();
     finish_first_peer();
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !matches!(
-        workspace.sessions[&source].session.frame().status,
-        Status::SshTransportLost(_)
-    ) {
-        assert!(
-            Instant::now() < deadline,
-            "terminal did not report transport loss"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_transport_loss(&workspace.sessions[&source].session);
     let _ = workspace.update(WorkspaceMessage::SessionUpdate(source));
     assert_eq!(workspace.ssh_auto_retries.contains_key(&source), reusable);
     let _ = workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(1));

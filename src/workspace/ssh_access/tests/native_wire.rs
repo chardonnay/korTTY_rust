@@ -19,12 +19,13 @@ pub(super) fn fixture_profile(test: &str) -> Option<PathBuf> {
         let home = scratch.path();
         #[cfg(unix)]
         let home = home.canonicalize().unwrap();
+        let home = home.as_os_str();
         let run = Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", test, "--nocapture"])
-            .env(HOME_MARKER, &home)
-            .env("HOME", &home)
-            .env("XDG_CONFIG_HOME", &home)
-            .env("LOCALAPPDATA", &home)
+            .env(HOME_MARKER, home)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home)
+            .env("LOCALAPPDATA", home)
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&run.stdout);

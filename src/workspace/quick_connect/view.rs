@@ -41,10 +41,16 @@ pub(super) enum Control {
     Save,
     Name,
     Reset,
+    SkillSearch = 30,
+    SkillAll,
+    SkillClear,
+    SkillSave,
+    SkillReviewJava,
+    SkillAddJava,
 }
 
 impl Control {
-    fn node(self) -> u64 {
+    pub(super) fn node(self) -> u64 {
         510 + self as u64
     }
 
@@ -929,7 +935,7 @@ pub(super) fn labeled<'a>(
         .into()
 }
 
-fn action<'a>(
+pub(super) fn action<'a>(
     id: Control,
     label: &'a str,
     message: Option<Message>,

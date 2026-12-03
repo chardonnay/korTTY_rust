@@ -126,6 +126,13 @@ pub enum Message {
     EffectSpeed(String),
     AiProfile(Option<crate::ai_manager::ProfileRef>),
     AiSkill(u64, bool),
+    AiSkillSearch(String),
+    AiSkillFocus(u64),
+    AiSkillSelectAll,
+    AiSkillClear,
+    AiSkillSaveDefaults,
+    AiSkillReviewJavaDefaults,
+    AiSkillAddJavaMatches,
     Local(local::Edit),
     ShellIntegration(bool),
     AdHocLocal,
@@ -195,6 +202,12 @@ pub(super) struct Dialog {
     effect_edited: bool,
     ai: AiAssignments,
     ai_edited: bool,
+    ai_skill_defaults: Vec<u64>,
+    java_ai_skills: Option<super::backup_data::quick_connect_skills::Defaults>,
+    review_java_ai_skills: bool,
+    ai_skill_search: String,
+    ai_skill_list: iced::widget::Id,
+    ai_skill_focus: Option<u64>,
     minimum_isolation: IsolationLevel,
     default_isolation: IsolationLevel,
     local_shell: LocalShell,
@@ -255,6 +268,12 @@ impl Dialog {
             effect_edited: false,
             ai: AiAssignments::default(),
             ai_edited: false,
+            ai_skill_defaults: Vec::new(),
+            java_ai_skills: None,
+            review_java_ai_skills: false,
+            ai_skill_search: String::new(),
+            ai_skill_list: iced::widget::Id::unique(),
+            ai_skill_focus: None,
             minimum_isolation,
             default_isolation: IsolationLevel::None,
             local_shell: LocalShell::default(),
@@ -583,6 +602,18 @@ impl Workspace {
             .quick_connect_effect_speed
             .unwrap_or(Speed::DEFAULT);
         dialog.reset_effect_draft();
+        if let Some(config) = self.ai_configuration() {
+            dialog.ai_skill_defaults = ai::available_skill_assignments(
+                &config,
+                &self.window_settings.quick_connect_ai_skills,
+            );
+            dialog.java_ai_skills = self
+                .window_settings
+                .java_quick_connect_ai_skills
+                .clone()
+                .filter(|defaults| !defaults.entries().is_empty());
+            dialog.reset_ai_draft();
+        }
         dialog.appearance_defaults = self
             .window_settings
             .quick_connect_appearance
@@ -949,6 +980,7 @@ impl Workspace {
                                 .any(|(available, _)| *available == id)
                     }) =>
             {
+                dialog.ai_skill_focus = Some(id);
                 if enabled {
                     if dialog.ai.skills.len() < MAX_ASSIGNED_AI_SKILLS
                         && !dialog.ai.skills.contains(&id)
@@ -959,6 +991,81 @@ impl Workspace {
                 } else {
                     dialog.ai.skills.retain(|skill| *skill != id);
                     dialog.ai_edited = true;
+                }
+            }
+            Message::AiSkillSearch(query)
+                if dialog.section_visible(Section::Ai) && ai.is_some() && query.len() <= 240 =>
+            {
+                dialog.ai_skill_search = query;
+                dialog.ai_skill_focus = None;
+                return iced::widget::operation::snap_to(
+                    dialog.ai_skill_list.clone(),
+                    iced::widget::operation::RelativeOffset::START,
+                );
+            }
+            Message::AiSkillFocus(skill) if dialog.section_visible(Section::Ai) && ai.is_some() => {
+                dialog.ai_skill_focus = Some(skill);
+                let list = dialog.ai_skill_list.clone();
+                let row = Dialog::ai_skill_row_id(skill);
+                return super::dialog_design::scroll::reveal_row(list.clone(), row.clone()).chain(
+                    super::dialog_design::scroll::reveal_nested_row(
+                        dialog.form_scroll.clone(),
+                        list,
+                        row,
+                    ),
+                );
+            }
+            Message::AiSkillSelectAll | Message::AiSkillClear
+                if dialog.section_visible(Section::Ai) && ai.is_some() =>
+            {
+                if let Some(config) = ai.as_deref() {
+                    dialog.update_skill_selection(
+                        config,
+                        matches!(message, Message::AiSkillSelectAll),
+                    );
+                }
+            }
+            Message::AiSkillSaveDefaults if dialog.section_visible(Section::Ai) && ai.is_some() => {
+                if let Some(config) = ai.as_deref() {
+                    let skills = ai::available_skill_assignments(config, &dialog.ai.skills);
+                    let finish_review = dialog.review_java_ai_skills;
+                    let result = profile::window_settings_path().and_then(|path| {
+                        ai::save_skill_defaults(
+                            &mut self.window_settings,
+                            &path,
+                            skills.clone(),
+                            finish_review,
+                        )
+                    });
+                    match result {
+                        Ok(()) => {
+                            dialog.ai_skill_defaults = skills;
+                            if finish_review {
+                                dialog.java_ai_skills = None;
+                                dialog.review_java_ai_skills = false;
+                            }
+                            dialog.status = Some("Default connection skills saved.".into());
+                        }
+                        Err(error) => {
+                            dialog.status = Some(format!(
+                                "Could not save default connection skills ({error})"
+                            ));
+                        }
+                    }
+                }
+            }
+            Message::AiSkillReviewJavaDefaults
+                if dialog.section_visible(Section::Ai)
+                    && ai.is_some()
+                    && dialog.java_ai_skills.is_some() =>
+            {
+                dialog.review_java_ai_skills = !dialog.review_java_ai_skills;
+            }
+            Message::AiSkillAddJavaMatches
+                if dialog.section_visible(Section::Ai) && dialog.review_java_ai_skills =>
+            {
+                if let Some(config) = ai.as_deref() {
+                    dialog.add_java_skill_matches(config);
                 }
             }
             Message::Effect(effect)
@@ -1215,9 +1322,21 @@ impl Workspace {
             dialog.section_visible(Section::Effect)
                 && self.allowed_terminal_effect(selection.effect)
         });
-        let ai_enabled = self.ai_features_enabled();
-        let ai = (dialog.ai_edited && dialog.section_visible(Section::Ai) && ai_enabled)
-            .then(|| dialog.ai.clone());
+        let ai_config = self.ai_configuration();
+        let ai_enabled = ai_config.is_some();
+        let ai = ai_config.and_then(|config| {
+            dialog.section_visible(Section::Ai).then_some(())?;
+            if dialog.ai_edited {
+                return Some(dialog.ai.clone());
+            }
+            let skills = ai::available_skill_assignments(&config, &dialog.ai.skills);
+            (dialog.selected_profile_id().is_none() && !skills.is_empty()).then_some(
+                AiAssignments {
+                    profile: None,
+                    skills,
+                },
+            )
+        });
         let Some(dialog) = self.quick_connect.as_mut() else {
             return Task::none();
         };

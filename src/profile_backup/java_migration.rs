@@ -258,6 +258,12 @@ pub(super) fn convert(
                         import.recent_projects
                     ));
                 }
+                if import.quick_connect_skill_references != 0 {
+                    report.entries.push(format!(
+                        "Default connection skill references to review in Quick Connect ({})",
+                        import.quick_connect_skill_references
+                    ));
+                }
                 if import.recent_list_cutoff {
                     report
                         .entries
@@ -304,6 +310,12 @@ pub(super) fn convert(
                         ));
                     }
                 }
+                if import.agent_design_preferences != 0 {
+                    report.entries.push(format!(
+                        "Agent Design combinations and default selection ({})",
+                        import.agent_design_preferences
+                    ));
+                }
                 if import.teamwork_proposals != 0 {
                     report.entries.push(format!(
                         "Inactive Java Teamwork settings for review ({})",
@@ -336,8 +348,54 @@ pub(super) fn convert(
                         "Java application log folder requires selection on this device.".into(),
                     );
                 }
+                report.note_count(
+                    import.terminal_log_folders_omitted,
+                    "Java terminal logfile folders require selection in Logfile Manager on this device",
+                );
+                if import.journal_storage_omitted {
+                    report.omissions.push(
+                        "Java Session Journal storage folder requires selection on this device."
+                            .into(),
+                    );
+                }
+                if import.analysis_export_directory_omitted {
+                    report.omissions.push(
+                        "Java snippet analysis export folder requires selection on this device."
+                            .into(),
+                    );
+                }
                 if import.sftp_overwrite {
                     report.entries.push("SFTP conflict default in this backup is Replace regular files. A saved local conflict default takes precedence.".into());
+                }
+                report.note_count(
+                    import.sftp_sudo_approvals_omitted,
+                    "Java SFTP approvals to use a saved sudo password require a fresh review on this device",
+                );
+                if import.sftp_external_editor_omitted {
+                    report.omissions.push(
+                        "Java SFTP external editor requires selection in SFTP settings on this device."
+                            .into(),
+                    );
+                }
+                if import.scheduler_rsync_executable_omitted {
+                    report.omissions.push(
+                        "Java Scheduler rsync executable requires selection on this device.".into(),
+                    );
+                }
+                report.note_count(
+                    import.backup_device_bindings_omitted,
+                    "Java backup paths and credential or key assignments require selection on this device",
+                );
+                if let Some(encryption) = import.java_backup_encryption {
+                    report.entries.push(format!(
+                        "Java backup encryption mode is {encryption}. Existing local backup settings take precedence."
+                    ));
+                }
+                if import.automatic_vault_unlock_omitted {
+                    report.omissions.push(
+                        "Java automatic vault unlock requires configuration in Security on this device."
+                            .into(),
+                    );
                 }
                 if import.paste_warning_off {
                     report.entries.push("Paste warning mode in this backup is Off. A saved local mode and managed policy still take precedence.".into());
@@ -471,6 +529,20 @@ pub(super) fn convert(
                     imported.skill_provider_secrets_omitted,
                     "Java skill provider credentials omitted",
                 );
+                report.note_count(
+                    imported.runtime_preferences_omitted,
+                    "invalid or repeated Java runtime preferences omitted",
+                );
+                report.note_count(
+                    imported.model_preferences_omitted,
+                    "invalid or repeated Java model selections omitted",
+                );
+                if imported.hub_token_omitted {
+                    report.omissions.push(
+                        "The encrypted Java Hugging Face token was omitted. Add a token to the local Vault to use gated models."
+                            .into(),
+                    );
+                }
                 if imported.agent_shortcut_omitted {
                     report.omissions.push(
                         "Invalid or oversized Java Agent command preferences were omitted.".into(),
@@ -512,6 +584,14 @@ pub(super) fn convert(
                         .omissions
                         .push("Invalid Java Agent presentation preference was omitted.".into());
                 }
+                report.note_count(
+                    imported.agent_display_preferences_omitted,
+                    "invalid or repeated Java Agent message or setup preferences omitted",
+                );
+                report.note_count(
+                    imported.ai_controls_omitted,
+                    "invalid or repeated Java AI controls omitted",
+                );
                 if imported.journal_evidence_omitted {
                     report.omissions.push(
                         "Invalid or unsupported Java Session Journal evidence limits were omitted."
@@ -522,8 +602,10 @@ pub(super) fn convert(
                     + imported.loopback_imported
                     + imported.embedded_imported
                     + imported.cli_imported;
+                let policy = ClipboardPolicy::load();
                 if count != 0
                     || imported.general_preferences
+                    || imported.ai_controls_hints != 0
                     || imported.role_hints != 0
                     || imported.journal_profile_hints != 0
                     || imported.journal_evidence_hint
@@ -536,12 +618,20 @@ pub(super) fn convert(
                     || imported.agent_execution_hint
                     || imported.agent_confirmation_hint
                     || imported.journal_semantic_search_hint
+                    || imported.runtime_preferences_hint
+                    || imported.model_preferences_hint
                 {
-                    if ClipboardPolicy::load().ai_profile_creation_allowed() {
+                    if policy.ai_profile_creation_allowed() {
                         snapshot.insert(ai::SETTINGS.into(), Zeroizing::new(bytes));
+                        if imported.ai_controls_hints != 0 {
+                            report.entries.push(format!(
+                                "Java AI controls to review in AI Manager ({})",
+                                imported.ai_controls_hints
+                            ));
+                        }
                         if imported.general_preferences {
                             report.entries.push(
-                                "Global AI timeout, code text language, Agent complexity check or Agent presentation for unset fields".into(),
+                                "Global AI preferences for unset fields, including Agent message and setup choices".into(),
                             );
                         }
                         if imported.https_imported != 0 {
@@ -641,6 +731,30 @@ pub(super) fn convert(
                                 "Agent command confirmation preference requiring review".into(),
                             );
                         }
+                        if imported.runtime_preferences_hint {
+                            if ai::java_ai_hints_allowed(&policy) {
+                                report.entries.push(
+                                    "Java runtime preferences requiring review in AI Manager"
+                                        .into(),
+                                );
+                            } else {
+                                report.omissions.push(
+                                    "Java runtime preferences were omitted by managed policy."
+                                        .into(),
+                                );
+                            }
+                        }
+                        if imported.model_preferences_hint {
+                            if ai::java_ai_hints_allowed(&policy) {
+                                report.entries.push(
+                                    "Java default and embedding model selections requiring local model review in AI Manager".into(),
+                                );
+                            } else {
+                                report.omissions.push(
+                                    "Java model selections were omitted by managed policy.".into(),
+                                );
+                            }
+                        }
                         journal_profiles = Some(imported);
                     } else {
                         report.note_count(count, "Java AI profiles omitted by managed policy");
@@ -663,6 +777,16 @@ pub(super) fn convert(
                         );
                         if imported.journal_semantic_search_hint {
                             report.omissions.push("Java Journal semantic search preference was omitted by managed policy.".into());
+                        }
+                        if imported.runtime_preferences_hint {
+                            report.omissions.push(
+                                "Java runtime preferences were omitted by managed policy.".into(),
+                            );
+                        }
+                        if imported.model_preferences_hint {
+                            report.omissions.push(
+                                "Java model selections were omitted by managed policy.".into(),
+                            );
                         }
                         if imported.agent_confirmation_hint {
                             report.omissions.push("Java Agent command confirmation preference was omitted by managed policy.".into());
@@ -1341,15 +1465,18 @@ pub(super) fn merge_catalogue(
     local: Option<&[u8]>,
     incoming: &[u8],
     highlight_set_ids: &BTreeMap<String, String>,
+    agent_design_ids: &BTreeMap<String, String>,
     allow_headers: &impl Fn() -> bool,
 ) -> io::Result<Option<Vec<u8>>> {
     match path {
-        CONNECTIONS => ConnectionPreview::merge_java_backup(local, incoming, highlight_set_ids),
+        CONNECTIONS => ConnectionPreview::merge_java_backup(
+            local,
+            incoming,
+            highlight_set_ids,
+            agent_design_ids,
+        ),
         java_catalog::PATH => java_catalog::merge(local, incoming),
         snippets::FILE_NAME => snippets::merge_java_backup(local, incoming, allow_headers()),
-        data::WINDOW_SETTINGS => {
-            backup_data::merge_java_window_settings(local, incoming, highlight_set_ids)
-        }
         question_history::MANUAL_FILE => {
             question_history::merge_java_history(local, incoming, QuestionKind::Manual)
         }

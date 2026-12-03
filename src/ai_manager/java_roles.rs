@@ -20,18 +20,20 @@ pub enum Role {
     Coding,
     Agent,
     Security,
+    SnippetAnalysis,
     // The journal hint is stored with the separate recording and automation assignments.
     #[serde(skip)]
     Journal,
 }
 
 impl Role {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Default,
         Self::Text,
         Self::Coding,
         Self::Agent,
         Self::Security,
+        Self::SnippetAnalysis,
         Self::Journal,
     ];
 
@@ -42,6 +44,7 @@ impl Role {
             Self::Coding => Some(local::Role::Coding),
             Self::Agent => Some(local::Role::Agent),
             Self::Security => Some(local::Role::Security),
+            Self::SnippetAnalysis => Some(local::Role::SnippetAnalysis),
             Self::Journal => Some(local::Role::Journal),
         }
     }
@@ -51,12 +54,13 @@ impl Role {
     }
 }
 
-const FIELDS: [(Role, &str); 5] = [
+const FIELDS: [(Role, &str); 6] = [
     (Role::Default, "defaultAiProfileId"),
     (Role::Text, "textAiProfileId"),
     (Role::Coding, "codingAiProfileId"),
     (Role::Agent, "terminalAgentAiProfileId"),
     (Role::Security, "securityCheckAiProfileId"),
+    (Role::SnippetAnalysis, "snippetAnalysisLastProfileId"),
 ];
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -305,6 +309,7 @@ mod tests {
         <codingAiProfileId>first</codingAiProfileId><codingAiProfileId>second</codingAiProfileId>
         <terminalAgentAiProfileId>java-review</terminalAgentAiProfileId>
         <securityCheckAiProfileId>java-review</securityCheckAiProfileId>
+        <snippetAnalysisLastProfileId>java-review</snippetAnalysisLastProfileId>
         <aiProfiles><profile><id>java-review</id><name>Imported review</name>
             <apiUrl>https://review.example.test/v1</apiUrl><model>fixture</model>
         </profile></aiProfiles>
@@ -562,7 +567,7 @@ mod tests {
     #[test]
     fn java_roles_restore_additively_without_assigning_existing_or_imported_profiles() {
         let (incoming, report) = portable_java_profiles(JAVA_ROLES).unwrap();
-        assert_eq!((report.role_hints, report.role_hints_omitted), (4, 1));
+        assert_eq!((report.role_hints, report.role_hints_omitted), (5, 1));
         let policy = ClipboardPolicy::default();
         let merged = merge_java_profiles(Some(NATIVE_SETTINGS), &incoming, &policy)
             .unwrap()
@@ -574,6 +579,7 @@ mod tests {
             Some(&profiles::ProfileRef::Numeric(2))
         );
         assert_eq!(saved.local.profile(local::Role::Security), None);
+        assert_eq!(saved.snippet_analysis_fallback_profile(), None);
         assert_eq!(
             saved.preferred_snippet_assistance_profile_id(Action::SecurityReview, None, |_| true),
             Some(2)
@@ -585,6 +591,12 @@ mod tests {
                 .restore_review
         );
         assert!(saved.java_role_profile(Role::Text).is_none());
+        assert!(
+            saved
+                .java_role_profile(Role::SnippetAnalysis)
+                .unwrap()
+                .restore_review
+        );
         assert!(
             merge_java_profiles(Some(&merged), &incoming, &policy)
                 .unwrap()
@@ -623,14 +635,24 @@ mod tests {
         );
         dialog.page = Page::LocalPreferences;
         let _ = dialog.adopt_java_role(Role::Security);
+        let _ = dialog.adopt_java_role(Role::SnippetAnalysis);
         assert_eq!(dialog.local_state.profile(local::Role::Security), None);
+        assert_eq!(
+            dialog.local_state.profile(local::Role::SnippetAnalysis),
+            None
+        );
 
         let mut editor = profiles::Editor::new(saved.profiles.clone());
         editor.update(profiles::Message::Select(id), true);
         editor.update(profiles::Message::TrustRemote(true), true);
         dialog.profiles.replace(editor.catalog().clone());
         let _ = dialog.adopt_java_role(Role::Security);
+        let _ = dialog.adopt_java_role(Role::SnippetAnalysis);
         assert_eq!(dialog.local_state.profile(local::Role::Security), None);
+        assert_eq!(
+            dialog.local_state.profile(local::Role::SnippetAnalysis),
+            None
+        );
 
         saved.profiles = editor.catalog().clone();
         let mut dialog = Dialog::new(
@@ -650,11 +672,17 @@ mod tests {
         assert_eq!(dialog.profiles.catalog().default_profile().unwrap().id, 1);
         assert_eq!(dialog.local_state.profile(local::Role::Agent), None);
         let _ = dialog.adopt_java_role(Role::Security);
+        let _ = dialog.adopt_java_role(Role::SnippetAnalysis);
         assert_eq!(
             dialog.local_state.profile(local::Role::Security),
             Some(&reference)
         );
+        assert_eq!(
+            dialog.local_state.profile(local::Role::SnippetAnalysis),
+            Some(&reference)
+        );
         assert_eq!(dialog.saved.local.profile(local::Role::Security), None);
+        assert_eq!(dialog.saved.snippet_analysis_fallback_profile(), None);
 
         saved
             .save_against(&root, &Configuration::default())
@@ -669,5 +697,6 @@ mod tests {
             Some(id)
         );
         assert_eq!(saved.preferred_snippet_analysis_profile_id(), Some(2));
+        assert_eq!(saved.snippet_analysis_fallback_profile(), Some(&reference));
     }
 }

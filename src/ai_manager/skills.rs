@@ -650,6 +650,22 @@ impl Store {
             .collect()
     }
 
+    pub(super) fn connection_builtin(&self, builtin: &str) -> Option<(u64, &str)> {
+        if !BUILTINS
+            .iter()
+            .any(|skill| skill.builtin.as_deref() == Some(builtin))
+        {
+            return None;
+        }
+        let mut matching = self
+            .skills
+            .iter()
+            .filter(|(_, skill)| skill.builtin.as_deref() == Some(builtin));
+        let (&id, skill) = matching.next()?;
+        (matching.next().is_none() && skill.available() && skill.target != Target::Agent)
+            .then_some((id, skill.name.as_str()))
+    }
+
     pub(super) fn connection_editor_choices(&self) -> Vec<ConnectionChoice<'_>> {
         let mut choices: Vec<_> = self
             .skills

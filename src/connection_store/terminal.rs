@@ -351,6 +351,19 @@ impl TerminalOverrides {
             .and_then(|id| crate::terminal_highlight::resolve_java_backup_set(ids, id));
     }
 
+    pub(super) fn remap_java_agent_design(
+        &mut self,
+        ids: &std::collections::BTreeMap<String, String>,
+    ) {
+        self.ai_agent_design = self
+            .ai_agent_design
+            .take()
+            .and_then(|id| match id.as_str() {
+                "standard" | "classic" => Some(id),
+                _ => ids.get(&id).cloned(),
+            });
+    }
+
     pub(crate) fn scrollback(&self, defaults: ScrollbackConfig) -> ScrollbackConfig {
         ScrollbackConfig {
             lines: self.scrollback_lines.unwrap_or(defaults.lines),
