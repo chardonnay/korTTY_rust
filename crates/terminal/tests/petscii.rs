@@ -67,7 +67,7 @@ fn raw_streams_and_keys_match_the_pinned_petscii_core() {
 #[test]
 fn resizing_keeps_petscii_text_in_the_grid_and_scrollback() {
     let streams = include_str!("fixtures/petscii/resize.tsv");
-    let expected = include_str!("fixtures/petscii/resize.expected.txt");
+    let expected = include_str!("fixtures/petscii/resize.expected.txt").replace("\r\n", "\n");
     for stream in streams.lines() {
         let [name, columns, rows, new_columns, new_rows, before, after] =
             <[_; 7]>::try_from(stream.split('\t').collect::<Vec<_>>()).unwrap();
