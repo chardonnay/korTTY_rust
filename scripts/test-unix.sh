@@ -7,7 +7,7 @@ cd -- "$script_dir/.."
 
 case "$(uname -s)" in
   Darwin) scratch_mode=--zsh-tests ;;
-  Linux) scratch_mode=--xdg-tests; export SHELL=/bin/bash ;;
+  Linux) scratch_mode=--xdg-tests; export SHELL=/bin/sh ;;
   *) printf 'Use scripts/test-windows.ps1 on Windows.\n' >&2; exit 2 ;;
 esac
 

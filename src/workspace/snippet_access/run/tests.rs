@@ -193,16 +193,25 @@ fn confirmed_variable_runs_only_in_the_named_real_pty_despite_focus_and_broadcas
     workspace.window_settings.paste_warning = paste_protection::WarningMode::Always;
     let (owner, _) = workspace.open_window(false);
     let grid = GridSize::default();
-    let first = workspace.store_session(
-        Session::start(grid, TerminalProfile::Xterm).unwrap(),
-        grid,
-        14,
-    );
-    let second = workspace.store_session(
-        Session::start(grid, TerminalProfile::Xterm).unwrap(),
-        grid,
-        14,
-    );
+    let start_shell = || {
+        Session::start_local(
+            grid,
+            TerminalProfile::Xterm,
+            kortty_pty::LaunchOptions {
+                command: Some(
+                    ["bash", "--noprofile", "--norc", "-i"]
+                        .map(String::from)
+                        .to_vec(),
+                ),
+                ..Default::default()
+            },
+            true,
+            None,
+        )
+        .unwrap()
+    };
+    let first = workspace.store_session(start_shell(), grid, 14);
+    let second = workspace.store_session(start_shell(), grid, 14);
     workspace.add_tab(owner, first);
     let tab = workspace.active_tab_mut(owner).unwrap();
     let (other, _) = tab

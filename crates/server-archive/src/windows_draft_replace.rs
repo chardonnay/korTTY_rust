@@ -324,6 +324,7 @@ fn failure(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::Write;
     use std::path::PathBuf;
 
     use kortty_server_archive::draft_replace::Original;
@@ -344,7 +345,7 @@ mod tests {
         getrandom::fill(&mut nonce).unwrap();
         let name = format!("kortty-windows-draft-{}", hex::encode(nonce));
         let temp = std::env::temp_dir().canonicalize().unwrap();
-        Directory::open_path(&temp)
+        let directory = Directory::open_path(&temp)
             .unwrap()
             .create_child(OsStr::new(&name))
             .unwrap();
@@ -352,7 +353,12 @@ mod tests {
         let path = scratch.0.join("settings.txt");
         let original = b"checked original\r\n";
         let draft = b"reviewed draft\n";
-        fs::write(&path, original).unwrap();
+        directory
+            .create_file(OsStr::new("settings.txt"))
+            .unwrap()
+            .write_all(original)
+            .unwrap();
+        drop(directory);
         let destination = format!(
             "/{}",
             path.to_str()
