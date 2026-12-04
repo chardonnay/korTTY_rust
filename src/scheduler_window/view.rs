@@ -1936,8 +1936,8 @@ impl SchedulerView {
             .spacing(8);
             if compact {
                 let available = (space.height - 8.0).max(0.0);
-                // Leave room for a complete row above a reachable detail action.
-                let minimum = (available - 64.0).clamp(0.0, 40.0);
+                // Allow the table header and a full row, including their padding.
+                let minimum = (available - 68.0).clamp(0.0, 40.0);
                 panes.min_size(minimum.max(available * 0.2)).into()
             } else {
                 panes
@@ -1968,14 +1968,19 @@ impl SchedulerView {
         } else {
             0.30
         };
+        let mut tools_height = height * tools_share;
+        let mut actions_height = height * 0.18;
+        if !reviewing {
+            // Both control strips can scroll. Reserve space for the retained
+            // run and its detail before giving more height to those strips.
+            let controls = (height - 110.0 - 16.0).max(0.0);
+            tools_height = tools_height.min((controls * 0.6).max(28.0));
+            actions_height = actions_height.min((controls * 0.4).max(24.0));
+        }
         let tools = if review_tools_hidden {
             iced::widget::space::vertical().height(0).into()
         } else {
-            panel(
-                tools.into(),
-                &self.layout.journal_tools,
-                height * tools_share,
-            )
+            panel(tools.into(), &self.layout.journal_tools, tools_height)
         };
         let footer = (!reviewing || !self.marked_records.is_empty()).then(|| {
             panel(
@@ -1986,7 +1991,7 @@ impl SchedulerView {
                     swarm_chat_allowed,
                 ),
                 &self.layout.journal_actions,
-                height * 0.18,
+                actions_height,
             )
         });
         // Retain the tools slot so the review can keep focus when it disappears.

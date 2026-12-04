@@ -1,6 +1,9 @@
 use std::fmt::Write as _;
 
-use kortty_terminal::{Cell, Color, KeyModifiers, Terminal, TerminalKey, TerminalProfile};
+use kortty_terminal::{
+    Cell, Color, KeyModifiers, MouseButton, MouseEvent, MousePosition, Terminal, TerminalKey,
+    TerminalProfile,
+};
 
 struct Capture {
     name: &'static str,
@@ -137,6 +140,31 @@ fn dec_backarrow_mode_reports_in_eight_bit_controls() {
         Some(b"\x7f".as_slice())
     );
     assert_eq!(terminal.take_responses(), b"\x9b?67;2$y");
+}
+
+#[test]
+fn conpty_dec_profiles_use_utf8_text_and_control_sequences() {
+    let input = "\x1b Gé界\u{009b}6n";
+    for chunk_size in [1, 7, input.len()] {
+        let mut terminal = Terminal::with_profile(20, 6, TerminalProfile::Vt420);
+        terminal.use_conpty_encoding();
+        for chunk in input.as_bytes().chunks(chunk_size) {
+            terminal.advance(chunk);
+        }
+        assert_eq!(terminal.take_responses(), b"\xc2\x9b1;4R");
+        let screen = terminal.snapshot();
+        assert_eq!(screen.cursor.column, 3);
+        assert_eq!(screen.encode_text("é界"), "é界".as_bytes());
+        assert_eq!(
+            screen.encode_dec_key(TerminalKey::Up).as_deref(),
+            Some(b"\xc2\x9bA".as_slice())
+        );
+
+        terminal.advance(b"\x1bc\x1b[5n\x1b[64;0\"p\xc2\x9b5n");
+        assert_eq!(terminal.take_responses(), b"\x1b[0n\xc2\x9b0n");
+        terminal.advance(b"\x1b F\x1b[5n");
+        assert_eq!(terminal.take_responses(), b"\x1b[0n");
+    }
 }
 
 #[test]
@@ -381,6 +409,56 @@ fn ansi_window_query_replies_match_the_pinned_reference() {
                     terminal.take_responses(),
                     reply,
                     "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_mouse_reports_follow_the_pinned_reference_and_xterm_coordinate_rules() {
+    for (index, line) in include_str!("fixtures/sithtermfx/ansi-mouse-reports.tsv")
+        .lines()
+        .enumerate()
+    {
+        let [modes, event, flags, column, row, reference, expected] =
+            line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let modes = decode_fixture_hex(modes);
+        let event = match event {
+            "press-left" => MouseEvent::Press(MouseButton::Left),
+            "release-middle" => MouseEvent::Release(MouseButton::Middle),
+            "drag-right" => MouseEvent::Move(Some(MouseButton::Right)),
+            "move" => MouseEvent::Move(None),
+            "wheel-first" => MouseEvent::Press(MouseButton::WheelUp),
+            "wheel-second" => MouseEvent::Press(MouseButton::WheelDown),
+            _ => panic!("Unknown reference mouse action {event}"),
+        };
+        let flags: u8 = flags.parse().unwrap();
+        let modifiers = KeyModifiers {
+            shift: flags & 4 != 0,
+            alt: flags & 8 != 0,
+            control: flags & 16 != 0,
+        };
+        let position = MousePosition {
+            cell: (column.parse().unwrap(), row.parse().unwrap()),
+            pixel: (0, 0),
+        };
+        let expected = if expected == "=" { reference } else { expected };
+        let expected = (expected != "-").then(|| decode_fixture_hex(expected));
+
+        for profile in ANSI_PROFILES {
+            for chunk_size in [1, 7, modes.len()] {
+                // The encoder receives coordinates after the frontend locates the pointer.
+                let mut terminal = Terminal::with_profile(3, 5, profile);
+                for chunk in modes.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert!(terminal.take_responses().is_empty());
+                assert_eq!(
+                    terminal.snapshot().encode_mouse(event, position, modifiers),
+                    expected,
+                    "{profile:?} mouse capture {}, chunk size {chunk_size}",
+                    index + 1
                 );
             }
         }

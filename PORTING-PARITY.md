@@ -21766,10 +21766,11 @@ Recent terminal I/O owns a 60-second native activity lease. Running Scheduler
 jobs and active AI requests hold independent scopes through completion or
 cancellation. The scopes permit system idle sleep. The separate manual sleep
 preference still uses the existing IOKit assertion. The Apple Silicon app and
-component passed strict Clippy as a cross-check. Native background observation
-with the packaged app remains open.
+component passed strict Clippy as a cross-check. The packaged app retained
+background terminal output and held no idle-system-sleep assertion during the
+test. Whether it enters App Nap after the terminal lease expires remains open.
 
-See the [App Nap verification](target/verification/20261113-macos-app-nap/README.md).
+[Packaged background activity](#december-4-apple-silicon-hidden-terminal-activity)
 
 ### Incoming Wayland file drops in SFTP
 
@@ -21785,8 +21786,9 @@ duplicate transfers. A pointer-only seat can register the data device.
 On Fedora ARM64, a GTK4 source transferred two file URIs to an Iced
 destination through Mutter 50.6 with XWayland disabled. Application tests
 covered scrolled folder selection and stale native-window generations.
-Full SFTP desktop interaction with a file manager and remote server, and
-desktop drag sources on macOS remain open.
+The December 4 native runs verified [uploads](#december-4-fedora-arm64-nautilus-drops-into-sftp)
+and [local copies](#december-4-fedora-arm64-nautilus-drops-into-the-sftp-local-pane)
+from Nautilus in both SFTP layouts. Desktop drag sources on macOS remain open.
 
 See the [Wayland verification](target/verification/20261113-wayland-sftp-ingress.md).
 
@@ -39730,6 +39732,14 @@ compatible dependency or implementation, a decision on its cryptography
 scope, and native OpenPGP and SSH interoperability tests.
 [Read-only record](target/verification/three-arm64-integration-20261203/december-3-read-only-cryptography-recheck.json) · [Bigint advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) · [RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) · [rPGP migration](https://github.com/rpgp/rpgp/pull/573)
 
+On December 4, the repository still locked `pgp` 0.21.0, RSA 0.9.10 and
+`crypto-bigint` 0.5.5 on the affected paths. The current published rPGP
+v0.21.1 manifest still requires RSA 0.9.10 and `cx448` 0.1.1. The migration
+PR remained open at `9f337f695a1e`. Its manifest selects RSA 0.10,
+`crypto-bigint` 0.7.11 and prerelease X448 0.14. A compatible remediation
+and native interoperability results remain required for V6.
+[Published rPGP manifest](https://github.com/rpgp/rpgp/blob/v0.21.1/Cargo.toml) · [Migration manifest](https://github.com/rpgp/rpgp/blob/9f337f695a1e230339bfee44a3bb39d3210de957/Cargo.toml) · [Open migration PR](https://github.com/rpgp/rpgp/pull/573)
+
 ## December 3 Agent completion in the original terminal
 
 The Classic design ran a local terminal-bound Agent with two live panes
@@ -40527,10 +40537,20 @@ rejected the fixture's extracted analysis histories because their
 directory inherited the parent Windows ACL. A separate native check
 reproduced the inherited ACL and verified that the repaired fixture has
 the exact protected owner-only ACL on the directory and both history
-files. The application uses the existing permission checks. The retry
-uses the same verified executable after the native build releases the
-desktop. The Save dialog and PDF output remain unverified on Windows.
+files. The application uses the existing permission checks.
 [Windows report screen](target/verification/snippet-report-native-export/windows/report-page.png) · [Fixture ACL check](target/verification/snippet-report-native-export/windows-report-fixture-acl.log)
+
+The December 3 merged-tree desktop run used one native Windows ARM64
+debug executable from `de4f798ac07f` with a standard account. The build
+took 16m 05s. The detached Snippet Manager opened the system Save dialog
+three times. Cancel preserved the empty destination and preference.
+Selecting a path staged the export until explicit confirmation. After
+restart, the chooser remembered the destination. The repeat to an
+existing file preserved both SHA-256 values. Both processes exited with
+code zero. The default PDF has nine pages and the full-script PDF has
+eleven. Both passed the orientation, diagram, contents-link and bookmark
+checks, with the archived sources appearing in full only in the second PDF.
+[Native desktop result](target/verification/desktop-acceptance-de4f798ac07f/windows-pdf/result.json) · [PDF structure and hashes](target/verification/desktop-acceptance-de4f798ac07f/windows-pdf/pdf-checks.json)
 
 ## December 3 remembered snippet analysis profile
 
@@ -40575,11 +40595,18 @@ still need desktop verification.
 
 A later Windows ARM64 capture showed PowerShell windows across the
 requested client area while native checks were running. That capture
-cannot establish the result of the scripted interaction. Run the
-remaining Windows desktop cases after the native build tasks finish
-and check that the captured client owns the foreground and visible
-surface.
+cannot establish the result of the scripted interaction.
 [Windows capture with overlapping consoles](target/verification/snippet-analysis-profile/windows-overlapping-console.png)
+
+A later native Windows ARM64 run reused the `de4f798ac07f` build with
+an interactive standard account. The hosted Snippet Manager sent one
+reviewed streaming request for the second model and the first snippet.
+The recorded analysis and saved selection named profile 2. A new
+snippet preselected profile 2 after restart. Choosing profile 1 without
+starting analysis preserved the saved preference. After removing profile
+2, a third launch preselected profile 1 and preserved the original
+request count. All three applications exited with code zero.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-analysis-restart/results/result.json) · [Remembered profile](target/verification/desktop-acceptance-de4f798ac07f/windows-analysis-restart/results/remembered-model.png) · [Missing profile fallback](target/verification/desktop-acceptance-de4f798ac07f/windows-analysis-restart/results/missing-profile-fallback.png)
 
 ## December 3 Java snippet analysis profile migration
 
@@ -40684,16 +40711,29 @@ priority. The catalogue retains the original Java identity and layout so
 replaying the archive resolves the same design after a local edit.
 The test fixtures cover fresh and populated catalogues, colliding names
 and IDs, unresolved references, replay, and the archive from tagged Java.
-Native test execution and desktop verification are pending.
 [Agent Design importer](src/workspace/backup_data/agent_design.rs) · [Restore fixtures](src/profile_backup/restore/tests/java_agent_design.rs)
 
 Apple Silicon passed the restore of the actual tagged Java archive and
 the regression for fresh and populated catalogues. The regression
 verified the global default, custom role fallback, local defaults,
 colliding IDs and names, SSH and local-shell references, and a replay
-after local edits. Full desktop interaction and the Fedora and Windows
-checks remain open.
+after local edits. Fedora ARM64 also passed the tagged archive in its
+native restore suite. The Windows ARM64 standard-user desktop imported
+the same encrypted archive at `de4f798ac07f` with the build used for PDF
+verification. The review queued the import. After restart the default
+was `custom-1`, the second design was assigned `custom-2` and retained
+its Java source identity, and unknown modules used the expected fallbacks.
+The reopened AI Agent Design window showed **Conversation and orbit**.
+Both application processes exited normally. Apple Silicon and Fedora
+X11 and Wayland then repeated the same encrypted archive workflow with
+their existing `de4f798ac07f` executables. Each run checked both designs,
+the fallback roles and the visible **Conversation and orbit** default
+after restart. Both app processes on each desktop exited with code zero.
+Native interaction with prepopulated catalogues and imported connection
+overrides remains open.
 [Apple Silicon Agent Design tests](target/verification/java-agent-design-restore/apple-silicon-agent-design-tests.log)
+[Fedora ARM64 Agent Design tests](target/verification/three-arm64-migration-dialogs/fedora/fedora-tests.log) · [Windows desktop import and restart](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-design/result.json) · [Restored default](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-design/agent-design-default.png)
+[Apple Silicon desktop](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/mac-desktop-result.json) · [Fedora X11 desktop](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/fedora-x11/result.json) · [Fedora Wayland desktop](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/fedora-wayland/result.json)
 
 ## December 3 snippet dialog geometry
 
@@ -40740,8 +40780,14 @@ native port's English application and guide scope gives the six Java
 localization fields a single restore disposition. Imported translation
 profiles, including Java AI references within them, convey no native
 translation role or outbound approval. Monaco prewarming is specific
-to the Java editor. A backup review notice for these Java-only settings
-remains to be added.
+to the Java editor. Restore preview now reports the localization settings
+and Monaco prewarming as two omission notices. A focused Apple Silicon
+encrypted-archive regression verified those notices with synthetic values,
+including an explicit false prewarming value. It verified that the
+archived ID, endpoint and ciphertext were absent from the preview and
+settings. Strict application Clippy passed. Native preview of the archive
+from the tagged Java release remains open.
+[Focused restore regression](target/verification/desktop-acceptance-de4f798ac07f/mac-java-localization-preview-tests.log) · [Strict application Clippy](target/verification/desktop-acceptance-de4f798ac07f/mac-java-localization-preview-clippy.log)
 
 The tagged Java release wrote an AES-256 backup containing two translation
 profiles with an explicit default. The profile's provider, endpoint,
@@ -40756,6 +40802,2289 @@ Java SSH, SFTP and Scheduler use `accessReasonHistory` in the editable
 CyberArk prompt. Java tracks same-session reconnect answers separately by
 target and prompt. Rust's current native reconnect tests cover a fresh
 keyboard-interactive prompt with explicit operator input on all three
-platforms. The default profile and backup behavior still need a separate
-history disposition.
+platforms. The Java restore preview now records the omission of saved
+reasons without presenting their values or copying them to the destination.
 [Native live SSH results](#december-3-native-arm64-workspace-and-live-ssh-follow-up)
+
+The remaining Java device settings now also produce grouped preview
+notices. The web provider notice covers the Java MCP server labels and
+SearXNG URL, while the existing supported plugin hints still use the
+native review flow. The other notices cover discovery hosts, host-key
+exceptions, Control API and MCP permissions, and terminal clipboard
+permissions. Active selections remain local. The updated encrypted
+fixture from tagged Java verifies the eleven device fields as well as
+the previously recorded history, localization and Monaco settings.
+[Tagged Java archive production](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/preferences-fixture/tagged-java-preferences.log) · [Archive checksum](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/preferences-fixture/tagged-java-localization-preferences.zip.sha256)
+
+The Apple Silicon Java restore filter passed 34 tests with one opt-in
+case ignored. The expanded encrypted fixture checked each notice once,
+checked that the archived values were absent from the review and
+destination settings, and preserved the local clipboard read and write
+choices through restart.
+[Java restore filter](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/mac-java-restore-suite.log)
+
+The Apple Silicon desktop imported the extended tagged archive using a
+local build of the preference patch. The review displayed all eight
+omission notices and excluded the fixture's private values. After restart,
+both clipboard choices and the existing Control API and MCP preference
+file were preserved. Both app processes exited with code zero. Strict
+application Clippy and workspace formatting passed.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/preferences-fixture/mac-desktop-result.json) · [Preview screenshot](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/preferences-fixture/review-2.png) · [Strict application Clippy](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/mac-java-preference-clippy.log)
+
+## December 3 PR 45 local native merge checkpoint
+
+[PR #45](https://github.com/chardonnay/korTTY_rust/pull/45) merged at
+20:26 CET on December 3 as `d0ed77e844c7`. The GitHub check rollup
+recorded success for CodeQL in all four languages and for GitGuardian.
+The merge tree `797d122be14d` matches
+the tested head `de4f798ac07f`. The two VMs checked the SHA-256 of the
+same head archive before extracting it. Windows ran with an interactive
+standard ARM64 account.
+
+| Platform | Functional tests passed | Ignored | Documentation tests | Formatting and strict workspace Clippy |
+| --- | ---: | ---: | ---: | --- |
+| Apple Silicon | 5,561 | 256 | 1 | Passed |
+| Fedora ARM64 | 5,579 | 321 | 1 | Passed |
+| Windows ARM64 | 5,410 | 110 | 1 | Passed |
+
+All three suites finished with zero failures. The counts use one summary
+per outer test harness. Two subprocess summaries on each Unix host were
+included in the initial merge tally and are excluded here. The Windows
+total has no such adjustment. The compact hosted Editor review now
+retains the outline hint without the disabled Refresh action. Its
+regression passed on all three platforms. The merged Windows suite also
+passed the device-path regression that failed in the earlier focused
+Windows run with a Unix-style executable path.
+[Local run results](target/verification/pr45-local-de4f798ac07f/verified.json) · [Apple Silicon log](target/verification/pr45-local-de4f798ac07f/mac-tests.log) · [Fedora log](target/verification/pr45-local-de4f798ac07f/fedora-tests.log) · [Windows log](target/verification/pr45-local-de4f798ac07f/windows-workspace.out)
+
+The regular merged-tree suites leave the two live SSH reconnect fixtures
+opt-in. Both passed on the earlier shared snapshot. The tagged Agent
+Design backup passed in separate Apple Silicon and Fedora ARM64 runs.
+The synthetic Agent Design collision and replay case and the snippet
+placement regressions passed in the merged-tree suites. The tagged
+archive on Windows was subsequently verified through desktop import and
+restart. Other desktop acceptance cases remain open.
+[Earlier live SSH](#december-3-native-arm64-workspace-and-live-ssh-follow-up) · [Mac tagged archive](target/verification/java-agent-design-restore/apple-silicon-agent-design-tests.log) · [Fedora tagged archive](target/verification/three-arm64-migration-dialogs/fedora/fedora-tests.log)
+
+The Apple Silicon release build took 575 seconds on the local Mac. The
+ZIP checksum and ad-hoc bundle signature passed verification. The
+desktop, CLI and SSH worker were ARM64 and the extracted CLI reported
+version 0.1.0. Publisher signing, notarization and clean-system release
+acceptance are open. The local Cargo development and release build output
+and the two VM check directories were removed after verification.
+[Apple Silicon package log](target/verification/pr45-local-de4f798ac07f/mac-release.log) · [Package checksum](target/dist/macos-arm64-de4f798ac07f/kortty-0.1.0-aarch64-apple-darwin.zip.sha256) · [Remaining ARM64 acceptance](PORTING-PLAN.md#remaining-arm64-acceptance-by-platform)
+
+## December 3 Apple Silicon detached Snippet Editor placement
+
+The desktop run reused the Apple Silicon release executable from
+`de4f798ac07f` (SHA-256 `e69d1a2302eb`). A private profile used the
+same geometry values that a Java restore stores for the Manager and
+Editor. The native Manager opened at width 1,120. Mouse input opened a
+saved snippet and selected **Move to new window**. The resulting Editor
+opened at width 896, within four pixels of its separate 900-pixel
+preference. Its origin was (212, 136) against a fixture position of
+(210, 135). After a full restart and another move, the Editor reopened
+at width 896, with origin (212, 137). Both processes exited with code
+zero and the scratch wrapper removed the temporary application and
+profile. The fixture starts with the stored geometry. Tagged archive
+import and compact owner and focus cases remain open.
+[Process and geometry record](target/verification/desktop-acceptance-de4f798ac07f/mac-desktop-result.json) · [Editor screenshot](target/verification/desktop-acceptance-de4f798ac07f/detached-editor.png)
+
+A second run with the same executable saved a category in the detached
+Editor. It then edited that category again, canceled the window close with
+**Keep editing**, and verified that the draft was still visible while
+the library retained the saved value. **Discard all** closed the window
+and preserved the saved category. The app restarted, reopened the
+detached Editor and verified the retained category and independent
+width. Both processes exited normally.
+[Save and close review record](target/verification/desktop-acceptance-de4f798ac07f/mac-save-cancel/mac-desktop-result.json)
+
+A separate run opened **Alternative Snippet Solutions**, **Improve
+Snippet**, **Snippet AI Review** and **Migrate Snippet Language** at
+their stored widths of 860, 750, 960 and 720. Each window also matched
+its own stored position. The improvement form showed the request review
+before it sent one request to the private loopback profile. The returned
+change opened the AI Review window. Closing the review preserved the
+saved library hash. The process exited with code zero. Applying a change,
+submitting alternatives and migration to configured providers, and focus
+return across owners remain open.
+[AI window geometry and loopback receipt](target/verification/desktop-acceptance-de4f798ac07f/mac-ai-dialogs/mac-desktop-result.json) · [Request review](target/verification/desktop-acceptance-de4f798ac07f/mac-ai-dialogs/improvement-send.png)
+
+The same package imported an AES-256 backup generated by tagged Java.
+The seed profile supplied a saved snippet for the desktop workflow. The
+archive supplied all six geometry records at font scale 100. After
+restart, each record retained its width, height, position and scale.
+The Manager opened at width 1,120 and the detached Editor at width 898
+against its 900-pixel saved size. Both processes exited with code zero.
+[Tagged geometry production](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/snippet-geometry-fixture/tagged-snippet-geometry.log) · [Archive and desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/agent-design-mac-fedora/snippet-geometry-fixture/mac-desktop-result.json)
+
+## December 3 Fedora detached Snippet Editor placement
+
+The Fedora ARM64 desktop build from the merged source took 11m 38s.
+An isolated native X11 session used that same application's visible
+library and tab context menu. The Manager opened at `(70, 85)` with
+a 1,120 × 690 client and the detached Editor opened at `(210, 135)`
+with a 900 × 600 client. Both match the stored Java fallback geometry
+fixture. The application quit normally. Wayland's native protocol
+trace verified both widths, 1,120 and 900, with the same application
+hash. The compositor selected the positions. The successful Wayland
+run closed both snippet windows before issuing Quit from the main
+window. The application exited with code zero.
+[Native application hash](target/verification/desktop-acceptance-de4f798ac07f/fedora-binary.sha256) · [X11 process and geometry record](target/verification/desktop-acceptance-de4f798ac07f/fedora-x11/result.json)
+· [Wayland protocol evidence](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland/result.json)
+
+The restart runs used the same executable and reopened both tools from
+each profile after a full app exit. X11 reproduced both sizes and both
+positions. Wayland reproduced the 1,120 × 725 and 900 × 635 outer
+geometry. Each desktop ran two processes and all four exited with code
+zero. Archive import, draft behavior and owner focus remain open.
+[X11 restart](target/verification/desktop-acceptance-de4f798ac07f/fedora-x11-restart/result.json) · [Wayland restart](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-restart/result.json)
+
+## December 3 Windows ARM64 compact Editor close review
+
+The same standard-user desktop build used for PDF export and archive
+import opened the detached Editor at 600 × 320 logical pixels. The
+Windows client measured 750 × 400 at 120 DPI. With an unsaved draft and
+the Find form open, Alt+F4 opened the review and displayed the full
+**Outline is out of date.** message and draft. The review hid Find and
+Refresh. **Keep editing** returned to the draft and restored Find.
+A second close followed by **Discard and close** closed the Editor.
+The application exited with code zero.
+[Desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-compact-editor/result.json) · [Close review](target/verification/desktop-acceptance-de4f798ac07f/windows-compact-editor/close-review.png) · [Restored editor](target/verification/desktop-acceptance-de4f798ac07f/windows-compact-editor/restored-editor.png)
+
+The hosted Project Editor repeated the sequence on the same build at
+520 × 280 logical pixels (650 × 350 at 120 DPI). The Close Tab action
+showed the full outline hint and draft while hiding the Find form and
+the Refresh action. Keep editing restored both the draft and the same
+search query. Discard and close left the peer tab open. The peer file
+remained readable and both source files retained their original
+contents. The process exited with code zero.
+[Hosted desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-hosted-editor/result.json) · [Hosted close review](target/verification/desktop-acceptance-de4f798ac07f/windows-hosted-editor/close-review.png) · [Restored query and draft](target/verification/desktop-acceptance-de4f798ac07f/windows-hosted-editor/restored-editor.png)
+
+## December 3 Apple Silicon Dock reopen
+
+The December 3 Apple Silicon package supplied the executable for a
+private app bundle with a distinct Dock icon. A native pointer click on
+that icon kept the visible terminal window without opening a copy. After
+native minimize, another Dock click restored and focused the same window
+ID. The application stayed resident after confirming the last window's
+close. A final Dock click opened a new terminal window in the same
+process. The app exited with code zero and the scratch bundle and profile
+were removed.
+[Native pointer and process receipt](target/verification/desktop-acceptance-de4f798ac07f/mac-dock-reopen/mac-desktop-result.json) · [Dock icon](target/verification/desktop-acceptance-de4f798ac07f/mac-dock-reopen/fixture-dock-icon.png) · [Recovery window](target/verification/desktop-acceptance-de4f798ac07f/mac-dock-reopen/dock-recovery-window.png)
+
+## December 3 Apple Silicon compact Settings owner re-entry
+
+The December 3 Apple Silicon package opened two terminal windows with
+separate positions in a private profile. One opened Global Settings
+with the saved 620 × 450 logical-pixel size. The sibling terminal could
+gain focus, and invoking Global Settings there raised the existing
+dialog with its original ID. Escape closed the dialog and returned
+focus to the original owner. Both terminal windows were still present
+until the app quit normally.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-owner-reentry/mac-desktop-result.json) · [Compact Settings](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-owner-reentry/reentered-settings.png) · [Original owner after Escape](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-owner-reentry/returned-to-original-owner.png)
+
+## December 3 Fedora and Windows tagged Java archive desktop checks
+
+The Fedora and Windows ARM64 VMs each built one native debug executable
+from source tree `af6f7f58a9b3fcb18d6b1876b36e37958c56a21c`, which
+includes the preference preview patch. Fedora built in 9m 47s.
+Windows built in 10m 53s and ran the app under a standard interactive
+account. The Fedora X11 and Wayland sessions reused the same executable.
+[Verification summary and checksums](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/verified.json) · [Fedora build](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/fedora-build.log) · [Windows build timing](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/windows-timings.txt)
+
+Each desktop imported both AES-256 archives generated by Java v2.26.0.
+The preferences preview grouped 19 omitted fields into eight notices
+and excluded the archived private values. After restart, clipboard read
+remained disabled, clipboard write remained enabled, and the Control API
+and MCP configuration hashes matched the originals. The geometry
+archive restored all six snippet records. Each desktop opened the
+Snippet Manager and detached Editor with logical widths of 1,120 and
+900. X11 also matched their saved positions. Wayland placement was
+left to the compositor. Windows confirmed the widths at 120 DPI.
+All nine app processes exited with code zero.
+[Fedora X11](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/fedora-x11/result.json) · [Fedora Wayland](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/fedora-wayland/result.json) · [Windows ARM64](target/verification/desktop-acceptance-de4f798ac07f/java-archive-native-vms/windows/result.json)
+
+## December 3 Fedora native notification banner activation
+
+Fedora ARM64 reused executable SHA-256 `b6d4488999d9` from the tagged
+archive tests. Private desktop sessions ran Xvfb with Openbox and
+Dunst 1.13.2, and GNOME Shell 50.6 with native Wayland and Xwayland
+clients. The Xwayland run identified Mutter's private X11 display and
+forced the application to use that display.
+A separate GTK witness received a real foreground key before the
+terminal command and again before the banner click. The inactive second
+split supplied the OSC 777 payload. Each desktop showed its text in a
+visible banner and sent the default action for the matching notification
+ID after a pointer click. GNOME Shell supplied an activation token that
+the native Wayland client passed to Mutter for the original surface.
+The owning window regained native focus and selected the exact second
+split on each backend, with identical pane IDs, tab ID, shell PIDs and
+stream generations before and after the click. All three app processes
+exited with code zero.
+[Native X11 receipt](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/x11/result.json) · [Dunst banner](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/x11/split-banner.png) · [Native Wayland receipt](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/wayland/result.json) · [GNOME banner](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/wayland/split-banner.png) · [Xwayland receipt](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/xwayland/result.json) · [Private Xwayland display](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/xwayland/xwayland.json)
+
+## December 3 Windows ARM64 terminal banner activation
+
+The Windows ARM64 run used a checksum-matched copy of the archive-test
+build `289e77d92364` under a standard interactive desktop token. A
+separate window held the Windows foreground while the inactive second
+split produced its OSC 777 notification. The driver read the fixture
+label from the visible Windows banner, confirmed the shell owned
+the pointer location, and clicked it. The app became the native
+foreground process. The Control API independently reported that the
+second split had focus and both panes kept their original shell PIDs,
+tab ID and stream generations. Some runs omitted the banner despite
+accepted submissions.
+[Native split activation receipt](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/windows-sixth/result.json) · [Windows banner](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/windows-sixth/existing-split-banner.png)
+
+A follow-up briefly brought the app forward to close the target while
+its notification was still on screen. The witness then regained the
+foreground, and the fixture clicked the same banner after checking its
+label again. The target stayed absent and the surviving pane kept its
+focus, tab, shell PID and stream generation. The app did not regain
+native foreground focus from that click. The fixture stopped the app
+after a quit timeout and removed its temporary profile.
+[Closed-split receipt](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/windows/result.json) · [Visible stale banner](target/verification/desktop-acceptance-de4f798ac07f/native-notification-desktop/windows/closed-split-banner.png)
+
+## December 3 Windows ARM64 notification routing follow-up
+
+The follow-up reused the same checksum-matched Windows ARM64
+executable under an interactive standard token. The synthetic Gemini
+process moved from idle to the blocked approval state in the inactive
+second split. A screen capture showed a terminal banner from an earlier
+fixture instance. The later observation reached its timeout before
+verifying a current Gemini banner. The Quick Connect click remains
+open. The move fixture also stopped before establishing a second tab
+in the source window, with a black desktop capture at timeout.
+[Gemini approval and timeout](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-notification-routing/windows/result.json) · [Move setup receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-notification-routing/windows/result.json)
+
+## December 3 Windows ARM64 terminal banner after a tab move
+
+The follow-up reused the local Windows ARM64 executable `289e77d92364`
+under a standard interactive desktop token. An isolated profile restored
+two native windows, two companion tabs and one tab with two PowerShell
+splits. The inactive second split produced an OSC 777 banner while an
+independent window held foreground focus. The fixture identified the
+banner by its sender and unique on-screen text.
+
+A native pointer drag moved the split tab to the other window while that
+banner was visible. Both windows had their companion tabs selected before
+the click. The fixture confirmed the same banner sender, marker and
+Windows shell window after the move. Clicking the banner raised the exact
+destination window, selected the moved tab and focused its second split.
+All four shell processes, pane and tab IDs and stream generations remained
+the same. The app exited with code zero, all four shells exited and the
+private profile and scheduled test task were removed.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-moved-terminal-banner/windows/result.json) · [Banner before transfer](target/verification/desktop-acceptance-de4f798ac07f/windows-moved-terminal-banner/windows/before-move-banner.png) · [Same banner after transfer](target/verification/desktop-acceptance-de4f798ac07f/windows-moved-terminal-banner/windows/after-move-banner.png) · [Destination after activation](target/verification/desktop-acceptance-de4f798ac07f/windows-moved-terminal-banner/windows/destination-after-click.png)
+
+Earlier attempts exposed queued banners from old test processes and the
+slide-in animation changed the banner's screen position. The passing run
+cleared only recognized fixture notices and verified both the sender and
+the unique text again immediately before clicking. Agent replacement,
+owner-dialog activation and revoked settings use separate fixtures.
+
+## December 3 Windows ARM64 coding-agent banner activation
+
+The native lifecycle fixtures reused the local Windows ARM64 executable
+`289e77d92364` under a standard interactive desktop account. A synthetic
+Gemini CLI process moved from idle to a blocked approval in the inactive
+second PowerShell split. The profile disabled automatic opening of the
+Coding Agents panel so the approval text stayed on one terminal line.
+The fixture verified the Windows shell banner by its sender, scenario
+label and approval text before and after each change.
+
+In the owner-dialog case, Ctrl+Shift+F2 opened Quick Connect after the
+banner appeared. Windows reported the original terminal window as its
+native owner. A separate witness window held foreground focus before
+the click. The click raised the same Quick Connect HWND, preserved the
+current tab and split, and left the same Gemini instance waiting for its
+original approval. The app and all three shells exited normally.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/owner/result.json) · [Banner with dialog open](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/owner/banner-after-change.png) · [Quick Connect after click](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/owner/dialog-after-click.png)
+
+In the agent-replacement case, the first Gemini process exited after its
+banner appeared. A new process on the same PowerShell split reported a
+different agent instance and remained idle. The native shell dismissed
+the first banner on click. korTTY stayed in the background, both tabs kept
+their selection and the replacement remained idle on the same split.
+The app and all three shells exited normally.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/stale/result.json) · [First agent's banner after replacement](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/stale/banner-after-change.png)
+
+In the settings case, the fixture waited for the pending approval banner
+before turning off coding-agent desktop notifications in Messaging. Save
+persisted the disabled setting and closed Settings. Clicking the same
+visible banner dismissed it through the Windows shell. korTTY stayed in
+the background, kept its original tab and split selection and left Gemini
+waiting for the original approval. The app and all three shells exited
+normally. Windows removed the test task and private staging directory.
+[Native desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/revoked/result.json) · [Disabled Messaging checkbox](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/revoked/messaging-unchecked.png) · [Banner after saving](target/verification/desktop-acceptance-de4f798ac07f/windows-agent-banner-lifecycle/revoked/banner-after-change.png)
+
+## December 3 Fedora ARM64 Qdrant recovery in AI Manager
+
+The Fedora X11 desktop reused the local archive-test executable
+`b6d4488999d9`. The real Qdrant 1.18.2 ARM64 service listened on
+numeric loopback with a private API key and a strict collection with
+the required payload indexes. The desktop used a disposable profile,
+a synthetic text file and a loopback embedding fixture. The app sent
+zero embedding requests before approval. After approval, an explicit
+rebuild published one point and its local index.
+
+The next rebuild ran with the Qdrant process stopped. The AI Manager
+reported that the reviewed collection was unreachable. The local
+index checksum stayed identical. Restarting Qdrant with the same
+storage recovered the original point and generation. A search from the
+desktop displayed the original passage with its file and line.
+
+After the source text changed, a new rebuild published the replacement
+point and local index and retired the previous generation. A second
+search displayed the replacement passage. Both processes exited with
+code zero, and the private profile, service storage and extracted
+binary were removed from the VM.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/fedora-qdrant-recovery/desktop/verified.json) · [Failed rebuild](target/verification/desktop-acceptance-de4f798ac07f/fedora-qdrant-recovery/desktop/failed-rebuild.png) · [Restored passage](target/verification/desktop-acceptance-de4f798ac07f/fedora-qdrant-recovery/desktop/old-passage-after-restart.png) · [Replacement passage](target/verification/desktop-acceptance-de4f798ac07f/fedora-qdrant-recovery/desktop/replacement-passage.png) · [Qdrant release](https://github.com/qdrant/qdrant/releases/tag/v1.18.2)
+
+## December 3 Apple Silicon and Fedora Wayland Qdrant index restart
+
+Apple Silicon reused the local package with executable SHA-256
+`e69d1a2302ebb`. Fedora native Wayland reused the archive-test build
+`b6d4488999d9` and recorded the AI Manager as an XDG toplevel in a
+private Mutter session. Each desktop used native ARM64 Qdrant 1.18.2
+on numeric loopback, a strict collection with the required payload
+indexes, and a private API key supplied through the environment.
+Local fixtures supplied the embeddings.
+
+Both embedding request logs stayed empty before consent. Both apps kept
+the previous snapshot when rebuilding with Qdrant stopped. After the
+same service storage reopened, the desktop search returned the original
+passage. Rebuilding the edited source replaced the local snapshot and
+the remote point, and the previous generation was retired.
+
+Both apps quit and reopened under new process IDs with the same
+private profiles. A fresh consent and search returned the replacement
+passage at line one using the saved replacement index. The application
+and service processes exited with code zero,
+and the private test state was removed. The Windows ARM64 follow-up is
+recorded below. Configured HTTPS and native Vault-key workflows remain open.
+[Apple Silicon result](target/verification/desktop-acceptance-de4f798ac07f/qdrant-cross-desktop/macos/desktop/verified.json) · [Apple Silicon passage after restart](target/verification/desktop-acceptance-de4f798ac07f/qdrant-cross-desktop/macos/desktop/passage-after-app-restart-1.png) · [Fedora Wayland result](target/verification/desktop-acceptance-de4f798ac07f/qdrant-cross-desktop/wayland/desktop/verified.json) · [Fedora passage after restart](target/verification/desktop-acceptance-de4f798ac07f/qdrant-cross-desktop/wayland/desktop/passage-after-app-restart.png) · [Wayland toplevel evidence](target/verification/desktop-acceptance-de4f798ac07f/qdrant-cross-desktop/wayland-protocol.log)
+
+## December 3 Windows ARM64 Qdrant index restart
+
+The interactive standard account reused the native ARM64 application
+with executable SHA-256 `289e77d92364` from source tree `af6f7f58a9b3`.
+The upstream Qdrant 1.18.2 Windows x64 service ran under emulation on the
+same VM. It used loopback HTTP, an environment-provided API key, a strict
+collection and the keyword `generation` and integer `source` payload
+indexes. A local fixture supplied embeddings for a synthetic text file.
+
+The embedding log, the collection and the local snapshot directory were
+empty before consent. With the service stopped, AI Manager reported the
+unreachable collection and kept the saved index byte-identical. Restarting
+the service with the same storage recovered the original point and passage.
+Rebuilding after a source edit replaced the snapshot and remote point,
+retired the previous generation and displayed the edited passage.
+
+The two korTTY processes quit with exit code zero using Ctrl+Shift+Q.
+The new process reopened the same profile with consent cleared. After
+renewed consent, one embedding request searched the preserved replacement
+index and displayed the edited passage at line one. The final index and
+remote point matched their pre-restart state. Both fixture tasks completed,
+and their processes, private profiles, service storage and extracted
+Qdrant executable were removed.
+[Windows result](target/verification/desktop-acceptance-de4f798ac07f/windows-qdrant-recovery/desktop/verified.json) · [Unavailable service](target/verification/desktop-acceptance-de4f798ac07f/windows-qdrant-recovery/desktop/unreachable-message.png) · [Original passage after service restart](target/verification/desktop-acceptance-de4f798ac07f/windows-qdrant-recovery/desktop/recovered-passage.png) · [Replacement passage after app restart](target/verification/desktop-acceptance-de4f798ac07f/windows-qdrant-recovery/desktop/passage-after-app-restart.png) · [Upstream Qdrant release](https://github.com/qdrant/qdrant/releases/tag/v1.18.2)
+
+## December 3 Apple Silicon Qdrant Vault key picker and restart
+
+The Apple Silicon desktop reused the application from the local PR #45
+ARM64 ZIP, executable SHA-256 `e69d1a2302eb`. Native Qdrant 1.18.2
+used an authenticated loopback collection with strict mode and the required
+payload indexes. An independent request without the API key returned HTTP
+401. The embedding service and source text were synthetic.
+
+The operator created a Qdrant API key in the private Credential Vault and
+selected its label in Configure knowledge store. Cancel preserved the
+original settings. Saving that dialog changed the manager draft, and the
+separate AI Manager Save wrote the credential reference. The API key was
+absent from the application's environment and settings. The on-disk Vault
+contained no plaintext copy of the key. After reviewing the source file,
+the operator granted explicit consent, rebuilt the index and searched the
+single passage at line one.
+
+The app quit normally and restarted under a new process ID. A search with
+the Vault locked displayed the unlock message and sent no embedding request.
+Unlocking the same Vault and granting fresh consent restored the search
+against the original point and local snapshot. The application and service
+exited with code zero, and their scratch directory was removed. The Fedora
+HTTPS follow-up and the Fedora and Windows Vault runs are recorded below.
+
+Clicking the exposed AI Manager during file review raised it above the
+Review files window. Moving the manager aside exposed the still-open review
+and allowed the file to be added. The subsequent V2 regression and fix are
+recorded below.
+[Verification](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-macos/macos/desktop/verified.json) · [Credential picker](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-macos/macos/desktop/qdrant-key-picker.png) · [Locked search](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-macos/macos/desktop/locked-search-rejected.png) · [Search after unlock](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-macos/macos/desktop/vault-search-after-unlock.png) · [Covered review](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-macos/macos/desktop/before-vault-index-consent.png)
+
+## December 3 Fedora ARM64 Qdrant HTTPS trust and recovery
+
+The native Wayland desktop reused the local Fedora ARM64 executable
+with SHA-256 `b6d4488999d9` from source tree `af6f7f58a9b3`. Mutter
+recorded the AI Manager as an XDG toplevel. Upstream Qdrant 1.18.2 ARM64
+served a strict collection with the required payload indexes over TLS 1.3
+on numeric loopback. A verified HTTPS request without the API key returned
+HTTP 401. The source and embedding service were synthetic.
+
+With platform roots alone, the explicit rebuild failed before publishing
+any Qdrant point or local snapshot. With the private CA loaded through
+`SSL_CERT_FILE` in a new app process, the same endpoint rebuilt and searched
+successfully. The fixture then restarted Qdrant using the same CA and
+storage with a certificate for `localhost` at the configured `127.0.0.1`
+endpoint. Independent verification reported an IP address mismatch. The
+app refused rebuild and search. Qdrant logged no application REST requests
+while that certificate was active. The original stored point and local
+snapshot remained unchanged.
+
+Restoring the valid certificate at the same endpoint recovered the original
+passage. Rebuilding the edited source published just the replacement point
+and retired the previous generation. A fresh app process required consent
+again, then searched the saved replacement index without reindexing. All
+three app and service processes exited with code zero. The scratch profile,
+test certificates, service storage and guest staging were removed.
+[Verification](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-fedora/wayland/desktop/verified.json) · [Unknown root](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-fedora/wayland/desktop/unknown-root-rejected.png) · [Certificate mismatch](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-fedora/wayland/desktop/wrong-identity-search-rejected.png) · [Recovered passage](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-fedora/wayland/desktop/passage-after-certificate-restoration.png) · [Qdrant REST audit](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-fedora/wayland/desktop/qdrant-rest-audit.log) · [Qdrant TLS settings](https://qdrant.tech/documentation/operations/security/#tls)
+
+## December 3 Apple Silicon Qdrant HTTPS rejection
+
+The Apple Silicon desktop reused the application from the verified PR #45
+release ZIP. A native Qdrant 1.18.2 fixture served a strict collection over
+TLS 1.3 on IPv4 loopback. An independent TLS client explicitly given the
+fixture CA verified the configured IP address and the server certificate.
+
+AI Manager refused the rebuild through the normal macOS trust settings.
+A fresh application process with `SSL_CERT_FILE` set to the same CA also
+refused. Both attempts showed the connection error and left the Qdrant
+collection and the local snapshot store empty. Both application processes
+and the Qdrant service exited normally. The test used a private profile
+and left macOS trust settings intact. Native positive verification after
+trust is configured, wrong-identity rejection against a trusted chain and
+index recovery remain open on Apple Silicon.
+[Desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/macos/desktop/verified.json) · [Rebuild with platform trust](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/macos/desktop/platform-roots-only-rebuild.png) · [Rebuild with process CA file](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/macos/desktop/ssl-cert-file-added-rebuild.png)
+
+## December 3 Windows ARM64 Qdrant HTTPS trust and recovery
+
+The Windows ARM64 desktop reused local executable `289e77d92364` under a
+standard interactive account. Qdrant 1.18.2 served a strict collection with
+the required payload indexes over loopback HTTPS. The service executable
+ran under x64 emulation. The app refused the untrusted self-signed server
+certificate. The approved rebuild showed a connection error, and the
+collection and snapshot store remained empty. An independent Schannel
+request reported an untrusted root. With exact fixture leaf trust, the
+same independent request passed TLS and reached the collection's HTTP
+401 authentication requirement.
+[Desktop rejection](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/untrusted-notice-0.png) · [Index state](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/untrusted-state.json) · [Schannel verification](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/adopted-fixture-trust.json)
+
+A fresh korTTY process with the two exact test certificates installed in
+the Windows user store rebuilt the trusted loopback index after renewed
+consent. Independent inspection found one local snapshot and one remote
+point with the expected generation metadata. Windows presented the
+private certificate subjects and fingerprints for trust and removal.
+The fixture matched those fingerprints and removed both test entries on
+exit. The Windows application build was reused throughout.
+[Trusted index](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/initial-trusted-index.json)
+
+After the original passage was found, Qdrant restarted on the same address
+and port with the other trusted test certificate. That certificate covered
+`localhost`. Schannel rejected its use at `127.0.0.1`. AI Manager refused
+both rebuild and search. Independent inspection confirmed that the local
+snapshot checksum and the remote point were unchanged. Restoring the
+matching certificate recovered the original passage. Editing the source
+and rebuilding published a new generation and retired the previous point.
+[Wrong endpoint identity](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/mismatch-service.json) · [Index preserved after search rejection](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/wrong-identity-after-query.json) · [Restored index](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/restored-original-index.json) · [Replacement generation](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/replacement-index.json)
+
+After the final desktop restart, fresh consent enabled search of the new
+passage. The replacement snapshot checksum and remote point remained
+identical. All three native app processes exited with code zero, and
+the Windows test removed both leaf trust entries and its private profile.
+[Final index](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/final-index.json) · [Complete desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/verified.json) · [Guest cleanup](target/verification/desktop-acceptance-de4f798ac07f/qdrant-https-native/windows/desktop/remote-cleanup.json)
+
+## December 3 Fedora and Windows ARM64 Qdrant Vault key picker and restart
+
+Fedora native Wayland and the Windows ARM64 standard desktop account reused
+their checksum-matched local applications from source tree `af6f7f58a9b3`.
+Each desktop used a strict Qdrant 1.18.2 loopback collection. Fedora ran
+the native ARM64 service, and Windows ran the upstream Windows x64 service
+under emulation. The independent anonymous request received HTTP 401 on
+both VMs. The sources and embeddings came from private fixtures.
+
+Each desktop created a typed Qdrant API key in the Vault and selected it
+in the existing knowledge store. The child Save left the saved AI Manager
+configuration without a credential binding. The separate manager Save
+persisted the Vault reference. Neither the settings files nor the Vault
+files contained the plaintext API key. Both apps used the Vault key with
+an unset environment-key variable. After explicit consent, each desktop
+published one point and searched its source passage.
+
+Each app quit and reopened under a new process ID. With the saved Vault
+locked, a search displayed the unlock message and sent no embedding
+request. After unlocking and granting fresh consent, one new query
+returned the original passage at line one. Both the local checksum and
+the remote point remained identical. The Windows test opened AI Manager
+after the main window was visible, following an initial fixture timeout
+while opening it during startup. Both apps quit normally. Test tasks,
+private profiles, service storage and guest staging were cleaned up.
+[Fedora verification](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-vms/wayland/desktop/verified.json) · [Fedora passage after unlock](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-vms/wayland/desktop/passage-after-unlock.png) · [Windows verification](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-vms/windows/verified.json) · [Windows passage after unlock](target/verification/desktop-acceptance-de4f798ac07f/qdrant-vault-vms/windows/passage-after-unlock.png)
+
+## December 3 macOS nested AI Manager file review
+
+The Apple Silicon control reproduced the covered Review files dialog using
+the verified PR #45 package. It began above the detached AI Manager. A
+pointer click on the exposed manager brought the manager above the review.
+The AppKit adapter previously attached a dialog only when its owner had no
+parent. A detached AI Manager is itself attached to the main window. The
+adapter now follows the owner chain before attaching a child, rejecting
+self-ownership, cycles and attempts to replace an existing parent.
+[AppKit child window ordering](https://developer.apple.com/documentation/appkit/nswindow/addchildwindow%28_%3Aordered%3A%29) · [Adapter change](crates/macos/src/owned_dialog.rs) · [Control after click](target/verification/desktop-acceptance-de4f798ac07f/macos-nested-review/baseline/first-review-after-owner-click.png)
+
+The patched Apple Silicon development application built locally in 3m 09s.
+An ad hoc-signed test bundle kept the same Mach-O UUID. At 1,400 × 1,032
+and 900 × 712 pixels including the title bar, an exposed-owner click left
+the same review in front of the same AI Manager. In the normal window, Add
+ready files staged the selected source and the separate manager Save wrote
+it. Cancel on a second review preserved that source. In the compact window,
+Escape dismissed the review and returned focus to the manager with its saved
+sources unchanged. Neither profile created an index. Both apps quit normally.
+Formatting, strict `kortty-macos` Clippy and all nine adapter tests passed.
+The temporary bundles and profiles were removed, followed by development
+build cleanup.
+[Verification](target/verification/desktop-acceptance-de4f798ac07f/macos-nested-review/verified.json) · [Normal review after click](target/verification/desktop-acceptance-de4f798ac07f/macos-nested-review/controlled-normal/review-after-owner-click.png) · [Compact review after click](target/verification/desktop-acceptance-de4f798ac07f/macos-nested-review/controlled-compact/review-after-owner-click.png) · [Adapter checks](target/verification/desktop-acceptance-de4f798ac07f/macos-nested-review/macos-adapter-checks.log)
+
+## December 4 Fedora ARM64 live terminal tab transfer
+
+Both sessions used the same local Fedora ARM64 executable `b6d4488999d9`
+in isolated desktops on the Fedora VM. The private profile restored two
+windows, two companion tabs and a tab with three nested Bash panes. The
+test generated ongoing output in all three panes and measured identity,
+focus, nested split ratios and retained scrollback around each transfer.
+
+On X11 with Openbox, a pointer drop outside the windows left the tab in its
+original window. A pointer drop within the destination moved the tab and
+both nested splits. The **Move Tab** command returned it. The original
+pane and tab IDs, shell PIDs and stream generations survived. Both split
+ratios remained 0.43 and 0.62, and the original split stayed focused. The
+application quit with code zero, and all five shell processes exited.
+[X11 desktop receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/x11/result.json) · [X11 destination](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/x11/destination-after-drag.png) · [Move Tab chooser](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/x11/move-tab-chooser.png)
+
+Native Wayland with GNOME Shell received the pointer press and motion for
+the same immediate drag, but its data device never sent `start_drag` and
+the tab stayed in the source window. A separate 320 ms hold between mouse
+down and motion produced native drag requests. It passed the cancelled
+drop, live transfer and Move Tab return with the same five shells and the
+same nested ratios. The compositor recorded the accepted drop and finish.
+The delayed gesture verified the platform path and isolated a timing
+regression in the immediate gesture. The local patch makes the Wayland
+tab strip use its last motion before the press when Iced reports a newer
+cursor for the same event batch. The first candidate build was interrupted.
+[Immediate-drag receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland/result.json) · [Immediate protocol trace](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland/wayland-protocol.log) · [Held-drag receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-held/result.json) · [Held-drag protocol trace](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-held/wayland-protocol.log)
+
+The resumed native build produced executable `31a36edd8ef9` in 7m 48s.
+X11 passed the complete transfer and return with the same five shells,
+and exited normally. The first patched Wayland run opened the GNOME
+overview before the drag. The isolated test desktop then disabled the
+overview hot corner and Super overlay binding. With zero added delay
+after mouse-down, the retry recorded a canceled outside drop and an
+accepted transfer into the destination. The compositor recorded two
+`start_drag` calls and the accepted `dnd_finished` event. All five shell
+identities and stream generations remained stable. The moved panes kept their
+focus, nested split ratios and scrollback, and all three continued
+producing output. The subsequent Move Tab check timed out at a UI control
+request while the Rust tests were compiling.
+[Patched X11 receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/x11-candidate/result.json) · [Patched Wayland pointer receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-retry/pointer-verified.json) · [Patched Wayland protocol](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-retry/wayland-protocol.log)
+
+A repeat while the test harness was compiling reproduced an intermittent
+failure with the same executable. Native Wayland started the canceled
+outside drag. On the next gesture, the worker and window both received
+the press and motion, but the client did not send a second `start_drag`.
+The original tab stayed in its source window. A serial run with the
+compiler idle followed.
+[Repeat receipt](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-final/result.json) · [Repeat protocol](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-final/wayland-protocol.log)
+
+All seven focused Rust regressions passed, including the case that
+delivers press and motion in one batch. The compiler then exited.
+Both serial native Wayland runs passed the canceled drop, immediate
+transfer and Move Tab return with the same executable. Each recorded two
+`start_drag` calls and an accepted compositor drop and finish. The five
+shell PIDs, pane and tab IDs, stream generations, original focus and
+nested split ratios survived. All three live panes kept their early
+scrollback while new output arrived. Both app processes exited zero and
+all their shells exited. The same candidate also passed X11. A later
+[queued-input follow-up](#december-4-fedora-arm64-wayland-tab-transfer-with-queued-input)
+addressed the intermittent failure under concurrent compilation. The
+controller removed the candidate executable and all private scratch
+directories after checking the recorded process IDs.
+[Candidate verification summary](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/verified-candidate.json) · [Focused Rust results](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/candidate/focused-tests.log) · [First idle run](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-idle-1/result.json) · [Second idle run](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/wayland-candidate-idle-2/result.json) · [Cleanup](target/verification/desktop-acceptance-de4f798ac07f/fedora-live-tab-transfer/candidate-cleanup.log)
+
+## December 4 Fedora ARM64 Wayland tab transfer with queued input
+
+Iced broadcasts a batch of pointer events before applying the application
+messages emitted by its widgets. The motion subscription previously
+started when the app handled the tab press, after motion from the same
+batch had already been broadcast. Under load, the next batch could arrive
+after the compositor's original grab had been lost. The Wayland strip now
+publishes the drag messages in widget event order, starting with the exact
+press position. The regression delivers a press, later motion, leave and
+release in a single batch and verifies their order. All seven focused
+tab-transfer tests passed.
+
+One Fedora ARM64 application build passed four native Wayland runs and
+one X11 run. Each checked an outside drop, a transfer of an active
+three-pane tab, and its return through **Move Tab**. The five shell PIDs,
+pane identities, stream generations, focus, split ratios and scrollback
+were preserved. All five app processes exited normally and their shells
+exited.
+
+In the queued-input cases, the harness paused its private app process
+while the compositor received the press and first motion. After resume,
+the protocol trace showed `start_drag` while the pointer was still held
+stationary, before the next motion to the other window. This passed with
+the compiler idle and during the native Rust test build. In the high-load
+case the test compiler held 10.8 GiB of resident memory at drag start.
+The same build also passed the ordinary immediate gesture during native
+test compilation. Repeat the checks on the final release candidate.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-tab-batch/verified.json) · [High-load compositor trace](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-tab-batch/native/wayland-queued-high-load/wayland-protocol.log) · [Focused Rust tests](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-tab-batch/native/tests.log) · [Cleanup](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-tab-batch/cleanup.log)
+
+## December 4 Apple Silicon Settings font scale drafts
+
+The Apple Silicon desktop reused the application from the verified PR #45
+ZIP (`e69d1a2302eb`). The Normal Settings dialog opened at 900 logical
+pixels wide in a private profile with two terminal windows. Search focused
+the UI font size field. The Right Arrow stepped its draft from 100% to
+105%. Cancel discarded the draft and returned focus to the original
+terminal window. Reopening Settings displayed 100%. Save applied the
+second 105% draft and returned focus to the same window. After a normal
+quit and a fresh process, Settings displayed 105% and the private
+preferences file contained the same value. Both processes exited zero.
+
+A second private profile used AtlantaFX Nord Dark at a compact width of
+620 logical pixels and an initial font scale of 125%. The two actions
+again returned focus to the original owner. Cancel preserved 125% and
+Save applied 130%. A fresh process displayed 130% in the same compact
+window. All four processes in the two successful cases exited zero.
+Both scratch directories were removed. The operator used ordinary
+keyboard and pointer input. Screenshots and the stored preferences
+verified the restart values where optical character recognition missed
+individual labels.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-scale-drafts/verified.json) · [Normal focus after Save](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-scale-drafts/normal-owner-after-save.png) · [Normal restart](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-scale-drafts/normal-saved-scale-after-restart.png) · [Compact restart](target/verification/desktop-acceptance-de4f798ac07f/mac-settings-scale-drafts/compact/compact-saved-scale-after-restart.png)
+
+## December 4 Windows ARM64 detached snippet drafts
+
+The standard interactive Windows ARM64 account reused native executable
+`289e77d92364` from the tagged archive checks. At 120 DPI, the Snippet
+Manager opened at 1,120 logical pixels wide. Its detached Editor opened
+at 900. Pointer input opened and pinned the preview and moved it to the
+detached window. Typing changed the category in the draft. The private
+library retained the initial category until the Save button was pressed.
+Closing with Alt+F4 and choosing Keep editing preserved the second draft.
+Choosing Discard all at the next close preserved the saved library entry
+and left the original Manager open. After a normal quit and a restart,
+the detached Editor displayed the saved category and both windows had
+their original geometry. Both processes exited zero. The test removed
+its scheduled task and private staging directory.
+[Native receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-snippet-drafts/results/result.json) · [Retained draft](target/verification/desktop-acceptance-de4f798ac07f/windows-snippet-drafts/results/draft-retained.png) · [Saved category after restart](target/verification/desktop-acceptance-de4f798ac07f/windows-snippet-drafts/results/saved-category-after-restart.png) · [Process and cleanup receipt](target/verification/desktop-acceptance-de4f798ac07f/windows-snippet-drafts/windows-cleanup.log)
+
+## December 4 Java Scheduler group reassignment on ARM64
+
+The Java v2.26.0 BackupManager exported an AES-256 archive containing an
+enabled job and two saved SSH destinations in `Archived Group`. Each
+private Rust profile also contained `Reviewed Group` with the same two
+SSH destinations in reverse catalogue order. An incomplete group and a
+group with a different second route were present in that catalogue.
+
+The native backup review offered the renamed exact match. The two
+incompatible groups were absent from the picker. The first selection
+was canceled and left the connection catalogue byte-identical, with no
+pending restore or job store. The second selection was queued through
+Merge on Restart. A fresh process displayed the job disabled with the
+reviewed native group and the Java target order, secondary followed by
+primary. The stored action used the existing native IDs 12 and 11. The
+run journal stayed empty.
+
+Apple Silicon reused the PR #45 release executable. Fedora used the
+archive follow-up executable on X11 and native Wayland. Windows ARM64
+used the archive follow-up executable under a standard interactive
+account. All four displayed the disabled job in JobScheduler. On native
+Wayland the final run closed the detached Scheduler before quitting from
+the main window. Eight test app processes exited zero. The scratch
+directories and Windows test task were removed.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/verified.json) · [Java producer receipt](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/producer.log) · [Apple Silicon](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/macos/mac-desktop-result.json) · [Fedora X11](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/fedora-x11/result.json) · [Fedora Wayland](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/fedora-wayland/result.json) · [Windows ARM64](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-group-review/windows/result.json)
+
+## December 4 Java Scheduler direct route reassignment on ARM64
+
+The Java v2.26.0 BackupManager exported an AES-256 archive with an enabled
+job assigned directly to an SSH destination through a jump server. The
+private native catalogue contained two saved identities with the same
+main and jump endpoints and login names. It also contained one candidate
+with a different jump port and another with a different destination port.
+The native picker exposed the two matching identities. The two
+different routes were absent.
+
+After the operator selected native ID 12, the test wrote a newline to the
+private saved catalogue. Merge on Restart rejected the stale review and
+requested a fresh review. The extra newline remained and the attempted
+restore created neither a pending record nor a job store. The operator
+canceled the rejected review, opened the same archive again and selected
+ID 12 afresh. After restart the job was disabled, JobScheduler showed the
+selected destination, and the persisted action bound it to the original
+main and jump endpoints. The private catalogue matched the revised
+file byte for byte and the run journal remained empty.
+
+Apple Silicon reused the PR #45 release executable. Fedora used one
+archive follow-up executable for X11 and native Wayland. Windows ARM64
+used the archive follow-up executable under a standard interactive account.
+Eight test app processes exited zero. The scratch directories and Windows
+test task were removed.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/verified.json) · [Java producer receipt](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/producer.log) · [Apple Silicon](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/macos/mac-desktop-result.json) · [Fedora X11](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/fedora-x11/result.json) · [Fedora Wayland](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/fedora-wayland/result.json) · [Windows ARM64](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-route-review/windows/result.json)
+
+## December 4 Java Scheduler startup rejects a changed route on ARM64
+
+The same AES-256 Java v2.26.0 archive queued the direct job against native
+profile ID 12. Once the app had quit, the fixture changed that profile's
+jump port from 2200 to 2205. At the next startup the profile recovery
+dialog reported the changed catalogue. The pending restore, native
+catalogue and window settings matched their recorded checksums. The
+Scheduler job store was absent.
+
+The operator opened the discard confirmation and chose Back first. The
+pending restore still had its original checksum. The next explicit
+confirmation removed the pending restore and preserved the native files.
+After a new review, the alternate saved profile ID 11 matched the original
+main and jump endpoints and was selected. A fresh process opened the
+disabled job against ID 11. The catalogue retained the edited route on
+ID 12 and the job journal was empty.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 each
+passed the flow using the existing local executable for that platform.
+The Fedora sessions used the same binary. Windows used a standard
+interactive account. All sixteen app processes exited zero, and the
+scratch profiles and Windows scheduled task were removed.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-startup-recheck/verified.json) · [Startup refusal](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-startup-recheck/fedora-x11/startup-refused.png) · [Discard confirmation](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-startup-recheck/macos/discard-confirm.png) · [Restored job on Windows ARM64](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-startup-recheck/windows/restored-scheduler.png)
+
+## December 4 Java Scheduler Teamwork group restore on ARM64
+
+Java v2.26.0 BackupManager sealed a command job, its mixed local and
+Teamwork group, and the original source descriptor in AES-256 archives.
+Each desktop used an archive with its own absolute shared-file path. Two
+enabled shared files supplied the same group name, external connection ID and
+SSH endpoint. The restore paired the original source with the explicitly
+assigned local profile ID 11. The native settings supplied a registered
+local SSH key and a pinned host key for the shared route.
+
+After the app quit with a queued restore, the fixture added another pinned
+member to the original shared file. Startup opened profile recovery before
+publishing any job. The pending restore and saved local catalogue retained
+their checksums. The operator confirmed discard, restored the original shared
+membership and reviewed the archive again. The next restart showed the
+disabled job in JobScheduler. It retained the original shared file, exact
+external identity, local key reference, host-key pin and shared-before-local
+execution order. The journal was empty. In a separate profile with only the
+same-named alternative source enabled, the restore reported the omitted
+group and created no job store.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 passed
+with the existing local app builds. The Fedora sessions reused one binary.
+The Windows runs used a standard interactive account. All 24 app processes
+exited zero. This case ended with the restored job disabled and did not
+contact an SSH server.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-review/verified.json) · [Apple Silicon startup refusal](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-review/macos/startup-refused.png) · [Fedora X11 restored job](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-review/fedora-x11/restored-scheduler.png) · [Fedora Wayland receipt](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-review/fedora-wayland/result.json) · [Windows ARM64 receipt](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-review/windows/result.json)
+
+## December 4 Java Scheduler Teamwork Vault password restore and firing on ARM64
+
+The tagged Java v2.26.0 BackupManager sealed a command job with a mixed
+local and shared group. Each desktop used the original shared-file source
+and two pinned SSH endpoints. A native encrypted Vault held disposable
+passwords with exact server and account scopes. In the first profile the
+Teamwork default referenced a credential for a different server. After
+Vault unlock, restore omitted the group before creating a job store or
+contacting either endpoint.
+
+With the matching Teamwork credential, a fresh review staged the job
+disabled. The next startup restored the original shared source, bound the
+local route to profile ID 11 and retained the shared-first target order.
+The journal and SSH event log were empty until the operator unlocked the
+Vault and selected **Run now**. The private Paramiko SSH peer accepted one
+password on each endpoint and received the exact fixed command, shared
+endpoint first. The peer returned the fixture response and exit status 0.
+The Scheduler wrote one successful manual journal record. Both endpoints
+used native host-key checks and distinct disposable credentials.
+
+Apple Silicon, Fedora ARM64 on X11 and native Wayland, and Windows ARM64
+passed. The test reused one existing local application binary per platform.
+Windows used a standard interactive account. The application processes in
+the verified runs exited normally and the private peers, profiles and VM
+fixture directories were removed. The SSH fixture accepted only the fixed
+command, which it answered with deterministic output. The following
+protected ZIP case exercises the installed korTTY helper over pinned
+OpenSSH on a saved local route.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-vault/verified.json) · [Apple Silicon manual run](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-vault/macos/mac-desktop-result.json) · [Fedora X11](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-vault/fedora-x11/result.json) · [Fedora Wayland](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-vault/fedora-wayland/result.json) · [Windows ARM64](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-vault/windows/result.json)
+
+## December 4 Java Scheduler protected ZIP adoption and firing on ARM64
+
+Java v2.26.0 BackupManager sealed a protected ZIP job for an exact saved SSH
+endpoint. Restore retained the server source and destination, ZIP compression
+level 3, the `*.log` exclusion, the sudo request and the old download path as
+a hint. The Scheduler imported the job disabled. Each desktop supplied a
+vacant local path and adopted the archive. Canceling the separate archive
+review preserved the saved imported draft. After opening the review again,
+the operator approved the exact route and passwordless sudo action, saved the
+disabled job and restarted the application.
+
+The operator selected **Run now** after restart. A rootless Fedora ARM64
+environment provided pinned OpenSSH, a disposable account without direct
+read access to the source file, and the native helper installed in
+`/usr/libexec/kortty`. Its sudo rule allowed the archive creation command.
+Each desktop recorded one successful manual run. The server ZIP had
+namespace UID and GID 0 with mode `0600`. Its SHA-256 digest matched the
+local copy. The ZIP preserved the complete Java server member path and
+omitted the excluded log file. The source files retained their bytes.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 passed
+with one existing local application binary per platform. Windows used a
+standard interactive account. All twelve app processes in the verified runs
+exited normally. The container, private profiles and temporary archive
+copies were removed. The following case covers the imported AES-256 ZIP
+with Vault-backed sudo.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-privileged-archive/verified.json) · [Installed Fedora helper](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-privileged-archive/fedora-installed-helper.log) · [Server archive audit](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-privileged-archive/server-archive-final.json) · [Windows review](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-privileged-archive/windows/approve-review.png)
+
+## December 4 Java Scheduler password ZIP with Vault sudo on ARM64
+
+Java v2.26.0 BackupManager sealed an imported ZIP action with a protected
+archive password, compression level 3, the `*.log` exclusion and the old
+local path. The native Scheduler restored it disabled and offered a fresh
+archive password selection. The operator chose a new Archive Password entry,
+supplied a vacant local path and selected Vault-backed sudo. The sudo
+password came from a separate Vault entry scoped to the exact SSH host,
+port and account. Cancel preserved the saved draft. A new review saved the
+privileged approval and the disabled job for restart.
+
+After restart, **Run now** with the Vault locked recorded a blocked attempt.
+After Vault unlock, another manual run succeeded. An isolated Fedora ARM64
+server used pinned OpenSSH and a command-specific authenticated sudo rule
+for the installed V2 korTTY archive helper. Its log shows one rejected
+noninteractive preflight without a password and one successful invocation
+per desktop. Each server ZIP was namespace-root-owned with mode `0600`.
+The local copies matched the server SHA-256 digests and kept the full Java
+member paths and exclusion. Zip4j authenticated and read each AES-256
+payload with the selected native password and refused the original Java
+password. The source bytes remained intact.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 passed
+with the existing local app binaries. Windows ran under a standard
+interactive account. The twelve app processes in the verified runs exited
+normally. The private server, profiles and temporary archives were
+removed. The next check covers the same Java format with passwordless sudo.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-password-zip/verified.json) · [Sudo authentication log](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-password-zip/sudo-authentication.log) · [Server archive audit](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-password-zip/server-archive-final.json) · [Windows decryption check](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-password-zip/windows/zip-verification.log)
+
+## December 4 Java Scheduler password ZIP with passwordless sudo on ARM64
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 adopted a
+disabled AES-256 ZIP job from a Java v2.26.0 backup. The private Vault
+contained only the newly selected archive password. The operator specified a
+vacant local path and canceled the first SSH route review. Cancel preserved
+the saved imported job. A fresh review approved the exact route with
+passwordless sudo and saved the still-disabled job.
+
+After restart, the locked Vault blocked the first manual start. Unlocking it
+allowed the next manual start. An isolated Fedora ARM64 OpenSSH server had a
+pinned host key and allowed passwordless sudo only for the installed V1
+archive helper. The server created a namespace-root-owned ZIP in mode
+`0600`. Each local copy matched the server SHA-256 digest and retained the
+Java member paths and `*.log` exclusion. Zip4j authenticated and read the full
+payload with the selected archive password and refused the original Java
+password. The source files retained their bytes.
+
+Each platform reused its existing local app binary. Fedora used the same
+binary under X11 and Wayland. Windows ran with a standard interactive token.
+All twelve application processes in the verified runs exited normally.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-passwordless-zip/verified.json) · [Command-specific sudo policy](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-passwordless-zip/sudo-policy.log) · [Server archive audit](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-passwordless-zip/server-archive-final.json)
+
+## December 4 Java Scheduler TAR and TAR.BZ2 adoption on ARM64
+
+The same four desktops restored separate TAR and TAR.BZ2 drafts from
+tagged Java v2.26.0 backups. Both preserved the absolute server paths, the
+`*.log` exclusion and the imported local path hint. TAR used the native
+uncompressed format. TAR.BZ2 produced a bzip2 stream at the imported level 3.
+The operator supplied a new local download path and canceled the first SSH
+route review. The saved disabled draft remained intact. A fresh review
+approved the pinned OpenSSH route with passwordless sudo, and Save preserved
+the disabled job across restart.
+
+Each manual start created a new namespace-root-owned archive with mode
+`0600`. The installed Fedora ARM64 V1 helper retained the full Java member
+paths and source bytes, and left the excluded log file out of the archive.
+Both the local decoder and the server audit read the expected file contents.
+Each local SHA-256 digest matched the server digest. Windows ran with a
+standard interactive token. All twenty-four app processes in the eight
+successful TAR and TAR.BZ2 cases exited normally. The combined batch with
+AES-256 ZIP reused three application binaries and one installed archive
+helper, and the twelve successful firings matched the server's sudo log.
+[TAR verification](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-protected-tar/verified.json) · [TAR.BZ2 verification](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-protected-tar-bz2/verified.json) · [Combined batch verification](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-passwordless-zip/verified-batch.json)
+
+## December 4 Java Scheduler checked ZIP reuse on ARM64
+
+The operator adopted a disabled ZIP job from a Java v2.26.0 backup, chose a
+local copy path and enabled **Reuse reviewed archive paths**. Canceling the
+first review preserved the saved draft. A fresh review authorized the exact
+pinned OpenSSH route and archive paths. Save and restart preserved the
+disabled job and its approval.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 each recorded
+three successful manual runs. The first created the vacant server and local
+archives.
+Each of the next runs replaced the changed member and preserved an unmatched
+member removed from the source. The remote archive was namespace-root-owned
+with mode `0600`. The local copy matched it byte for byte at each step. After
+both replacements, the local and server recovery copies had the exact
+digests of both displaced archives. The `*.log` exclusion remained in effect.
+
+The isolated Fedora ARM64 server authorized passwordless sudo for the
+installed V1 archive-update helper. Fedora X11 also tried to replace the
+first server archive after its mode was changed to `0640`. That run failed,
+and the server archive and local copy kept their bytes. Restoring mode `0600`
+allowed the next manual start. All desktops reused their existing local app
+binaries. Windows ran with a standard interactive token. The journal and
+sudo log corroborate all twelve successful publications and the refusal.
+All twelve application processes in the verified runs exited normally.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-archive-reuse/verified.json) · [Fedora X11 guard result](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-archive-reuse/fedora-x11/server-guard-refused.json) · [Windows standard-account result](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-archive-reuse/windows/result.json)
+
+## December 4 Java Scheduler calendar TAR reuse on ARM64
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 imported a
+TAR job from a tagged Java v2.26.0 backup with a one-minute calendar
+interval. The imported job stayed disabled. The operator adopted the archive
+action, selected a local copy path, enabled **Reuse reviewed archive paths**
+and canceled the first SSH route review. A renewed review approved the
+same paths on a pinned OpenSSH route with passwordless sudo. The approved
+action and original calendar settings survived Save and restart. The operator
+then enabled and saved the job from the native Job tab.
+
+Each desktop recorded two successful `scheduled` journal entries at
+consecutive wall-clock minute boundaries. The first run published the vacant
+server and local archives. The source file was then updated and a second file
+was removed from the source directory. At the next deadline, TAR rebuilt
+the archive with the latest file contents and member list. The excluded log
+file stayed outside the archive. Root in the server namespace owned the TAR
+with mode `0600`. The local download matched its SHA-256 digest at both
+deadlines. The server and local recovery copies matched the first archive
+byte for byte. The operator disabled the job and saved after the second run.
+
+The installed Fedora ARM64 V1 helper handled all eight firings. The sudo
+log corroborates each scheduled journal entry. The desktops reused the three
+existing local application builds, and Windows ran under a standard interactive
+token. All twelve app processes in the verified runs exited normally.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-calendar-tar/verified.json) · [Command-specific sudo log](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-calendar-tar/sudo-commands.log) · [Windows calendar and recovery result](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-calendar-tar/windows/result.json)
+
+## December 4 Java Scheduler Chain TAR.BZ2 reuse on ARM64
+
+A tagged Java v2.26.0 backup supplied a command predecessor and a TAR.BZ2
+successor in Chain mode. Both jobs restored disabled with their calendar
+schedules off. The successor kept the predecessor identity, bzip2 level 3,
+the complete server member layout and the `*.log` exclusion. The operator
+adopted the archive, chose a local copy path, enabled reviewed reuse and
+canceled the first SSH route review. A fresh review authorized the exact
+pinned OpenSSH route with passwordless sudo. The native app saved and
+reopened the disabled job before the operator enabled it.
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 verified
+three explicit starts of the predecessor. The first exited with status `17`
+and left both archive paths vacant. Each successful predecessor released
+one `dependency` run.
+The first created the archive and local copy. The second rebuilt the
+compressed TAR using the changed file and current member list. The local
+copies matched the corresponding server archives. Both recovery copies
+matched the first archive. The operator then disabled the successor.
+
+The installed Fedora ARM64 V1 helper handled all eight dependency runs.
+The sudo log and journal corroborate their dispatch after successful
+predecessors. The four desktop sessions reused three local application
+builds. Windows ran as a standard interactive account. All twelve app
+processes in the verified runs exited normally.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-chain-tarbz2/verified.json) · [Command-specific sudo log](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-chain-tarbz2/sudo-commands.log) · [Native Wayland result](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-chain-tarbz2/fedora-wayland/result.json)
+
+## December 4 Java Scheduler password ZIP reuse with Vault sudo on ARM64
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 adopted a
+disabled password ZIP job from a Java v2.26.0 backup. The operator selected
+the native Vault archive password, supplied a local copy path, enabled
+reviewed archive reuse and chose Vault-backed sudo. The sudo password came
+from a distinct Vault entry scoped to the exact SSH host, port and account.
+Cancel preserved the imported draft. A fresh route review saved the exact
+approval and the disabled job for restart.
+
+Each desktop published the first server archive and verified its local copy.
+The fixture then changed the report and removed another member from the
+source. After restart, the locked Vault blocked a manual replacement. Both
+copies kept the first archive's digest. After unlock, the installed Fedora
+ARM64 V2 update helper replaced the matching report and kept the unmatched
+member in the encrypted ZIP. The same SHA-256 identified the server archive
+and local copy at each publication. The local and server recovery copies
+matched the displaced archive byte for byte. Zip4j authenticated the full
+AES-256 contents of the original, replacement and retained local copy with
+the selected Vault password. It rejected the original Java password for
+each archive.
+
+The disposable server required authentication for the exact V2 update
+command. Its sudo log recorded eight authenticated helper calls, matching
+the successful journal entries, plus the rejected passwordless preflight.
+All four desktop sessions reused three application builds. Windows ran with
+a standard interactive token. All sixteen app processes in the verified
+runs exited normally.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-vault-zip-reuse/verified.json) · [Sudo log](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-vault-zip-reuse/sudo-commands.log) · [Recovered archive decryption](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-vault-zip-reuse/windows/retained-original-decryption.log)
+
+## December 4 Java Scheduler Teamwork permissions on ARM64
+
+Apple Silicon, Fedora X11 and native Wayland, and Windows ARM64 imported
+a Java v2.26.0 AES-256 backup containing one symbolic permission change.
+After restart, the disabled job retained its exact path, `u+x,g+r`, and
+the Teamwork source identity, group, SSH endpoint, registered key choice
+and host-key pin. Canceling the passwordless sudo review preserved the
+imported draft. A fresh review saved the native approval.
+
+Each session restarted with a different catalog port and the same peer
+key. The manually requested run was blocked and the protected file was
+unchanged. After restoring the original route and restarting, the same
+approval changed the file from `0600` to `0740`. The file contents, inode,
+owner and group matched their baselines. The isolated Fedora OpenSSH
+peer logged four successful sudo calls to the fixed installed helper.
+The successful run used read-only SFTP for session setup and a separate
+privileged command for the permission change.
+
+The four sessions reused three application builds. Windows ran as a
+standard interactive user. All sixteen app processes in the verified
+runs exited normally. This case covers a manually fired direct Teamwork
+route with passwordless sudo.
+[Native verification](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-chmod/verified.json) · [Import verification](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-chmod/import-verified.json) · [Sudo log](target/verification/desktop-acceptance-de4f798ac07f/java-scheduler-teamwork-chmod/sudo-commands.log)
+
+## December 4 Fedora ARM64 Nautilus drops into SFTP
+
+Fedora 44 reused the existing native application build for two private
+profiles under GNOME Shell 50.6 with Xwayland disabled. Nautilus 50.4
+and the app ran in the same Wayland session. A saved connection used
+a disposable key and the pinned host key of a private loopback OpenSSH
+server. Both profiles connected through Connection Manager.
+
+In the detached window and in the hosted SFTP tab, an ordinary pointer
+drop onto the empty filtered Server list uploaded to the current
+directory. A second drop onto a folder row brought into view by scrolling
+uploaded inside that folder. Each of the four server paths was exactly
+as expected. Its SHA-256 matched the source, and all four originals
+retained their contents. Both app processes exited normally and both
+SSH connections closed. The private compositor and file manager stopped,
+and the fixture directories were removed.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-drops/verified.json) · [Detached folder drop](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-drops/detached-row-drop.png) · [Hosted folder drop](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-drops/hosted-row-drop.png) · [Cleanup](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-drops/cleanup.log)
+
+## December 4 Fedora ARM64 Nautilus drops into the SFTP Local pane
+
+The same native Fedora 44 binary ran two private profiles under GNOME
+Shell 50.6 with Xwayland disabled. The app opened the saved connection
+to the pinned loopback OpenSSH peer in the detached window and then in
+the hosted tab. The peer limited SFTP access to read-only operations
+and served a fixture file for the Server pane.
+
+In both layouts, a pointer drop from Nautilus 50.4 onto the empty filtered
+Local list copied into its current directory. A second drop onto a Local
+folder row brought into view by scrolling copied inside that folder.
+All four copies had the expected paths and the same SHA-256 values as
+their originals. The original source files and the server fixture retained
+their contents. Both app processes exited normally and both SSH connections
+closed. The file manager, compositor and private fixture directories
+were cleaned up.
+[Verification summary](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-local-drops/verified.json) · [Detached folder drop](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-local-drops/detached-row-drop.png) · [Hosted folder drop](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-local-drops/hosted-row-drop.png) · [Cleanup](target/verification/desktop-acceptance-de4f798ac07f/fedora-wayland-sftp-local-drops/cleanup.log)
+
+## December 4 integrated ARM64 follow-up checks
+
+The three hosts checked the same 3,001-file snapshot based on
+`de4f798ac07f`, including the post-merge changes for AppKit dialog
+ownership, Java restore preview and Wayland tab event ordering. The
+source manifest SHA-256 begins with `16158210b288`. The archive checksum
+matched and each host checked the manifest before and after the suites.
+Windows used a standard interactive ARM64 account.
+
+| Platform | Workspace tests passed | Doc tests passed | Live SSH tests passed | Cold test build |
+| --- | ---: | ---: | ---: | ---: |
+| Apple Silicon | 5,561 | 1 | 2 | 10m 31s |
+| Fedora ARM64 | 5,580 | 1 | 2 | 34m 21s |
+| Windows ARM64 | 5,410 | 1 | 2 | 34m 00s |
+
+The workspace suites finished with zero failures. Formatting and strict
+workspace Clippy passed on each host. The Java restore preview regression
+passed on all three hosts. Fedora also passed the queued Wayland
+press-to-release regression. The first format check to the last Clippy
+result took 47m 48s with the hosts running in parallel.
+
+The two live reconnect cases reused the workspace test executable on
+each platform and started within 75 ms of each other. The private peer
+recorded automatic reconnect with the saved Vault password. It also
+recorded that a new keyboard-interactive prompt waited for an explicit
+reconnect and a fresh answer. The private peer, build outputs and stages
+were removed after verification. Repeat the desktop and package
+acceptance on the final release candidate.
+[Verification summary](target/verification/three-arm64-integrated-followups-20261204/verified.json) · [Source manifest](target/verification/three-arm64-integrated-followups-20261204/manifest.json) · [SSH peer record](target/verification/three-arm64-integrated-followups-20261204/live-peer.jsonl)
+
+## December 4 local ARM64 release-package preflight
+
+The release builds use the common December 4 source snapshot. It has the
+same 3,001 inputs as the integrated test run and differs only in the two
+porting documents. The release manifest SHA-256 begins with
+`54b5db18de3f`. The finished packages retain their SHA-256 sidecars.
+[Release inputs](target/verification/three-arm64-release-20261204/source.json)
+
+Apple Silicon built its release ZIP locally in 7m 53s. The checksum,
+strict ad hoc bundle signature, native ARM64 executables and CLI protocol
+version passed. The package started with a fresh private test profile.
+Replacing the retained PR #45 app at the same install path restored the
+saved local shell session and preserved its files. Removing the app left
+the profile intact. The packaged App Sandbox helper opened a pinned SSH
+PTY on the private peer, rendered its marker and exited with the app.
+The Mac keychain has no valid code signing identity for production release
+qualification.
+[Portable desktop results](target/verification/three-arm64-release-20261204/mac/portable/portable.json) · [Packaged SSH result](target/verification/three-arm64-release-20261204/mac/sandbox/portable.json)
+
+The same signed app repeated the nested AI Manager review at 1,400 × 1,032
+and 900 × 712 pixels. A click on the exposed owner kept the same review in
+front of the same manager. Add staged the file until the separate Save in
+the normal window. Escape returned to the manager with the compact draft
+unchanged. Neither test started indexing, and both app processes quit
+normally.
+[Release-bundle owner results](target/verification/three-arm64-release-20261204/mac/owner/verified.json)
+
+| Host | Local release build | Archive SHA-256 prefix | Native package results |
+| --- | ---: | --- | --- |
+| Apple Silicon | 7m 53s | `d5b9f0b61401` | ZIP, AppKit owner regression and packaged App Sandbox SSH |
+| Fedora ARM64 | 22m 41s | `3781f6ff458f` | TAR.GZ, X11 and native Wayland portable desktop checks, Landlock and seccomp SSH on Wayland |
+| Windows ARM64 | 19m 09s | `c87f3db2bba9` | ZIP, standard interactive account, bundled ConPTY and packaged LPAC and Job SSH |
+
+Each host used one release build. Fedora verified its AArch64 ELF files
+and linked dependencies. Windows verified the AArch64 PE images and
+the pinned Microsoft DLL and console host hashes. The desktop verified
+one loaded bundled DLL and one running bundled console host. The Windows
+driver retries used the same ZIP. The final driver sent Quit to the focused
+test window, found the extracted directory independently of the archive
+name and recognized the extended path reported for `OpenConsole.exe`.
+
+All three hosts started the new archive with a fresh private test profile.
+Each previous portable package then saved a local terminal session. The
+new archive replaced the previous app at the same path and restored the
+session, where a command produced a terminal marker and an on-disk fixture.
+Deleting the portable app left the profile in place. The packaged SSH
+checks opened and closed native sandboxed shells on the pinned private
+peer, and the worker processes exited. The app builds, extracted copies,
+private credentials, desktop profiles and peer were cleaned up.
+
+This verifies the portable package replacement flow from the retained
+development packages of the same version. The final commit still needs
+system installer and upgrade checks, applicable signatures, Mac
+notarization and Gatekeeper, broader desktop acceptance and the remaining
+Java/Rust performance measurements.
+[Combined verification](target/verification/three-arm64-release-20261204/verified.json) · [Fedora X11](target/verification/three-arm64-release-20261204/fedora/portable-x11/portable.json) · [Fedora Wayland](target/verification/three-arm64-release-20261204/fedora/portable-wayland/portable.json) · [Fedora SSH sandbox](target/verification/three-arm64-release-20261204/fedora/portable-wayland-ssh/portable.json) · [Windows portable and ConPTY results](target/verification/three-arm64-release-20261204/windows/windows-portable.json) · [Windows SSH sandbox](target/verification/three-arm64-release-20261204/windows/windows-sandbox.json)
+
+## December 4 Fedora ARM64 packaged live tab transfer
+
+The December 4 integrated Fedora ARM64 archive supplied the same executable
+for three desktop runs. X11 with Openbox and native GNOME Wayland passed
+immediate pointer transfer of a live tab with three shell panes. Each run
+kept an outside drop in its original window, moved the tab to the other
+window and returned it with **Move Tab**. Shell PIDs, pane identities, focus,
+split ratios and scrollback persisted. The shells continued to emit output
+during the transfer.
+
+The second Wayland run queued the press and first motion while the private
+app was paused for 728 ms. After resuming, the trace showed `start_drag`
+while the pointer was stationary at the held position. It then passed the
+same transfer and return checks. All three applications quit cleanly, all
+15 test shells exited and the private stages were removed. The compiler
+was idle during these package runs. The earlier development check covers
+the corresponding case under compilation load.
+[Wayland immediate](target/verification/three-arm64-release-desktop-20261204/fedora/wayland-immediate/result.json) · [Wayland queued](target/verification/three-arm64-release-desktop-20261204/fedora/wayland-queued/result.json) · [X11](target/verification/three-arm64-release-desktop-20261204/fedora/x11-immediate/result.json) · [Cleanup](target/verification/three-arm64-release-desktop-20261204/fedora-cleanup.log)
+
+## December 4 Windows ARM64 packaged same-pane approvals
+
+The December 4 integrated Windows ZIP ran under a standard interactive
+account. Run, Ask and Planning opened from one pinned OpenSSH pane in Own
+process mode. With the three reviews open, the private peer and model had
+received zero probes and zero requests. The same pane ID, tab ID, stream
+generation and one SSH authentication covered the entire check.
+
+The Run probe occupied the SSH worker. Planning's first approval showed
+the busy notice and left its review open. Releasing Run left the peer at
+one probe. A renewed approval dispatched the separate Planning probe. The
+fixture matched Planning's fixed command and returned bounded synthetic
+environment details, including the same private working directory.
+[SSH busy review](target/verification/three-arm64-release-desktop-20261204/windows/screens/plan-busy-confirmed.png) · [After release](target/verification/three-arm64-release-desktop-20261204/windows/peer-shell-released-unsent.json) · [Renewed probe approval](target/verification/three-arm64-release-desktop-20261204/windows/screens/plan-probe-reapproved.png)
+
+Run and Ask then held both model workers with separately reviewed requests.
+Planning remained in review with the busy notice. Releasing Run completed
+its answer while Ask remained pending. The wire still held the same
+requests until Planning was explicitly approved again. It dispatched once.
+The operator cancelled Planning with its reply pending, and Ask completed
+its own answer. The wire recorded one earlier Ask, followed by Run, a second
+independently approved Ask and one Planning request. The first Ask
+completed before it was reopened. The first test driver stalled while
+serializing a model receipt. A separate input driver continued the check
+in the same application process using plain string receipts.
+[Model busy review](target/verification/three-arm64-release-desktop-20261204/windows/screens/plan-model-busy.png) · [After Run released](target/verification/three-arm64-release-desktop-20261204/windows/model-after-run-release.json) · [Planning dispatch](target/verification/three-arm64-release-desktop-20261204/windows/screens/plan-model-dispatched.png) · [Planning cancellation](target/verification/three-arm64-release-desktop-20261204/windows/screens/plan-cancelled-pending.png) · [Ask answer](target/verification/three-arm64-release-desktop-20261204/windows/screens/ask-second-answer.png)
+
+The app exited zero, and its SSH worker exited. The fixture server exited
+255 on teardown. Both test task registrations, the private profiles,
+the extracted archive and the temporary peer credentials were removed.
+The successful native checks cover independent approvals and renewed
+approval under both kinds of contention. The subsequent package run
+exercised Planning responses and follow-up decisions.
+[Combined verification](target/verification/three-arm64-release-desktop-20261204/verified.json) · [Native exit](target/verification/three-arm64-release-desktop-20261204/windows/native-exit.log) · [Cleanup](target/verification/three-arm64-release-desktop-20261204/windows/cleanup.json)
+
+## December 4 Windows ARM64 packaged Planning replies and follow-up
+
+The same integrated ZIP ran in a standard interactive Windows ARM64
+session. One pinned OpenSSH pane in Own process mode supplied the route
+for both flows. The restricted peer matched the fixed Planning probe and
+returned synthetic environment details. A loopback model supplied the
+question, approach and final report responses.
+
+The question reply offered **Current directory** and **Subdirectories**.
+Selecting **Subdirectories** staged its own options review. The next
+request contained that exact answer. Choosing **Draft plan** staged a
+separate report review with the same answer and the selected read-only
+approach. The final report was saved and reopened from the library for the
+same SSH destination. The library used the existing saved record, and the
+model receipt remained unchanged. **Implement…** opened an Agent tab at
+its own probe review. Cancelling there left the peer at one Planning probe
+and the model at the same three requests.
+[Scope question](target/verification/windows-arm64-release-planning-20261204/windows/screens/questions-native.png) · [Options review](target/verification/windows-arm64-release-planning-20261204/windows/screens/options-staged-unsent.png) · [Report review](target/verification/windows-arm64-release-planning-20261204/windows/screens/report-staged.png) · [Reopened plan](target/verification/windows-arm64-release-planning-20261204/windows/screens/saved-plan-reopened.png) · [Implementation cancellation](target/verification/windows-arm64-release-planning-20261204/windows/screens/implementation-cancelled.png)
+
+The second flow approved one questions request, staged the next options
+request and cancelled it from review. The model wire held exactly four
+requests across both flows, and the saved plan retained the same bytes.
+The pane and stream identifiers stayed the same throughout. The test
+closed the SSH shell explicitly. The application and SSH peer both exited
+zero, and the Windows task and private stages were removed. The final
+candidate still needs the repeat checks and configured-provider acceptance.
+[Cancelled options review](target/verification/windows-arm64-release-planning-20261204/windows/screens/second-options-cancelled.png) · [Verified sequence](target/verification/windows-arm64-release-planning-20261204/verified.json)
+
+## December 4 Apple Silicon packaged startup and idle memory
+
+The Apple Silicon desktop reused the integrated Rust release ZIP from
+manifest `54b5db18de3f` and the retained Java v2.26.0 ZIP. Both archive
+digests, ARM64 launchers and deep strict bundle signatures verified. The
+Java extraction restored the 63 legal-file symlinks recorded in its
+signature. The measured display raster was 5,120 × 2,160 at 1×.
+
+Each package ran directly with its own disposable profile. Java used a
+seeded locked vault, disabled update checks and saved 1,000 × 672 main
+window geometry. Rust used a fresh profile and its default window size.
+The measurement waited for the same 1,000 × 672 on-screen main window in
+both apps. After one warm-up pair, six pairs alternated launch order with
+warm file caches. Seven seconds after the matched window appeared, the
+tool sampled the physical footprint of each application and its children
+five times. The per-launch memory result is the median of those samples.
+Java had no child process during sampling and Rust had one.
+
+| Metric | Java v2.26.0 median (range) | Integrated Rust median (range) |
+| --- | ---: | ---: |
+| Start to visible 1,000 × 672 window | 2,650 ms (2,458–2,956) | 617 ms (481–786) |
+| Idle process-tree physical footprint | 286.7 MiB (279.5–300.0) | 40.4 MiB (40.2–40.6) |
+
+All measured launches reached the target window size before sampling and
+kept it through the idle interval. The owned processes and scratch
+directories were removed. The first geometry probe identified a smaller
+window frame during each app's first visible presentation. The measured
+batch used the common target size. Repeat these measurements on the
+signed release candidate. The following checkpoint records the local
+terminal latency on the same packages.
+[Summary and paired results](target/verification/apple-silicon-integrated-benchmark-20261204/summary.json) · [Package and desktop checks](target/verification/apple-silicon-integrated-benchmark-20261204/batch-packages.log) · [Measurement tool](target/verification/apple-silicon-integrated-benchmark-20261204/fixture/measure.swift)
+
+## December 4 Apple Silicon packaged local terminal input latency
+
+The same Java v2.26.0 and integrated Rust archives passed checksum,
+ARM64 executable and bundle signature verification. The local Apple
+Silicon desktop used a 5,120 × 2,160, 60 Hz display at 1× and a visible
+1,000 × 672 main window in each app. Both used disposable profiles with
+one restored local PTY. Java restored the marker program directly.
+Rust restored an interactive shell and replaced it with the same program
+before measurement. No application was rebuilt.
+
+A synthetic key-down went to the foreground native window. The marker
+program disabled PTY echo and alternated the terminal background color
+of a 48-cell marker on each key. ScreenCaptureKit isolated the window
+on the active display. The harness measured from posting the key-down
+to the WindowServer display timestamp of the first frame with the expected
+marker. The receipt required every PTY byte and paint in the expected
+order. Four runs used Java, Rust, Rust, Java order. Each excluded 12
+warm-up events and retained the next 60, giving 120 observations per app.
+[WindowServer display timestamp](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime)
+
+| Key-down to marker frame | Java v2.26.0 | Integrated Rust |
+| --- | ---: | ---: |
+| Median | 56.3 ms | 56.4 ms |
+| p95, nearest rank | 72.8 ms | 64.1 ms |
+| Range | 42.8–75.6 ms | 38.9–66.5 ms |
+
+Rust's p95 was 8.7 ms lower in this workload, within one 60 Hz refresh
+interval. The same receipt preserves capture delivery timings as a
+cross-check. Both PTY fixtures and applications exited, and all private
+package copies and profiles were removed. The V7 comparison still needs
+the final signed candidate and the maximized 5,120 × 2,880 display case.
+[Summary](target/verification/apple-silicon-terminal-latency-20261204/summary.json) · [Package digests](target/verification/apple-silicon-terminal-latency-20261204/combined-packages.json) · [Capture and input driver](target/verification/apple-silicon-terminal-latency-20261204/fixture/measure.swift)
+
+## December 4 Fedora ARM64 packaged startup, memory and terminal latency
+
+Fedora 44 ARM64 ran the published Java v2.26.0 Linux AArch64 TAR.GZ and
+the retained integrated Rust ARM64 release from manifest `54b5db18de3f`.
+Both package digests and both AArch64 launchers were verified. Each Java
+process mapped its bundled AArch64 JVM. The two applications used separate
+disposable profiles on a private 1,600 × 1,080 Xvfb display at 96 DPI.
+Both drew the first main window at 1,120 × 700. The fixture used the same
+size for idle and terminal measurements.
+
+After one warm-up pair, six measured launch pairs alternated order.
+Startup ended at the first owned, visible, painted main window. The
+fixture read RSS and proportional set size (PSS) for the application
+process tree seven seconds after the window appeared. For terminal
+latency, each application restored one local PTY running the same marker
+program. The fixture measured from posting an XTest key to the first X11
+window pixels with the expected marker color. It excluded 12 warm-up keys
+per run and measured the next 60 in Java, Rust, Rust, Java order. The
+PTY receipts matched every key and paint in sequence.
+
+| Metric | Java v2.26.0 | Integrated Rust |
+| --- | ---: | ---: |
+| Median time to first painted window | 1,949 ms | 53 ms |
+| Median idle process-tree PSS | 448.2 MiB | 108.8 MiB |
+| Median idle process-tree RSS | 473.2 MiB | 115.9 MiB |
+| Terminal input p95, 120 measured keys | 39.6 ms | 20.4 ms |
+
+The recorded latency applies to the private X11 server and the local PTY
+marker workload. The fixture stopped the applications after measurement,
+and the PTY programs recorded normal completion. Cleanup removed the X11
+socket, extracted packages and disposable profiles. Repeat this comparison
+on the frozen release candidate.
+[Verified measurements](target/verification/fedora-arm64-java-rust-20261204/verified.json) · [Native environment and package checks](target/verification/fedora-arm64-java-rust-20261204/batch/environment.txt) · [X11 process and PTY receipts](target/verification/fedora-arm64-java-rust-20261204/batch/owned-processes.txt)
+
+## December 4 Fedora ARM64 installed RPM preflight
+
+Fedora 44 packaged the existing integrated AArch64 application and CLI from
+manifest `54b5db18de3f`. It compiled the repository's packaging utility
+locally and ran Fedora's signature-verified RPM 6.0.2 build tools from a
+private directory mounted in a user namespace. Both installed executables
+matched the retained TAR.GZ byte for byte. RPM verified the installed file
+metadata, desktop entry, icon and license payload. The ELF dependency
+generator recorded GLIBC 2.43 and the OpenSSL 3 sonames among the runtime
+requirements. Both installed executables resolved their libraries.
+[Tool signatures](target/verification/fedora-arm64-installed-rpm-20261204/build/fedora-tool-signatures.log) · [Generated dependencies](target/verification/fedora-arm64-installed-rpm-20261204/build/rpm-requires.txt)
+
+The private RPM root used a copy of the Fedora guest's package database.
+Dependency checking first rejected the transaction because the guest
+lacked `dejavu-sans-mono-fonts`. The retry installed the Fedora-signed
+font into the private root and Fontconfig resolved its installed file.
+RPM then installed the candidate with dependencies enabled. Scriptlets,
+file triggers and RPM plugins were disabled for the isolated transactions.
+The host RPM database retained neither the application nor the font.
+[First dependency check](target/verification/fedora-arm64-installed-rpm-20261204/check-dependency-probe/transactions.log) · [Font signature](target/verification/fedora-arm64-installed-rpm-20261204/check/runtime-dependency-signatures.txt)
+
+The installed app opened with a fresh test profile on native Mutter
+Wayland with Xwayland disabled. The next run installed the retained
+`1602474bb8e9` binaries as a synthetic `0.1.0~preflight` RPM and saved
+a local shell session. A real RPM upgrade replaced it with `0.1.0`.
+The installed candidate reopened that session, and the CLI confirmed
+that a command produced the expected terminal output and a private
+file. All three applications quit cleanly. Removal deleted the RPM
+payload and kept the profile, session and fixture files. The compositor,
+test processes and private stages were removed.
+[RPM transactions](target/verification/fedora-arm64-installed-rpm-20261204/check/transactions.log) · [Installed Wayland window](target/verification/fedora-arm64-installed-rpm-20261204/check/upgraded-installed.png) · [Verification summary](target/verification/fedora-arm64-installed-rpm-20261204/verified.json)
+
+The unsigned preflight RPM has SHA-256
+`03086741603d450c16c08af529054de274bae4b426f7de3cc41d94a6f2a2caa3`.
+Final qualification still requires the signed candidate and a full
+system installation with normal transaction hooks and package isolation.
+[Fedora ARM64 RPM](target/dist/arm64-integrated-20261204/fedora/kortty-0.1.0-1.aarch64.rpm) · [Checksum](target/dist/arm64-integrated-20261204/fedora/kortty-0.1.0-1.aarch64.rpm.sha256)
+
+## December 4 Windows ARM64 packaged startup, memory and terminal latency
+
+Windows 11 Pro ARM64 build 26300 ran the published Java v2.26.0 Windows
+ZIP and the integrated Rust ARM64 ZIP from manifest `54b5db18de3f` in
+the same interactive standard-account desktop. Both archive digests and
+launcher PE headers matched the expected values. The Java launcher and its separate window
+process were x64, and the window process loaded the package's x64 JVM.
+Java enabled its software renderer for Windows ARM x64 emulation. The
+Rust window process and the shared terminal marker ran natively on ARM64.
+[Measured package and process identities](target/verification/windows-arm64-java-rust-20261204/verified.json) · [Windows process machine information](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_machine_information)
+
+Startup ran from launching the package to the first painted foreground
+client at 1,400 × 875 physical pixels and 120 DPI. Java's initial client
+was 1,382 × 828. The harness resized it to the common client size before
+ending the timer. Rust opened at the common size. The disposable profiles
+were tested in alternating order over six measured launch pairs after one
+warm-up pair. The working set and private bytes cover the application's
+process tree after seven idle seconds.
+
+For latency, each application restored a local PTY running the same
+native marker, which changed the color of a 48-cell strip for each key.
+The harness timed from posting the key with `SendInput` to observing the
+expected desktop pixel. It excluded 12 warm-up keys per run and measured
+60 more in Java, Rust, Rust, Java order. The four PTY receipts matched every
+key and color change in sequence.
+
+| Metric | Java v2.26.0, x64 emulated | Integrated Rust, native ARM64 |
+| --- | ---: | ---: |
+| Median time to painted client at common size | 17,298 ms | 171 ms |
+| Median idle process-tree working set | 328.4 MiB | 127.4 MiB |
+| Median idle process-tree private bytes | 348.3 MiB | 68.2 MiB |
+| Terminal input p95, 120 measured keys | 91.8 ms | 52.1 ms |
+
+The results describe the two package configurations on this ARM64 desktop.
+All 18 application launches in the measurement batch, including the startup
+warm-up pair, exited zero. The PTY markers exited normally. Cleanup removed the test task,
+profiles and extracted archives. Repeat the comparison with the frozen
+release candidate.
+[Verified measurements](target/verification/windows-arm64-java-rust-20261204/verified.json) · [Standard desktop and package record](target/verification/windows-arm64-java-rust-20261204/batch/environment.json) · [Cleanup receipt](target/verification/windows-arm64-java-rust-20261204/batch/cleanup.json)
+
+## December 4 Windows ARM64 installed MSI preflight
+
+The Windows ARM64 VM compiled the packaging utility locally and reused
+the application, CLI and SSH worker from the integrated ZIP, manifest
+`54b5db18de3f`. It ran WiX 6.0.2 with a checksum-verified ARM64 .NET SDK
+and signature-verified WiX CLI and UI extension in a private directory.
+The native Windows Installer database reported `Arm64;1033`. All 38
+installed candidate files matched the integrated ZIP, including the
+pinned Microsoft console host and DLL. Authenticode reported `NotSigned`
+for the preflight MSI.
+[Tool verification](target/verification/windows-arm64-installed-msi-20261204/tool-preparation.log) · [Native package build](target/verification/windows-arm64-installed-msi-20261204/build/build-report.txt)
+
+Windows Installer completed five transactions with exit zero. The
+candidate installed and uninstalled on its own. The upgrade fixture used
+the retained `294e0ffb94c3` executables with synthetic version `0.0.9`
+and the pinned ConPTY payload. The earlier portable ZIP had no bundled
+ConPTY. The fixture retained every original file and verified the MSI
+against its own generated companion ZIP. The normal `0.1.0` upgrade
+detected the predecessor's distinct product code and reused the registered
+custom path without an `INSTALLFOLDER` argument. Both product versions
+registered their Start menu and desktop shortcuts.
+[Installer receipt](target/verification/windows-arm64-installed-msi-20261204/check/verified-msi.json) · [Upgrade log](target/verification/windows-arm64-installed-msi-20261204/check/upgrade.msi.log)
+
+All three installed launches used the native ARM64 desktop under a
+standard interactive token. The upgrade reopened the private shell
+session, loaded the installed ConPTY DLL, started the sibling console
+host and produced the expected terminal output and fixture file.
+Uninstall removed the product registration, shortcuts and payload and
+preserved the private profile, saved session and both marker files.
+The owned app, console hosts, shells and scheduled task exited or were
+removed. The VM's private build and test directory was removed.
+[Upgraded desktop](target/verification/windows-arm64-installed-msi-20261204/check/desktop-upgraded.json) · [Cleanup](target/verification/windows-arm64-installed-msi-20261204/windows-cleanup.json)
+
+The retained unsigned MSI has SHA-256
+`5f69410d31ac14fbb68455ba1e511f57be11f41e4592a2316fbd4404d1f03a93`.
+The installer transactions ran in quiet mode. Repeat installation,
+upgrade, removal and packaged SSH isolation on the signed release
+candidate and verify Authenticode.
+[Windows ARM64 MSI](target/dist/arm64-integrated-20261204/windows/kortty-0.1.0-aarch64-pc-windows-msvc.msi) · [Checksum](target/dist/arm64-integrated-20261204/windows/kortty-0.1.0-aarch64-pc-windows-msvc.msi.sha256)
+
+## December 4 Apple Silicon installed disk image preflight
+
+The local Apple Silicon packaging utility built a disk image from the
+ad hoc signed integrated app bundle in manifest `54b5db18de3f`. The app
+was reused from the verified ZIP. The disk image mounted read-only and
+contained its Applications link and licenses. Copying out the bundle
+preserved the application, CLI and SSH worker byte for byte. All three
+executables were ARM64 and the copied bundle passed deep strict signature
+verification. The mounted image was detached before desktop startup.
+[Mounted image](target/verification/apple-silicon-installed-dmg-20261204/build-mount.plist) · [Installed bundle verification](target/verification/apple-silicon-installed-dmg-20261204/build-copied-bundle.log)
+
+The copied app started with a fresh private profile. It then replaced
+the retained PR #45 app at the same private Applications path. The
+new app reopened the previous local terminal session and recorded the
+expected output and a private file. Removing the application left the
+profile and fixture files intact. All three launches and both local
+shells exited cleanly.
+[Installation and replacement](target/verification/apple-silicon-installed-dmg-20261204/build/portable.json)
+
+A separate copy from the same image opened a pinned SSH PTY through the
+packaged App Sandbox worker. The private peer recorded one authenticated
+shell open and close. The application displayed the expected terminal
+marker. The worker and application exited and the copy, mounted images,
+private test directories and peer were cleaned up.
+[Packaged App Sandbox SSH](target/verification/apple-silicon-installed-dmg-20261204/sandbox/portable.json) · [Peer receipt](target/verification/apple-silicon-installed-dmg-20261204/peer-events.jsonl)
+
+The installed preflight image has SHA-256
+`d065f73ac7d274ca03a70ad004ab8ae3e03351eedd9df74f3e665fd19314de40`.
+Developer ID signing, notarization, stapling and Gatekeeper assessment
+of the final disk image remain open.
+[Verification summary](target/verification/apple-silicon-installed-dmg-20261204/verified.json) · [Apple Silicon DMG](target/dist/arm64-integrated-20261204/macos/kortty-0.1.0-aarch64-apple-darwin.dmg) · [Checksum](target/dist/arm64-integrated-20261204/macos/kortty-0.1.0-aarch64-apple-darwin.dmg.sha256)
+
+## December 4 Fedora and Windows ARM64 installed SSH isolation
+
+The existing integrated Fedora RPM and Windows MSI passed checksum
+verification. Each installed application opened a pinned SSH PTY as
+an ordinary desktop user against a private Fedora test peer. Both
+terminals received their expected marker, and each peer recorded one
+shell open and close. Both applications exited with code zero, and each
+packaged worker exited. Both installers removed the test application.
+
+On Fedora ARM64, the RPM was installed in the same kind of private
+package root as the installation preflight. The installed app ran on
+native Mutter Wayland. The worker's kernel status reported
+`NoNewPrivs: 1`, `Seccomp: 2`, one active filter and no effective
+capabilities. The parent had zero seccomp filters. The kernel reported
+Landlock as active. The packaged worker requires its Landlock and
+seccomp denial probes to pass before starting SSH. The first desktop
+attempt reached the Wayland socket before Mutter registered its D-Bus
+service. The repeated test waited for that service before starting the
+input fixture.
+[Fedora desktop receipt](target/verification/installed-arm64-ssh-20261204/fedora/sandbox.json) · [Worker startup checks](crates/pty/src/linux_sandbox/worker.rs)
+
+On Windows ARM64, the MSI installed into a private directory and
+started under a standard interactive token. A live OS query confirmed
+that the installed SSH worker was an AppContainer and belonged to a Job.
+The direct LPAC token query returned Windows error 87 on this VM.
+The packaged launcher verifies LPAC through two access checks before
+resuming the worker. Its package-specific grant must succeed and the
+All Application Packages grant must be denied. The MSI uninstall
+removed its registration and installed files. Both native runs removed
+their private profiles and stages.
+[Windows desktop receipt](target/verification/installed-arm64-ssh-20261204/windows/windows-sandbox.json) · [Launcher access checks](crates/pty/src/worker_sandbox/windows/policy.rs) · [Installer cleanup](target/verification/installed-arm64-ssh-20261204/windows-cleanup.json)
+
+These are installed-package preflights for manifest `54b5db18de3f`.
+Repeat on the signed release candidate.
+[Combined verification](target/verification/installed-arm64-ssh-20261204/verified.json) · [Fedora peer](target/verification/installed-arm64-ssh-20261204/peer-events.jsonl) · [Windows peer](target/verification/installed-arm64-ssh-20261204/first-peer-events.jsonl)
+
+## December 4 Windows ARM64 compact Connection Editor geometry
+
+The Windows ARM64 desktop reused the verified ZIP application from
+manifest `54b5db18de3f`. A standard account opened a saved SSH fixture in
+the Connection Editor from the Connection Manager. The test used Primer
+Light at 100% app scale and 125% Windows display scaling. The editor
+measured 694 × 430 logical pixels. Its overflow menu opened Window Geometry.
+
+Enter at width 399 showed the allowed range of 400 to 4000, kept the editor
+open and left the saved file unchanged. After the test entered 920, turned
+off connection-specific geometry and used Tab, Shift+Tab and Space to
+turn it back on, the width field still showed 920. Explicit Save wrote
+925 × 580 at x=140 and y=160. The rest of the saved connection matched the
+fixture, and native focus returned to the Connection Manager.
+
+After a clean restart with the same private profile, the editor showed
+width 925. Discarding a draft width of 930 left the saved file byte for
+byte unchanged and returned focus to the Connection Manager. Both
+application processes exited with code zero. The test removed its private
+profile, application copy and scheduled task. Other designs, display
+transitions and the separate terminal window launch remain open.
+[Verification summary](target/verification/windows-arm64-connection-editor-20261204/verified.json) · [Desktop evidence](target/verification/windows-arm64-connection-editor-20261204/results/) · [Cleanup](target/verification/windows-arm64-connection-editor-20261204/windows-cleanup.json)
+
+## December 4 Fedora ARM64 Xwayland live tab transfer
+
+The Fedora ARM64 VM reused the verified archive from manifest
+`54b5db18de3f`. It ran two windows from the same application process
+on the Xwayland display of a private GNOME Shell 50.6 virtual monitor.
+The X11 window properties identified both windows and matched the app
+PID. The test delivered ordinary pointer and keyboard input through
+Mutter. The compositor input session had to be ready before probing the
+private X11 display.
+
+A drop outside either application window kept the tab in its original
+window. A pointer drag then moved the tab to the other window, and
+**Move Tab** returned it to the source. All three live shells retained
+their PIDs, pane identities, focus, split ratios and scrollback. Their
+output continued during transfer. The app saved a clean exit and returned
+code zero. All five test shells exited and the private stage was removed.
+The compiler was idle. Repeat this Xwayland case on the fixed candidate
+alongside the separate native X11 and native Wayland checks.
+[Verification summary](target/verification/fedora-arm64-xwayland-tab-transfer-20261204/verified.json) · [Desktop receipt](target/verification/fedora-arm64-xwayland-tab-transfer-20261204/input-ready/xwayland/result.json) · [Cleanup](target/verification/fedora-arm64-xwayland-tab-transfer-20261204/input-ready/fedora-cleanup.log)
+
+## December 4 Apple Silicon packaged status item
+
+The Apple Silicon desktop reused the verified ZIP bundle from manifest
+`54b5db18de3f`. On the 5,120 × 2,160 desktop, **Close Window** in the
+command palette closed the last terminal window. The same process stayed
+alive with zero regular windows. Its AppKit status item showed
+**New Window** and **Quit**. Selecting **New Window** opened a terminal
+window with a new native window ID. After closing that window, right-click
+on the status item opened another terminal window in the same process.
+
+The first reopened terminal owned a 620 × 482 logical-pixel Settings
+window in AtlantaFX Nord Dark at 125% app font scale. Escape closed
+Settings and returned focus to that terminal. After the final
+**Close Window**, **Quit** in the status menu exited the process with code
+zero. The test removed the package copy, profile and input helpers.
+The packaged App Nap activity observation remains open.
+[Verification summary](target/verification/apple-silicon-status-item-20261204/verified.json) · [Status menu](target/verification/apple-silicon-status-item-20261204/native-menu/zero-windows-menu-new.png) · [Compact Settings](target/verification/apple-silicon-status-item-20261204/native-menu/compact-settings.png)
+
+## December 4 Apple Silicon hidden terminal activity
+
+The verified Apple Silicon ZIP from manifest `54b5db18de3f` ran a
+local shell with a private profile on the designated macOS desktop.
+Command-H hid the app. A script attached to its PTY sent two distinct
+output markers 66.3 seconds apart. The packaged CLI read both markers
+from the terminal after the second write. The app stayed hidden at both
+writes and exited with code zero after being brought to the foreground.
+
+The controlled follow-up blocked the shell on a FIFO between writes. It
+repeated the output check with 78.8 seconds of PTY silence after the first
+write. Activity Monitor sampled the same app while it was hidden, before
+the first pulse, after each pulse and after the quiet period. At all five
+samples, App Nap and Preventing Sleep both reported No. At each write,
+the app PID held no idle-system-sleep assertion in `pmset -g assertions`.
+Both test apps, shells and their Activity Monitor instances exited, and
+the test removed the package copies and profiles.
+
+The background PTY and idle-sleep checks passed. The system App Nap
+transition after the terminal lease remains unverified. Separate the
+app's activity scope from the desktop's App Nap eligibility in the next
+check, and measure Scheduler and AI scopes independently.
+[Verification summary](target/verification/apple-silicon-app-nap-20261204/verified.json) · [Activity Monitor after the quiet period](target/verification/apple-silicon-app-nap-20261204/blocked-pty-energy-series/idle-after-pulse-1.png) · [Apple Activity Monitor Energy documentation](https://support.apple.com/guide/activity-monitor/actmntr43697/mac)
+
+## December 4 compact hosted Scheduler Journal
+
+The integrated Windows ARM64 ZIP reproduced a vertical layout failure
+in the hosted Primer Light Scheduler at 830 × 590 logical pixels and
+125% Windows display scaling. The main toolbar wrapped to two rows. In
+the remaining Journal area, the first run was clipped beneath the
+header and the detail pane showed only part of its first line. The
+same fixture at 830 × 590 on Fedora ARM64 had room for the first
+complete row, including its Successful status and short summary, on
+X11 and native Wayland. Both Fedora sessions changed the first visible
+run from Alpha to Gamma and back by clicking Status in their hosted and
+detached views. The 700 × 512 detached client showed the complete short
+summary after selecting the run, including after a fresh process opened
+the same profile. All six Fedora processes exited zero, and browsing
+left the Journal bytes unchanged. The hosted X11 session also reached
+the first line of the long summary. The later
+[long-detail follow-up](#december-4-long-scheduler-journal-details-on-fedora-and-windows-arm64)
+records the final line.
+[Windows ARM64 reproduction](target/verification/arm64-scheduler-journal-20261204/windows/results/hosted-initial-journal.png) · [Fedora X11 comparison](target/verification/arm64-scheduler-journal-20261204/fedora/x11/result.json) · [Fedora native Wayland comparison](target/verification/arm64-scheduler-journal-20261204/fedora/wayland/result.json) · [Fedora cleanup](target/verification/arm64-scheduler-journal-20261204/fedora/cleanup.json)
+
+The ordinary Journal layout now gives the table and details first claim
+on the height of a short viewport. Search, retention and footer actions
+remain in independently scrolling regions. The compact table accounts
+for the combined height of its header, row and padding. The regular
+resizable divider continues to use the saved ratio.
+
+The focused Apple Silicon regression passed using a 552 × 180 logical-
+pixel Journal viewport. It checks the height of both the run list and
+the detail viewport through the actual Iced layout. Formatting passed.
+The test binary's linker emitted a warning about the size of its
+`__eh_frame` section. The development build artifacts were cleaned.
+[Apple Silicon layout regression](target/verification/arm64-scheduler-journal-20261204/mac-layout-test.log)
+
+The Windows ARM64 VM built the corrected development executable once
+from the recorded snapshot. The build took 642 seconds. At the same
+830 × 590 logical size and 125% scaling, the first row showed the full
+Successful status and short summary. Selecting the failed run showed
+the first line of its long detail in full. Status sorting changed the
+first visible run and reversed it on the next click. The Journal file
+kept its original hash.
+[Windows native build](target/verification/arm64-scheduler-journal-20261204/windows-layout-fix/windows-timings.txt) · [Corrected hosted layout](target/verification/arm64-scheduler-journal-20261204/windows-layout-fix/results/hosted-initial-journal.png) · [Readable detail](target/verification/arm64-scheduler-journal-20261204/windows-layout-fix/results/hosted-long-start.png)
+
+The detached Windows run and a restart with the same profile also showed
+the complete status and short summary. The first scroll sequence stopped
+before the last line of the long summary. A replay reused the exact build
+and scrolled the hosted summary to its final receipt. All four Windows
+app processes exited zero. The build, test stages and scheduled tasks
+were removed. The later
+[long-detail follow-up](#december-4-long-scheduler-journal-details-on-fedora-and-windows-arm64)
+covers the detached final line in the integrated ZIP.
+[Combined verification](target/verification/arm64-scheduler-journal-20261204/verified.json) · [Windows restart](target/verification/arm64-scheduler-journal-20261204/windows-layout-fix/results/reopen-short-detail.png) · [Hosted final receipt](target/verification/arm64-scheduler-journal-20261204/windows-layout-replay/results/hosted-long-end.png)
+
+## December 4 ANSI mouse report reference
+
+SithTermFX v1.2.7 at `8b02de38b7c6` captured 408 cases per profile.
+The fixture covers normal, highlight, button-motion and all-motion
+tracking with classic, UTF-8, SGR and URXVT encoding. It also covers
+mode changes, resets and coordinate limits. The ten ANSI profiles
+returned identical per-case Java results.
+
+The Rust replay compared 12,240 results across the ten profiles and
+three input chunk sizes. There were 387 direct matches per profile.
+The 16 ordinary-motion differences preserve the xterm motion bit and
+modifier bits. Five reports are suppressed for coordinates that exceed
+the classic or UTF-8 range. The full terminal crate passed 309 tests
+on each local ARM64 host. Strict terminal Clippy passed on Apple
+Silicon. Each host removed the private development artifacts.
+[Pinned Java mouse source](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L880-L1004) · [xterm mouse specification](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Any-event-tracking) · [Java capture](target/verification/terminal-mouse-reference-20261204/java-tests.log) · [Apple Silicon](target/verification/terminal-mouse-reference-20261204/apple-silicon-tests.log) · [Fedora ARM64](target/verification/terminal-mouse-reference-20261204/fedora-tests.log) · [Windows ARM64](target/verification/terminal-mouse-reference-20261204/windows-tests.log)
+
+In the integrated Fedora ARM64 archive, a single legacy X11 wheel
+click emitted two identical SGR reports into a local PTY. The separate
+press and release replay reproduced both reports independently in
+each direction. That replay also passed ordinary click, Ctrl+right
+click, held-button dragging, unheld and modified motion, SGR pixel
+coordinates and disabled tracking checks. The vendored X11 adapter
+now emits a discrete wheel step only on the press. XInput2 axis motion
+continues to deliver smooth scrolling through its own event handler.
+[Integrated archive reproduction](target/verification/terminal-mouse-reference-20261204/fedora-desktop/result.json) · [Separate X11 button press and release](target/verification/terminal-mouse-reference-20261204/fedora-baseline/result.json)
+
+The corrected application was compiled once on Fedora ARM64 in 6m 33s.
+X11 passed all 12 pointer checks. Each of the four wheel directions
+produced exactly one report, with codes 64 through 67. Native Wayland
+reused the same executable and passed button press and release,
+smooth scroll and disabled tracking. Both processes exited normally,
+and their PTY readers, the extracted source and the development
+output were removed. The packaged candidate and Xwayland still need
+the focused wheel regression.
+[Local build](target/verification/terminal-mouse-reference-20261204/fedora-fix.log) · [X11 and native Wayland result](target/verification/terminal-mouse-reference-20261204/fedora-fix/result.json) · [Verification summary](target/verification/terminal-mouse-reference-20261204/verified.json)
+
+## December 4 long Scheduler Journal details on Fedora and Windows ARM64
+
+The Fedora ARM64 portable archive supplied one verified executable for
+both X11 and native Wayland. Each backend displayed the final line of
+the failed run's stored summary in the hosted tab, detached window and
+detached window after restart. The hosted client measured 830 × 590
+logical pixels and the detached client 700 × 512. The tested browsing
+left the Journal SHA-256 unchanged, and each successful application
+process exited zero. The hosted X11 full-frame OCR missed the last
+line in the initial run. Cropped OCR and visual review confirmed the
+line in the original capture. The successful native Wayland hosted
+run used wheel input followed by Ctrl+End in the read-only editor.
+[Fedora verification summary](target/verification/fedora-journal-long-detail-20261204/verified.json) · [X11 hosted final line](target/verification/fedora-journal-long-detail-20261204/fedora-first/x11/hosted-long-end.png) · [X11 detached and restart](target/verification/fedora-journal-long-detail-20261204/fedora-second/x11/result.json) · [Wayland hosted final line](target/verification/fedora-journal-long-detail-20261204/fedora/wayland/hosted-long-end.png) · [Wayland detached and restart](target/verification/fedora-journal-long-detail-20261204/fedora-second/wayland/result.json)
+
+The integrated Windows ARM64 ZIP ran under a standard interactive account
+at 125% display scaling. The detached 700 × 512 logical-pixel window
+showed the long summary's first line at selection. Clicking successive
+positions in the native details scrollbar revealed the final receipt
+across two wrapped lines. The same saved profile reopened and reached both
+lines again. The automated text reader missed the final wrapped word in
+both cases. Visual inspection of the consecutive captures confirmed it.
+Both application processes exited zero, the Journal SHA-256 stayed the
+same, and the private stage and task were removed. The fixed release
+candidate still needs the focused Journal regression.
+[Windows verification summary](target/verification/windows-journal-long-detail-20261204/verified.json) · [Detached receipt](target/verification/windows-journal-long-detail-20261204/windows/results/detached-scrollbar-432.png) · [Detached last line](target/verification/windows-journal-long-detail-20261204/windows/results/detached-scrollbar-435.png) · [Last line after restart](target/verification/windows-journal-long-detail-20261204/windows/results/reopen-scrollbar-435.png)
+
+## December 4 Apple Silicon compact Connection Editor geometry
+
+The integrated Apple Silicon ZIP ran with a private Primer Light
+profile at 125% UI font scale. The detached Connection Editor had a
+694 × 430 logical-pixel client. Control+Tab reached Window Geometry
+from the first tab. Enter with a width of 399 left the editor open,
+displayed the accepted range and kept the connections file byte-identical.
+
+Explicit Save with a width of 925 preserved the height of 580 and the
+position of (140, 160). The profile name, tag and SSH login settings
+also kept their original values. A fresh process reopened the same
+connection with 925 in the width field. Editing it to 930 and selecting
+Discard draft preserved the saved file byte-for-byte. After both Save
+and Discard, a single Command+W closed the Connection Manager and left
+the main terminal window open, confirming keyboard focus returned to
+the owner. Both processes exited normally and the private profile
+and extracted package were removed.
+[Verification summary](target/verification/apple-silicon-connection-geometry-20261204/verified.json) · [Invalid width](target/verification/apple-silicon-connection-geometry-20261204/validation.png) · [Corrected width](target/verification/apple-silicon-connection-geometry-20261204/save-footer.png) · [Saved width after restart](target/verification/apple-silicon-connection-geometry-20261204/restart-before.png) · [Discard draft](target/verification/apple-silicon-connection-geometry-20261204/discard-footer.png)
+
+## December 4 Fedora Xwayland terminal wheel reports
+
+Fedora ARM64 ran Xwayland 24.1.14 in rootful mode on a private
+GNOME Wayland desktop. Both application processes owned X11 windows
+on that server and sent terminal input to their own raw local PTYs.
+For each legacy X11 button from 4 through 7, the integrated archive
+sent the same SGR report on press and release. The corrected local
+build sent codes 64 through 67 on the four presses and kept the PTY
+silent on all four releases. The corrected run also verified normal
+and modified clicks, dragging, unheld and modified motion, SGR pixel
+coordinates and disabled tracking. Both applications exited with code
+zero and both PTY readers exited.
+
+The completed replay reused the corrected executable from the local
+build. The pointer driver allowed a move to the position where the
+preceding process had left the pointer. The private rootful test
+stage and its executable copy were removed.
+[Baseline PTY bytes](target/verification/fedora-xwayland-mouse-20261204/replay/results/baseline.json) · [Corrected PTY bytes](target/verification/fedora-xwayland-mouse-20261204/replay/results/patched.json) · [Verification summary](target/verification/fedora-xwayland-mouse-20261204/verified.json)
+
+### Rootless Mutter Xwayland
+
+Earlier private compositor runs timed out before the PTY was ready. A
+separate control verified the authenticated X11 root window and obtained
+raw PTY bytes from the integrated Fedora archive. The corrected source
+took 4 min 41 s to build locally on Fedora ARM64. The test video stream
+failed to negotiate during that run. The successful replay reused the
+same executable, authenticated Xwayland before starting the private
+Mutter input driver and obtained window geometry directly from X11.
+[Earlier startup record](target/verification/fedora-xwayland-mouse-20261204/results/result-rootless-second/patched.json) · [Build and video log](target/verification/fedora-mutter-wheel-20261204/comparison.log)
+
+GNOME Shell 50.6 with rootless Xwayland 24.1.14 delivered two SGR events
+per simulated X11 wheel detent in the integrated archive. For each of
+buttons 4 through 7, the corrected build emitted one event on press and
+the PTY stayed silent on release. Both builds emitted one event for
+each of the four discrete wheel directions delivered by Mutter. Normal
+clicks and disabled tracking passed. The corrected build also verified
+unheld motion and a one-by-two-pixel movement. Both KorTTY processes
+and raw PTY readers exited. Cleanup removed the test binaries, stages,
+processes and sockets.
+[Baseline bytes](target/verification/fedora-mutter-wheel-20261204/replay-direct/results/baseline.json) · [Corrected bytes](target/verification/fedora-mutter-wheel-20261204/replay-direct/results/patched.json) · [Verification summary](target/verification/fedora-mutter-wheel-20261204/verified.json) · [Cleanup](target/verification/fedora-mutter-wheel-20261204/remote-cleanup.log)
+
+## December 4 Fedora ARM64 compact Connection Editor geometry
+
+The integrated Fedora ARM64 archive supplied the same executable to
+private X11 with Openbox and native GNOME Wayland sessions. The detached
+Primer Light Connection Editor used a 694 × 430 logical-pixel client at
+125% UI font scale. Wayland also reported 35 pixels of server decoration
+in the XDG surface geometry. Control+Tab reached Window Geometry on
+both desktops. Enter with a width of 399 displayed the accepted range,
+kept the editor open and preserved the connections file byte-for-byte.
+
+Explicit Save with a width of 925 preserved the height of 580, the
+position of (140, 160), and the existing profile and login settings.
+Both backends wrote the same connections file hash. Fresh application
+processes reopened the editor at the same size with the saved width.
+Discarding a draft width of 930 preserved the saved bytes. After both
+Save and Discard, Alt+F4 acted on the Connection Manager and left the
+main window open. The X11 check also read the manager's native window
+focus before that keystroke. All four application processes exited zero,
+and the private stages and extracted archive were removed.
+[Fedora verification summary](target/verification/fedora-connection-geometry-20261204/verified.json) · [X11 after restart](target/verification/fedora-connection-geometry-20261204/fedora/x11/restart-geometry.png) · [Wayland after restart](target/verification/fedora-connection-geometry-20261204/fedora/wayland/restart-geometry.png) · [Cleanup](target/verification/fedora-connection-geometry-20261204/fedora/cleanup.json)
+
+## December 4 native desktop Alt escape mode
+
+The retained Fedora ARM64 archive supplied the same executable to X11
+and native Wayland. Each backend matched 50 reference sequences in
+Xterm and VT520. A private PTY delivered the host mode commands, then
+recorded Alt with F5, Delete, Up, Enter and Backspace. The cases covered
+factory state, disabling and enabling mode 1039, and preserving the
+disabled state through RIS and DECSTR. The native Wayland fixture
+released Alt+F5 from the window manager's unmaximize action in its
+private configuration. All four application processes exited zero and
+the fixture removed its private profiles and package copy.
+[X11 Xterm](target/verification/ansi-alt-desktop-20261204/fedora/x11-xterm-256color.json) · [X11 VT520](target/verification/ansi-alt-desktop-20261204/fedora/x11-vt520.json) · [Wayland Xterm](target/verification/ansi-alt-desktop-20261204/fedora/wayland-xterm-256color.json) · [Wayland VT520](target/verification/ansi-alt-desktop-20261204/fedora/wayland-vt520.json)
+
+The retained Windows ARM64 ZIP matched the same 50 byte sequences in
+a standard-account desktop session. The fixture read keyboard bytes
+from the native PTY and verified the loaded `conpty.dll` and running
+`OpenConsole.exe` against the pinned ARM64 checksums. Both application
+processes and both PTY readers exited zero. Cleanup verified removal
+of the private stage, profile, extracted package and scheduled task.
+[Windows Xterm bytes](target/verification/ansi-alt-desktop-20261204/windows/xterm/keys.json) · [Windows VT520 bytes](target/verification/ansi-alt-desktop-20261204/windows/vt520/keys.json) · [Windows cleanup](target/verification/ansi-alt-desktop-20261204/windows/cleanup.json)
+
+These runs reused the locally built integrated application archives.
+The earlier Apple Silicon desktop run matched four Xterm sequences
+with the same reference capture. Mode 1039 now has native desktop
+evidence on the three ARM64 hosts and remains a focused regression
+for the final candidate.
+[Verification summary](target/verification/ansi-alt-desktop-20261204/verified.json) · [Apple Silicon evidence](#december-2-ansi-alt-escape-mode)
+
+## December 4 Snippet Library divider on Fedora and Windows ARM64
+
+Fedora ARM64 reused one integrated application on X11 and native
+Wayland. Windows ARM64 reused the integrated portable application under
+a standard account with 120 DPI. All three native desktops opened the
+detached Snippet Manager at 1,120 × 700 logical pixels and recorded the
+divider before and after a pointer drag. Each saved 50.0% of the available
+pane width. At 620 × 500 the divider clamped to preserve editor width
+and Save remained visible. Widening restored the divider. After
+quitting at the compact size, a fresh process opened the manager at
+620 × 500 and restored the preferred divider on widening. The snippet
+library stayed byte-identical. Six processes exited zero and the
+private profiles, extracted packages and Windows task were removed.
+[Verification summary](target/verification/snippet-divider-arm64-20261204/verified.json) · [Fedora X11 after restart](target/verification/snippet-divider-arm64-20261204/fedora-fourth/x11/restarted-wide.png) · [Fedora Wayland after restart](target/verification/snippet-divider-arm64-20261204/fedora/wayland/restarted-wide.png) · [Windows after restart](target/verification/snippet-divider-arm64-20261204/windows/restarted-wide.png)
+
+The compact client exposed a separate layout defect. With three
+snippets, wrapped library actions used most of the available height and
+left almost no snippet row visible beneath the table header. The local
+change applies the existing scrollable action area to a narrow library
+in a short window and adds 620 × 500 to the layout regression. The
+native Apple Silicon test executable passed all 34 focused Snippet
+Manager tests before the corrected desktop follow-up.
+[Fedora X11 compact view](target/verification/snippet-divider-arm64-20261204/fedora-fourth/x11/compact.png) · [Fedora Wayland compact view](target/verification/snippet-divider-arm64-20261204/fedora/wayland/compact.png) · [Windows compact view](target/verification/snippet-divider-arm64-20261204/windows/compact.png)
+[Apple Silicon focused tests](target/verification/snippet-divider-arm64-20261204/macos-snippet-tests.log)
+
+## December 4 corrected compact Snippet Library on ARM64
+
+The same 3,003-file snapshot produced one native development application
+per local host. Build times were 4 min 27 s on Apple Silicon, 10 min 26 s
+on Fedora ARM64 and 13 min 9 s on Windows ARM64. Fedora used the same
+executable for X11 and native Wayland. Windows used a standard account
+with 120 DPI.
+
+At 620 × 500 logical pixels, ordinary pointer input selected the second
+of three snippet rows and displayed its source in the adjacent editor.
+The editor Save action stayed visible. The lower Move to folder action
+became visible after scrolling the separate action area. Apple Silicon
+opened the move page and canceled it. Fedora X11, native Wayland and
+Windows verified that widening restored the divider and that a fresh
+process reopened in the compact size with the saved ratio. The snippet
+library stayed byte-identical in all four desktop configurations.
+
+The initial Mac fixture needed window-frame calibration and a tighter
+optical check. Replays used the same executable. Seven application
+processes from the completed runs exited zero. The test stages and
+development outputs were removed. The Windows cleanup receipt was
+recovered separately after PowerShell treated Cargo's cleanup summary
+on standard error as a terminating error.
+[Verification and local build identities](target/verification/snippet-compact-arm64-20261204/verified.json) · [Mac move page](target/verification/snippet-compact-arm64-20261204/mac/desktop/compact-library-move-page.png) · [Fedora X11](target/verification/snippet-compact-arm64-20261204/fedora/x11/compact-library-lower-actions.png) · [Fedora Wayland](target/verification/snippet-compact-arm64-20261204/fedora/wayland/compact-library-lower-actions.png) · [Windows ARM64](target/verification/snippet-compact-arm64-20261204/windows/desktop/compact-library-lower-actions.png)
+
+## December 4 TypeScript and Rust Editor outline on Fedora and Windows ARM64
+
+The hosted Editor restored two private local files in a clean workspace.
+Fedora reused the integrated portable executable on X11 and native
+Wayland. Windows reused the integrated ZIP under a standard ARM64
+account. The 25 Editor source files matched the package manifest.
+
+Each desktop added a first line and verified that the Editor marked the
+outline out of date. Refresh moved the TypeScript class, function,
+second binding and second repeated placeholder to lines 2, 7, 8 and 8.
+It moved the Rust struct, function, binding and second repeated
+placeholder to lines 2, 3, 4 and 4. Typing immediately after each jump
+replaced the intended source span. The earlier bindings and placeholders
+stayed intact. Both files retained their original bytes until Ctrl+S and
+then matched the same expected UTF-8 bytes with LF on every desktop.
+
+The Wayland fixture checked the workspace after dismissing the GNOME
+overview and used its observed keyboard mapping. All three applications
+in the verified runs exited zero. Cleanup removed the test profiles,
+source files, extracted package copies and Windows task.
+[Verification and saved SHA-256 values](target/verification/editor-outline-arm64-20261204/verified.json) · [Fedora X11 TypeScript selection](target/verification/editor-outline-arm64-20261204/fedora-third/x11/typescript-placeholder-selection.png) · [Fedora Wayland Rust selection](target/verification/editor-outline-arm64-20261204/fedora/wayland/rust-placeholder-selection.png) · [Windows Rust selection](target/verification/editor-outline-arm64-20261204/windows/rust-placeholder-selection.png)
+
+## December 4 Dockerfile and SQL Editor outline on ARM64
+
+Apple Silicon reused its local release ZIP. Fedora reused the same local
+ARM64 release application for X11 and native Wayland. Windows reused the
+local ARM64 ZIP under a standard account. The 25 Editor source files matched
+the integrated release manifest. After a first-line insertion, a refresh moved the Dockerfile
+stage, exported variable and placeholder to lines 3, 4 and 3. It moved
+the SQL tables and `DECLARE` variable to lines 3, 5 and 4. Typing after
+each jump replaced the selected source span. The original files remained
+byte-identical through all draft changes. Explicit Save wrote the same
+UTF-8 bytes with LF across the four desktop configurations.
+
+All four applications quit normally. Cleanup removed the test profiles,
+source files, extracted package copies and Windows task.
+[Native receipts and saved SHA-256 values](target/verification/editor-outline-docker-sql-arm64-20261204/verified.json) · [Apple Silicon SQL variable](target/verification/editor-outline-docker-sql-arm64-20261204/mac/sql-1-variable-selection.png) · [Fedora X11 Dockerfile stage](target/verification/editor-outline-docker-sql-arm64-20261204/fedora/x11/dockerfile-1-stage-selection.png) · [Fedora Wayland SQL variable](target/verification/editor-outline-docker-sql-arm64-20261204/fedora/wayland/sql-1-variable-selection.png) · [Windows SQL variable](target/verification/editor-outline-docker-sql-arm64-20261204/windows/sql-1-variable-selection.png)
+
+The Apple Silicon follow-up placed the window in a different area,
+checked that each pointer target belonged to the test window, and opened
+the restored SQL tab through its Open local file control. The optical
+reader was calibrated against the visible SQL labels. The saved-byte
+checks used the same expectations as Fedora and Windows.
+
+## December 4 Fedora ARM64 native legacy key delivery
+
+The local Fedora ARM64 release application ran the eight HP, TeleVideo
+and Wyse profiles on private X11 and GNOME native Wayland desktops.
+The fixture checked the PTY's `TERM` and keyboard focus before sending
+the reference chords. Each desktop sent 20 chords per profile. They
+covered arrows, navigation, Enter, Backspace, Shift+Tab, function key
+modifiers, and F13, F20 and F24. Each backend matched 134 PTY byte sequences
+against the pinned SithTermFX Linux encoder capture. Eighteen unbound
+function keys and eight Shift+Page Up chords per backend sent no PTY bytes.
+
+X11 used raw XTest input for ordinary chords and explicit extended
+function keysyms. The Wayland fixture used Mutter's virtual keyboard
+with a private XKB map. Fedora's standard map assigns multimedia
+symbols to the physical F13 and F20 positions. The fixture mapped those
+positions to their function keysyms and verified F24 in the same map.
+The verifier checked the archive and application hashes and compared
+terminal and view sources with the release manifest. All 16 applications
+exited zero. Their PTY recorders and private desktops were removed.
+[Fedora X11 and Wayland verification](target/verification/fedora-legacy-key-delivery-20261204/verified.json) · [Pinned Linux byte capture](crates/terminal/tests/fixtures/sithtermfx/legacy-navigation-keys.tsv) · [Private Wayland keymap](target/verification/fedora-legacy-key-delivery-20261204/fedora/wayland-keymap.json)
+
+## December 4 native Mermaid zoom and exports on Fedora and Windows ARM64
+
+Fedora ARM64 reused one locally built release application for private X11
+and GNOME native Wayland. A standard Windows ARM64 session reused its
+local release ZIP at 125 percent display scaling. The verifier matched
+both archives and executables to the integrated package record and matched
+17 Diagram window and renderer source files to its source manifest.
+
+Each desktop verified seven Mermaid families. Flowchart, sequence, state,
+class, entity relationship, mindmap and architecture exports were
+byte-identical between Fit and zoom for each format. The SVG viewBox
+matched the PNG header dimensions. At 52 percent, the panned flowchart
+still exported the complete 298 × 2,498 diagram. Clicking the last node
+focused line 17. The remaining clicks focused the sequence message, state
+declaration, class, entity relationship, mindmap root and architecture
+group. A typed marker verified the selected source line. The X11 sequence
+and architecture markers were checked in the screenshots after source
+wrapping prevented same-row recognition. The Wayland family follow-up
+measured the visible preview bounds to verify zoom independently of the
+optical reading of the percentage label.
+
+All four application processes used for the consolidated record exited
+zero. The controllers removed the private profiles, extracted applications,
+export copies and Windows scheduled task. The receipts retain the package
+and export checksums, source selections and cleanup results.
+[Consolidated verification](target/verification/diagram-native-arm64-20261204/verified.json) · [X11 sequence message](target/verification/diagram-native-arm64-20261204/fedora/x11/sequence-source-jump.png) · [Wayland architecture group](target/verification/diagram-native-arm64-20261204/fedora-wayland-families/wayland/architecture-source-jump.png) · [Windows flowchart line 17](target/verification/diagram-native-arm64-20261204/windows/flowchart-source-jump.png)
+
+## December 4 native Logfile Manager folder registration on ARM64
+
+Apple Silicon and Fedora ARM64 on X11 and native GNOME Wayland reused the
+local December 4 release packages. The verifier matched the executable
+hashes to the release record and matched 54 Logfile Manager, logging and
+connection-store source files to its manifest.
+
+The detached Manager opened from its native keyboard shortcut and listed
+three logs before any logging session. Two disabled logging connections
+pointed to the same folder through a real path and a symbolic alias. The
+default folder supplied the third log. Canceling Add Folder left the list
+at three and created no folder registry. Adding the manual folder raised
+the list to five. Adding the saved alias retained the same five entries
+and stored the canonical folder. The selected saved folder stayed protected
+against Forget Folder. After restart the manual folder was still listed.
+Forgetting it reduced the list to three. Re-adding it restored five.
+The five fixture files and saved connections retained their SHA-256 values
+throughout, and the absent configured folder was never created.
+
+Windows ARM64 reused its December 4 release ZIP in a standard session.
+The initial catalogue displayed the same three logs through a private
+junction alias. Native keyboard and pointer input exercised all eight
+registry checkpoints, including restart, removal and re-add. The five
+files matched the other desktops byte for byte and the saved connections
+kept their original hash. A visual follow-up reused the same application
+at 125 percent display scaling. It captured the owned window client
+with `PrintWindow` in a worker limited to six seconds per capture. The
+catalogue showed three, three, five, five, five, five, three and five logs
+at the eight checkpoints. The selected saved folder visibly disabled
+Forget Folder, and the post-restart images confirmed removal and re-add.
+
+All ten application processes in the recorded workflows exited zero.
+The controllers removed the private profiles, fixture files and extracted
+applications, including the Windows test task.
+[Consolidated receipt](target/verification/logfile-native-arm64-20261204/verified.json) · [Mac restored folder](target/verification/logfile-native-arm64-20261204/mac/after-readd.png) · [X11 protected saved folder](target/verification/logfile-native-arm64-20261204/fedora-x11/x11/try-forget-saved.png) · [Wayland forgotten folder](target/verification/logfile-native-arm64-20261204/fedora/wayland/after-forget.png) · [Windows protected saved folder](target/verification/logfile-visual-windows-arm64-20261204/windows/saved-selected-before-forget.png) · [Windows forgotten folder](target/verification/logfile-visual-windows-arm64-20261204/windows/after-forget.png) · [Windows re-added folder](target/verification/logfile-visual-windows-arm64-20261204/windows/after-readd.png)
+
+## December 4 live SSH logfile discovery on Fedora and Windows ARM64
+
+The December 4 Fedora release application ran on private X11 and native
+Wayland desktops. Windows reused the local ARM64 release ZIP under a
+standard interactive account. Each private profile used the packaged CLI
+to open a sandboxed saved connection to a dedicated OpenSSH PTY on the
+private test network, with a pinned host key and a separate test key for
+each desktop. The initial catalogue showed one existing logfile and the
+test logger folder was empty and unregistered.
+
+The real logger created a plain logfile, held its active lock and added
+the canonical folder to `logger_folders`. Each native Logfile Manager
+showed both files while the SSH pane was connected. The peer then emitted
+a second distinct marker while the Manager was open. Both markers were
+visible in the SSH pane and appeared once each in the growing logfile.
+
+After the peer ended, closing the application released the logger lock.
+The fixture replaced its single saved connection with an empty valid
+connection store and opened a fresh application process. The Manager still
+showed both files. Selecting the logger's file left Forget Folder disabled.
+The registry, captured logfile hash and original logfile hash remained
+the same after the attempted action. All six application processes and
+the three dedicated OpenSSH peers exited zero. Cleanup removed the
+private profiles, copied test keys, extracted packages and Windows task.
+[Native receipts](target/verification/logfile-live-arm64-20261204/verified.json) · [X11 running logger](target/verification/logfile-live-arm64-20261204/fedora/x11/logged-while-connected.png) · [Wayland after restart](target/verification/logfile-live-arm64-20261204/fedora-wayland/wayland/logged-after-restart.png) · [Windows protected logger folder](target/verification/logfile-live-arm64-20261204/windows/logger-origin-protected.png)
+
+## December 4 native Logfile Manager selection, search and cancellation on ARM64
+
+Apple Silicon and a standard Windows ARM64 session reused the December 4
+release applications. Home, End and Shift selection covered a six-file list.
+Enter left the Manager open with six selected files and opened a single
+Viewer with one selected file. Keyboard navigation reached line 17 and
+then found the unique marker at line 237 while retaining the line number
+field. Escape closed the Viewer. Reopening its Manager preserved the last
+selection. Find reduced the catalogue to one named fixture. Escape dismissed
+the deletion review and retained that row. The screenshots and matching
+SHA-256 values for all six files verify cancellation. Both applications quit
+with code zero. The test directories and the Windows task were removed.
+
+The final replay used the visible highlight on Windows and the restored
+selection on both hosts to verify the checkpoints that the optical text
+reader missed during fixture calibration.
+[Mac and Windows verification](target/verification/logfile-keyboard-arm64-20261204/verified-macos-windows.json) · [Mac cancellation](target/verification/logfile-keyboard-arm64-20261204/mac/delete-review-cancelled.png) · [Windows line 237](target/verification/logfile-keyboard-arm64-20261204/windows/viewer-find-line-237.png) · [Windows cancellation](target/verification/logfile-keyboard-arm64-20261204/windows/delete-review-cancelled.png)
+
+A separate standard Windows ARM64 session reused the same release ZIP for
+the Badge and Export forms. Tab and Space changed the Hold draft without
+writing its sidecar. Keyboard Apply wrote one sidecar for the selected
+file. Keyboard Cancel in Export wrote nothing, and focusing Export left
+the destination absent. Enter published a copy with the exact source
+hash. The original six files kept their hashes, the app quit normally,
+and the private test directory and task were removed.
+[Windows Badge and Export receipt](target/verification/logfile-keyboard-arm64-20261204/windows-badge-export/result.json) · [Applied badge](target/verification/logfile-keyboard-arm64-20261204/windows-badge-export/badges-applied.png) · [Export before confirmation](target/verification/logfile-keyboard-arm64-20261204/windows-badge-export/export-approve-focused.png)
+
+## December 4 Fedora ARM64 Logfile Manager re-entry and X11 regression
+
+The December 4 Fedora release application reproduced a focus failure when
+the keyboard shortcut reopened an existing detached Manager on native
+Wayland. Its previous selection remained visible. Find and typing left
+the filter untouched. The local Rust correction supplies the originating
+native window to Iced when reusing an existing detached Manager or Viewer.
+That lets Wayland request activation using the input serial from the
+terminal or Manager that initiated the action.
+
+Fedora compiled the correction once as a native ARM64 development
+application in 6m 33s. On native GNOME Wayland, an activation token used
+the terminal's surface and input serial and moved compositor keyboard
+focus to the existing Manager. Before any pointer click, Find and typing
+reduced the Manager to the expected single logfile. Escape from Delete
+review preserved the filtered selection and all six file hashes. The
+initial test needed a pointer placement calibration before the row could
+receive keyboard input. The tests reused the same executable.
+
+Openbox X11 used that executable for selection, Viewer navigation,
+Manager filtering and Delete cancellation. A keyboard Hold draft left
+the private profile unchanged until Apply wrote one badge sidecar.
+Keyboard Cancel wrote no export. Focusing Export wrote nothing, and
+pressing Enter published a byte-identical copy of the selected logfile.
+All six original hashes stayed the same and the application exited zero.
+[Wayland baseline](target/verification/logfile-keyboard-arm64-20261204/fedora/wayland/manager-find-filter.png) · [Wayland Manager activation](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-replay/wayland-activation.log) · [Wayland Manager filtering](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-replay/wayland/manager-find-filter.png) · [X11 receipt](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-x11-final/x11/result.json) · [Build duration](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-fix/build/build-seconds.txt)
+
+A final Wayland replay also minimized the Viewer with a search match at
+line 237. Enter on the same Manager row reactivated the existing Viewer
+and retained that match. A fresh keyboard search went to line 17. The
+compositor trace recorded both source surfaces, both input serials and
+the corresponding keyboard focus events on the Manager and Viewer.
+The same build passed the separate Wayland Badge and Export run, with an
+identical sidecar and export hash to X11 and Windows. The successful
+applications quit normally. Cargo development outputs and all owned
+test stages were removed. The patch also passed workspace formatting
+and Git whitespace checks. The recorded formatting adjustment preserves
+the compiled source after rustfmt normalization.
+[Consolidated verification](target/verification/logfile-keyboard-arm64-20261204/verified.json) · [Wayland activation trace](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-wayland-recheck/wayland-activation.log) · [Reactivated Viewer](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-wayland-recheck/wayland/viewer-reactivated.png) · [Wayland Badge and Export](target/verification/logfile-keyboard-arm64-20261204/fedora-focus-wayland-children/wayland/result.json)
+
+## December 4 Quick Connect skill defaults on Fedora and Windows ARM64
+
+Fedora reused the December 4 release application on X11 and native
+Wayland. A standard Windows ARM64 session reused the December 4 ZIP at
+125 percent scaling. X11 opened Quick Connect from its toolbar. Wayland
+and Windows opened it with Ctrl+Shift+F2.
+
+In the normal dialog, `*RUNBOOK*` reduced the two-skill fixture to the
+Production runbook row. Tab and Space changed the current selection.
+Save as Default persisted only its ID. All then selected both eligible
+skills while the filter was still active. Saving persisted both IDs.
+Clear followed by Escape left those defaults intact. After Quit and
+relaunch, saving the new dialog without changing its selection confirmed
+that it opened with both IDs. The two normal application processes on
+each desktop exited zero.
+[X11 normal receipt](target/verification/quick-connect-picker-arm64-20261204/fedora-keyboard/x11/result.json) · [Wayland normal receipt](target/verification/quick-connect-picker-arm64-20261204/fedora-final/wayland/result.json) · [Windows normal receipt](target/verification/quick-connect-picker-arm64-20261204/windows/result.json)
+
+The compact Fedora replays opened separate 700 × 428 Primer Light
+clients with both saved defaults. Filtering and clearing the visible row
+with the keyboard left the hidden Database notes selection intact. Save
+as Default wrote only that ID. A later All draft followed by Escape left
+the saved ID unchanged. Both apps exited zero and their private stages
+were removed.
+[Compact Fedora X11 receipt](target/verification/quick-connect-picker-arm64-20261204/fedora-compact-focused/x11/result.json) · [Compact Fedora Wayland receipt](target/verification/quick-connect-picker-arm64-20261204/fedora-compact/wayland/result.json)
+
+Windows ARM64 verified the same compact case at 700 × 428 logical
+pixels using native input and exact preference readback. The normal
+window captures verified both saved skills after restart. The compact
+capture worker timed out on the earlier trials, so that compact replay
+used input and preference checks. The app exited zero and the private profile, extracted
+package and scheduled task were removed. Both Fedora backends and the
+Windows sessions reused their verified local release applications.
+[Combined verification](target/verification/quick-connect-picker-arm64-20261204/verified.json) · [Windows compact input receipt](target/verification/quick-connect-picker-arm64-20261204/windows-compact-input/result.json)
+
+## December 4 Windows ARM64 compact Quick Connect visual check
+
+The foreground client capture reused the same local Windows ARM64 release
+application under a standard interactive account. The test moved its own
+window to the upper-left area of the desktop and retained the 700 × 428
+logical-pixel client. The private capture returned an 875 × 535 image at
+125 percent scaling. The capture deadline allowed the compositor to
+complete the copy, and a separate read obtained the same PNG bytes.
+
+The image shows the `*runbook*` filter, its focused unchecked result,
+All, Clear, Save as Default, and the footer. The measured Search, All,
+Clear, Save as Default and Cancel positions and heights agree with the
+compact Fedora X11 view within 1.25 logical pixels. Both views partially
+scroll the Connection skills heading out of the viewport when the form
+is at the bottom. The filtered keyboard change saved only the Database
+notes ID. Escape discarded the following bulk draft. The application
+exited zero and the private files and scheduled task were removed.
+[Windows compact screenshot](target/verification/quick-connect-windows-visual-arm64-20261204/windows-final/compact-filtered-keyboard-draft.png) · [Fedora compact screenshot](target/verification/quick-connect-picker-arm64-20261204/fedora-compact-focused/x11/compact-keyboard-toggled.png) · [Geometry and native verification](target/verification/quick-connect-windows-visual-arm64-20261204/verified.json)
+
+## December 4 native ANSI device and mode replies on ARM64
+
+The December 4 local release applications each restored ten private
+terminal tabs, one for each ANSI profile. A native PTY helper checked
+the expected `TERM` in each tab and ran eleven device-attribute requests
+and six ANSI and DEC mode streams derived from the pinned SithTermFX
+fixtures. The helper used a device-status reply to mark the end of each
+case, including requests that should produce no reply. Each replay
+matched the expected bytes and silent cases.
+
+| Desktop | Cases matched |
+| --- | ---: |
+| Apple Silicon | 170 / 170 |
+| Fedora ARM64 X11 | 170 / 170 |
+| Fedora ARM64 native Wayland | 170 / 170 |
+| Windows ARM64 bundled ConPTY | 170 / 170 |
+
+The first pass used the isolated core replies as its expectations for
+mode 5522. In two streams per profile, the desktop returned 2, the state
+for an enabled protocol with paste events reset. The core fixture returns
+0 because it leaves the protocol unavailable. The desktop session enables
+the protocol before starting the PTY, and the fixture resets paste events
+at the start of each case. The replay with that desktop expectation
+matched all cases on every backend. It exercised mode queries without
+accessing clipboard contents.
+[Session setup](src/session.rs#L1022) · [Mode state](crates/terminal/src/osc5522.rs#L182) · [Device fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-attribute-queries.tsv) · [Mode fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-mode-queries.tsv)
+
+Fedora reused the same application on X11 and native Wayland. The standard
+Windows ARM64 session loaded the bundled console DLL and started ten
+console hosts. The package and executable hashes match the December 4
+release preflight. All application runs exited zero, and the private
+profiles, unpacked test copies and Windows scheduled task were removed.
+The batch covers local ANSI device attributes and mode replies. A
+subsequent desktop run covered window size, host resize and eight-bit
+controls.
+[Verification summary](target/verification/ansi-native-replies-arm64-20261204/verified.json) · [Release preflight](#december-4-local-arm64-release-package-preflight) · [Window and control results](#december-4-native-ansi-window-reports-and-eight-bit-controls-on-arm64)
+
+## December 4 native ANSI window reports and eight-bit controls on ARM64
+
+The existing local release applications verified nine window-report and
+host-resize cases for each ANSI profile. The requests came from the
+pinned SithTermFX window-query capture. The fixture added a live change
+to 40 × 12 and a return to the original grid. The first reply after each
+change immediately reported the new rows and columns, retained the cell
+metrics and omitted the stale pixel area. Once the PTY had received the
+resize, the next request reported all three measurements again. The
+reports used the same metrics with leading empty fields and extra
+parameters. Zero and unknown requests were silent.
+
+| Transport from the native desktop | Window and resize replies | DEC control cases |
+| --- | ---: | ---: |
+| Apple Silicon local PTY | 90 / 90 | 37 / 37 |
+| Fedora ARM64 X11 local PTY | 90 / 90 | 37 / 37 |
+| Fedora ARM64 native Wayland local PTY | 90 / 90 | 37 / 37 |
+| Windows ARM64 bundled ConPTY | 90 / 90 | 14 / 37 |
+| Windows ARM64 over pinned OpenSSH | 63 / 63 | 37 / 37 |
+
+A native PTY helper checked rows and columns independently of the ANSI
+reply on each transport. Unix PTYs also exposed the physical text area,
+which matched the report byte for byte. Windows ConPTY exposes the
+console grid. Its pixel reports matched the cell and grid measurements
+within rounding and scaled consistently through the resize. The Windows
+OpenSSH run independently confirmed the exact pixel reports for its
+seven profiles. Fedora reused one application across X11 and native
+Wayland. The Wayland test activated each local tab from the instance's
+private control socket.
+
+The seven DEC profiles passed raw eight-bit device and geometry replies,
+the return to seven-bit controls and the conformance downgrade on the
+Unix PTYs and on Windows over pinned OpenSSH. VT420 and VT520 also
+reported Backarrow Key Mode after it was set and reset. The same Windows
+application passed the 14 seven-bit switch and downgrade cases with
+bundled ConPTY. In the 23 cases requiring raw C1 bytes, the local
+Windows console reader received `?` in place of each returned
+`0x9b`, or no reply when it wrote a raw C1 request. The application
+exchanged those bytes unchanged with the fixed OpenSSH peer.
+
+All desktop applications and the seven owned SSH peer processes exited
+normally. The Windows runs used a standard interactive account. The
+private profiles, extracted package copies, SSH fixtures and scheduled
+tasks were removed.
+[Verification summary](target/verification/ansi-native-window-replies-arm64-20261204/verified.json) · [Pinned window queries](crates/terminal/tests/fixtures/sithtermfx/ansi-window-queries.tsv) · [Local ConPTY capture](target/verification/ansi-native-window-replies-arm64-20261204/windows/result.json) · [Windows OpenSSH capture](target/verification/ansi-native-window-replies-arm64-20261204/windows-ssh/ssh-profiles.json)
+
+## December 4 Windows ARM64 ConPTY encoding
+
+Eight control runs exercised the bundled and system pseudoconsoles
+directly under a standard Windows ARM64 account. On each backend, the
+client used code pages 850, 65001 and 28591 and the Win32 wide-character
+API in separate runs. Both backends replaced a lone `9B` sent by the
+host. The bundled backend carried
+the UTF-8 control sequence introducer (`C2 9B`, U+009B) in both
+directions with a UTF-8 or wide-character client. The system backend
+dropped U+009B in the corresponding wide-character capture.
+[Control results by backend and reader](target/verification/conpty-c1-calibration-arm64-20261204/verified.json)
+
+The pre-fix Windows package reproduced the application error in a local
+VT420 tab with a UTF-8 console client. Its seven-bit device reply was
+correct. Its eight-bit reply began with U+FFFD, and a UTF-8 device query
+advanced the cursor by one cell. The cursor advanced two cells for `é`
+and one for `界`. All nine probes returned a capture.
+[Pre-fix VT420 byte streams](target/verification/conpty-c1-calibration-arm64-20261204/packaged-fixture/windows/result.json)
+
+The Apple Silicon terminal suite passed, including the new VT420 regression
+for fragmented UTF-8, cursor position after `é界`, keyboard sequences,
+reset and conformance selection. The patched Windows build stopped
+before the desktop run. Its native package result is pending.
+[Terminal regression](crates/terminal/tests/reference_replay.rs) · [Patch source manifest](target/verification/conpty-utf8-arm64-20261204/source.json) · [Windows package acceptance](PORTING-PLAN.md#windows-arm64-conpty-encoding)

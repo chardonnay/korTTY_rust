@@ -1971,6 +1971,25 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         <sftpDiffAiFontSize>19</sftpDiffAiFontSize>
         <sftpExternalEditorCommand>/fixture/imported-editor</sftpExternalEditorCommand>
         <jobSchedulerRsyncBinaryPath>/fixture/imported-rsync</jobSchedulerRsyncBinaryPath>
+        <translationProfiles><profile><id>java-localization-profile</id></profile></translationProfiles>
+        <defaultTranslationProfileId>java-localization-profile</defaultTranslationProfileId>
+        <translationApiProvider>fixture-provider</translationApiProvider>
+        <encryptedTranslationApiKey>fixture-localization-ciphertext</encryptedTranslationApiKey>
+        <translationApiRegion>fixture-region</translationApiRegion>
+        <translationApiUrl>https://localization.example.invalid/fixture</translationApiUrl>
+        <snippetEditorPrewarmEnabled>false</snippetEditorPrewarmEnabled>
+        <accessReasonHistory><reason>fixture-access-reason</reason></accessReasonHistory>
+        <aiBrightDataMcpServerLabel>fixture-bright-label</aiBrightDataMcpServerLabel>
+        <aiTavilyMcpServerLabel>fixture-tavily-label</aiTavilyMcpServerLabel>
+        <aiSearxngUrl>https://fixture-searxng.example.invalid</aiSearxngUrl>
+        <aiWizardScanHosts>fixture-discovery-host</aiWizardScanHosts>
+        <hostKeyCheckDisabledForAllConnections>true</hostKeyCheckDisabledForAllConnections>
+        <hostKeyCheckDisabledGroups><group>fixture-host-key-exception</group></hostKeyCheckDisabledGroups>
+        <controlApiEnabled>true</controlApiEnabled>
+        <mcpServerEnabled>true</mcpServerEnabled>
+        <mcpWriteToolsEnabled>true</mcpWriteToolsEnabled>
+        <osc52ClipboardWriteEnabled>false</osc52ClipboardWriteEnabled>
+        <osc5522ClipboardReadEnabled>true</osc5522ClipboardReadEnabled>
         <sftpSudoEditStoredPasswordConnection>discarded-sudo-approval</sftpSudoEditStoredPasswordConnection>
         <sftpSudoEditStoredPasswordConnection>other-sudo-approval</sftpSudoEditStoredPasswordConnection>
         <sftpSudoEditStoredPasswordConnection> </sftpSudoEditStoredPasswordConnection>
@@ -2101,6 +2120,7 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "session_journal":{"directory":"/fixture/native-journals","clickable_links":true},
         "export_branding":{"footer_text":"Local footer"},
         "paste_warning":"always","quick_select":{"alphabet":"xy"},
+        "clipboard_read_enabled":false,"clipboard_write_enabled":true,
         "sftp_external_editor":"/fixture/current-editor",
         "job_scheduler_rsync_program":"/fixture/current-rsync",
         "restore_output":{"enabled":false,"lines":900},
@@ -2162,8 +2182,20 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "Java Session Journal storage folder requires selection on this device.",
         "Java SFTP external editor requires selection in SFTP settings on this device.",
         "Java Scheduler rsync executable requires selection on this device.",
+        "Java localization settings for application text and the guide were omitted.",
+        "The Java Monaco prewarming setting was omitted. The native Snippet Editor manages its own startup.",
+        "Saved Java access reasons were omitted. Enter the reason when the server asks for it.",
+        "Java web provider labels and endpoints require review in AI Manager on this device.",
+        "Java AI discovery hosts were omitted. Configure model endpoints in AI Manager on this device.",
+        "Java host key verification settings were omitted. Native SSH verifies host keys.",
+        "Java Control API and MCP permissions require configuration on this device.",
+        "Java terminal clipboard permissions require review in Terminal settings on this device.",
     ] {
-        assert!(omissions.iter().any(|line| line == note), "{note}");
+        assert_eq!(
+            omissions.iter().filter(|line| *line == note).count(),
+            1,
+            "{note}"
+        );
     }
     assert!(entries.iter().any(|line| {
         line == "Inactive Java session restore preferences for review in Window settings (3)"
@@ -2178,6 +2210,27 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         serde_json::from_slice(&preview.snapshot[data::WINDOW_SETTINGS]).unwrap();
     assert!(!pending.to_string().contains("sudo-approval"));
     assert!(!pending.to_string().contains("discarded-backup-"));
+    let omitted_values = [
+        "java-localization-profile",
+        "fixture-localization-ciphertext",
+        "localization.example.invalid",
+        "fixture-access-reason",
+        "fixture-bright-label",
+        "fixture-tavily-label",
+        "fixture-searxng.example.invalid",
+        "fixture-discovery-host",
+        "fixture-host-key-exception",
+    ];
+    for archived in omitted_values {
+        assert!(!pending.to_string().contains(archived), "{archived}");
+        assert!(
+            !entries
+                .iter()
+                .chain(omissions)
+                .any(|line| line.contains(archived)),
+            "{archived}"
+        );
+    }
     for path in [
         "imported-editor",
         "imported-rsync",
@@ -2199,6 +2252,13 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         serde_json::from_slice(&fs::read(&installed_path).unwrap()).unwrap();
     assert!(!active.to_string().contains("sudo-approval"));
     assert!(!active.to_string().contains("discarded-backup-"));
+    for archived in omitted_values {
+        assert!(!active.to_string().contains(archived), "{archived}");
+    }
+    for permission in ["clipboard_read_enabled", "clipboard_write_enabled"] {
+        assert!(pending.get(permission).is_none(), "{permission}");
+        assert_eq!(active[permission], initial[permission], "{permission}");
+    }
     assert_eq!(
         active["sftp_external_editor"],
         initial["sftp_external_editor"]

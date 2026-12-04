@@ -784,6 +784,7 @@ pub(crate) struct JavaPreferences {
     pub(crate) sftp_sudo_approvals_omitted: usize,
     pub(crate) sftp_external_editor_omitted: bool,
     pub(crate) scheduler_rsync_executable_omitted: bool,
+    pub(crate) omitted_java_preferences: Vec<&'static str>,
     pub(crate) backup_device_bindings_omitted: usize,
     pub(crate) java_backup_encryption: Option<crate::profile_backup::preferences::EncryptionMode>,
     pub(crate) automatic_vault_unlock_omitted: bool,
@@ -817,6 +818,77 @@ pub(crate) fn portable_java_themes(
     let bytes = serde_json::to_vec(&serde_json::json!({"themes": settings.themes}))?;
     WindowSettings::validate_backup(&bytes)?;
     Ok((bytes, report))
+}
+
+fn omitted_java_preferences(root: roxmltree::Node<'_, '_>) -> Vec<&'static str> {
+    const GROUPS: &[(&[&str], &str)] = &[
+        (
+            &[
+                "translationProfiles",
+                "defaultTranslationProfileId",
+                "translationApiProvider",
+                "encryptedTranslationApiKey",
+                "translationApiRegion",
+                "translationApiUrl",
+            ],
+            "Java localization settings for application text and the guide were omitted.",
+        ),
+        (
+            &["snippetEditorPrewarmEnabled"],
+            "The Java Monaco prewarming setting was omitted. The native Snippet Editor manages its own startup.",
+        ),
+        (
+            &["accessReasonHistory"],
+            "Saved Java access reasons were omitted. Enter the reason when the server asks for it.",
+        ),
+        (
+            &[
+                "aiBrightDataMcpServerLabel",
+                "aiTavilyMcpServerLabel",
+                "aiSearxngUrl",
+            ],
+            "Java web provider labels and endpoints require review in AI Manager on this device.",
+        ),
+        (
+            &["aiWizardScanHosts"],
+            "Java AI discovery hosts were omitted. Configure model endpoints in AI Manager on this device.",
+        ),
+        (
+            &[
+                "hostKeyCheckDisabledForAllConnections",
+                "hostKeyCheckDisabledGroups",
+            ],
+            "Java host key verification settings were omitted. Native SSH verifies host keys.",
+        ),
+        (
+            &[
+                "controlApiEnabled",
+                "mcpServerEnabled",
+                "mcpWriteToolsEnabled",
+            ],
+            "Java Control API and MCP permissions require configuration on this device.",
+        ),
+        (
+            &["osc52ClipboardWriteEnabled", "osc5522ClipboardReadEnabled"],
+            "Java terminal clipboard permissions require review in Terminal settings on this device.",
+        ),
+    ];
+    GROUPS
+        .iter()
+        .filter_map(|(fields, notice)| {
+            root.children()
+                .any(|node| {
+                    node.is_element()
+                        && node.tag_name().namespace().is_none()
+                        && fields.contains(&node.tag_name().name())
+                        && node.children().any(|child| {
+                            child.is_element()
+                                || child.text().is_some_and(|text| !text.trim().is_empty())
+                        })
+                })
+                .then_some(*notice)
+        })
+        .collect()
 }
 
 pub(crate) fn portable_java_preferences(
@@ -1671,6 +1743,7 @@ pub(crate) fn portable_java_preferences(
         sftp_sudo_approvals_omitted: sftp::omitted_stored_sudo_approvals(root),
         sftp_external_editor_omitted,
         scheduler_rsync_executable_omitted,
+        omitted_java_preferences: omitted_java_preferences(root),
         quick_connect_skill_references,
         backup_device_bindings_omitted,
         java_backup_encryption: java_backup_defaults.encryption,

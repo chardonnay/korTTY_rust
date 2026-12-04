@@ -796,6 +796,29 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
 }
 
 #[test]
+fn short_hosted_journal_keeps_a_whole_run_and_readable_detail() {
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let view = runtime.new_view();
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = UserInterface::build(
+        view.journal_view(&runtime, None, false),
+        Size::new(552.0, 180.0),
+        Cache::default(),
+        &mut renderer,
+    );
+    let mut geometry = Viewports {
+        jobs: view.layout.journal_rows.clone(),
+        actions: view.layout.journal_detail.clone(),
+        bounds: [None, None],
+    };
+    ui.operate(&renderer, &mut geometry);
+    let [rows, detail] = geometry.bounds.map(Option::unwrap);
+    assert!(rows.height >= 32.0, "row viewport: {rows:?}");
+    assert!(detail.height >= 19.0, "detail viewport: {detail:?}");
+}
+
+#[test]
 fn compact_journal_keeps_runs_visible_and_browsing_separate_from_marking() {
     use iced::keyboard::{Key, key::Named};
     use iced_runtime::accessibility::{ActionRequest, Dispatch, NativeFocus, Snapshot, TreeId};

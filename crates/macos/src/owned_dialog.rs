@@ -67,15 +67,20 @@ fn order(dialog: &NSWindow, above_owner: bool) -> Option<Retained<NSWindow>> {
 }
 
 fn attach(dialog: &NSWindow, owner: &NSWindow) {
-    // SAFETY: The retained windows are on the main thread. Only attach a
-    // distinct window with no parent to a top-level owner to avoid a cycle.
+    // SAFETY: The retained windows are on the main thread. Keep an existing
+    // parent and check the owner chain before attaching to a nested owner.
     unsafe {
-        if !std::ptr::eq(dialog, owner)
-            && dialog.parentWindow().is_none()
-            && owner.parentWindow().is_none()
-        {
-            owner.addChildWindow_ordered(dialog, NSWindowOrderingMode::NSWindowAbove);
+        if std::ptr::eq(dialog, owner) || dialog.parentWindow().is_some() {
+            return;
         }
+        let mut ancestor = owner.parentWindow();
+        while let Some(window) = ancestor {
+            if std::ptr::eq(dialog, &*window) {
+                return;
+            }
+            ancestor = window.parentWindow();
+        }
+        owner.addChildWindow_ordered(dialog, NSWindowOrderingMode::NSWindowAbove);
     }
 }
 

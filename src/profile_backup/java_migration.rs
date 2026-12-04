@@ -382,6 +382,12 @@ pub(super) fn convert(
                         "Java Scheduler rsync executable requires selection on this device.".into(),
                     );
                 }
+                report.omissions.extend(
+                    import
+                        .omitted_java_preferences
+                        .into_iter()
+                        .map(str::to_owned),
+                );
                 report.note_count(
                     import.backup_device_bindings_omitted,
                     "Java backup paths and credential or key assignments require selection on this device",
