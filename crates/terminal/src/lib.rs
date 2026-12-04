@@ -649,6 +649,14 @@ impl Terminal {
         self.model.profile
     }
 
+    /// Uses the UTF-8 byte stream of a Windows pseudoconsole for DEC profiles.
+    pub fn use_conpty_encoding(&mut self) {
+        if self.model.is_dec_profile() {
+            self.model.text_encoding.get_or_insert(TextEncoding::Utf8);
+            self.model.dec_mode.utf8_c1 = true;
+        }
+    }
+
     /// Enables recording new OSC 133 prompts and exposing navigation targets.
     pub fn set_prompt_navigation_enabled(&mut self, enabled: bool) {
         self.model.prompt_navigation_enabled = enabled;
@@ -2008,6 +2016,7 @@ impl Model {
         self.journal_boundary();
         let mut reset = Self::new(self.columns, self.rows, self.profile);
         reset.text_encoding = self.text_encoding;
+        reset.dec_mode.utf8_c1 = self.dec_mode.utf8_c1;
         reset.alt_sends_escape = self.alt_sends_escape;
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
@@ -2512,7 +2521,7 @@ impl Model {
     }
 
     fn select_dec_conformance(&mut self, level: u16, controls: u16) {
-        let Some(mode) = DecMode::select(self.profile, level, controls) else {
+        let Some(mode) = self.dec_mode.select(self.profile, level, controls) else {
             return;
         };
         self.dec_mode = mode;

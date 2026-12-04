@@ -2396,6 +2396,8 @@ impl SnippetWindow {
         let library_extent =
             library_width(pane_width, self.library_divider_drag.or(library_divider));
         let short_viewport = viewport.height < 480.0;
+        // Wrapped library actions can otherwise leave only the table header visible.
+        let compact_library = short_viewport || (viewport.height < 620.0 && library_extent < 320.0);
         let library = folders::drag::scope(|zone| {
             let snippet_zone = zone.clone();
             let split = folders::view::library_split(
@@ -2448,7 +2450,7 @@ impl SnippetWindow {
                 .wrap(),
             ]
             .spacing(8);
-            let actions: Element<'_, Message> = if short_viewport {
+            let actions: Element<'_, Message> = if compact_library {
                 widget::container(scrollable(actions).spacing(4))
                     .max_height(80)
                     .into()

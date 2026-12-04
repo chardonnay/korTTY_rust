@@ -1127,10 +1127,9 @@ impl EventProcessor {
                 WindowEvent::MouseInput { device_id, state, button: MouseButton::Right }
             },
 
-            // Suppress emulated scroll wheel clicks, since we handle the real motion events for
-            // those. In practice, even clicky scroll wheels appear to be reported by
-            // evdev (and XInput2 in turn) as axis motion, so we don't otherwise
-            // special-case these button presses.
+            // Legacy wheel buttons emit one scroll step on press. Smooth scrolling
+            // is handled by the axis motion events, with emulated buttons filtered above.
+            4..=7 if state == ElementState::Released => return,
             4..=7 => WindowEvent::MouseWheel {
                 device_id,
                 delta: match event.detail {

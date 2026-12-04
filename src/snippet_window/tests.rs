@@ -664,7 +664,11 @@ fn compact_snippet_layout_keeps_library_and_versioned_source_visible() {
     assert!(window.draft.versions.len() > 1);
 
     let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
-    for viewport in [Size::new(860.0, 560.0), Size::new(620.0, 380.0)] {
+    for viewport in [
+        Size::new(860.0, 560.0),
+        Size::new(620.0, 500.0),
+        Size::new(620.0, 380.0),
+    ] {
         let widths = library_columns::Widths::default();
         let view = window.view(
             Theme::Dark,

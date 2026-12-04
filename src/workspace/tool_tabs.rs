@@ -617,7 +617,7 @@ impl Workspace {
         }
         let window_focus = self.focus_hosted_tool(instance).or_else(|| {
             if self.logfiles.contains(instance) {
-                return Some(Self::focus_native_logfile(instance));
+                return Some(Self::focus_native_logfile(instance, None));
             }
             (self.is_snippet_window(instance)
                 || self.is_scheduler_window(instance)

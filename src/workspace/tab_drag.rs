@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::thread;
@@ -98,6 +100,8 @@ pub(super) struct DragState {
     native: HashMap<window::Id, NativeWindow>,
     #[cfg(target_os = "linux")]
     wayland: HashMap<window::Id, wayland_drag::Surface>,
+    #[cfg(target_os = "linux")]
+    wayland_tab_cursors: RefCell<HashMap<window::Id, Point>>,
     gesture: Option<Gesture>,
     ticket: u64,
     pane_bounds: PaneBounds,
@@ -127,17 +131,27 @@ impl PaneBounds {
 
 impl DragState {
     pub(super) fn strip<'a>(
-        &self,
+        &'a self,
         owner: window::Id,
         child: Element<'a, WorkspaceMessage>,
     ) -> Element<'a, WorkspaceMessage> {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let _ = owner;
         Element::new(DragWidget {
             child,
             hook: Hook::Strip {
                 #[cfg(target_os = "macos")]
                 native: self.native.get(&owner).copied(),
+                #[cfg(target_os = "linux")]
+                wayland: self.wayland.contains_key(&owner).then(|| WaylandStrip {
+                    owner,
+                    positions: &self.wayland_tab_cursors,
+                    tracking: Cell::new(
+                        self.gesture
+                            .as_ref()
+                            .is_some_and(|drag| drag.source == owner),
+                    ),
+                }),
             },
         })
     }
@@ -157,6 +171,14 @@ impl DragState {
         let Some(gesture) = &self.gesture else {
             return Subscription::none();
         };
+        #[cfg(target_os = "linux")]
+        if self.wayland.contains_key(&gesture.source) {
+            return if gesture.wayland.is_some() {
+                Subscription::run(clock)
+            } else {
+                Subscription::none()
+            };
+        }
         let pointer = event::listen_with(|event, _, id| {
             let message = match event {
                 Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
@@ -171,8 +193,6 @@ impl DragState {
             Some(WorkspaceMessage::TabDrag(message))
         });
         let sampled = self.native.contains_key(&gesture.source);
-        #[cfg(target_os = "linux")]
-        let sampled = sampled || gesture.wayland.is_some();
         if sampled {
             Subscription::batch([pointer, Subscription::run(clock)])
         } else {
@@ -202,7 +222,10 @@ impl DragState {
         self.native.remove(&id);
         self.pane_bounds.record(id, None);
         #[cfg(target_os = "linux")]
-        self.wayland.remove(&id);
+        {
+            self.wayland.remove(&id);
+            self.wayland_tab_cursors.get_mut().remove(&id);
+        }
         if let Some(gesture) = &mut self.gesture {
             if gesture.source == id {
                 self.gesture = None;
@@ -688,9 +711,62 @@ enum Hook<'a> {
     Strip {
         #[cfg(target_os = "macos")]
         native: Option<NativeWindow>,
+        #[cfg(target_os = "linux")]
+        wayland: Option<WaylandStrip<'a>>,
     },
     Pane(window::Id, &'a PaneBounds),
     Header(window::Id, u64, bool),
+}
+
+#[cfg(target_os = "linux")]
+struct WaylandStrip<'a> {
+    owner: window::Id,
+    positions: &'a RefCell<HashMap<window::Id, Point>>,
+    tracking: Cell<bool>,
+}
+
+#[cfg(target_os = "linux")]
+impl WaylandStrip<'_> {
+    fn update(
+        &self,
+        event: &Event,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, WorkspaceMessage>,
+    ) -> mouse::Cursor {
+        let Event::Mouse(event) = event else {
+            return cursor;
+        };
+        let mut positions = self.positions.borrow_mut();
+        let message = match event {
+            iced::mouse::Event::CursorMoved { position } => {
+                positions.insert(self.owner, *position);
+                self.tracking
+                    .get()
+                    .then_some(Message::Move(self.owner, *position))
+            }
+            iced::mouse::Event::CursorLeft => {
+                positions.remove(&self.owner);
+                self.tracking.get().then_some(Message::Leave(self.owner))
+            }
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left) => {
+                // Iced supplies the last cursor in the batch. The Wayland worker
+                // matches the drag origin against the compositor's button press.
+                return positions
+                    .get(&self.owner)
+                    .copied()
+                    .map_or(cursor, mouse::Cursor::Available);
+            }
+            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left) => self
+                .tracking
+                .replace(false)
+                .then_some(Message::Release(self.owner)),
+            _ => None,
+        };
+        if let Some(message) = message {
+            shell.publish(WorkspaceMessage::TabDrag(message));
+        }
+        cursor
+    }
 }
 
 // Keep the original button's click, focus and drawing behavior. Observe only
@@ -777,6 +853,15 @@ impl Widget<WorkspaceMessage, Theme, Renderer> for DragWidget<'_> {
             event,
             Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))
         );
+        #[cfg(target_os = "linux")]
+        let cursor = if let Hook::Strip {
+            wayland: Some(wayland),
+        } = &self.hook
+        {
+            wayland.update(event, cursor, shell)
+        } else {
+            cursor
+        };
         #[cfg(target_os = "macos")]
         let native_press = match self.hook {
             Hook::Strip {
@@ -796,11 +881,11 @@ impl Widget<WorkspaceMessage, Theme, Renderer> for DragWidget<'_> {
             && let Some(position) = cursor.position_over(layout.bounds())
             && viewport.contains(position)
         {
-            match self.hook {
+            match &self.hook {
                 Hook::Header(source, tab, _) => {
                     shell.publish(WorkspaceMessage::TabDrag(Message::Arm(
-                        source,
-                        tab,
+                        *source,
+                        *tab,
                         position.into(),
                     )));
                 }
@@ -819,6 +904,16 @@ impl Widget<WorkspaceMessage, Theme, Renderer> for DragWidget<'_> {
                     };
                     shell.merge(inner, |message| match message {
                         WorkspaceMessage::TabDrag(Message::Arm(source, tab, _)) => {
+                            // Dispatch the drag events from the same UI pass as
+                            // Arm. A subscription installed by Arm misses events
+                            // that arrived in the same compositor batch.
+                            #[cfg(target_os = "linux")]
+                            if let Hook::Strip {
+                                wayland: Some(wayland),
+                            } = &self.hook
+                            {
+                                wayland.tracking.set(true);
+                            }
                             WorkspaceMessage::TabDrag(Message::Arm(source, tab, origin))
                         }
                         message => message,

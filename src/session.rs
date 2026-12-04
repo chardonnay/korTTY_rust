@@ -1016,6 +1016,10 @@ impl Session {
             }
             None => Terminal::with_profile(grid.columns, grid.rows, profile),
         };
+        #[cfg(windows)]
+        if matches!(source, StreamSource::Pty { .. }) {
+            terminal.use_conpty_encoding();
+        }
         terminal.set_prompt_navigation_enabled(prompt_navigation_enabled);
         terminal.set_scrollback_config(stream.scrollback);
         set_terminal_appearance(&mut terminal, appearance);

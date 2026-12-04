@@ -4,6 +4,7 @@ use crate::{TerminalKey, TerminalProfile};
 pub(crate) struct DecMode {
     pub(crate) level: u16,
     pub(crate) eight_bit: bool,
+    pub(crate) utf8_c1: bool,
 }
 
 impl DecMode {
@@ -20,10 +21,16 @@ impl DecMode {
                 _ => 0,
             },
             eight_bit: false,
+            utf8_c1: false,
         }
     }
 
-    pub(crate) fn select(profile: TerminalProfile, level: u16, controls: u16) -> Option<Self> {
+    pub(crate) fn select(
+        self,
+        profile: TerminalProfile,
+        level: u16,
+        controls: u16,
+    ) -> Option<Self> {
         let maximum = Self::for_profile(profile).level;
         if maximum < 2 || !(61..=60 + maximum).contains(&level) || controls > 2 {
             return None;
@@ -32,11 +39,13 @@ impl DecMode {
             Self {
                 level: 1,
                 eight_bit: false,
+                ..self
             }
         } else {
             Self {
                 level: maximum,
                 eight_bit: controls != 1,
+                ..self
             }
         })
     }
@@ -79,6 +88,9 @@ impl DecMode {
         if self.eight_bit {
             while let Some((&first, rest)) = bytes.split_first() {
                 if let [0x1b, next @ 0x40..=0x5f, remaining @ ..] = bytes {
+                    if self.utf8_c1 {
+                        output.push(0xc2);
+                    }
                     output.push(*next + 0x40);
                     bytes = remaining;
                 } else {

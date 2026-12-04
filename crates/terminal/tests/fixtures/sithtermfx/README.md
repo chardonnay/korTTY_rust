@@ -336,6 +336,26 @@ reports and that changing the conformance level updates query support.
 Strict clipboard filtering keeps the private clipboard query silent.
 [DEC mode reports](https://vt100.net/dec/ek-vt520-rm.pdf) · [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 
+`ansi-mouse-reports.tsv` contains 408 cases shared by the ten ANSI profiles.
+The columns are host mode bytes in hex, the pointer action, the modifier
+mask, zero-based column and row, captured Java report bytes and the expected
+Rust result. A dash means no report and an equals sign in the last column
+means the Rust and Java bytes agree. The two wheel labels refer to button
+codes 64 and 65.
+
+The explicit Rust results preserve the xterm motion bit and modifiers
+when no button is held. Classic and UTF-8 reports suppress coordinates
+beyond their respective one-based limits of 223 and 2015. The Java
+capture records a replacement byte past the classic limit and a
+three-byte coordinate past the UTF-8 limit.
+[Pinned mouse encoding](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L880-L1004) · [xterm mouse encoding](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates)
+
+To re-record the first six columns, copy `MouseReferenceCaptureTest.java`
+into the same temporary Java test directory used below. Run the Maven
+command with `-Dtest=MouseReferenceCaptureTest` and
+`-Dkortty.capture="$TMPDIR/mouse-reference.tsv"`. Compare the first six
+columns with the existing fixture before updating the captured bytes.
+
 The upstream `VtEmulatorTest` methods lack `@Test`, so run the supplemental
 Java tests against a temporary archive of the pin. Set `SITHTERMFX_CHECKOUT`
 and `JDK17_HOME` before running these commands from the Rust workspace root

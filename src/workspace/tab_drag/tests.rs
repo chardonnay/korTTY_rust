@@ -255,7 +255,8 @@ fn scrolled_tab_header_arms_with_the_unshifted_pointer_position() {
         source,
         7,
     );
-    let mut view = DragState::default().strip(
+    let drag = DragState::default();
+    let mut view = drag.strip(
         source,
         scrollable(row![
             space::horizontal().width(125),
@@ -303,5 +304,70 @@ fn scrolled_tab_header_arms_with_the_unshifted_pointer_position() {
         messages.as_slice(),
         [WorkspaceMessage::TabDrag(Message::Arm(id, 7, position))]
             if *id == source && position.point == origin
+    ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wayland_tab_press_motion_and_release_stay_in_order_in_one_batch() {
+    use iced::advanced::clipboard;
+    use iced::widget::{button, row};
+
+    let (source, _) = window::open(window::Settings::default());
+    let positions = RefCell::default();
+    let mut view = DragWidget {
+        child: row![
+            header(button("First").width(80), source, 7),
+            header(button("Second").width(80), source, 8),
+        ]
+        .into(),
+        hook: Hook::Strip {
+            wayland: Some(WaylandStrip {
+                owner: source,
+                positions: &positions,
+                tracking: Cell::new(false),
+            }),
+        },
+    };
+    let mut tree = Tree::new(&view as &dyn Widget<WorkspaceMessage, Theme, Renderer>);
+    let renderer = Renderer::new(iced::Font::DEFAULT, 16.0.into());
+    let size = Size::new(180.0, 40.0);
+    let bounds = Rectangle::with_size(size);
+    let node = view.layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, size));
+    let layout = Layout::new(&node);
+    let down = Point::new(24.0, 10.0);
+    let latest = Point::new(104.0, 10.0);
+    let mut messages = Vec::new();
+
+    for event in [
+        iced::mouse::Event::CursorMoved { position: down },
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+        iced::mouse::Event::CursorMoved { position: latest },
+        iced::mouse::Event::CursorLeft,
+        iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+        iced::mouse::Event::CursorMoved { position: down },
+    ] {
+        view.update(
+            &mut tree,
+            &Event::Mouse(event),
+            layout,
+            mouse::Cursor::Available(latest),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &bounds,
+        );
+    }
+
+    assert!(matches!(
+        messages.as_slice(),
+        [
+            WorkspaceMessage::TabDrag(Message::Arm(arm, 7, press)),
+            WorkspaceMessage::TabDrag(Message::Move(moved, motion)),
+            WorkspaceMessage::TabDrag(Message::Leave(left)),
+            WorkspaceMessage::TabDrag(Message::Release(released))
+        ] if [*arm, *moved, *left, *released] == [source; 4]
+            && press.point == down
+            && *motion == latest
     ));
 }

@@ -43,7 +43,7 @@ impl Workspace {
             .native_logfiles_for_owner(owner)
             .find_map(|(id, tool)| tool.is_manager().then_some(id))
         {
-            return Self::focus_native_logfile(id);
+            return Self::focus_native_logfile(id, Some(owner));
         }
         if self.window_settings.open_tool_windows_as_tabs {
             self.open_hosted_logfile(owner, Kind::LogfileManager, Window::manager())
@@ -61,8 +61,15 @@ impl Workspace {
         })
     }
 
-    pub(super) fn focus_native_logfile(id: window::Id) -> Task<Desktop> {
-        window::minimize(id, false).chain(window::gain_focus(id))
+    pub(super) fn focus_native_logfile(
+        id: window::Id,
+        source: Option<window::Id>,
+    ) -> Task<Desktop> {
+        let focus = source.map_or_else(
+            || window::gain_focus(id),
+            |source| iced_runtime::window::gain_focus_from(id, source),
+        );
+        window::minimize(id, false).chain(focus)
     }
 
     fn open_logfile_window(&mut self, owner: window::Id, tool: Window) -> Task<Desktop> {
@@ -113,8 +120,8 @@ impl Workspace {
     }
 
     fn open_logfile_viewer(&mut self, manager: window::Id, viewer: Window) -> Task<Desktop> {
-        let Some(owner) = self
-            .hosted_tool_owner(manager)
+        let hosted_owner = self.hosted_tool_owner(manager);
+        let Some(owner) = hosted_owner
             .or_else(|| self.placed_dialog_owner(manager))
             .filter(|owner| self.windows.contains_key(owner))
         else {
@@ -136,7 +143,7 @@ impl Workspace {
             .native_logfiles_for_owner(owner)
             .find_map(|(id, tool)| (tool.viewer_path() == Some(path)).then_some(id))
         {
-            return Self::focus_native_logfile(id);
+            return Self::focus_native_logfile(id, Some(hosted_owner.unwrap_or(manager)));
         }
         if self.window_settings.open_tool_windows_as_tabs {
             self.open_hosted_logfile(owner, Kind::LogfileViewer, viewer)
@@ -717,11 +724,12 @@ mod tests {
         assert_ne!(first_manager, second_manager);
         assert_ne!(first_viewer, second_viewer);
 
-        for (focus, expected) in [
-            (workspace.open_logfiles(first), first_manager),
+        for (focus, expected, origin) in [
+            (workspace.open_logfiles(first), first_manager, first),
             (
                 workspace.update_logfile(first_manager, Message::View),
                 first_viewer,
+                first_manager,
             ),
         ] {
             let mut actions = task::into_stream(focus).unwrap();
@@ -731,7 +739,8 @@ mod tests {
             ));
             assert!(matches!(
                 block_on(actions.next()),
-                Some(RuntimeAction::Window(WindowAction::GainFocus(id))) if id == expected
+                Some(RuntimeAction::Window(WindowAction::GainFocusFrom { target, source }))
+                    if target == expected && source == origin
             ));
         }
         assert_eq!(workspace.native_logfiles_for_owner(first).count(), 2);
