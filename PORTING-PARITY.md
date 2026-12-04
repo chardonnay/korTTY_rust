@@ -43085,6 +43085,15 @@ and one for `界`. All nine probes returned a capture.
 
 The Apple Silicon terminal suite passed, including the new VT420 regression
 for fragmented UTF-8, cursor position after `é界`, keyboard sequences,
-reset and conformance selection. The patched Windows build stopped
-before the desktop run. Its native package result is pending.
-[Terminal regression](crates/terminal/tests/reference_replay.rs) · [Patch source manifest](target/verification/conpty-utf8-arm64-20261204/source.json) · [Windows package acceptance](PORTING-PLAN.md#windows-arm64-conpty-encoding)
+reset and conformance selection.
+[Terminal regression](crates/terminal/tests/reference_replay.rs)
+
+The Windows ARM64 release built from `dde8d329a09d` passed the terminal
+suite and the nine VT420 probes under a standard interactive account. The
+package loaded the pinned ConPTY DLL and console host. Its seven-bit and
+UTF-8 device replies matched byte for byte. The UTF-8 query kept the
+cursor at row 1, column 1. Seven-bit and UTF-8 cursor movement reached
+row 2, column 9. `A` and `é` each advanced one cell and `界` two.
+A lone raw `0x9B` produced only the follow-up cursor report. The native
+application exited successfully and the private test stages were removed.
+[Verified results](target/verification/pr46-conpty-20261204/verified.json) · [Captured bytes](target/verification/pr46-conpty-20261204/desktop/windows/result.json) · [PR #46](https://github.com/chardonnay/korTTY_rust/pull/46)
