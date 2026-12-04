@@ -60,7 +60,7 @@ fn exercise_password(test: &str, interactive: bool) {
         .unwrap();
 
     let vault_path = root.join("password-vault.bin");
-    let mut vault = Vault::create(&vault_path, FIXTURE_MASTER).unwrap();
+    let mut vault = Vault::create(&vault_path, &vault_window::test_vault_password()[..]).unwrap();
     let credential = vault
         .save(
             CredentialInput {
