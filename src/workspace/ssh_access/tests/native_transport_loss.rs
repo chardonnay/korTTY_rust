@@ -68,7 +68,6 @@ const JUMP_TEST: &str =
 const AUTH_TEST: &str =
     "workspace::ssh_access::tests::native_transport_loss::openssh_transport_loss_rechecks_sign_in";
 const READY: &str = "automatic-reconnect-ready";
-const FIXTURE_MASTER: &[u8] = b"ssh reconnect fixture vault master";
 const TARGET_PASSPHRASE: &str = "ssh reconnect fixture target key";
 const JUMP_PASSPHRASE: &str = "ssh reconnect fixture jump key";
 
@@ -243,8 +242,8 @@ fn protect_key(source: &Path, destination: &Path, passphrase: &str) {
     );
 }
 
-fn fixture_vault(path: &Path, connection: &mut Connection) -> VaultWindow {
-    let mut vault = Vault::create(path, FIXTURE_MASTER).unwrap();
+fn fixture_vault(path: &Path, connection: &mut Connection, password: &[u8]) -> VaultWindow {
+    let mut vault = Vault::create(path, password).unwrap();
     let jump = connection.jump.as_mut().expect("fixture jump");
     for (login, label, passphrase) in [
         (&mut connection.login, "Target fixture", TARGET_PASSPHRASE),
@@ -401,8 +400,10 @@ fn exercise<F: FnOnce()>(
         Recovery::LockedVault => "locked-vault.bin",
         _ => "reconnect-vault.bin",
     });
-    if matches!(recovery, Recovery::Vault | Recovery::LockedVault) {
-        workspace.vault = Some(fixture_vault(&vault_path, &mut connection));
+    let vault_password = matches!(recovery, Recovery::Vault | Recovery::LockedVault)
+        .then(vault_window::test_vault_password);
+    if let Some(password) = &vault_password {
+        workspace.vault = Some(fixture_vault(&vault_path, &mut connection, &password[..]));
     }
     let finish_first_peer = start_peer();
     let first = Relay::start(&listener, &upstream);
@@ -500,7 +501,8 @@ fn exercise<F: FnOnce()>(
                 workspace.windows[&owner].notice.as_deref(),
                 Some(vault_window::VAULT_LOCKED)
             );
-            let unlocked = Vault::unlock(&vault_path, FIXTURE_MASTER).unwrap();
+            let password = vault_password.as_ref().expect("fixture vault password");
+            let unlocked = Vault::unlock(&vault_path, &password[..]).unwrap();
             workspace.vault = Some(VaultWindow::with_unlocked_fixture(vault_path, unlocked));
             let inactive =
                 workspace.poll_ssh_auto_reconnects(Instant::now() + Duration::from_secs(10));
