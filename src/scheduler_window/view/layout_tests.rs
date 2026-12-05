@@ -467,7 +467,21 @@ fn action_form_exposes_source_editors_and_reveals_workflow_review() {
         &mut renderer,
     );
     let terminal = snapshot(&mut ui, &renderer);
-    let output = find(&terminal, "Journal output", Role::ComboBox).1;
+    let output = {
+        let mut job = UserInterface::build(
+            view.draft
+                .job_view(&runtime, &view.layout.scope, Vec::new(), true),
+            size,
+            Cache::default(),
+            &mut renderer,
+        );
+        find(
+            &snapshot(&mut job, &renderer),
+            "Journal output",
+            Role::ComboBox,
+        )
+        .1
+    };
     assert!(output.is_disabled());
     assert!(output.value().unwrap().contains("terminal recording"));
     assert!(

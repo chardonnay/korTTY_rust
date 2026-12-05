@@ -184,7 +184,7 @@ impl SchedulerWindow {
         edit: Edit,
     ) -> Task<Message> {
         if self.draining
-            || view.page != Page::Action
+            || view.page != Page::Job
             || view.confirm.is_some()
             || view.hosted_close.is_some()
             || !Arc::ptr_eq(draft, &view.draft.notification_stamp)

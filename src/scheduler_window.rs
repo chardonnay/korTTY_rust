@@ -842,6 +842,7 @@ pub enum Message {
     MenuStatusVisible(bool),
     New,
     Select(JobId),
+    ToggleConnectionDetails,
     Edit(Field, String),
     AdoptImportedArchive,
     AdoptImportedTransfer(imported_transfer::Mode),
@@ -2362,6 +2363,9 @@ impl SchedulerWindow {
                 self.refresh_diagram(view);
             }
             Message::ResizeJobs(event) => view.layout.jobs.resize(event.split, event.ratio),
+            Message::ToggleConnectionDetails if view.page == Page::Job => {
+                view.draft.connection_details = !view.draft.connection_details;
+            }
             Message::ResizeJournal(event)
                 if view.page == Page::Journal
                     && matches!(view.layout.journal.layout(), pane_grid::Node::Split { id, .. } if *id == event.split) =>
@@ -3647,7 +3651,7 @@ impl SchedulerWindow {
         view: &mut SchedulerView,
     ) -> Option<automation_journal::Request> {
         if self.draining
-            || view.page != Page::Action
+            || view.page != Page::Job
             || view.confirm.is_some()
             || view.automation_journal_denied
         {

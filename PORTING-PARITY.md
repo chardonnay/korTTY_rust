@@ -45989,3 +45989,61 @@ pane, and the internal clipboard test. The regression test received a
 test-only compilation adjustment after the GUI source snapshot.
 
 [Verified native results and cleanup](target/verification/pr48-scheduler-long-details-20261205/verified.json) · [Fedora X11 last line](target/verification/pr48-scheduler-long-details-20261205/fedora/x11/hosted-long-end.png) · [Native Wayland last line](target/verification/pr48-scheduler-long-details-20261205/fedora/wayland/hosted-long-end.png) · [Windows ARM64 last line](target/verification/pr48-scheduler-long-details-20261205/windows-layout-fix/results/hosted-long-end.png)
+
+## December 5 Scheduler Job and Action forms
+
+The follow-up uses the existing saved-target picker from a single
+Connection section on Job. The summary shows a manual host, one saved
+connection, or the number of reviewed targets. Details opens the
+manual fields and group maintenance controls. The picker applies the
+reviewed target order and validates each saved route.
+
+Journal output now follows Working directory. The automation journal,
+outcome notifications and webhook destinations are job settings.
+Notification editing and focus follow them to Job, and the Scheduler
+accepts a journal-estimate request from that page. Action shows Virtual
+terminal above Run as. Recording values remain visible when the
+terminal is off, and typing has no effect on their values in that
+state. The Journal output control explains combined output when the
+virtual terminal is on.
+
+Apple Silicon passed 232 Scheduler tests and strict application
+Clippy. The functional checks covered toggling outcomes and editing
+webhook destinations with ordinary keys, ignoring edits from a stale
+page or replaced draft, and enforcing the journal estimate's page and
+capture policy.
+
+On Apple Silicon, the 1,120 × 850 and 700 × 440 form checks both
+entered a manual host, switched to a saved group with two reviewed
+targets, and edited the columns after enabling the virtual terminal.
+The disabled value stayed at 120 after typing and the enabled value
+became 132. The Job page showed the output notice for terminal
+recording. Both runs discarded the draft, kept the fixture journal
+byte for byte and exited with code zero.
+
+On Windows ARM64 at 125%, the compact form passed the same input,
+group selection and terminal output checks. The follow-up typed a
+named draft and used Keep editing to verify the text remained in the
+form. Discard changes closed the Scheduler. Reopening showed an empty
+draft and the job store matched the original bytes, including the
+three retained journal records. The application exited with code zero.
+
+Fedora ARM64 X11 and native Wayland passed the complete compact form
+case. Each entered a manual host, selected the two-target group, left
+the disabled columns at 120 after typing, edited the enabled columns
+to 132 and showed the terminal output notice. Both discarded the
+draft and exited with code zero. The job store and retained journal
+matched the original bytes.
+
+The Wayland and Windows follow-ups used the same archived source tree
+`4a9810fd4138` as the earlier checks. Fedora built the application in
+4m 48s and Windows built it in 6m 26s under a standard interactive
+account. The Wayland test driver located the target picker from its
+own window title. Each platform reused its single native build when
+replaying the scenario. The private stages, scheduled tasks and
+replay copies were removed. V2 still tracks the other action types
+and layout comparisons.
+
+[Scheduler tests](target/verification/pr49-scheduler-job-action-20261205/mac-scheduler-final.log) · [Strict application Clippy](target/verification/pr49-scheduler-job-action-20261205/mac-clippy.log) · [Native GUI source manifest](target/verification/scheduler-job-action-arm64-20261205/manifest.json)
+[Native form evidence](target/verification/scheduler-job-action-arm64-20261205/verified.json) · [Compact Apple Silicon Action](target/verification/scheduler-job-action-arm64-20261205/mac/compact/action-columns-edited.png) · [Compact Windows Job](target/verification/scheduler-job-action-arm64-20261205/windows-layout-replay/results/job-output-pty.png)
+[Fedora X11 results](target/verification/scheduler-job-action-fedora-recheck-20261205/fedora/x11/result.json) · [Wayland and Windows follow-up](target/verification/scheduler-form-completion-20261205/verified.json) · [Wayland recording field](target/verification/scheduler-form-completion-20261205/wayland-confirmed/wayland/action-enabled-value.png) · [Reopened Windows draft](target/verification/scheduler-form-completion-20261205/windows-layout-replay/results/reopened-empty-name.png)

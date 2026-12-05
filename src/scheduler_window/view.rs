@@ -1300,22 +1300,34 @@ impl SchedulerView {
         &self,
         control: super::notifications::Control<'_>,
     ) -> iced::Task<Message> {
-        self.focus_action_form(control.focus(&self.layout.scope))
+        self.focus_form(Page::Job, control.focus(&self.layout.scope))
     }
 
     fn focus_action_form<Message: Send + 'static>(&self, widget: Id) -> iced::Task<Message> {
+        self.focus_form(Page::Action, widget)
+    }
+
+    fn focus_form<Message: Send + 'static>(&self, page: Page, widget: Id) -> iced::Task<Message> {
         use iced::advanced::widget::operation::{focusable, scope};
 
-        if self.page != Page::Action || self.confirm.is_some() || self.hosted_close.is_some() {
+        if self.page != page || self.confirm.is_some() || self.hosted_close.is_some() {
             return iced::Task::none();
         }
+        let (scroll_scope, viewport) = match page {
+            Page::Job => (&self.layout.scope, &self.layout.form_scroll),
+            Page::Action => (
+                &self.layout.action_form_scope,
+                &self.layout.action_form_scroll,
+            ),
+            Page::Journal | Page::Diagram => return iced::Task::none(),
+        };
         iced_runtime::task::effect(iced_runtime::Action::widget(scope(
             self.layout.scope.clone(),
             focusable::focus(widget),
         )))
         .chain(dialog_design::scroll::reveal_focused(
-            self.layout.action_form_scope.clone(),
-            self.layout.action_form_scroll.clone(),
+            scroll_scope.clone(),
+            viewport.clone(),
         ))
     }
 
@@ -1722,12 +1734,17 @@ impl SchedulerView {
         );
         let content: Element<'_, Message> = match self.page {
             Page::Job => dialog_design::focus::reveal_native_focus(
-                scrollable(self.draft.job_view(runtime))
-                    .id(self.layout.form_scroll.clone())
-                    .spacing(6)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into(),
+                scrollable(self.draft.job_view(
+                    runtime,
+                    &self.layout.scope,
+                    summary_profiles,
+                    !self.automation_journal_denied,
+                ))
+                .id(self.layout.form_scroll.clone())
+                .spacing(6)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
                 self.layout.scope.clone(),
                 self.layout.form_scroll.clone(),
             ),
@@ -1789,15 +1806,11 @@ impl SchedulerView {
                         super::form::ActionSources {
                             snippets: &runtime.snippet_choices,
                             archive_passwords: &runtime.archive_passwords,
-                            webhook_choices: &runtime.webhook_choices,
                             agent_profiles: &runtime.agent_profiles,
                         },
-                        summary_profiles,
                         super::form::ActionPermissions {
                             browse: runtime.can_browse_directory(),
                             privileged: privileged_allowed,
-                            automation_journal: !self.automation_journal_denied,
-                            journal_output: runtime.journal_output_allowed,
                         },
                     ),
                 ];

@@ -74,7 +74,7 @@ fn desktop_notices_follow_the_committed_run_and_saved_job_settings() {
             .is_empty()
     );
 
-    window.update_view(&mut view, Message::Page(Page::Action));
+    window.update_view(&mut view, Message::Page(Page::Job));
     let stamp = view.draft.notification_stamp.clone();
     let _ = window.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Recovered, true));
     window.update_view(&mut view, Message::Save);
@@ -144,6 +144,9 @@ fn outcome_edits_accumulate_and_ignore_inactive_or_replaced_drafts() {
     let stamp = view.draft.notification_stamp.clone();
 
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Success, true));
+    assert!(!view.dirty);
+    scheduler.update_view(&mut view, Message::Page(Page::Job));
+    let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Success, true));
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Blocked, false));
     assert!(view.draft.desktop_notices.success);
     assert!(!view.draft.desktop_notices.blocked);
@@ -151,7 +154,7 @@ fn outcome_edits_accumulate_and_ignore_inactive_or_replaced_drafts() {
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Failed, false));
     assert!(view.draft.desktop_notices.failed);
     scheduler.update_view(&mut view, Message::New);
-    scheduler.update_view(&mut view, Message::Page(Page::Action));
+    scheduler.update_view(&mut view, Message::Page(Page::Job));
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Success, true));
     assert_eq!(view.draft.desktop_notices, Settings::default());
     assert!(!view.dirty);
@@ -170,7 +173,7 @@ fn webhook_edits_keep_their_destination_and_respect_current_vault_options() {
     let profile = Profile::new();
     let mut scheduler = SchedulerWindow::open(profile.0.join("jobs.json")).unwrap();
     let mut view = scheduler.new_view();
-    scheduler.update_view(&mut view, Message::Page(Page::Action));
+    scheduler.update_view(&mut view, Message::Page(Page::Job));
     let stamp = view.draft.notification_stamp.clone();
     let first = destination("First destination", "a");
     let mut second = destination("Second destination", "b");
@@ -226,7 +229,7 @@ fn outcome_checkbox_and_webhook_picker_accept_ordinary_keys() {
     let mut scheduler = SchedulerWindow::open(profile.0.join("jobs.json")).unwrap();
     scheduler.set_webhook_choices(vec![destination("Fixture destination", "a")]);
     let mut view = scheduler.new_view();
-    scheduler.update_view(&mut view, Message::Page(Page::Action));
+    scheduler.update_view(&mut view, Message::Page(Page::Job));
     let renderer = &mut Renderer::new(Font::DEFAULT, 13.0.into());
     let mut ui = UserInterface::build(
         view.view(&scheduler, true, true, None, false, Vec::new()),
