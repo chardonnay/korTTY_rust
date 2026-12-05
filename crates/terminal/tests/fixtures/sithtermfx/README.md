@@ -74,6 +74,12 @@ the final cursor, and the reply bytes. Rust feeds the input whole, in
 seven-byte blocks and one byte at a time. The capture does not use VT420/520
 horizontal scrolling margins, which the Rust profiles support separately.
 
+`dec-tab-clear-parameters.bin` checks Tab Clear with leading empty fields,
+an explicit zero before a later mode, an omitted mode, an unsupported mode,
+and all fields empty. The pinned Java core's tab destinations, underlined
+padding and cursor reports distinguish clearing all stops, clearing the
+current stop and keeping the existing stops.
+
 `dec-csi-tab-movement.bin` checks incoming `CSI I` and `CSI Z` at ordinary
 columns with custom stops and at a pending wrap. The ten ANSI profiles
 leave the cursor in place for those sequences. A horizontal tab byte still
@@ -96,6 +102,16 @@ virtual cursor to the last column. Further steps count from that column.
 The capture checks the cursor reports and characters overwritten after
 each move. Rust replays the input whole, in seven-byte blocks and one byte
 at a time.
+
+`xterm-reverse-wrap.tsv` records 17 byte-stream exchanges with Fedora
+ARM64 XTerm 411 at 12 columns by 5 rows. Each row has a case name, hex input
+and hex replies. It covers mode 45, pending wrap, Backspace and Cursor
+Left across automatically wrapped rows, hard row boundaries, vertical
+margins, autowrap, and reset and mode reporting. The Java harness
+separately records its unconditional Backspace across a hard row boundary
+for this comparison. Rust's Xterm profile follows the native XTerm
+reference for mode 45.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 
 `dec-cursor-left-right-parameters.bin` checks CUF (`CSI C`) and CUB (`CSI D`)
 with omitted, explicit zero, and leading-empty counts. The ten ANSI profiles
@@ -139,6 +155,15 @@ after a line step, and limits the result to the bottom margin. The capture
 checks the four moves, the bottom limit, and a physical column address
 after origin mode is disabled.
 
+`dec-cursor-position-parameters.bin` covers empty fields in Cursor Next
+Line, Cursor Preceding Line, column and row addressing, and both forms of
+two-coordinate addressing. The capture checks the first two numeric values,
+the effects of explicit zero and omitted operands, and a pending wrap carried
+across a row address. `dec-scroll-region-parameters.bin` verifies that two
+numeric margins still take effect with empty fields between and before
+them. The capture checks origin-mode cursor reports, Index and Reverse
+Index, and restoring the full region with both margins omitted.
+
 `dec-line-edit-columns.bin`, `dec-line-edit-wrap.bin`, and
 `dec-line-edit-bounds.bin` cover Insert Lines and Delete Lines on all ten ANSI
 profiles. The edits leave the cursor column and pending wrap intact. They
@@ -151,6 +176,13 @@ character following each edit.
 first count are skipped, an explicit zero takes precedence over later
 parameters, and a carriage return inside CSI executes without consuming the
 line edit or changing its count.
+
+`ansi-sgr-empty-parameters.bin` compares text and per-cell inverse and
+underline attributes across the ten ANSI profiles. Empty semicolon
+fields before a later SGR operand are skipped. Explicit zero and the
+final empty field reset the rendition. An empty command resets it too.
+The Rust color regression covers sparse RGB operands together with
+colon-delimited color and underline subparameters.
 
 `dec-scroll-parameters.bin` exercises Scroll Up and Scroll Down (`CSI S` and
 `CSI T`). The capture compares an omitted count, an explicit zero, and counts
@@ -166,9 +198,10 @@ margin scrolls only the region.
 
 The height-only replay shrinks a six-row grid to four with the cursor above
 populated lower rows. It checks which rows move into history when the bottom
-row is blank and when it contains text. On growth back to six rows, the Java
-reference appends blank rows and keeps history in place. The Rust replay
-verifies restoration of the displaced rows from live history.
+row is blank and when it contains text. On growth back to six rows, both
+replays keep the displaced rows in scrollback, append blank rows and retain
+the cursor position from the smaller grid. A second Rust test verifies
+height growth after normal scrolling in all 19 byte-stream profiles.
 
 `ansi-width-resize.tsv` records the new width and height, source rows,
 expected history and screen rows, and one-based cursor row. Pipes separate
@@ -213,6 +246,14 @@ the visible text stays in place.
 last column of a full-width row. Both retain the last character and pending
 wrap, and `CSI 0 J` clears the following rows. A later mid-row `CSI 0 K`
 confirms that erasing from an ordinary cursor column still removes text.
+
+`dec-erase-parameters.bin` compares the first numeric mode of Erase in
+Line and Erase in Display after leading empty fields. It verifies
+that an explicit zero takes precedence over a later mode and that an
+unsupported mode leaves the row intact. The capture checks the cursor
+reports, rows archived by whole-display erase and text left after
+erase above the cursor. `dec-erase-saved-lines-parameters.bin` applies
+the same parameter form to mode 3 with scrollback and a pending wrap.
 
 `dec-character-edit-right-margin.bin` sends ICH, DCH, and ECH after filling
 three full-width rows. Each edit leaves the last visible cell and pending
@@ -357,9 +398,11 @@ command with `-Dtest=MouseReferenceCaptureTest` and
 columns with the existing fixture before updating the captured bytes.
 
 The upstream `VtEmulatorTest` methods lack `@Test`, so run the supplemental
-Java tests against a temporary archive of the pin. Set `SITHTERMFX_CHECKOUT`
-and `JDK17_HOME` before running these commands from the Rust workspace root
-on macOS or Linux.
+Java tests against a temporary archive of the pin. The window-title stack
+replay in `VtReferenceReplayTest` and `tests/title.rs` covers nested titles,
+empty operands, icon-only operations and omitted selectors in all ten ANSI
+profiles. Set `SITHTERMFX_CHECKOUT` and `JDK17_HOME` before running these
+commands from the Rust workspace root on macOS or Linux.
 
 ```sh
 bash scripts/with-scratch.sh bash -euo pipefail -c '
@@ -377,13 +420,13 @@ bash scripts/with-scratch.sh bash -euo pipefail -c '
         -Dproject.build.sourceEncoding=UTF-8 -pl sithtermfx-core -am \
         -Dtest=VtReferenceReplayTest,DecTabReferenceReplayTest \
         -Dsurefire.failIfNoSpecifiedTests=false -Ddec.reference.fixtures="$fixtures" test
-    cargo test --locked -p kortty-terminal --test reference_replay --test stream_profiles --test terminal
+    cargo test --locked -p kortty-terminal --test reference_replay --test stream_profiles --test terminal --test title
 '
 ```
 
 On Windows use the same Maven options with a private run directory and set
 `TEMP` and `TMP` under `try/finally`. To regenerate the supplemental captures,
-copy `dec-tabs.bin`, `dec-csi-tab-movement.bin`, `dec-soft-reset-tabs.bin`,
+copy `dec-tabs.bin`, `dec-tab-clear-parameters.bin`, `dec-csi-tab-movement.bin`, `dec-soft-reset-tabs.bin`,
 `dec-soft-reset-state.bin`, `dec-hard-reset-state.bin`, `dec-backward-motion.bin`,
 `dec-cursor-left-right-parameters.bin`,
 `dec-relative-position.bin`,
@@ -393,6 +436,7 @@ copy `dec-tabs.bin`, `dec-csi-tab-movement.bin`, `dec-soft-reset-tabs.bin`,
 `dec-line-edit-parameters.bin`, `dec-scroll-parameters.bin`,
 `dec-resize-margins.bin`, `dec-single-row-region.bin`, `dec-erase-display.bin`,
 `dec-partial-erase-display.bin`, `dec-erase-saved-lines.bin`,
+`dec-erase-parameters.bin`, `dec-erase-saved-lines-parameters.bin`,
 `dec-erase-right-margin.bin`, `dec-character-edit-right-margin.bin`,
 `dec-character-edit-last-column.bin`, `dec-character-edit-parameters.bin`,
 `dec-autowrap-toggle.bin`,
@@ -407,3 +451,10 @@ copy `dec-tabs.bin`, `dec-csi-tab-movement.bin`, `dec-soft-reset-tabs.bin`,
 run directory, point
 `dec.reference.fixtures` there, and pass
 `-Ddec.reference.record=true`.
+
+`xterm-status-strings.tsv` contains 15 native XTerm 411 captures for the
+status-string request (DECRQSS). Each row has a case name, input bytes and
+exact reply bytes, with both byte fields in hexadecimal. The reference
+window uses 12 columns and 5 rows. Rust replays the whole stream and
+one-byte and seven-byte chunks. The pinned Java replay uses the same
+inputs across all ten ANSI profiles and verifies that it sends no replies.

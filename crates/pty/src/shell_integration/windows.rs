@@ -34,8 +34,13 @@ pub(crate) fn prepare(
     }
     if snippet == Snippet::PowerShell {
         let mut arguments = arguments.to_vec();
+        if !arguments
+            .iter()
+            .any(|arg| arg.eq_ignore_ascii_case("-NoExit"))
+        {
+            arguments.push("-NoExit".into());
+        }
         arguments.extend([
-            "-NoExit".into(),
             "-EncodedCommand".into(),
             encode_powershell(Snippet::PowerShell.text()),
         ]);

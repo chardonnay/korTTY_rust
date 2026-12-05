@@ -166,6 +166,18 @@ impl Workspace {
         let Some(location) = location else {
             return Task::none();
         };
+        self.show_manual_at(location)
+    }
+
+    pub(in crate::workspace) fn show_manual_section(
+        &mut self,
+        anchor: &str,
+    ) -> Task<WorkspaceMessage> {
+        navigation::resolve(&MANUAL, anchor)
+            .map_or_else(Task::none, |location| self.show_manual_at(location))
+    }
+
+    fn show_manual_at(&mut self, location: Location) -> Task<WorkspaceMessage> {
         let show = self.show_manual();
         if let Some(reader) = &mut self.chrome.manual.window {
             reader.ask.close();
@@ -976,6 +988,42 @@ mod tests {
         assert_eq!(MANUAL[manual.selected].title, "Settings · Window");
         assert!(manual.query.is_empty());
         assert_eq!(workspace.settings.for_owner(owner), Some(dialog));
+    }
+
+    #[test]
+    fn security_guides_open_their_exact_sections_and_ignore_an_inactive_page() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(SettingsMessage::OpenAt(owner, Section::Security));
+        let dialog = workspace.settings.for_owner(owner).unwrap();
+        let _ = workspace.update_settings(SettingsMessage::Guide(dialog));
+        let id = workspace.chrome.manual.window.as_ref().unwrap().id;
+
+        for (anchor, heading) in [
+            ("#settings-master-password", "Master password"),
+            ("#settings-temporary-ssh-keys", "Temporary SSH keys"),
+            ("#settings-session-isolation", "Session isolation"),
+        ] {
+            let _ = workspace.update_settings(SettingsMessage::SecurityGuide(dialog, anchor));
+            let reader = workspace.chrome.manual.window.as_ref().unwrap();
+            assert_eq!(reader.id, id);
+            assert_eq!(MANUAL[reader.selected].title, "Settings · Security");
+            assert_eq!(
+                reader.target.as_ref().unwrap().title(&MANUAL),
+                Some(heading)
+            );
+        }
+
+        let _ = workspace.update_settings(SettingsMessage::Section(dialog, Section::Window));
+        let _ = workspace.update_settings(SettingsMessage::SecurityGuide(
+            dialog,
+            "#settings-master-password",
+        ));
+        let reader = workspace.chrome.manual.window.as_ref().unwrap();
+        assert_eq!(
+            reader.target.as_ref().unwrap().title(&MANUAL),
+            Some("Session isolation")
+        );
     }
 
     #[test]

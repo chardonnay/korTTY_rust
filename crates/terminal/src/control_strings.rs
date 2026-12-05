@@ -28,13 +28,10 @@ enum State {
     #[default]
     Ground,
     Escape,
-    CsiEntry {
-        leading_empty: usize,
+    CsiParameters {
+        field: u32,
         at_start: bool,
-    },
-    CsiSize {
-        field: usize,
-        present: bool,
+        in_subparameters: bool,
     },
     String {
         kind: StringKind,
@@ -70,8 +67,7 @@ impl ControlStrings {
                     bytes = &bytes[offset + width..];
                     match control {
                         0x1b => {
-                            model.first_csi_parameter = None;
-                            model.csi_size_operands = [None; 2];
+                            model.csi_numeric_fields = 0;
                             self.state = State::Escape;
                         }
                         byte if single_byte && (byte >= 0xa0 || model.windows_c1_text()) => {
@@ -121,74 +117,55 @@ impl ControlStrings {
                         self.state = State::Ground;
                     }
                 }
-                State::CsiEntry {
-                    leading_empty,
+                State::CsiParameters {
+                    field,
                     at_start,
+                    in_subparameters,
                 } => match bytes[0] {
                     // Device Attributes and private mode queries prefix their parameters.
                     b'>' | b'?' if at_start => {
-                        self.state = State::CsiEntry {
-                            leading_empty,
-                            at_start: false,
-                        };
-                        parser.advance(model, &bytes[..1]);
-                        bytes = &bytes[1..];
-                    }
-                    b';' => {
-                        self.state = State::CsiEntry {
-                            leading_empty: leading_empty.saturating_add(1),
-                            at_start: false,
-                        };
-                        parser.advance(model, &bytes[..1]);
-                        bytes = &bytes[1..];
-                    }
-                    0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {
-                        parser.advance(model, &bytes[..1]);
-                        bytes = &bytes[1..];
-                    }
-                    byte => {
-                        // vte reports empty parameters and explicit zeros alike.
-                        if byte.is_ascii_digit() {
-                            model.first_csi_parameter = Some(leading_empty);
-                        }
-                        if matches!(byte, b'0' | b'8') {
-                            // Only CSI 8 needs to distinguish empty size operands
-                            // from explicit zeros. Leave the usual CSI fast path alone.
-                            self.state = State::CsiSize {
-                                field: leading_empty,
-                                present: true,
-                            };
-                            parser.advance(model, &bytes[..1]);
-                            bytes = &bytes[1..];
-                        } else {
-                            self.state = State::Ground;
-                        }
-                    }
-                },
-                State::CsiSize { field, present } => match bytes[0] {
-                    b'0'..=b'9' => {
-                        if !present
-                            && let Some(operand) = model
-                                .csi_size_operands
-                                .iter_mut()
-                                .find(|index| index.is_none())
-                        {
-                            *operand = Some(field);
-                        }
-                        self.state = State::CsiSize {
+                        self.state = State::CsiParameters {
                             field,
-                            present: true,
+                            at_start: false,
+                            in_subparameters: false,
                         };
                         parser.advance(model, &bytes[..1]);
                         bytes = &bytes[1..];
                     }
                     b';' => {
-                        self.state = State::CsiSize {
+                        self.state = State::CsiParameters {
                             field: field.saturating_add(1),
-                            present: false,
+                            at_start: false,
+                            in_subparameters: false,
                         };
                         parser.advance(model, &bytes[..1]);
                         bytes = &bytes[1..];
+                    }
+                    b':' => {
+                        self.state = State::CsiParameters {
+                            field,
+                            at_start: false,
+                            in_subparameters: true,
+                        };
+                        parser.advance(model, &bytes[..1]);
+                        bytes = &bytes[1..];
+                    }
+                    b'0'..=b'9' => {
+                        // vte reports empty parameters and explicit zeros alike.
+                        if !in_subparameters && let Some(bit) = 1u32.checked_shl(field) {
+                            model.csi_numeric_fields |= bit;
+                        }
+                        self.state = State::CsiParameters {
+                            field,
+                            at_start: false,
+                            in_subparameters,
+                        };
+                        let end = bytes
+                            .iter()
+                            .position(|byte| !byte.is_ascii_digit())
+                            .unwrap_or(bytes.len());
+                        parser.advance(model, &bytes[..end]);
+                        bytes = &bytes[end..];
                     }
                     0x00..=0x17 | 0x19 | 0x1c..=0x1f | 0x7f => {
                         parser.advance(model, &bytes[..1]);
@@ -210,12 +187,12 @@ impl ControlStrings {
     }
 
     fn start_csi(&mut self, parser: &mut Parser, model: &mut Model) {
-        model.first_csi_parameter = None;
-        model.csi_size_operands = [None; 2];
+        model.csi_numeric_fields = 0;
         parser.advance(model, b"\x1b[");
-        self.state = State::CsiEntry {
-            leading_empty: 0,
+        self.state = State::CsiParameters {
+            field: 0,
             at_start: true,
+            in_subparameters: false,
         };
     }
 
@@ -304,7 +281,7 @@ impl ControlStrings {
         };
         self.discarded = match kind {
             StringKind::Osc => false,
-            StringKind::Dcs => model.strict || model.dec_mode.level < 3,
+            StringKind::Dcs => !model.accepts_status_strings(),
             StringKind::Apc => !model.kitty_graphics_enabled(),
             StringKind::Opaque => true,
         };

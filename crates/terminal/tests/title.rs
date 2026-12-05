@@ -1,4 +1,4 @@
-use kortty_terminal::Terminal;
+use kortty_terminal::{Terminal, TerminalProfile};
 
 #[test]
 fn title_stack_matches_the_reference_across_resets_and_alternate_screen() {
@@ -43,6 +43,47 @@ fn window_title_stack_ignores_icon_only_and_omitted_selectors() {
     assert_eq!(terminal.snapshot().title, "changed");
     terminal.advance(b"\x1b[23;0t");
     assert_eq!(terminal.snapshot().title, "icon-only");
+}
+
+#[test]
+fn window_title_stack_skips_empty_fields() {
+    let profiles = [
+        TerminalProfile::Xterm,
+        TerminalProfile::Vt100,
+        TerminalProfile::Vt102,
+        TerminalProfile::Vt220,
+        TerminalProfile::Vt320,
+        TerminalProfile::Vt420,
+        TerminalProfile::Vt520,
+        TerminalProfile::SunCde,
+        TerminalProfile::ScoAnsi,
+        TerminalProfile::Cterm,
+    ];
+    for profile in profiles {
+        for chunk_size in [1, 7, 64] {
+            let mut terminal = Terminal::with_profile(40, 5, profile);
+            for (input, expected) in [
+                ("\x1b]2;outer\x07\x1b[;22;;2t", "outer"),
+                ("\x1b]2;middle\x07\x1b[22;;0t", "middle"),
+                ("\x1b]2;inner\x07\x1b[23;;1t", "inner"),
+                ("\x1b[;;23;;0t", "middle"),
+                ("\x1b[23t", "middle"),
+                ("\x1b[23;;t", "outer"),
+                ("\x1b]2;last\x07\x1b[22;;t\x1b]2;changed\x07", "changed"),
+                ("\x1b[23;;2t", "last"),
+                ("\x1b[23;0t", "last"),
+            ] {
+                for chunk in input.as_bytes().chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.snapshot().title,
+                    expected,
+                    "{profile:?}, {input:?}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

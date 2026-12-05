@@ -15,6 +15,7 @@ const CASE: &str = "KORTTY_NATIVE_PROMPT_FIXTURE";
 const A: &[u8] = b"\x1b]133;A\x07";
 const B: &[u8] = b"\x1b]133;B\x07";
 const BASH_PROGRAM: &str = "KORTTY_TEST_WINDOWS_BASH";
+const PWSH_PROGRAM: &str = "KORTTY_TEST_WINDOWS_PWSH";
 
 #[test]
 fn native_windows_shells_emit_fresh_prompt_boundaries_only_when_enabled() {
@@ -156,12 +157,75 @@ fn native_windows_git_bash_preserves_startup_and_emits_shell_marks() {
 }
 
 #[test]
+#[ignore = "requires an explicitly selected native PowerShell 7 executable"]
+fn native_windows_powershell7_reports_live_prompt_boundaries() {
+    let program = PathBuf::from(
+        env::var_os(PWSH_PROGRAM)
+            .expect("set KORTTY_TEST_WINDOWS_PWSH to an approved full PowerShell 7 path"),
+    );
+    assert!(program.is_absolute() && program.is_file());
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = env::temp_dir().join(format!("kortty-pwsh-{}-{stamp}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let checked = std::panic::catch_unwind(|| {
+        for (enabled, no_exit) in [(false, false), (true, false), (true, true)] {
+            let child = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "fixture_windows_prompt",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env(CASE, "pwsh")
+                .env(PWSH_PROGRAM, &program)
+                .env(
+                    "KORTTY_TEST_WINDOWS_PWSH_NOEXIT",
+                    if no_exit { "1" } else { "0" },
+                )
+                .env(
+                    "KORTTY_NATIVE_PROMPT_ENABLED",
+                    if enabled { "1" } else { "0" },
+                )
+                .env("KORTTY_NATIVE_PROMPT_ROOT", &root)
+                .env("USERPROFILE", &root)
+                .env("APPDATA", &root)
+                .env("LOCALAPPDATA", &root)
+                .env("TEMP", &root)
+                .env("TMP", &root)
+                .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+                .env("POWERSHELL_UPDATECHECK", "Off")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            eprintln!("owned PowerShell 7 fixture PID {}", child.id());
+            let output = child.wait_with_output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success(),
+                "pwsh enabled={enabled} -NoExit={no_exit}\n{stderr}"
+            );
+            eprintln!("{stderr}");
+        }
+    });
+    assert!(root.starts_with(env::temp_dir()));
+    fs::remove_dir_all(&root).unwrap();
+    if let Err(panic) = checked {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[test]
 #[ignore = "private native shell child fixture"]
 fn fixture_windows_prompt() {
     let Some(case) = env::var_os(CASE) else {
         return;
     };
-    let powershell = case == "powershell";
+    let pwsh = case == "pwsh";
+    let powershell = case == "powershell" || pwsh;
     let git_preset = case == "git-bash";
     let bash = case == "bash" || git_preset;
     let enabled = env::var("KORTTY_NATIVE_PROMPT_ENABLED").as_deref() == Ok("1");
@@ -182,7 +246,9 @@ fn fixture_windows_prompt() {
         );
         assert!(kortty_pty::available_local_shells().contains(&preset));
     }
-    let mut command = if bash {
+    let mut command = if pwsh {
+        vec![env::var(PWSH_PROGRAM).unwrap()]
+    } else if bash {
         vec![
             env::var(BASH_PROGRAM).unwrap(),
             env::var("KORTTY_TEST_WINDOWS_BASH_FLAGS").unwrap(),
@@ -195,8 +261,21 @@ fn fixture_windows_prompt() {
                 .into_owned(),
         ]
     };
+    let working_directory = if pwsh {
+        let directory = root.join("cwd proof");
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    } else if bash {
+        root.join("cwd proof'")
+    } else {
+        root
+    };
     if !bash {
-        fs::write(root.join("cwd proof.txt"), "kortty-fixture-directory\n").unwrap();
+        fs::write(
+            working_directory.join("cwd proof.txt"),
+            "kortty-fixture-directory\n",
+        )
+        .unwrap();
         command.extend(
             if powershell {
                 ["-NoProfile", "-NoLogo"]
@@ -205,6 +284,9 @@ fn fixture_windows_prompt() {
             }
             .map(str::to_owned),
         );
+    }
+    if pwsh && env::var("KORTTY_TEST_WINDOWS_PWSH_NOEXIT").as_deref() == Ok("1") {
+        command.push("-NoExit".into());
     }
     let mut pty = Pty::spawn_with_options(
         100,
@@ -217,12 +299,10 @@ fn fixture_windows_prompt() {
                 LocalShell::Default
             },
             command: (!git_preset).then_some(command),
-            working_directory: Some(if bash {
-                root.join("cwd proof'")
-            } else if enabled {
-                root.canonicalize().unwrap()
+            working_directory: Some(if enabled && !bash {
+                working_directory.canonicalize().unwrap()
             } else {
-                root
+                working_directory
             }),
             shell_integration: enabled,
             ..LaunchOptions::default()
@@ -230,6 +310,18 @@ fn fixture_windows_prompt() {
     )
     .unwrap();
     eprintln!("owned native shell PID {}", pty.shell_pid());
+    if pwsh {
+        // SAFETY: The UTF-16 module name is terminated and the loader owns the module.
+        let bundled = unsafe {
+            windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(windows_sys::w!(
+                "conpty.dll"
+            ))
+        };
+        eprintln!("PowerShell 7 bundled ConPTY={}", !bundled.is_null());
+        if env::var("KORTTY_TEST_WINDOWS_PWSH_BUNDLED").as_deref() == Ok("1") {
+            assert!(!bundled.is_null(), "expected the shipped ConPTY host");
+        }
+    }
     let mut reader = pty.take_reader().unwrap();
     let mut writer = pty.take_writer().unwrap();
     let (send, receive) = mpsc::channel();
@@ -246,18 +338,38 @@ fn fixture_windows_prompt() {
     let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut output = Vec::new();
         read_until(&receive, &mut writer, &mut output, |bytes| {
-            if enabled {
+            if enabled && !pwsh {
                 occurrences(bytes, B) >= 1
+            } else if pwsh {
+                occurrences(bytes, b"PS>") + occurrences(bytes, b"PS ") > 0
             } else {
                 bytes.contains(&b'>')
             }
         });
+        if pwsh {
+            writer.write_all(b"[Console]::WriteLine(('kortty-' + 'version=') + $PSVersionTable.PSVersion.Major + '/' + [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture + '/' + [bool]$global:__kortty_si_loaded + '/' + (Get-Module PSReadLine).Version); [Console]::Write(\"$([char]27)]9;kortty-osc-probe`a\")\r").unwrap();
+            read_until(&receive, &mut writer, &mut output, |bytes| {
+                occurrences(bytes, b"kortty-version=7/Arm64/") > 0
+            });
+            if enabled {
+                read_until(&receive, &mut writer, &mut output, |bytes| {
+                    followed_by(bytes, b"kortty-version=7/Arm64/True/", B)
+                });
+                assert!(occurrences(&output, b"kortty-version=7/Arm64/True/") > 0);
+            } else {
+                assert!(occurrences(&output, b"kortty-version=7/Arm64/False/") > 0);
+            }
+        }
         if !bash && enabled {
             let before = occurrences(&output, B);
             writer.write_all(b"type \"cwd proof.txt\"\r").unwrap();
             read_until(&receive, &mut writer, &mut output, |bytes| {
-                occurrences(bytes, b"kortty-fixture-directory") != 0
-                    && occurrences(bytes, B) > before
+                if pwsh {
+                    followed_by(bytes, b"kortty-fixture-directory", B)
+                } else {
+                    occurrences(bytes, b"kortty-fixture-directory") != 0
+                        && occurrences(bytes, B) > before
+                }
             });
         }
         if bash {
@@ -284,8 +396,12 @@ fn fixture_windows_prompt() {
             })
             .unwrap();
         read_until(&receive, &mut writer, &mut output, |bytes| {
-            bytes.windows(12).any(|window| window == b"kortty-first")
-                && (!enabled || occurrences(bytes, B) > before)
+            if pwsh && enabled {
+                followed_by(bytes, b"kortty-first", B)
+            } else {
+                bytes.windows(12).any(|window| window == b"kortty-first")
+                    && (!enabled || occurrences(bytes, B) > before)
+            }
         });
         let before = occurrences(&output, B);
         writer
@@ -297,7 +413,11 @@ fn fixture_windows_prompt() {
             .unwrap();
         if enabled {
             read_until(&receive, &mut writer, &mut output, |bytes| {
-                occurrences(bytes, B) > before
+                if pwsh {
+                    followed_by(bytes, b"\x1b]133;D;1\x07", B)
+                } else {
+                    occurrences(bytes, B) > before
+                }
             });
             assert!(
                 occurrences(&output, A) >= 3,
@@ -324,6 +444,21 @@ fn fixture_windows_prompt() {
                     "{}",
                     String::from_utf8_lossy(&output)
                 );
+                if pwsh {
+                    for marker in [
+                        b"\x1b]133;C\x07".as_slice(),
+                        b"\x1b]133;D;0\x07",
+                        b"\x1b]133;D;1\x07",
+                        b"/cwd%20proof\x07",
+                    ] {
+                        assert!(
+                            occurrences(&output, marker) > 0,
+                            "missing {:?} in {}",
+                            String::from_utf8_lossy(marker),
+                            String::from_utf8_lossy(&output)
+                        );
+                    }
+                }
             } else {
                 assert!(!output.windows(7).any(|w| w == b"\x1b]133;C"));
                 assert!(!output.windows(7).any(|w| w == b"\x1b]133;D"));
@@ -378,4 +513,13 @@ fn occurrences(bytes: &[u8], needle: &[u8]) -> usize {
         .windows(needle.len())
         .filter(|part| *part == needle)
         .count()
+}
+
+fn followed_by(bytes: &[u8], marker: &[u8], next: &[u8]) -> bool {
+    bytes
+        .windows(marker.len())
+        .enumerate()
+        .any(|(index, window)| {
+            window == marker && occurrences(&bytes[index + marker.len()..], next) != 0
+        })
 }

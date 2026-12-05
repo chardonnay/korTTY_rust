@@ -4,13 +4,27 @@ use super::*;
 use iced::Font;
 use iced::widget::{column, row};
 
-fn heading(label: &'static str) -> Element<'static, Desktop> {
-    text(label)
-        .size(14)
-        .font(super::super::dialog_design::ui_font(
-            iced::font::Weight::Bold,
-        ))
-        .into()
+fn heading(id: window::Id, label: &'static str, anchor: &'static str) -> Element<'static, Desktop> {
+    let guide = Desktop::Settings(Message::SecurityGuide(id, anchor));
+    row![
+        text(label)
+            .size(14)
+            .font(dialog_design::ui_font(iced::font::Weight::Normal)),
+        keyboard_table::action_with_id(
+            button(text("Open in manual").size(12).style(text::primary))
+                .padding([3, 6])
+                .style(button::text)
+                .on_press(guide.clone())
+                .into(),
+            Some(guide),
+            true,
+            Some(widget::Id::new(anchor)),
+        ),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .wrap()
+    .into()
 }
 
 fn help(label: &'static str) -> Element<'static, Desktop> {
@@ -149,7 +163,7 @@ impl Workspace {
         let can_set_automatic =
             startup_unlock.is_some() && (!enable || (vault_exists && password_editable));
         column![
-            heading("Master password"),
+            heading(id, "Master password", "#settings-master-password"),
             help("Your master password unlocks the local credential vault."),
             highlighted(
                 dialog,
@@ -201,7 +215,7 @@ impl Workspace {
                 .spacing(5),
             ),
             frame::divider(),
-            heading("Temporary SSH keys"),
+            heading(id, "Temporary SSH keys", "#settings-temporary-ssh-keys"),
             help("Use temporary private keys in Quick Connect and saved SSH profiles. Quick Connect keeps the key in memory for its selected lifetime."),
             highlighted(
                 dialog,
@@ -220,7 +234,7 @@ impl Workspace {
                 ].spacing(8).align_y(Alignment::Center).wrap()
             }),
             frame::divider(),
-            heading("Session isolation"),
+            heading(id, "Session isolation", "#settings-session-isolation"),
             help("Set the default for new local and SSH sessions. Saved profiles and folders can specify their own level in Connection Manager."),
             highlighted(
                 dialog,

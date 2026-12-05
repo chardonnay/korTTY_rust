@@ -922,6 +922,7 @@ pub enum Message {
     Focus(window::Id),
     Section(window::Id, Section),
     Guide(window::Id),
+    SecurityGuide(window::Id, &'static str),
     Search(window::Id, String),
     SearchStep(window::Id, isize),
     SearchChoose(window::Id),
@@ -1877,6 +1878,17 @@ impl Workspace {
                     .filter(|dialog| dialog.id == id)
                     .map(|dialog| dialog.section.guide_chapter())
                     .map_or_else(Task::none, |chapter| self.show_manual_chapter(&chapter));
+            }
+            Message::SecurityGuide(id, anchor) => {
+                if self
+                    .settings
+                    .0
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.id == id && dialog.section == Section::Security)
+                {
+                    return self.show_manual_section(anchor);
+                }
+                return Task::none();
             }
             message
             @ (Message::ChangeMasterPassword(id) | Message::AutomaticVaultUnlock(id, _)) => {

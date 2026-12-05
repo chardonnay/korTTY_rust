@@ -1262,6 +1262,7 @@ struct Model {
     vt520_terminal_id: Option<u16>,
     origin_mode: bool,
     auto_wrap: bool,
+    reverse_wrap: bool,
     reverse_video: bool,
     insert_mode: bool,
     newline_mode: bool,
@@ -1282,8 +1283,8 @@ struct Model {
     right_charset: usize,
     single_shift: Option<usize>,
     last_printed: Option<char>,
-    first_csi_parameter: Option<usize>,
-    csi_size_operands: [Option<usize>; 2],
+    // One bit per numeric field in vte's bounded 32-parameter buffer.
+    csi_numeric_fields: u32,
     remote_resize_limit: Option<(usize, usize)>,
     remote_resize: Option<(u16, u16)>,
     title: String,
@@ -1342,6 +1343,7 @@ impl Model {
             vt520_terminal_id: None,
             origin_mode: false,
             auto_wrap: true,
+            reverse_wrap: false,
             reverse_video: false,
             insert_mode: false,
             newline_mode: false,
@@ -1362,8 +1364,7 @@ impl Model {
             right_charset: 2,
             single_shift: None,
             last_printed: None,
-            first_csi_parameter: None,
-            csi_size_operands: [None; 2],
+            csi_numeric_fields: 0,
             remote_resize_limit: None,
             remote_resize: None,
             title: String::new(),
@@ -1445,11 +1446,12 @@ impl Model {
         if (self.columns, self.rows) == (columns, rows) {
             return;
         }
-        // PETSCII appends blank rows when the display grows at the same width.
-        let restore_history = self.profile != TerminalProfile::Petscii;
+        let keep_right_margin_cursor =
+            self.profile == TerminalProfile::Xterm || self.dec_mode.level != 0;
         self.primary
-            .resize(columns, rows, preserve_content, restore_history);
-        self.alternate.resize(columns, rows, false, true);
+            .resize(columns, rows, preserve_content, keep_right_margin_cursor);
+        self.alternate
+            .resize(columns, rows, false, keep_right_margin_cursor);
         self.tabs
             .extend((self.columns..columns).map(is_default_tab));
         self.tabs.truncate(columns);
@@ -1550,8 +1552,23 @@ impl Model {
 
     fn move_ansi_cursor_left(&mut self, count: usize) {
         // A pending wrap places the cursor one column beyond its stored position.
-        let count = count.saturating_sub(usize::from(self.screen().wrap_pending));
-        self.move_columns(-(count as isize));
+        let mut count = count.saturating_sub(usize::from(self.screen().wrap_pending));
+        let Position {
+            mut row,
+            mut column,
+        } = self.cursor();
+        let (left, right) = self.horizontal_bounds(column);
+        if self.reverse_wrap && self.auto_wrap {
+            while count > column - left
+                && row > 0
+                && self.screen().lines[row - 1].wrap_length.is_some()
+            {
+                count -= column - left + 1;
+                row -= 1;
+                column = right;
+            }
+        }
+        self.move_cursor(row, column.saturating_sub(count).max(left));
     }
 
     fn carriage_return(&mut self) {
@@ -1892,6 +1909,7 @@ impl Model {
             12 => self.cursor_blinking = Some(enabled),
             25 => self.cursor_visible = enabled,
             42 if self.dec_mode.level >= 2 => self.national_mode = enabled,
+            45 if self.profile == TerminalProfile::Xterm => self.reverse_wrap = enabled,
             47 | 1047 => self.switch_screen(enabled),
             1049 => {
                 if enabled {
@@ -1911,7 +1929,7 @@ impl Model {
                 };
             }
             67 if self.supports_backarrow_mode() => self.backarrow_sends_bs = enabled,
-            69 if self.dec_mode.level >= 4 => self.set_horizontal_margins(enabled),
+            69 if self.supports_horizontal_margins() => self.set_horizontal_margins(enabled),
             1039 => self.alt_sends_escape = enabled,
             1048 if enabled => self.save_cursor(),
             1048 => self.restore_cursor(),
@@ -1937,10 +1955,13 @@ impl Model {
                     (true, 12) => Some(self.cursor_blinks()),
                     (true, 25) => Some(self.cursor_visible),
                     (true, 42) if self.dec_mode.level >= 2 => Some(self.national_mode),
+                    (true, 45) if self.profile == TerminalProfile::Xterm => Some(self.reverse_wrap),
                     (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
                     (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
                     (true, 67) if self.supports_backarrow_mode() => Some(self.backarrow_sends_bs),
-                    (true, 69) if self.dec_mode.level >= 4 => Some(self.horizontal_margins),
+                    (true, 69) if self.supports_horizontal_margins() => {
+                        Some(self.horizontal_margins)
+                    }
                     (true, 1039) => Some(self.alt_sends_escape),
                     (true, 2004) => Some(self.bracketed_paste),
                     _ => None,
@@ -2176,8 +2197,7 @@ impl Perform for Model {
     }
 
     fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
-        let first_parameter_index = self.first_csi_parameter.take();
-        let size_operands = std::mem::take(&mut self.csi_size_operands);
+        let numeric_fields = std::mem::take(&mut self.csi_numeric_fields);
         if ignore {
             return;
         }
@@ -2185,10 +2205,25 @@ impl Perform for Model {
         let first = values.next().unwrap_or(0);
         let count = usize::from(first.max(1));
         let second = usize::from(values.next().unwrap_or(0).max(1));
-        let first_numeric = || {
-            first_parameter_index
-                .and_then(|index| params.iter().nth(index))
-                .map(|value| value[0])
+        let numeric_parameter = |offset| {
+            let mut fields = numeric_fields;
+            for _ in 0..offset {
+                fields &= fields.wrapping_sub(1);
+            }
+            if fields == 0 {
+                return None;
+            }
+            params.iter().nth(fields.trailing_zeros() as usize)
+        };
+        let numeric = |offset| numeric_parameter(offset).map(|value| value[0]);
+        let first_numeric = || numeric(0);
+        let erase_mode = || first_numeric().unwrap_or(first);
+        let position_count = |horizontal_margins| {
+            if horizontal_margins {
+                count
+            } else {
+                usize::from(first_numeric().unwrap_or(first).max(1))
+            }
         };
         let edit_count = |horizontal_margins| {
             if horizontal_margins {
@@ -2202,6 +2237,7 @@ impl Perform for Model {
             cursor.column + 1 == self.columns && self.screen().wrap_pending;
         // VT100 and VT102 start at level one. Later DEC profiles can explicitly select it.
         let at_profile_level = self.dec_mode.level == DecMode::for_profile(self.profile).level;
+        let selective_erase = self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 2;
         match (intermediates, action) {
             ([], 'A' | 'B') if !self.horizontal_margins => {
                 let rows = usize::from(first_numeric().unwrap_or(first).max(1));
@@ -2224,16 +2260,28 @@ impl Perform for Model {
             // Keep the relative-position commands in Rust's horizontal margin extension.
             ([], 'a') if self.horizontal_margins => self.move_columns(count as isize),
             ([], 'e') if self.horizontal_margins => self.move_rows(count as isize, cursor.column),
-            ([], 'E') => self.address_ansi_column(cursor.row + count, 0),
+            ([], 'E') => {
+                self.address_ansi_column(cursor.row + position_count(self.horizontal_margins), 0);
+            }
             ([], 'F') => {
                 let top = if self.origin_mode { self.scroll_top } else { 0 };
+                let count = position_count(self.horizontal_margins);
                 self.address_ansi_column(cursor.row.saturating_sub(count).max(top), 0);
             }
-            ([], 'G' | '`') => self.address_ansi_column(cursor.row, count - 1),
-            ([], 'H' | 'f') => self.address_cursor(count - 1, second - 1),
+            ([], 'G' | '`') => {
+                self.address_ansi_column(cursor.row, position_count(self.horizontal_margins) - 1);
+            }
+            ([], 'H' | 'f') => {
+                let column = if self.horizontal_margins {
+                    second
+                } else {
+                    usize::from(numeric(1).unwrap_or(1).max(1))
+                };
+                self.address_cursor(position_count(self.horizontal_margins) - 1, column - 1);
+            }
             // Keep CSI tab motion only in Rust's horizontal margin extension.
             ([], 'I' | 'Z') if self.horizontal_margins => self.tab(count, action == 'I'),
-            ([], 'J') if first == 0 => {
+            ([], 'J') if erase_mode() == 0 => {
                 if !at_virtual_right_margin {
                     self.erase_line(cursor.row, cursor.column, self.columns, false);
                 }
@@ -2242,26 +2290,26 @@ impl Perform for Model {
                     self.erase_below(cursor.row, false);
                 }
             }
-            ([], 'J') if first == 1 && !self.horizontal_margins && cursor.row > 0 => {
+            ([], 'J') if erase_mode() == 1 && !self.horizontal_margins && cursor.row > 0 => {
                 // SithTermFX includes the current row in the upper range.
                 for row in 0..=cursor.row {
                     self.erase_line(row, 0, self.columns, false);
                 }
             }
-            ([], 'J') if first == 2 => {
+            ([], 'J') if erase_mode() == 2 => {
                 // The shared ANSI reference retains the cleared page in scrollback.
                 let style = self.style.erase();
                 self.screen_mut().archive_display(style);
             }
-            ([], 'K') if first == 0 && at_virtual_right_margin => {
+            ([], 'K') if erase_mode() == 0 && at_virtual_right_margin => {
                 // At the virtual right margin there are no more cells on this row.
                 self.screen_mut().lines[cursor.row].wrap_length = None;
             }
-            ([], 'J') => self.erase_display(first, false),
-            ([], 'K') => self.erase_in_line(first, false),
-            ([b'?'], 'J') if self.dec_mode.level >= 2 => self.erase_display(first, true),
-            ([b'?'], 'K') if self.dec_mode.level >= 2 => self.erase_in_line(first, true),
-            ([b'"'], 'q') if self.dec_mode.level >= 2 && first <= 2 => {
+            ([], 'J') => self.erase_display(erase_mode(), false),
+            ([], 'K') => self.erase_in_line(erase_mode(), false),
+            ([b'?'], 'J') if selective_erase => self.erase_display(first, true),
+            ([b'?'], 'K') if selective_erase => self.erase_in_line(first, true),
+            ([b'"'], 'q') if selective_erase && first <= 2 => {
                 self.protected = first == 1;
             }
             ([], '@' | 'P' | 'X')
@@ -2319,10 +2367,14 @@ impl Perform for Model {
             }
             ([], 'd') => {
                 // VPA addresses a physical row and leaves the horizontal position alone.
+                let count = position_count(self.horizontal_margins);
                 self.keep_pending_wrap(|model| model.move_cursor(count - 1, cursor.column));
             }
-            ([], 'g') if first == 0 => self.tabs[cursor.column] = false,
-            ([], 'g') if first == 3 => self.tabs.fill(false),
+            ([], 'g') => match first_numeric().unwrap_or(first) {
+                0 => self.tabs[cursor.column] = false,
+                3 => self.tabs.fill(false),
+                _ => {}
+            },
             ([], 'h' | 'l') => {
                 for mode in params.iter().map(|value| value[0]) {
                     match mode {
@@ -2346,7 +2398,8 @@ impl Perform for Model {
                 }
             }
             ([], 'm') => {
-                self.style.apply_sgr(params, self.sgr_colors_enabled);
+                self.style
+                    .apply_sgr(params, numeric_fields, self.sgr_colors_enabled);
                 if self.dec_mode.level != 0
                     && !matches!(
                         self.profile,
@@ -2358,13 +2411,18 @@ impl Perform for Model {
                 }
             }
             ([], 'r') => {
-                let bottom = params.iter().nth(1).map_or(0, |value| value[0]);
+                let bottom = if self.horizontal_margins {
+                    params.iter().nth(1).map(|value| value[0])
+                } else {
+                    numeric(1)
+                }
+                .unwrap_or(0);
                 let bottom = if bottom == 0 {
                     self.rows
                 } else {
                     usize::from(bottom)
                 };
-                self.set_margins(count - 1, bottom - 1);
+                self.set_margins(position_count(self.horizontal_margins) - 1, bottom - 1);
             }
             ([], 's') if self.horizontal_margins => {
                 let right = params.iter().nth(1).map_or(0, |value| value[0]);
@@ -2412,22 +2470,25 @@ impl Perform for Model {
             }
             ([b'!'], 'p') if self.horizontal_margins => self.reset_dec_modes(),
             ([b'!'], 'p') if at_profile_level => self.reset_ansi(true),
-            ([b' '], 'q') if first <= 6 => {
-                self.cursor_shape = Some(match first {
-                    3 | 4 => CursorShape::Underline,
-                    5 | 6 => CursorShape::Bar,
-                    _ => CursorShape::Block,
-                });
-                self.cursor_blinking = Some(first == 0 || first % 2 == 1);
-            }
+            ([b' '], 'q') => match first_numeric().unwrap_or(first) {
+                style @ 0..=6 => {
+                    self.cursor_shape = Some(match style {
+                        3 | 4 => CursorShape::Underline,
+                        5 | 6 => CursorShape::Bar,
+                        _ => CursorShape::Block,
+                    });
+                    self.cursor_blinking = Some(style == 0 || style % 2 == 1);
+                }
+                7 if self.profile == TerminalProfile::Xterm => {
+                    self.cursor_shape = None;
+                    self.cursor_blinking = None;
+                }
+                _ => {}
+            },
             ([], 't')
                 if first_numeric() == Some(8) && params.iter().all(|value| value.len() == 1) =>
             {
-                let [rows, columns] = size_operands.map(|index| {
-                    index
-                        .and_then(|index| params.iter().nth(index))
-                        .map_or(0, |value| value[0])
-                });
+                let [rows, columns] = [1, 2].map(|operand| numeric(operand).unwrap_or(0));
                 self.resize_from_host(columns, rows);
             }
             ([], 't') if let Some(request @ (14 | 16)) = first_numeric() => {
@@ -2445,14 +2506,19 @@ impl Perform for Model {
                 let response = format!("\x1b[8;{};{}t", self.rows, self.columns);
                 self.reply(response.as_bytes());
             }
-            ([], 't')
-                if matches!(params.iter().next(), Some([22 | 23]))
-                    && matches!(params.iter().nth(1), Some([0 | 2])) =>
-            {
-                if first == 22 {
-                    self.push_title();
-                } else if let Some(title) = self.title_stack.pop_back() {
-                    self.title = title;
+            ([], 't') if let Some([operation @ (22 | 23)]) = numeric_parameter(0) => {
+                // A separator after the operation supplies zero if no later operand follows.
+                let selector = numeric_parameter(1).or_else(|| {
+                    params
+                        .iter()
+                        .nth(numeric_fields.trailing_zeros() as usize + 1)
+                });
+                if matches!(selector, Some([0 | 2])) {
+                    if *operation == 22 {
+                        self.push_title();
+                    } else if let Some(title) = self.title_stack.pop_back() {
+                        self.title = title;
+                    }
                 }
             }
             _ => {}
@@ -2534,6 +2600,7 @@ impl Model {
         self.national_mode = false;
         self.origin_mode = false;
         self.auto_wrap = true;
+        self.reverse_wrap = false;
         self.insert_mode = false;
         self.newline_mode = false;
         self.cursor_visible = true;
@@ -2550,13 +2617,54 @@ impl Model {
         self.screen_mut().wrap_pending = false;
     }
 
+    fn supports_horizontal_margins(&self) -> bool {
+        self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 4
+    }
+
+    fn accepts_status_strings(&self) -> bool {
+        !self.strict && (self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 3)
+    }
+
     fn apply_dcs(&mut self, body: &[u8]) {
-        if !self.strict && self.dec_mode.level >= 3 && body == b"$q\"p" {
-            let level = 60 + self.dec_mode.level;
-            let controls = if self.dec_mode.eight_bit { 0 } else { 1 };
-            let response = format!("\x1bP1$r{level};{controls}\"p\x1b\\");
-            self.reply(response.as_bytes());
-        }
+        let Some(setting) = body
+            .strip_prefix(b"$q")
+            .filter(|_| self.accepts_status_strings())
+        else {
+            return;
+        };
+        let status = match setting {
+            b"m" => self.style.sgr_status(),
+            b"r" => format!("{};{}r", self.scroll_top + 1, self.scroll_bottom + 1),
+            b"s" if self.supports_horizontal_margins() => {
+                format!("{};{}s", self.scroll_left + 1, self.scroll_right + 1)
+            }
+            b"*x" if self.dec_mode.level >= 4 => {
+                let extent = if self.rectangle_attributes { 2 } else { 0 };
+                format!("{extent}*x")
+            }
+            b"\"q" => format!("{}\"q", u8::from(self.protected)),
+            b" q" => {
+                let shape = self.cursor_shape.unwrap_or(self.default_cursor_style.0);
+                let blinking = self.cursor_blinking.unwrap_or(self.default_cursor_style.1);
+                let style = match shape {
+                    CursorShape::Block => 1,
+                    CursorShape::Underline => 3,
+                    CursorShape::Bar => 5,
+                } + u8::from(!blinking);
+                format!("{style} q")
+            }
+            b"\"p" if self.dec_mode.level >= 3 => {
+                let level = 60 + self.dec_mode.level;
+                let controls = u8::from(!self.dec_mode.eight_bit);
+                format!("{level};{controls}\"p")
+            }
+            _ => {
+                self.reply(b"\x1bP0$r\x1b\\");
+                return;
+            }
+        };
+        // Preserve the XTerm status flag convention used by the conformance reply.
+        self.reply(format!("\x1bP1$r{status}\x1b\\").as_bytes());
     }
 
     fn kitty_graphics_enabled(&self) -> bool {

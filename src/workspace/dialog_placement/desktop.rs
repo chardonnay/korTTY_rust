@@ -33,12 +33,15 @@ pub(super) fn open(
     reference: window::Id,
     settings: window::Settings,
     saved: Option<SavedPosition>,
+    #[cfg(target_os = "linux")] fit_fresh_settings: bool,
     #[cfg(target_os = "linux")] opening: Option<Opening>,
     #[cfg(target_os = "linux")] owner: Option<Owner>,
 ) -> (window::Id, Task<window::Id>) {
     let id = window::Id::unique();
     let opened = probe(reference, saved).collect().then(move |result| {
         let mut settings = settings.clone();
+        #[cfg(target_os = "linux")]
+        let mut maximize_on_wayland = false;
         let position = match result.into_iter().flatten().next() {
             Some(Bounds::Desktop { area, scale, saved }) => {
                 fit_desktop(&mut settings, area, scale, saved)
@@ -46,19 +49,29 @@ pub(super) fn open(
             Some(Bounds::Monitor(monitor)) => {
                 // Wayland exposes the output size. Leave space for decorations and
                 // panels, and let the compositor apply any tighter bounds.
-                fit_size(
-                    &mut settings,
-                    Size::new(
-                        (monitor.width - 16.0).max(1.0),
-                        (monitor.height - 48.0).max(1.0),
-                    ),
+                let available = Size::new(
+                    (monitor.width - 16.0).max(1.0),
+                    (monitor.height - 48.0).max(1.0),
                 );
+                #[cfg(target_os = "linux")]
+                {
+                    maximize_on_wayland =
+                        fit_fresh_settings && settings.size.height > available.height;
+                }
+                fit_size(&mut settings, available);
                 saved
             }
             None => saved,
         };
         #[cfg(target_os = "linux")]
-        let opened = open_linux(reference, id, settings, opening.clone(), owner);
+        let opened = open_linux(
+            reference,
+            id,
+            settings,
+            maximize_on_wayland,
+            opening.clone(),
+            owner,
+        );
         #[cfg(target_os = "windows")]
         let opened = open_native(id, settings, None);
         opened.then(move |id| {
@@ -75,6 +88,7 @@ fn open_linux(
     reference: window::Id,
     id: window::Id,
     settings: window::Settings,
+    maximize_on_wayland: bool,
     opening: Option<Opening>,
     owner: Option<Owner>,
 ) -> Task<window::Id> {
@@ -102,6 +116,9 @@ fn open_linux(
                 None
             }
             Some(Backend::Wayland) => {
+                // Let the compositor place an oversized fresh Settings dialog inside
+                // its work area so the fixed footer is visible on the first frame.
+                settings.maximized |= maximize_on_wayland;
                 if let Some(opening) = &opening {
                     opening.constrain(&mut settings);
                 }

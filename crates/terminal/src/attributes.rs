@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 /// A terminal color supplied by the application or selected by the program.
@@ -28,6 +29,29 @@ pub struct Style {
 }
 
 impl Style {
+    pub(crate) fn sgr_status(self) -> String {
+        let mut status = String::from("0");
+        // Use the XTerm order and include the reset so replay clears absent attributes.
+        for (enabled, parameter) in [
+            (self.bold, 1),
+            (self.underline, 4),
+            (self.blink, 5),
+            (self.inverse, 7),
+            (self.hidden, 8),
+            (self.dim, 2),
+            (self.italic, 3),
+            (self.strikethrough, 9),
+        ] {
+            if enabled {
+                write!(status, ";{parameter}").unwrap();
+            }
+        }
+        append_sgr_color(&mut status, self.foreground, 30);
+        append_sgr_color(&mut status, self.background, 40);
+        status.push('m');
+        status
+    }
+
     pub(crate) fn erase(self) -> Self {
         Self {
             background: if self.inverse {
@@ -39,12 +63,23 @@ impl Style {
         }
     }
 
-    pub(crate) fn apply_sgr(&mut self, params: &vte::Params, colors: bool) {
+    pub(crate) fn apply_sgr(&mut self, params: &vte::Params, numeric_fields: u32, colors: bool) {
         if params.is_empty() {
             *self = Self::default();
             return;
         }
-        let mut params = params.iter();
+        let mut fields = params.iter().enumerate().peekable();
+        let mut params = std::iter::from_fn(|| {
+            while let Some((index, param)) = fields.next() {
+                // Keep subparameter groups and the implicit zero at the end of SGR.
+                // The reference skips empty semicolon fields before later numbers.
+                if param.len() > 1 || numeric_fields & (1 << index) != 0 || fields.peek().is_none()
+                {
+                    return Some(param);
+                }
+            }
+            None
+        });
         while let Some(param) = params.next() {
             match param[0] {
                 0 => *self = Self::default(),
@@ -90,7 +125,22 @@ impl Style {
     }
 }
 
-fn extended_color(param: &[u16], remaining: &mut vte::ParamsIter<'_>) -> Option<Color> {
+fn append_sgr_color(status: &mut String, color: Color, basic: u8) {
+    match color {
+        Color::Default => {}
+        Color::Indexed(index @ 0..=7) => write!(status, ";{}", basic + index).unwrap(),
+        Color::Indexed(index @ 8..=15) => write!(status, ";{}", basic + 60 + (index - 8)).unwrap(),
+        Color::Indexed(index) => write!(status, ";{}:5:{index}", basic + 8).unwrap(),
+        Color::Rgb(red, green, blue) => {
+            write!(status, ";{}:2::{red}:{green}:{blue}", basic + 8).unwrap();
+        }
+    }
+}
+
+fn extended_color<'a>(
+    param: &[u16],
+    remaining: &mut impl Iterator<Item = &'a [u16]>,
+) -> Option<Color> {
     match param {
         [_, 5, index] => Some(Color::Indexed(u8::try_from(*index).ok()?)),
         [_, 2, red, green, blue] | [_, 2, _, red, green, blue] => rgb(*red, *green, *blue),

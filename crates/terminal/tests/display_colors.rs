@@ -123,6 +123,29 @@ fn sgr_color_filter_keeps_other_parameters_and_does_not_rewrite_old_cells() {
 }
 
 #[test]
+fn sparse_sgr_keeps_numeric_colors_and_colon_subparameters() {
+    use kortty_terminal::Color;
+
+    let input = b"\x1b[7mA\x1b[;;38;2;;12;34;;56;48:5:123;4mB\x1b[;4:0;;39mC";
+    for chunk_size in [1, 7, input.len()] {
+        let mut terminal = Terminal::new(12, 2);
+        for chunk in input.chunks(chunk_size) {
+            terminal.advance(chunk);
+        }
+        let screen = terminal.snapshot();
+        let row = screen.row(0).unwrap();
+        assert_eq!(row[1].text, "B");
+        assert_eq!(row[1].style.foreground, Color::Rgb(12, 34, 56));
+        assert_eq!(row[1].style.background, Color::Indexed(123));
+        assert!(row[1].style.inverse && row[1].style.underline);
+        assert_eq!(row[2].text, "C");
+        assert_eq!(row[2].style.foreground, Color::Default);
+        assert_eq!(row[2].style.background, Color::Indexed(123));
+        assert!(row[2].style.inverse && !row[2].style.underline);
+    }
+}
+
+#[test]
 fn cursor_blink_preference_gates_host_requests_without_changing_shape() {
     use kortty_terminal::CursorShape;
 

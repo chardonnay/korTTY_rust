@@ -13,15 +13,52 @@ use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
 use crate::workspace::native_popup;
 
 const COLUMNS: usize = 12;
-const TINTS: [u8; 5] = [224, 176, 128, 72, 0];
-const SHADES: [u8; 4] = [56, 112, 168, 208];
 const PRESETS: [u32; COLUMNS] = [
     0x00FFFF, 0x008080, 0x0000FF, 0x000080, 0xFF00FF, 0x800080, 0xFF0000, 0x800000, 0xFFFF00,
     0x808000, 0x008000, 0x00FF00,
 ];
-const HUES: [u32; COLUMNS] = [
-    0x808080, 0xFF0000, 0xFF8000, 0xFFFF00, 0x80FF00, 0x00FF00, 0x00FF80, 0x00FFFF, 0x0080FF,
-    0x0000FF, 0x8000FF, 0xFF00FF,
+// The JavaFX 21.0.12 ColorPicker grid used by korTTY v2.26.0, in display order.
+const COLOR_GRID: [[u32; COLUMNS]; 10] = [
+    [
+        0xFFFFFF, 0xF2F2F2, 0xE6E6E6, 0xCCCCCC, 0xB3B3B3, 0x999999, 0x808080, 0x666666, 0x4D4D4D,
+        0x333333, 0x1A1A1A, 0x000000,
+    ],
+    [
+        0x003333, 0x001A80, 0x1A0068, 0x330033, 0x4D001A, 0x990000, 0x993300, 0x994D00, 0x996600,
+        0x999900, 0x666600, 0x003300,
+    ],
+    [
+        0x1A4D4D, 0x1A3399, 0x331A80, 0x4D1A4D, 0x661A33, 0xB31A1A, 0xB34D1A, 0xB3661A, 0xB3801A,
+        0xB3B31A, 0x80801A, 0x1A4D1A,
+    ],
+    [
+        0x336666, 0x334DB3, 0x4D3399, 0x663366, 0x80334D, 0xCC3333, 0xCC6633, 0xCC8033, 0xCC9933,
+        0xCCCC33, 0x999933, 0x336633,
+    ],
+    [
+        0x4D8080, 0x4D66CC, 0x664DB3, 0x804D80, 0x994D66, 0xE64D4D, 0xE6804D, 0xE6994D, 0xE6B34D,
+        0xE6E64D, 0xB3B34D, 0x4D804D,
+    ],
+    [
+        0x669999, 0x6680E6, 0x8066CC, 0x996699, 0xB36680, 0xFF6666, 0xFF9966, 0xFFB366, 0xFFCC66,
+        0xFFFF4D, 0xCCCC66, 0x669966,
+    ],
+    [
+        0x80B3B3, 0x8099FF, 0x9980E6, 0xB380B3, 0xCC8099, 0xFF8080, 0xFF9980, 0xFFCC80, 0xFFE666,
+        0xFFFF66, 0xE6E680, 0x80B380,
+    ],
+    [
+        0x99CCCC, 0x99B3FF, 0xB399FF, 0xCC99CC, 0xE699B3, 0xFF9999, 0xFFB380, 0xFFCC99, 0xFFE680,
+        0xFFFF80, 0xE6E699, 0x99CC99,
+    ],
+    [
+        0xB3E6E6, 0xB3CCFF, 0xCCB3FF, 0xE6B3E6, 0xE6B3CC, 0xFFB3B3, 0xFFB399, 0xFFE6B3, 0xFFE699,
+        0xFFFF99, 0xE6E6B3, 0xB3E6B3,
+    ],
+    [
+        0xCCFFFF, 0xCCE6FF, 0xE6CCFF, 0xFFCCFF, 0xFFCCE6, 0xFFCCCC, 0xFFCCB3, 0xFFE6CC, 0xFFFFB3,
+        0xFFFFCC, 0xE6E6CC, 0xCCFFCC,
+    ],
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -224,7 +261,7 @@ struct Draft {
 impl Draft {
     fn new(target: Target, current: Option<Rgb>, saved_count: usize) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1 << 46);
-        let count = 3 + COLUMNS * (1 + TINTS.len() + SHADES.len()) + saved_count;
+        let count = 3 + PRESETS.len() + COLOR_GRID.len() * COLUMNS + saved_count;
         Self {
             target,
             current,
@@ -454,10 +491,8 @@ impl Picker {
             child
         };
         let presets = row(PRESETS.map(Rgb::from_hex).map(&mut swatch)).spacing(2);
-        let tints = TINTS
-            .map(|value| row(HUES.map(|hue| mix(hue, 255, value)).map(&mut swatch)).spacing(2));
-        let shades =
-            SHADES.map(|value| row(HUES.map(|hue| mix(hue, 0, value)).map(&mut swatch)).spacing(2));
+        let colors =
+            COLOR_GRID.map(|colors| row(colors.map(Rgb::from_hex).map(&mut swatch)).spacing(2));
         let saved = &self.saved[draft.target.index()];
         let saved = (!saved.is_empty()).then(|| {
             column![
@@ -478,7 +513,7 @@ impl Picker {
             text("Standard colors").size(12),
             presets,
             rule::horizontal(1),
-            column(tints.into_iter().chain(shades).map(Element::from)).spacing(2),
+            column(colors.map(Element::from)).spacing(2),
             saved,
             rule::horizontal(1),
             row![
@@ -600,13 +635,6 @@ fn swatch_with_state<'a>(color: Rgb, enabled: bool) -> container::Container<'a, 
                         .color(Color::from_rgb8(100, 100, 100)),
                 )
         })
-}
-
-fn mix(hue: u32, target: u8, amount: u8) -> Rgb {
-    let amount = u16::from(amount);
-    Rgb::from_bytes(Rgb::from_hex(hue).bytes().map(|channel| {
-        ((u16::from(channel) * (255 - amount) + u16::from(target) * amount) / 255) as u8
-    }))
 }
 
 #[cfg(test)]

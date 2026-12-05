@@ -19,6 +19,26 @@ fn row(snapshot: &ScreenSnapshot, index: u16) -> String {
 }
 
 #[test]
+fn xterm_reverse_wrap_edits_the_previous_soft_wrapped_row() {
+    let mut terminal = Terminal::with_profile(5, 3, TerminalProfile::Xterm);
+    terminal.advance(b"\x1b[?45hABCDEF\x08\x08X");
+    let screen = terminal.snapshot();
+    assert_eq!(row(&screen, 0), "ABCDX");
+    assert_eq!(row(&screen, 1), "F    ");
+
+    terminal.advance(b"\x1b[1;1H\x1b[65535D");
+    let screen = terminal.snapshot();
+    assert_eq!((screen.cursor.row, screen.cursor.column), (0, 0));
+    assert_eq!(screen.scrollback_lines, 0);
+
+    let mut vt = Terminal::with_profile(5, 3, TerminalProfile::Vt420);
+    vt.advance(b"\x1b[?45hABCDEF\x08\x08\x1b[?45$p");
+    assert_eq!(vt.take_responses(), b"\x1b[?45;0$y");
+    let screen = vt.snapshot();
+    assert_eq!((screen.cursor.row, screen.cursor.column), (1, 0));
+}
+
+#[test]
 fn split_utf8_and_escape_sequences_keep_state_across_reads() {
     let mut terminal = Terminal::new(8, 2);
     let data = "\x1b[1;38;2;12;34;56;48:5:201m界a\u{301}\x1b[0m!".as_bytes();
@@ -994,12 +1014,14 @@ fn dec_cursor_restore_accepts_eight_bit_single_shifts() {
 }
 
 #[test]
-fn vt220_selective_erase_preserves_protected_characters() {
-    let mut terminal = Terminal::with_profile(8, 3, TerminalProfile::Vt220);
-    terminal.advance(b"AA\x1b[1\"qXX\x1b[0m\x1b[0\"qBB\x1b[?2K");
-    assert_eq!(row(&terminal.snapshot(), 0), "  XX    ");
-    terminal.advance(b"\x1b[2K");
-    assert_eq!(row(&terminal.snapshot(), 0), "        ");
+fn vt220_and_xterm_selective_erase_preserves_protected_characters() {
+    for profile in [TerminalProfile::Vt220, TerminalProfile::Xterm] {
+        let mut terminal = Terminal::with_profile(8, 3, profile);
+        terminal.advance(b"AA\x1b[1\"qXX\x1b[0m\x1b[0\"qBB\x1b[?2K");
+        assert_eq!(row(&terminal.snapshot(), 0), "  XX    ", "{profile:?}");
+        terminal.advance(b"\x1b[2K");
+        assert_eq!(row(&terminal.snapshot(), 0), "        ", "{profile:?}");
+    }
 }
 
 #[test]
@@ -1045,6 +1067,14 @@ fn ansi_horizontal_tabs_match_the_pinned_reference() {
     check_ansi_cursor_capture(
         include_bytes!("fixtures/sithtermfx/dec-tabs.bin"),
         include_str!("fixtures/sithtermfx/dec-tabs.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_tab_clear_uses_the_first_numeric_mode() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/dec-tab-clear-parameters.bin"),
+        include_str!("fixtures/sithtermfx/dec-tab-clear-parameters.expected.txt"),
     );
 }
 
@@ -1332,6 +1362,30 @@ fn ansi_column_address_and_line_steps_reapply_the_origin() {
     check_ansi_cursor_capture(
         include_bytes!("fixtures/sithtermfx/dec-absolute-column.bin"),
         include_str!("fixtures/sithtermfx/dec-absolute-column.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_cursor_addressing_skips_empty_fields() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/dec-cursor-position-parameters.bin"),
+        include_str!("fixtures/sithtermfx/dec-cursor-position-parameters.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_scrolling_margins_skip_empty_fields() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/dec-scroll-region-parameters.bin"),
+        include_str!("fixtures/sithtermfx/dec-scroll-region-parameters.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_graphic_rendition_skips_interior_empty_fields() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/ansi-sgr-empty-parameters.bin"),
+        include_str!("fixtures/sithtermfx/ansi-sgr-empty-parameters.expected.txt"),
     );
 }
 

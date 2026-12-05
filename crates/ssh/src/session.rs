@@ -2024,6 +2024,7 @@ struct Wire {
     transport: WireTransport,
     poll: Poll,
     events: Events,
+    tcp_write_interest: bool,
     runner: Runner<'static, Client>,
     incoming: [u8; CHUNK_BYTES],
     unread: Range<usize>,
@@ -2039,11 +2040,8 @@ impl Wire {
         socket.set_nodelay(true)?;
         let mut socket = mio::net::TcpStream::from_std(socket);
         let poll = Poll::new()?;
-        poll.registry().register(
-            &mut socket,
-            TRANSPORT,
-            Interest::READABLE | Interest::WRITABLE,
-        )?;
+        poll.registry()
+            .register(&mut socket, TRANSPORT, Interest::READABLE)?;
         let wake = Arc::new(Waker::new(poll.registry(), CONTROL)?);
         Ok((Self::with_transport(WireTransport::Tcp(socket), poll), wake))
     }
@@ -2097,6 +2095,7 @@ impl Wire {
             transport,
             poll,
             events: Events::with_capacity(8),
+            tcp_write_interest: false,
             runner: Runner::new_owned(),
             incoming: [0; CHUNK_BYTES],
             unread: 0..0,
@@ -2422,11 +2421,46 @@ impl Wire {
     }
 
     fn wait(&mut self, timeout: Option<Duration>) -> io::Result<()> {
+        if let WireTransport::Tcp(socket) = &mut self.transport {
+            // Mio re-arms every registered Windows socket interest when a read
+            // returns WouldBlock. An idle, writable socket would wake us again.
+            let pending = self.runner.is_output_pending();
+            if pending != self.tcp_write_interest {
+                let interest = if pending {
+                    Interest::READABLE | Interest::WRITABLE
+                } else {
+                    Interest::READABLE
+                };
+                self.poll
+                    .registry()
+                    .reregister(socket, TRANSPORT, interest)?;
+                self.tcp_write_interest = pending;
+            }
+        }
         match self.poll.poll(&mut self.events, timeout) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(()),
             result => result,
         }
     }
+}
+
+#[test]
+fn idle_tcp_wire_waits_for_incoming_data() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    let (mut wire, _wake) = Wire::new(socket).unwrap();
+    let mut buffer = [0];
+    let result = wire.transport.read(&mut buffer);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    wire.wait(Some(Duration::from_millis(40))).unwrap();
+    assert!(wire.events.is_empty());
+
+    peer.write_all(b"x").unwrap();
+    wire.wait(Some(Duration::from_secs(2))).unwrap();
+    assert!(wire.events.iter().any(|event| event.is_readable()));
+    assert_eq!(wire.transport.read(&mut buffer).unwrap(), 1);
+    assert_eq!(&buffer, b"x");
 }
 
 fn open_direct_channel(

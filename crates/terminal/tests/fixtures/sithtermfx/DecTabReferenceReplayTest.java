@@ -1,6 +1,7 @@
 package com.sithtermfx.core.emulator;
 
 import com.sithtermfx.core.ArrayTerminalDataStream;
+import com.sithtermfx.core.CursorShape;
 import com.sithtermfx.core.RequestOrigin;
 import com.sithtermfx.core.Terminal;
 import com.sithtermfx.core.TextStyle;
@@ -30,6 +31,55 @@ class DecTabReferenceReplayTest {
             EmulationType.XTERM, EmulationType.VT100, EmulationType.VT102,
             EmulationType.VT220, EmulationType.VT320, EmulationType.VT420, EmulationType.VT520,
             EmulationType.SUN_CDE, EmulationType.SCOANSI, EmulationType.CTERM);
+
+    @Test
+    void cursorStyleUsesTheFirstNumericParameter() throws IOException {
+        record StyleRequest(String request, CursorShape shape) {}
+        var requests = List.of(
+                new StyleRequest("", CursorShape.BLINK_BLOCK),
+                new StyleRequest("0", CursorShape.BLINK_BLOCK),
+                new StyleRequest("1", CursorShape.BLINK_BLOCK),
+                new StyleRequest("2", CursorShape.STEADY_BLOCK),
+                new StyleRequest("3", CursorShape.BLINK_UNDERLINE),
+                new StyleRequest("4", CursorShape.STEADY_UNDERLINE),
+                new StyleRequest("5", CursorShape.BLINK_VERTICAL_BAR),
+                new StyleRequest(";6", CursorShape.STEADY_VERTICAL_BAR),
+                new StyleRequest("0;6", CursorShape.BLINK_BLOCK),
+                new StyleRequest("4;6", CursorShape.STEADY_UNDERLINE),
+                new StyleRequest(";99", CursorShape.STEADY_UNDERLINE),
+                new StyleRequest("7", CursorShape.STEADY_UNDERLINE));
+        for (var profile : PROFILES) {
+            var styles = new StyleState();
+            var buffer = new TerminalTextBuffer(12, 4, styles);
+            var terminal = new BackBufferTerminal(buffer, styles) {
+                CursorShape observedShape;
+
+                @Override
+                public void cursorShape(CursorShape shape) {
+                    observedShape = shape;
+                }
+            };
+            for (var request : requests) {
+                replay(profile, terminal, "\033[2;1HABCDEFGH\033[2;4H\033[" + request.request() + " q");
+                var context = profile + " cursor style " + request.request();
+                assertEquals(request.shape(), terminal.observedShape, context);
+                // The pinned parser displays the space intermediate before stepping back.
+                assertEquals(' ', buffer.getCharAt(3, 1), context);
+                assertEquals(4, terminal.getCursorX(), context);
+            }
+        }
+    }
+
+    @Test
+    void backspaceAtTheLeftEdgeCrossesTheHardRowWithOrWithoutMode45() throws IOException {
+        for (var profile : PROFILES) {
+            for (var mode : List.of("", "\033[?45h", "\033[?45l")) {
+                var session = new TestSession(12, 5);
+                replay(profile, session.getTerminal(), mode + "first\r\n\b");
+                session.assertCursorPosition(12, 1);
+            }
+        }
+    }
 
     @Test
     void backarrowModeLeavesTheJavaBindingAtDelete() throws IOException {
@@ -95,6 +145,54 @@ class DecTabReferenceReplayTest {
                 assertEquals(expected, buffer.getScreenLines().lines().map(String::stripTrailing).toList(),
                         profile.name());
                 session.assertCursorPosition(4, 3 - moved);
+            }
+        }
+    }
+
+    @Test
+    void heightResizePreservesTheAnsiRightMarginCursor() throws IOException {
+        for (var profile : PROFILES) {
+            for (var page : List.of("", "\033[?1049h")) {
+                for (boolean wrap : List.of(true, false)) {
+                    for (int height : List.of(3, 5)) {
+                        var session = new TestSession(10, 4);
+                        var terminal = session.getTerminal();
+                        replay(profile, session, page + (wrap ? "\033[?7h" : "\033[?7l") + "0123456789");
+                        terminal.resize(new TermSize(10, height), RequestOrigin.User);
+                        replay(profile, session, "\033[6n!\033[6n");
+                        assertEquals("\033[1;11R" + (wrap ? "\033[2;2R" : "\033[1;2R"),
+                                terminal.getOutputAndClear().toString(), profile.name());
+                        var screen = session.getTerminalTextBuffer();
+                        assertEquals(wrap ? '0' : '!', screen.getCharAt(0, 0), profile.name());
+                        assertEquals('9', screen.getCharAt(9, 0), profile.name());
+                        if (wrap) {
+                            assertEquals('!', screen.getCharAt(0, 1), profile.name());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void widthResizeTracksTheAnsiRightMarginCursorThroughReflow() throws IOException {
+        for (var profile : PROFILES) {
+            for (int[] widths : List.of(new int[] {10, 5}, new int[] {5, 10}, new int[] {10, 12})) {
+                var session = new TestSession(widths[0], 4);
+                replay(profile, session, "0123456789");
+                var terminal = session.getTerminal();
+                int columns = widths[1];
+                terminal.resize(new TermSize(columns, 4), RequestOrigin.User);
+                replay(profile, session, "\033[6n!\033[6n");
+                int row = 10 / columns + 1;
+                int column = 10 % columns + 1;
+                assertEquals("\033[" + row + ";" + column + "R\033[" + row + ";" + (column + 1) + "R",
+                        terminal.getOutputAndClear().toString(), profile.name());
+                var screen = session.getTerminalTextBuffer();
+                for (int digit = 0; digit < 10; digit++) {
+                    assertEquals('0' + digit, screen.getCharAt(digit % columns, digit / columns), profile.name());
+                }
+                assertEquals('!', screen.getCharAt(column - 1, row - 1), profile.name());
             }
         }
     }
@@ -311,6 +409,11 @@ class DecTabReferenceReplayTest {
     }
 
     @Test
+    void tabClearUsesTheFirstNumericMode() throws IOException {
+        check("dec-tab-clear-parameters");
+    }
+
+    @Test
     void csiTabMovementPreservesPositionAndPendingWrap() throws IOException {
         check("dec-csi-tab-movement");
     }
@@ -423,6 +526,21 @@ class DecTabReferenceReplayTest {
     @Test
     void columnAddressAndLineStepsReapplyTheOrigin() throws IOException {
         check("dec-absolute-column");
+    }
+
+    @Test
+    void cursorAddressingSkipsEmptyFields() throws IOException {
+        check("dec-cursor-position-parameters");
+    }
+
+    @Test
+    void scrollingMarginsSkipEmptyFields() throws IOException {
+        check("dec-scroll-region-parameters");
+    }
+
+    @Test
+    void graphicRenditionSkipsInteriorEmptyFields() throws IOException {
+        check("ansi-sgr-empty-parameters");
     }
 
     @Test

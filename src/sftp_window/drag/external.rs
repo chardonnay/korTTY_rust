@@ -402,6 +402,14 @@ impl<M, Selection: Clone + 'static> Widget<M, Theme, Renderer> for Grip<'_, M, S
         tree::State::new(Press::<Selection>(None))
     }
 
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.child]);
+    }
+
     fn size(&self) -> Size<Length> {
         self.child.as_widget().size()
     }
@@ -412,7 +420,9 @@ impl<M, Selection: Clone + 'static> Widget<M, Theme, Renderer> for Grip<'_, M, S
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.child.as_widget_mut().layout(tree, renderer, limits)
+        self.child
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn update(
@@ -485,8 +495,48 @@ impl<M, Selection: Clone + 'static> Widget<M, Theme, Renderer> for Grip<'_, M, S
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.child
-            .as_widget()
-            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.child.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::widget::{container, text};
+
+    #[test]
+    fn file_drag_grip_layout_keeps_gesture_and_label_state_separate() {
+        let label = |value| container(text(value)).into();
+        let mut grip = file_drag_grip(label("Drag selection to desktop"), (), |_| None, |(), _| ());
+        let mut tree = Tree::new(&grip);
+        let renderer = Renderer::new(iced::Font::DEFAULT, 13.0.into());
+        let limits = layout::Limits::new(Size::ZERO, Size::new(300.0, 100.0));
+
+        assert!(
+            grip.as_widget_mut()
+                .layout(&mut tree, &renderer, &limits)
+                .size()
+                .width
+                > 0.0
+        );
+
+        let mut updated = file_drag_grip(label("Drag another selection"), (), |_| None, |(), _| ());
+        tree.diff(&updated);
+        assert!(
+            updated
+                .as_widget_mut()
+                .layout(&mut tree, &renderer, &limits)
+                .size()
+                .width
+                > 0.0
+        );
     }
 }

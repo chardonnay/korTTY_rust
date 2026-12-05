@@ -1,0 +1,14 @@
+cursor=12,4
+reply=1b5b313b3136521b5b323b3132521b5b333b3132521b5b343b34521b5b353b313252
+screen:
+               A
+           B
+           C
+   D
+           E
+attributes:
+UUUUUUUUUUUUUUUU
+UUUUUUUUUUUU....
+UUUUUUUUUUUU....
+UUUU............
+UUUUUUUUUUUU....

@@ -322,7 +322,6 @@ where
                                 #[cfg(all(target_os = "linux", feature = "wayland"))]
                                 let fixed_opening_size = visible
                                     && settings.decorations
-                                    && settings.resizable
                                     && !settings.maximized
                                     && !settings.fullscreen
                                     && settings.min_size == Some(settings.size)

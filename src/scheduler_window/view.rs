@@ -1947,8 +1947,15 @@ impl SchedulerView {
             }
         });
         let tools = column![
+            self.journal_retention_view(runtime),
             self.journal_search_view(),
-            self.journal_retention_view(runtime)
+            self.journal_retention_java
+                .view(
+                    runtime.journal_retention_days,
+                    self.confirm.is_none() && !runtime.draining,
+                    &self.layout.scope,
+                )
+                .map(Message::JournalRetentionJava),
         ]
         .spacing(6);
         let panel = |content: Element<'a, Message>, id: &Id, limit| {
@@ -2143,7 +2150,7 @@ impl SchedulerView {
                 input,
                 edit,
             ),
-            text("days (0 disables age-based deletion)"),
+            text("days (0 = never)"),
             Control::ApplyRetention.button(
                 &self.layout,
                 "Apply journal retention",
@@ -2165,17 +2172,7 @@ impl SchedulerView {
         if let Some(error) = &runtime.journal_retention_error {
             contents = contents.push(polite_status(JOURNAL_RETENTION_ERROR, error));
         }
-        contents
-            .push(
-                self.journal_retention_java
-                    .view(
-                        runtime.journal_retention_days,
-                        self.confirm.is_none() && !runtime.draining,
-                        &self.layout.scope,
-                    )
-                    .map(Message::JournalRetentionJava),
-            )
-            .into()
+        contents.into()
     }
 
     fn journal_search_view(&self) -> Element<'_, Message> {

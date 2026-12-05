@@ -1103,7 +1103,7 @@ impl Screen {
         columns: usize,
         rows: usize,
         preserve_content: bool,
-        restore_history: bool,
+        keep_right_margin_cursor: bool,
     ) {
         let old_columns = self.lines[0].cells.len();
         let old_rows = self.lines.len();
@@ -1112,6 +1112,10 @@ impl Screen {
         }
         self.output_epoch = crate::output::next_epoch();
         self.prompt_epoch = self.prompt_epoch.wrapping_add(1);
+        // A height-only ANSI resize preserves the virtual right column of a retained row.
+        let at_right_margin =
+            keep_right_margin_cursor && self.wrap_pending && self.cursor.column + 1 == old_columns;
+        let mut pending = at_right_margin && columns == old_columns;
 
         // Collapse the blank suffix first, then scroll older rows into history.
         if preserve_content && columns == old_columns && rows < old_rows {
@@ -1129,6 +1133,7 @@ impl Screen {
                 let line = self.lines.pop_front().expect("row displaced by resize");
                 self.push_history(line);
             }
+            pending &= self.cursor.row >= moved;
             self.cursor.row = self.cursor.row.saturating_sub(moved);
         }
 
@@ -1160,6 +1165,7 @@ impl Screen {
                 columns,
                 first_visible,
                 cursor,
+                at_right_margin,
                 &mut output,
                 mapping.as_mut(),
             );
@@ -1168,7 +1174,6 @@ impl Screen {
                 row: cursor.row.saturating_sub(visible_start),
                 column: cursor.column,
             };
-            self.wrap_pending = cursor.pending;
             if let Some(mapping) = mapping {
                 self.scrollback.reflow(&mapping);
             }
@@ -1180,29 +1185,11 @@ impl Screen {
             }
             self.cursor.row -= 1;
         }
-        if restore_history && columns == old_columns {
-            while rows > self.lines.len() {
-                let Some(line) = self.history.pop_back_if(|line| !line.archived) else {
-                    break;
-                };
-                self.history_bytes -= line.bytes;
-                if line.has_prompt() {
-                    self.history_prompt_rows.pop_back();
-                }
-                if line.has_timestamp() {
-                    self.history_timestamp_rows.pop_back();
-                }
-                if has_annotation(&line.marks) {
-                    self.history_annotation_rows.pop_back();
-                }
-                self.lines.push_front(line.into_line());
-                self.cursor.row += 1;
-            }
-        }
+        // As in SithTermFX, height growth appends blank rows and keeps scrollback in place.
         self.lines.truncate(rows);
         self.lines
             .resize_with(rows, || Line::blank(columns, Style::default()));
-        self.wrap_pending = false;
+        self.wrap_pending = pending;
     }
 }
 
@@ -1299,6 +1286,7 @@ fn reflow(
     columns: usize,
     first_visible: usize,
     original_cursor: ReflowCursor,
+    track_right_margin: bool,
     output: &mut ReflowOutput<'_>,
     mut mapping: Option<&mut ReflowMap>,
 ) {
@@ -1438,10 +1426,15 @@ fn reflow(
             }
         }
         if row == original_cursor.row && original_cursor.pending {
+            let next_row = track_right_margin && next_column == columns;
             output.cursor = Some(ReflowCursor {
-                row: output.next_row,
-                column: next_column.min(columns - 1),
-                pending: next_column == columns,
+                row: output.next_row + usize::from(next_row),
+                column: if next_row {
+                    0
+                } else {
+                    next_column.min(columns - 1)
+                },
+                pending: false,
             });
         }
         if line.wrap_length.is_none() {

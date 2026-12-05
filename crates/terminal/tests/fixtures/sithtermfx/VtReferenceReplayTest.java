@@ -30,6 +30,32 @@ class VtReferenceReplayTest {
             EmulationType.SCOANSI, EmulationType.CTERM);
 
     @Test
+    void windowTitleStackSkipsEmptyFields() throws IOException {
+        var steps = List.of(
+                Map.entry("\033]2;outer\007\033[;22;;2t", "outer"),
+                Map.entry("\033]2;middle\007\033[22;;0t", "middle"),
+                Map.entry("\033]2;inner\007\033[23;;1t", "inner"),
+                Map.entry("\033[;;23;;0t", "middle"),
+                Map.entry("\033[23t", "middle"),
+                Map.entry("\033[23;;t", "outer"),
+                Map.entry("\033]2;last\007\033[22;;t\033]2;changed\007", "changed"),
+                Map.entry("\033[23;;2t", "last"),
+                Map.entry("\033[23;0t", "last"));
+        for (var profile : ANSI_PROFILES) {
+            var session = new TestSession(40, 5);
+            for (var step : steps) {
+                var emulator = EmulatorFactory.createEmulator(profile,
+                        new ArrayTerminalDataStream(step.getKey().toCharArray()), session.getTerminal());
+                while (emulator.hasNext()) {
+                    emulator.next();
+                }
+                assertEquals(step.getValue(), session.getDisplay().getWindowTitle(),
+                        profile.name() + " input " + step.getKey().replace("\033", "ESC"));
+            }
+        }
+    }
+
+    @Test
     void screenAndMidnightCommanderCaptures() throws IOException {
         for (int number = 1; number <= 15; number++) {
             replay("vttest/Test2_Screen/" + number, number == 3 || number == 5 ? 132 : 80);
@@ -369,6 +395,12 @@ class VtReferenceReplayTest {
     }
 
     @Test
+    void eraseCommandsUseTheFirstNumericMode() throws IOException {
+        checkScreenAndHistory("dec-erase-parameters");
+        checkScreenAndHistory("dec-erase-saved-lines-parameters");
+    }
+
+    @Test
     void terminalResetsKeepSavedCursorAndTabStops() throws IOException {
         checkScreenAndHistory("dec-soft-reset-state");
         checkScreenAndHistory("dec-hard-reset-state");
@@ -427,6 +459,24 @@ class VtReferenceReplayTest {
         var snapshot = Files.readString(expected).replace("\r\n", "\n");
         for (var profile : ANSI_PROFILES) {
             assertEquals(snapshot, captureAlternatePages(profile, steps), profile.name());
+        }
+    }
+
+    @Test
+    void ansiSettingQueriesHaveNoSithTermFxReply() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "xterm-status-strings.tsv");
+        for (var profile : ANSI_PROFILES) {
+            for (var row : Files.readAllLines(fixture)) {
+                var fields = row.split("\t", 3);
+                var input = new String(HexFormat.of().parseHex(fields[1]), StandardCharsets.US_ASCII);
+                var terminal = new TestSession(12, 5).getTerminal();
+                var emulator = EmulatorFactory.createEmulator(profile,
+                        new ArrayTerminalDataStream(input.toCharArray()), terminal);
+                while (emulator.hasNext()) {
+                    emulator.next();
+                }
+                assertEquals("", terminal.getOutputAndClear(), profile + " " + fields[0]);
+            }
         }
     }
 
