@@ -147,6 +147,31 @@ impl AnalysisDiagram {
             .map_err(|error| error.to_string())
     }
 
+    pub(crate) fn pdf_png(&self) -> Result<Vec<u8>, String> {
+        use resvg::usvg::fontdb::Database;
+        use std::sync::{Arc, OnceLock};
+        static FONTS: OnceLock<Arc<Database>> = OnceLock::new();
+        let fonts = FONTS.get_or_init(|| {
+            let mut db = Database::new();
+            for bytes in [
+                include_bytes!("../session_journal/export/pdf/fonts/NotoSans-Regular.ttf")
+                    .as_slice(),
+                include_bytes!("../session_journal/export/pdf/fonts/NotoSansSymbols2-Regular.ttf")
+                    .as_slice(),
+                include_bytes!("../session_journal/export/pdf/fonts/NotoEmoji-Variable.ttf")
+                    .as_slice(),
+            ] {
+                db.load_font_data(bytes.to_vec());
+            }
+            // The installed fonts supply glyphs outside the bundled report faces.
+            db.load_system_fonts();
+            Arc::new(db)
+        });
+        self.report_diagram()?
+            .print_png(Arc::clone(fonts))
+            .map_err(|error| error.to_string())
+    }
+
     pub(crate) fn validate(&self, line_count: usize) -> Result<(), String> {
         self.restore(line_count).map(|_| ())
     }

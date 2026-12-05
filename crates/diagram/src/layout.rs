@@ -340,6 +340,10 @@ impl Diagram {
     /// Lays out the diagram in its configured direction. The layout is deterministic
     /// for the same graph and may be computed on a worker thread.
     pub fn layout(&self) -> Scene {
+        self.graph_layout(false)
+    }
+
+    pub(crate) fn graph_layout(&self, print: bool) -> Scene {
         if let Some(sequence) = &self.sequence {
             return sequence.layout(self);
         }
@@ -368,7 +372,17 @@ impl Diagram {
                 NodeLabels::new(node, width)
             })
             .collect();
-        let node_width = 250;
+        let node_width = if print {
+            node_labels
+                .iter()
+                .flat_map(|label| &label.lines)
+                .map(|line| line.chars().count() as i32 * 9 + 32)
+                .max()
+                .unwrap_or(0)
+                .max(152)
+        } else {
+            250
+        };
         let node_height = node_labels
             .iter()
             .zip(self.nodes())
@@ -377,12 +391,12 @@ impl Diagram {
                 if node.shape() == NodeShape::Decision {
                     text_height * 2 + 32
                 } else {
-                    text_height + 32
+                    text_height + if print { 23 } else { 32 }
                 }
             })
             .max()
             .unwrap_or(0)
-            .max(64);
+            .max(if print { 42 } else { 64 });
         let (primary_size, cross_size) = match self.direction() {
             Direction::TopToBottom => (node_height, node_width),
             Direction::LeftToRight => (node_width, node_height),
@@ -406,8 +420,12 @@ impl Diagram {
             .max()
             .unwrap_or_default()
             .saturating_add(24)
-            .max(MIN_RANK_GAP);
-        let (cross_positions, groups, outer) = cross_axis(self, &ranks, cross_size + COLUMN_GAP);
+            .max(if print { 40 } else { MIN_RANK_GAP });
+        let (cross_positions, groups, outer) = cross_axis(
+            self,
+            &ranks,
+            cross_size + if print { 40 } else { COLUMN_GAP },
+        );
         let nodes: Vec<_> = self
             .nodes()
             .iter()
@@ -561,7 +579,7 @@ impl Diagram {
                 });
             }
         }
-        normalize_scene(nodes, edges, decorations)
+        normalize_scene(nodes, edges, decorations, print)
     }
 }
 
@@ -894,8 +912,20 @@ fn normalize_scene(
     mut nodes: Vec<SceneNode>,
     mut edges: Vec<SceneEdge>,
     mut decorations: Vec<Decoration>,
+    print: bool,
 ) -> Scene {
-    let (mut min_x, mut min_y) = (MARGIN, MARGIN);
+    let margin = if print { 8 } else { MARGIN };
+    let start = if print && !nodes.is_empty() {
+        nodes[0].bounds
+    } else {
+        Rect {
+            x: MARGIN,
+            y: MARGIN,
+            width: 0,
+            height: 0,
+        }
+    };
+    let (mut min_x, mut min_y) = (start.x, start.y);
     let (mut max_x, mut max_y) = (MARGIN, MARGIN);
     let mut include = |x, y| {
         min_x = min_x.min(x);
@@ -932,7 +962,7 @@ fn normalize_scene(
             }
         }
     }
-    let (dx, dy) = (MARGIN - min_x, MARGIN - min_y);
+    let (dx, dy) = (margin - min_x, margin - min_y);
     if dx != 0 || dy != 0 {
         for node in &mut nodes {
             node.bounds.x += dx;
@@ -975,8 +1005,8 @@ fn normalize_scene(
         bounds: Rect {
             x: 0,
             y: 0,
-            width: max_x + dx + MARGIN,
-            height: max_y + dy + MARGIN,
+            width: max_x + dx + margin,
+            height: max_y + dy + margin,
         },
         nodes,
         edges,

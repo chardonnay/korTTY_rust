@@ -9,7 +9,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use crate::connection_store::OsBadge;
 use crate::connection_store::custom_os_badges::CustomBadge;
 use crate::session_journal::export::pdf::{
-    Font, Layout as Pdf, MARGIN, Metadata, Orientation, PageBlock, Style, VectorStroke,
+    Font, Layout as Pdf, MARGIN, MUTED, Metadata, Orientation, PageBlock, PageStyle, REPORT_RULE,
+    Style, VectorStroke,
 };
 use crate::session_journal::export_branding::{PdfBranding, brand_input};
 
@@ -26,8 +27,6 @@ const HEADER: f32 = 98.0;
 const BOTTOM: f32 = 62.0;
 const MIN_SCALE: f32 = 0.45;
 const TEXT: [u8; 3] = [0x1f, 0x29, 0x37];
-const MUTED: [u8; 3] = [0x60, 0x6b, 0x7a];
-const RULE: [u8; 3] = [0xe5, 0xe7, 0xeb];
 const JUMP: [u8; 3] = [0xdc, 0x98, 0x25];
 const TUNNEL: [u8; 3] = [0x13, 0xa8, 0xad];
 const TUNNEL_TEXT: [u8; 3] = [0x0e, 0x76, 0x7a];
@@ -38,6 +37,16 @@ pub(crate) fn render(
     title: &str,
     landscape: bool,
     branding: &PdfBranding,
+) -> io::Result<Vec<u8>> {
+    render_at(snapshot, title, landscape, branding, Timestamp::now())
+}
+
+fn render_at(
+    snapshot: &Topology,
+    title: &str,
+    landscape: bool,
+    branding: &PdfBranding,
+    now: Timestamp,
 ) -> io::Result<Vec<u8>> {
     let orientation = if landscape {
         Orientation::Landscape
@@ -54,7 +63,6 @@ pub(crate) fn render(
     } else {
         title.trim()
     };
-    let now = Timestamp::now();
     let local_time = now.to_zoned(TimeZone::system());
     let date = local_time.strftime("%Y-%m-%d %H:%M");
     let count = snapshot.connection_count;
@@ -65,10 +73,9 @@ pub(crate) fn render(
     };
     let subtitle = format!("{} · {count} {noun} · {date}", snapshot.scope);
 
-    let mut pdf = Pdf::with_orientation(&|| false, orientation)?;
+    let mut pdf = Pdf::styled(&|| false, orientation, PageStyle::Report)?;
     let logo = Logo::embed(&mut pdf)?;
     let badges = embed_badges(&mut pdf, &plan.layout.nodes)?;
-    let teamwork = plan.layout.nodes.iter().any(Node::is_shared);
     let tunnels = TunnelList::new(&pdf, &plan, height - BOTTOM);
     let pages = plan.bands.len().max(tunnels.pages.len());
     let left = (content_width - plan.layout.size.width * plan.scale) / 2.0;
@@ -77,7 +84,7 @@ pub(crate) fn render(
             pdf.start_page(orientation)?;
         }
         let mut page = pdf.page_block();
-        header(&mut page, content_width, title, &subtitle, logo, teamwork)?;
+        header(&mut page, content_width, title, &subtitle, logo)?;
         if let Some(&band) = plan.bands.get(index) {
             let frame = MapFrame {
                 left,
@@ -273,7 +280,7 @@ impl Logo {
             .map_err(io::Error::other)?;
         let width = 28.0 * image.width() as f32 / image.height() as f32;
         let image = image
-            .resize(u32::MAX, 120, image::imageops::FilterType::Triangle)
+            .resize(u32::MAX, 240, image::imageops::FilterType::Triangle)
             .into_rgba8();
         Ok(Self {
             image: pdf.embed_rgba(&image)?,
@@ -288,7 +295,6 @@ fn header(
     title: &str,
     subtitle: &str,
     logo: Logo,
-    teamwork: bool,
 ) -> io::Result<()> {
     page.image(logo.image, [0.0, 28.0, logo.width, 28.0])?;
     let left = logo.width + 12.0;
@@ -304,22 +310,19 @@ fn header(
         Style::new(Font::Regular, 9.0, MUTED),
         subtitle,
     )?;
-    page.rect([0.0, 66.0, width, 0.7], RULE)?;
-    let legend = Style::new(Font::Regular, 8.5, TEXT);
-    for (kind, x, label) in [
-        (EdgeKind::Jump, 0.0, "Jump routes"),
-        (EdgeKind::Tunnel, 110.0, "Tunnels"),
-    ] {
+    page.rect([0.0, 66.0, width, 0.7], REPORT_RULE)?;
+    let legend = Style::new(Font::Regular, 8.5, [0x37, 0x41, 0x51]);
+    let mut x = 0.0;
+    for (kind, label) in [(EdgeKind::Jump, "Jump route"), (EdgeKind::Tunnel, "Tunnel")] {
         page.curve(
             [[x, 79.0], [x, 79.0], [x + 22.0, 79.0], [x + 22.0, 79.0]],
             edge_stroke(kind, 1.0),
         )?;
         page.label([x + 28.0, 82.0], 75.0, legend, label)?;
+        x += 28.0 + page.text_width(legend, label) + 24.0;
     }
-    if teamwork {
-        page.round_rect([220.0, 74.0, 18.0, 10.0], 2.0, [255; 3], shared_stroke(0.9))?;
-        page.label([244.0, 82.0], 90.0, legend, "Teamwork")?;
-    }
+    page.round_rect([x, 74.0, 16.0, 10.0], 3.0, [255; 3], shared_stroke(0.8))?;
+    page.label([x + 22.0, 82.0], 90.0, legend, "Teamwork")?;
     Ok(())
 }
 
@@ -327,7 +330,7 @@ fn shared_stroke(width: f32) -> VectorStroke {
     VectorStroke {
         color: BORDER,
         width,
-        dash: Some([3.0, 2.0]),
+        dash: Some([5.0, 4.0]),
         round_caps: false,
     }
 }
@@ -453,9 +456,9 @@ impl MapFrame {
                 }
             },
         )?;
-        let name = Style::new(Font::Bold, 7.5 + 3.0 * growth, TEXT);
-        let address = Style::new(Font::Regular, 6.5 + 2.5 * growth, MUTED);
-        let pad = (9.0 * self.scale).max(4.0);
+        let name = Style::new(Font::Bold, 7.0 + 3.0 * growth, TEXT);
+        let address = Style::new(Font::Regular, 6.0 + 2.0 * growth, MUTED);
+        let pad = (7.0 * self.scale).max(3.0);
         let center = top + height / 2.0;
         let mut text_left = left + pad;
         if let Some(badge) = badge {
@@ -476,14 +479,14 @@ impl MapFrame {
         let text_width = left + width - pad - text_left;
         if node.subtitle.is_empty() {
             page.label(
-                [text_left, center + name.size * 0.35],
+                [text_left, center + name.size * 0.36],
                 text_width,
                 name,
                 &node.title,
             )
         } else {
-            let gap = address.size + 2.0;
-            let baseline = center - gap * 0.35;
+            let gap = name.size * 0.3 + address.size * 0.9 + 1.5;
+            let baseline = center - (gap + 0.22 * address.size - 0.72 * name.size) / 2.0;
             page.label([text_left, baseline], text_width, name, &node.title)?;
             page.label(
                 [text_left, baseline + gap],
@@ -512,7 +515,7 @@ fn edge_stroke(kind: EdgeKind, scale: f32) -> VectorStroke {
             if jump {
                 (7.0 * scale).max(3.0)
             } else {
-                (2.0 * scale).max(0.5)
+                (0.5 * scale).max(0.5)
             },
             (5.0 * scale).max(2.5),
         ]),

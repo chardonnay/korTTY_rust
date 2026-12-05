@@ -8130,6 +8130,116 @@ archived source pane. Restart preserved the edited snippet and the
 original analysis file. Include this case in signed-candidate acceptance.
 [Native link verification](PORTING-PARITY.md#december-5-native-links-in-current-and-outdated-analyses)
 
+### PDF design parity across export workflows
+
+Use the corresponding Java layout as the visual reference for each PDF workflow.
+Earlier acceptance covered individual features such as combined-analysis navigation,
+diagram pagination, Swarm export and profile branding. This checklist also covers
+the appearance of the exported pages. Reference for this comparison is Java
+`d41c94d05373e4e527f7429b75f39ebd34745a00`.
+
+| PDF workflow | Java design and native coverage |
+| --- | --- |
+| Session Journal | Single export and PDF entries in a batch ZIP share the journal renderer. Check the blue header, event timeline, terminal input/output, source labels, chat and image attachments, branding and `n / N` footer. Filtering and encrypted journal input use the same PDF layout. |
+| Connection map | Individual maps and the overview use the map exporter. Check A4 portrait and landscape, logo, graph viewport, vector edges, all three legend keys, branding and page footer. |
+| AI chat | Report and compact exports use separate Java layouts. Check the cover or compact heading, role labels, message panels, fenced code, tables, continued pages and selectable text. Terminal context and reasoning remain attached to their messages. |
+| Agent Swarm | Live rounds and saved conversations use the chat report and compact layouts. Check target names, transcripts, comparison results and current profile branding. |
+| Agent activity | Check the plain activity heading, run metadata, steps, token usage and the 48-point page margins. This Java layout omits the branded report footer. |
+| Snippet and folder analysis | Before- and after-apply reports, combined PDFs and individual ZIP entries use the analysis layout. Check overview cards, category and severity counts, linked contents, findings, dependencies, apply results, changes, diagrams, source appendix and chapter-local numbering in combined reports. |
+
+Sample exports with synthetic data are available for the
+[journal](output/pdf/preview-journal.pdf), [map](output/pdf/preview-map.pdf),
+[chat report](output/pdf/preview-chat-report.pdf), [compact chat](output/pdf/preview-chat-compact.pdf),
+[Swarm report](output/pdf/preview-swarm.pdf), [activity report](output/pdf/preview-activity.pdf),
+[before-apply analysis](output/pdf/preview-analysis.pdf)
+and [after-apply analysis](output/pdf/preview-analysis-post.pdf).
+
+On Apple Silicon, eight native sample PDFs and their Java references each
+totalled 13 A4 pages. The comparison checked the page count of each document
+and selected text positions on its first page. The largest measured horizontal
+or vertical position difference was 0.04 pt. All 84 distinct focused tests
+passed, including combined and ZIP exports, mixed diagram orientation, table
+pagination, Unicode fallback and chat masking. The activity and Swarm reports
+retain Rust-specific run fields and target names. Map badges and connection
+details also reflect the source records.
+[Java and Rust side by side](target/verification/pdf-design/java-rust-comparison.png) ·
+[All sample pages](target/verification/pdf-design/preview-pages.png) ·
+[Measured positions and PDF hashes](target/verification/pdf-design/results.json) ·
+[macOS test results](target/verification/pdf-design/macos-tests.log)
+
+The designated Fedora 44 ARM64 and Windows ARM64 desktops each passed 44
+distinct focused tests and generated all eight fixtures from the same sources.
+At 72 dpi, 11 of their 13 pages matched the Mac raster pixel for pixel. On
+the map and Swarm pages the only changed pixels were the digits of the export
+time. All eight documents had matching text and ordering after normalizing the
+export timestamps. Both guest suites used native LLVM linkers. A memory-limited
+Fedora retry used two build jobs and disabled test debug information after the
+default compiler run exhausted memory. Windows used the native Rust toolchain's
+LLD on its compiled MSVC-target objects. The private source and build directories
+were removed on both desktops.
+[Fedora results and PDF hashes](target/verification/pdf-design/fedora/validation.json) ·
+[Windows results and PDF hashes](target/verification/pdf-design/windows/validation.json)
+
+### Direct Java comparison for every PDF preview page
+
+The reference is the Java checkout at `d41c94d05373e4e527f7429b75f39ebd34745a00`.
+The comparison uses fixed sample content, English labels and UTC. It covers the
+chat and Swarm report and compact layouts, the session journal, both map
+orientations, Agent activity, and analysis before and after applying changes.
+The multi-run activity fixture, long chats and journal exercise continuation
+pages. The combined analysis fixtures cover a single index page, a second index
+page with skipped entries, and chapters containing wide and sliced tall diagrams.
+An initial pass isolated PDF placement with shared diagram images. The final
+comparison generates each diagram independently from the same Mermaid source.
+Java uses its bundled Mermaid renderer on JavaFX. The Rust PDF export uses
+the native renderer with print-specific node sizes, rank spacing, connectors,
+light colors and a bundled proportional report font. Fixtures include a
+four-node branch on a landscape page and a thirty-node chain across five
+portrait pages. Both also appear in the same combined report.
+
+Journal entry excerpts now stay together when they fit on a page. An input
+that still fits at the bottom of a page stays with its entry, and its output
+can start on the next page. Oversized terminal excerpts continue across pages.
+
+The batch index uses the Java 56 pt margins, first and continuation baselines,
+reserved page count, warning treatment, printed page numbers and link bounds.
+Its PDF outline opens at the cover and lists the chapters. A standalone
+analysis adds the overview, sections, findings and dependencies to its outline.
+Chapter covers, charts, finding and dependency cards, line-numbered excerpts,
+apply tables, diffs, script appendices and diagram headers use the Java layouts.
+The native apply history can lack a retry count. Its table displays
+`not recorded` when that information is unavailable.
+
+All 19 Java/Rust pairs had the same page counts and A4 orientations on all
+68 pages. The three combined analyses contain 8, 9 and 13 pages. All 26
+chapter pages rendered pixel for pixel like the corresponding standalone page
+within each implementation. All 62 internal link targets matched, as did the
+batch index link rectangles and the analysis bookmark titles, nesting and
+destination pages. The three-page journal had the same text rows on each page;
+their vertical positions differed by less than 0.001 pt.
+
+The 12 diagram pages, counting standalone and combined copies, used the same
+source pixel dimensions for each image slice. The largest diagram placement
+difference was 0.62 pt. At 120 dpi, every Java/Rust page pair had some
+different pixels. The largest difference was on the fourth strip of the long
+diagram: 2.9524% of page pixels differed, or 1.6557% with an RGB-channel
+difference greater than 16 out of 255. Normalized printed text matched on
+65 pages. The other three contain the same after-apply retry field.
+
+The native Rust outputs from Apple Silicon, Fedora ARM64 and Windows ARM64
+rendered identically on all 68 pages at 120 dpi. Apple Silicon passed 48
+focused application tests and 37 diagram crate tests. The two guests each
+passed 44 focused application tests. All three native outputs were compared
+with the same Java reference generated on the Mac.
+[Native raster comparison](target/verification/pdf-pages/native-results.json) ·
+[Fedora versus Java](target/verification/pdf-pages/fedora-java.json) ·
+[Windows versus Java](target/verification/pdf-pages/windows-java.json)
+
+[Every page side by side](output/pdf/java-rust-pages.pdf) ·
+[Per-page measurements and chapter link destinations](target/verification/pdf-pages/all-pages.json) ·
+[Java reference generator](scripts/pdf-java-reference.sh) ·
+[Comparison script](scripts/compare-pdf-pages.py)
+
 ### Native combined analysis PDF export
 
 On Apple Silicon, the Snippet Manager exported two saved analyses from the

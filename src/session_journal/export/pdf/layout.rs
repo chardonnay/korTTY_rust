@@ -12,17 +12,15 @@ pub(crate) const WIDTH: f32 = PAGE_WIDTH - 2.0 * MARGIN;
 pub(super) const BODY_X: f32 = MARGIN + 52.0;
 pub(super) const BODY_WIDTH: f32 = WIDTH - 52.0;
 const TOP_INSET: f32 = 60.0;
-const TOP: f32 = PAGE_HEIGHT - TOP_INSET;
+
 const BOTTOM: f32 = 60.0;
 const PARAGRAPH_LINE_GAP: f32 = 3.4;
 const PANEL_SIZE: f32 = 8.6;
 const PANEL_LEADING: f32 = PANEL_SIZE + 3.0;
 const PANEL_PADDING: f32 = 6.0;
-const CONTENTS_ROW_HEIGHT: f32 = 18.0;
-const CONTENTS_TEXT_SIZE: f32 = 10.2;
 
 pub(super) const BLUE: Color = [0x0f, 0x62, 0xcc];
-pub(super) const MUTED: Color = [0x5e, 0x6e, 0x82];
+pub(crate) const MUTED: Color = [0x5e, 0x6e, 0x82];
 pub(crate) const HEADING: Color = [0x1f, 0x29, 0x37];
 pub(crate) const PROSE: Color = [0x37, 0x41, 0x51];
 pub(super) const AMBER: Color = [0x9a, 0x67, 0x00];
@@ -45,28 +43,40 @@ impl Style {
 pub(crate) enum Panel {
     Input,
     Output,
-    Diff,
 }
 
 impl Panel {
     fn colors(self) -> (Color, Color) {
         match self {
             Self::Input => ([0x11, 0x63, 0x29], [0xef, 0xf7, 0xef]),
-            Self::Output | Self::Diff => ([0x0a, 0x30, 0x69], [0xee, 0xf3, 0xfb]),
+            Self::Output => ([0x0a, 0x30, 0x69], [0xee, 0xf3, 0xfb]),
         }
     }
 
-    fn text_style(self, prefix: &str) -> Style {
-        if matches!(self, Self::Diff) {
-            match prefix {
-                "+" => return Style::new(Font::Mono, PANEL_SIZE, [0x16, 0x65, 0x34]),
-                "-" => return Style::new(Font::Mono, PANEL_SIZE, [0x99, 0x1b, 0x1b]),
-                _ => {}
-            }
-        }
+    fn text_style(self) -> Style {
         let (accent, _) = self.colors();
         let color = accent.map(|value| (f32::from(value) * 0.7) as u8);
         Style::new(Font::Mono, PANEL_SIZE, color)
+    }
+}
+
+pub(crate) const REPORT_RULE: Color = [0xd4, 0xde, 0xea];
+
+#[derive(Clone, Copy)]
+pub(crate) enum PageStyle {
+    Journal,
+    Report,
+    CompactChat,
+    Activity,
+}
+
+impl PageStyle {
+    fn insets(self) -> (f32, f32) {
+        match self {
+            Self::Journal => (TOP_INSET, BOTTOM),
+            Self::Report | Self::CompactChat => (72.0, 62.0),
+            Self::Activity => (48.0, 48.0),
+        }
     }
 }
 
@@ -75,11 +85,22 @@ pub(crate) struct Layout<'a> {
     pub(super) page: usize,
     pub(super) y: f32,
     cancelled: &'a dyn Fn() -> bool,
+    style: PageStyle,
+    headers: Vec<(usize, String, String)>,
+    chapter_starts: Vec<usize>,
+    chapter_bookmark: Option<usize>,
+    batch_bookmark: Option<usize>,
+    section_bookmark: Option<usize>,
+    sections: Vec<(String, String, ContentsRow)>,
 }
 
 pub(crate) struct ContentsRow {
     page: usize,
     bottom: f32,
+    height: f32,
+    size: f32,
+    leader: Option<f32>,
+    margin: f32,
 }
 
 pub(crate) struct PageBlock<'a> {
@@ -89,6 +110,42 @@ pub(crate) struct PageBlock<'a> {
 }
 
 impl PageBlock<'_> {
+    pub(crate) fn text_width(&self, style: Style, value: &str) -> f32 {
+        self.document.text_width(style.font, style.size, value)
+    }
+
+    pub(crate) fn icon(
+        &mut self,
+        [x, y]: [f32; 2],
+        size: f32,
+        path: &'static str,
+        color: Color,
+    ) -> io::Result<()> {
+        self.document
+            .icon(self.page, [MARGIN + x, self.top - y], size, path, color)
+    }
+
+    pub(crate) fn card(
+        &mut self,
+        bounds: [f32; 4],
+        radius: f32,
+        fill: Color,
+        border: Color,
+        width: f32,
+    ) -> io::Result<()> {
+        self.round_rect(
+            bounds,
+            radius,
+            fill,
+            VectorStroke {
+                color: border,
+                width,
+                dash: None,
+                round_caps: false,
+            },
+        )
+    }
+
     pub(crate) fn rect(
         &mut self,
         [left, down, width, height]: [f32; 4],
@@ -143,6 +200,22 @@ impl PageBlock<'_> {
         )
     }
 
+    pub(crate) fn clipped_card(
+        &mut self,
+        [x, y, w, h]: [f32; 4],
+        radius: f32,
+        draw: impl FnOnce(&mut Self) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.document.start_rounded_clip(
+            self.page,
+            [MARGIN + x, self.top - y - h, w, h],
+            radius,
+        )?;
+        let result = draw(self);
+        let restored = self.document.finish_clip(self.page);
+        result.and(restored)
+    }
+
     pub(crate) fn clipped(
         &mut self,
         [left, down, width, height]: [f32; 4],
@@ -172,20 +245,29 @@ impl PageBlock<'_> {
 
 impl<'a> Layout<'a> {
     pub(crate) fn new(cancelled: &'a dyn Fn() -> bool) -> io::Result<Self> {
-        Self::with_orientation(cancelled, Orientation::Portrait)
+        Self::styled(cancelled, Orientation::Portrait, PageStyle::Journal)
     }
 
-    pub(crate) fn with_orientation(
+    pub(crate) fn styled(
         cancelled: &'a dyn Fn() -> bool,
         orientation: Orientation,
+        style: PageStyle,
     ) -> io::Result<Self> {
         check_cancelled(cancelled)?;
         let mut document = Document::new()?;
+        document.font_fallback = matches!(style, PageStyle::Report | PageStyle::CompactChat);
         let page = document.new_page(orientation)?;
         Ok(Self {
             document,
             page,
-            y: orientation.size()[1] - TOP_INSET,
+            y: orientation.size()[1] - style.insets().0,
+            style,
+            headers: Vec::new(),
+            chapter_starts: Vec::new(),
+            chapter_bookmark: None,
+            batch_bookmark: None,
+            section_bookmark: None,
+            sections: Vec::new(),
             cancelled,
         })
     }
@@ -197,7 +279,7 @@ impl<'a> Layout<'a> {
     pub(crate) fn start_page(&mut self, orientation: Orientation) -> io::Result<()> {
         self.check_cancelled()?;
         self.page = self.document.new_page(orientation)?;
-        self.y = orientation.size()[1] - TOP_INSET;
+        self.y = orientation.size()[1] - self.style.insets().0;
         Ok(())
     }
 
@@ -212,8 +294,25 @@ impl<'a> Layout<'a> {
         check_cancelled(self.cancelled)
     }
 
+    pub(crate) fn advance(&mut self, distance: f32) {
+        self.y -= distance;
+    }
+
+    pub(crate) fn at_page_top(&self) -> bool {
+        self.y >= self.document.orientation(self.page).size()[1] - self.style.insets().0
+    }
+
+    pub(crate) fn available(&self) -> f32 {
+        self.y - self.style.insets().1
+    }
+
+    pub(crate) fn continuation_header(&mut self, title: &str, date: &str) {
+        self.headers
+            .push((self.page, title.to_owned(), date.to_owned()));
+    }
+
     pub(crate) fn ensure_space(&mut self, height: f32) -> io::Result<()> {
-        if self.y - height < BOTTOM {
+        if self.available() < height {
             self.new_page()?;
         }
         Ok(())
@@ -249,6 +348,13 @@ impl<'a> Layout<'a> {
         }
         self.document
             .embed_image(image.width(), image.height(), &rgb, Some(&alpha))
+    }
+
+    pub(crate) fn wrap_code(&self, width: f32, style: Style, value: &str) -> Vec<String> {
+        value
+            .split('\n')
+            .flat_map(|line| terminal_lines(&self.document, style, width, "", line))
+            .collect()
     }
 
     pub(crate) fn wrap_text(&self, width: f32, style: Style, value: &str) -> Vec<String> {
@@ -307,6 +413,37 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
+    pub(super) fn excerpt_panel<'b>(
+        &mut self,
+        geometry: [f32; 2],
+        panel: Panel,
+        lines: impl Iterator<Item = (&'b str, &'b str)> + Clone,
+    ) -> io::Result<()> {
+        let style = panel.text_style();
+        let width = geometry[1] - 2.0 * PANEL_PADDING - 4.0;
+        let (top, bottom) = self.style.insets();
+        let page_height = PAGE_HEIGHT - top - bottom;
+        let mut rows = Vec::new();
+        // Keep ordinary journal excerpts together. Large transcripts still stream over as many pages as needed.
+        for (prefix, value) in lines.clone() {
+            for (index, line) in value.split('\n').enumerate() {
+                self.check_cancelled()?;
+                let prefix = if index == 0 { prefix } else { "" };
+                for text in terminal_lines(&self.document, style, width, prefix, line) {
+                    rows.push((text, style));
+                    if rows.len() as f32 * PANEL_LEADING + 2.0 * PANEL_PADDING + 4.0 > page_height {
+                        return self.panel(geometry, panel, lines);
+                    }
+                }
+            }
+        }
+        if !rows.is_empty() {
+            self.ensure_space(rows.len() as f32 * PANEL_LEADING + 2.0 * PANEL_PADDING + 4.0)?;
+            self.panel_chunk(geometry, panel, &rows)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn panel<'b>(
         &mut self,
         geometry: [f32; 2],
@@ -317,14 +454,14 @@ impl<'a> Layout<'a> {
         let mut chunk = Vec::new();
         let mut fit = 0;
         for (prefix, value) in lines {
-            let style = panel.text_style(prefix);
+            let style = panel.text_style();
             for (index, line) in value.split('\n').enumerate() {
                 self.check_cancelled()?;
                 let prefix = if index == 0 { prefix } else { "" };
                 for line in terminal_lines(&self.document, style, width, prefix, line) {
                     if chunk.is_empty() {
                         self.ensure_space(2.0 * (PANEL_LEADING + PANEL_PADDING))?;
-                        fit = ((self.y - BOTTOM - 2.0 * PANEL_PADDING) / PANEL_LEADING).floor()
+                        fit = ((self.available() - 2.0 * PANEL_PADDING) / PANEL_LEADING).floor()
                             as usize;
                     }
                     chunk.push((line, style));
@@ -362,42 +499,169 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
+    pub(crate) fn begin_chapter(&mut self, title: &str) -> io::Result<()> {
+        self.chapter_starts.push(self.page);
+        let chapter = self
+            .document
+            .bookmark(self.page, PAGE_HEIGHT, title, self.batch_bookmark)?;
+        self.chapter_bookmark = Some(chapter);
+        if self.batch_bookmark.is_none() {
+            self.document
+                .bookmark(self.page, PAGE_HEIGHT, "Overview", Some(chapter))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn card_bookmark(&mut self, title: &str) -> io::Result<()> {
+        if let Some(parent) = self.section_bookmark {
+            self.document
+                .bookmark(self.page, self.y, title, Some(parent))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn bookmark(&mut self, title: &str) -> io::Result<()> {
         self.document
-            .bookmark(self.page, self.y, title, None)
+            .bookmark(self.page, self.y, title, self.chapter_bookmark)
             .map(|_| ())
     }
 
-    pub(crate) fn contents_row(&mut self, title: &str) -> io::Result<ContentsRow> {
+    pub(crate) fn section_row(&mut self, key: &str, title: &str, height: f32) -> io::Result<()> {
+        let row = self.index_row(title, height, 9.6, true)?;
+        self.sections.push((key.to_owned(), title.to_owned(), row));
+        Ok(())
+    }
+
+    pub(crate) fn enter_section(&mut self, title: &str) -> io::Result<()> {
+        if let Some(index) = self.sections.iter().position(|(name, _, _)| name == title) {
+            let (_, label, row) = self.sections.remove(index);
+            self.link_contents_row(row)?;
+            if self.batch_bookmark.is_none() {
+                self.section_bookmark = Some(self.document.bookmark(
+                    self.page,
+                    self.y + 6.0,
+                    &label,
+                    self.chapter_bookmark,
+                )?);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn begin_batch_index(&mut self, title: &str) -> io::Result<()> {
+        self.batch_bookmark = Some(
+            self.document
+                .bookmark(self.page, PAGE_HEIGHT, title, None)?,
+        );
+        self.y = 622.0;
+        Ok(())
+    }
+
+    pub(crate) fn batch_index_row(
+        &mut self,
+        title: &str,
+        style: Style,
+        indent: f32,
+    ) -> io::Result<ContentsRow> {
         self.check_cancelled()?;
-        self.ensure_space(CONTENTS_ROW_HEIGHT)?;
-        self.y -= CONTENTS_ROW_HEIGHT;
-        let style = Style::new(Font::Regular, CONTENTS_TEXT_SIZE, BLUE);
-        self.fitted([MARGIN, self.y + 5.0], WIDTH - 42.0, style, title)?;
+        if self.y < 80.0 {
+            self.new_page()?;
+            self.y = 770.0;
+        }
+        let margin = 56.0;
+        let width = PAGE_WIDTH - 2.0 * margin;
+        self.fitted([margin + indent, self.y], width - 50.0, style, title)?;
+        let row = ContentsRow {
+            page: self.page,
+            bottom: self.y - 4.0,
+            height: 18.0,
+            size: style.size,
+            margin,
+            leader: None,
+        };
+        self.advance(18.0);
+        Ok(row)
+    }
+
+    pub(crate) fn finish_batch_index(&mut self, rows: usize) -> io::Result<()> {
+        // PDFBox reserves 30 rows on the first cover and 38 on each continuation.
+        let pages = 1 + rows.saturating_sub(30).div_ceil(38);
+        while self.page + 1 < pages {
+            self.new_page()?;
+        }
+        Ok(())
+    }
+
+    fn index_row(
+        &mut self,
+        title: &str,
+        height: f32,
+        size: f32,
+        dotted: bool,
+    ) -> io::Result<ContentsRow> {
+        self.check_cancelled()?;
+        self.ensure_space(height)?;
+        self.y -= height;
+        let style = Style::new(Font::Regular, size, HEADING);
+        let text = fit(&self.document, style, WIDTH - 70.0, title);
+        self.text([MARGIN, self.y + 4.0], style, &text)?;
         Ok(ContentsRow {
             page: self.page,
             bottom: self.y,
+            height,
+            size,
+            margin: MARGIN,
+            leader: dotted
+                .then(|| MARGIN + self.document.text_width(style.font, size, &text) + 6.0),
         })
     }
 
     pub(crate) fn link_contents_row(&mut self, row: ContentsRow) -> io::Result<()> {
-        let number = (self.page + 1).to_string();
-        let width = self
-            .document
-            .text_width(Font::Regular, CONTENTS_TEXT_SIZE, &number);
+        let start = self
+            .chapter_starts
+            .iter()
+            .copied()
+            .rev()
+            .find(|start| *start <= row.page)
+            .unwrap_or(0);
+        let number = (self.page - start + 1).to_string();
+        let width = self.document.text_width(Font::Regular, row.size, &number);
         self.document.draw_text(
             row.page,
-            [MARGIN + WIDTH - width, row.bottom + 5.0],
+            [PAGE_WIDTH - row.margin - width, row.bottom + 4.0],
             Font::Regular,
-            CONTENTS_TEXT_SIZE,
+            row.size,
             MUTED,
             &number,
         )?;
+        if let Some(left) = row.leader {
+            let y = row.bottom + 5.0;
+            let right = PAGE_WIDTH - row.margin - width - 6.0;
+            self.document.curve(
+                row.page,
+                [[left, y], [left, y], [right, y], [right, y]],
+                VectorStroke {
+                    color: [0x94, 0xa3, 0xb8],
+                    width: 0.9,
+                    dash: Some([0.8, 2.6]),
+                    round_caps: false,
+                },
+            )?;
+        }
         self.document.link_page(
             row.page,
-            [MARGIN, row.bottom, WIDTH, CONTENTS_ROW_HEIGHT],
+            [
+                row.margin,
+                row.bottom,
+                PAGE_WIDTH - 2.0 * row.margin,
+                row.height,
+            ],
             self.page,
-            self.y,
+            if row.leader.is_none() {
+                PAGE_HEIGHT
+            } else {
+                self.y + 6.0
+            },
         )
     }
 
@@ -405,48 +669,78 @@ impl<'a> Layout<'a> {
     pub(crate) fn report_image(
         &mut self,
         image: &image::RgbImage,
-        [title, continuation]: [&str; 2],
+        title: &str,
+        notice: Option<&str>,
         style: Style,
     ) -> io::Result<()> {
         let (width, height) = image.dimensions();
         if width == 0 || height == 0 {
             return Ok(());
         }
-        let heading_gap = 4.0;
-        let heading_height = style.size + PARAGRAPH_LINE_GAP + heading_gap;
-        let portrait_height = TOP - BOTTOM - heading_height - 8.0;
-        let portrait_width_scale = 0.5_f32.min(WIDTH / width as f32);
-        let portrait_fit = portrait_width_scale.min(portrait_height / height as f32);
+        let heading_height = if notice.is_some() { 74.0 } else { 48.0 };
+        let (top, bottom) = self.style.insets();
+        let portrait_height = PAGE_HEIGHT - top - bottom - heading_height;
+        // Report diagrams are rasterized at 2 pixels per diagram unit.
+        let max_scale = 1.25 / 2.0_f32;
+        let width_scale = max_scale.min(WIDTH / width as f32);
+        let portrait_fit = width_scale.min(portrait_height / height as f32);
         let landscape_width = PAGE_HEIGHT - 2.0 * MARGIN;
-        let landscape_height = PAGE_WIDTH - TOP_INSET - BOTTOM - heading_height - 8.0;
-        let landscape_fit = 0.5_f32
+        let landscape_height = PAGE_WIDTH - top - bottom - heading_height;
+        let landscape_fit = max_scale
             .min(landscape_width / width as f32)
             .min(landscape_height / height as f32);
+        let strip = (portrait_height / width_scale).floor().max(1.0) as u32;
         let landscape = landscape_fit > 1.15 * portrait_fit;
         let (scale, rows, content_width) = if landscape {
-            self.start_page(Orientation::Landscape)?;
             (landscape_fit, height, landscape_width)
+        } else if height as f32 > 1.6 * width as f32
+            && portrait_fit < 0.25
+            && height.div_ceil(strip) <= 8
+        {
+            (width_scale, strip, WIDTH)
         } else {
-            self.ensure_portrait()?;
-            let rows = (portrait_height / portrait_width_scale).floor() as u32;
-            (portrait_width_scale, rows, WIDTH)
+            (portrait_fit, height, WIDTH)
         };
         let draw_width = width as f32 * scale;
-        let x = if landscape {
-            MARGIN + (content_width - draw_width) / 2.0
-        } else {
-            MARGIN
-        };
+        let x = MARGIN + (content_width - draw_width) / 2.0;
         let stride = width as usize * 3;
         for start in (0..height).step_by(rows as usize) {
             self.check_cancelled()?;
             let end = start.saturating_add(rows).min(height);
             let slice_height = (end - start) as f32 * scale;
-            if !landscape {
-                self.ensure_space(heading_height + slice_height + 8.0)?;
+            self.start_page(if landscape {
+                Orientation::Landscape
+            } else {
+                Orientation::Portrait
+            })?;
+            if start == 0 {
+                self.enter_section("Diagram")?;
             }
-            let heading = if start == 0 { title } else { continuation };
-            self.paragraph([MARGIN, content_width], style, heading, heading_gap)?;
+            let pages = height.div_ceil(rows);
+            let heading = if pages == 1 {
+                title.to_owned()
+            } else {
+                format!("{title} (part {} of {pages})", start / rows + 1)
+            };
+            let mut section = self.vector_block(heading_height + 4.0)?;
+            section.label([0.0, 15.0], content_width, style, &heading)?;
+            section.rect([0.0, 23.0, content_width, 0.8], REPORT_RULE)?;
+            section.label(
+                [0.0, 42.0],
+                content_width,
+                Style::new(Font::Regular, 9.4, MUTED),
+                "Logical structure",
+            )?;
+            if start == 0
+                && let Some(text) = notice
+            {
+                section.label(
+                    [0.0, 58.0],
+                    content_width,
+                    Style::new(Font::Regular, 8.6, [0x92, 0x40, 0x0e]),
+                    text,
+                )?;
+            }
             let pixels = &image.as_raw()[start as usize * stride..end as usize * stride];
             let index = self
                 .document
@@ -456,7 +750,7 @@ impl<'a> Layout<'a> {
                 index,
                 [x, self.y - slice_height, draw_width, slice_height],
             )?;
-            self.y -= slice_height + 8.0;
+            self.y -= slice_height + 10.0;
         }
         Ok(())
     }
@@ -471,26 +765,94 @@ impl<'a> Layout<'a> {
         metadata: Option<Metadata<'_>>,
     ) -> io::Result<Vec<u8>> {
         let total = self.document.page_count();
-        let footer = Style::new(Font::Regular, 8.4, [0x9c, 0xa3, 0xaf]);
+        let (footer, rule) = match self.style {
+            PageStyle::Activity => return self.document.finish_with_metadata(metadata),
+            PageStyle::Journal => (
+                Style::new(Font::Regular, 8.4, [0x9c, 0xa3, 0xaf]),
+                [0xe5, 0xe7, 0xeb],
+            ),
+            PageStyle::Report => (Style::new(Font::Regular, 8.6, MUTED), REPORT_RULE),
+            PageStyle::CompactChat => (
+                Style::new(Font::Regular, 8.6, [0x60, 0x72, 0x89]),
+                [0xd0, 0xd7, 0xde],
+            ),
+        };
         for page in 0..total {
             self.check_cancelled()?;
             self.page = page;
-            let [page_width, _] = self.document.orientation(page).size();
-            let content_width = page_width - 2.0 * MARGIN;
+            let [page_width, page_height] = self.document.orientation(page).size();
+            let margin = if self
+                .chapter_starts
+                .first()
+                .is_some_and(|first| page < *first)
+            {
+                56.0
+            } else {
+                MARGIN
+            };
+            let content_width = page_width - 2.0 * margin;
+            if let Some((start, title, date)) = self.headers.iter().rev().find(|h| h.0 <= page)
+                && page > *start
+            {
+                let header = Style::new(Font::Regular, 8.8, footer.color);
+                let date_width = self.document.text_width(header.font, header.size, date);
+                let title = fit(
+                    &self.document,
+                    header,
+                    content_width - date_width - 16.0,
+                    title,
+                );
+                self.document.draw_text(
+                    page,
+                    [margin, page_height - 28.0],
+                    header.font,
+                    header.size,
+                    header.color,
+                    &title,
+                )?;
+                self.document.draw_text(
+                    page,
+                    [page_width - margin - date_width, page_height - 28.0],
+                    header.font,
+                    header.size,
+                    header.color,
+                    date,
+                )?;
+                self.document.line(
+                    page,
+                    [margin, page_height - 34.0],
+                    [page_width - margin, page_height - 34.0],
+                    rule,
+                    0.7,
+                )?;
+            }
             self.watermark(branding)?;
             self.document.line(
                 page,
-                [MARGIN, 42.0],
-                [MARGIN + content_width, 42.0],
-                [0xe5, 0xe7, 0xeb],
+                [margin, 42.0],
+                [margin + content_width, 42.0],
+                rule,
                 0.7,
             )?;
-            let label = format!("{} / {total}", page + 1);
+            let label = if matches!(self.style, PageStyle::Journal) {
+                format!("{} / {total}", page + 1)
+            } else if self.chapter_starts.is_empty() {
+                format!("Page {} of {total}", page + 1)
+            } else {
+                let index = self.chapter_starts.partition_point(|start| *start <= page);
+                if index == 0 {
+                    String::new()
+                } else {
+                    let start = self.chapter_starts[index - 1];
+                    let end = self.chapter_starts.get(index).copied().unwrap_or(total);
+                    format!("Page {} of {}", page - start + 1, end - start)
+                }
+            };
             let label_width = self.document.text_width(footer.font, footer.size, &label);
             let footer_width = content_width - label_width - 12.0;
-            self.text([MARGIN + content_width - label_width, 28.0], footer, &label)?;
+            self.text([margin + content_width - label_width, 28.0], footer, &label)?;
             if let Some(brand) = &branding.footer {
-                self.fitted([MARGIN, 28.0], footer_width, footer, &brand.text)?;
+                self.fitted([margin, 28.0], footer_width, footer, &brand.text)?;
                 if brand.repository_link
                     && let Some(prefix) = brand.text.strip_suffix(REPOSITORY_URL)
                     && self
@@ -503,7 +865,7 @@ impl<'a> Layout<'a> {
                         .document
                         .text_width(footer.font, footer.size, REPOSITORY_URL);
                     self.document
-                        .footer_uri(page, [MARGIN + start, 24.0, width, footer.size + 4.0])?;
+                        .footer_uri(page, [margin + start, 24.0, width, footer.size + 4.0])?;
                 }
             }
         }

@@ -20,6 +20,7 @@ mod layout;
 mod mermaid;
 mod model;
 mod png;
+mod print;
 mod script;
 mod sequence;
 mod svg;

@@ -402,7 +402,7 @@ fn write_font_families(svg: &mut String, preferred: Option<&str>) {
     svg.push_str("monospace");
 }
 
-fn write_text(svg: &mut String, text: &str) {
+pub(crate) fn write_text(svg: &mut String, text: &str) {
     for character in text.chars() {
         match character {
             '&' => svg.push_str("&amp;"),

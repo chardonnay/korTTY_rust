@@ -366,7 +366,41 @@ impl Conversation {
         ].spacing(6).into()
     }
 
-    pub(super) fn export(&self, format: Format) -> String {
+    pub(super) fn export(&self, format: Format) -> report::Report {
+        if matches!(format, Format::Pdf | Format::CompactPdf) {
+            let mut messages = Vec::new();
+            for turn in &self.record.turns {
+                messages.push(report::ReportMessage {
+                    label: "You:".into(),
+                    user: true,
+                    body: turn.question.clone(),
+                });
+                for target in &turn.targets {
+                    messages.push(report::ReportMessage {
+                        label: "AI:".into(),
+                        user: false,
+                        body: format!(
+                            "{} · {}\n{}",
+                            target.label,
+                            outcome_label(target.outcome),
+                            target.detail
+                        ),
+                    });
+                }
+                if let Some(comparison) = &turn.comparison {
+                    messages.push(report::ReportMessage {
+                        label: "AI:".into(),
+                        user: false,
+                        body: format!("AI comparison\n{comparison}"),
+                    });
+                }
+            }
+            return report::Report::Conversation {
+                title: self.record.title().into(),
+                profile: self.record.profile_name.clone(),
+                messages,
+            };
+        }
         let markdown = format == Format::Markdown;
         let mut result = if markdown {
             String::from("# AI Swarm conversation\n\n")
@@ -396,7 +430,7 @@ impl Conversation {
                 report::append_body(&mut result, format, comparison);
             }
         }
-        result
+        report::Report::Text(result)
     }
 
     pub(super) fn catalog_result(

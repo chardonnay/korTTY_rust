@@ -8,7 +8,9 @@ use iced::widget::{button, column, pick_list, row, text, text_editor, text_input
 use iced::{Element, Task, window};
 use zeroize::Zeroizing;
 
-use super::attachment;
+use super::{attachment, conversation_pdf};
+use crate::session_journal::export_branding::PdfBranding;
+
 use super::attachment::remote::{self, browser};
 use super::{
     Chat, DEFAULT_CHAT_RESULT_FONT, Desktop, Message as ChatMessage, ResultZoom, Turn, Workspace,
@@ -19,6 +21,12 @@ use crate::terminal_logging::Redactor;
 use crate::workspace::saved_chats::store::Attachment;
 
 const MAX_EXPORT_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Default)]
+struct PdfOptions {
+    branding: PdfBranding,
+    profile: String,
+}
 
 #[derive(Clone)]
 pub enum Message {
@@ -47,6 +55,8 @@ pub enum Format {
     #[default]
     Markdown,
     Json,
+    Pdf,
+    CompactPdf,
 }
 
 impl std::fmt::Display for Format {
@@ -54,6 +64,8 @@ impl std::fmt::Display for Format {
         formatter.write_str(match self {
             Self::Markdown => "Markdown (.md)",
             Self::Json => "JSON (.json)",
+            Self::Pdf => "PDF report (.pdf)",
+            Self::CompactPdf => "Compact PDF (.pdf)",
         })
     }
 }
@@ -296,7 +308,7 @@ impl State {
             let valid = self.pending.is_none() && export_path(Path::new(path), self.format).is_ok();
             let form: Element<'_, Message> = column![
                 text("Export all completed messages, terminal context, and model reasoning to a new local file."),
-                pick_list([Format::Markdown, Format::Json], Some(self.format), Message::Format),
+                pick_list([Format::Markdown, Format::Json, Format::Pdf, Format::CompactPdf], Some(self.format), Message::Format),
                 text_input("Absolute path to a new export file", path)
                     .on_input_maybe(self.pending.is_none().then_some(Message::Path)),
                 row![
@@ -689,13 +701,21 @@ impl Workspace {
                     .as_ref()
                     .map_or(super::TITLE, |saved| &saved.title)
                     .to_owned();
+                let pdf = PdfOptions {
+                    branding: self.window_settings.export_branding.resolve(),
+                    profile: chat
+                        .last_profile
+                        .as_ref()
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_default(),
+                };
                 let turns = chat.turns.clone();
                 let redactor = Arc::clone(&chat.redactor);
                 let token = token.expect("export token");
                 chat.conversation.pending = Some(token);
                 return Task::perform(
                     async move {
-                        export(&path, format, &title, &turns, &redactor, open)
+                        export(&path, format, &title, &turns, &redactor, &pdf, open)
                             .map_err(|error| error.to_string())
                     },
                     move |result| {
@@ -816,6 +836,7 @@ fn export_path(path: &Path, format: Format) -> io::Result<&str> {
     let extension = match format {
         Format::Markdown => "md",
         Format::Json => "json",
+        Format::Pdf | Format::CompactPdf => "pdf",
     };
     let name = path
         .file_name()
@@ -845,6 +866,7 @@ fn render(
     title: &str,
     turns: &[Arc<Turn>],
     redactor: &Redactor,
+    pdf: &PdfOptions,
 ) -> io::Result<Zeroizing<Vec<u8>>> {
     let title = mask::prompt(redactor, title).map_err(io::Error::other)?;
     let turns = turns
@@ -868,6 +890,38 @@ fn render(
         .collect::<Result<Vec<_>, String>>()
         .map_err(io::Error::other)?;
     let bytes = match format {
+        Format::Pdf | Format::CompactPdf => {
+            let mut messages = Vec::new();
+            for turn in &turns {
+                if !turn.question().is_empty() || turn.context().is_some() {
+                    messages.push(conversation_pdf::Message {
+                        label: "You:",
+                        user: true,
+                        text: turn.question(),
+                        context: turn.context(),
+                        reasoning: None,
+                    });
+                }
+                if !turn.answer().is_empty() || turn.reasoning().is_some() {
+                    messages.push(conversation_pdf::Message {
+                        label: "AI:",
+                        user: false,
+                        text: turn.answer(),
+                        context: None,
+                        reasoning: turn.reasoning(),
+                    });
+                }
+            }
+            let profile = mask::prompt(redactor, &pdf.profile).map_err(io::Error::other)?;
+            conversation_pdf::render(
+                &title,
+                &profile,
+                &messages,
+                format == Format::CompactPdf,
+                &pdf.branding,
+                jiff::Timestamp::now(),
+            )?
+        }
         Format::Json => {
             serde_json::to_vec_pretty(&serde_json::json!({"title": title, "turns": turns}))
                 .map_err(io::Error::other)?
@@ -926,6 +980,7 @@ fn export(
     title: &str,
     turns: &[Arc<Turn>],
     redactor: &Redactor,
+    pdf: &PdfOptions,
     open: bool,
 ) -> io::Result<Published> {
     let name = export_path(path, format)?;
@@ -934,7 +989,7 @@ fn export(
             .ok_or_else(|| io::Error::other("Choose an export directory."))?,
         false,
     )?;
-    let bytes = render(format, title, turns, redactor)?;
+    let bytes = render(format, title, turns, redactor, pdf)?;
     let mut staged = None;
     parent.publish_with(name, |file| {
         file.write_all(&bytes)?;
@@ -1153,8 +1208,31 @@ mod tests {
             )
             .with_reasoning(Some("private-local-value".into())),
         )];
+        for format in [Format::Pdf, Format::CompactPdf] {
+            let bytes = render(
+                format,
+                "Conversation",
+                &turns,
+                &redactor,
+                &PdfOptions::default(),
+            )
+            .unwrap();
+            let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+            let pages = pdf.get_pages().keys().copied().collect::<Vec<_>>();
+            let text = pdf.extract_text(&pages).unwrap();
+            assert!(text.contains("Question") && text.contains("Answer") && text.contains("***"));
+            assert!(text.contains("Model reasoning") && text.contains("Terminal context"));
+            assert!(!text.contains("private-local-value"));
+        }
         for format in [Format::Markdown, Format::Json] {
-            let bytes = render(format, "Conversation", &turns, &redactor).unwrap();
+            let bytes = render(
+                format,
+                "Conversation",
+                &turns,
+                &redactor,
+                &Default::default(),
+            )
+            .unwrap();
             let text = std::str::from_utf8(&bytes).unwrap();
             assert!(!text.contains("private-local-value"));
             assert!(text.contains("Question") && text.contains("Answer") && text.contains("***"));
@@ -1175,13 +1253,32 @@ mod tests {
         let path = profile.0.join("conversation.md");
         let redactor =
             Redactor::for_journal(Secrets::default().seal().unwrap(), Default::default());
-        export(&path, Format::Markdown, "First", &[], &redactor, true)
-            .unwrap()
-            .open
-            .unwrap()
-            .unwrap();
+        export(
+            &path,
+            Format::Markdown,
+            "First",
+            &[],
+            &redactor,
+            &Default::default(),
+            true,
+        )
+        .unwrap()
+        .open
+        .unwrap()
+        .unwrap();
         let original = std::fs::read(&path).unwrap();
-        assert!(export(&path, Format::Markdown, "Second", &[], &redactor, false).is_err());
+        assert!(
+            export(
+                &path,
+                Format::Markdown,
+                "Second",
+                &[],
+                &redactor,
+                &Default::default(),
+                false
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read(path).unwrap(), original);
     }
 }

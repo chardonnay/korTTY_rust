@@ -7,6 +7,7 @@ mod automatic_rule_ledger;
 mod automatic_rules;
 mod code_blocks;
 mod conversation;
+pub(crate) mod conversation_pdf;
 mod direct;
 mod knowledge;
 mod learning;

@@ -20,8 +20,10 @@ mod layout_text;
 
 pub(crate) use document::Font;
 pub(crate) use document::{Metadata, Orientation, VectorStroke};
-use layout::{AMBER, BLUE, BODY_WIDTH, BODY_X, MUTED, WHITE, check_cancelled};
-pub(crate) use layout::{HEADING, Layout, MARGIN, PROSE, PageBlock, Panel, Style, WIDTH};
+use layout::{AMBER, BLUE, BODY_WIDTH, BODY_X, Panel, WHITE, check_cancelled};
+pub(crate) use layout::{
+    HEADING, Layout, MARGIN, MUTED, PROSE, PageBlock, PageStyle, REPORT_RULE, Style, WIDTH,
+};
 use layout_image::Screenshots;
 
 #[cfg(test)]
@@ -205,6 +207,14 @@ impl Layout<'_> {
             )?;
         }
         self.y -= 18.0;
+        if !strip(&entry.terminal_source).is_empty() {
+            self.paragraph(
+                body,
+                Style::new(Font::Regular, 8.8, MUTED),
+                &entry.terminal_source,
+                2.0,
+            )?;
+        }
         if let Some(agent) = &entry.agent {
             let meta = agent_meta(agent);
             if !meta.is_empty() {
@@ -220,14 +230,14 @@ impl Layout<'_> {
             self.paragraph(body, Style::new(Font::Regular, 10.2, PROSE), &prose, 3.0)?;
         }
         if !entry.input.is_empty() {
-            self.panel(
+            self.excerpt_panel(
                 body,
                 Panel::Input,
                 entry.input.iter().map(|line| ("$ ", line.as_str())),
             )?;
         }
         if !entry.output.is_empty() {
-            self.panel(
+            self.excerpt_panel(
                 body,
                 Panel::Output,
                 entry.output.iter().map(|line| ("", line.as_str())),

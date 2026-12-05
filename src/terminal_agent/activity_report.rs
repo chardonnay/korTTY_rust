@@ -8,9 +8,8 @@ use serde::Serialize;
 
 use crate::private_files::{Directory, EntryIdentity};
 use crate::session_journal::export::pdf::{
-    Font, HEADING, Layout, MARGIN, Metadata, PROSE, Style, WIDTH,
+    Font, Layout, Metadata, Orientation, PageStyle, Style, WIDTH,
 };
-use crate::session_journal::export_branding::PdfBranding;
 use crate::session_journal::export_output::valid_component;
 
 mod usage;
@@ -283,41 +282,88 @@ fn pdf(
     created: jiff::Timestamp,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<Vec<u8>> {
-    let mut layout = Layout::new(cancelled)?;
-    let body = Style::new(Font::Regular, 10.0, PROSE);
-    let heading = Style::new(Font::Bold, 14.0, HEADING);
-    let text_width = [MARGIN, WIDTH];
-    layout.paragraph(text_width, heading, TITLE, 10.0)?;
-    layout.paragraph(
-        text_width,
-        body,
-        &format!("Exported at {}", document.exported_at),
-        10.0,
-    )?;
-    for (index, run) in document.runs.iter().enumerate() {
-        layout.ensure_space(54.0)?;
-        layout.paragraph(text_width, heading, &format!("Run {}", index + 1), 6.0)?;
-        for (label, value) in run.fields() {
-            layout.paragraph(text_width, body, &format!("{label}: {value}"), 2.0)?;
+    let mut layout = Layout::styled(cancelled, Orientation::Portrait, PageStyle::Activity)?;
+    let body = Style::new(Font::Regular, 10.5, [0; 3]);
+    let line = |layout: &mut Layout<'_>, style, value: &str| -> io::Result<()> {
+        for text in layout.wrap_text(WIDTH, style, value) {
+            layout
+                .vector_block(14.0)?
+                .label([0.0, 0.0], WIDTH, style, &text)?;
         }
-        layout.paragraph(
-            text_width,
-            body,
-            &format!("Elapsed seconds: {}", run.elapsed_seconds),
-            8.0,
+        Ok(())
+    };
+    line(&mut layout, Style::new(Font::Bold, 16.0, [0; 3]), TITLE)?;
+    line(
+        &mut layout,
+        body,
+        &format!(
+            "Exported: {}",
+            created
+                .to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S")
+        ),
+    )?;
+    line(&mut layout, body, &format!("Runs: {}", document.runs.len()))?;
+    layout.advance(10.0);
+    for (index, run) in document.runs.iter().enumerate() {
+        layout.ensure_space(80.0)?;
+        line(
+            &mut layout,
+            Style::new(Font::Bold, 13.0, [0; 3]),
+            &format!(
+                "Run {} · {} · {} · {}",
+                index + 1,
+                run.destination,
+                run.mode,
+                run.status
+            ),
         )?;
-        layout.paragraph(text_width, body, &run.usage_label(), 8.0)?;
-        for (step, activity) in run.activity.iter().enumerate() {
-            layout.paragraph(
-                text_width,
-                body,
-                &format!("Activity {}\n{activity}", step + 1),
-                6.0,
-            )?;
+        let (profile, model) = run
+            .profile_and_model
+            .split_once(" · ")
+            .unwrap_or((&run.profile_and_model, "unknown"));
+        let timestamp = |raw: &str| {
+            raw.parse::<jiff::Timestamp>()
+                .map(|t| {
+                    t.to_zoned(jiff::tz::TimeZone::system())
+                        .strftime("%Y-%m-%d %H:%M:%S")
+                        .to_string()
+                })
+                .unwrap_or_else(|_| raw.to_owned())
+        };
+        for (key, value) in [
+            ("Prompt", run.prompt.clone()),
+            ("AI profile", profile.into()),
+            ("Profile ID", "unknown".into()),
+            ("LLM/model", model.into()),
+            ("Reasoning", "unknown".into()),
+            ("Started", timestamp(&run.started_at)),
+            ("Finished", timestamp(&run.finished_at)),
+            ("Runtime", format!("{}s", run.elapsed_seconds)),
+            (
+                "Reported tokens",
+                run.model_usage
+                    .as_ref()
+                    .map_or_else(|| "unknown".into(), ModelUsage::label),
+            ),
+        ] {
+            line(&mut layout, body, &format!("{key}: {value}"))?;
+        }
+        layout.advance(4.0);
+        for activity in &run.activity {
+            layout.ensure_space(45.0)?;
+            let (summary, detail) = activity.split_once('\n').unwrap_or((activity, ""));
+            line(&mut layout, Style::new(Font::Bold, 10.5, [0; 3]), summary)?;
+            if !detail.is_empty() {
+                line(&mut layout, body, detail)?;
+            }
+        }
+        if index + 1 < document.runs.len() {
+            layout.advance(12.0);
         }
     }
     layout.finish_with_metadata(
-        &PdfBranding::default(),
+        &Default::default(),
         Some(Metadata {
             title: TITLE,
             subject: "Retained terminal AI Agent activity",
