@@ -22,7 +22,9 @@ use kortty_terminal::{Hp2392Input, PromptDirection, TerminalProfile};
 use crate::connection_store::{SerialProfile, Store};
 use crate::diagram_window::{self, DiagramWindow};
 use crate::editor_window::{self, EditorWindow};
-use crate::input::{encode_ibm_key, encode_stream_key, encode_stream_paste, sanitize_paste};
+use crate::input::{
+    encode_ibm_key, encode_stream_key, encode_stream_paste, resolve_keypad_equals, sanitize_paste,
+};
 use crate::job_executor;
 use crate::profile::{
     self, InitialTerminalSize, PaneLayout, WindowLayout, WindowPlacement, WorkspaceLayout,
@@ -1257,12 +1259,14 @@ impl Workspace {
             Event::Window(event) => Some(Message::Window(id, event)),
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
+                physical_key,
                 location,
                 modifiers,
                 text,
                 repeat,
                 ..
             }) if status == EventStatus::Ignored => {
+                let (key, location) = resolve_keypad_equals(key, physical_key, location);
                 let text = text.map(|value| value.to_string());
                 Some(if repeat {
                     Message::RepeatedKey(id, key, location, modifiers, text)

@@ -949,7 +949,10 @@ impl Workspace {
         });
         if let Some(saved) = saved {
             let minimum = settings.min_size.unwrap_or(Size::ZERO);
-            settings.size.width = saved.width.max(minimum.width);
+            let maximum = settings
+                .max_size
+                .unwrap_or(Size::new(f32::INFINITY, f32::INFINITY));
+            settings.size.width = saved.width.min(maximum.width).max(minimum.width);
             // These dialogs size their content independently of their remembered position.
             if !matches!(
                 kind,
@@ -958,7 +961,7 @@ impl Workspace {
                     | Kind::KnowledgeSourceRemoval
                     | Kind::KnowledgeSourceAdvanced
             ) {
-                settings.size.height = saved.height.max(minimum.height);
+                settings.size.height = saved.height.min(maximum.height).max(minimum.height);
             }
         }
         let position = saved.and_then(|saved| saved.position);
@@ -989,10 +992,14 @@ impl Workspace {
         {
             #[cfg(target_os = "linux")]
             let opening = desktop::Opening::new(remembered.is_some(), &settings);
+            #[cfg(target_os = "linux")]
+            let fit_fresh_settings = kind == Kind::GlobalSettings && saved.is_none();
             let (id, opened) = desktop::open(
                 reference,
                 settings,
                 position,
+                #[cfg(target_os = "linux")]
+                fit_fresh_settings,
                 #[cfg(target_os = "linux")]
                 opening.clone(),
                 #[cfg(target_os = "linux")]

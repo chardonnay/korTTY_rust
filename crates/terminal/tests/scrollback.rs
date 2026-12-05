@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use kortty_terminal::{Color, Terminal};
+use kortty_terminal::{Color, Terminal, TerminalProfile};
 
 const RED: &[u8] = b"\x1b_Ga=T,i=1,f=24,s=1,v=1,q=2,C=1;/wAA\x1b\\";
 
@@ -16,6 +16,45 @@ fn finish_idle_scan(terminal: &mut Terminal, scroll_offset: usize) {
 fn append_rows(terminal: &mut Terminal, count: usize) {
     for row in 0..count {
         terminal.advance(format!("row {row:02}\r\n").as_bytes());
+    }
+}
+
+#[test]
+fn height_growth_preserves_scrollback_and_cursor_in_each_stream_profile() {
+    for profile in TerminalProfile::ALL {
+        let mut terminal = Terminal::with_profile(12, 2, profile);
+        let input: &[u8] = if profile == TerminalProfile::Petscii {
+            b"A\rB\rC"
+        } else {
+            b"A\r\nB\r\nC"
+        };
+        terminal.advance(input);
+        let before = terminal.snapshot();
+        assert_eq!(before.scrollback_lines, 1, "{profile}");
+        let history = terminal.history_line(0).unwrap().into_owned();
+
+        terminal.resize(12, 4);
+        let after = terminal.snapshot();
+        assert_eq!(after.scrollback_lines, 1, "{profile}");
+        assert_eq!(
+            terminal.history_line(0).unwrap().as_ref(),
+            history,
+            "{profile}"
+        );
+        assert_eq!(after.cursor, before.cursor, "{profile}");
+        for row in 0..before.rows {
+            assert_eq!(after.row(row), before.row(row), "{profile}");
+        }
+        for row in before.rows..after.rows {
+            assert!(
+                after
+                    .row(row)
+                    .unwrap()
+                    .iter()
+                    .all(|cell| cell.text.is_empty()),
+                "{profile}"
+            );
+        }
     }
 }
 

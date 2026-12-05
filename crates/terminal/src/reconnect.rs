@@ -81,7 +81,7 @@ impl Terminal {
         // Use normal width reflow with a separate blank grid, so the old last
         // row cannot join or overwrite the replacement's first row.
         older.scrollback_config = model.primary.scrollback_config;
-        older.resize(model.columns, 1, false, true);
+        older.resize(model.columns, 1, false, false);
         let mut placements_left = MAX_IMAGE_PLACEMENTS.saturating_sub(
             image_lines(&model.primary)
                 .chain(image_lines(&model.alternate))
@@ -372,21 +372,22 @@ mod tests {
 
         next.resize(12, 6);
         let live = next.snapshot();
-        assert_eq!(live.scrollback_lines, 1);
-        assert_eq!(text(live.row(0).unwrap()), "new-history");
-        assert_eq!(text(live.row(1).unwrap()), "new-main");
+        assert_eq!(live.scrollback_lines, 2);
+        assert_eq!(text(&next.history_line(1).unwrap()), "new-history");
+        assert_eq!(text(live.row(0).unwrap()), "new-main");
+        assert_eq!(text(live.row(1).unwrap()), "new-tail");
         assert!(live.images.is_empty());
-        let archived = next.viewport_snapshot(1);
+        let archived = next.viewport_snapshot(2);
         assert_eq!(text(archived.row(0).unwrap()), "old-prompt>");
         assert!(Arc::ptr_eq(&archived.images[0].placement.image, &image));
 
         next.resize(8, 6);
         next.resize(8, 10);
         let live = next.snapshot();
-        assert_eq!(live.scrollback_lines, 2);
+        assert_eq!(live.scrollback_lines, 4);
         assert!(!text(&live.cells).contains("old-"));
         assert!(live.images.is_empty());
-        let archived = next.viewport_snapshot(2);
+        let archived = next.viewport_snapshot(4);
         assert_eq!(text(archived.row(0).unwrap()), "old-prom");
         assert_eq!(text(archived.row(1).unwrap()), "pt>");
         assert_eq!(archived.images[0].row, 1);

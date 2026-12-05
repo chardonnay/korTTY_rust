@@ -60,11 +60,15 @@ impl Workspace {
         else {
             return Task::none();
         };
+        let size = Size::new(572.0, 294.0);
         let (id, open) = self.open_owned_placed_dialog(
             owner,
             Kind::ConnectionColorEditor,
             window::Settings {
-                size: Size::new(572.0, 294.0),
+                size,
+                min_size: Some(size),
+                #[cfg(target_os = "linux")]
+                max_size: Some(size),
                 resizable: false,
                 exit_on_close_request: false,
                 ..window::Settings::default()

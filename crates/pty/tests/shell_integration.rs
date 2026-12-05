@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kortty_pty::{LaunchOptions, Pty, ShellIntegrationSnippet as Snippet};
 
@@ -125,6 +125,10 @@ fn run_case(snippet: Snippet, shell: &Path) {
         );
         if integration && marks_supported {
             assert!(
+                output.contains("\x1b]133;B\x07"),
+                "{case} input: {output:?}"
+            );
+            assert!(
                 output.contains("\x1b]133;C\x07"),
                 "{case} output start: {output:?}"
             );
@@ -137,6 +141,10 @@ fn run_case(snippet: Snippet, shell: &Path) {
                 "{case} cwd: {output:?}"
             );
         }
+        eprintln!(
+            "{case} startup verified, flags={custom_flags:?}, integration={integration}, marks={}",
+            integration && marks_supported
+        );
     }
 }
 
@@ -169,7 +177,8 @@ fn run_fixture_pty(
         .unwrap();
     assert!(
         output.status.success(),
-        "{}\n{}",
+        "{} startup with integration={integration}, flags={custom_flags:?}\n{}\n{}",
+        snippet.name(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -200,17 +209,73 @@ fn fixture_pty() {
         },
     )
     .unwrap();
+    eprintln!("owned native shell PID {}", pty.shell_pid());
     let mut reader = pty.take_reader().unwrap();
     let mut writer = pty.take_writer().unwrap();
-    let (send, receive) = mpsc::sync_channel(1);
+    let (send, receive) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let mut output = Vec::new();
-        reader.read_to_end(&mut output).unwrap();
-        let _ = send.send(output);
+        let mut buffer = [0; 4096];
+        while let Ok(count) = reader.read(&mut buffer) {
+            if count == 0 || send.send(buffer[..count].to_vec()).is_err() {
+                break;
+            }
+        }
     });
-    writer.write_all(b"false\nexit\n").unwrap();
-    let output = receive.recv_timeout(Duration::from_secs(8)).unwrap();
-    worker.join().unwrap();
+    let prompt = format!("{} test> ", expected.unwrap().name());
+    let mut output = Vec::new();
+    let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wait_for_prompt(&receive, &mut writer, &mut output, &prompt, 1);
+        writer.write_all(b"false\n").unwrap();
+        wait_for_prompt(&receive, &mut writer, &mut output, &prompt, 2);
+        writer.write_all(b"exit\n").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(bytes) => output.extend(bytes),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("shell did not exit: {}", String::from_utf8_lossy(&output));
+                }
+            }
+        }
+    }));
     pty.shutdown().unwrap();
+    drop(writer);
+    worker.join().unwrap();
+    if let Err(panic) = checked {
+        std::panic::resume_unwind(panic);
+    }
     print!("{}", String::from_utf8_lossy(&output));
+}
+
+fn wait_for_prompt(
+    receive: &mpsc::Receiver<Vec<u8>>,
+    writer: &mut impl Write,
+    output: &mut Vec<u8>,
+    prompt: &str,
+    count: usize,
+) {
+    let prompt = prompt.as_bytes();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while output
+        .windows(prompt.len())
+        .filter(|window| *window == prompt)
+        .count()
+        < count
+    {
+        let bytes = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|error| {
+                panic!("shell prompt {error}: {}", String::from_utf8_lossy(output))
+            });
+        // Fish waits for the terminal's primary device attributes during startup.
+        let previous = output.len().saturating_sub(3);
+        output.extend(bytes);
+        if output[previous..]
+            .windows(4)
+            .any(|window| window == b"\x1b[0c")
+        {
+            writer.write_all(b"\x1b[?6c").unwrap();
+        }
+    }
 }

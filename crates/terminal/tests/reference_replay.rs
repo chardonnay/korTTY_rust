@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
 use kortty_terminal::{
-    Cell, Color, KeyModifiers, MouseButton, MouseEvent, MousePosition, Terminal, TerminalKey,
-    TerminalProfile,
+    Cell, Color, CursorShape, KeyModifiers, MouseButton, MouseEvent, MousePosition, Terminal,
+    TerminalKey, TerminalProfile,
 };
 
 struct Capture {
@@ -60,6 +60,66 @@ const CAPTURES: &[Capture] = &[
     capture!("testMidnightCommanderOnVT100", 80, 42, 23),
     capture!("testMidnightCommanderOnXTerm", 80, 42, 23),
 ];
+
+#[test]
+fn ansi_cursor_styles_use_numeric_parameters_without_moving_the_cursor() {
+    let style_requests: &[(&[u8], CursorShape, bool)] = &[
+        (b"\x1b[ q", CursorShape::Block, true),
+        (b"\x1b[0 q", CursorShape::Block, true),
+        (b"\x1b[1 q", CursorShape::Block, true),
+        (b"\x1b[2 q", CursorShape::Block, false),
+        (b"\x1b[3 q", CursorShape::Underline, true),
+        (b"\x1b[4 q", CursorShape::Underline, false),
+        (b"\x1b[5 q", CursorShape::Bar, true),
+        (b"\x1b[;6 q", CursorShape::Bar, false),
+        (b"\x1b[0;6 q", CursorShape::Block, true),
+        (b"\x1b[4;6 q", CursorShape::Underline, false),
+        (b"\x1b[;99 q", CursorShape::Underline, false),
+        (b"\x1b[6q", CursorShape::Underline, false),
+    ];
+    for profile in ANSI_PROFILES {
+        for chunk_size in [1, 7] {
+            let mut terminal = Terminal::with_profile(12, 4, profile);
+            terminal.set_default_cursor_style(CursorShape::Bar, true);
+            terminal.advance(b"\x1b[2;1HABCDEFGH\x1b[2;4H\x1b[?25l");
+            let cursor = terminal.snapshot().cursor;
+            for &(request, shape, blinking) in style_requests {
+                for chunk in request.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let snapshot = terminal.snapshot();
+                let context = format!("{profile:?}, chunk={chunk_size}, {request:?}");
+                assert_eq!(
+                    (snapshot.cursor_shape, snapshot.cursor_blinking),
+                    (shape, blinking),
+                    "{context}"
+                );
+                assert_eq!(snapshot.cursor, cursor, "{context}");
+                assert_eq!(snapshot.row(1).unwrap()[3].text, "D", "{context}");
+            }
+            terminal.advance(b"\x1b[7 q\x1b[6n");
+            let snapshot = terminal.snapshot();
+            let expected = if profile == TerminalProfile::Xterm {
+                (CursorShape::Bar, true)
+            } else {
+                (CursorShape::Underline, false)
+            };
+            assert_eq!(
+                (snapshot.cursor_shape, snapshot.cursor_blinking),
+                expected,
+                "{profile:?}"
+            );
+            assert_eq!(snapshot.cursor, cursor, "{profile:?}");
+            assert_eq!(snapshot.row(1).unwrap()[3].text, "D", "{profile:?}");
+            assert_eq!(terminal.take_responses(), b"\x1b[2;4R", "{profile:?}");
+
+            terminal.advance(b"\x1b[2;12HX\x1b[2 qY");
+            let snapshot = terminal.snapshot();
+            assert_eq!(snapshot.row(1).unwrap()[11].text, "X", "{profile:?}");
+            assert_eq!(snapshot.row(2).unwrap()[0].text, "Y", "{profile:?}");
+        }
+    }
+}
 
 #[test]
 fn xterm_and_later_dec_backspace_follows_backarrow_mode() {
@@ -168,7 +228,7 @@ fn conpty_dec_profiles_use_utf8_text_and_control_sequences() {
 }
 
 #[test]
-fn height_shrink_keeps_text_below_the_cursor_and_growth_restores_history() {
+fn ansi_height_growth_keeps_displaced_rows_in_scrollback() {
     for profile in ANSI_PROFILES {
         for (last, moved) in [("", 1), ("tail", 2)] {
             let rows = ["top", "second", "cursor", "lower", "last", last];
@@ -195,13 +255,100 @@ fn height_shrink_keeps_text_below_the_cursor_and_growth_restores_history() {
 
                 terminal.resize(10, 6);
                 let screen = terminal.snapshot();
-                assert_eq!(screen.scrollback_lines, 0, "{context}");
-                for (index, expected) in rows.iter().enumerate() {
+                assert_eq!(screen.scrollback_lines, moved, "{context}");
+                for (index, expected) in rows[..moved].iter().enumerate() {
+                    let cells = terminal.history_line(index).unwrap();
+                    assert_eq!(row_text(&cells).trim_end(), *expected, "{context}");
+                }
+                for (index, expected) in rows[moved..moved + 4]
+                    .iter()
+                    .chain(["", ""].iter())
+                    .enumerate()
+                {
                     let cells = screen.row(index as u16).unwrap();
                     assert_eq!(row_text(cells).trim_end(), *expected, "{context}");
                 }
                 assert_eq!(screen.cursor.column, 3, "{context}");
-                assert_eq!(screen.cursor.row, 2, "{context}");
+                assert_eq!(screen.cursor.row, (2 - moved) as u16, "{context}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_height_resize_preserves_the_right_margin_cursor() {
+    for profile in ANSI_PROFILES {
+        for page in ["", "\x1b[?1049h"] {
+            for wrap in [true, false] {
+                for height in [3, 5] {
+                    let mode = if wrap { 'h' } else { 'l' };
+                    let input = format!("{page}\x1b[?7{mode}0123456789");
+                    for step in [1, 7, input.len()] {
+                        let context = format!("{profile:?}, {page:?}, {wrap}, {height}, {step}");
+                        let mut terminal = Terminal::with_profile(10, 4, profile);
+                        for bytes in input.as_bytes().chunks(step) {
+                            terminal.advance(bytes);
+                        }
+                        terminal.resize(10, height);
+                        terminal.advance(b"\x1b[6n!\x1b[6n");
+                        let after = if wrap { "\x1b[2;2R" } else { "\x1b[1;2R" };
+                        assert_eq!(
+                            terminal.take_responses(),
+                            format!("\x1b[1;11R{after}").as_bytes(),
+                            "{context}"
+                        );
+                        let screen = terminal.snapshot();
+                        let expected = if wrap { "0123456789" } else { "!123456789" };
+                        assert_eq!(row_text(screen.row(0).unwrap()), expected, "{context}");
+                        if wrap {
+                            assert_eq!(
+                                row_text(screen.row(1).unwrap()).trim_end(),
+                                "!",
+                                "{context}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_width_resize_tracks_the_right_margin_cursor_through_reflow() {
+    const DIGITS: &[u8] = b"0123456789";
+    for profile in ANSI_PROFILES {
+        for (initial, columns) in [(10, 5), (5, 10), (10, 12)] {
+            for step in [1, 7, DIGITS.len()] {
+                let context = format!("{profile:?}, {initial}->{columns}, {step}");
+                let mut terminal = Terminal::with_profile(initial, 4, profile);
+                for bytes in DIGITS.chunks(step) {
+                    terminal.advance(bytes);
+                }
+                terminal.resize(columns, 4);
+                terminal.advance(b"\x1b[6n!\x1b[6n");
+                let rows = 10 / columns;
+                let column = 10 % columns;
+                let replies = format!(
+                    "\x1b[{};{}R\x1b[{};{}R",
+                    rows + 1,
+                    column + 1,
+                    rows + 1,
+                    column + 2
+                );
+                assert_eq!(terminal.take_responses(), replies.as_bytes(), "{context}");
+                let screen = terminal.snapshot();
+                for (offset, expected) in DIGITS.iter().enumerate() {
+                    let width = usize::from(columns);
+                    let cells = screen.row((offset / width) as u16).unwrap();
+                    assert_eq!(
+                        cells[offset % width].text.as_bytes(),
+                        &[*expected],
+                        "{context}"
+                    );
+                }
+                let cells = screen.row(rows).unwrap();
+                assert_eq!(cells[usize::from(column)].text, "!", "{context}");
             }
         }
     }
@@ -535,6 +682,108 @@ fn decode_fixture_hex(hex: &str) -> Vec<u8> {
         .collect()
 }
 
+#[test]
+fn xterm_reverse_wrap_matches_native_cursor_and_mode_reports() {
+    let fixture = include_str!("fixtures/sithtermfx/xterm-reverse-wrap.tsv");
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [label, input, response] = fields.as_slice() else {
+            panic!("invalid reverse-wrap fixture row: {line}");
+        };
+        let input = decode_fixture_hex(input);
+        let response = decode_fixture_hex(response);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                terminal.take_responses(),
+                response,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn xterm_status_strings_match_native_setting_reports() {
+    let fixture = include_str!("fixtures/sithtermfx/xterm-status-strings.tsv");
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [label, input, response] = fields.as_slice() else {
+            panic!("invalid status-string fixture row: {line}");
+        };
+        let input = decode_fixture_hex(input);
+        let response = decode_fixture_hex(response);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                terminal.take_responses(),
+                response,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn status_strings_follow_conformance_strict_filter_and_c1_encoding() {
+    let query = b"\x1bP$qr\x1b\\\x1bP$qm\x1b\\";
+    for profile in [TerminalProfile::Vt100, TerminalProfile::Vt220] {
+        let mut terminal = Terminal::with_profile(12, 5, profile);
+        terminal.advance(query);
+        assert!(terminal.take_responses().is_empty(), "{profile:?}");
+    }
+
+    let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Vt420);
+    terminal.advance(b"\x1b[61;1\"p");
+    terminal.advance(query);
+    assert!(terminal.take_responses().is_empty());
+    terminal.advance(b"\x1b[64;2\"p\x1b[2;4r\x90$qr\x9c\x90$q\"p\x9c\x90$qbad\x9c");
+    assert_eq!(
+        terminal.take_responses(),
+        b"\x901$r2;4r\x9c\x901$r64;0\"p\x9c\x900$r\x9c"
+    );
+
+    let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+    terminal.set_strict_escape_filter(true);
+    terminal.advance(query);
+    assert!(terminal.take_responses().is_empty());
+    terminal.set_strict_escape_filter(false);
+    terminal.advance(b"\x1bP$qr\x18\x1bP$q");
+    terminal.advance(&[b'r'; 80]);
+    terminal.advance(b"\x1b\\\x1bPunknown\x1b\\\x1b[6n");
+    assert_eq!(terminal.take_responses(), b"\x1b[1;1R");
+}
+
+#[test]
+fn status_strings_can_restore_text_attributes_and_report_live_dec_settings() {
+    let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Vt420);
+    terminal.set_default_cursor_style(CursorShape::Bar, false);
+    terminal.advance(b"\x1bP$q q\x1b\\\x1b[2*x\x1bP$q*x\x1b\\");
+    assert_eq!(
+        terminal.take_responses(),
+        b"\x1bP1$r6 q\x1b\\\x1bP1$r2*x\x1b\\"
+    );
+
+    terminal.advance(b"\x1b[1;2;3;4;5;7;8;9;38;5;177;48;2;5;7;11mA\x1bP$qm\x1b\\");
+    let style = terminal.snapshot().row(0).unwrap()[0].style;
+    let response = terminal.take_responses();
+    let setting = response
+        .strip_prefix(b"\x1bP1$r")
+        .unwrap()
+        .strip_suffix(b"\x1b\\")
+        .unwrap();
+    terminal.advance(b"\x1b[0;31;46m\x1b[");
+    terminal.advance(setting);
+    terminal.advance(b"B");
+    assert_eq!(terminal.snapshot().row(0).unwrap()[1].style, style);
+}
+
 fn assert_graphic_text(profile: TerminalProfile, input: &[u8], expected: &str, case: &str) {
     for chunk_size in [1, 7, input.len()] {
         let mut terminal = Terminal::with_profile(100, 2, profile);
@@ -680,6 +929,18 @@ fn ansi_erase_saved_lines_clears_the_active_page() {
     check_ansi_screen_and_history(
         include_bytes!("fixtures/sithtermfx/dec-erase-saved-lines.bin"),
         include_str!("fixtures/sithtermfx/dec-erase-saved-lines.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_erase_commands_use_the_first_numeric_mode() {
+    check_ansi_screen_and_history(
+        include_bytes!("fixtures/sithtermfx/dec-erase-parameters.bin"),
+        include_str!("fixtures/sithtermfx/dec-erase-parameters.expected.txt"),
+    );
+    check_ansi_screen_and_history(
+        include_bytes!("fixtures/sithtermfx/dec-erase-saved-lines-parameters.bin"),
+        include_str!("fixtures/sithtermfx/dec-erase-saved-lines-parameters.expected.txt"),
     );
 }
 

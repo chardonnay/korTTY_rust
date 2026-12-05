@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use iced::keyboard::{Key, Location, Modifiers, key::Named};
+use iced::keyboard::{
+    Key, Location, Modifiers,
+    key::{Code, Named, Physical},
+};
 use kortty_terminal::{KeyModifiers, ScreenSnapshot, TerminalKey, TerminalProfile, TextEncoding};
 
 use crate::session::{IbmAid, IbmEdit, IbmInput, IbmKind};
@@ -141,6 +144,18 @@ fn function_number(key: Named) -> Option<u8> {
     KEYS.iter()
         .position(|&function| function == key)
         .map(|index| index as u8 + 1)
+}
+
+pub(crate) fn resolve_keypad_equals(
+    key: Key,
+    physical: Physical,
+    location: Location,
+) -> (Key, Location) {
+    // Windows can report the keypad equals scan code without a logical key or keypad location.
+    if key == Key::Unidentified && physical == Physical::Code(Code::NumpadEqual) {
+        return (Key::Character("=".into()), Location::Numpad);
+    }
+    (key, location)
 }
 
 pub fn encode_stream_key(
@@ -512,6 +527,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn unidentified_keypad_equals_uses_the_physical_key() {
+        let mut terminal = kortty_terminal::Terminal::new(80, 24);
+        let physical = Physical::Code(Code::NumpadEqual);
+        let (key, location) =
+            resolve_keypad_equals(Key::Unidentified, physical, Location::Standard);
+        for (request, expected) in [(b"\x1b=", b"\x1bOX".as_slice()), (b"\x1b>", b"=")] {
+            terminal.advance(request);
+            assert_eq!(
+                encode_stream_key(
+                    &terminal.snapshot(),
+                    &key,
+                    location,
+                    Modifiers::empty(),
+                    None,
+                    false,
+                )
+                .as_deref(),
+                Some(expected),
+            );
+        }
+        let layout_key = Key::Character("5".into());
+        assert_eq!(
+            resolve_keypad_equals(layout_key.clone(), physical, Location::Standard),
+            (layout_key, Location::Standard),
+        );
+        assert_eq!(
+            resolve_keypad_equals(
+                Key::Unidentified,
+                Physical::Code(Code::Equal),
+                Location::Standard
+            ),
+            (Key::Unidentified, Location::Standard),
+        );
     }
 
     #[test]

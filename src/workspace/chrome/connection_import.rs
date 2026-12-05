@@ -336,7 +336,7 @@ impl Dialog {
             .on_submit_maybe(can_preview.then_some(Event::InspectPath));
         let mut body = column![
             text(TITLE).size(22),
-            text("SSH profiles from XML, PuTTY CM CSV, MobaXterm sessions, ZIP or OpenPGP"),
+            text("Connection profiles from XML, PuTTY CM CSV, MobaXterm sessions, ZIP or OpenPGP"),
             row![
                 path.width(Length::Fill),
                 button("Browse…")

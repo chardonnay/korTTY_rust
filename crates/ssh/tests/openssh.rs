@@ -34,11 +34,6 @@ fn openssh_guard_revocation_stops_guarded_exec_after_authentication() {
     let user = fixture_user();
     generate_keys(&temp.0, &["host", "client"]);
     let config = write_config(&temp.0, "host", &user);
-    // The fixture can run under a sticky temporary root while trusting only its fresh key.
-    let settings = fs::read_to_string(&config)
-        .unwrap()
-        .replace("StrictModes yes", "StrictModes no");
-    fs::write(&config, settings).unwrap();
     for pty in [None, Some(("xterm", fixture_size()))] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -2322,19 +2317,12 @@ fn write_config_with_key(
         None => "",
         Some(_) => panic!("unexpected SSH test crypto preset"),
     };
-    // macOS rejects /private/tmp as an AuthorizedKeysFile ancestor even when
-    // the owned fixture directory is private. Keep StrictModes enabled.
-    let authorized = if cfg!(target_os = "macos") {
-        format!(
-            "AuthorizedKeysFile none\nAuthorizedKeysCommand /bin/cat \"{}\"\nAuthorizedKeysCommandUser {username}\n",
-            dir.join(format!("{key}.pub")).display(),
-        )
-    } else {
-        format!(
-            "AuthorizedKeysFile {}\n",
-            dir.join(format!("{key}.pub")).display()
-        )
-    };
+    // StrictModes rejects world-writable ancestors such as /var/tmp, even
+    // when the fixture directory is private. Load only the fresh fixture key.
+    let authorized = format!(
+        "AuthorizedKeysFile none\nAuthorizedKeysCommand /bin/cat \"{}\"\nAuthorizedKeysCommandUser {username}\n",
+        dir.join(format!("{key}.pub")).display(),
+    );
     fs::write(
         &path,
         format!(
