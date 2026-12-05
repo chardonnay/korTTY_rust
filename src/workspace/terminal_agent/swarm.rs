@@ -2137,6 +2137,7 @@ impl Workspace {
                 if let Some(export) = export {
                     match export {
                         Ok((report, source)) => {
+                            let branding = self.window_settings.export_branding.resolve();
                             let path = PathBuf::from(group.report_path.trim());
                             let round = group.round;
                             group.report_writing = true;
@@ -2145,7 +2146,7 @@ impl Workspace {
                             return snippet::work(
                                 "kortty-swarm-report",
                                 move || {
-                                    engine::report::publish(&path, format, &report, || conversation::check_export(source.as_ref())).map_err(|error| {
+                                    engine::report::publish(&path, format, &report, &branding, || conversation::check_export(source.as_ref())).map_err(|error| {
                                     if error.kind() == std::io::ErrorKind::AlreadyExists {
                                         "The report file already exists. Choose a new filename."
                                     } else {

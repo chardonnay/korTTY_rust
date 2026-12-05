@@ -7,9 +7,9 @@ use std::io::Write as _;
 use std::path::{Component, Path};
 
 use crate::private_files::Directory;
-use crate::session_journal::export::pdf::{Font, HEADING, Layout, MARGIN, PROSE, Style, WIDTH};
 use crate::session_journal::export_branding::PdfBranding;
 use crate::session_journal::export_output::valid_component;
+use crate::workspace::terminal_ai::conversation_pdf;
 
 use super::{Queue, cell};
 
@@ -21,16 +21,17 @@ pub enum Format {
     Markdown,
     Text,
     Pdf,
+    CompactPdf,
 }
 
 impl Format {
-    pub(crate) const ALL: [Self; 3] = [Self::Markdown, Self::Text, Self::Pdf];
+    pub(crate) const ALL: [Self; 4] = [Self::Markdown, Self::Text, Self::Pdf, Self::CompactPdf];
 
     fn extension(self) -> &'static str {
         match self {
             Self::Markdown => "md",
             Self::Text => "txt",
-            Self::Pdf => "pdf",
+            Self::Pdf | Self::CompactPdf => "pdf",
         }
     }
 }
@@ -40,18 +41,63 @@ impl fmt::Display for Format {
         formatter.write_str(match self {
             Self::Markdown => "Markdown",
             Self::Text => "Plain text",
-            Self::Pdf => "PDF",
+            Self::Pdf => "PDF report",
+            Self::CompactPdf => "Compact PDF",
         })
     }
+}
+
+pub(crate) enum Report {
+    Text(String),
+    Conversation {
+        title: String,
+        profile: String,
+        messages: Vec<ReportMessage>,
+    },
+}
+
+pub(crate) struct ReportMessage {
+    pub label: String,
+    pub user: bool,
+    pub body: String,
 }
 
 pub(crate) fn round(
     queue: &Queue,
     format: Format,
     comparison: Option<&str>,
-) -> Result<String, &'static str> {
+) -> Result<Report, &'static str> {
     if !queue.complete() || queue.rows().iter().any(|row| row.target.private) {
         return Err("Only completed, non-private swarm rounds can be exported.");
+    }
+    if matches!(format, Format::Pdf | Format::CompactPdf) {
+        let mut messages: Vec<_> = queue
+            .rows()
+            .iter()
+            .map(|row| ReportMessage {
+                label: "AI:".into(),
+                user: false,
+                body: format!(
+                    "{} · {} · {}\n{}",
+                    row.target.label,
+                    row.status.label(),
+                    row.detail,
+                    row.transcript
+                ),
+            })
+            .collect();
+        if let Some(comparison) = comparison {
+            messages.push(ReportMessage {
+                label: "AI:".into(),
+                user: false,
+                body: format!("AI comparison\n{comparison}"),
+            });
+        }
+        return Ok(Report::Conversation {
+            title: "Swarm report".into(),
+            profile: String::new(),
+            messages,
+        });
     }
     let mut report = if format == Format::Markdown {
         format!("# Swarm report\n\n{}", queue.report())
@@ -80,7 +126,7 @@ pub(crate) fn round(
         };
         let _ = writeln!(report, "\n{heading}\n\n{comparison}");
     }
-    Ok(report)
+    Ok(Report::Text(report))
 }
 
 pub(crate) fn append_body(report: &mut String, format: Format, text: &str) {
@@ -100,7 +146,26 @@ pub(crate) fn append_body(report: &mut String, format: Format, text: &str) {
 pub(crate) fn publish(
     path: &Path,
     format: Format,
-    text: &str,
+    report: &Report,
+    branding: &PdfBranding,
+    check: impl Fn() -> io::Result<()>,
+) -> io::Result<()> {
+    publish_at(
+        path,
+        format,
+        report,
+        branding,
+        jiff::Timestamp::now(),
+        check,
+    )
+}
+
+fn publish_at(
+    path: &Path,
+    format: Format,
+    report: &Report,
+    branding: &PdfBranding,
+    created: jiff::Timestamp,
     check: impl Fn() -> io::Result<()>,
 ) -> io::Result<()> {
     let name = path.file_name().and_then(|name| name.to_str());
@@ -117,7 +182,22 @@ pub(crate) fn publish(
             "Choose an absolute report filename with the selected format extension.",
         ));
     };
-    if text.len() > MAX_EXPORT_BYTES {
+    let source_len = match report {
+        Report::Text(text) => text.len(),
+        Report::Conversation {
+            title,
+            profile,
+            messages,
+        } => {
+            title.len()
+                + profile.len()
+                + messages
+                    .iter()
+                    .map(|m| m.label.len() + m.body.len())
+                    .sum::<usize>()
+        }
+    };
+    if source_len > MAX_EXPORT_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "The swarm report exceeds its size limit.",
@@ -131,34 +211,38 @@ pub(crate) fn publish(
     })?;
     check()?;
     let pdf;
-    let bytes = if format == Format::Pdf {
-        pdf = render_pdf(text)?;
-        pdf.as_slice()
-    } else {
-        text.as_bytes()
+    let bytes = match report {
+        Report::Conversation {
+            title,
+            profile,
+            messages,
+        } => {
+            let messages: Vec<_> = messages
+                .iter()
+                .map(|m| conversation_pdf::Message {
+                    label: &m.label,
+                    user: m.user,
+                    text: &m.body,
+                    context: None,
+                    reasoning: None,
+                })
+                .collect();
+            pdf = conversation_pdf::render(
+                title,
+                profile,
+                &messages,
+                format == Format::CompactPdf,
+                branding,
+                created,
+            )?;
+            pdf.as_slice()
+        }
+        Report::Text(text) => text.as_bytes(),
     };
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(io::Error::other("The swarm report exceeds its size limit."));
     }
     Directory::open(parent, false)?.publish_checked(name, |file| file.write_all(bytes), check)
-}
-
-fn render_pdf(text: &str) -> io::Result<Vec<u8>> {
-    let mut layout = Layout::new(&|| false)?;
-    let (title, body) = text.split_once('\n').unwrap_or((text, ""));
-    layout.paragraph(
-        [MARGIN, WIDTH],
-        Style::new(Font::Bold, 18.0, HEADING),
-        title,
-        12.0,
-    )?;
-    layout.paragraph(
-        [MARGIN, WIDTH],
-        Style::new(Font::Regular, 10.0, PROSE),
-        body,
-        0.0,
-    )?;
-    layout.finish(&PdfBranding::default())
 }
 
 #[cfg(test)]
@@ -167,6 +251,56 @@ mod tests {
     use crate::session::SessionId;
     use crate::snippets::tests::Profile;
     use crate::terminal_agent::swarm::{Key, Status, Target};
+
+    #[test]
+    #[ignore = "writes the sample Swarm report into the test scratch directory"]
+    fn pdf_preview_swarm() {
+        let targets = ["Staging east", "Staging west"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| Target {
+                key: Key::Live {
+                    session: SessionId(i as u64 + 1),
+                    stream: 1,
+                },
+                label: label.into(),
+                private: false,
+            })
+            .collect();
+        let mut queue = Queue::new(1, targets, 2).unwrap();
+        for (ticket, result) in queue
+            .reserve()
+            .into_iter()
+            .zip(["52 GiB available", "43 GiB available"])
+        {
+            assert!(queue.change(
+                ticket,
+                Status::Succeeded,
+                "Capacity check completed",
+                result
+            ));
+        }
+        let report = round(
+            &queue,
+            Format::Pdf,
+            Some("Both staging nodes have sufficient capacity for the next archive."),
+        )
+        .unwrap();
+        for (format, name) in [
+            (Format::Pdf, "preview-swarm.pdf"),
+            (Format::CompactPdf, "preview-swarm-compact.pdf"),
+        ] {
+            publish_at(
+                &std::env::temp_dir().join(name),
+                format,
+                &report,
+                &Default::default(),
+                "2026-12-05T08:12:00Z".parse().unwrap(),
+                || Ok(()),
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn swarm_report_keeps_each_target_result_and_never_replaces_an_existing_file() {
@@ -193,15 +327,43 @@ mod tests {
             "\n```\n# Output\n```",
         );
         let report = round(&queue, Format::Markdown, None).unwrap();
-        assert!(report.contains("server \\| \\<tag\\>"));
-        assert!(report.contains("    ```\n    # Output"));
-        publish(&path, Format::Markdown, &report, || Ok(())).unwrap();
-        assert!(publish(&path, Format::Markdown, "replacement", || Ok(())).is_err());
-        assert_eq!(std::fs::read_to_string(path).unwrap(), report);
-        let plain = round(&queue, Format::Text, None).unwrap();
+        let Report::Text(text) = &report else {
+            panic!("expected Markdown");
+        };
+        assert!(text.contains("server \\| \\<tag\\>"));
+        assert!(text.contains("    ```\n    # Output"));
+        publish(
+            &path,
+            Format::Markdown,
+            &report,
+            &Default::default(),
+            || Ok(()),
+        )
+        .unwrap();
+        assert!(
+            publish(
+                &path,
+                Format::Markdown,
+                &Report::Text("replacement".into()),
+                &Default::default(),
+                || Ok(())
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), *text);
+        let Report::Text(plain) = round(&queue, Format::Text, None).unwrap() else {
+            panic!("expected plain text");
+        };
         assert!(plain.contains("server | <tag> · Completed"));
         let pdf = profile.0.canonicalize().unwrap().join("swarm.pdf");
-        publish(&pdf, Format::Pdf, &plain, || Ok(())).unwrap();
+        publish(
+            &pdf,
+            Format::Pdf,
+            &round(&queue, Format::Pdf, None).unwrap(),
+            &Default::default(),
+            || Ok(()),
+        )
+        .unwrap();
         assert!(std::fs::read(pdf).unwrap().starts_with(b"%PDF-"));
     }
 }

@@ -83,7 +83,8 @@ impl VectorStroke {
 }
 
 pub(super) struct Document {
-    fonts: [fonts::Embedded; 3],
+    fonts: [fonts::Embedded; 6],
+    pub(super) font_fallback: bool,
     pages: Vec<Page>,
     images: Vec<Image>,
     opacities: Vec<f32>,
@@ -95,7 +96,7 @@ pub(super) struct Document {
 struct Page {
     orientation: Orientation,
     content: Content,
-    fonts: [bool; 3],
+    fonts: [bool; 6],
     images: BTreeSet<usize>,
     opacities: BTreeSet<usize>,
     footer_link: Option<Rect>,
@@ -137,7 +138,11 @@ impl Document {
                 fonts::Embedded::new(Font::Regular)?,
                 fonts::Embedded::new(Font::Bold)?,
                 fonts::Embedded::new(Font::Mono)?,
+                fonts::Embedded::new(Font::Symbols)?,
+                fonts::Embedded::new(Font::Symbols2)?,
+                fonts::Embedded::new(Font::Emoji)?,
             ],
+            font_fallback: false,
             pages: Vec::new(),
             images: Vec::new(),
             opacities: Vec::new(),
@@ -155,7 +160,7 @@ impl Document {
         self.pages.push(Page {
             orientation,
             content: Content::new(),
-            fonts: [false; 3],
+            fonts: [false; 6],
             images: BTreeSet::new(),
             opacities: BTreeSet::new(),
             footer_link: None,
@@ -172,8 +177,76 @@ impl Document {
         self.pages[page].orientation
     }
 
+    fn font_runs<'s>(&self, primary: Font, text: &'s str) -> Vec<(Font, &'s str)> {
+        if !self.font_fallback || text.is_ascii() {
+            return vec![(primary, text)];
+        }
+        let mut result = Vec::new();
+        let mut font = primary;
+        let mut start = 0;
+        for (i, ch) in text.char_indices() {
+            if matches!(ch, '\u{fe0e}' | '\u{fe0f}' | '\u{200d}') {
+                if start < i {
+                    result.push((font, &text[start..i]));
+                }
+                start = i + ch.len_utf8();
+                continue;
+            }
+            let next = if ch.is_ascii() || self.fonts[primary.index()].supports(ch) {
+                primary
+            } else {
+                [Font::Symbols, Font::Symbols2, Font::Emoji]
+                    .into_iter()
+                    .find(|f| self.fonts[f.index()].supports(ch))
+                    .unwrap_or(primary)
+            };
+            if next == primary && !ch.is_ascii() && !self.fonts[primary.index()].supports(ch) {
+                let substitute = match ch {
+                    '≥' => ">=",
+                    '≤' => "<=",
+                    '≠' => "!=",
+                    '≈' => "~",
+                    '≡' => "==",
+                    '∗' => "*",
+                    '⇒' => "=>",
+                    '⇐' => "<=",
+                    '⇔' => "<=>",
+                    '⟨' => "<",
+                    '⟩' => ">",
+                    _ => "",
+                };
+                if !substitute.is_empty() {
+                    if start < i {
+                        result.push((font, &text[start..i]));
+                    }
+                    result.push((primary, substitute));
+                    start = i + ch.len_utf8();
+                    continue;
+                }
+            }
+            if next != font {
+                if start < i {
+                    result.push((font, &text[start..i]));
+                }
+                start = i;
+                font = next;
+            }
+        }
+        if start < text.len() {
+            result.push((font, &text[start..]));
+        }
+        result
+    }
+
     pub(super) fn text_width(&self, font: Font, size: f32, text: &str) -> f32 {
-        self.fonts[font.index()].width(size, text)
+        if !self.font_fallback || text.is_ascii() {
+            return self.fonts[font.index()].width(size, text);
+        }
+        let mut width = 0.0;
+        for (face, run) in self.font_runs(font, text) {
+            width += self.fonts[face.index()].width(size, run);
+        }
+        width
     }
 
     pub(super) fn draw_text(
@@ -232,6 +305,18 @@ impl Document {
             return Err(invalid("Invalid journal PDF text size"));
         }
         coordinates(&paint.matrix)?;
+        let mut paint = paint;
+        for (font, run) in self.font_runs(paint.font, text) {
+            paint.font = font;
+            let advance = self.fonts[font.index()].width(paint.size, run);
+            self.draw_run(page, &paint, run)?;
+            paint.matrix[4] += advance * paint.matrix[0];
+            paint.matrix[5] += advance * paint.matrix[1];
+        }
+        Ok(())
+    }
+
+    fn draw_run(&mut self, page: usize, paint: &TextPaint, text: &str) -> io::Result<()> {
         let bytes = self.fonts[paint.font.index()].encode(text)?;
         self.paint(page, |page| {
             if bytes.is_empty() {
@@ -328,49 +413,70 @@ impl Document {
         rectangle(bounds)?;
         line_width(radius)?;
         stroke.validate()?;
-        let [x, y, width, height] = bounds;
-        let radius = radius.min(width / 2.0).min(height / 2.0);
-        let bend = radius * 0.552_284_8;
-        let right = x + width;
-        let top = y + height;
         let [r, g, b] = rgb(fill);
         self.paint(page, |page| {
             let stream = &mut page.content;
             stream.save_state().set_fill_rgb(r, g, b);
             stroke.apply(stream);
+            rounded_path(stream, bounds, radius);
+            stream.close_fill_nonzero_and_stroke().restore_state();
+        })
+    }
+
+    /// Draw one of the bundled 16-unit analysis category glyphs using an even-odd fill.
+    pub(super) fn icon(
+        &mut self,
+        page: usize,
+        [x, y]: [f32; 2],
+        size: f32,
+        path: &'static str,
+        color: Color,
+    ) -> io::Result<()> {
+        use svgtypes::SimplePathSegment::*;
+        let [r, g, b] = rgb(color);
+        self.paint(page, |page| {
+            let stream = &mut page.content;
             stream
-                .move_to(x + radius, y)
-                .line_to(right - radius, y)
-                .cubic_to(
-                    right - radius + bend,
-                    y,
-                    right,
-                    y + radius - bend,
-                    right,
-                    y + radius,
-                )
-                .line_to(right, top - radius)
-                .cubic_to(
-                    right,
-                    top - radius + bend,
-                    right - radius + bend,
-                    top,
-                    right - radius,
-                    top,
-                )
-                .line_to(x + radius, top)
-                .cubic_to(
-                    x + radius - bend,
-                    top,
-                    x,
-                    top - radius + bend,
-                    x,
-                    top - radius,
-                )
-                .line_to(x, y + radius)
-                .cubic_to(x, y + radius - bend, x + radius - bend, y, x + radius, y)
-                .close_fill_nonzero_and_stroke()
-                .restore_state();
+                .save_state()
+                .transform([size / 16.0, 0.0, 0.0, -size / 16.0, x, y])
+                .set_fill_rgb(r, g, b);
+            for seg in svgtypes::SimplifyingPathParser::from(path) {
+                match seg.expect("valid bundled category icon") {
+                    MoveTo { x, y } => stream.move_to(x as f32, y as f32),
+                    LineTo { x, y } => stream.line_to(x as f32, y as f32),
+                    CurveTo {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        x,
+                        y,
+                    } => stream.cubic_to(
+                        x1 as f32, y1 as f32, x2 as f32, y2 as f32, x as f32, y as f32,
+                    ),
+                    ClosePath => stream.close_path(),
+                    Quadratic { .. } => {
+                        unreachable!("bundled category icons contain lines and arcs")
+                    }
+                };
+            }
+            stream.fill_even_odd().restore_state();
+        })
+    }
+
+    pub(super) fn start_rounded_clip(
+        &mut self,
+        page: usize,
+        bounds: [f32; 4],
+        radius: f32,
+    ) -> io::Result<()> {
+        rectangle(bounds)?;
+        line_width(radius)?;
+        self.paint(page, |page| {
+            let stream = &mut page.content;
+            stream.save_state();
+            rounded_path(stream, bounds, radius);
+            stream.clip_nonzero().end_path();
         })
     }
 
@@ -592,7 +698,7 @@ impl Document {
             .kids(page_ids.iter().copied())
             .count(page_ids.len() as i32);
 
-        let mut fonts = [None; 3];
+        let mut fonts = [None; 6];
         for (index, font) in self.fonts.into_iter().enumerate() {
             fonts[index] = font.write(&mut pdf, &mut ids)?;
         }
@@ -631,7 +737,7 @@ impl Document {
 }
 
 struct Resources<'a> {
-    fonts: [Option<Ref>; 3],
+    fonts: [Option<Ref>; 6],
     images: &'a [Ref],
     opacities: &'a [Ref],
     pages: &'a [Ref],
@@ -812,6 +918,46 @@ fn coordinates(values: &[f32]) -> io::Result<()> {
     } else {
         Err(invalid("Invalid journal PDF coordinates"))
     }
+}
+
+fn rounded_path(stream: &mut Content, bounds: [f32; 4], radius: f32) {
+    let [x, y, width, height] = bounds;
+    let radius = radius.min(width / 2.0).min(height / 2.0);
+    let bend = radius * 0.552_284_8;
+    let right = x + width;
+    let top = y + height;
+    stream
+        .move_to(x + radius, y)
+        .line_to(right - radius, y)
+        .cubic_to(
+            right - radius + bend,
+            y,
+            right,
+            y + radius - bend,
+            right,
+            y + radius,
+        )
+        .line_to(right, top - radius)
+        .cubic_to(
+            right,
+            top - radius + bend,
+            right - radius + bend,
+            top,
+            right - radius,
+            top,
+        )
+        .line_to(x + radius, top)
+        .cubic_to(
+            x + radius - bend,
+            top,
+            x,
+            top - radius + bend,
+            x,
+            top - radius,
+        )
+        .line_to(x, y + radius)
+        .cubic_to(x, y + radius - bend, x + radius - bend, y, x + radius, y)
+        .close_path();
 }
 
 fn rectangle(bounds: [f32; 4]) -> io::Result<()> {

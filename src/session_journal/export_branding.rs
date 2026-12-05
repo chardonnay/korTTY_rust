@@ -6,9 +6,9 @@ use crate::terminal_theme::Rgb;
 
 use super::is_display_character;
 
-pub(crate) const REPOSITORY_URL: &str = "https://github.com/chardonnay/kortty";
-pub(crate) const DEFAULT_WATERMARK: &str = "kortty — Developed by Daniel Mengel";
-pub(crate) const DEFAULT_FOOTER: &str = "Created with kortty — Developed by Daniel Mengel";
+pub(crate) const REPOSITORY_URL: &str = "https://github.com/chardonnay/korTTY";
+pub(crate) const DEFAULT_WATERMARK: &str = "korTTY — Developed by Daniel Mengel";
+pub(crate) const DEFAULT_FOOTER: &str = "Created with korTTY — Developed by Daniel Mengel";
 const DEFAULT_COLOR: Rgb = Rgb::from_bytes([0x6b, 0x72, 0x80]);
 const MAX_TEXT_BYTES: usize = 512;
 
@@ -44,7 +44,9 @@ impl Preferences {
             watermark: self.watermark_enabled.then(|| {
                 let cleaned = brand_input(&self.watermark_text);
                 let text = cleaned.trim();
-                let repository_link = text.is_empty() || text == DEFAULT_WATERMARK;
+                let repository_link = text.is_empty()
+                    || text == DEFAULT_WATERMARK
+                    || text == "kortty — Developed by Daniel Mengel";
                 Watermark {
                     brand: BrandText {
                         text: if text.is_empty() {

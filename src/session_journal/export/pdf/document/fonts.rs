@@ -1,4 +1,4 @@
-//! The Java export's three pinned Noto faces, embedded as TrueType CID subsets.
+//! The Java exporters' pinned Noto faces, embedded as TrueType CID subsets.
 
 use std::collections::HashMap;
 use std::io;
@@ -30,10 +30,20 @@ pub(crate) enum Font {
     Regular,
     Bold,
     Mono,
+    Symbols,
+    Symbols2,
+    Emoji,
 }
 
 impl Font {
-    pub(super) const ALL: [Self; 3] = [Self::Regular, Self::Bold, Self::Mono];
+    pub(super) const ALL: [Self; 6] = [
+        Self::Regular,
+        Self::Bold,
+        Self::Mono,
+        Self::Symbols,
+        Self::Symbols2,
+        Self::Emoji,
+    ];
 
     pub(super) fn index(self) -> usize {
         self as usize
@@ -44,6 +54,9 @@ impl Font {
             Self::Regular => b"F1",
             Self::Bold => b"F2",
             Self::Mono => b"F3",
+            Self::Symbols => b"F4",
+            Self::Symbols2 => b"F5",
+            Self::Emoji => b"F6",
         })
     }
 
@@ -52,6 +65,9 @@ impl Font {
             Self::Regular => REGULAR,
             Self::Bold => BOLD,
             Self::Mono => MONO,
+            Self::Symbols => include_bytes!("../fonts/NotoSansSymbols-Variable.ttf"),
+            Self::Symbols2 => include_bytes!("../fonts/NotoSansSymbols2-Regular.ttf"),
+            Self::Emoji => include_bytes!("../fonts/NotoEmoji-Variable.ttf"),
         }
     }
 
@@ -60,6 +76,9 @@ impl Font {
             Self::Regular => b"KORTTA+NotoSans-Regular",
             Self::Bold => b"KORTTB+NotoSans-Bold",
             Self::Mono => b"KORTTC+NotoSansMono-Regular",
+            Self::Symbols => b"KORTTD+NotoSansSymbols",
+            Self::Symbols2 => b"KORTTE+NotoSansSymbols2",
+            Self::Emoji => b"KORTTF+NotoEmoji",
         })
     }
 }
@@ -76,12 +95,8 @@ pub(super) struct Embedded {
 impl Embedded {
     pub(super) fn new(font: Font) -> io::Result<Self> {
         let face = Face::parse(font.bytes(), 0).map_err(|_| invalid("Invalid bundled PDF font"))?;
-        let question = face
-            .glyph_index('?')
-            .ok_or_else(|| invalid("Bundled PDF font lacks its fallback"))?;
-        let space = face
-            .glyph_index(' ')
-            .ok_or_else(|| invalid("Bundled PDF font lacks a space"))?;
+        let question = face.glyph_index('?').unwrap_or(GlyphId(0));
+        let space = face.glyph_index(' ').unwrap_or(GlyphId(0));
         Ok(Self {
             font,
             face,
@@ -90,6 +105,10 @@ impl Embedded {
             by_character: HashMap::new(),
             used: Vec::new(),
         })
+    }
+
+    pub(super) fn supports(&self, ch: char) -> bool {
+        self.face.glyph_index(ch).is_some()
     }
 
     pub(super) fn width(&self, size: f32, text: &str) -> f32 {

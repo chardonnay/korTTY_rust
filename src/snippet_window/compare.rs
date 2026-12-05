@@ -139,8 +139,8 @@ impl ChangeLocation {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ExportDiff {
-    added: usize,
-    removed: usize,
+    pub(crate) added: usize,
+    pub(crate) removed: usize,
     old_lines: usize,
     new_lines: usize,
     pub(crate) too_large: bool,
@@ -149,6 +149,8 @@ pub(crate) struct ExportDiff {
 
 #[derive(Serialize)]
 pub(crate) struct ExportHunk {
+    #[serde(skip)]
+    pub(crate) spans: [(usize, usize); 2],
     pub(crate) header: String,
     pub(crate) findings: Vec<String>,
     pub(crate) lines: Vec<String>,
@@ -345,7 +347,7 @@ impl Comparison {
                 },
                 |index| index + 1,
             );
-            format!("{first},{count}")
+            (first, count)
         };
         let mut lines = Vec::new();
         for row in rows {
@@ -360,8 +362,11 @@ impl Comparison {
                 lines.push(format!(" {}", self.left.line(index)));
             }
         }
+        let (old, n_old) = span(|row| row.left);
+        let (new, n_new) = span(|row| row.right);
         ExportHunk {
-            header: format!("@@ -{} +{} @@", span(|row| row.left), span(|row| row.right)),
+            spans: [(old, n_old), (new, n_new)],
+            header: format!("@@ -{old},{n_old} +{new},{n_new} @@"),
             findings,
             lines,
         }

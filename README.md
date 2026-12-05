@@ -1793,7 +1793,7 @@ mouse-reporting applications use the raw terminal display.
 
 The Swarm status strip shows each target's state and the overall counts. Hover over an indicator for elapsed time and reported model tokens. Select the indicator to open that target's transcript. A slow indicator shows when active work exceeds the round's timing threshold. Pausing stops the target clock. Saved conversations show a static status strip with the available measurements.
 
-Use **Save Swarm draft…** to name and save the selected SSH connections and AI profile before starting a run. Unsent task text stays in the open window. Reopen a draft in **Saved Chats** to edit the setup or review its first run. **Save conversation…** names and keeps the masked results of an already completed model round. Reopen a conversation to search the history, export it as Markdown, text or PDF, or continue after reviewing the current saved SSH routes. You can save journal options as profile defaults, estimate summary usage, and open the journals created during the current round.
+Use **Save Swarm draft…** to name and save the selected SSH connections and AI profile before starting a run. Unsent task text stays in the open window. Reopen a draft in **Saved Chats** to edit the setup or review its first run. **Save conversation…** names and keeps the masked results of an already completed model round. Reopen a conversation to search the history, export it as Markdown, plain text, a PDF report or a compact PDF, or continue after reviewing the current saved SSH routes. You can save journal options as profile defaults, estimate summary usage, and open the journals created during the current round.
 
 **Generate workflow…** prepares a Bash, Ansible, Python, or PowerShell draft from selected targets, manual SSH destinations, or an inventory path. **Review model input** shows the masked request before **Generate draft**. The model returns script source. korTTY derives a filename from the reviewed goal and language and inserts the reviewed automatic header locally. **Open unsaved snippet** opens the result for editing and review. Saving and running the snippet are separate actions.
 
@@ -2182,8 +2182,9 @@ chat archives the masked snapshot and its source details in the local profile.
 A reopened chat uses the archived text for follow-up review. Local, SSH and
 archived snapshots offer a masked review before generating a native flowchart
 with a local or managed AI profile. Retry retains
-the unsent draft. Conversation export includes Markdown and native JSON, and the
-chat window supports font zoom.
+the unsent draft. Conversation export includes Markdown, native JSON, **PDF report**
+and **Compact PDF**. Both PDF layouts include completed messages, terminal
+context and saved model reasoning. The chat window supports font zoom.
 
 **Profiles → Limits** records provider-reported token usage, missing counters,
 interrupted attempts and pending output reservations. Optional per-profile soft

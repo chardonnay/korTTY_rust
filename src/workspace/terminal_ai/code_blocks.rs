@@ -28,11 +28,11 @@ pub struct BlockSelection {
     target: Option<Target>,
 }
 
-struct Block<'a> {
-    range: Range<usize>,
+pub(super) struct Block<'a> {
+    pub(super) range: Range<usize>,
     body: Range<usize>,
     indent: usize,
-    language: &'a str,
+    pub(super) language: &'a str,
 }
 
 fn fence(line: &str) -> Option<(usize, u8, usize, &str)> {
@@ -47,7 +47,7 @@ fn fence(line: &str) -> Option<(usize, u8, usize, &str)> {
     (size >= 3).then(|| (indent, marker, size, &contents[size..]))
 }
 
-fn blocks(answer: &str) -> Vec<Block<'_>> {
+pub(super) fn blocks(answer: &str) -> Vec<Block<'_>> {
     scan_blocks(answer).0
 }
 
@@ -86,7 +86,7 @@ fn scan_blocks(answer: &str) -> (Vec<Block<'_>>, usize) {
 }
 
 impl Block<'_> {
-    fn code(&self, answer: &str) -> String {
+    pub(super) fn code(&self, answer: &str) -> String {
         dedent(&answer[self.body.clone()], self.indent)
     }
 

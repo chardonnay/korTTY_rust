@@ -307,7 +307,9 @@ fn saved_swarm_reviews_fresh_targets_and_appends_only_the_new_masked_turn() {
     assert_eq!(group.selected, HashSet::from([Key::Saved(target)]));
     let chat = group.conversation.as_ref().unwrap();
     assert_eq!(chat.search_matches(), [0]);
-    assert!(chat.export(Format::Text).contains("Fresh advisory answer."));
+    assert!(
+        matches!(chat.export(Format::Text), report::Report::Text(text) if text.contains("Fresh advisory answer."))
+    );
     let rename = workspace.swarm_action(restored, Message::RenameConversation);
     settle(&mut workspace, rename);
     let _ = workspace.swarm_action(

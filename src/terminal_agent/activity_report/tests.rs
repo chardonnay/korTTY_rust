@@ -204,3 +204,36 @@ fn activity_report_writes_only_new_absolute_files_in_the_reviewed_format() {
     assert!(std::fs::read_dir(&selected).unwrap().next().is_none());
     assert!(std::fs::read_dir(&moved).unwrap().next().is_none());
 }
+
+#[test]
+#[ignore = "writes the sample agent activity PDF into the test scratch directory"]
+fn pdf_preview_activity() {
+    let at = "2026-12-05T08:12:00Z".parse().unwrap();
+    let run = Run {
+        mode: "Read only",
+        status: "Completed",
+        destination: "staging.example.test".into(),
+        profile_and_model: "Operations lab · Sample model".into(),
+        prompt: "Check free space before the archive.".into(),
+        started_at: "2026-12-05T08:02:00Z".into(),
+        finished_at: "2026-12-05T08:02:18Z".into(),
+        elapsed_seconds: 18,
+        activity: vec![
+            "MESSAGE / COMPLETED - Root filesystem\nThe 80 GiB volume has 52 GiB available.".into(),
+            "MESSAGE / COMPLETED - Archive estimate\nThe expected archive is 12 GiB. No cleanup is required.".into(),
+        ],
+        model_usage: None,
+        model_attempts: vec![],
+    };
+    let multiple = vec![run.clone(); 4];
+    std::fs::write(
+        std::env::temp_dir().join("preview-activity-combined.pdf"),
+        render(Format::Pdf, at, &multiple, &|| false).unwrap(),
+    )
+    .unwrap();
+    let bytes = render(Format::Pdf, at, &[run], &|| false).unwrap();
+    let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+    let text = pdf.extract_text(&[1]).unwrap();
+    assert!(text.contains("Runs: 1") && !text.contains("Created with"));
+    std::fs::write(std::env::temp_dir().join("preview-activity.pdf"), bytes).unwrap();
+}

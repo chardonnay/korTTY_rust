@@ -490,6 +490,35 @@ trait ReportBody {
             self.text("The source has changed since this analysis.")?;
         }
 
+        self.report_sections(item, options, depth)
+    }
+
+    fn report_sections(
+        &mut self,
+        item: &Item,
+        options: &Options,
+        depth: usize,
+    ) -> io::Result<bool> {
+        let run = item.post_run();
+        self.introduction(item, depth)?;
+        self.findings(item, depth + 1)?;
+        self.dependencies(item, depth + 1)?;
+        let failed_diagram = self.diagram_section(item, depth)?;
+        if let Some(run) = run {
+            self.apply_summary(item, run, depth + 1)?;
+            if let Some(verification) = item
+                .post
+                .as_ref()
+                .and_then(|post| post.verification.as_ref())
+            {
+                self.verification(verification, depth + 1)?;
+            }
+        }
+        self.appendix(item, options, depth)?;
+        Ok(failed_diagram)
+    }
+
+    fn introduction(&mut self, item: &Item, depth: usize) -> io::Result<()> {
         let analysis = &item.record.analysis;
         if !analysis.summary.is_empty() {
             self.heading(depth + 1, "Summary")?;
@@ -509,38 +538,21 @@ trait ReportBody {
                 ))?;
             }
         }
-        self.findings(item, depth + 1)?;
-        if !analysis.dependencies.is_empty() {
-            self.heading(
-                depth + 1,
-                &format!("Dependencies ({})", analysis.dependencies.len()),
-            )?;
-            for dependency in &analysis.dependencies {
-                self.finding_anchor(&dependency.id)?;
-                self.heading(depth + 2, &dependency.name)?;
-                self.finding_selection(item, &dependency.id)?;
-                self.field("Kind", &dependency.kind)?;
-                self.field("Purpose", &dependency.purpose)?;
-                self.field("Suggestion", &dependency.suggestion)?;
-            }
-        }
-        let failed_diagram = if let Some(saved) = &item.record.diagram {
-            self.diagram(depth + 1, saved)?
+        Ok(())
+    }
+
+    fn diagram_section(&mut self, item: &Item, depth: usize) -> io::Result<bool> {
+        if let Some(saved) = &item.record.diagram {
+            self.diagram(depth + 1, saved)
         } else {
             self.heading(depth + 1, "Diagram")?;
             self.text("No diagram available.")?;
-            false
-        };
-        if let Some(run) = run {
-            self.apply_summary(item, run, depth + 1)?;
-            if let Some(verification) = item
-                .post
-                .as_ref()
-                .and_then(|post| post.verification.as_ref())
-            {
-                self.verification(verification, depth + 1)?;
-            }
+            Ok(false)
         }
+    }
+
+    fn appendix(&mut self, item: &Item, options: &Options, depth: usize) -> io::Result<()> {
+        let run = item.post_run();
         if options.include_code {
             let source = &item.record.source;
             if let Some(run) = run {
@@ -554,7 +566,7 @@ trait ReportBody {
                 self.text("The analysed code was not stored.")?;
             }
         }
-        Ok(failed_diagram)
+        Ok(())
     }
 
     fn imported_apply_run(&mut self, run: &java_history::ApplyRun, depth: usize) -> io::Result<()> {
@@ -689,6 +701,10 @@ trait ReportBody {
             )?;
         }
         self.heading(depth + 1, "Changes to the script")?;
+        self.apply_diff(item, run)
+    }
+
+    fn apply_diff(&mut self, item: &Item, run: &ApplyRun) -> io::Result<()> {
         let diff = ExportDiff::for_apply(&item.record, run);
         if diff.too_large {
             self.text("The changed section exceeds the comparison work limit.")
@@ -751,6 +767,25 @@ trait ReportBody {
             ("Dependencies", dependency_count.as_str()),
         ];
         self.metadata_fields(&entries)
+    }
+
+    fn dependencies(&mut self, item: &Item, depth: usize) -> io::Result<()> {
+        let analysis = &item.record.analysis;
+        if !analysis.dependencies.is_empty() {
+            self.heading(
+                depth,
+                &format!("Dependencies ({})", analysis.dependencies.len()),
+            )?;
+            for dependency in &analysis.dependencies {
+                self.finding_anchor(&dependency.id)?;
+                self.heading(depth + 1, &dependency.name)?;
+                self.finding_selection(item, &dependency.id)?;
+                self.field("Kind", &dependency.kind)?;
+                self.field("Purpose", &dependency.purpose)?;
+                self.field("Suggestion", &dependency.suggestion)?;
+            }
+        }
+        Ok(())
     }
 
     fn findings(&mut self, item: &Item, depth: usize) -> io::Result<()> {

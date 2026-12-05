@@ -167,7 +167,7 @@ fn journal_pdf_renders_real_multi_page_fixture() {
     assert!(full.contains("/Subtype /Image") && full.contains("/Width 1200"));
     assert!(full.contains("/SMask"));
     assert!(full.contains("/Outlines") && full.matches("/XYZ").count() >= 3);
-    assert!(full.contains("https://github.com/chardonnay/kortty"));
+    assert!(full.contains("https://github.com/chardonnay/korTTY"));
     assert!(!full.contains("https://journal.example/path"));
     assert!(!filtered.contains("/Subtype /Image"));
     assert!(!filtered.contains("/Outlines"));
@@ -218,4 +218,63 @@ fn journal_pdf_smoke_fixture() {
         .unwrap()
         .write_all(&filtered.bytes)
         .unwrap();
+}
+
+#[test]
+#[ignore = "writes the sample journal PDF into the test scratch directory"]
+fn pdf_preview_journal() {
+    let fixture = Fixture::new();
+    fs::write(fixture.directory.join("journal.xml"),format!(r#"<session-journal formatVersion="1" id="{ID}">
+    <meta><title>Morning storage check</title><description>Routine inspection of the staging environment before the daily archive.</description>
+    <host>staging.example.test</host><port>22</port><username>operator</username><connectionName>Staging</connectionName>
+    <startedAt>2026-12-05T08:00:00Z</startedAt><endedAt>2026-12-05T08:12:00Z</endedAt><commandCount>2</commandCount></meta>
+    <entries><entry><kind>SESSION_SUMMARY</kind><createdAt>2026-12-05T08:02:00Z</createdAt><title>Root filesystem</title>
+    <terminalSource>Staging · storage node</terminalSource><text>The filesystem has enough capacity for the next archive.</text>
+    <inputExcerpt><line>df -h /</line></inputExcerpt><outputExcerpt><line>Filesystem      Size   Used  Avail  Use%  Mounted on</line><line>/dev/demo0       80G    28G    52G   35%  /</line></outputExcerpt></entry>
+    <entry><kind>USER_NOTE</kind><createdAt>2026-12-05T08:12:00Z</createdAt><title>Handover</title><marker>INFO</marker><text>Archive window confirmed for 09:00 UTC. No follow-up required.</text></entry></entries></session-journal>"#)).unwrap();
+    let path = fixture.directory.join("journal.xml");
+    let xml = fs::read_to_string(&path).unwrap();
+    let (meta, entries) = xml.split_once("<entries>").unwrap();
+    let entries = entries.split_once("</entries>").unwrap().0;
+    for (name, count) in [("journal", 1), ("journal-multi", 8)] {
+        let mut sample = format!("{meta}<entries>");
+        for n in 1..=count {
+            if count == 1 {
+                sample.push_str(entries);
+            } else {
+                sample.push_str(
+                    &entries
+                        .replace(
+                            "Root filesystem</title>",
+                            &format!("Root filesystem · node {n:02}</title>"),
+                        )
+                        .replace(
+                            "Handover</title>",
+                            &format!("Handover · node {n:02}</title>"),
+                        ),
+                );
+            }
+        }
+        sample.push_str("</entries></session-journal>");
+        fs::write(&path, &sample).unwrap();
+        fs::write(std::env::temp_dir().join(format!("{name}.xml")), sample).unwrap();
+        let pdf = fixture
+            .load()
+            .render_pdf(&full_options(), &PdfBranding::default(), &|| false)
+            .unwrap();
+        if count > 1 {
+            let parsed = lopdf::Document::load_mem(&pdf.bytes).unwrap();
+            assert_eq!(parsed.get_pages().len(), 3);
+            // The input of node 05 fits below its summary, and the two output lines move together.
+            let first = parsed.extract_text(&[1]).unwrap();
+            assert_eq!(first.matches("$ df -h /").count(), 5);
+            let second = parsed.extract_text(&[2]).unwrap();
+            assert!(second.find("Filesystem").unwrap() < second.find("node 06").unwrap());
+        }
+        fs::write(
+            std::env::temp_dir().join(format!("preview-{name}.pdf")),
+            pdf.bytes,
+        )
+        .unwrap();
+    }
 }

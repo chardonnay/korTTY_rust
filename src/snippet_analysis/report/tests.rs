@@ -997,19 +997,39 @@ fn combined_pdf_contents_links_follow_cover_and_chapter_pagination() {
         .copied()
         .filter(|object| object.contains("/Subtype /Link") && object.contains("/S /GoTo"))
         .collect();
-    let destinations: Vec<_> = links.iter().map(|link| pdf_array(link, "/D [")).collect();
-    let outlines: Vec<_> = objects
-        .iter()
-        .filter(|object| object.contains("/Dest ["))
-        .map(|object| pdf_array(object, "/Dest ["))
-        .collect();
-    assert_eq!(destinations.len(), count);
-    assert_eq!(destinations, outlines);
-
     let pages: Vec<_> = pdf_array(&pdf, "/Kids [")
         .split_whitespace()
         .step_by(3)
         .collect();
+    let mut destinations = Vec::new();
+    let mut outlines: Vec<_> = objects
+        .iter()
+        .filter(|object| object.contains("/Dest ["))
+        .map(|object| pdf_array(object, "/Dest ["))
+        .collect();
+    let all_links: Vec<_> = links.iter().map(|link| pdf_array(link, "/D [")).collect();
+    assert!(
+        all_links
+            .iter()
+            .all(|dest| pages.contains(&dest.split_whitespace().next().unwrap()))
+    );
+    for link in &links {
+        if pages[..2]
+            .iter()
+            .any(|page| link.contains(&format!("/P {page} 0 R\n")))
+        {
+            destinations.push(pdf_array(link, "/D ["));
+        }
+    }
+    assert_eq!(destinations.len(), count);
+    assert_eq!(outlines.len(), count + 1);
+    let root_page = pages[0];
+    outlines.retain(|d| d.split_whitespace().next() != Some(root_page));
+    let mut sorted = destinations.clone();
+    sorted.sort_unstable();
+    outlines.sort_unstable();
+    assert_eq!(outlines, sorted);
+    assert!(all_links.len() > count);
     let chapter_pages: Vec<_> = destinations
         .iter()
         .map(|destination| {
@@ -1067,7 +1087,7 @@ fn combined_pdf_uses_landscape_for_wide_diagrams_and_restores_portrait() {
         "flowchart TD\na[Start] --> b[Read]\na --> c[Write]\na --> d[Check]",
     ));
     let mut tall_chart = String::from("flowchart TD\n");
-    for index in 0..11 {
+    for index in 0..29 {
         writeln!(tall_chart, "n{index} --> n{}", index + 1).unwrap();
     }
     let mut tall = item();
@@ -1116,9 +1136,10 @@ fn combined_pdf_uses_landscape_for_wide_diagrams_and_restores_portrait() {
     assert!(pages[landscape].contains("/Annots ["));
     assert!(!is_landscape(pages[landscape + 1]));
 
+    let cover_source = format!("/P {} 0 R\n", pages[0].split_whitespace().next().unwrap());
     let chapter_starts: Vec<_> = objects
         .iter()
-        .filter(|object| object.contains("/S /GoTo"))
+        .filter(|object| object.contains("/S /GoTo") && object.contains(&cover_source))
         .map(|link| {
             let target = pdf_array(link, "/D [").split_whitespace().next().unwrap();
             pages
@@ -1293,7 +1314,7 @@ fn pdf_cover_bars(bytes: &[u8]) -> Vec<Vec<(f32, [u8; 3])>> {
                 .map(|value| value.parse::<f32>().unwrap());
             let width = dimensions.next().unwrap();
             if dimensions.next() == Some(10.0) {
-                if color == [0xe2, 0xe8, 0xf0] {
+                if color == [0xf1, 0xf5, 0xf9] {
                     bars.push(Vec::new());
                 }
                 bars.last_mut().unwrap().push((width, color));
@@ -1357,4 +1378,139 @@ fn output_writer_bounds_and_cancels_without_retrying_forever() {
     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
     assert!(writer.write_all(b"c").is_err());
     assert_eq!(output, b"ab");
+}
+
+#[test]
+#[ignore = "writes the sample code analysis PDF into the test scratch directory"]
+fn pdf_preview_analysis() {
+    let mut report = item();
+    report.record.source = Source::new(
+        "printf '%s\\n' \"$HOSTNAME\"\ndf -h /\n",
+        "Shell",
+        "en",
+        "en",
+        "Storage health check",
+    )
+    .unwrap();
+    report.record.analyzed_at = 1_796_457_720_000;
+    report.record.provenance.profile_name = "Operations lab".into();
+    report.record.provenance.model = "Sample model".into();
+    report.current_hash = Some(report.record.source.sha256.clone());
+    report.record.analysis.summary = "The script prints the host name and a human-readable report of root filesystem usage. It is suitable for the team's morning checks.".into();
+    let finding = &mut report.record.analysis.improvements[0];
+    finding.title = "Use a stable output format".into();
+    finding.detail = "The current output is easy for an operator to read. A scheduled collector also needs consistent column names.".into();
+    finding.recommendation =
+        "Set the output locale explicitly when passing disk usage to the collector.".into();
+    finding.line = Some(2);
+    report.record.analysis.dependencies[0].name = "df".into();
+    report.record.analysis.dependencies[0].purpose = "Reads filesystem capacity and usage.".into();
+    let mut post = report.clone();
+    let before = post.record.source.content.as_ref().unwrap();
+    let mut run = ApplyRun::new(
+        before.to_string(),
+        before.replace("df -h /", "LC_ALL=C df -h /"),
+        post.selection.clone(),
+        vec![ChangeReason {
+            id: "F1".into(),
+            reason: "Use a consistent locale for the collector.".into(),
+            anchor: None,
+        }],
+        post.record.analyzed_at + 120_000,
+    )
+    .unwrap();
+    run.provenance.profile_name = "Operations lab".into();
+    run.provenance.duration_millis = 4_000;
+    run.status = ApplyStatus::Accepted;
+    run.decided_at = Some(run.started_at + 4_000);
+    run.validate(&post.record.analysis).unwrap();
+    let id = run.id;
+    post.record.apply_runs.push(run);
+    post.post = super::Post::capture(&post.record, id, &[]);
+    for (name, skipped) in [
+        ("preview-combined.pdf", 1),
+        ("preview-combined-index.pdf", 38),
+    ] {
+        let mut opts = options(Format::Pdf, Packing::Combined);
+        opts.exported_at = report.record.analyzed_at + 600_000;
+        opts.include_code = true;
+        opts.skipped = (1..=skipped)
+            .map(|i| format!("Unanalysed snippet {i:02}"))
+            .collect();
+        export(
+            std::env::temp_dir().join(name),
+            vec![report.clone(), post.clone()],
+            opts,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    }
+    let mut diagrams = Vec::new();
+    let mut chain = String::from("flowchart TD\n");
+    for i in 1..30 {
+        chain.push_str(&format!(
+            "n{i}[Check {i}] --> n{}[Check {}]\n",
+            i + 1,
+            i + 1
+        ));
+    }
+    for (name, source) in [
+        (
+            "wide",
+            "flowchart TD\na[Start] --> b[Read]\na --> c[Write]\na --> d[Check]",
+        ),
+        ("tall", chain.as_str()),
+    ] {
+        let chart = crate::diagram_window::Chart::stored(
+            kortty_diagram::parse_mermaid(source).unwrap(),
+            Default::default(),
+            false,
+            None,
+        );
+        let diagram =
+            crate::snippet_analysis::diagram::AnalysisDiagram::capture(&chart, 1).unwrap();
+        std::fs::write(
+            std::env::temp_dir().join(format!("diagram-{name}.png")),
+            diagram.pdf_png().unwrap(),
+        )
+        .unwrap();
+        let mut sample = report.clone();
+        sample.record.diagram = Some(diagram);
+        let mut opts = options(Format::Pdf, Packing::Single);
+        opts.exported_at = report.record.analyzed_at + 600_000;
+        opts.include_code = true;
+        export(
+            std::env::temp_dir().join(format!("preview-diagram-{name}.pdf")),
+            vec![sample.clone()],
+            opts,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        diagrams.push(sample);
+    }
+    let mut opts = options(Format::Pdf, Packing::Combined);
+    opts.exported_at = report.record.analyzed_at + 600_000;
+    opts.include_code = true;
+    export(
+        std::env::temp_dir().join("preview-combined-diagrams.pdf"),
+        diagrams,
+        opts,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    for (name, sample) in [
+        ("preview-analysis.pdf", report),
+        ("preview-analysis-post.pdf", post),
+    ] {
+        let mut opts = options(Format::Pdf, Packing::Single);
+        opts.exported_at = sample.record.analyzed_at + 600_000;
+        opts.include_code = true;
+        export(
+            std::env::temp_dir().join(name),
+            vec![sample],
+            opts,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    }
 }

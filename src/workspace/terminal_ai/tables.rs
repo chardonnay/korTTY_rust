@@ -343,6 +343,21 @@ impl Iterator for Prose<'_> {
     }
 }
 
+pub(super) fn pdf_tables(
+    source: &str,
+) -> impl Iterator<Item = (Range<usize>, Vec<Vec<String>>)> + '_ {
+    find(source, 0).map(|table| {
+        (
+            table.range,
+            table
+                .rows
+                .into_iter()
+                .map(|row| row.into_iter().map(|cell| cell.text).collect())
+                .collect(),
+        )
+    })
+}
+
 fn find(source: &str, offset: usize) -> Prose<'_> {
     Prose {
         lines: Lines {

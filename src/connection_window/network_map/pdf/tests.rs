@@ -139,6 +139,25 @@ fn connection_map_pdf_writes_a4_metadata_searchable_text_and_vector_routes() {
     catalog.remove(&custom).unwrap();
     for landscape in [false, true] {
         let pdf = render(&snapshot, "Fixture map", landscape, &PdfBranding::default()).unwrap();
+        if std::env::var_os("KORTTY_SAVE_MAP_PDF_FIXTURE").is_some() {
+            let preview = render_at(
+                &snapshot,
+                "Staging connections",
+                landscape,
+                &PdfBranding::default(),
+                "2026-12-05T08:12:00Z".parse().unwrap(),
+            )
+            .unwrap();
+            std::fs::write(
+                std::env::temp_dir().join(if landscape {
+                    "preview-map.pdf"
+                } else {
+                    "preview-map-portrait.pdf"
+                }),
+                preview,
+            )
+            .unwrap();
+        }
         let dictionary = String::from_utf8_lossy(&pdf);
         assert!(dictionary.contains("/Title (Fixture map)"));
         assert!(dictionary.contains("/CreationDate (D:"));
