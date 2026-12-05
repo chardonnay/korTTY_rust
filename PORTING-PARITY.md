@@ -45929,3 +45929,63 @@ applications exited with code zero, with no jobs saved. The private
 profile stages and development build artifacts were removed.
 
 [Verified Apple Silicon layout](target/verification/arm64-shell-status-candidate-20261205/fedora-scheduler-java-parity/verified-macos-layout.json) · [Compact retention focus](target/verification/arm64-shell-status-candidate-20261205/fedora-scheduler-java-parity/mac-compact-retention-focus.png) · [Compact search](target/verification/arm64-shell-status-candidate-20261205/fedora-scheduler-java-parity/mac-compact-search.png) · [Normal search](target/verification/arm64-shell-status-candidate-20261205/fedora-scheduler-java-parity/mac-normal-search.png)
+
+## December 5 Scheduler Journal with retained runs
+
+The Fedora ARM64 X11 reference used the released Java v2.26.0
+application, English Primer Light, and three fixture runs in a private
+profile. Java loaded the runs through its Scheduler repository while
+the timer remained stopped. The normal window measured 1,120 × 850
+and the compact window measured 700 × 440 at 96 DPI. The shared fixture
+contains Alpha as successful, Beta as failed with exit code 7, and
+Gamma as cancelled. The Java Search filter selected Beta alone and
+opened its details. At the compact size, Java clipped the table
+headings and the visible rows. The window and the private stage were
+closed after capture.
+
+The local builds from merged PR #48 used the same three runs. Fedora
+X11 and native Wayland verified both fields in the hosted Journal.
+At the compact detached size, Fedora X11, the native Wayland reopen,
+and Windows ARM64 retained direct access to both fields. The Windows
+125% hosted case exposed a narrower vertical area after the main
+toolbar wrapped. Its Journal showed retention and one run while the
+Search field fell below the toolbar viewport. The compact Journal
+follow-up places retention and Search beside each other at that height.
+The larger layout retains the Java vertical order.
+
+[Java populated Journal](target/verification/pr48-scheduler-journal-20261205/java-reference/results/java-populated-normal.png) · [Java compact Beta detail](target/verification/pr48-scheduler-journal-20261205/java-reference/results/java-filtered-compact.png) · [Fedora X11 results](target/verification/pr48-scheduler-journal-20261205/fedora/x11/result.json) · [Native Wayland results](target/verification/pr48-scheduler-journal-20261205/fedora-wayland/wayland/result.json) · [Windows hosted reproduction](target/verification/pr48-scheduler-journal-20261205/windows-layout-fix/results/hosted-journal-controls.png)
+
+The follow-up builds on Fedora and Windows used the same archived
+tree `e89b977692c8`. A focused Apple Silicon layout test at 552 × 180
+verified that both input fields fit inside the toolbar viewport, with
+one full run row and its detail view still visible. Fedora X11 and
+native Wayland exercised hosted, compact detached and reopened views.
+Each accepted a temporary retention value and filtered the journal to
+the failed Beta run without scrolling. Windows ARM64 verified direct
+input in both the one-row hosted toolbar at 125% scaling and the
+two-row detached toolbar. All three native desktops reproduced the
+failure to reach the final text marker of the long hosted detail with
+the repeated scroll fixture. The Windows capture runner also reached
+its response limit during the detached follow-up. Its replay reused
+the same native binary and left the reopened layout unverified on this
+tree. The private deployments and test tasks were removed.
+
+[Verified controls, scope and cleanup](target/verification/pr48-scheduler-compact-20261205/verified.json) · [Windows one-row toolbar and filtered run](target/verification/pr48-scheduler-compact-20261205/windows-layout-fix/results/hosted-direct-search.png) · [Fedora X11 compact filter](target/verification/pr48-scheduler-compact-20261205/fedora/x11/detached-direct-search.png) · [Native Wayland compact filter](target/verification/pr48-scheduler-compact-20261205/fedora/wayland/detached-direct-search.png)
+
+The selectable run detail now uses the Journal detail pane as its sole
+scroll area. Fedora ARM64 built tree `e519aac1aec6` once in 5m 08s for
+X11 and native Wayland. Windows ARM64 built the same tree in 6m 45s and
+ran the application at 125% with a standard interactive account. On
+each desktop, scrolling in the compact hosted detail revealed the
+final line of the long fixture summary. The hosted, compact detached
+and reopened views accepted retention and Search input and displayed
+the retained run statuses and short details. Sorting and filtering
+preserved the saved journal byte for byte. Each application exited
+normally, and the private stages and development outputs were removed.
+
+Apple Silicon also passed the focused geometry test, the regression
+test that scrolls over the selectable text to the end of the detail
+pane, and the internal clipboard test. The regression test received a
+test-only compilation adjustment after the GUI source snapshot.
+
+[Verified native results and cleanup](target/verification/pr48-scheduler-long-details-20261205/verified.json) · [Fedora X11 last line](target/verification/pr48-scheduler-long-details-20261205/fedora/x11/hosted-long-end.png) · [Native Wayland last line](target/verification/pr48-scheduler-long-details-20261205/fedora/wayland/hosted-long-end.png) · [Windows ARM64 last line](target/verification/pr48-scheduler-long-details-20261205/windows-layout-fix/results/hosted-long-end.png)

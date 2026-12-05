@@ -1,8 +1,9 @@
 # Remaining Java-to-Rust porting plan
 
-Reviewed on 2026-12-05 against the PR #47 merge on `main`, the current
-local ARM64 release builds from tree `26ee1274b75d`, and the native test and
-installer records for integration tree `d73a5aab82b6`. The Security
+Reviewed on 2026-12-05 against the PR #48 merge `0c8fba9bafab` on
+`main`, the native workspace checks on the identical tree `61a93b0e35b4`,
+the local ARM64 release builds from tree `26ee1274b75d`, and the native
+test and installer records for integration tree `d73a5aab82b6`. The Security
 manual links also have native package verification from `229d1cdb8015`
 on Fedora and Windows. This plan tracks ARM64 candidate acceptance
 separately from the broader release matrix.
@@ -67,23 +68,25 @@ revisions recorded in that section.
 
 ### Current native workspace and SSH checks
 
-The three local hosts used the same 3,017 source inputs as the portable
-packages from `26ee1274b75d`. Formatting and strict Clippy with all
-workspace targets passed on each host. Each host reused one Cargo target
-directory for the workspace and documentation suites and both SSH cases.
+PR #48's head `446c4162ae16` and merge commit `0c8fba9bafab` have the
+same tree. The three local hosts verified its 3,017 source inputs before
+and after the suites. Formatting and strict Clippy with all workspace
+targets passed on each host. Each host reused one Cargo target directory
+for the workspace and documentation suites and both SSH cases. All six
+GitHub checks passed before merge.
 
 | Platform | Workspace tests | Doc tests | Live SSH tests | Test compilation | Workspace command |
 |---|---:|---:|---:|---:|---:|
-| Apple Silicon | 5,584 | 1 | 2 | 10m 49s | 22m 31s |
-| Fedora ARM64 | 5,603 | 1 | 2 | 40m 21s | 46m 24s |
-| Windows ARM64 | 5,433 | 1 | 2 | 40m 00s | 48m 26s |
+| Apple Silicon | 5,584 | 1 | 2 | 7m 16s | 16m 50s |
+| Fedora ARM64 | 5,603 | 1 | 2 | 10m 00s | 16m 17s |
+| Windows ARM64 | 5,433 | 1 | 2 | 12m 02s | 20m 19s |
 
 Both opt-in SSH reconnect tests started within the same UTC second on
 all three hosts. The private peer verified the expected password and
 keyboard-interactive authentication sequences for each host. Windows
 used a standard interactive account. Each host rechecked its source
 inputs and removed its development outputs and private test stage.
-[Native checks and synchronized SSH receipt](target/verification/arm64-shell-status-candidate-20261205/native-workspace/verified.json)
+[PR #48](https://github.com/chardonnay/korTTY_rust/pull/48) · [Native checks and synchronized SSH receipt](target/verification/porting-checkpoint-pr-20261205/native-workspace/verified.json) · [Portable package tree workspace checks](target/verification/arm64-shell-status-candidate-20261205/native-workspace/verified.json)
 
 The current DMG, RPM and MSI each opened a pinned SSH shell with the
 installed sandboxed worker. macOS used the bundled App Sandbox helper.
@@ -4663,11 +4666,21 @@ target field grouping, Action control order and visibility, Journal tool
 order, and the table layout. The Journal now places retention before
 search and puts the import and export tools below both controls. A
 local Apple Silicon build verified focus in both fields and typed a
-search at 1,120 × 850 and 700 × 440 without scrolling. Repeat the
-updated layout on Fedora X11, native Wayland and Windows ARM64. The
-remaining Job and Action differences and the populated Journal are
-open in V2.
+search at 1,120 × 850 and 700 × 440 without scrolling. The populated
+follow-up compared three retained runs with Java and verified the
+controls and filter on Fedora X11 and native Wayland, including reopening
+the compact window. Windows ARM64 at 125% showed the Search field
+below the visible area in the short hosted panel. The follow-up places
+both controls on one row there. The Journal detail pane now scrolls
+through the full selectable text. Fedora X11, native Wayland and
+Windows ARM64 verified direct input, filtering, retained records and
+short details in the hosted, compact detached and reopened views. The
+long hosted detail scrolled to its last line on all three desktops.
+Apple Silicon passed focused tests for the compact controls, scrolling
+over the selectable text, and copying the selection. The remaining
+Job and Action differences are open in V2.
 [Scheduler comparison](PORTING-PARITY.md#december-5-fedora-arm64-scheduler-dialog-comparison)
+[Populated Journal and compact follow-up](PORTING-PARITY.md#december-5-scheduler-journal-with-retained-runs)
 
 #### December 1 Settings frame and Font controls
 

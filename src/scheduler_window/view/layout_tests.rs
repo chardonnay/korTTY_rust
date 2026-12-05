@@ -797,6 +797,47 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
 
 #[test]
 fn short_hosted_journal_keeps_a_whole_run_and_readable_detail() {
+    struct ToolbarBounds {
+        tools: Id,
+        retention: Id,
+        search: Id,
+        viewport: Option<Rectangle>,
+        retention_bounds: Option<Rectangle>,
+        search_bounds: Option<Rectangle>,
+    }
+
+    impl Operation for ToolbarBounds {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            _: Rectangle,
+            _: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&self.tools) {
+                self.viewport = Some(bounds);
+            }
+        }
+
+        fn text_input(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            _: &mut dyn operation::TextInput,
+        ) {
+            if id == Some(&self.retention) {
+                self.retention_bounds = Some(bounds);
+            } else if id == Some(&self.search) {
+                self.search_bounds = Some(bounds);
+            }
+        }
+    }
+
     let profile = crate::scheduler_window::tests::Profile::temporary();
     let runtime = SchedulerWindow::open(profile.file()).unwrap();
     let view = runtime.new_view();
@@ -816,6 +857,23 @@ fn short_hosted_journal_keeps_a_whole_run_and_readable_detail() {
     let [rows, detail] = geometry.bounds.map(Option::unwrap);
     assert!(rows.height >= 32.0, "row viewport: {rows:?}");
     assert!(detail.height >= 19.0, "detail viewport: {detail:?}");
+
+    let mut toolbar = ToolbarBounds {
+        tools: view.layout.journal_tools.clone(),
+        retention: Control::JournalRetention.focus(&view.layout),
+        search: Id::from(format!("{:?}/journal/search", view.layout.scope)),
+        viewport: None,
+        retention_bounds: None,
+        search_bounds: None,
+    };
+    ui.operate(&renderer, &mut toolbar);
+    let viewport = toolbar.viewport.unwrap();
+    let retention = toolbar.retention_bounds.unwrap();
+    let search = toolbar.search_bounds.unwrap();
+    assert_eq!(retention.intersection(&viewport), Some(retention));
+    assert_eq!(search.intersection(&viewport), Some(search));
+    assert!(search.x >= retention.x + retention.width);
+    assert!(search.width >= 64.0, "search field: {search:?}");
 }
 
 #[test]
