@@ -1870,12 +1870,7 @@ impl SchedulerView {
     ) -> Element<'a, Message> {
         let journal_root = session_journal_root.map(Path::to_path_buf);
         responsive(move |size| {
-            self.journal_panel(
-                runtime,
-                journal_root.clone(),
-                swarm_chat_allowed,
-                size.height,
-            )
+            self.journal_panel(runtime, journal_root.clone(), swarm_chat_allowed, size)
         })
         .into()
     }
@@ -1885,8 +1880,9 @@ impl SchedulerView {
         runtime: &'a SchedulerWindow,
         session_journal_root: Option<PathBuf>,
         swarm_chat_allowed: bool,
-        height: f32,
+        size: iced::Size,
     ) -> Element<'a, Message> {
+        let height = size.height;
         let selected = self
             .selected_run
             .filter(|&id| self.journal_record_visible(runtime, id))
@@ -1946,9 +1942,17 @@ impl SchedulerView {
                     .into()
             }
         });
+        // A short hosted pane has room for one toolbar row above the runs.
+        let compact_toolbar = !reviewing && height < 200.0 && size.width >= 480.0;
+        let retention = self.journal_retention_view(runtime, compact_toolbar);
+        let search = self.journal_search_view(compact_toolbar);
+        let controls: Element<'_, Message> = if compact_toolbar {
+            row![retention, search].spacing(10).into()
+        } else {
+            column![retention, search].spacing(6).into()
+        };
         let tools = column![
-            self.journal_retention_view(runtime),
-            self.journal_search_view(),
+            controls,
             self.journal_retention_java
                 .view(
                     runtime.journal_retention_days,
@@ -2124,7 +2128,11 @@ impl SchedulerView {
         )
     }
 
-    fn journal_retention_view(&self, runtime: &SchedulerWindow) -> Element<'_, Message> {
+    fn journal_retention_view(
+        &self,
+        runtime: &SchedulerWindow,
+        compact: bool,
+    ) -> Element<'_, Message> {
         let current = runtime.journal_retention_days.to_string();
         let input = self
             .journal_retention_draft
@@ -2135,26 +2143,46 @@ impl SchedulerView {
             .map(|_| Message::SaveJournalRetention);
         let edit = (!runtime.draining).then_some(Message::EditJournalRetention);
         let id = Control::JournalRetention.focus(&self.layout);
+        let field = text_input("Days", input)
+            .id(id.clone())
+            .on_input_maybe(edit)
+            .on_submit_maybe(apply.clone())
+            .width(if compact { 42 } else { 66 });
+        let apply_button = button(text("Apply")).on_press_maybe(apply.clone());
+        let (label, field, apply_button) = if compact {
+            (
+                text("Retention").size(14),
+                field.size(14).padding([3, 5]),
+                apply_button.padding([3, 6]),
+            )
+        } else {
+            (text("Run journal retention"), field, apply_button)
+        };
+        let units: Element<'_, Message> = if compact {
+            iced::widget::tooltip(
+                text("days").size(12),
+                text("0 = never"),
+                iced::widget::tooltip::Position::Top,
+            )
+            .into()
+        } else {
+            text("days (0 = never)").into()
+        };
         let controls = row![
-            text("Run journal retention"),
+            label,
             accessibility::text_value(
-                text_input("Days", input)
-                    .id(id.clone())
-                    .on_input_maybe(edit)
-                    .on_submit_maybe(apply.clone())
-                    .width(66)
-                    .into(),
+                field.into(),
                 Control::JournalRetention as u64,
                 "Run journal retention in days",
                 id,
                 input,
                 edit,
             ),
-            text("days (0 = never)"),
+            units,
             Control::ApplyRetention.button(
                 &self.layout,
                 "Apply journal retention",
-                button("Apply").on_press_maybe(apply.clone()).into(),
+                apply_button.into(),
                 apply,
             ),
         ]
@@ -2175,13 +2203,20 @@ impl SchedulerView {
         contents.into()
     }
 
-    fn journal_search_view(&self) -> Element<'_, Message> {
+    fn journal_search_view(&self, compact: bool) -> Element<'_, Message> {
         let search = &self.journal_search;
         let mode = search.mode();
         let focus = Id::from(format!("{:?}/journal/search", self.layout.scope));
-        let input = text_input("Search terms with * as wildcard", search.text())
-            .id(focus.clone())
-            .on_input(Message::JournalSearch);
+        let input = text_input(
+            if compact {
+                "Search terms"
+            } else {
+                "Search terms with * as wildcard"
+            },
+            search.text(),
+        )
+        .id(focus.clone())
+        .on_input(Message::JournalSearch);
         let columns =
             (mode == JournalSearchMode::SelectedColumns).then_some(Message::JournalColumns);
         let mut columns_node = accessibility::named(Role::DisclosureTriangle, "Search columns");
@@ -2189,8 +2224,30 @@ impl SchedulerView {
         if columns.is_some() {
             columns_node.set_description(format!("{} selected", search.column_count()));
         }
+        let mode_picker = pick_list(
+            JournalSearchMode::ALL,
+            Some(mode),
+            Message::JournalSearchMode,
+        );
+        let columns_button = button(text(if columns.is_some() {
+            format!("Columns ({})", search.column_count())
+        } else {
+            "Columns".into()
+        }))
+        .style(button::secondary)
+        .on_press_maybe(columns.clone());
+        let (label, input, mode_picker, columns_button) = if compact {
+            (
+                text("Search").size(14),
+                input.size(14).padding([3, 5]),
+                mode_picker.text_size(14).padding([3, 5]),
+                columns_button.padding([3, 6]),
+            )
+        } else {
+            (text("Search"), input, mode_picker, columns_button)
+        };
         let controls = row![
-            text("Search"),
+            label,
             accessibility::text_value(
                 input.into(),
                 JOURNAL_SEARCH,
@@ -2199,30 +2256,19 @@ impl SchedulerView {
                 search.text(),
                 Some(Message::JournalSearch),
             ),
-            pick_list(
-                JournalSearchMode::ALL,
-                Some(mode),
-                Message::JournalSearchMode
-            )
-            .keyboard_navigation(Id::from(format!(
-                "{:?}/journal/search-mode",
-                self.layout.scope
-            )))
-            .accessibility(
-                JOURNAL_SEARCH_MODE,
-                "Run journal search mode",
-                JOURNAL_SEARCH_MODE_POPUP,
-                JOURNAL_SEARCH_MODE_OPTIONS,
-            ),
+            mode_picker
+                .keyboard_navigation(Id::from(format!(
+                    "{:?}/journal/search-mode",
+                    self.layout.scope
+                )))
+                .accessibility(
+                    JOURNAL_SEARCH_MODE,
+                    "Run journal search mode",
+                    JOURNAL_SEARCH_MODE_POPUP,
+                    JOURNAL_SEARCH_MODE_OPTIONS,
+                ),
             accessibility::keyboard_press(
-                button(text(if columns.is_some() {
-                    format!("Columns ({})", search.column_count())
-                } else {
-                    "Columns".into()
-                }))
-                .style(button::secondary)
-                .on_press_maybe(columns.clone())
-                .into(),
+                columns_button.into(),
                 Control::JournalColumns as u64,
                 columns_node,
                 Control::JournalColumns.focus(&self.layout),

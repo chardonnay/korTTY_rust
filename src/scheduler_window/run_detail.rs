@@ -138,8 +138,9 @@ impl Editor {
         let editor = text_editor(&self.content)
             .font(Font::MONOSPACE)
             .size(13)
+            // Let the Journal detail pane scroll the complete text, including
+            // when its viewport shows only part of the editor.
             .min_height(72)
-            .max_height(175)
             .wrapping(text::Wrapping::WordOrGlyph)
             .on_action(move |action| Message::SelectRunDetail(run, action))
             .key_binding(move |press| {
@@ -200,4 +201,80 @@ fn begin_section(content: &mut String, heading: &str) {
         content.push_str("\n\n");
     }
     content.push_str(heading);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::widget::{Operation, operation};
+    use iced::widget::scrollable;
+    use iced::{Event, Rectangle, Renderer, Size, Vector, mouse};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    #[derive(Default)]
+    struct DetailViewport {
+        offset: f32,
+        extent: f32,
+    }
+
+    impl Operation for DetailViewport {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            _: Option<&iced::widget::Id>,
+            viewport: Rectangle,
+            content: Rectangle,
+            translation: Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            self.offset = translation.y;
+            self.extent = content.height - viewport.height;
+        }
+    }
+
+    #[test]
+    fn wheel_over_run_text_scrolls_the_complete_detail_pane() {
+        let detail = "A retained journal line.\n".repeat(36);
+        let editor = Editor::new(
+            serde_json::from_str("1").unwrap(),
+            Sources {
+                plain: ["", "", detail.as_str()],
+                blockers: Vec::new(),
+                linked: Vec::new(),
+                linked_root: None,
+            },
+        );
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            scrollable(editor.view()),
+            Size::new(320.0, 40.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut viewport = DetailViewport::default();
+        ui.operate(&renderer, &mut viewport);
+        assert!(viewport.extent > 175.0);
+
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &[Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: -40.0 },
+            })],
+            mouse::Cursor::Available(Point::new(20.0, 33.0)),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut messages,
+        );
+        ui.operate(&renderer, &mut viewport);
+        assert!(messages.is_empty(), "the editor captured the outer scroll");
+        assert!(
+            (viewport.offset - viewport.extent).abs() < 1.0,
+            "expected the end of the detail pane at {}, got {}",
+            viewport.extent,
+            viewport.offset
+        );
+    }
 }
