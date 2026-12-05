@@ -143,13 +143,23 @@ impl Control {
         value: bool,
         edit: fn(bool) -> Message,
     ) -> Element<'a, Message> {
+        self.toggle_maybe(scope, label, value, Some(edit))
+    }
+
+    pub(in crate::scheduler_window) fn toggle_maybe<'a>(
+        self,
+        scope: &Id,
+        label: &'static str,
+        value: bool,
+        edit: Option<fn(bool) -> Message>,
+    ) -> Element<'a, Message> {
         let id = self as u64;
         accessibility::keyboard_press(
-            checkbox(value).label(label).on_toggle(edit).into(),
+            checkbox(value).label(label).on_toggle_maybe(edit).into(),
             id,
             accessibility::checked(Role::CheckBox, label, value),
             widget_id(scope, id),
-            Some(edit(!value)),
+            edit.map(|edit| edit(!value)),
             false,
         )
     }
@@ -159,7 +169,7 @@ impl Control {
         scope: &Id,
         label: &'static str,
         value: &'a str,
-        edit: impl Fn(String) -> Message + Copy + 'a,
+        edit: Option<impl Fn(String) -> Message + Copy + 'a>,
     ) -> Element<'a, Message> {
         let id = self as u64;
         let focus = widget_id(scope, id);
@@ -167,13 +177,13 @@ impl Control {
             text_input(label, value)
                 .id(focus.clone())
                 .width(Length::Fill)
-                .on_input(edit)
+                .on_input_maybe(edit)
                 .into(),
             id,
             label,
             focus,
             value,
-            Some(edit),
+            edit,
         )
     }
 }

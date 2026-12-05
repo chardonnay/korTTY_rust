@@ -6885,6 +6885,13 @@ fn automation_policy_preserves_scheduler_options_and_invalidates_estimates() {
     window.update(Message::Page(Page::Action));
     window.update(Message::AutomationJournal(Event::Enabled(true)));
     window.update(Message::AutomationJournal(Event::Closing(Closing::Always)));
+    assert!(
+        window
+            .runtime
+            .begin_automation_estimate(&mut window.view)
+            .is_none()
+    );
+    window.update(Message::Page(Page::Job));
     let options = window.view.draft.automation_journal.build().unwrap();
     let old = window
         .runtime

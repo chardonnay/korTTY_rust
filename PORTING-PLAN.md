@@ -1,7 +1,7 @@
 # Remaining Java-to-Rust porting plan
 
-Reviewed on 2026-12-05 against the PR #48 merge `0c8fba9bafab` on
-`main`, the native workspace checks on the identical tree `61a93b0e35b4`,
+Reviewed on 2026-12-05 against the PR #49 merge `51a648cd6a84` on
+`main`, the native workspace checks on the identical tree `e04584d16cab`,
 the local ARM64 release builds from tree `26ee1274b75d`, and the native
 test and installer records for integration tree `d73a5aab82b6`. The Security
 manual links also have native package verification from `229d1cdb8015`
@@ -68,7 +68,7 @@ revisions recorded in that section.
 
 ### Current native workspace and SSH checks
 
-PR #48's head `446c4162ae16` and merge commit `0c8fba9bafab` have the
+PR #49's head `f1dbe3436cd9` and merge commit `51a648cd6a84` have the
 same tree. The three local hosts verified its 3,017 source inputs before
 and after the suites. Formatting and strict Clippy with all workspace
 targets passed on each host. Each host reused one Cargo target directory
@@ -77,16 +77,16 @@ GitHub checks passed before merge.
 
 | Platform | Workspace tests | Doc tests | Live SSH tests | Test compilation | Workspace command |
 |---|---:|---:|---:|---:|---:|
-| Apple Silicon | 5,584 | 1 | 2 | 7m 16s | 16m 50s |
-| Fedora ARM64 | 5,603 | 1 | 2 | 10m 00s | 16m 17s |
-| Windows ARM64 | 5,433 | 1 | 2 | 12m 02s | 20m 19s |
+| Apple Silicon | 5,585 | 1 | 2 | 7m 04s | 16m 46s |
+| Fedora ARM64 | 5,604 | 1 | 2 | 11m 55s | 18m 06s |
+| Windows ARM64 | 5,434 | 1 | 2 | 13m 53s | 22m 19s |
 
 Both opt-in SSH reconnect tests started within the same UTC second on
 all three hosts. The private peer verified the expected password and
 keyboard-interactive authentication sequences for each host. Windows
 used a standard interactive account. Each host rechecked its source
 inputs and removed its development outputs and private test stage.
-[PR #48](https://github.com/chardonnay/korTTY_rust/pull/48) · [Native checks and synchronized SSH receipt](target/verification/porting-checkpoint-pr-20261205/native-workspace/verified.json) · [Portable package tree workspace checks](target/verification/arm64-shell-status-candidate-20261205/native-workspace/verified.json)
+[PR #49](https://github.com/chardonnay/korTTY_rust/pull/49) · [Native checks and synchronized SSH receipt](target/verification/pr49-scheduler-journal-20261205/native-workspace/verified.json) · [Portable package tree workspace checks](target/verification/arm64-shell-status-candidate-20261205/native-workspace/verified.json)
 
 The current DMG, RPM and MSI each opened a pinned SSH shell with the
 installed sandboxed worker. macOS used the bundled App Sandbox helper.
@@ -4677,10 +4677,27 @@ Windows ARM64 verified direct input, filtering, retained records and
 short details in the hosted, compact detached and reopened views. The
 long hosted detail scrolled to its last line on all three desktops.
 Apple Silicon passed focused tests for the compact controls, scrolling
-over the selectable text, and copying the selection. The remaining
-Job and Action differences are open in V2.
+over the selectable text, and copying the selection.
+
+The Job form now opens the saved target picker beside a connection
+summary. Manual SSH fields and group maintenance are available through
+Details. Journal output follows Working directory. The job-level
+automation journal, outcome notifications and webhooks are also on
+Job, with their edit and focus handling moved with them. The Action
+form places Virtual terminal before Run as and keeps its recording
+fields visible and read-only when the terminal is off. Apple Silicon
+passed 232 Scheduler tests and strict application Clippy for these
+changes. The command form now has native desktop evidence on Apple
+Silicon, Fedora X11 and Wayland, and Windows ARM64 at 125%. All four
+desktops discarded an unsaved draft with the job store and journal
+intact. Windows also kept the draft through the confirmation and
+reopened with an empty form after discarding. Carry this command form
+case into signed candidate acceptance. The other Scheduler action
+types and layout comparisons remain in V2.
 [Scheduler comparison](PORTING-PARITY.md#december-5-fedora-arm64-scheduler-dialog-comparison)
 [Populated Journal and compact follow-up](PORTING-PARITY.md#december-5-scheduler-journal-with-retained-runs)
+[Job and Action follow-up](PORTING-PARITY.md#december-5-scheduler-job-and-action-forms)
+[Wayland and Windows draft checks](target/verification/scheduler-form-completion-20261205/verified.json)
 
 #### December 1 Settings frame and Font controls
 

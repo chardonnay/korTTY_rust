@@ -109,14 +109,11 @@ pub enum Field {
 pub(super) struct ActionPermissions {
     pub(super) browse: bool,
     pub(super) privileged: bool,
-    pub(super) automation_journal: bool,
-    pub(super) journal_output: bool,
 }
 
 pub(super) struct ActionSources<'a> {
     pub(super) snippets: &'a [SnippetChoice],
     pub(super) archive_passwords: &'a [CredentialChoice],
-    pub(super) webhook_choices: &'a [super::webhooks::Choice],
     pub(super) agent_profiles: &'a super::agent::ProfileChoices,
 }
 
@@ -131,6 +128,7 @@ pub(super) struct Draft {
     additional_connections: Vec<ConnectionRef>,
     target_groups: Option<TargetGroups>,
     group_targets_unresolved: bool,
+    pub(super) connection_details: bool,
     pub(super) target_picker: Option<super::target_picker::Picker>,
     working_directory: String,
     command: text_editor::Content,
@@ -241,6 +239,7 @@ impl Default for Draft {
             additional_connections: Vec::new(),
             target_groups: None,
             group_targets_unresolved: false,
+            connection_details: false,
             target_picker: None,
             working_directory: String::new(),
             command: text_editor::Content::new(),
@@ -3400,13 +3399,17 @@ impl Draft {
     pub(super) fn job_view<'a>(
         &'a self,
         runtime: &'a super::SchedulerWindow,
+        scope: &Id,
+        summary_profiles: Vec<super::AutomationSummaryProvider>,
+        journal_allowed: bool,
     ) -> Element<'a, Message> {
         use crate::workspace::dialog_design::accessibility;
         use iced_runtime::accessibility::Role;
 
-        let connections = &runtime.connection_choices;
-        let connection_groups = &runtime.connection_group_choices;
         let can_browse = runtime.can_browse_directory();
+        let native_action = self.imported_archive.is_none()
+            && self.imported_transfer.is_none()
+            && self.imported_privileged.is_none();
         let mut dependencies = runtime
             .scheduler
             .graph()
@@ -3461,30 +3464,17 @@ impl Draft {
                     Some(|value| Message::Edit(Field::Name, value)),
                 ),
             ),
-            form_row("Connection", self.connection_view(connections)),
-            self.can_choose_saved_targets().then(|| {
-                use super::target_picker::{Event, OPENER_LABEL, OPENER_NODE, opener_id};
-                let message = runtime.can_open_target_picker()
-                    .then_some(Message::TargetPicker(Event::Open));
-                let control = accessibility::keyboard_press(
-                    button(OPENER_LABEL).on_press_maybe(message.clone()).into(),
-                    OPENER_NODE,
-                    accessibility::named(Role::Button, OPENER_LABEL),
-                    opener_id(),
-                    message,
-                    true,
-                );
-                form_row("Saved targets", control)
-            }),
-            (self.imported_route().is_none() && !self.has_imported_privileged()
-                && (!self.has_unresolved_imported_ai() || self.has_connection_groups())).then(|| {
-                form_row("Connection groups", self.connection_groups_view(connection_groups))
-            }),
+            form_row("Connection", self.job_connections(runtime)),
             (!self.source.is_remote()).then(|| form_row("Working directory", row![
                 input(Field::WorkingDirectory, "Remote login directory if blank", &self.working_directory),
                 self.browse_directory_button(DirectoryField::WorkingDirectory, can_browse),
             ].spacing(6))),
-            text("The SSH host key must already be confirmed. Keep secrets outside the command, script and arguments.").size(12),
+            (native_action && self.supports_journal_output()).then(|| super::view::journal_detail_view(
+                scope,
+                self.journal_detail,
+                self.virtual_terminal.enabled,
+                journal_allowed && runtime.journal_output_allowed,
+            )),
             checkbox(self.schedule_enabled)
                 .label("Run automatically")
                 .on_toggle(Message::ScheduleEnabled),
@@ -3500,9 +3490,98 @@ impl Draft {
             form_row("Dependency mode", pick_list(Mode::ALL, Some(self.mode), Message::Mode)),
             form_row("Maximum predecessor age", input(Field::Age, "Minutes", &self.age)),
             predecessor_choices,
+            (native_action && self.supports_automation_journal())
+                .then(|| self.automation_journal_view(journal_allowed, summary_profiles)),
+            native_action.then(|| form_row(
+                "Outcome notifications",
+                self.desktop_notices.view(scope, !self.webhook_targets.is_empty(), |edit| {
+                    self.notification_edit(edit)
+                }),
+            )),
+            (native_action && !self.has_unresolved_imported_ai()).then(|| form_row(
+                "Webhooks",
+                self.webhook_view(scope, &runtime.webhook_choices),
+            )),
         ]
         .spacing(8)
         .padding(8)
+        .into()
+    }
+
+    fn job_connections<'a>(&'a self, runtime: &'a super::SchedulerWindow) -> Element<'a, Message> {
+        use super::target_picker::{Event, OPENER_LABEL, OPENER_NODE, opener_id};
+        use crate::workspace::dialog_design::accessibility;
+        use iced_runtime::accessibility::Role;
+
+        let connections = &runtime.connection_choices;
+        let details = || {
+            column![
+                self.connection_view(connections),
+                (self.imported_route().is_none() && !self.has_imported_privileged()
+                    && (!self.has_unresolved_imported_ai() || self.has_connection_groups()))
+                    .then(|| self.connection_groups_view(&runtime.connection_group_choices)),
+                text("The SSH host key must already be confirmed. Keep secrets outside the command, script and arguments.").size(12),
+            ]
+            .spacing(6)
+        };
+        if !self.can_choose_saved_targets() {
+            return details().into();
+        }
+
+        let count = 1 + self.additional_connections.len();
+        let summary = match &self.connection {
+            _ if self.group_targets_unresolved => "Review the selected connection groups".into(),
+            _ if self.target_groups.is_some() => format!("Saved groups · {count} reviewed targets"),
+            Some(connection) if self.additional_connections.is_empty() => connections
+                .iter()
+                .find(|choice| choice.reference() == Some(connection))
+                .map_or_else(
+                    || format!("{} (changed or unavailable)", connection.target.label()),
+                    ToString::to_string,
+                ),
+            Some(_) => format!("{count} saved targets"),
+            None if !self.host.trim().is_empty() => format!("Manual SSH · {}", self.host.trim()),
+            None => "No saved target selected".into(),
+        };
+        let open = runtime
+            .can_open_target_picker()
+            .then_some(Message::TargetPicker(Event::Open));
+        let select = accessibility::keyboard_press(
+            button("Select…").on_press_maybe(open.clone()).into(),
+            OPENER_NODE,
+            accessibility::named(Role::Button, OPENER_LABEL),
+            opener_id(),
+            open,
+            true,
+        );
+        let label = if self.connection_details {
+            "Hide details"
+        } else {
+            "Details…"
+        };
+        let toggle = accessibility::keyboard_press(
+            button(label)
+                .on_press(Message::ToggleConnectionDetails)
+                .into(),
+            738,
+            accessibility::named(Role::Button, label),
+            Id::from("scheduler-connection-details"),
+            Some(Message::ToggleConnectionDetails),
+            true,
+        );
+        column![
+            row![
+                text(summary)
+                    .width(Length::Fill)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+                select,
+                toggle,
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center),
+            self.connection_details.then(details),
+        ]
+        .spacing(6)
         .into()
     }
 
@@ -3554,7 +3633,6 @@ impl Draft {
         &'a self,
         scope: &Id,
         sources: ActionSources<'a>,
-        summary_profiles: Vec<super::AutomationSummaryProvider>,
         permissions: ActionPermissions,
     ) -> Element<'a, Message> {
         if let Some(imported) = &self.imported_archive {
@@ -3578,8 +3656,6 @@ impl Draft {
         let ActionPermissions {
             browse: can_browse,
             privileged: privileged_allowed,
-            automation_journal,
-            journal_output,
         } = permissions;
         let capture: Element<'_, Message> = if self.regular_transfer() {
             let mut fields = column![].spacing(6);
@@ -3761,14 +3837,8 @@ impl Draft {
             .into()
         } else {
             column![
-                form_row("Run as", self.sudo_view(scope, "Run as")),
                 form_row("Virtual terminal", self.virtual_terminal.view(scope)),
-                super::view::journal_detail_view(
-                    scope,
-                    self.journal_detail,
-                    self.virtual_terminal.enabled,
-                    journal_output,
-                ),
+                form_row("Run as", self.sudo_view(scope, "Run as")),
             ]
             .spacing(8)
             .into()
@@ -3776,21 +3846,6 @@ impl Draft {
         column![
             self.source_view(scope, &sources, can_browse, privileged_allowed),
             capture,
-            self.supports_automation_journal()
-                .then(|| self.automation_journal_view(automation_journal, summary_profiles)),
-            form_row(
-                "Outcome notifications",
-                self.desktop_notices
-                    .view(scope, !self.webhook_targets.is_empty(), |edit| {
-                        self.notification_edit(edit)
-                    }),
-            ),
-            (!self.has_unresolved_imported_ai()).then(|| {
-                form_row(
-                    "Webhooks",
-                    self.webhook_view(scope, sources.webhook_choices),
-                )
-            }),
         ]
         .spacing(8)
         .padding(8)
@@ -5519,27 +5574,39 @@ impl TerminalDraft {
     }
 
     fn view(&self, scope: &Id) -> Element<'_, Message> {
-        let mut settings = column![ActionControl::VirtualTerminal.toggle(
-            scope,
-            "Use virtual terminal and save screen frames",
-            self.enabled,
-            Message::VirtualTerminal
-        )]
-        .spacing(6);
-        if self.enabled {
-            settings = settings
-                .push(row![
-                    terminal_field(scope, ActionControl::TerminalColumns, Field::TerminalColumns, "Columns", &self.columns),
-                    terminal_field(scope, ActionControl::TerminalRows, Field::TerminalRows, "Rows", &self.rows),
-                    terminal_field(scope, ActionControl::TerminalInterval, Field::TerminalInterval, "Frame interval (seconds)", &self.interval),
-                    terminal_field(scope, ActionControl::TerminalFrames, Field::TerminalMaxFrames, "Maximum frames", &self.frames),
-                    terminal_field(scope, ActionControl::TerminalLimit, Field::TerminalLimit, "Runtime limit (seconds)", &self.limit),
-                ].spacing(8).wrap())
-                .push(ActionControl::CaptureChanges.toggle(scope, "Capture changed screens", self.capture_changes, Message::CaptureChanges))
-                .push(ActionControl::LimitIsSuccess.toggle(scope, "Count reaching the runtime limit as success", self.limit_is_success, Message::LimitIsSuccess))
-                .push(text("An interval of zero disables periodic frames. The runtime limit is capped at one hour, including when set to zero. The journal stores visible output, which can contain sensitive data.").size(12));
-        }
-        settings.into()
+        let field = |control, field, label, value| {
+            terminal_field(scope, control, field, label, value, self.enabled)
+        };
+        column![
+            ActionControl::VirtualTerminal.toggle(
+                scope,
+                "Use virtual terminal and save screen frames",
+                self.enabled,
+                Message::VirtualTerminal
+            ),
+            row![
+                field(ActionControl::TerminalColumns, Field::TerminalColumns, "Columns", &self.columns),
+                field(ActionControl::TerminalRows, Field::TerminalRows, "Rows", &self.rows),
+                field(ActionControl::TerminalInterval, Field::TerminalInterval, "Frame interval (seconds)", &self.interval),
+                field(ActionControl::TerminalFrames, Field::TerminalMaxFrames, "Maximum frames", &self.frames),
+                field(ActionControl::TerminalLimit, Field::TerminalLimit, "Runtime limit (seconds)", &self.limit),
+            ].spacing(8).wrap(),
+            ActionControl::CaptureChanges.toggle_maybe(
+                scope,
+                "Capture changed screens",
+                self.capture_changes,
+                self.enabled.then_some(Message::CaptureChanges),
+            ),
+            ActionControl::LimitIsSuccess.toggle_maybe(
+                scope,
+                "Count reaching the runtime limit as success",
+                self.limit_is_success,
+                self.enabled.then_some(Message::LimitIsSuccess),
+            ),
+            text("An interval of zero disables periodic frames. The runtime limit is capped at one hour, including when set to zero. The journal stores visible output, which can contain sensitive data.").size(12),
+        ]
+        .spacing(6)
+        .into()
     }
 }
 
@@ -5556,12 +5623,16 @@ fn terminal_field<'a>(
     field: Field,
     label: &'static str,
     value: &'a str,
+    enabled: bool,
 ) -> Element<'a, Message> {
     column![
         text(label).size(12),
-        control.input(scope, label, value, move |value| Message::Edit(
-            field, value
-        ))
+        control.input(
+            scope,
+            label,
+            value,
+            enabled.then_some(move |value| Message::Edit(field, value))
+        )
     ]
     .width(145)
     .spacing(3)
