@@ -838,6 +838,41 @@ fn dec_cursor_information_and_restore_match_native_replies() {
     );
 }
 
+#[test]
+fn xterm_rendition_stack_matches_native_replies() {
+    for line in include_str!("fixtures/sithtermfx/xterm-sgr-stack.tsv").lines() {
+        let [label, input, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let input = decode_fixture_hex(input);
+        let reply = decode_fixture_hex(reply);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                terminal.take_responses(),
+                reply,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn xterm_rendition_stack_changes_only_new_cells() {
+    let input = b"\x1b[4m\x1b[#{\x1b[mA\x1b[#}B";
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 5, profile);
+        terminal.advance(input);
+        let screen = terminal.snapshot();
+        let cells = screen.row(0).unwrap();
+        assert_eq!(cells[0].text, "A");
+        assert_eq!(cells[1].text, "B");
+        assert!(!cells[0].style.underline, "{profile:?}");
+        assert_eq!(cells[1].style.underline, profile == TerminalProfile::Xterm);
+    }
+}
+
 fn replay_presentation_state_fixture(fixture: &str, xterm_exclusions: &[&str]) {
     for line in fixture.lines() {
         let fields: Vec<_> = line.split('\t').collect();

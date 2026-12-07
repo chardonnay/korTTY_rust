@@ -132,6 +132,70 @@ impl Style {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct SavedRenditions {
+    entries: Vec<(Style, u32)>,
+    overflow: usize,
+}
+
+impl SavedRenditions {
+    pub(crate) fn push(&mut self, style: Style, params: &vte::Params, numeric_fields: u32) {
+        const LIMIT: usize = 10;
+        if self.entries.len() == LIMIT {
+            // Xterm counts excess pushes without storing anything for them.
+            self.overflow = self.overflow.saturating_add(1);
+            return;
+        }
+
+        let selection = if numeric_fields == 0 && params.len() <= 1 {
+            u32::MAX
+        } else {
+            params.iter().fold(0, |mask, field| {
+                let attribute = match field[0] {
+                    // Retain Xterm's earlier color selectors and the shared underline style.
+                    10 => 30,
+                    11 => 31,
+                    21 => 4,
+                    other => other,
+                };
+                mask | 1_u32.checked_shl(u32::from(attribute)).unwrap_or(0)
+            })
+        };
+        self.entries.push((style, selection));
+    }
+
+    pub(crate) fn pop(&mut self, style: &mut Style) {
+        if self.overflow > 0 {
+            self.overflow -= 1;
+            return;
+        }
+        let Some((saved, selection)) = self.entries.pop() else {
+            return;
+        };
+        let selected = |parameter: u32| selection & (1_u32 << parameter) != 0;
+        for (parameter, live, stored) in [
+            (1, &mut style.bold, saved.bold),
+            (2, &mut style.dim, saved.dim),
+            (3, &mut style.italic, saved.italic),
+            (4, &mut style.underline, saved.underline),
+            (5, &mut style.blink, saved.blink),
+            (7, &mut style.inverse, saved.inverse),
+            (8, &mut style.hidden, saved.hidden),
+            (9, &mut style.strikethrough, saved.strikethrough),
+        ] {
+            if selected(parameter) {
+                *live = stored;
+            }
+        }
+        if selected(30) {
+            style.foreground = saved.foreground;
+        }
+        if selected(31) {
+            style.background = saved.background;
+        }
+    }
+}
+
 fn append_sgr_color(status: &mut String, color: Color, basic: u8) {
     match color {
         Color::Default => {}

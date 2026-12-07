@@ -41,6 +41,7 @@ use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
+use attributes::SavedRenditions;
 use control_strings::ControlStrings;
 use dec::DecMode;
 use hp::Hp;
@@ -1265,6 +1266,7 @@ struct Model {
     rows: usize,
     alternate_screen: bool,
     style: Style,
+    saved_renditions: SavedRenditions,
     protected: bool,
     national_mode: bool,
     hyperlink: Option<Arc<str>>,
@@ -1349,6 +1351,7 @@ impl Model {
             rows,
             alternate_screen: false,
             style: Style::default(),
+            saved_renditions: SavedRenditions::default(),
             protected: false,
             national_mode: false,
             hyperlink: None,
@@ -2226,6 +2229,7 @@ impl Model {
         reset.dec_mode.utf8_c1 = self.dec_mode.utf8_c1;
         reset.alt_sends_escape = self.alt_sends_escape;
         reset.saved_xterm_modes = self.saved_xterm_modes.after_reset(retain_history);
+        reset.saved_renditions = std::mem::take(&mut self.saved_renditions);
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
@@ -2612,6 +2616,13 @@ impl Perform for Model {
                         self.save_or_restore_xterm_mode(*mode, action == 's');
                     }
                 }
+            }
+            ([b'#'], '{' | 'p') if self.profile == TerminalProfile::Xterm => {
+                self.saved_renditions
+                    .push(self.style, params, numeric_fields);
+            }
+            ([b'#'], '}' | 'q') if self.profile == TerminalProfile::Xterm => {
+                self.saved_renditions.pop(&mut self.style);
             }
             ([], 'm') => {
                 self.style

@@ -47,6 +47,12 @@ All three packages passed SHA-256, native executable and CLI startup checks.
 
 ### Current ARM64 package verification
 
+PR #56 merged the DEC tab-stop and cursor-state changes into `main` at
+`a70b1f7038dc`. The matched portable packages passed 250 ANSI streams
+on each of Apple Silicon, Windows ARM64, Fedora X11 and Fedora Wayland.
+Keep the five-profile batch in signed-candidate acceptance.
+[Native package and desktop evidence](PORTING-PARITY.md#december-7-packaged-dec-presentation-state-on-arm64)
+
 The December 7 Apple Silicon, Fedora ARM64 and Windows ARM64 release
 builds verified the same 3,065 source files before and after compilation.
 The portable archives passed checksum, native executable and CLI startup
@@ -11570,6 +11576,16 @@ including the live grid, VT420 downgrade and active C1 encoding. Carry
 these cases into signed-candidate acceptance.
 [Status-string capture and verification](PORTING-PARITY.md#december-5-ansi-setting-status-strings)
 [Packaged status-string replies](target/verification/arm64-shell-status-candidate-20261205/pty-acceptance/verified.json)
+
+#### Xterm graphic rendition stack
+
+XTPUSHSGR saves the current text rendition, or the requested fields, for
+the corresponding XTPOPSGR. The stack holds ten saved renditions. Excess
+pushes are consumed by their matching pops without restoring a rendition.
+The saved state survives both resets and alternate-screen changes.
+Carry the native fixture into signed-candidate acceptance. Distinct double
+underline presentation and rectangular rendition reports remain open.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-graphic-rendition-stack)
 
 #### ANSI mouse input reports
 

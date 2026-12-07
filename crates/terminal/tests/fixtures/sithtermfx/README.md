@@ -152,6 +152,13 @@ restore, mouse tracking and coordinate formats, and bracketed paste
 nesting. The replay sets the configured cursor blink preference to the
 reference default and initializes mode 1039 before its cases.
 
+`xterm-sgr-stack.tsv` records 22 input and reply pairs from Fedora ARM64
+XTerm 411 at the same grid size. Its VT220 and VT420 settings produced
+the same replies. Each row gives the case, hex input and hex replies.
+The cases cover full and selective rendition saves, color selectors,
+the push and pop aliases, resets, alternate-screen changes and stack
+overflow. The device status strings observe the rendition after each pop.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

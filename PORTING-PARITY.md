@@ -51558,3 +51558,34 @@ streams with the reset announcements from bundled ConPTY. The
 private stages were removed.
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/dec-cursor-state.tsv) ·
 [Verification record](target/verification/dec-cursor-state/verified.json)
+
+## December 7 packaged DEC presentation state on ARM64
+
+PR #56 merged at `a70b1f7038dc` with the same tree as the tested head
+`9aaec481fadd`. Apple Silicon, Windows ARM64 and Fedora ARM64 each passed
+349 terminal tests and strict terminal Clippy and built verified native
+portable packages. Windows used its bundled ARM64 ConPTY. The macOS ZIP
+and mounted DMG passed strict ad hoc signature checks.
+
+Each of macOS, Windows, Fedora X11 and Fedora Wayland passed 250 packaged
+desktop probes across Xterm, VT220, VT320, VT420 and VT520. The replays
+checked exact replies and silent cases at the requested grid sizes. They
+covered the new cursor and tab-stop controls and 15 earlier Xterm
+private-mode save and restore sequences.
+[Merged checkpoint](https://github.com/chardonnay/korTTY_rust/pull/56) ·
+[Package checksums and desktop receipts](target/verification/arm64-ansi-candidate-9aaec48/verified.json)
+
+## December 7 Xterm graphic rendition stack
+
+The Xterm profile now implements XTPUSHSGR and XTPOPSGR, including their
+older final-byte aliases, selected-field restores and nested pushes. New
+cells use the restored rendition. A full push retains the current flags
+and colors. XTerm 411 at VT220 and VT420 conformance returned identical
+results for the 22 captured cases, including empty pops, unmatched
+overflow, both resets and alternate-screen changes. The Rust baseline
+left the default rendition after popping a full saved style. The
+corrected Rust replay matches the reference replies in whole streams,
+seven-byte blocks and byte by byte. The other Rust ANSI profiles keep
+their earlier handling of these Xterm extensions.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-stack.tsv)
