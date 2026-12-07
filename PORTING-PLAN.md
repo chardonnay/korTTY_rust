@@ -48,7 +48,15 @@ All three packages passed SHA-256, native executable and CLI startup checks.
 ### Current ARM64 package verification
 
 Apple Silicon, Fedora ARM64 and Windows ARM64 built matching portable
-packages from `98e775d96188`. The current Xterm regression batch passed
+packages from `9a31026185a6`. The current Xterm batch passed 264 cases
+on each of macOS, Fedora X11, Fedora Wayland and Windows with bundled
+ConPTY. Each desktop matched 428 replies and 110 visible screens.
+The added 71 cases cover DEC column edits and horizontal index.
+Carry this batch into signed-candidate acceptance.
+[Native package and desktop evidence](PORTING-PARITY.md#december-7-portable-arm64-packages-with-dec-column-and-index-cases)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 built matching portable
+packages from `98e775d96188`. That Xterm regression batch passed
 193 cases on each of macOS, Fedora X11, Fedora Wayland and Windows
 with bundled ConPTY. Each desktop matched 340 replies and the 39
 visible rectangle screens. Carry the cases into signed-candidate

@@ -51834,3 +51834,23 @@ outputs were removed.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-horizontal-index.tsv) ·
 [Native verification record](target/verification/xterm-horizontal-index/verified.json)
+
+## December 7 portable ARM64 packages with DEC column and index cases
+
+The three local ARM64 hosts built the same source archive from
+`9a31026185a6`. Each checked its 3,227 source files before and after the
+release build. Archive checksums, native executable formats and CLI
+startup passed. The Mac ZIP and DMG passed strict ad hoc signature
+checks and contained byte-identical executables. The Windows ZIP contained the pinned ConPTY DLL and OpenConsole,
+and the desktop run observed both in its own session.
+
+The packaged Xterm pane on macOS, Fedora X11, Fedora Wayland and
+Windows matched 264 cases, 428 replies and 110 visible screens per
+desktop. The expanded batch reuses the 193 prior cases and adds
+36 DECIC/DECDC cases and 35 DECBI/DECFI cases. An earlier Apple Silicon
+package served as a negative control. It left the screen unchanged on
+DECIC and returned column 5 instead of 4 after Back Index. All package
+and desktop checks removed their private stages and owned processes.
+The signed installer gates remain open.
+[Release and desktop verification record](target/verification/arm64-portable-9a31026/verified.json) ·
+[Previous package negative controls](target/verification/arm64-portable-9a31026-desktop/previous-package-regression/verified-negative-controls.json)
