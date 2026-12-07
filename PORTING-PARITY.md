@@ -51813,3 +51813,24 @@ stages and development outputs were removed.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-column-edits.tsv) ·
 [Native verification record](target/verification/xterm-column-edit/verified.json)
+
+## December 7 DEC horizontal index
+
+The pinned SithTermFX core recognizes the escape sequences for Back
+Index and Forward Index as unsupported. Fedora ARM64 XTerm 411 at
+VT420 conformance supplied 35 screen cases and 42 replies. The cases
+cover movement inside and outside both margin axes, scrolling at the
+matching margin, origin-relative cursor reports, erased colors, wide
+cells, reverse wrap and pending wrap. Older DEC conformance still
+ignores these sequences.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 369 terminal and
+recording tests each and strict Clippy for both crates on `222c9905bf38`.
+Their native PTY runs matched every cell and reply at three input
+splits. The Windows run used the bundled ConPTY DLL. The verifier
+removed its focus and input-mode pair immediately after each reset
+before comparing the bytes. The private stages and development
+outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-horizontal-index.tsv) ·
+[Native verification record](target/verification/xterm-horizontal-index/verified.json)

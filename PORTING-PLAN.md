@@ -11653,6 +11653,16 @@ counts, wide cells, erased colors and pending wrap. Include these cases
 in signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-dec-column-insertion-and-deletion)
 
+#### DEC horizontal index
+
+Back Index and Forward Index move one column until they reach the
+corresponding scrolling margin. At that margin, they shift the scrolling
+region using the same column edits as DECIC and DECDC. The Xterm and
+later DEC profiles retain colors and wide cells and respect pending
+wrap where applicable. Include the native cases in signed-candidate
+acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-dec-horizontal-index)
+
 #### ANSI mouse input reports
 
 The pinned Java core recorded 408 mouse input cases per ANSI profile.
