@@ -1188,12 +1188,7 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         return Err(Omission::UnsupportedAction);
     }
     let use_sudo = fields.boolean("useSudo", false)?;
-    let sudo_staging = fields.boolean("sudoStagingEnabled", false)?;
-    if !matches!(
-        kind,
-        "SFTP_ARCHIVE" | "RSYNC_SYNC" | "SFTP_UPLOAD" | "SFTP_DOWNLOAD" | "SFTP_SYNC"
-    ) && (sudo_staging || (use_sudo && matches!(kind, "AI_AGENT" | "AI_SWARM")))
-    {
+    if use_sudo && matches!(kind, "AI_AGENT" | "AI_SWARM") {
         return Err(Omission::UnsupportedExecutionOptions);
     }
     match kind {
@@ -1243,7 +1238,9 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         "AI_SWARM" => parse_ai_action(fields, Kind::Swarm),
         "SFTP_ARCHIVE" => parse_archive_draft(fields, use_sudo),
         "SFTP_UPLOAD" | "SFTP_DOWNLOAD" | "SFTP_SYNC" => {
-            parse_transfer_draft(fields, kind, use_sudo && sudo_staging)
+            // Java saves this checkbox for every action and uses it only for SFTP transfers.
+            let staged = use_sudo && fields.boolean("sudoStagingEnabled", false)?;
+            parse_transfer_draft(fields, kind, staged)
         }
         "RSYNC_SYNC" => parse_rsync_draft(fields, use_sudo),
         _ if use_sudo => parse_privileged_file(fields, kind),
@@ -2069,7 +2066,13 @@ mod tests {
 
     #[test]
     fn java_scheduler_virtual_terminal_maps_defaults_and_java_clamped_values() -> io::Result<()> {
-        let xml = XML.replacen("<runtimeLimitSuccess>false</runtimeLimitSuccess>", "", 1);
+        let xml = XML
+            .replacen("<runtimeLimitSuccess>false</runtimeLimitSuccess>", "", 1)
+            .replacen(
+                "<sudoStagingEnabled>false</sudoStagingEnabled>",
+                "<sudoStagingEnabled>true</sudoStagingEnabled>",
+                1,
+            );
         let import = |controls| {
             let xml = xml.replacen("<ptyEnabled>false</ptyEnabled>", controls, 1);
             let reviewed = inspect(xml.as_bytes())?;
@@ -2144,7 +2147,8 @@ mod tests {
     fn java_scheduler_non_shell_actions_keep_pty_preferences_inactive() -> io::Result<()> {
         let pty = concat!(
             "<ptyEnabled>true</ptyEnabled><ptyColumns>132</ptyColumns>",
-            "<ptyRows>49</ptyRows><runtimeLimitSeconds>92</runtimeLimitSeconds>"
+            "<ptyRows>49</ptyRows><runtimeLimitSeconds>92</runtimeLimitSeconds>",
+            "<sudoStagingEnabled>true</sudoStagingEnabled>"
         );
         let expected = TerminalOptions {
             columns: 132,
@@ -2158,10 +2162,8 @@ mod tests {
             ("SFTP_MKDIR", "<remotePath>/srv/new</remotePath>"),
             (
                 "SFTP_UPLOAD",
-                concat!(
-                    "<localPath>/fixture.txt</localPath><remotePath>/srv/fixture.txt</remotePath>",
-                    "<useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>"
-                ),
+                "<localPath>/fixture.txt</localPath><remotePath>/srv/fixture.txt</remotePath>\
+                 <useSudo>true</useSudo>",
             ),
         ] {
             let source = format!(
@@ -2207,8 +2209,8 @@ mod tests {
         let single = format!("<connectionId>{PRIMARY}</connectionId>");
         for (kind, body, routes, options, reason) in [
             (
-                "COMMAND",
-                command,
+                "AI_AGENT",
+                "<aiPrompt>Inspect the fixture</aiPrompt>",
                 single.as_str(),
                 "<useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>",
                 Omission::UnsupportedExecutionOptions,

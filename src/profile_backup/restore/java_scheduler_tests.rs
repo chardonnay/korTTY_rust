@@ -1208,14 +1208,16 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
             ),
         ),
         (
-            "SFTP_MKDIR",
-            "<remotePath>/work/sudo</remotePath><useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>",
+            "AI_AGENT",
+            "<aiPrompt>Inspect the fixture</aiPrompt><useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>",
             None,
         ),
         (
             "SFTP_DELETE",
             "<remotePath>/work/staged</remotePath><sudoStagingEnabled>true</sudoStagingEnabled>",
-            None,
+            Some(
+                json!({"kind":"delete", "path":"/work/staged", "confirmed_path":"", "recursive":true}),
+            ),
         ),
         ("SFTP_MKDIR", "<remotePath>relative/path</remotePath>", None),
         (
@@ -1255,10 +1257,10 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     let preview = super::super::inspect_java_password(&fixture.archive, &fixture.password).unwrap();
     let (_, _, notes) = preview.java_review().unwrap();
     for note in [
-        "Imported recursive Scheduler deletions require exact-path confirmation in JobScheduler (1)",
+        "Imported recursive Scheduler deletions require exact-path confirmation in JobScheduler (2)",
         "Imported Scheduler copies use guarded SFTP at a new destination with native permissions (1)",
         "Imported Scheduler ownership names require numeric ID review on each saved SSH route (1)",
-        "Java Scheduler jobs with unsupported execution options omitted (3)",
+        "Java Scheduler jobs with unsupported execution options omitted (2)",
         "unsupported Java Scheduler actions omitted (1)",
     ] {
         assert!(notes.iter().any(|actual| actual == note), "{notes:?}");
@@ -1270,7 +1272,7 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     let store = SchedulerStore::open(fixture.root.join(JOBS)).unwrap();
     let scheduler = store.restore_with_actions::<SshCommand>().unwrap();
     let restored = scheduler.graph();
-    assert_eq!(restored.jobs().len(), 8);
+    assert_eq!(restored.jobs().len(), 9);
     for (index, (_, _, expected)) in actions.iter().enumerate() {
         let id = JobId::new(format!("java-00000000000040008000{index:012x}")).unwrap();
         if index == 12 {
@@ -2052,7 +2054,8 @@ fn java_scheduler_restore_keeps_privileged_actions_inert_with_exact_routes_and_d
             "<job><id>{}</id><name>{kind}</name><enabled>true</enabled>\
              <targetConnectionIds><connectionId>{PRIMARY}</connectionId>{secondary}</targetConnectionIds>\
              <workingDirectory>/srv/project files</workingDirectory><journalDetailMode>FULL</journalDetailMode>\
-             <action><type>{kind}</type><useSudo>true</useSudo>{fields}</action></job>",
+             <action><type>{kind}</type><useSudo>true</useSudo>\
+             <sudoStagingEnabled>true</sudoStagingEnabled>{fields}</action></job>",
             uuid(index),
         )
         .unwrap();
