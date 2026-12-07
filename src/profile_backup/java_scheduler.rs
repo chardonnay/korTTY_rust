@@ -868,11 +868,10 @@ fn parse_job(fields: &Fields<'_, '_>, id: JobId) -> ParseResult<ImportedJob> {
     if source_targets.is_empty() && source_groups.is_empty() {
         return Err(Omission::InvalidTargets);
     }
-    let pty_enabled = action_fields.boolean("ptyEnabled", false)?;
+    // The Java form saves the PTY checkbox for every action. Only its shell-command
+    // runner consults it, including for snippet scripts.
+    let pty_enabled = !file_or_non_shell && action_fields.boolean("ptyEnabled", false)?;
     let mut virtual_terminal = if pty_enabled {
-        if file_or_non_shell {
-            return Err(Omission::UnsupportedExecutionOptions);
-        }
         Some(parse_virtual_terminal(&action_fields)?)
     } else {
         None
@@ -2142,17 +2141,71 @@ mod tests {
     }
 
     #[test]
+    fn java_scheduler_non_shell_actions_keep_pty_preferences_inactive() -> io::Result<()> {
+        let pty = concat!(
+            "<ptyEnabled>true</ptyEnabled><ptyColumns>132</ptyColumns>",
+            "<ptyRows>49</ptyRows><runtimeLimitSeconds>92</runtimeLimitSeconds>"
+        );
+        let expected = TerminalOptions {
+            columns: 132,
+            rows: 49,
+            limit_seconds: 92,
+            ..TerminalOptions::default()
+        };
+        for (kind, body) in [
+            ("AI_AGENT", "<aiPrompt>Inspect the fixture</aiPrompt>"),
+            ("AI_SWARM", "<aiPrompt>Inspect the fixture</aiPrompt>"),
+            ("SFTP_MKDIR", "<remotePath>/srv/new</remotePath>"),
+            (
+                "SFTP_UPLOAD",
+                concat!(
+                    "<localPath>/fixture.txt</localPath><remotePath>/srv/fixture.txt</remotePath>",
+                    "<useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>"
+                ),
+            ),
+        ] {
+            let source = format!(
+                "<jobScheduler><jobs><job><id>3f9bab16-184b-4e13-bf71-e37331b8843a</id>\
+                 <name>Dormant virtual terminal</name><enabled>true</enabled>\
+                 <connectionId>{PRIMARY}</connectionId><action><type>{kind}</type>\
+                 {body}{pty}</action></job></jobs></jobScheduler>"
+            );
+            let reviewed = inspect(source.as_bytes())?;
+            assert!(
+                reviewed.omitted.is_empty(),
+                "{kind}: {:?}",
+                reviewed.omitted
+            );
+            let [job] = reviewed
+                .jobs
+                .try_into()
+                .unwrap_or_else(|_| panic!("expected one imported {kind} job"));
+            let [bound] = job
+                .bind(
+                    |id| (id == PRIMARY).then(|| connection(17, "fixture.example")),
+                    |_| None,
+                    |_| None,
+                    |_| false,
+                )
+                .unwrap()
+                .try_into()
+                .unwrap_or_else(|_| panic!("expected one bound {kind} job"));
+            assert!(!bound.enabled(), "{kind}");
+            assert!(bound.action().virtual_terminal.is_none(), "{kind}");
+            assert_eq!(
+                bound.action().virtual_terminal_when_disabled,
+                Some(expected),
+                "{kind}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn java_scheduler_virtual_terminal_omits_unsupported_and_invalid_jobs() -> io::Result<()> {
         let command = "<command>pwd</command>";
         let single = format!("<connectionId>{PRIMARY}</connectionId>");
         for (kind, body, routes, options, reason) in [
-            (
-                "AI_AGENT",
-                "<aiPrompt>Inspect the fixture</aiPrompt>",
-                single.as_str(),
-                "",
-                Omission::UnsupportedExecutionOptions,
-            ),
             (
                 "COMMAND",
                 command,
