@@ -1,6 +1,12 @@
 //! Vault authentication for the startup gate.
 
 use super::*;
+use iced::widget::{image, stack};
+use iced::{Color, ContentFit, border, padding};
+
+mod animation;
+
+use animation::Animation;
 
 pub(crate) struct StartupPassword {
     vault: VaultWindow,
@@ -9,6 +15,7 @@ pub(crate) struct StartupPassword {
     cancelled: bool,
     remembered: bool,
     recovery_key_changed: bool,
+    animation: Option<Animation>,
 }
 
 pub(crate) enum StartupResult {
@@ -20,18 +27,29 @@ pub(crate) enum StartupResult {
 
 impl StartupPassword {
     pub(crate) fn open(path: PathBuf, managed: bool) -> Result<Self, String> {
+        let vault = VaultWindow::open(path)?;
+        let animation = vault.exists.then(Animation::new);
         Ok(Self {
-            vault: VaultWindow::open(path)?,
+            vault,
             input: iced::widget::Id::unique(),
             managed,
             cancelled: false,
             remembered: false,
             recovery_key_changed: false,
+            animation,
         })
     }
 
     pub(crate) fn input(&self) -> iced::widget::Id {
         self.input.clone()
+    }
+
+    pub(crate) fn is_login(&self) -> bool {
+        self.animation.is_some()
+    }
+
+    pub(crate) fn is_animating(&self) -> bool {
+        !self.cancelled && self.animation.as_ref().is_some_and(Animation::playing)
     }
 
     pub(crate) fn try_remembered(&mut self) -> Task<Message> {
@@ -45,6 +63,12 @@ impl StartupPassword {
 
     pub(crate) fn update(&mut self, message: Message) -> StartupResult {
         match message {
+            Message::LoginFrame(now) => {
+                if let Some(animation) = &mut self.animation {
+                    animation.tick(now);
+                }
+                StartupResult::Wait(Task::none())
+            }
             Message::Close => {
                 self.cancelled = true;
                 if self.vault.busy() {
@@ -86,16 +110,14 @@ impl StartupPassword {
     }
 
     pub(crate) fn view(&self) -> Element<'_, Message> {
+        if let Some(animation) = &self.animation {
+            return self.login_view(animation);
+        }
         let vault = &self.vault;
         let submit =
             (!vault.busy() && !self.cancelled && vault.can_open()).then_some(Message::Unlock);
         let mut contents = iced::widget::column![
-            text(if vault.exists {
-                "Unlock the vault to start kortty"
-            } else {
-                "Create a vault to start kortty"
-            })
-            .size(21),
+            text("Create a vault to start kortty").size(21),
             text(if self.managed {
                 "Your organization requires a master password at startup."
             } else {
@@ -109,13 +131,7 @@ impl StartupPassword {
         if self.cancelled {
             contents = contents.push(text("Cancelling…"));
         } else if vault.busy() {
-            contents = contents.push(text(if self.remembered {
-                "Checking the device credential store…"
-            } else if vault.exists {
-                "Unlocking…"
-            } else {
-                "Creating vault…"
-            }));
+            contents = contents.push(text("Creating vault…"));
         } else {
             contents = contents.push(
                 text_input("Master password", &vault.primary)
@@ -124,21 +140,19 @@ impl StartupPassword {
                     .on_input(|value| Message::Primary(SecretEdit::new(value)))
                     .on_submit_maybe(submit.clone()),
             );
-            if !vault.exists {
-                contents = contents
-                    .push(
-                        text_input("Repeat master password", &vault.confirm)
-                            .secure(true)
-                            .on_input(|value| Message::Confirm(SecretEdit::new(value)))
-                            .on_submit_maybe(submit.clone()),
-                    )
-                    .push(
-                        text(format!(
-                            "Use at least {MIN_MASTER_PASSWORD_BYTES} UTF-8 bytes."
-                        ))
-                        .size(13),
-                    );
-            }
+            contents = contents
+                .push(
+                    text_input("Repeat master password", &vault.confirm)
+                        .secure(true)
+                        .on_input(|value| Message::Confirm(SecretEdit::new(value)))
+                        .on_submit_maybe(submit.clone()),
+                )
+                .push(
+                    text(format!(
+                        "Use at least {MIN_MASTER_PASSWORD_BYTES} UTF-8 bytes."
+                    ))
+                    .size(13),
+                );
             if let Some(status) = &vault.status {
                 contents =
                     contents.push(text(status).size(13).wrapping(text::Wrapping::WordOrGlyph));
@@ -149,12 +163,7 @@ impl StartupPassword {
             contents.push(
                 row![
                     space::horizontal(),
-                    button(if vault.exists {
-                        "Unlock"
-                    } else {
-                        "Create vault"
-                    })
-                    .on_press_maybe(submit),
+                    button("Create vault").on_press_maybe(submit),
                     button("Cancel").on_press_maybe((!self.cancelled).then_some(Message::Close)),
                 ]
                 .spacing(8)
@@ -162,6 +171,147 @@ impl StartupPassword {
             ),
         )
         .into()
+    }
+
+    fn login_view(&self, animation: &Animation) -> Element<'_, Message> {
+        let vault = &self.vault;
+        let editable = !self.cancelled && !vault.busy();
+        let submit = (editable && vault.can_open()).then_some(Message::Unlock);
+        let mut password = text_input("Password", &vault.primary)
+            .id(self.input.clone())
+            .secure(true)
+            .padding([8, 12])
+            .width(250)
+            .style(|theme, status| {
+                let mut style = text_input::default(theme, status);
+                let focused = matches!(status, text_input::Status::Focused { .. });
+                style.background = Color::from_rgb8(47, 156, 255).into();
+                style.border = border::rounded(6)
+                    .color(if focused {
+                        Color::WHITE
+                    } else {
+                        Color::from_rgb8(121, 196, 255)
+                    })
+                    .width(1.5);
+                style.placeholder = Color::from_rgba8(0, 0, 0, 0.65);
+                style.value = Color::BLACK;
+                style.selection = Color::from_rgb8(121, 196, 255);
+                style
+            });
+        if editable {
+            password = password.on_input(|value| Message::Primary(SecretEdit::new(value)));
+        }
+        password = password.on_submit_maybe(submit.clone());
+
+        let status = if self.cancelled {
+            "Cancelling…"
+        } else if vault.busy() && self.remembered {
+            "Checking the device credential store…"
+        } else if vault.busy() {
+            "Unlocking…"
+        } else {
+            vault.status.as_deref().unwrap_or("")
+        };
+        let mut form = iced::widget::column![
+            text("Enter Master Password").size(16).font(iced::Font {
+                weight: iced::font::Weight::Bold,
+                ..iced::Font::DEFAULT
+            }),
+            password,
+            text(status)
+                .size(13)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .color(if editable {
+                    Color::from_rgb8(255, 107, 107)
+                } else {
+                    Color::WHITE
+                }),
+            row![
+                button(text("Login").center())
+                    .width(100)
+                    .style(|theme, status| login_button(theme, status, true))
+                    .on_press_maybe(submit),
+                button(text("Cancel").center())
+                    .width(100)
+                    .style(|theme, status| login_button(theme, status, false))
+                    .on_press_maybe((!self.cancelled).then_some(Message::Close)),
+            ]
+            .spacing(10),
+        ]
+        .spacing(15)
+        .align_x(Alignment::Center);
+        if self.managed {
+            form = form.push(
+                text("Your organization requires a master password at startup.")
+                    .size(13)
+                    .center()
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            );
+        }
+        let card = container(form)
+            .width(Length::Fill)
+            .max_width(360)
+            .align_x(Alignment::Center)
+            .padding(padding::top(34).bottom(30).left(20).right(20))
+            .style(|_| container::Style {
+                text_color: Some(Color::from_rgb8(216, 227, 240)),
+                background: Some(Color::from_rgba8(3, 12, 14, 0.62).into()),
+                border: border::rounded(16)
+                    .color(Color::from_rgba8(120, 220, 220, 0.18))
+                    .width(1),
+                ..container::Style::default()
+            });
+        stack![
+            container(
+                image(animation.image())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .content_fit(ContentFit::Cover)
+            )
+            .clip(true)
+            .style(|_| container::background(Color::BLACK)),
+            container(card)
+                .center_y(Length::Fill)
+                .padding(padding::left(56).right(12)),
+            container(
+                text(concat!("Version ", env!("CARGO_PKG_VERSION")))
+                    .size(12)
+                    .color(Color::from_rgb8(216, 227, 240))
+            )
+            .padding(padding::top(14).left(18)),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .into()
+    }
+}
+
+fn login_button(theme: &iced::Theme, status: button::Status, primary: bool) -> button::Style {
+    let style = button::secondary(theme, status);
+    let (background, outline) = if primary {
+        (Color::from_rgb8(22, 50, 74), Color::from_rgb8(47, 156, 255))
+    } else {
+        (Color::from_rgb8(16, 16, 16), Color::from_rgb8(64, 72, 84))
+    };
+    button::Style {
+        background: Some(
+            background
+                .scale_alpha(if status == button::Status::Disabled {
+                    0.5
+                } else {
+                    1.0
+                })
+                .into(),
+        ),
+        border: border::rounded(6)
+            .width(1)
+            .color(if status == button::Status::Hovered {
+                Color::WHITE
+            } else {
+                outline
+            }),
+        ..style
     }
 }
 
