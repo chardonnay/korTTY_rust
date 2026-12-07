@@ -577,6 +577,16 @@ checks remain deferred. Accessibility tests are excluded on all platforms.
 
 ### Post-merge evidence and candidate inputs
 
+The December 7 local preflight froze `cf293e56bbb7` after PR #60.
+Apple Silicon, Fedora ARM64 and Windows ARM64 produced six verified
+package and checksum pairs. The portable builds passed the same 264
+ANSI cases on macOS, Fedora X11, Fedora Wayland and Windows with bundled
+ConPTY. Installer preflight covered the DMG copy and its sandboxed SSH
+helper, native RPM extraction, and the 40-file administrative MSI
+image. Publisher signing and the corresponding installed desktop
+acceptance remain release gates.
+[Post-merge ARM64 package preflight](PORTING-PARITY.md#december-7-post-merge-arm64-package-preflight)
+
 The first desktop batch used the merged source tree. Apple Silicon reused
 the verified release executable. Fedora and Windows ARM64 each used one
 native debug application for those desktop cases. On the Mac the fixture
