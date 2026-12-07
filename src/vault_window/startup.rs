@@ -313,6 +313,7 @@ fn login_button(theme: &iced::Theme, status: button::Status, primary: bool) -> b
         (Color::from_rgb8(22, 28, 36), Color::from_rgb8(48, 57, 70))
     };
     button::Style {
+        text_color: Color::from_rgb8(231, 238, 248),
         background: Some(
             background
                 .scale_alpha(if status == button::Status::Disabled {

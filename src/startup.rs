@@ -289,14 +289,23 @@ impl Application {
         match &self.0 {
             State::Running(running) => running.workspace.subscription(),
             State::Locked(_) | State::Failed { .. } => {
-                let events = event::listen_with(|event, _, id| match event {
+                let events = event::listen_with(|event, status, id| match event {
                     Event::Window(
                         event @ (window::Event::CloseRequested | window::Event::Closed),
                     ) => Some(Message::Window(id, event)),
                     Event::Keyboard(keyboard::Event::KeyPressed {
-                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
                         ..
                     }) => Some(Message::Window(id, window::Event::CloseRequested)),
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        physical_key:
+                            keyboard::key::Physical::Code(
+                                keyboard::key::Code::Enter | keyboard::key::Code::NumpadEnter,
+                            ),
+                        ..
+                    }) if status == iced::event::Status::Ignored => {
+                        Some(Message::Vault(id, VaultMessage::Unlock))
+                    }
                     _ => None,
                 });
                 if let State::Locked(gate) = &self.0
