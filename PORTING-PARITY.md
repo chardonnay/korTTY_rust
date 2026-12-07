@@ -51410,3 +51410,55 @@ processes and development outputs were removed.
 [Fedora ARM64 PTY](target/verification/xterm-private-mode-save/fedora-pty.log) ·
 [Windows ARM64 PTY](target/verification/xterm-private-mode-save/windows-pty.log) ·
 [Combined verification](target/verification/xterm-private-mode-save/verified.json)
+
+## December 7 merged ANSI source on ARM64
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 built `main` at
+`227a5f0433db` from the same Git archive. Both guests verified the
+source before and after the test run. Each host passed all 343 terminal
+tests, strict terminal Clippy and all 270 native PTY replays of the
+90-case XTerm private mode save and restore fixture.
+
+The macOS and Fedora PTYs forwarded all 5,087 fixture bytes exactly.
+Windows used the checksum-verified bundled ConPTY and OpenConsole host.
+Its 6,943-byte stream included the expected reset announcements.
+Replaying the captured stream matched all 227 reference cursor and mode
+replies at each input split. The private stages and development outputs
+were removed.
+[Verification record](target/verification/xterm-private-mode-save-main/verified.json) ·
+[Apple Silicon results](target/verification/xterm-private-mode-save-main/macos-build.log) ·
+[Fedora ARM64 results](target/verification/xterm-private-mode-save-main/fedora-build.log) ·
+[Windows ARM64 results](target/verification/xterm-private-mode-save-main/windows-build.log)
+
+Fedora ARM64 and Windows ARM64 also built portable archives from
+`227a5f0433db`. Both archives passed checksum, architecture and CLI startup
+verification and carried the exact Apache and MIT license texts for rPGP.
+The packaged app matched all 50 expected replies in the 15 selected
+XTerm cases on each of Fedora X11, native GNOME Wayland and Windows
+with bundled ConPTY. The terminal displayed the completion marker
+on each desktop. Windows exited through its window with code zero.
+The Fedora controllers stopped their test applications after capturing
+the results. Both hosts removed their test stages and release outputs.
+[Archive and desktop receipts](target/verification/arm64-main-227a5f0433/verified.json)
+
+The same merge updated OpenPGP and SSH to RSA 0.10.0. GitHub closed
+CVE-2023-49092 as fixed after indexing the updated lockfile.
+[PR #54](https://github.com/chardonnay/korTTY_rust/pull/54) ·
+[Dependabot alert #1](https://github.com/chardonnay/korTTY_rust/security/dependabot/1)
+
+## December 7 imported Java session preferences on ARM64
+
+The Fedora X11 and Windows ARM64 portable apps from `227a5f0433db`
+opened the imported Java session preferences through Settings search.
+Pressing Space on **Use imported session settings** set the draft
+output limit to 1,400 lines. Cancel preserved the original preference
+bytes and automatic startup restore mode. Save enabled output restore,
+stored the 1,400-line limit and set startup restore to Off. Both values
+survived closing and restarting the app.
+
+Fedora ran at 1,000 × 750 and at 620 × 450 with 125% UI scaling. Windows
+ran at 1,250 × 938 and 775 × 563 at 120 DPI. All application processes
+in the successful scenarios exited with code zero, and the private
+stages were removed. The cases exercised preference adoption with a
+private profile. Restoring session content remains a separate case.
+[Desktop and cleanup receipts](target/verification/arm64-main-227a5f0433/restore-settings-verified.json)
