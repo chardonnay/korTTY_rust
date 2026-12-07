@@ -11584,8 +11584,17 @@ the corresponding XTPOPSGR. The stack holds ten saved renditions. Excess
 pushes are consumed by their matching pops without restoring a rendition.
 The saved state survives both resets and alternate-screen changes.
 Carry the native fixture into signed-candidate acceptance. Distinct double
-underline presentation and rectangular rendition reports remain open.
+underline presentation remains open.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-graphic-rendition-stack)
+
+#### Xterm rectangular rendition reports
+
+XTREPORTSGR answers with the text attributes and colors common to the
+queried cells of the active screen. Reports account for Xterm's origin
+offset, margins and default coordinates. Strict escape filtering
+suppresses the reply. Carry the native replay into signed-candidate
+acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-rendition-reports)
 
 #### ANSI mouse input reports
 

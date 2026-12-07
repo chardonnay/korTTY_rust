@@ -490,6 +490,7 @@ fn style(run: &Run) -> Style {
         blink: has("SLOW_BLINK") || has("RAPID_BLINK"),
         hidden: has("HIDDEN"),
         strikethrough: has("STRIKETHROUGH"),
+        ..Style::default()
     }
 }
 

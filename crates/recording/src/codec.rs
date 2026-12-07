@@ -214,7 +214,10 @@ impl<'a> VisualCell<'a> {
             width,
             text: if style.hidden || width == 0 { "" } else { text },
             style: if include_style {
-                style
+                Style {
+                    sgr_38_foreground: false,
+                    ..style
+                }
             } else {
                 Style::default()
             },
@@ -318,6 +321,7 @@ pub(crate) fn decode_screen(bytes: &[u8]) -> Result<(u64, RecordedScreen), Error
             blink: options & 32 != 0,
             hidden: options & 64 != 0,
             strikethrough: options & 128 != 0,
+            ..Style::default()
         };
         cells.resize(
             cells.len() + count,

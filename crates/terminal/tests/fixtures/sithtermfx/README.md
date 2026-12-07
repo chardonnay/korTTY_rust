@@ -159,6 +159,13 @@ The cases cover full and selective rendition saves, color selectors,
 the push and pop aliases, resets, alternate-screen changes and stack
 overflow. The device status strings observe the rendition after each pop.
 
+`xterm-sgr-report.tsv` records 35 input and reply pairs from Fedora ARM64
+XTerm 411 at the same grid size with VT420 conformance. Each row gives
+the case, hex input and hex replies. The cases cover common graphic
+rendition, Xterm's origin and clipping rules, blank and wide cells,
+alternate pages, and the difference between basic bold colors and
+the literal indices selected by extended SGR.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

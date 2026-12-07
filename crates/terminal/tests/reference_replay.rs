@@ -840,7 +840,16 @@ fn dec_cursor_information_and_restore_match_native_replies() {
 
 #[test]
 fn xterm_rendition_stack_matches_native_replies() {
-    for line in include_str!("fixtures/sithtermfx/xterm-sgr-stack.tsv").lines() {
+    replay_xterm_rendition_fixture(include_str!("fixtures/sithtermfx/xterm-sgr-stack.tsv"));
+}
+
+#[test]
+fn xterm_rectangular_rendition_reports_match_native_replies() {
+    replay_xterm_rendition_fixture(include_str!("fixtures/sithtermfx/xterm-sgr-report.tsv"));
+}
+
+fn replay_xterm_rendition_fixture(fixture: &str) {
+    for line in fixture.lines() {
         let [label, input, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
         let input = decode_fixture_hex(input);
         let reply = decode_fixture_hex(reply);
@@ -855,6 +864,23 @@ fn xterm_rendition_stack_matches_native_replies() {
                 "{label}, chunk {chunk_size}"
             );
         }
+    }
+}
+
+#[test]
+fn rectangular_rendition_reports_require_unfiltered_xterm() {
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 5, profile);
+        terminal.advance(b"\x1b[4mA\x1b[1;1;1;1#|");
+        let reply = terminal.take_responses();
+        if profile == TerminalProfile::Xterm {
+            assert_eq!(reply, b"\x1b[0;4m");
+        } else {
+            assert!(reply.is_empty(), "{profile:?}");
+        }
+        terminal.set_strict_escape_filter(true);
+        terminal.advance(b"\x1b[1;1;1;1#|\x1b[5n");
+        assert_eq!(terminal.take_responses(), b"\x1b[0n", "{profile:?}");
     }
 }
 

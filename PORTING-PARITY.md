@@ -51599,3 +51599,19 @@ expected reset announcements. All three hosts verified the same 3,220
 source inputs before and after the checks and removed their development
 outputs and private stages.
 [Native verification record](target/verification/xterm-sgr-stack/verified.json)
+
+## December 7 Xterm rectangular rendition reports
+
+`XTREPORTSGR` now returns the flags and colors common to the requested
+rectangle of the active Xterm screen. Its reply uses the attributes
+stored in the cells and leaves the cursor and live rendition untouched.
+The reference captures cover default and inverted rectangles, origin
+offsets and margin clipping, erased and unwritten cells, wide glyphs,
+alternate-screen changes, indexed and RGB colors, and color restoration
+from both the cursor and rendition stack. The VT420 setting of native
+Fedora ARM64 XTerm 411 exercises both pairs of margins, including the
+default top and left offsets. The Rust baseline did not answer the
+request. Strict escape filtering and other Rust ANSI profiles keep it
+silent.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-report.tsv)

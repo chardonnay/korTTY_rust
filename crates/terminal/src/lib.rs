@@ -2624,6 +2624,9 @@ impl Perform for Model {
             ([b'#'], '}' | 'q') if self.profile == TerminalProfile::Xterm => {
                 self.saved_renditions.pop(&mut self.style);
             }
+            ([b'#'], '|') if self.profile == TerminalProfile::Xterm && !self.strict => {
+                self.report_rectangular_rendition(params);
+            }
             ([], 'm') => {
                 self.style
                     .apply_sgr(params, numeric_fields, self.sgr_colors_enabled);
@@ -2635,6 +2638,7 @@ impl Perform for Model {
                 {
                     self.style.foreground = Color::Default;
                     self.style.background = Color::Default;
+                    self.style.sgr_38_foreground = false;
                 }
             }
             ([], 'r') => {
