@@ -1278,6 +1278,9 @@ impl Workspace {
                 repeat,
                 ..
             }) if status == EventStatus::Ignored => {
+                let key =
+                    window_navigation::tab_jump_key(&key, physical_key, modifiers, text.as_deref())
+                        .map_or(key, |digit| Key::Character(digit.to_string().into()));
                 let (key, location) = resolve_keypad_equals(key, physical_key, location);
                 let text = text.map(|value| value.to_string());
                 Some(if repeat {
@@ -6463,12 +6466,29 @@ impl Workspace {
             }
             return self.update_chrome(chrome::Message::Invoke(id, action));
         }
+        if let Some(number) = window_navigation::tab_number(&key, modifiers) {
+            let window = &self.windows[&id];
+            return window_navigation::tab_index(number, window.tabs.len())
+                .map(|index| window.tabs[index].id())
+                .map_or_else(Task::none, |tab_id| {
+                    self.update(Message::SelectTab(id, tab_id))
+                });
+        }
         if let Some(TabEntry::Tool(tool)) = self.windows[&id].active_entry() {
             return if key == Key::Named(Named::Escape) {
                 self.dismiss_hosted_tool(*tool)
             } else {
                 Task::none()
             };
+        }
+        if cfg!(windows)
+            && modifiers == Modifiers::CTRL
+            && matches!(&key, Key::Character(value) if value.eq_ignore_ascii_case("v"))
+            && self
+                .focused_session(id)
+                .is_some_and(|pane| pane.search.is_none())
+        {
+            return self.update(Message::Paste(id));
         }
         if cfg!(target_os = "macos") && modifiers.control() && modifiers.alt() {
             let action = match key {

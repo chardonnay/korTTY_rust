@@ -48,6 +48,46 @@ fn ctrl_tab_defaults_to_tab_strip_order_and_wraps() {
 }
 
 #[test]
+fn primary_digits_jump_to_positions_and_nine_opens_the_last_tab() {
+    let (mut workspace, owner, [first, second, _]) = three_tabs();
+    let _ = workspace.host_tool(
+        owner,
+        crate::workspace::tool_tabs::Kind::OpenPgp,
+        window::Id::unique(),
+    );
+    let last = selected(&workspace, owner);
+    for (number, expected) in [(1, first), (8, first), (9, last), (2, second)] {
+        let _ = workspace.update(Message::Key(
+            owner,
+            Key::Character(number.to_string().into()),
+            Location::Standard,
+            Modifiers::COMMAND,
+            None,
+        ));
+        assert_eq!(selected(&workspace, owner), expected);
+    }
+}
+
+#[test]
+fn tab_jumps_respect_zoom_and_leave_other_modifier_combinations_to_the_terminal() {
+    let digit = Physical::Code(Code::Digit6);
+    let key = Key::Character("6".into());
+    let primary = Modifiers::COMMAND;
+    assert_eq!(tab_jump_key(&key, digit, primary, None), Some('6'));
+    assert_eq!(tab_jump_key(&key, digit, primary, Some("-")), None);
+    assert_eq!(
+        tab_jump_key(&key, digit, primary | Modifiers::ALT, None),
+        None
+    );
+    assert_eq!(
+        tab_jump_key(&key, digit, primary | Modifiers::SHIFT, None),
+        cfg!(target_os = "macos").then_some('6')
+    );
+    assert_eq!(tab_index(9, 0), None);
+    assert_eq!(tab_index(9, 12), Some(11));
+}
+
+#[test]
 fn ctrl_tab_selects_and_promotes_tools_in_the_same_mru_cycle() {
     let (mut workspace, owner, [first, second, third]) = three_tabs();
     // The hosted instance is a test double for navigation, with no running tool.

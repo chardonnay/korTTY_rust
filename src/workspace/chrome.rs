@@ -693,11 +693,9 @@ impl Category {
                 Item(Dashboard),
                 Item(ShowCommandTimestamps),
                 Item(ShowMenuBar),
-                Separator,
                 Item(ToggleActionToolbar),
                 Item(ToggleConnectionToolbar),
                 Item(CustomizeToolbar),
-                Separator,
                 Submenu(Branch::FileBrowser),
                 Submenu(Branch::AgentPanel),
                 Submenu(Branch::LiveJournal),
@@ -707,6 +705,7 @@ impl Category {
                 Item(ZoomIn),
                 Item(ZoomOut),
                 Item(ResetZoom),
+                Separator,
                 Entry::BackgroundTransparency,
                 Separator,
                 Submenu(Branch::Panes),
@@ -1037,6 +1036,8 @@ impl Action {
     fn label(self, category: Category) -> &'static str {
         match (self, category) {
             (QuickConnect, Category::Connections) => "Quick Connect…",
+            (ExportConnections, Category::Connections) => "Export…",
+            (Dashboard, Category::View) => "Show Dashboard",
             (ShowMenuBar, Category::Toolbar) => "Show/hide menu bar",
             _ => self.title(),
         }
