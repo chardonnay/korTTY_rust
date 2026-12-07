@@ -48,7 +48,15 @@ All three packages passed SHA-256, native executable and CLI startup checks.
 ### Current ARM64 package verification
 
 Apple Silicon, Fedora ARM64 and Windows ARM64 built matching portable
-packages from `98e775d96188`. The current Xterm regression batch passed
+packages from `9a31026185a6`. The current Xterm batch passed 264 cases
+on each of macOS, Fedora X11, Fedora Wayland and Windows with bundled
+ConPTY. Each desktop matched 428 replies and 110 visible screens.
+The added 71 cases cover DEC column edits and horizontal index.
+Carry this batch into signed-candidate acceptance.
+[Native package and desktop evidence](PORTING-PARITY.md#december-7-portable-arm64-packages-with-dec-column-and-index-cases)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 built matching portable
+packages from `98e775d96188`. That Xterm regression batch passed
 193 cases on each of macOS, Fedora X11, Fedora Wayland and Windows
 with bundled ConPTY. Each desktop matched 340 replies and the 39
 visible rectangle screens. Carry the cases into signed-candidate
@@ -5614,6 +5622,15 @@ Apple Silicon and Fedora Wayland also verified that keyboard selections
 in the profile and design menus persisted after restart. Discarding
 alternate choices left the saved connection unchanged.
 [Native AI editor evidence](PORTING-PARITY.md#december-7-native-ssh-connection-ai-editor-on-macos-and-fedora)
+
+The current Windows ARM64 portable package also verified keyboard
+selection in both menus, filtered skill assignment, Save and restart.
+The compact editor at 125 percent UI scale exposed the skill filter
+and list on Tab after disabling execution. Escape discarded the draft
+and returned native focus to Connection Manager with both stores
+byte-identical. Carry this workflow into signed-candidate acceptance.
+[Windows ARM64 verification](PORTING-PARITY.md#december-7-windows-arm64-ssh-connection-ai-editor)
+
 The [SSH connection form update](PORTING-PARITY.md#november-24-ssh-connection-form-alignment)
 aligns destination, terminal options, organization, startup, and
 authentication fields with the Java Connection page. Destination and
@@ -11642,6 +11659,26 @@ cells. Selective erase preserves protected cells and keeps the rendition
 of cleared cells. The 39 screen and reply cases passed on Apple Silicon,
 Fedora ARM64 and Windows ARM64. Include them in signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangle-fill-copy-and-erase)
+
+#### DEC column insertion and deletion
+
+DECIC and DECDC shift columns from the cursor through the right margin
+for every row in the scrolling region. The cursor stays in place. The
+commands are available on Xterm, VT420 and VT520. Older DEC conformance
+leaves the screen unchanged. The native reference checks margins, clipped
+counts, wide cells, erased colors and pending wrap. Include these cases
+in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-dec-column-insertion-and-deletion)
+
+#### DEC horizontal index
+
+Back Index and Forward Index move one column until they reach the
+corresponding scrolling margin. At that margin, they shift the scrolling
+region using the same column edits as DECIC and DECDC. The Xterm and
+later DEC profiles retain colors and wide cells and respect pending
+wrap where applicable. Include the native cases in signed-candidate
+acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-dec-horizontal-index)
 
 #### ANSI mouse input reports
 

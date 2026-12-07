@@ -143,6 +143,19 @@ impl Line {
         });
     }
 
+    fn shift_cells(&mut self, left: usize, right: usize, count: usize, delete: bool, blank: &Cell) {
+        let cells = &mut self.cells[left..=right];
+        if delete {
+            cells.rotate_left(count);
+            self.cells[right + 1 - count..=right].fill(blank.clone());
+            self.shift_marks(left, right, -(count as isize));
+        } else {
+            cells.rotate_right(count);
+            self.cells[left..left + count].fill(blank.clone());
+            self.shift_marks(left, right, count as isize);
+        }
+    }
+
     fn move_mark_columns(&mut self, source: &mut Self, left: usize, right: usize) {
         self.marks
             .retain(|mark| !(left..=right).contains(&mark.column));
@@ -595,9 +608,7 @@ impl Screen {
         if row.cells[column].width == 0 {
             row.clear_glyph(column, &blank);
         }
-        row.cells[column..=right].rotate_right(count);
-        row.shift_marks(column, right, count as isize);
-        row.cells[column..column + count].fill(blank.clone());
+        row.shift_cells(column, right, count, false, &blank);
         row.repair_wide_cells(&blank);
     }
 
@@ -609,10 +620,7 @@ impl Screen {
         if row.cells[column].width == 0 {
             row.clear_glyph(column, &blank);
         }
-        row.cells[column..=right].rotate_left(count);
-        row.shift_marks(column, right, -(count as isize));
-        let keep = right + 1 - count;
-        row.cells[keep..=right].fill(blank.clone());
+        row.shift_cells(column, right, count, true, &blank);
         row.repair_wide_cells(&blank);
     }
 
@@ -703,23 +711,54 @@ impl Screen {
         }
     }
 
-    pub(crate) fn shift_rectangle(&mut self, rectangle: Rectangle, forward: bool) {
-        let blank = Cell::blank(Style::default());
-        for line in self.lines.range_mut(rectangle.top..=rectangle.bottom) {
-            let cells = &mut line.cells[rectangle.left..=rectangle.right];
-            if forward {
-                cells.rotate_left(1);
-                cells[cells.len() - 1] = blank.clone();
+    pub(crate) fn edit_columns(
+        &mut self,
+        Rectangle {
+            top,
+            left,
+            bottom,
+            right,
+        }: Rectangle,
+        count: usize,
+        delete: bool,
+        style: Style,
+    ) {
+        let count = count.min(right + 1 - left);
+        let blank = Cell::blank(style);
+        let mut inserted = blank.clone();
+        inserted.text.push(' ');
+        for line in self.lines.range_mut(top..=bottom) {
+            let cut = if delete {
+                left + count
             } else {
-                cells.rotate_right(1);
-                cells[0] = blank.clone();
+                right + 1 - count
+            };
+            for boundary in [left, cut] {
+                if line.cells.get(boundary).is_some_and(|cell| cell.width == 0) {
+                    line.clear_glyph(boundary, &blank);
+                }
             }
-            line.shift_marks(
-                rectangle.left,
-                rectangle.right,
-                if forward { -1 } else { 1 },
+            // A glyph entering from the right margin carries its continuation with it.
+            let continuation = if line.cells[right].width == 2 {
+                line.cells
+                    .get_mut(right + 1)
+                    .map(|cell| std::mem::replace(cell, blank.clone()))
+            } else {
+                None
+            };
+            line.shift_cells(
+                left,
+                right,
+                count,
+                delete,
+                if delete { &blank } else { &inserted },
             );
-            line.wrap_length = None;
+            if delete {
+                if let Some(continuation) = continuation {
+                    line.cells[right + 1 - count] = continuation;
+                }
+                line.wrap_length = None;
+            }
             line.repair_wide_cells(&blank);
         }
     }
@@ -741,14 +780,7 @@ impl Screen {
     ) {
         let current_colors =
             style.foreground != Color::Default || style.background != Color::Default;
-        let erase = Style {
-            foreground: style.foreground,
-            background: style.background,
-            inverse: style.inverse,
-            sgr_38_foreground: style.sgr_38_foreground,
-            bold_foreground: style.foreground_is_bold().then_some(true),
-            ..Style::default()
-        };
+        let erase = style.xterm_erase();
         for line in self.lines.range_mut(rectangle.top..=rectangle.bottom) {
             let (left, right) = line.glyph_bounds(rectangle.left, rectangle.right);
             for (column, cell) in (left..=right).zip(&mut line.cells[left..=right]) {

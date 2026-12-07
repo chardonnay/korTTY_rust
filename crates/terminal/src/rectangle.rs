@@ -45,17 +45,53 @@ impl Model {
         } else {
             self.scroll_left
         };
-        if cursor.column == edge && (self.scroll_top..=self.scroll_bottom).contains(&cursor.row) {
-            let rectangle = Rectangle {
-                top: self.scroll_top,
-                left: self.scroll_left,
-                bottom: self.scroll_bottom,
-                right: self.scroll_right,
-            };
-            self.screen_mut().shift_rectangle(rectangle, forward);
+        if cursor.column == edge {
+            if (self.scroll_top..=self.scroll_bottom).contains(&cursor.row) {
+                self.shift_columns_from(self.scroll_left, 1, forward);
+            }
+        } else if forward {
+            self.move_columns(1);
         } else {
-            self.move_columns(if forward { 1 } else { -1 });
+            let consume_wrap = self.auto_wrap
+                && (self.reverse_wrap || self.extended_reverse_wrap)
+                && self.screen().wrap_pending;
+            let count = usize::from(!consume_wrap);
+            if self.extended_reverse_wrap && self.auto_wrap {
+                self.move_xterm_extended_reverse_wrap(count);
+            } else {
+                let left = if cursor.column < self.scroll_left {
+                    0
+                } else {
+                    self.scroll_left
+                };
+                self.move_cursor_left_in_bounds(count, left, self.scroll_right);
+            }
         }
+    }
+
+    pub(crate) fn edit_columns(&mut self, count: usize, delete: bool) {
+        let cursor = self.cursor();
+        if !(self.scroll_top..=self.scroll_bottom).contains(&cursor.row)
+            || !(self.scroll_left..=self.scroll_right).contains(&cursor.column)
+        {
+            return;
+        }
+        self.shift_columns_from(cursor.column, count, delete);
+    }
+
+    fn shift_columns_from(&mut self, left: usize, count: usize, delete: bool) {
+        let rectangle = Rectangle {
+            top: self.scroll_top,
+            left,
+            bottom: self.scroll_bottom,
+            right: self.scroll_right,
+        };
+        let style = Style {
+            inverse: false,
+            ..self.style.xterm_erase()
+        };
+        self.screen_mut()
+            .edit_columns(rectangle, count, delete, style);
     }
 
     fn rectangular_position(&self, row: u16, column: u16) -> (usize, usize) {

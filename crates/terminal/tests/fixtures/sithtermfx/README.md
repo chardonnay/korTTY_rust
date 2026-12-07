@@ -194,6 +194,20 @@ and the DECSACE status value across resets and alternate screens.
 The general soft-reset tests retain the pinned Java screen and mouse
 contract. The extent itself follows the Xterm reply on both resets.
 
+`xterm-column-edits.tsv` records 36 native Fedora ARM64 XTerm 411 cases
+at VT420 conformance in a 12-by-5 UTF-8 grid. The columns are case, hex
+input, UTF-8 cell contents in hex and hex replies. Each case reads
+individual cell checksums and treats blank cells and wide continuations
+as spaces. The cases cover DECIC and DECDC defaults and counts, cursor
+and scrolling margins, origin-relative cursor reports, erased colors,
+wide glyphs cut by the edit, and pending wrap.
+
+`xterm-horizontal-index.tsv` records 35 native Fedora ARM64 XTerm 411
+cases at VT420 conformance in the same grid and format. The cases show
+how DECBI and DECFI move the cursor on either side of the scrolling
+margins, when they shift columns, and how they handle pending wrap,
+reverse wrap, origin mode, colors and wide glyphs.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

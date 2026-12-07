@@ -1622,16 +1622,22 @@ impl Model {
             (true, true, true) => 2,
             _ => 0,
         };
-        let mut count = count.saturating_sub(pending_steps);
+        let count = count.saturating_sub(pending_steps);
         if self.extended_reverse_wrap && self.auto_wrap {
             self.move_xterm_extended_reverse_wrap(count);
             return;
         }
+        let Position { column, .. } = self.cursor();
+        let (left, right) = self.horizontal_bounds(column);
+        self.move_cursor_left_in_bounds(count, left, right);
+        self.adjust_ansi_supplementary_cursor(false);
+    }
+
+    fn move_cursor_left_in_bounds(&mut self, mut count: usize, left: usize, right: usize) {
         let Position {
             mut row,
             mut column,
         } = self.cursor();
-        let (left, right) = self.horizontal_bounds(column);
         if self.reverse_wrap && self.auto_wrap {
             while count > column - left
                 && row > 0
@@ -1643,7 +1649,6 @@ impl Model {
             }
         }
         self.move_cursor(row, column.saturating_sub(count).max(left));
-        self.adjust_ansi_supplementary_cursor(false);
     }
 
     fn move_xterm_extended_reverse_wrap(&mut self, count: usize) {
@@ -2336,7 +2341,9 @@ impl Perform for Model {
                 self.tabs[column] = true;
             }
             ([], b'M') => self.keep_pending_wrap(Self::reverse_index),
-            ([], b'6' | b'9') if self.dec_mode.level >= 4 => self.horizontal_index(byte == b'9'),
+            ([], b'6' | b'9') if self.supports_horizontal_margins() => {
+                self.horizontal_index(byte == b'9');
+            }
             ([], b'N') if self.allows_four_sets() => self.single_shift = Some(2),
             ([], b'O') if self.allows_four_sets() => self.single_shift = Some(3),
             ([], b'n') if self.allows_four_sets() => self.charset = 2,
@@ -2694,6 +2701,9 @@ impl Perform for Model {
             // The pinned SithTermFX profiles answer both forms with their device identity.
             ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
                 self.report_device_attributes();
+            }
+            ([b'\''], '}' | '~') if self.supports_rectangles() => {
+                self.edit_columns(count, action == '~');
             }
             ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.supports_rectangles() => {
                 self.edit_rectangle(params, action, numeric_fields);

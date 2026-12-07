@@ -51791,3 +51791,92 @@ characters. Native profiles, extracted packages and build outputs
 were removed after the checks. The signed installers retain their
 separate release acceptance gates.
 [Archive and desktop verification record](target/verification/arm64-portable-98e775d/verified.json)
+
+## December 7 DEC column insertion and deletion
+
+Fedora ARM64 XTerm 411 at VT420 conformance supplied 36 screen cases
+with 46 total cursor and rendition replies. The cases cover default and
+clipped counts, both margin axes, origin mode, wide-glyph boundaries,
+current blank colors and delayed wrap. Inserting a column initializes
+drawn spaces. Deleting a column supplies undrawn spaces at the right
+margin. Both use the current colors and clear inverse on the blanks.
+The profile checks also verify that older DEC conformance ignores the
+two commands.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 367 terminal and
+recording tests each and strict Clippy for both crates on `7e03712b88ae`.
+Their native PTY runs matched every cell and reply at three input splits.
+Windows loaded the pinned bundled ConPTY DLL. Its output included a
+focus and input-mode pair after every reset. The verifier removed only
+those pairs before comparing the fixture bytes. The private test
+stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-column-edits.tsv) ·
+[Native verification record](target/verification/xterm-column-edit/verified.json)
+
+## December 7 DEC horizontal index
+
+The pinned SithTermFX core recognizes the escape sequences for Back
+Index and Forward Index as unsupported. Fedora ARM64 XTerm 411 at
+VT420 conformance supplied 35 screen cases and 42 replies. The cases
+cover movement inside and outside both margin axes, scrolling at the
+matching margin, origin-relative cursor reports, erased colors, wide
+cells, reverse wrap and pending wrap. Older DEC conformance still
+ignores these sequences.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 369 terminal and
+recording tests each and strict Clippy for both crates on `222c9905bf38`.
+Their native PTY runs matched every cell and reply at three input
+splits. The Windows run used the bundled ConPTY DLL. The verifier
+removed its focus and input-mode pair immediately after each reset
+before comparing the bytes. The private stages and development
+outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-horizontal-index.tsv) ·
+[Native verification record](target/verification/xterm-horizontal-index/verified.json)
+
+## December 7 portable ARM64 packages with DEC column and index cases
+
+The three local ARM64 hosts built the same source archive from
+`9a31026185a6`. Each checked its 3,227 source files before and after the
+release build. Archive checksums, native executable formats and CLI
+startup passed. The Mac ZIP and DMG passed strict ad hoc signature
+checks and contained byte-identical executables. The Windows ZIP contained the pinned ConPTY DLL and OpenConsole,
+and the desktop run observed both in its own session.
+
+The packaged Xterm pane on macOS, Fedora X11, Fedora Wayland and
+Windows matched 264 cases, 428 replies and 110 visible screens per
+desktop. The expanded batch reuses the 193 prior cases and adds
+36 DECIC/DECDC cases and 35 DECBI/DECFI cases. An earlier Apple Silicon
+package served as a negative control. It left the screen unchanged on
+DECIC and returned column 5 instead of 4 after Back Index. All package
+and desktop checks removed their private stages and owned processes.
+The signed installer gates remain open.
+[Release and desktop verification record](target/verification/arm64-portable-9a31026/verified.json) ·
+[Previous package negative controls](target/verification/arm64-portable-9a31026-desktop/previous-package-regression/verified-negative-controls.json)
+
+## December 7 Windows ARM64 SSH Connection AI editor
+
+The verified portable package from `9a31026185a6` ran in the native
+Windows desktop session at 120 DPI with a private SSH fixture. The
+normal editor used 100 percent UI font scale and measured 1,225 × 900
+client pixels. The operator opened both menus with the pointer and
+used Home, Down and Enter to select Office Atlas and Standard.
+Searching for Atlas by description reached its checkbox through the
+keyboard. Saving with the worksheet tag filter active retained the
+new Atlas assignment, Zebra and the unavailable skill.
+
+After a normal exit, the 850 × 650 compact editor at 125 percent UI
+font scale reopened with Office Atlas and Standard. The operator
+selected Review Beacon and Floating for the draft, disabled agent
+execution and used Tab to reach the skill filter and list. The captured
+client shows Beacon changing from unchecked to checked after Space.
+Escape discarded the draft and returned native focus to Connection
+Manager. The saved connection and AI catalog retained identical bytes.
+Both application processes exited with code zero, and the private
+package, profiles and scheduled task were removed. The fixture
+suppressed the separate terminal-close confirmation during application
+exit.
+[Normal profile menu](target/verification/connection-ai-windows-packaged/verified-workflow/normal-profile-menu.png) ·
+[Compact draft](target/verification/connection-ai-windows-packaged/verified-workflow/compact-list-after-toggle.png) ·
+[Native verification record](target/verification/connection-ai-windows-packaged/verified.json)
