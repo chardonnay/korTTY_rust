@@ -776,6 +776,167 @@ fn decode_fixture_hex(hex: &str) -> Vec<u8> {
 }
 
 #[test]
+fn decst8c_tab_stops_match_native_cursor_reports() {
+    let fixture = include_str!("fixtures/sithtermfx/decst8c-tab-stops.tsv");
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let (profiles, label, input, response) = match fields.as_slice() {
+            ["vt520", label, input, response] => {
+                (&[TerminalProfile::Vt520][..], label, input, response)
+            }
+            ["vt420", label, input, response] => (
+                &[TerminalProfile::Vt420, TerminalProfile::Xterm][..],
+                label,
+                input,
+                response,
+            ),
+            _ => panic!("invalid tab stop fixture row: {line}"),
+        };
+        let input = decode_fixture_hex(input);
+        let response = decode_fixture_hex(response);
+        for &profile in profiles {
+            for chunk_size in [1, 7, input.len()] {
+                let mut terminal = Terminal::with_profile(26, 5, profile);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    response,
+                    "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn vt520_tab_stop_reset_clears_the_hidden_stop_across_resize() {
+    let mut terminal = Terminal::with_profile(12, 4, TerminalProfile::Vt520);
+    terminal.advance(b"\x1b[3g\x1b[1;11H\x1bH\x1b[1;1H");
+    terminal.resize(10, 4);
+    // On the VT520, DECSCL parameters 62 through 65 select the native level.
+    terminal.advance(b"\x1b[64;1\"p\x1b[?5W");
+    terminal.resize(26, 4);
+    terminal.advance(b"\x1b[1;9H\t\x1b[6n");
+    assert_eq!(terminal.take_responses(), b"\x1b[1;17R");
+}
+
+#[test]
+fn dec_tab_stop_reports_and_restores_match_native_replies() {
+    replay_presentation_state_fixture(
+        include_str!("fixtures/sithtermfx/dec-tab-state.tsv"),
+        &["vt100-conformance"],
+    );
+}
+
+#[test]
+fn dec_cursor_information_and_restore_match_native_replies() {
+    replay_presentation_state_fixture(
+        include_str!("fixtures/sithtermfx/dec-cursor-state.tsv"),
+        &["vt100-conformance", "96-character-designation"],
+    );
+}
+
+fn replay_presentation_state_fixture(fixture: &str, xterm_exclusions: &[&str]) {
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [reference, label, input, response] = fields.as_slice() else {
+            panic!("invalid presentation state fixture row: {line}");
+        };
+        let profiles: &[TerminalProfile] = match *reference {
+            "vt520" => &[
+                TerminalProfile::Vt320,
+                TerminalProfile::Vt420,
+                TerminalProfile::Vt520,
+                TerminalProfile::Xterm,
+            ],
+            "vt220" => &[TerminalProfile::Vt220],
+            _ => panic!("unknown presentation state fixture profile: {line}"),
+        };
+        let input = decode_fixture_hex(input);
+        let response = if *response == "-" {
+            Vec::new()
+        } else {
+            decode_fixture_hex(response)
+        };
+        for &profile in profiles {
+            if profile == TerminalProfile::Xterm && xterm_exclusions.contains(label) {
+                continue;
+            }
+            for chunk_size in [1, 7, input.len()] {
+                let mut terminal = Terminal::with_profile(26, 5, profile);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    response,
+                    "{profile:?} {label}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dec_cursor_restore_respects_charset_size_rendition_and_strict_filtering() {
+    for profile in [TerminalProfile::Vt320, TerminalProfile::Vt520] {
+        let mut terminal = Terminal::with_profile(26, 5, profile);
+        terminal.advance(b"\x1b[1$w");
+        assert_eq!(
+            terminal.take_responses(),
+            b"\x1bP1$u1;1;1;@;@;@;0;2;@;BB<<\x1b\\"
+        );
+        terminal.use_conpty_encoding();
+        terminal.advance(b"\x1b G\xc2\x901$t2;4;1;P;A;@;3;3;H;BB%5A\xc2\x9c");
+        terminal.advance(b"W\xc2\x9b1$w");
+        let report = b"\xc2\x901$u2;5;1;P;A;@;3;3;H;BB%5A\xc2\x9c";
+        assert_eq!(terminal.take_responses(), report);
+        let screen = terminal.snapshot();
+        let cell = &screen.row(1).unwrap()[3];
+        assert_eq!(cell.text, "×");
+        assert!(cell.style.hidden);
+        terminal.advance(b"\x1b[?2K");
+        assert_eq!(terminal.snapshot().row(1).unwrap()[3].text, "×");
+
+        terminal.set_strict_escape_filter(true);
+        terminal.advance(b"\x1bP1$t1;1;1;@;@;@;0;2;@;BBBB\x1b\\\x1b[1$w");
+        assert!(terminal.take_responses().is_empty());
+        terminal.set_strict_escape_filter(false);
+        terminal.advance(b"\x1b[1$w");
+        assert_eq!(terminal.take_responses(), report);
+    }
+}
+
+#[test]
+fn dec_tab_stop_state_round_trips_the_full_grid_with_eight_bit_controls() {
+    let columns = 1024;
+    let stops = (2..=columns)
+        .map(|column| column.to_string())
+        .collect::<Vec<_>>()
+        .join("/");
+    let restore = format!("\u{90}2$t{stops}\u{9c}");
+    let report = format!("\u{90}2$u{stops}\u{9c}");
+    let mut terminal = Terminal::with_profile(columns, 2, TerminalProfile::Vt520);
+    terminal.use_conpty_encoding();
+    terminal.advance(b"\x1b G");
+    terminal.advance(restore.as_bytes());
+    terminal.advance(b"\xc2\x9b2$w");
+    assert_eq!(terminal.take_responses(), report.as_bytes());
+
+    terminal.set_strict_escape_filter(true);
+    terminal.advance(b"\x1bP2$t9\x1b\\\x1b[2$w");
+    assert!(terminal.take_responses().is_empty());
+    terminal.set_strict_escape_filter(false);
+
+    let oversized = format!("\x1bP2$t9/{}\x1b\\", "9".repeat(6 * usize::from(columns)));
+    terminal.advance(oversized.as_bytes());
+    terminal.advance(b"\x1b[2$w");
+    assert_eq!(terminal.take_responses(), report.as_bytes());
+}
+
+#[test]
 fn xterm_reverse_wrap_matches_native_cursor_and_mode_reports() {
     let ordinary = include_str!("fixtures/sithtermfx/xterm-reverse-wrap.tsv");
     let extended = include_str!("fixtures/sithtermfx/xterm-extended-reverse-wrap.tsv");

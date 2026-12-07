@@ -10,6 +10,7 @@ mod attributes;
 mod command_output;
 mod command_timestamps;
 mod control_strings;
+mod cursor_report;
 mod dec;
 mod encoding;
 mod hp;
@@ -1199,14 +1200,28 @@ enum CharacterSet {
     National(u8),
     DecGraphics,
     Supplemental,
+    SupplementalGraphics,
     Latin1,
 }
 
 impl CharacterSet {
+    fn from_94_designator(selector: u8, supplemental: bool) -> Option<Self> {
+        Some(match selector {
+            b'B' | b'1' => Self::Ascii,
+            b'0' | b'2' => Self::DecGraphics,
+            b'<' | b'U' if supplemental => Self::Supplemental,
+            b'A' | b'4' | b'C' | b'5' | b'R' | b'Q' | b'9' | b'K' | b'Y' | b'E' | b'6' | b'Z'
+            | b'H' | b'7' | b'=' | b'`' => Self::National(selector),
+            _ => return None,
+        })
+    }
+
     fn map(self, ch: char) -> char {
         match self {
             Self::National(set) => dec::national_replacement(set, ch),
-            Self::Supplemental if (' '..='~').contains(&ch) => dec::supplemental(ch as u8 + 0x80),
+            Self::Supplemental | Self::SupplementalGraphics if (' '..='~').contains(&ch) => {
+                dec::supplemental(ch as u8 + 0x80)
+            }
             Self::Latin1 if (' '..='~').contains(&ch) => char::from(ch as u8 + 0x80),
             Self::DecGraphics if ('`'..='~').contains(&ch) => {
                 const GRAPHICS: [char; 31] = [
@@ -1718,6 +1733,45 @@ impl Model {
             self.columns
         } else {
             column
+        }
+    }
+
+    fn report_tab_stops(&mut self) {
+        use std::fmt::Write as _;
+
+        let mut response = String::from("\x1bP2$u");
+        let mut separator = "";
+        for (column, stop) in self.tabs[..self.columns].iter().enumerate().skip(1) {
+            if *stop {
+                write!(response, "{separator}{}", column + 1).unwrap();
+                separator = "/";
+            }
+        }
+        response.push_str("\x1b\\");
+        self.reply(response.as_bytes());
+    }
+
+    fn restore_tab_stops(&mut self, data: &[u8]) {
+        self.tabs.fill(false);
+        let mut column = 0usize;
+        for byte in data.iter().chain(b"/").copied() {
+            match byte {
+                b'0'..=b'9' => {
+                    column = column
+                        .saturating_mul(10)
+                        .saturating_add(usize::from(byte - b'0'));
+                }
+                _ => {
+                    if (2..=self.columns).contains(&column) {
+                        self.tabs[column - 1] = true;
+                    }
+                    // Finish the current number and stop at the first invalid byte.
+                    if byte != b'/' {
+                        break;
+                    }
+                    column = 0;
+                }
+            }
         }
     }
 
@@ -2315,22 +2369,15 @@ impl Perform for Model {
             }
             ([slot @ (b'(' | b')' | b'*' | b'+')], selector) => {
                 let slot = usize::from(*slot - b'(');
-                if slot < 2 || self.allows_four_sets() {
-                    let charset = match selector {
-                        b'B' | b'1' => CharacterSet::Ascii,
-                        b'0' | b'2' => CharacterSet::DecGraphics,
-                        b'<' | b'U' if self.allows_four_sets() => CharacterSet::Supplemental,
-                        b'A' | b'4' | b'C' | b'5' | b'R' | b'Q' | b'9' | b'K' | b'Y' | b'E'
-                        | b'6' | b'Z' | b'H' | b'7' | b'=' | b'`' => {
-                            CharacterSet::National(selector)
-                        }
-                        _ => return,
-                    };
+                let four_sets = self.allows_four_sets();
+                if (slot < 2 || four_sets)
+                    && let Some(charset) = CharacterSet::from_94_designator(selector, four_sets)
+                {
                     self.charsets[slot] = charset;
                 }
             }
             ([slot @ (b'(' | b')' | b'*' | b'+'), b'%'], b'5') if self.dec_mode.level >= 3 => {
-                self.charsets[usize::from(*slot - b'(')] = CharacterSet::Supplemental;
+                self.charsets[usize::from(*slot - b'(')] = CharacterSet::SupplementalGraphics;
             }
             ([slot @ (b'-' | b'.' | b'/')], b'A') if self.dec_mode.level >= 3 => {
                 self.charsets[usize::from(*slot - b'-' + 1)] = CharacterSet::Latin1;
@@ -2529,6 +2576,14 @@ impl Perform for Model {
                 3 => self.tabs.fill(false),
                 _ => {}
             },
+            ([b'?'], 'W')
+                if self.dec_mode.level >= 5
+                    && matches!(params.iter().next(), None | Some([0 | 5])) =>
+            {
+                for (column, stop) in self.tabs.iter_mut().enumerate() {
+                    *stop = column < self.columns && is_default_tab(column);
+                }
+            }
             ([], 'h' | 'l') => {
                 for mode in params.iter().map(|value| value[0]) {
                     match mode {
@@ -2606,6 +2661,11 @@ impl Perform for Model {
             ([b'$'] | [b'?', b'$'], 'p') if let Some(mode) = first_numeric() => {
                 self.report_mode(mode, intermediates.starts_with(b"?"));
             }
+            ([b'$'], 'w') if self.accepts_status_strings() => match params.iter().next() {
+                Some([1]) => self.report_cursor_information(),
+                Some([2]) => self.report_tab_stops(),
+                _ => {}
+            },
             // The pinned SithTermFX profiles answer both forms with their device identity.
             ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
                 self.report_device_attributes();
@@ -2788,10 +2848,18 @@ impl Model {
     }
 
     fn apply_dcs(&mut self, body: &[u8]) {
-        let Some(setting) = body
-            .strip_prefix(b"$q")
-            .filter(|_| self.accepts_status_strings())
-        else {
+        if !self.accepts_status_strings() {
+            return;
+        }
+        if let Some(state) = body.strip_prefix(b"1$t") {
+            let _ = self.restore_cursor_information(state);
+            return;
+        }
+        if let Some(stops) = body.strip_prefix(control_strings::TAB_STOP_RESTORE_PREFIX) {
+            self.restore_tab_stops(stops);
+            return;
+        }
+        let Some(setting) = body.strip_prefix(b"$q") else {
             return;
         };
         let status = match setting {

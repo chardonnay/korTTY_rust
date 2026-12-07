@@ -152,6 +152,40 @@ restore, mouse tracking and coordinate formats, and bracketed paste
 nesting. The replay sets the configured cursor blink preference to the
 reference default and initializes mode 1039 before its cases.
 
+`decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
+reports at 26 columns by 5 rows with the reference set to VT520 or
+VT420. Each row gives the reference profile, case, hex input and hex
+replies. The streams cover cleared and custom stops, cursor retention,
+parameter forms, alternate pages and VT100 conformance. The VT420
+streams also check the Rust Xterm profile. The separate VT520 resize
+case uses DEC's conformance rule that values 62 through 65 select the
+native level on a VT520.
+[DECST8C reference](https://vt100.net/dec/ek-vt520-rm.pdf#page=303) ·
+[DECSCL reference](https://vt100.net/dec/ek-vt520-rm.pdf#page=276)
+
+`dec-tab-state.tsv` records tab stop state exchanges at the same grid
+size from native Fedora ARM64 XTerm 411. The VT320, VT420 and VT520
+captures matched byte for byte. The VT220 capture records its earlier
+conformance behavior. A hyphen represents an empty reply in these
+presentation-state fixtures. The Rust replay checks DEC tab stop reports,
+restores, malformed and cancelled payloads, and subsequent tab motion.
+A separate test round trips the complete 1,024-column grid in UTF-8 C1
+mode and exercises the strict filter and payload limit.
+[DECTABSR reference](https://vt100.net/dec/ek-vt520-rm.pdf#page=311) ·
+[DECRSPS reference](https://vt100.net/dec/ek-vt520-rm.pdf#page=270)
+
+`dec-cursor-state.tsv` records cursor information reports and restores
+from the same native XTerm build and grid. The VT320, VT420 and VT520
+captures matched byte for byte with the G0–G3 sets explicitly initialized
+to ASCII. The replay covers position, rendition, protection, pending
+wrap, origin mode, single and locking shifts, and cancelled or partial
+restores. The VT220 capture records its earlier conformance behavior.
+A DEC-specific Rust test verifies the default supplemental sets,
+Latin-1's 96-character designation, concealment, UTF-8 C1 framing and
+strict escape filtering.
+[Cursor information report](https://vt100.net/mirror/mds-199909/cd3/term/vt510rmb.pdf#page=150) ·
+[VT300 rendition flags](https://vt100.net/dec/ek-vt3xx-hr-002.pdf#page=58)
+
 `dec-cursor-left-right-parameters.bin` checks CUF (`CSI C`) and CUB (`CSI D`)
 with omitted, explicit zero, and leading-empty counts. The ten ANSI profiles
 use the first numeric count, including when several counts are supplied. The
