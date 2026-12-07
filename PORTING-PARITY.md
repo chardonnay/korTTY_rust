@@ -51448,17 +51448,19 @@ CVE-2023-49092 as fixed after indexing the updated lockfile.
 
 ## December 7 imported Java session preferences on ARM64
 
-The Fedora X11 and Windows ARM64 portable apps from `227a5f0433db`
-opened the imported Java session preferences through Settings search.
+The portable apps from `227a5f0433db` opened the imported Java session
+preferences through Settings search on Fedora X11, native GNOME Wayland
+and Windows ARM64.
 Pressing Space on **Use imported session settings** set the draft
 output limit to 1,400 lines. Cancel preserved the original preference
 bytes and automatic startup restore mode. Save enabled output restore,
 stored the 1,400-line limit and set startup restore to Off. Both values
 survived closing and restarting the app.
 
-Fedora ran at 1,000 × 750 and at 620 × 450 with 125% UI scaling. Windows
-ran at 1,250 × 938 and 775 × 563 at 120 DPI. All application processes
-in the successful scenarios exited with code zero, and the private
-stages were removed. The cases exercised preference adoption with a
-private profile. Restoring session content remains a separate case.
+Fedora X11 used captures of 1,000 × 750 and 620 × 450. Wayland used
+1,000 × 785 and 620 × 485. Both compact Fedora scenarios used 125% UI
+scaling. Windows used 1,250 × 938 and 775 × 563 at 120 DPI. The six
+scenarios exited through their application windows with code zero.
+The test controllers stopped their capture processes and removed the
+private stages. Restoring session content remains a separate case.
 [Desktop and cleanup receipts](target/verification/arm64-main-227a5f0433/restore-settings-verified.json)
