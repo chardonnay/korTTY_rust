@@ -71,7 +71,10 @@ impl Model {
             bottom: self.scroll_bottom,
             right: self.scroll_right,
         };
-        let style = self.style.xterm_erase();
+        let style = Style {
+            inverse: false,
+            ..self.style.xterm_erase()
+        };
         self.screen_mut()
             .edit_columns(rectangle, count, delete, style);
     }

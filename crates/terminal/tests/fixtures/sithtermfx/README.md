@@ -194,7 +194,7 @@ and the DECSACE status value across resets and alternate screens.
 The general soft-reset tests retain the pinned Java screen and mouse
 contract. The extent itself follows the Xterm reply on both resets.
 
-`xterm-column-edits.tsv` records 30 native Fedora ARM64 XTerm 411 cases
+`xterm-column-edits.tsv` records 36 native Fedora ARM64 XTerm 411 cases
 at VT420 conformance in a 12-by-5 UTF-8 grid. The columns are case, hex
 input, UTF-8 cell contents in hex and hex replies. Each case reads
 individual cell checksums and treats blank cells and wide continuations
