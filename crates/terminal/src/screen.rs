@@ -751,8 +751,7 @@ impl Screen {
         };
         for line in self.lines.range_mut(rectangle.top..=rectangle.bottom) {
             let (left, right) = line.glyph_bounds(rectangle.left, rectangle.right);
-            for column in left..=right {
-                let cell = &mut line.cells[column];
+            for (column, cell) in (left..=right).zip(&mut line.cells[left..=right]) {
                 if selective && cell.protected {
                     continue;
                 }
