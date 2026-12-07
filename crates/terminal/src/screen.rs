@@ -711,15 +711,6 @@ impl Screen {
         }
     }
 
-    pub(crate) fn shift_rectangle(&mut self, rectangle: Rectangle, forward: bool) {
-        let blank = Cell::blank(Style::default());
-        for line in self.lines.range_mut(rectangle.top..=rectangle.bottom) {
-            line.shift_cells(rectangle.left, rectangle.right, 1, forward, &blank);
-            line.wrap_length = None;
-            line.repair_wide_cells(&blank);
-        }
-    }
-
     pub(crate) fn edit_columns(
         &mut self,
         Rectangle {

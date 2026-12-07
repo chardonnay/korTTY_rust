@@ -882,6 +882,38 @@ fn xterm_column_edits_match_native_cells_and_replies() {
 }
 
 #[test]
+fn xterm_horizontal_index_matches_native_cells_and_replies() {
+    replay_xterm_cells_fixture(include_str!(
+        "fixtures/sithtermfx/xterm-horizontal-index.tsv"
+    ));
+}
+
+#[test]
+fn dec_horizontal_index_requires_later_conformance() {
+    for (profile, conformance, supported) in [
+        (TerminalProfile::Vt100, b"".as_slice(), false),
+        (TerminalProfile::Vt320, b"", false),
+        (TerminalProfile::Vt420, b"", true),
+        (TerminalProfile::Vt520, b"", true),
+        (TerminalProfile::Vt420, b"\x1b[61;1\"p", false),
+        (TerminalProfile::Vt520, b"\x1b[61;1\"p", false),
+    ] {
+        let mut terminal = Terminal::with_profile(6, 3, profile);
+        terminal.advance(conformance);
+        terminal.advance(b"ABC\x1b[2;1Habc\x1b[1;1H\x1b6");
+        let first = terminal.snapshot();
+        let column = usize::from(supported);
+        assert_eq!(first.row(0).unwrap()[column].text, "A", "{profile:?}");
+        assert_eq!(first.row(1).unwrap()[column].text, "a", "{profile:?}");
+        terminal.advance(b"\x1b[1;6H\x1b9");
+        let snapshot = terminal.snapshot();
+        assert_eq!(snapshot.row(0).unwrap()[0].text, "A", "{profile:?}");
+        assert_eq!(snapshot.row(1).unwrap()[0].text, "a", "{profile:?}");
+        assert_eq!(snapshot.cursor.column, 5, "{profile:?}");
+    }
+}
+
+#[test]
 fn dec_column_edits_require_later_conformance() {
     for profile in ANSI_PROFILES {
         let supported = matches!(

@@ -202,6 +202,12 @@ as spaces. The cases cover DECIC and DECDC defaults and counts, cursor
 and scrolling margins, origin-relative cursor reports, erased colors,
 wide glyphs cut by the edit, and pending wrap.
 
+`xterm-horizontal-index.tsv` records 35 native Fedora ARM64 XTerm 411
+cases at VT420 conformance in the same grid and format. The cases show
+how DECBI and DECFI move the cursor on either side of the scrolling
+margins, when they shift columns, and how they handle pending wrap,
+reverse wrap, origin mode, colors and wide glyphs.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex
