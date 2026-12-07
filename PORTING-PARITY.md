@@ -51768,3 +51768,26 @@ stages and development outputs were removed.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-extent.tsv) ·
 [Native verification record](target/verification/xterm-rectangle-extent/verified.json)
+
+## December 7 portable ARM64 packages with Xterm rectangle regressions
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 built the portable
+application and CLI from `98e775d96188`. Each builder checked the same
+source manifest before and after compilation. The retained archives
+passed checksum, native executable and CLI startup checks. The macOS
+ZIP and DMG passed strict ad hoc signature verification. Windows
+verified the pinned ARM64 ConPTY DLL and OpenConsole in the ZIP and
+observed both in the active desktop session. The builds used the
+bundled offline model catalog.
+
+The packaged Xterm pane on macOS, Fedora X11, Fedora Wayland and Windows
+matched all 193 cases and 340 expected replies per desktop. The batch
+includes the previous cursor and mode cases plus rendition stack,
+rectangular rendition reports, double underline, rectangle edits
+and edit extent. A PTY status reply synchronized each desktop read.
+The 39 screen comparisons checked the visible lines after each
+rectangle fill, copy or erase case, including wide and line-drawing
+characters. Native profiles, extracted packages and build outputs
+were removed after the checks. The signed installers retain their
+separate release acceptance gates.
+[Archive and desktop verification record](target/verification/arm64-portable-98e775d/verified.json)
