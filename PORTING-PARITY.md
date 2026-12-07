@@ -51996,3 +51996,36 @@ removed its private test stage and development outputs.
 [Loopback SFTP checks](target/verification/java-scheduler-relative-rename/sftp-relative.log) ·
 [Tagged Java runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L543-L554) ·
 [Tagged Java SFTP call](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerRemoteSession.java#L524-L527)
+
+## December 7 post-merge ARM64 package preflight
+
+The designated ARM64 machines built the source from `cf293e56bbb7`.
+All six local package checksums matched after collection.
+
+| Platform | Packages | Native installer preflight |
+| --- | --- | --- |
+| Apple Silicon | ZIP and DMG | Mounted the DMG read-only and copied the app into a private directory. The app, CLI and SSH worker matched the mounted files byte for byte. The copied app passed strict signature verification, the worker retained its App Sandbox entitlement and the CLI reported version 0.1.0. |
+| Fedora ARM64 | TAR.GZ and RPM | The portable app and CLI were AArch64 ELF binaries with all runtime libraries resolved. The native RPM extraction matched both portable executables byte for byte and the extracted CLI reported version 0.1.0. |
+| Windows ARM64 | ZIP and MSI | The app, CLI, SSH worker and both bundled ConPTY binaries passed the ARM64 package checks. The `Arm64;1033` MSI produced a private administrative image. All 40 files matched the portable ZIP and the extracted CLI reported version 0.1.0. |
+
+The macOS, Fedora X11, Fedora Wayland and Windows desktops each matched
+264 ANSI cases, 428 terminal replies and 110 visible grids. The Windows
+interactive session loaded the bundled ConPTY DLL. The native runners
+stopped their owned processes and removed the private stages and build
+outputs. The macOS app has a local ad hoc signature and the MSI has no
+Authenticode signature. Repeat the installed acceptance on publisher-signed
+packages and notarize the macOS candidate.
+[Package digests and native desktop results](target/verification/arm64-portable-cf293e5/verified.json)
+
+The same source retains the fixed RSA provider and separate
+`crypto-bigint` copies. The published rPGP 0.22.0 manifest still
+selects the affected curve generation. The open RustCrypto migration
+selects a patched bigint and the ARM64 `cmov` backend. The alternative
+provider review found support for the required curves in `purecrypto`.
+Its maintainers report that independent human review remains pending.
+It remains a candidate for qualification. The existing `cmov` approval
+covers RSA.
+[Dependency and provider review](target/verification/arm64-portable-cf293e5/crypto-qualification.json) ·
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
+[Published rPGP manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) ·
+[Purecrypto security policy](https://github.com/KarpelesLab/purecrypto/blob/master/SECURITY.md)
