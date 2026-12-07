@@ -606,7 +606,20 @@ impl Review {
     pub(super) fn ownership_drafts(&self) -> usize {
         self.jobs
             .iter()
-            .filter(|job| matches!(&job.action, Action::Privileged(settings) if !settings.requires_sudo()))
+            .filter(|job| {
+                matches!(&job.action, Action::Privileged(settings)
+                if !settings.requires_sudo() && !settings.is_relative_rename())
+            })
+            .count()
+    }
+
+    pub(super) fn relative_rename_drafts(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|job| {
+                matches!(&job.action, Action::Privileged(settings)
+                if settings.is_relative_rename())
+            })
             .count()
     }
 
@@ -1244,9 +1257,44 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         }
         "RSYNC_SYNC" => parse_rsync_draft(fields, use_sudo),
         _ if use_sudo => parse_privileged_file(fields, kind),
+        "SFTP_RENAME" => parse_ordinary_rename(fields),
         "SFTP_CHOWN" => parse_ordinary_chown(fields),
         _ => parse_remote_action(fields, kind).map(|action| Action::Remote(Box::new(action))),
     }
+}
+
+fn parse_ordinary_rename(fields: &Fields<'_, '_>) -> ParseResult<Action> {
+    let from = fields
+        .java_text("remoteSourcePath")?
+        .ok_or(Omission::InvalidDefinition)?;
+    let to = match fields.java_text("remoteDestinationPath")? {
+        Some(path) => path,
+        None => fields
+            .java_text("newName")?
+            .ok_or(Omission::InvalidDefinition)?,
+    };
+    if from.starts_with('/') && to.starts_with('/') {
+        let action = RemoteAction::Rename {
+            from: remote_path(from)?,
+            to: remote_path(to)?,
+        };
+        action
+            .validate_definition()
+            .map_err(|_| Omission::InvalidDefinition)?;
+        return Ok(Action::Remote(Box::new(action)));
+    }
+
+    // Java sends relative operands verbatim, so their meaning depends on the SFTP session.
+    let settings = imported_privileged::Settings::File {
+        action: imported_privileged::FileAction::OrdinaryRename {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        },
+    };
+    settings
+        .validate()
+        .map_err(|_| Omission::InvalidDefinition)?;
+    Ok(Action::Privileged(Box::new(settings)))
 }
 
 fn parse_ordinary_chown(fields: &Fields<'_, '_>) -> ParseResult<Action> {
@@ -1478,13 +1526,6 @@ fn parse_remote_action(fields: &Fields<'_, '_>, kind: &str) -> ParseResult<Remot
             }
             RemoteAction::Mkdir { path }
         }
-        "SFTP_RENAME" => RemoteAction::Rename {
-            from: path("remoteSourcePath")?,
-            to: match fields.java_text("remoteDestinationPath")? {
-                Some(destination) => remote_path(destination)?,
-                None => path("newName")?,
-            },
-        },
         "SFTP_CHMOD" => {
             let path = path("remotePath")?;
             let permissions = fields

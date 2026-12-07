@@ -2681,7 +2681,9 @@ impl SchedulerWindow {
                     Ok(file_action) => {
                         view.dirty = true;
                         view.privileged_review = privileged::DraftReview::default();
-                        view.status = Some(if !sudo {
+                        view.status = Some(if !sudo && view.draft.source == Source::RemoteRename {
+                            "Enter absolute server paths, then save the rename before enabling it."
+                        } else if !sudo {
                             "Resolve the imported names or enter numeric IDs, then save the ownership action before enabling it."
                         } else if file_action {
                             "Check the native file settings and approve the exact privileged action before enabling this job."

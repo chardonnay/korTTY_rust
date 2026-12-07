@@ -1222,7 +1222,7 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
         ("SFTP_MKDIR", "<remotePath>relative/path</remotePath>", None),
         (
             "SFTP_RENAME",
-            "<remoteSourcePath>/work/old</remoteSourcePath><newName>child</newName>",
+            "<remoteSourcePath>/work/../old</remoteSourcePath><newName>child</newName>",
             None,
         ),
         (
@@ -1242,8 +1242,33 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
         ),
         ("UNKNOWN_ACTION", "", None),
     ];
+    let renames = [
+        (
+            "<remoteSourcePath>/work/old</remoteSourcePath><newName>child</newName>",
+            "/work/old",
+            "child",
+        ),
+        (
+            "<remoteSourcePath>incoming/old</remoteSourcePath><remoteDestinationPath>/work/new</remoteDestinationPath><newName>unused</newName>",
+            "incoming/old",
+            "/work/new",
+        ),
+        (
+            "<remoteSourcePath>incoming/old</remoteSourcePath><remoteDestinationPath>done/new</remoteDestinationPath>",
+            "incoming/old",
+            "done/new",
+        ),
+    ];
     let mut xml = String::from("<jobScheduler><jobs>");
-    for (index, (kind, fields, _)) in actions.iter().enumerate() {
+    let inputs = actions
+        .iter()
+        .map(|(kind, fields, _)| (*kind, *fields))
+        .chain(
+            renames
+                .iter()
+                .map(|(fields, _, _)| ("SFTP_RENAME", *fields)),
+        );
+    for (index, (kind, fields)) in inputs.enumerate() {
         write!(
             xml,
             "<job><id>00000000-0000-4000-8000-{index:012x}</id><name>Remote job {index}</name>\
@@ -1260,6 +1285,7 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
         "Imported recursive Scheduler deletions require exact-path confirmation in JobScheduler (2)",
         "Imported Scheduler copies use guarded SFTP at a new destination with native permissions (1)",
         "Imported Scheduler ownership names require numeric ID review on each saved SSH route (1)",
+        "Imported Scheduler renames with relative paths require absolute server paths on each saved SSH route (3)",
         "Java Scheduler jobs with unsupported execution options omitted (2)",
         "unsupported Java Scheduler actions omitted (1)",
     ] {
@@ -1272,7 +1298,7 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
     let store = SchedulerStore::open(fixture.root.join(JOBS)).unwrap();
     let scheduler = store.restore_with_actions::<SshCommand>().unwrap();
     let restored = scheduler.graph();
-    assert_eq!(restored.jobs().len(), 9);
+    assert_eq!(restored.jobs().len(), 9 + renames.len());
     for (index, (_, _, expected)) in actions.iter().enumerate() {
         let id = JobId::new(format!("java-00000000000040008000{index:012x}")).unwrap();
         if index == 12 {
@@ -1318,6 +1344,36 @@ fn java_scheduler_restore_keeps_remote_paths_and_requires_deletion_confirmation(
         assert!(action.working_directory.is_none());
         assert!(action.command.is_empty());
         assert_eq!(&serde_json::to_value(&action.remote).unwrap(), expected);
+    }
+    for (index, (_, from, to)) in renames.iter().enumerate() {
+        let index = actions.len() + index;
+        let id = JobId::new(format!("java-00000000000040008000{index:012x}")).unwrap();
+        let job = restored.job(&id).unwrap();
+        let action = job.action();
+        let draft = action.imported_privileged.as_ref().unwrap();
+        assert!(!job.enabled());
+        assert!(action.remote.is_none());
+        assert_eq!(draft.routes, [action.connection.clone().unwrap()]);
+        assert_eq!(draft.routes[0].target.host, "primary.example");
+        assert!(!draft.settings.requires_sudo());
+        assert_eq!(
+            serde_json::to_value(&draft.settings).unwrap(),
+            json!({"kind": "file", "action": {
+                "operation": "ordinary_rename", "from": from, "to": to
+            }})
+        );
+        assert!(
+            action
+                .require_executable()
+                .unwrap_err()
+                .contains("absolute")
+        );
+        let enabled = job
+            .definition()
+            .with_action(action.clone())
+            .unwrap()
+            .with_enabled(true);
+        assert!(SshCommand::validate_definition(&enabled).is_err());
     }
     let deletion = restored
         .jobs()

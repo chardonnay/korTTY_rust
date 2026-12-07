@@ -1093,6 +1093,10 @@ pub(super) fn convert(
                         "Imported Scheduler ownership names require numeric ID review on each saved SSH route",
                     );
                     report.note_count(
+                        review.relative_rename_drafts(),
+                        "Imported Scheduler renames with relative paths require absolute server paths on each saved SSH route",
+                    );
+                    report.note_count(
                         review.rsync_drafts(),
                         "Imported Scheduler rsync drafts require a native executable, destinations, and fresh transfer review in JobScheduler",
                     );
