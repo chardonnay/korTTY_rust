@@ -51742,3 +51742,29 @@ development outputs were removed.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-cells.tsv) ·
 [Native verification record](target/verification/xterm-rectangle-cells/verified.json)
+
+## December 7 Xterm attribute extent and status
+
+Fedora ARM64 XTerm 411 distinguished drawn spaces from undrawn cells.
+Stream changes and reversals skip undrawn cells and wrap past the
+horizontal origin margins. Rectangle edits initialize spaces and apply
+the operation to the addressed cells, including individual halves of a
+wide glyph. DECRQSS reports the DECSACE value, including explicit 1
+and other values that use stream extent. DECSTR and alternate-screen
+changes preserve that value. RIS resets it to zero.
+
+The port uses the pinned Java soft-reset expectations for screen and
+mouse state. The native XTerm capture includes a separate screen
+retention observation. The fixture checks the Xterm extent reply
+through soft reset, and the existing Java tests check the screen and
+mouse reset contracts.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 365 terminal and
+recording tests and strict Clippy for both crates on `662338d6d960`.
+Native PTY replay covered 27 cases with 87 replies at each of three
+input splits. Windows used the bundled ARM64 ConPTY and OpenConsole.
+The Apple Silicon application passed `cargo check`. The native test
+stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-extent.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-extent/verified.json)

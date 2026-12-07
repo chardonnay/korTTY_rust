@@ -11617,8 +11617,13 @@ selected by DECSACE. The Xterm profile supports concealment and retains
 the existing foreground color when the edit changes bold. SGR 0 and
 SGR 24 in a rectangular edit preserve the independent double underline.
 The 17 cases passed on Apple Silicon, Fedora ARM64 and Windows ARM64.
-Carry the fixture into signed-candidate acceptance.
+The DECSACE follow-up confirmed that stream edits skip undrawn cells
+and rectangle edits initialize spaces. The extent status survives
+DECSTR and alternate-screen changes and resets on RIS. The follow-up
+matched 27 native cases on all three platforms. Carry both fixtures
+into signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-attribute-edits)
+[Extent and status follow-up](PORTING-PARITY.md#december-7-xterm-attribute-extent-and-status)
 
 #### Xterm rectangle fill, copy and erase
 
