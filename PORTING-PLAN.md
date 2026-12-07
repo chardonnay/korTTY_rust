@@ -21,16 +21,16 @@ The [handoff](HANDOFF.md) describes the scope of the full port.
 
 ### Startup master-password dialog
 
-**Open.** Java v2.26.0 shows the normal login for an existing vault in a
-1080 × 560 logical-pixel window. Rust currently opens a 510 × 285 window
-with a column of controls. Its password checks already distinguish a successful
-unlock, a retry and cancellation. Use the full-window layout whenever the
-first release prompts for an existing vault at startup. [Java login scene](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L848-L935) · [Rust startup window](src/startup.rs) · [Rust password form](src/vault_window/startup.rs)
+**Implemented.** The Rust startup prompt for an existing vault uses the
+Java v2.26.0 layout with a 1080 × 560 logical-pixel client area. The app
+embeds the original animation as individual frames and plays it at the
+original cadence. Repeat the desktop checks below on the signed release
+packages. [Java login scene](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L848-L935) · [Rust startup window](src/startup.rs) · [Rust password form](src/vault_window/startup.rs) · [Animation source and format](src/vault_window/startup/README.md)
 
-- Bundle the original `kortty_logo_ai_pingpong.mp4` animation with the app.
-  Start it automatically, muted and looping, behind the entire login form.
-  Preserve its aspect ratio, scale it to reach all four edges of the client
-  area and crop the overflow. Stop playback when the window closes.
+- Check that the animation from `kortty_logo_ai_pingpong.mp4` starts
+  automatically, muted and looping, behind the entire login form. It scales
+  to reach all four edges of the client area with its aspect ratio preserved.
+  Check that playback stops when the window closes.
   [Java video asset](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/resources/icon/kortty_logo_ai_pingpong.mp4) · [Java playback and fallback](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L1166-L1245)
 - Put the translucent password card on the left, vertically centered, with
   the version in the upper left and the animated logo visible on the right.
@@ -68,8 +68,8 @@ with that workflow.
 
 The latest recorded native package preflight used source `cf293e56bbb7`.
 The packages subsequently passed the ANSI alternate-page checks on the same
-four desktops. These runs establish the terminal baseline. The animated login
-still needs its own packaged desktop evidence.
+four desktops. These runs establish the terminal baseline. Qualify the animated
+login when packaging the first release.
 [Package preflight](PORTING-PARITY.md#december-7-post-merge-arm64-package-preflight) · [ANSI desktop results](PORTING-PARITY.md#december-7-packaged-ansi-alternate-page-and-cursor-parity)
 
 The [parity record](PORTING-PARITY.md) identifies the revisions, environments

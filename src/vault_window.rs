@@ -61,6 +61,7 @@ impl fmt::Debug for SecretEdit {
 pub enum Message {
     Focus,
     FocusUnlock,
+    LoginFrame(iced::time::Instant),
     Primary(SecretEdit),
     Confirm(SecretEdit),
     NewMaster(SecretEdit),

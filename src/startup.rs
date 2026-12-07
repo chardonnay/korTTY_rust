@@ -122,8 +122,9 @@ impl Application {
             Permission::PasswordRequired { managed } => {
                 match StartupPassword::open(vault_path, managed) {
                     Ok(mut prompt) => {
-                        let (window, opened) =
-                            previous_window.map_or_else(startup_window, |id| (id, Task::done(id)));
+                        let login = prompt.is_login();
+                        let (window, opened) = previous_window
+                            .map_or_else(|| startup_window(login), |id| (id, Task::done(id)));
                         let opened = opened.map(|id| Message::Vault(id, VaultMessage::FocusUnlock));
                         let task = if remembered {
                             opened.chain(
@@ -180,7 +181,8 @@ impl Application {
 
     fn failed(previous_window: Option<window::Id>, error: String) -> (Self, Task<Message>) {
         eprintln!("kortty: {error}");
-        let (window, opened) = previous_window.map_or_else(startup_window, |id| (id, Task::none()));
+        let (window, opened) =
+            previous_window.map_or_else(|| startup_window(false), |id| (id, Task::none()));
         (
             Self(State::Failed { window, error }),
             opened.map(|_| Message::Noop),
@@ -287,16 +289,37 @@ impl Application {
         match &self.0 {
             State::Running(running) => running.workspace.subscription(),
             State::Locked(_) | State::Failed { .. } => {
-                event::listen_with(|event, _, id| match event {
+                let events = event::listen_with(|event, status, id| match event {
                     Event::Window(
                         event @ (window::Event::CloseRequested | window::Event::Closed),
                     ) => Some(Message::Window(id, event)),
                     Event::Keyboard(keyboard::Event::KeyPressed {
-                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
                         ..
                     }) => Some(Message::Window(id, window::Event::CloseRequested)),
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        physical_key:
+                            keyboard::key::Physical::Code(
+                                keyboard::key::Code::Enter | keyboard::key::Code::NumpadEnter,
+                            ),
+                        ..
+                    }) if status == iced::event::Status::Ignored => {
+                        Some(Message::Vault(id, VaultMessage::Unlock))
+                    }
                     _ => None,
-                })
+                });
+                if let State::Locked(gate) = &self.0
+                    && gate.prompt.is_animating()
+                {
+                    Subscription::batch([
+                        events,
+                        window::frames()
+                            .with(gate.window)
+                            .map(|(id, now)| Message::Vault(id, VaultMessage::LoginFrame(now))),
+                    ])
+                } else {
+                    events
+                }
             }
             State::Stopped => Subscription::none(),
         }
@@ -305,7 +328,7 @@ impl Application {
     pub(crate) fn title(&self, id: window::Id) -> String {
         match &self.0 {
             State::Running(running) => running.workspace.title(id),
-            State::Locked(_) => "kortty · Master Password".into(),
+            State::Locked(_) => "Master Password".into(),
             _ => "kortty · Startup".into(),
         }
     }
@@ -325,10 +348,18 @@ impl Application {
     }
 }
 
-fn startup_window() -> (window::Id, Task<window::Id>) {
+fn startup_window(login: bool) -> (window::Id, Task<window::Id>) {
     window::open(window::Settings {
-        size: Size::new(510.0, 285.0),
-        min_size: Some(Size::new(360.0, 170.0)),
+        size: if login {
+            Size::new(1080.0, 560.0)
+        } else {
+            Size::new(510.0, 285.0)
+        },
+        min_size: Some(if login {
+            Size::new(420.0, 320.0)
+        } else {
+            Size::new(360.0, 170.0)
+        }),
         position: window::Position::Centered,
         exit_on_close_request: false,
         ..window::Settings::default()
