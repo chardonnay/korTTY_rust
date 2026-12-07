@@ -6,16 +6,6 @@ use encoding::{CheckedSum, Decode, Encode, Reader, Writer};
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroize;
 
-#[cfg(feature = "rsa")]
-use {
-    rand_core::CryptoRngCore,
-    rsa::{
-        pkcs1v15,
-        traits::{PrivateKeyParts, PublicKeyParts},
-    },
-    sha2::{digest::const_oid::AssociatedOid, Digest},
-};
-
 /// RSA private key.
 #[derive(Clone)]
 pub struct RsaPrivateKey {
@@ -100,22 +90,6 @@ pub struct RsaKeypair {
     pub private: RsaPrivateKey,
 }
 
-impl RsaKeypair {
-    /// Minimum allowed RSA key size.
-    #[cfg(feature = "rsa")]
-    pub(crate) const MIN_KEY_SIZE: usize = 2048;
-
-    /// Generate a random RSA keypair of the given size.
-    #[cfg(feature = "rsa")]
-    pub fn random(rng: &mut impl CryptoRngCore, bit_size: usize) -> Result<Self> {
-        if bit_size >= Self::MIN_KEY_SIZE {
-            rsa::RsaPrivateKey::new(rng, bit_size)?.try_into()
-        } else {
-            Err(Error::Crypto)
-        }
-    }
-}
-
 impl ConstantTimeEq for RsaKeypair {
     fn ct_eq(&self, other: &Self) -> Choice {
         Choice::from((self.public == other.public) as u8) & self.private.ct_eq(&other.private)
@@ -176,85 +150,5 @@ impl fmt::Debug for RsaKeypair {
         f.debug_struct("RsaKeypair")
             .field("public", &self.public)
             .finish_non_exhaustive()
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl TryFrom<RsaKeypair> for rsa::RsaPrivateKey {
-    type Error = Error;
-
-    fn try_from(key: RsaKeypair) -> Result<rsa::RsaPrivateKey> {
-        rsa::RsaPrivateKey::try_from(&key)
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl TryFrom<&RsaKeypair> for rsa::RsaPrivateKey {
-    type Error = Error;
-
-    fn try_from(key: &RsaKeypair) -> Result<rsa::RsaPrivateKey> {
-        let ret = rsa::RsaPrivateKey::from_components(
-            rsa::BigUint::try_from(&key.public.n)?,
-            rsa::BigUint::try_from(&key.public.e)?,
-            rsa::BigUint::try_from(&key.private.d)?,
-            vec![
-                rsa::BigUint::try_from(&key.private.p)?,
-                rsa::BigUint::try_from(&key.private.p)?,
-            ],
-        )?;
-
-        if ret.size().saturating_mul(8) >= RsaKeypair::MIN_KEY_SIZE {
-            Ok(ret)
-        } else {
-            Err(Error::Crypto)
-        }
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl TryFrom<rsa::RsaPrivateKey> for RsaKeypair {
-    type Error = Error;
-
-    fn try_from(key: rsa::RsaPrivateKey) -> Result<RsaKeypair> {
-        RsaKeypair::try_from(&key)
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl TryFrom<&rsa::RsaPrivateKey> for RsaKeypair {
-    type Error = Error;
-
-    fn try_from(key: &rsa::RsaPrivateKey) -> Result<RsaKeypair> {
-        // Multi-prime keys are not supported
-        if key.primes().len() > 2 {
-            return Err(Error::Crypto);
-        }
-
-        let public = RsaPublicKey::try_from(key.to_public_key())?;
-
-        let p = &key.primes()[0];
-        let q = &key.primes()[1];
-        let iqmp = key.crt_coefficient().ok_or(Error::Crypto)?;
-
-        let private = RsaPrivateKey {
-            d: key.d().try_into()?,
-            iqmp: iqmp.try_into()?,
-            p: p.try_into()?,
-            q: q.try_into()?,
-        };
-
-        Ok(RsaKeypair { public, private })
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl<D> TryFrom<&RsaKeypair> for pkcs1v15::SigningKey<D>
-where
-    D: Digest + AssociatedOid,
-{
-    type Error = Error;
-
-    fn try_from(keypair: &RsaKeypair) -> Result<pkcs1v15::SigningKey<D>> {
-        Ok(pkcs1v15::SigningKey::new(keypair.try_into()?))
     }
 }

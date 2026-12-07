@@ -15,3 +15,9 @@ are rejected. The SSH adapter still validates the scalar and its derived public
 point with the selected curve provider before signing.
 [RFC 4251 §5](https://www.rfc-editor.org/rfc/rfc4251.html#section-5) ·
 [OpenSSH format](https://github.com/openssh/openssh-portable/blob/master/PROTOCOL.key)
+
+The vendored crate retains RSA key and signature parsing, including encrypted
+OpenSSH private keys. It omits its unused optional RSA 0.9 backend. korTTY's
+SSH transport already signs and verifies RSA/SHA-2 through Sunset's RSA 0.10
+provider. This removes the optional RSA 0.9 edge from the application lockfile.
+[RustSec RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)

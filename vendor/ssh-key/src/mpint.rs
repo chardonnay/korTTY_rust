@@ -7,7 +7,7 @@ use encoding::{CheckedSum, Decode, Encode, Reader, Writer};
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroize;
 
-#[cfg(any(feature = "dsa", feature = "rsa"))]
+#[cfg(feature = "dsa")]
 use zeroize::Zeroizing;
 
 /// Multiple precision integer, a.k.a. "mpint".
@@ -195,7 +195,7 @@ impl fmt::UpperHex for Mpint {
     }
 }
 
-#[cfg(any(feature = "dsa", feature = "rsa"))]
+#[cfg(feature = "dsa")]
 impl TryFrom<bigint::BigUint> for Mpint {
     type Error = Error;
 
@@ -204,7 +204,7 @@ impl TryFrom<bigint::BigUint> for Mpint {
     }
 }
 
-#[cfg(any(feature = "dsa", feature = "rsa"))]
+#[cfg(feature = "dsa")]
 impl TryFrom<&bigint::BigUint> for Mpint {
     type Error = Error;
 
@@ -214,7 +214,7 @@ impl TryFrom<&bigint::BigUint> for Mpint {
     }
 }
 
-#[cfg(any(feature = "dsa", feature = "rsa"))]
+#[cfg(feature = "dsa")]
 impl TryFrom<Mpint> for bigint::BigUint {
     type Error = Error;
 
@@ -223,7 +223,7 @@ impl TryFrom<Mpint> for bigint::BigUint {
     }
 }
 
-#[cfg(any(feature = "dsa", feature = "rsa"))]
+#[cfg(feature = "dsa")]
 impl TryFrom<&Mpint> for bigint::BigUint {
     type Error = Error;
 
