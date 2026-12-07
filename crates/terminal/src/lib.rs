@@ -2644,7 +2644,7 @@ impl Perform for Model {
                 {
                     self.style.foreground = Color::Default;
                     self.style.background = Color::Default;
-                    self.style.xterm_literal_foreground = false;
+                    self.style.sgr_38_foreground = false;
                 }
             }
             ([], 'r') => {

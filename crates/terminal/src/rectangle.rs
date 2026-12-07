@@ -223,7 +223,7 @@ fn xterm_report_axis(start: u16, end: u16, first: usize, last: usize) -> (usize,
 }
 
 fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool, xterm: bool) {
-    let before = *style;
+    let before = style.bold;
     let attributes = if attributes.is_empty() {
         &[0]
     } else {
@@ -250,9 +250,8 @@ fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool, xterm:
             _ => {}
         }
     }
-    if xterm && before.bold != style.bold {
+    if xterm && before != style.bold {
         // Xterm changes the bold bit without recomputing the color written with the cell.
-        style.foreground = before.for_xterm_rendition_report().foreground;
-        style.xterm_literal_foreground = true;
+        style.bold_foreground.get_or_insert(before);
     }
 }

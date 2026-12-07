@@ -862,6 +862,21 @@ fn xterm_rectangular_attribute_edits_match_native_replies() {
     ));
 }
 
+#[test]
+fn xterm_rectangular_bold_edits_preserve_the_foreground_palette_choice() {
+    let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+    terminal.advance(b"\x1b[31mA\x1b[1mB\x1b[1;1;1;1;1$r\x1b[1;2;1;2;22$r");
+    let screen = terminal.snapshot();
+    let cells = screen.row(0).unwrap();
+    assert!(cells[0].style.bold);
+    assert!(!cells[0].style.foreground_is_bold());
+    assert!(!cells[1].style.bold);
+    assert!(cells[1].style.foreground_is_bold());
+    for cell in &cells[..2] {
+        assert_eq!(cell.style.foreground, Color::Indexed(1));
+    }
+}
+
 fn replay_xterm_rendition_fixture(fixture: &str) {
     for line in fixture.lines() {
         let [label, input, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();

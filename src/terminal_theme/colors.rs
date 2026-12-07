@@ -31,7 +31,7 @@ impl BoldTextMode {
     }
 
     pub(crate) fn foreground(self, style: Style) -> Color {
-        if style.bold
+        if style.foreground_is_bold()
             && self != Self::BoldFont
             && let Color::Indexed(index @ 0..=7) = style.foreground
         {
