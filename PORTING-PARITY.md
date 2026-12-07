@@ -51880,3 +51880,21 @@ exit.
 [Normal profile menu](target/verification/connection-ai-windows-packaged/verified-workflow/normal-profile-menu.png) ·
 [Compact draft](target/verification/connection-ai-windows-packaged/verified-workflow/compact-list-after-toggle.png) ·
 [Native verification record](target/verification/connection-ai-windows-packaged/verified.json)
+
+## December 7 packaged ANSI graphic sets on ARM64
+
+The macOS, Fedora X11, Fedora Wayland and Windows desktop sessions
+ran the portable packages from `9a31026185a6`. The application and fixture
+sources match the PR #59 merge. Each desktop restored all ten ANSI
+profiles with a private local shell and observed the matching `TERM`.
+
+Each desktop matched 300 visible grids and 300 exact cursor replies.
+The batch covers the 95 printable ASCII inputs for each of 20 G0
+designators per profile, 56 locking and single-shift cases, and 44
+supplemental designation and conformance cases. The expected grids
+follow the pinned SithTermFX captures and their documented DEC
+differences. Windows loaded the bundled ConPTY DLL and used the
+bundled OpenConsole on the interactive desktop. The private sessions
+and owned processes were removed after the runs.
+[Native graphic-set verification](target/verification/ansi-charset-desktop-arm64/verified.json) ·
+[Package verification](target/verification/arm64-portable-9a31026/verified.json)

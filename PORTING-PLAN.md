@@ -11265,6 +11265,13 @@ temporary left-hand mapping. Rust follows DEC's cursor-state rules in
 these cases and still gates single shifts after an explicit VT100 downgrade.
 [Shift capture](crates/terminal/tests/fixtures/sithtermfx/ansi-single-shifts.tsv) · [DEC VT520/VT525 Programmer Information](https://vt100.net/dec/ek-vt520-rm.pdf)
 
+The current portable packages passed 300 graphic-set cases on each of
+macOS, Fedora X11, Fedora Wayland and Windows ARM64 with bundled ConPTY.
+The native panes matched the visible grids and exact cursor replies
+across all ten ANSI profiles. Carry the batch into signed-candidate
+acceptance.
+[Native graphic-set verification](PORTING-PARITY.md#december-7-packaged-ansi-graphic-sets-on-arm64)
+
 The full pinned Java core passed 361 tests. Apple Silicon and Windows ARM64
 each passed all 289 Rust terminal tests and strict terminal Clippy. Rust
 replayed the captures whole, in seven-byte blocks and byte by byte.
