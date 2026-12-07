@@ -6,6 +6,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
@@ -16,12 +17,15 @@ use objc2_app_kit::{
     NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource,
     NSEvent, NSEventType, NSImage, NSImageNameFolder, NSImageNameMultipleDocuments, NSPasteboard,
     NSPasteboardItem, NSPasteboardItemDataProvider, NSPasteboardType, NSPasteboardTypeFileURL,
-    NSPasteboardWriting, NSView,
+    NSView,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSURL,
 };
 use raw_window_handle::{RawWindowHandle, WindowHandle};
+
+mod promise;
+pub use promise::WritePromise;
 
 const MAX_FILES: usize = 256;
 const MAX_GESTURE_AGE: Duration = Duration::from_secs(1);
@@ -109,6 +113,7 @@ pub fn start(
     window: WindowHandle<'_>,
     origin: (f64, f64),
     paths: &[PathBuf],
+    write_promise: Option<WritePromise>,
     permission: impl Fn() -> bool + Send + Sync + 'static,
     complete: Sender<Outcome>,
 ) -> Result<(), Outcome> {
@@ -126,6 +131,7 @@ pub fn start(
     let view = unsafe { window.ns_view.cast::<NSView>().as_ref() };
     let event = claim_press(view, origin).ok_or(Outcome::Cancelled)?;
     let permission: Permission = Arc::new(permission);
+    let promised = write_promise.map(|write| (write, Arc::new(AtomicBool::new(false))));
     // SAFETY: The retained mouse-down belongs to this view's window and is read on the main thread.
     let point = view.convertPoint_fromView(unsafe { event.locationInWindow() }, None);
     let frame = NSRect::new(point, NSSize::new(24.0, 24.0));
@@ -135,14 +141,33 @@ pub fn start(
             return Err(Outcome::Unavailable);
         }
         let directory = path.metadata().map_err(|_| Outcome::Unavailable)?.is_dir();
-        let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| Outcome::Unavailable)?;
-        items.push(drag_item(main, path, directory, permission.clone(), frame)?);
+        let item = if let Some((write, copy_accepted)) = &promised {
+            if directory {
+                return Err(Outcome::Unavailable);
+            }
+            promise::item(main, path, Arc::clone(write), Arc::clone(copy_accepted))?
+        } else {
+            let path =
+                CString::new(path.as_os_str().as_bytes()).map_err(|_| Outcome::Unavailable)?;
+            drag_item(main, path, directory, permission.clone())?
+        };
+        // SAFETY: The image and dragging item are alive on the AppKit main thread.
+        unsafe {
+            let icon = NSImage::imageNamed(if directory {
+                NSImageNameFolder
+            } else {
+                NSImageNameMultipleDocuments
+            });
+            item.setDraggingFrame_contents(frame, icon.as_deref().map(|image| image as &AnyObject));
+        }
+        items.push(item);
     }
     // SAFETY: Both the class allocation and the superclass initializer run on AppKit's main thread.
     let source: Retained<DragSource> = unsafe {
         msg_send_id![
             super(main.alloc::<DragSource>().set_ivars(Source {
                 permission,
+                copy_accepted: promised.map(|(_, accepted)| accepted),
                 complete
             })),
             init
@@ -173,7 +198,6 @@ fn drag_item(
     path: CString,
     directory: bool,
     permission: Permission,
-    frame: NSRect,
 ) -> Result<Retained<NSDraggingItem>, Outcome> {
     // SAFETY: These initializers receive retained objects and classes whose superclasses allow init.
     unsafe {
@@ -190,17 +214,10 @@ fn drag_item(
         if !item.setDataProvider_forTypes(ProtocolObject::from_ref(&*provider), &types) {
             return Err(Outcome::Unavailable);
         }
-        let dragging = NSDraggingItem::initWithPasteboardWriter(
+        Ok(NSDraggingItem::initWithPasteboardWriter(
             main.alloc(),
             ProtocolObject::from_ref(&*item),
-        );
-        let icon = NSImage::imageNamed(if directory {
-            NSImageNameFolder
-        } else {
-            NSImageNameMultipleDocuments
-        });
-        dragging.setDraggingFrame_contents(frame, icon.as_deref().map(|image| image as &AnyObject));
-        Ok(dragging)
+        ))
     }
 }
 
@@ -233,14 +250,14 @@ declare_class!(
                 return;
             }
             let path = NonNull::new(file.path.as_ptr().cast_mut()).expect("CString has storage");
-            // SAFETY: The path is absolute, NUL-terminated and held for this call. NSURL supplies
-            // the native property list encoding of exactly the file URL type AppKit requested.
+            // SAFETY: The path is absolute, NUL-terminated and held for this call.
             unsafe {
                 let url = NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(path, file.directory, None);
-                if let Some(property) = url.pasteboardPropertyListForType(kind)
+                // AppKit reads public.file-url as URL text, with escaping supplied by NSURL.
+                if let Some(value) = url.absoluteString()
                     && (file.permission)()
                 {
-                    item.setPropertyList_forType(&property, kind);
+                    item.setString_forType(&value, kind);
                 }
             }
         }
@@ -249,6 +266,7 @@ declare_class!(
 
 struct Source {
     permission: Permission,
+    copy_accepted: Option<Arc<AtomicBool>>,
     complete: Sender<Outcome>,
 }
 
@@ -283,6 +301,9 @@ declare_class!(
             });
             if keep_alive.is_some() {
                 let outcome = if operation == NSDragOperation::Copy { Outcome::Copied } else { Outcome::Cancelled };
+                if outcome == Outcome::Copied && let Some(copy_accepted) = &self.ivars().copy_accepted {
+                    copy_accepted.store(true, Ordering::Release);
+                }
                 let _ = self.ivars().complete.try_send(outcome);
             }
         }

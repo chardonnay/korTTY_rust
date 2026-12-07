@@ -2,15 +2,16 @@
 
 use std::fmt;
 
-use iced::widget::{Id, button, checkbox, column, pick_list, row, text, text_input};
+use iced::widget::{Id, button, checkbox, column, pick_list, radio, row, text, text_input};
 use iced::{Element, Length};
 
+use super::{Message, calendar};
 use crate::ai_manager::JavaProfileSource;
 use crate::session_journal::automation::{
-    Closing, Keep, MAX_RUNS, MAX_STORAGE_MIB, Options, Retention,
+    Closing, Keep, MAX_DAYS, MAX_RUNS, MAX_STORAGE_MIB, Options, Retention,
 };
 use crate::session_journal::summary_queue::ProfileChoice;
-use crate::workspace::dialog_design::keyboard_table;
+use crate::workspace::dialog_design::{self, keyboard_table};
 
 mod estimate;
 pub(super) use estimate::Subject;
@@ -101,6 +102,8 @@ enum Control {
     ImportedProfile,
     SummaryProfile,
     Retention,
+    RetentionDate,
+    RetentionForever,
     Days,
     Date,
     Runs,
@@ -109,6 +112,10 @@ enum Control {
 }
 
 impl Draft {
+    pub(super) fn enabled(&self) -> bool {
+        self.options.enabled
+    }
+
     fn focus(&self, control: Control) -> Id {
         Id::from(format!(
             "{:?}/automation-journal/{control:?}",
@@ -205,7 +212,7 @@ impl Draft {
         if self.options.enabled {
             return self.build_options().map(Some);
         }
-        // Disabled capture has no visible inputs to correct. Keep any valid
+        // Disabled capture has no editable fields to correct. Keep any valid
         // edits and use the loaded value for an unfinished or invalid field.
         let mut options = self.options.clone();
         if let Ok(retention) = self.build_retention()
@@ -260,80 +267,162 @@ impl Draft {
         })
     }
 
-    pub(super) fn view(
+    pub(super) fn expiry_date(&self) -> &str {
+        &self.date
+    }
+
+    pub(super) fn uses_fixed_expiry(&self) -> bool {
+        self.enabled() && self.retention == RetentionMode::Date
+    }
+
+    pub(super) fn job_view(
         &self,
         file_action: bool,
         virtual_terminal: bool,
+        allowed: bool,
         profiles: Vec<SummaryProvider>,
-    ) -> Element<'_, Event> {
-        self.view_with_input(
-            Some(if file_action {
-                "Include the file action and paths for each target"
-            } else {
-                "Include the commands sent to each target"
-            }),
-            virtual_terminal,
-            profiles,
+        calendar: Option<calendar::Popup>,
+    ) -> Element<'_, Message> {
+        if self.enabled() && allowed {
+            return self.view_with_input(
+                capture_input_label(file_action),
+                virtual_terminal,
+                profiles,
+                Some(self.job_retention(calendar)),
+                Message::AutomationJournal,
+            );
+        }
+
+        let retention = match self.retention {
+            RetentionMode::Days => format!("{} days after completion", self.days),
+            RetentionMode::Date => self.date.clone(),
+            RetentionMode::Forever => self.retention.to_string(),
+        };
+        let retain = [
+            ("Closing summary", self.options.closing.to_string()),
+            ("Outcomes to keep", self.options.keep.to_string()),
+            ("Retention period", retention),
+            ("Maximum runs", self.runs.clone()),
+            ("Storage MiB", self.storage.clone()),
+        ];
+        let fields = retain
+            .into_iter()
+            .fold(column![].spacing(6), |fields, (label, value)| {
+                fields.push(
+                    row![
+                        text(label).size(13).width(160),
+                        text_input("", &value)
+                            .size(13)
+                            .style(crate::workspace::dialog_design::form_input),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                )
+            });
+        Element::from(
+            column![
+                if allowed {
+                    self.toggle(
+                        Control::Enabled,
+                        "Record a session journal per target",
+                        false,
+                        Event::Enabled,
+                    )
+                } else {
+                    checkbox(self.enabled())
+                        .label("Record a session journal per target")
+                        .into()
+                },
+                fields,
+                checkbox(self.options.deduplicate)
+                    .label("Keep a single copy of identical target activity"),
+                checkbox(self.options.capture_input).label(capture_input_label(file_action)),
+                (!allowed).then(
+                    || text("Application policy disables automation journal capture.").size(13)
+                ),
+            ]
+            .spacing(8),
         )
+        .map(Message::AutomationJournal)
     }
 
     pub(crate) fn swarm_view(&self, profiles: Vec<SummaryProvider>) -> Element<'_, Event> {
         self.view_with_input(
-            Some("Include reviewed commands sent to each target"),
+            "Include reviewed commands sent to each target",
             false,
             profiles,
+            None,
+            std::convert::identity,
         )
     }
 
-    fn view_with_input(
-        &self,
-        capture_input_label: Option<&'static str>,
+    fn view_with_input<'a, M: Clone + 'a>(
+        &'a self,
+        capture_input_label: &'static str,
         virtual_terminal: bool,
         profiles: Vec<SummaryProvider>,
-    ) -> Element<'_, Event> {
-        let mut controls = column![self.toggle(
-            Control::Enabled,
-            "Record a session journal per target",
-            self.options.enabled,
-            Event::Enabled,
-        )]
+        job_retention: Option<Element<'a, M>>,
+        map: fn(Event) -> M,
+    ) -> Element<'a, M> {
+        let job_form = job_retention.is_some();
+        let mut controls = column![
+            self.toggle(
+                Control::Enabled,
+                "Record a session journal per target",
+                self.options.enabled,
+                Event::Enabled,
+            )
+            .map(map)
+        ]
         .spacing(6);
         if !self.options.enabled {
             return controls.into();
         }
-        if let Some(label) = capture_input_label {
-            controls = controls.push(self.toggle(
+        let capture_input = || {
+            self.toggle(
                 Control::Input,
-                label,
+                capture_input_label,
                 self.options.capture_input,
                 Event::Input,
-            ));
+            )
+            .map(map)
+        };
+        if !job_form {
+            controls = controls.push(capture_input());
         }
         if virtual_terminal {
             controls = controls
                 .push(text("The journal includes redacted virtual terminal screenshots.").size(12));
         }
-        controls = controls
-            .push(text("Outcomes to keep").size(12))
-            .push(
+        let outcomes = || {
+            journal_field(
+                "Outcomes to keep",
                 pick_list(
                     [Keep::Always, Keep::Failures],
                     Some(self.options.keep),
-                    Event::Keep,
+                    move |keep| map(Event::Keep(keep)),
                 )
                 .width(Length::Fill)
-                .keyboard_navigation(self.focus(Control::Keep)),
+                .keyboard_navigation(self.focus(Control::Keep))
+                .style(dialog_design::form_select),
+                job_form,
             )
-            .push(text("Closing summary").size(12))
-            .push(
-                pick_list(
-                    [Closing::Off, Closing::Always, Closing::Failures],
-                    Some(self.options.closing),
-                    Event::Closing,
-                )
-                .width(Length::Fill)
-                .keyboard_navigation(self.focus(Control::Closing)),
-            );
+        };
+        if !job_form {
+            controls = controls.push(outcomes());
+        }
+        controls = controls.push(journal_field(
+            "Closing summary",
+            pick_list(
+                [Closing::Off, Closing::Always, Closing::Failures],
+                Some(self.options.closing),
+                move |closing| map(Event::Closing(closing)),
+            )
+            .width(Length::Fill)
+            .keyboard_navigation(self.focus(Control::Closing))
+            .style(dialog_design::form_select),
+            job_form,
+        ));
         if self.options.closing != Closing::Off {
             let unresolved = self.unresolved_summary_profile();
             let selected = if unresolved {
@@ -352,9 +441,8 @@ impl Draft {
                         ))
                     })
             };
-            controls = controls.push(text("Closing summary profile").size(12));
             if let Some(choice) = self.imported_profile(&profiles) {
-                let action = Event::UseImportedProfile(Box::new(choice.clone()));
+                let action = map(Event::UseImportedProfile(Box::new(choice.clone())));
                 controls = controls
                     .push(text(format!("Imported profile · {choice}")).size(12))
                     .push(keyboard_table::action_with_id(
@@ -372,18 +460,61 @@ impl Draft {
                 );
             }
             controls = controls
-                .push(
-                    pick_list(profiles, selected, |choice| {
-                        Event::SummaryProfile(Box::new(choice))
+                .push(journal_field(
+                    "Closing summary profile",
+                    pick_list(profiles, selected, move |choice| {
+                        map(Event::SummaryProfile(Box::new(choice)))
                     })
                     .width(Length::Fill)
                     .keyboard_navigation(self.focus(Control::SummaryProfile))
-                    .placeholder("Select a profile for the imported journal"),
-                )
+                    .placeholder("Select a profile for the imported journal")
+                    .style(dialog_design::form_select),
+                    job_form,
+                ))
                 .push(
                     text("Review outbound access for this source in Journal Summary settings.")
                         .size(12),
                 );
+        }
+        if let Some(retention) = job_retention {
+            return controls
+                .push(outcomes())
+                .push(journal_field("Retention period", retention, true))
+                .push(journal_field(
+                    "Maximum runs",
+                    row![
+                        self.job_number(
+                            Control::Runs,
+                            &self.runs,
+                            0..=i64::from(MAX_RUNS),
+                            Some(Event::Runs)
+                        )
+                        .map(map),
+                        text("0 = unlimited").size(13)
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                    true,
+                ))
+                .push(journal_field(
+                    "Maximum storage",
+                    row![
+                        self.job_number(
+                            Control::Storage,
+                            &self.storage,
+                            0..=i64::from(MAX_STORAGE_MIB),
+                            Some(Event::Storage)
+                        )
+                        .map(map),
+                        text("MiB (0 = unlimited)").size(13)
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                    true,
+                ))
+                .push(self.deduplicate().map(map))
+                .push(capture_input())
+                .into();
         }
         controls = controls.push(text("Retention period").size(12)).push(
             pick_list(
@@ -393,7 +524,7 @@ impl Draft {
                     RetentionMode::Forever,
                 ],
                 Some(self.retention),
-                Event::Retention,
+                move |retention| map(Event::Retention(retention)),
             )
             .width(Length::Fill)
             .keyboard_navigation(self.focus(Control::Retention)),
@@ -402,12 +533,12 @@ impl Draft {
             RetentionMode::Days => controls.push(
                 text_input("Days after completion", &self.days)
                     .id(self.focus(Control::Days))
-                    .on_input(Event::Days),
+                    .on_input(move |value| map(Event::Days(value))),
             ),
             RetentionMode::Date => controls.push(
                 text_input("Expiry date (YYYY-MM-DD)", &self.date)
                     .id(self.focus(Control::Date))
-                    .on_input(Event::Date),
+                    .on_input(move |value| map(Event::Date(value))),
             ),
             RetentionMode::Forever => controls,
         };
@@ -418,25 +549,99 @@ impl Draft {
                         text("Maximum runs · zero for no limit").size(12),
                         text_input("Maximum runs", &self.runs)
                             .id(self.focus(Control::Runs))
-                            .on_input(Event::Runs)
+                            .on_input(move |value| map(Event::Runs(value)))
                     ],
                     column![
                         text("Storage MiB · zero for no limit").size(12),
                         text_input("Storage MiB", &self.storage)
                             .id(self.focus(Control::Storage))
-                            .on_input(Event::Storage)
+                            .on_input(move |value| map(Event::Storage(value)))
                     ],
                 ]
                 .spacing(8)
                 .wrap(),
             )
-            .push(self.toggle(
-                Control::Deduplicate,
-                "Keep a single copy of identical target activity",
-                self.options.deduplicate,
-                Event::Deduplicate,
-            ))
+            .push(self.deduplicate().map(map))
             .into()
+    }
+
+    fn deduplicate(&self) -> Element<'static, Event> {
+        self.toggle(
+            Control::Deduplicate,
+            "Keep a single copy of identical target activity",
+            self.options.deduplicate,
+            Event::Deduplicate,
+        )
+    }
+
+    fn job_retention(&self, popup: Option<calendar::Popup>) -> Element<'_, Message> {
+        let edit = Message::AutomationJournal;
+        let option = |label: &'static str, mode, control| {
+            let choose = move |mode| edit(Event::Retention(mode));
+            keyboard_table::action_with_id(
+                radio(label, mode, Some(self.retention), choose).into(),
+                Some(choose(mode)),
+                false,
+                Some(self.focus(control)),
+            )
+        };
+        let days = self.retention == RetentionMode::Days;
+        let date = self.uses_fixed_expiry();
+        let expiry = calendar::entry(
+            calendar::Endpoint::JournalExpiry,
+            &self.focus_scope,
+            &self.date,
+            popup,
+            text_input("YYYY-MM-DD", &self.date)
+                .id(self.focus(Control::Date))
+                .on_input_maybe(date.then_some(move |value| edit(Event::Date(value))))
+                .style(dialog_design::form_input)
+                .into(),
+            date,
+        );
+        column![
+            row![
+                option("After", RetentionMode::Days, Control::Retention),
+                self.job_number(
+                    Control::Days,
+                    &self.days,
+                    1..=i64::from(MAX_DAYS),
+                    days.then_some(Event::Days)
+                )
+                .map(edit),
+                text("days").size(13),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+            row![
+                option("On", RetentionMode::Date, Control::RetentionDate),
+                expiry
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
+            option("Never", RetentionMode::Forever, Control::RetentionForever),
+        ]
+        .spacing(6)
+        .into()
+    }
+
+    fn job_number<'a>(
+        &self,
+        control: Control,
+        value: &str,
+        bounds: std::ops::RangeInclusive<i64>,
+        edit: Option<fn(String) -> Event>,
+    ) -> Element<'a, Event> {
+        dialog_design::number_input(
+            text_input("", value)
+                .id(self.focus(control))
+                .on_input_maybe(edit),
+            value,
+            bounds,
+            1,
+            edit,
+            80.0,
+        )
     }
 
     fn toggle(
@@ -452,6 +657,30 @@ impl Draft {
             false,
             Some(self.focus(control)),
         )
+    }
+}
+
+fn journal_field<'a, M: 'a>(
+    label: &'static str,
+    control: impl Into<Element<'a, M>>,
+    aligned: bool,
+) -> Element<'a, M> {
+    let caption = text(label).size(13);
+    if aligned {
+        row![caption.width(160), control.into()]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into()
+    } else {
+        column![caption, control.into()].spacing(6).into()
+    }
+}
+
+fn capture_input_label(file_action: bool) -> &'static str {
+    if file_action {
+        "Include the file action and paths for each target"
+    } else {
+        "Include the commands sent to each target"
     }
 }
 
@@ -472,7 +701,7 @@ mod tests {
         let edit = |draft: &Draft, control, keys: &[Named]| {
             let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
             let mut ui = UserInterface::build(
-                draft.view(false, false, Vec::new()),
+                draft.job_view(false, false, true, Vec::new(), None),
                 Size::new(440.0, 620.0),
                 Cache::default(),
                 &mut renderer,
@@ -484,6 +713,10 @@ mod tests {
             );
             keys.iter()
                 .flat_map(|key| test_input::press(&mut ui, &mut renderer, Key::Named(*key), None))
+                .map(|message| match message {
+                    Message::AutomationJournal(edit) => edit,
+                    _ => panic!("expected journal edit"),
+                })
                 .collect::<Vec<_>>()
         };
 
@@ -517,16 +750,15 @@ mod tests {
             [Event::Closing(Closing::Failures)]
         ));
         draft.edit(closing.into_iter().next().unwrap());
-        let retention = edit(
-            &draft,
-            Control::Retention,
-            &[Named::Space, Named::End, Named::Enter],
-        );
+        let retention = edit(&draft, Control::RetentionForever, &[Named::Space]);
         assert!(matches!(
             retention.as_slice(),
             [Event::Retention(RetentionMode::Forever)]
         ));
         draft.edit(retention.into_iter().next().unwrap());
+        let runs = edit(&draft, Control::Runs, &[Named::ArrowUp]);
+        assert!(matches!(runs.as_slice(), [Event::Runs(value)] if value == "1"));
+        draft.edit(runs.into_iter().next().unwrap());
         let deduplicate = edit(&draft, Control::Deduplicate, &[Named::Space]);
         assert!(matches!(
             deduplicate.as_slice(),
@@ -538,6 +770,7 @@ mod tests {
         assert_eq!(options.retention, Retention::Forever);
         assert_eq!(options.keep, Keep::Failures);
         assert_eq!(options.closing, Closing::Failures);
+        assert_eq!(options.max_runs, 1);
         assert!(!options.deduplicate);
     }
 

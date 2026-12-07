@@ -307,16 +307,16 @@ impl Saved {
         }
     }
 
-    pub(super) fn discard(&self, client: &mut Client, control: &Control) -> Result<()> {
+    pub(super) fn discard(&self, client: &mut Client, control: &Control) -> Result<Location> {
         let snapshot = durable::snapshot(control).ok_or_else(unavailable)?;
         self.require_context(&snapshot)?;
         let allowed = || durable::matches(control, &snapshot);
         let store = Store::new(&snapshot.1.profile);
         let mut lease = store.lease_upload(&self.record.id, true)?;
         require_receipt(&store, &self.record)?;
-        discard_record(client, &self.record, &store, None, &allowed)?;
+        let stage = discard_record(client, &self.record, &store, None, &allowed)?;
         lease.retain(false);
-        Ok(())
+        Ok(stage)
     }
 }
 
@@ -368,7 +368,7 @@ impl InterruptedUpload<'_> {
         let cleanup = || !self.control.is_closed() && context_current();
         if !error.disconnected && cleanup() {
             match discard_record(client, &self.record, self.store, Some(local), &cleanup) {
-                Ok(()) => {
+                Ok(_) => {
                     self.lease.retain(false);
                     return error.context(" · Partial upload removed");
                 }
@@ -397,7 +397,7 @@ fn discard_record(
     store: &Store,
     local: Option<&LocalSource>,
     allowed: &impl Fn() -> bool,
-) -> Result<()> {
+) -> Result<Location> {
     require_allowed(allowed)?;
     require_parent(client, record)?;
     let stage = record.stage()?;
@@ -427,14 +427,20 @@ fn discard_record(
         Err(error) => return Err(error.into()),
     }
     store.remove_upload(&record.id, allowed)?;
-    Ok(())
+    Ok(Location::Remote(stage))
 }
 
 pub(super) struct Found {
     pub(super) offer: Option<Offer>,
     pub(super) completed: usize,
-    pub(super) discarded: usize,
+    pub(super) discarded_stages: Vec<Location>,
     pub(super) skipped: usize,
+}
+
+enum Inspection {
+    Resumable(u64),
+    Published,
+    Discarded(Location),
 }
 
 pub(super) fn find(
@@ -448,7 +454,7 @@ pub(super) fn find(
     let mut found = Found {
         offer: None,
         completed: 0,
-        discarded: 0,
+        discarded_stages: Vec::new(),
         skipped: 0,
     };
     for record in store.uploads()? {
@@ -459,7 +465,7 @@ pub(super) fn find(
         }
         require_allowed(&allowed)?;
         match inspect(client, &record, &store, &allowed) {
-            Ok(Some(offset)) => {
+            Ok(Inspection::Resumable(offset)) => {
                 found.offer = Some(Offer::upload(
                     Saved::new(record, context),
                     &context.host_key,
@@ -467,8 +473,8 @@ pub(super) fn find(
                 ));
                 break;
             }
-            Ok(None) if record.phase == Phase::Discard => found.discarded += 1,
-            Ok(None) => found.completed += 1,
+            Ok(Inspection::Discarded(stage)) => found.discarded_stages.push(stage),
+            Ok(Inspection::Published) => found.completed += 1,
             Err(error) if error.disconnected => return Err(error),
             Err(_) => found.skipped += 1,
         }
@@ -481,20 +487,20 @@ fn inspect(
     record: &UploadRecord,
     store: &Store,
     allowed: &impl Fn() -> bool,
-) -> Result<Option<u64>> {
+) -> Result<Inspection> {
     let mut lease = store.lease_upload(&record.id, true)?;
     require_receipt(store, record)?;
     if record.phase == Phase::Discard {
-        discard_record(client, record, store, None, allowed)?;
+        let stage = discard_record(client, record, store, None, allowed)?;
         lease.retain(false);
-        return Ok(None);
+        return Ok(Inspection::Discarded(stage));
     }
     require_parent(client, record)?;
     let local = LocalSource::reopen_upload(&record.source, &|| !allowed())?;
     if already_published(client, record, &local, allowed)? {
         store.remove_upload(&record.id, allowed)?;
         lease.retain(false);
-        return Ok(None);
+        return Ok(Inspection::Published);
     }
     let offset = client.verify_private_upload(
         &record.stage()?,
@@ -505,7 +511,7 @@ fn inspect(
     )?;
     local.verify()?;
     require_allowed(allowed)?;
-    Ok(Some(offset))
+    Ok(Inspection::Resumable(offset))
 }
 
 fn publish(

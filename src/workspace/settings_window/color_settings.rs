@@ -8,7 +8,7 @@ use crate::connection_window::color_picker::{AnsiSlot, Target};
 use crate::terminal_theme::{Id, Rgb, Scheme};
 use crate::workspace::dialog_design;
 
-use super::{Desktop, Dialog, Message, Setting, WindowSettings};
+use super::{Desktop, Dialog, Message, Setting, WindowSettings, highlighted};
 
 pub(super) use crate::connection_window::color_picker::TerminalColor as Channel;
 
@@ -209,17 +209,38 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
             .spacing(COLUMN_GAP)
             .align_y(Alignment::Center)
     };
+    let toggle = |setting: Setting, checked, change: fn(bool) -> Edit| {
+        highlighted(
+            dialog,
+            setting,
+            dialog.action(
+                setting,
+                checkbox(checked)
+                    .label(setting.label())
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(move |enabled| send(change(enabled))),
+                Some(send(change(!checked))),
+                false,
+            ),
+        )
+    };
     column![
-        row![
-            label("Color Profile"),
-            pick_list(profiles, profile, move |profile| send(Edit::Profile(
-                profile.id
-            )))
-            .text_size(13)
-            .width(240),
-        ]
-        .spacing(COLUMN_GAP)
-        .align_y(Alignment::Center),
+        highlighted(
+            dialog,
+            Setting::TerminalColorProfile,
+            row![
+                label(Setting::TerminalColorProfile.label()),
+                pick_list(profiles, profile, move |profile| send(Edit::Profile(
+                    profile.id
+                )))
+                .keyboard_navigation(dialog.control_id(Setting::TerminalColorProfile, true))
+                .text_size(13)
+                .width(240),
+            ]
+            .spacing(COLUMN_GAP)
+            .align_y(Alignment::Center),
+        ),
         color_row("Text color", Channel::Foreground, appearance.foreground),
         color_row("Background", Channel::Background, appearance.background),
         color_row("Cursor", Channel::Cursor, appearance.cursor),
@@ -228,17 +249,17 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
                 .size(12)
                 .style(text::secondary)
         }),
-        checkbox(appearance.cursor_blink)
-            .label("Cursor blinks")
-            .text_size(13)
-            .style(dialog_design::form_checkbox)
-            .on_toggle(move |enabled| send(Edit::CursorBlink(enabled))),
+        toggle(
+            Setting::TerminalCursorBlink,
+            appearance.cursor_blink,
+            Edit::CursorBlink
+        ),
         color_row("Selection", Channel::Selection, colors.selection),
-        checkbox(colors.sgr_enabled)
-            .label("Enable terminal colors")
-            .text_size(13)
-            .style(dialog_design::form_checkbox)
-            .on_toggle(move |enabled| send(Edit::EnableSgr(enabled))),
+        toggle(
+            Setting::TerminalSgrColors,
+            colors.sgr_enabled,
+            Edit::EnableSgr
+        ),
         container(rule::horizontal(1)).max_width(435),
         text("ANSI Colors").size(13),
         palette_row("Normal", 0),

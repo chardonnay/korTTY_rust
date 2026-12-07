@@ -95,6 +95,18 @@ fn missing_or_corrupt_png_is_unavailable_but_its_record_is_editable() {
     reopened
         .rename(&missing, "Still missing", "Custom")
         .unwrap();
+    let unchanged_manifest = fs::read(directory.join(MANIFEST)).unwrap();
+    let source = profile.png();
+    reopened.restore_image(&missing, &source).unwrap();
+    reopened.restore_image(&corrupt, &source).unwrap();
+    assert!(reopened.restore_image(&missing, &source).is_err());
+    assert_eq!(
+        fs::read(directory.join(MANIFEST)).unwrap(),
+        unchanged_manifest
+    );
+    let mut reopened = Catalog::load(&profile.0).unwrap();
+    assert_eq!(reopened.find(&missing).unwrap().name(), "Still missing");
+    assert!(reopened.find(&corrupt).is_some());
     reopened.remove(&corrupt).unwrap();
     reopened.remove(&missing).unwrap();
     assert!(Catalog::load(&profile.0).unwrap().entries().is_empty());

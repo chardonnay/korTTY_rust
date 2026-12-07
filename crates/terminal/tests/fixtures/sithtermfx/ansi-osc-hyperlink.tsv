@@ -1,0 +1,12 @@
+ST	8;id=first;https://example.test/first;a=b	https://example.test/first;a=b
+BEL	0008;id=second;https://example.test/second	https://example.test/second
+ST	+8;id=third;https://example.test/third;a=b;c=d	https://example.test/third;a=b;c=d
+BEL	8x;;https://example.test/ignored	https://example.test/third;a=b;c=d
+ST	-8;;https://example.test/ignored	https://example.test/third;a=b;c=d
+BEL	008;missing-target	https://example.test/third;a=b;c=d
+ST	+0008;;	-
+BEL	+08;;https://example.test/reopened	https://example.test/reopened
+ST	008;;	-
+BEL	8;;https://example.test/final	https://example.test/final
+ST	2147483648;;https://example.test/ignored	https://example.test/final
+BEL	8;;	-

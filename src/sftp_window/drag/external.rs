@@ -354,9 +354,11 @@ pub(in crate::sftp_window) fn grip<'a>(
     file_drag_grip(
         child,
         (side, Arc::clone(listing), names),
-        #[cfg(target_os = "linux")]
+        // The scrolled action row translates its child cursor. Native drags
+        // need the original pointer in window coordinates.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         move |_| _zone.0.borrow().pointer,
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(target_os = "windows")]
         mouse::Cursor::position,
         |(side, listing, names), _origin| {
             Message::ExternalFileDrag(Request {

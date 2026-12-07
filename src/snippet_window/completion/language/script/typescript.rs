@@ -1,7 +1,7 @@
 //! Same-document completion for typed TypeScript bindings.
 
-use std::sync::LazyLock;
 use std::{borrow::Cow, collections::HashSet};
+use std::{ops::Range, sync::LazyLock};
 
 use regex::Regex;
 
@@ -14,38 +14,26 @@ mod generics;
 mod index_keys;
 mod mapped;
 mod numeric_keys;
+mod string_keys;
 
 use composition::Join;
 use destructure::{Selection, Sequence};
 use generics::Type;
+use string_keys::Key;
 
 const MAX_LOOKUPS: usize = 12;
 const MAX_TYPE_RESOLUTIONS: usize = 128;
 const MAX_RETURN_TYPE_TOKENS: usize = 256;
 const MAX_ARROW_EXPRESSION_TOKENS: usize = 1024;
 
-pub(super) fn members(source: &str) -> Option<Vec<Cow<'_, str>>> {
-    static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?s:/\*.*?(?:\*/|\z))|//[^\r\n]*|"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|`([^`\\]|\\.)*`|\?\.|=>|[\p{L}_$][\w$]*|[0-9]+|[^\s]"#,
-        )
-        .expect("static TypeScript token pattern")
-    });
-    let tokens: Vec<_> = TOKEN
-        .find_iter(source)
-        .filter(|token| {
-            let text = token.as_str();
-            !text.starts_with("//") && !text.starts_with("/*")
-        })
-        .map(|token| Token {
-            text: token.as_str(),
-            start: token.start(),
-        })
-        .collect();
-    let (name, path, start) = receiver(&tokens)?;
+pub(super) fn members(source: &str, cursor: usize) -> Option<Vec<Cow<'_, str>>> {
+    let lead = source.get(..cursor)?;
+    let tokens = tokenize(if lead.contains("this") { source } else { lead });
+    let end = tokens.partition_point(|token| token.start < cursor);
+    let (name, path, start) = receiver(&tokens[..end])?;
     let visible = visible_indices(&tokens[..start]);
-    let binding = binding(source, &tokens, start, &visible, name)?;
-    if binding.annotation.is_empty() {
+    let (binding, _) = binding(source, &tokens, start, &visible, &name, MAX_LOOKUPS)?;
+    if binding.subject.untyped() {
         // An untyped parameter can shadow a typed binding in an outer scope.
         return Some(Vec::new());
     }
@@ -56,7 +44,7 @@ pub(super) fn members(source: &str) -> Option<Vec<Cow<'_, str>>> {
                 Selection::Index(_)
                     | Selection::NumericKey(_)
                     | Selection::Variable(..)
-                    | Selection::OwnedField(_)
+                    | Selection::Field(Key::Text(Cow::Owned(_)) | Key::Utf16(_))
                     | Selection::Unsupported
             )
         });
@@ -67,12 +55,15 @@ pub(super) fn members(source: &str) -> Option<Vec<Cow<'_, str>>> {
         }
         step => step,
     });
+    let type_scope = binding
+        .type_scope
+        .map(|index| visible_indices(&tokens[..index]));
     let steps = binding.selections.into_iter().chain(path);
     let candidates = member_candidates(
         source,
         &tokens,
-        &visible,
-        Type::new(binding.annotation),
+        type_scope.as_deref().unwrap_or(&visible),
+        binding.subject,
         steps,
     );
     if resolved_binding {
@@ -81,15 +72,72 @@ pub(super) fn members(source: &str) -> Option<Vec<Cow<'_, str>>> {
     candidates
 }
 
+fn tokenize(source: &str) -> Vec<Token<'_>> {
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r#"(?s:/\*.*?(?:\*/|\z))|//[^\r\n]*|"([^"\\\r\n]|\\(?:\r\n|(?s:.)))*"|'([^'\\\r\n]|\\(?:\r\n|(?s:.)))*'|`([^`\\]|\\(?s:.))*`|\?\.|=>|{}|[0-9]+|[^\s]"#,
+            string_keys::IDENTIFIER_TOKEN,
+        ))
+        .expect("static TypeScript token pattern")
+    });
+    TOKEN
+        .find_iter(source)
+        .filter(|token| {
+            let text = token.as_str();
+            !text.starts_with("//") && !text.starts_with("/*")
+        })
+        .map(|token| Token {
+            text: token.as_str(),
+            start: token.start(),
+        })
+        .collect()
+}
+
+pub(in crate::snippet_window::completion::language) fn member_token(
+    line: &str,
+    column: usize,
+) -> Option<Range<usize>> {
+    if line.is_ascii() && !line.contains('\\') {
+        return None;
+    }
+    tokenize(line).windows(2).find_map(|pair| {
+        let [dot, name] = pair else {
+            return None;
+        };
+        let end = name.start + name.text.len();
+        (matches!(dot.text, "." | "?.")
+            && (name.start..=end).contains(&column)
+            && (identifier(name.text) || name.text.starts_with(r"\u")))
+        .then_some(name.start..end)
+    })
+}
+
+pub(in crate::snippet_window::completion::language) fn cooked_member(raw: &str) -> Cow<'_, str> {
+    if raw.contains('\\') {
+        return string_keys::identifier(raw).unwrap_or(Cow::Borrowed(raw));
+    }
+    Cow::Borrowed(raw)
+}
+
 fn member_candidates<'tokens, 'source>(
     source: &'source str,
     tokens: &'tokens [Token<'source>],
     visible: &[usize],
-    subject: Type<'tokens, 'source>,
+    subject: Subject<'tokens, 'source>,
     steps: impl Iterator<Item = Selection<'source>>,
-) -> Option<mapped::Keys<'source>> {
+) -> Option<Vec<Cow<'source, str>>> {
     let mut budget = MAX_TYPE_RESOLUTIONS;
-    let mut value = resolve_type(source, subject, tokens, visible, MAX_LOOKUPS, &mut budget)?;
+    let mut value = match subject {
+        Subject::Annotation(annotation) => resolve_type(
+            source,
+            Type::new(annotation),
+            tokens,
+            visible,
+            MAX_LOOKUPS,
+            &mut budget,
+        )?,
+        Subject::Instance(index, subject) => Resolved::Class(index, subject),
+    };
     for selection in steps {
         let Some(next) = project(source, tokens, visible, value, &selection, &mut budget) else {
             return Some(Vec::new());
@@ -120,10 +168,7 @@ fn project<'tokens, 'source>(
         }
         (
             Resolved::Fields(body),
-            Selection::Field(_)
-            | Selection::OwnedField(_)
-            | Selection::Index(_)
-            | Selection::NumericKey(_),
+            Selection::Field(_) | Selection::Index(_) | Selection::NumericKey(_),
         ) => field_type(source, &body, selection)?,
         (Resolved::Filtered(base, filter), _)
             if selection
@@ -135,7 +180,7 @@ fn project<'tokens, 'source>(
         (Resolved::Mapped(keys, item), _)
             if selection
                 .property_name()
-                .is_some_and(|key| keys.contains(&key)) =>
+                .is_some_and(|key| keys.iter().any(|property| property.name == key)) =>
         {
             item
         }
@@ -146,7 +191,7 @@ fn project<'tokens, 'source>(
                 .map(|key| {
                     let value =
                         resolve_type(source, base.clone(), tokens, visible, MAX_LOOKUPS, budget)?;
-                    let original = Selection::OwnedField(key.original.into_owned());
+                    let original = Selection::Field(key.original);
                     project(source, tokens, visible, value, &original, budget)
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -157,19 +202,31 @@ fn project<'tokens, 'source>(
             };
         }
         (Resolved::Indexed(domain, item), _) if domain.matches(selection) => item,
+        (Resolved::Class(index, class), Selection::ObjectRest(excluded)) => {
+            let mut members = class_members(source, tokens, index, class);
+            members.retain(|member| member.spreadable && !excluded.contains(&member.name));
+            return Some(Resolved::ClassRest(members));
+        }
         (Resolved::Class(index, class), _) => {
             let field = selection.property_name()?;
             class_members(source, tokens, index, class)
                 .into_iter()
-                .find(|member| member.name == field.as_ref())?
+                .find(|member| member.name == field)?
+                .annotation?
+        }
+        (Resolved::ClassRest(members), _) if let Some(field) = selection.property_name() => {
+            members
+                .into_iter()
+                .find(|member| member.name == field)?
                 .annotation?
         }
         (Resolved::Sequence(sequence), Selection::Index(index)) => {
             sequence.at(*index, source, tokens, visible)?
         }
-        (Resolved::Sequence(sequence), Selection::Field(_) | Selection::OwnedField(_)) => {
+        (Resolved::Sequence(sequence), Selection::Field(_)) => {
             let key = selection.property_name()?;
-            if !destructure::decimal_key(&key) {
+            let key = key.as_str()?;
+            if !destructure::decimal_key(key) {
                 return None;
             }
             let index: u32 = key.parse().ok()?;
@@ -183,6 +240,7 @@ fn project<'tokens, 'source>(
         }
         (
             value @ (Resolved::Fields(_)
+            | Resolved::ClassRest(_)
             | Resolved::Filtered(..)
             | Resolved::Mapped(..)
             | Resolved::Remapped(..)
@@ -191,7 +249,7 @@ fn project<'tokens, 'source>(
         ) => {
             return Some(Resolved::Filtered(
                 Box::new(value),
-                mapped::Filter::Omit(excluded.iter().copied().map(Cow::Borrowed).collect()),
+                mapped::Filter::Omit(excluded.clone()),
             ));
         }
         _ => return None,
@@ -203,7 +261,7 @@ fn resolved_names<'tokens, 'source>(
     source: &'source str,
     tokens: &'tokens [Token<'source>],
     value: Resolved<'tokens, 'source>,
-) -> mapped::Keys<'source> {
+) -> Vec<Cow<'source, str>> {
     let borrowed = Cow::Borrowed;
     match value {
         Resolved::Joined(join, parts) => join.combine_names(
@@ -212,27 +270,28 @@ fn resolved_names<'tokens, 'source>(
                 .map(|part| resolved_names(source, tokens, part)),
         ),
         Resolved::Fields(body) => fields(source, body.tokens)
-            .map(|(name, _)| name)
-            .filter(|name| destructure::dot_name(name))
-            .map(Cow::Borrowed)
+            .filter_map(|(name, _, _)| name.into_identifier())
             .collect(),
         Resolved::Filtered(base, filter) => {
             let mut names = resolved_names(source, tokens, *base);
-            names.retain(|name| filter.keeps(name));
+            names.retain(|name| filter.keeps(&Key::Text(Cow::Borrowed(name))));
             names
         }
         Resolved::Mapped(keys, _) => keys
             .into_iter()
-            .filter(|name| destructure::dot_name(name))
+            .filter_map(|key| key.name.into_identifier())
             .collect(),
         Resolved::Remapped(keys, _) => keys
             .into_iter()
-            .map(|key| key.name)
-            .filter(|name| destructure::dot_name(name))
+            .filter_map(|key| key.name.into_identifier())
             .collect(),
         Resolved::Class(index, class) => class_members(source, tokens, index, class)
             .into_iter()
-            .map(|member| Cow::Borrowed(member.name))
+            .filter_map(|member| member.name.into_identifier())
+            .collect(),
+        Resolved::ClassRest(members) => members
+            .into_iter()
+            .filter_map(|member| member.name.into_identifier())
             .collect(),
         Resolved::Sequence(sequence) => sequence.members().into_iter().map(borrowed).collect(),
         Resolved::Builtin(members) => members.iter().copied().map(borrowed).collect(),
@@ -256,12 +315,13 @@ fn field_type<'tokens, 'source>(
     selection: &Selection<'_>,
 ) -> Option<Type<'tokens, 'source>> {
     let name = selection.property_name()?;
-    if let Some((_, annotation)) =
-        fields(source, body.tokens).find(|(field, _)| *field == name.as_ref())
+    if let Some((_, _, annotation)) =
+        fields(source, body.tokens).find(|(field, _, _)| *field == name)
     {
         return Some(body.with_tokens(annotation?));
     }
-    if numeric_keys::is_numeric_name(&name)
+    if let Some(name) = name.as_str()
+        && numeric_keys::is_numeric_name(name)
         && let Some(annotation) = body_members(source, body.tokens).find_map(|member| {
             let separator = member
                 .iter()
@@ -283,16 +343,29 @@ fn field_type<'tokens, 'source>(
     Some(body.with_tokens(annotation))
 }
 
+enum Subject<'tokens, 'source> {
+    Annotation(&'tokens [Token<'source>]),
+    Instance(usize, Type<'tokens, 'source>),
+}
+
+impl Subject<'_, '_> {
+    fn untyped(&self) -> bool {
+        matches!(self, Self::Annotation(annotation) if annotation.is_empty())
+    }
+}
+
 struct Binding<'tokens, 'source> {
-    annotation: &'tokens [Token<'source>],
+    subject: Subject<'tokens, 'source>,
     selections: Vec<Selection<'source>>,
+    type_scope: Option<usize>,
 }
 
 impl<'tokens, 'source> Binding<'tokens, 'source> {
     fn plain(annotation: &'tokens [Token<'source>]) -> Self {
         Self {
-            annotation,
+            subject: Subject::Annotation(annotation),
             selections: Vec::new(),
+            type_scope: None,
         }
     }
 }
@@ -300,7 +373,7 @@ impl<'tokens, 'source> Binding<'tokens, 'source> {
 fn destructured_binding<'tokens, 'source>(
     tokens: &'tokens [Token<'source>],
     receiver: &str,
-) -> Option<Binding<'tokens, 'source>> {
+) -> Option<(Binding<'tokens, 'source>, &'tokens [Token<'source>])> {
     let opener = tokens.first()?.text;
     let closer = match opener {
         "{" => "}",
@@ -309,24 +382,42 @@ fn destructured_binding<'tokens, 'source>(
     };
     let end = after_group(tokens, opener, closer)?;
     let selections = destructure::path(&tokens[..end], receiver)?;
-    Some(Binding {
-        annotation: annotation(&tokens[end..]).unwrap_or_default(),
-        selections,
-    })
+    let tail = &tokens[end..];
+    Some((
+        Binding {
+            subject: Subject::Annotation(annotation(tail).unwrap_or_default()),
+            selections,
+            type_scope: None,
+        },
+        tail,
+    ))
 }
 
 fn binding<'tokens, 'source>(
-    source: &str,
+    source: &'source str,
     tokens: &'tokens [Token<'source>],
     receiver_index: usize,
     visible: &[usize],
     receiver: &str,
-) -> Option<Binding<'tokens, 'source>> {
+    remaining: usize,
+) -> Option<(Binding<'tokens, 'source>, usize)> {
+    if receiver == "this" {
+        return this_binding(source, tokens, receiver_index, visible);
+    }
     for &index in visible {
         if let [keyword, name, rest @ ..] = &tokens[index..receiver_index]
             && matches!(keyword.text, "const" | "let" | "var")
         {
-            if name.text == receiver {
+            if same_identifier(name.text, receiver) {
+                if let [equals, value, tail @ ..] = rest
+                    && equals.text == "="
+                    && value.text == "this"
+                    && initializer_ends(source, *value, tail.first())
+                {
+                    let initializer = index + 3;
+                    let visible = visible_indices(&tokens[..index]);
+                    return this_binding(source, tokens, initializer, &visible);
+                }
                 return annotation(rest)
                     .or_else(|| {
                         let [equals, new, name, ..] = rest else {
@@ -335,12 +426,19 @@ fn binding<'tokens, 'source>(
                         (equals.text == "=" && new.text == "new" && identifier(name.text))
                             .then_some(&rest[2..])
                     })
-                    .map(Binding::plain);
+                    .map(|annotation| (Binding::plain(annotation), index));
             }
-            if let Some(binding) =
+            if let Some((mut found, tail)) =
                 destructured_binding(&tokens[index + 1..receiver_index], receiver)
             {
-                return Some(binding);
+                if found.subject.untyped()
+                    && let Some(mut initializer) =
+                        destructuring_initializer(source, tokens, index, tail, remaining)
+                {
+                    initializer.selections.extend(found.selections);
+                    found = initializer;
+                }
+                return Some((found, index));
             }
         }
         let header_end = match tokens[index].text {
@@ -353,10 +451,144 @@ fn binding<'tokens, 'source>(
         if let Some(parameters) = parameters(&tokens[..header_end])
             && let Some(parameter) = parameter(parameters, receiver)
         {
-            return Some(parameter);
+            return Some((parameter, index));
         }
     }
     None
+}
+
+struct EnclosingClass<'tokens, 'source> {
+    index: usize,
+    definition: Type<'tokens, 'source>,
+    scope: Option<class::Scope<'tokens, 'source>>,
+}
+
+fn enclosing_class<'tokens, 'source>(
+    source: &'source str,
+    tokens: &'tokens [Token<'source>],
+    visible: &[usize],
+    offset: usize,
+) -> Option<EnclosingClass<'tokens, 'source>> {
+    visible.iter().find_map(|&index| {
+        let [keyword, tail @ ..] = &tokens[index..] else {
+            return None;
+        };
+        if keyword.text != "class" {
+            return None;
+        }
+        let named = tail.first().is_some_and(|name| {
+            identifier(name.text) && !matches!(name.text, "extends" | "implements")
+        });
+        let (parameters, definition) = generics::arguments(&tail[usize::from(named)..])?;
+        if !matches!(definition.first()?.text, "{" | "extends" | "implements") {
+            return None;
+        }
+        let class = class::declaration(definition)?;
+        if class.body.first()?.start > offset || class.body.last()?.start < offset {
+            return None;
+        }
+        Some(EnclosingClass {
+            index,
+            definition: Type::class_scope(parameters, definition),
+            scope: class::receiver_scope(source, class.body, offset),
+        })
+    })
+}
+
+fn this_binding<'tokens, 'source>(
+    source: &'source str,
+    tokens: &'tokens [Token<'source>],
+    receiver_index: usize,
+    visible: &[usize],
+) -> Option<(Binding<'tokens, 'source>, usize)> {
+    let class = enclosing_class(source, tokens, visible, tokens[receiver_index].start);
+    let inside = class.as_ref().map(|class| {
+        class
+            .scope
+            .as_ref()
+            .map_or(tokens[class.index].start, |scope| scope.area[0].start)
+    });
+    for &index in visible {
+        if inside.is_some_and(|start| tokens[index].start <= start) {
+            break;
+        }
+        if tokens[index].text == "{"
+            && let Some(parameters) = own_this_parameters(&tokens[..index])
+        {
+            let binding = parameter(parameters, "this").unwrap_or_else(|| Binding::plain(&[]));
+            return Some((binding, index));
+        }
+    }
+    let class = class?;
+    let scope = class.scope?;
+    if let Some(binding) = parameter(scope.parameters, "this") {
+        return Some((binding, class.index));
+    }
+    scope.instance.then_some((
+        Binding {
+            subject: Subject::Instance(class.index, class.definition),
+            selections: Vec::new(),
+            type_scope: Some(class.index),
+        },
+        class.index,
+    ))
+}
+
+fn destructuring_initializer<'tokens, 'source>(
+    source: &'source str,
+    tokens: &'tokens [Token<'source>],
+    declaration: usize,
+    tail: &'tokens [Token<'source>],
+    remaining: usize,
+) -> Option<Binding<'tokens, 'source>> {
+    let [equals, value, rest @ ..] = tail else {
+        return None;
+    };
+    if equals.text != "=" {
+        return None;
+    }
+    if value.text == "new" {
+        let [name, arguments @ ..] = rest else {
+            return None;
+        };
+        if !identifier(name.text) {
+            return None;
+        }
+        let (_, after_type) = generics::arguments(arguments)?;
+        let type_len = rest.len() - after_type.len();
+        let after_call = if after_type.first().is_some_and(|token| token.text == "(") {
+            type_len + after_group(after_type, "(", ")")?
+        } else {
+            type_len
+        };
+        return initializer_ends(source, rest[after_call - 1], rest.get(after_call)).then(|| {
+            let mut found = Binding::plain(&rest[..type_len]);
+            found.type_scope = Some(declaration);
+            found
+        });
+    }
+    if !identifier(value.text) || !initializer_ends(source, *value, rest.first()) {
+        return None;
+    }
+    let visible = visible_indices(&tokens[..declaration]);
+    let (mut found, original) = binding(
+        source,
+        tokens,
+        declaration,
+        &visible,
+        value.text,
+        remaining.checked_sub(1)?,
+    )?;
+    found.type_scope.get_or_insert(original);
+    Some(found)
+}
+
+fn initializer_ends(source: &str, previous: Token<'_>, next: Option<&Token<'_>>) -> bool {
+    next.is_none_or(|next| {
+        matches!(next.text, ";" | "," | "}")
+            || (!continues_expression(next.text)
+                && source[previous.start + previous.text.len()..next.start].contains(['\n', '\r']))
+    })
 }
 
 fn within_arrow_expression(source: &str, expression: &[Token<'_>]) -> bool {
@@ -395,7 +627,8 @@ fn within_arrow_expression(source: &str, expression: &[Token<'_>]) -> bool {
 
 fn ends_expression(token: &str) -> bool {
     matches!(token, ")" | "]" | "}")
-        || token.starts_with(|ch: char| ch.is_alphanumeric() || "_$\"'`".contains(ch))
+        || (token.starts_with(|ch: char| ch.is_alphanumeric() || "_$\"'`".contains(ch))
+            || identifier(token))
             && !matches!(
                 token,
                 "await"
@@ -455,6 +688,16 @@ fn parameters<'tokens, 'source>(
     {
         return Some(&header[end - 1..end]);
     }
+    let range = parameter_range(&header[..end])?;
+    let head = &header[..range.start - 1];
+    if (arrow && function_type_head(head)) || (!arrow && !function_keyword(head)) {
+        return None;
+    }
+    Some(&header[range])
+}
+
+fn parameter_range(header: &[Token<'_>]) -> Option<Range<usize>> {
+    let end = header.len();
     let mut index = end;
     let close = loop {
         index = index.checked_sub(1)?;
@@ -469,11 +712,57 @@ fn parameters<'tokens, 'source>(
         }
     };
     let open = before_group(&header[..=close], "(", ")")?;
-    let head = &header[..open];
-    if (arrow && function_type_head(head)) || (!arrow && !function_keyword(head)) {
-        return None;
+    Some(open + 1..close)
+}
+
+fn own_this_parameters<'tokens, 'source>(
+    header: &'tokens [Token<'source>],
+) -> Option<&'tokens [Token<'source>]> {
+    let range = parameter_range(header)?;
+    let head = &header[..range.start - 1];
+    (function_keyword(head) || object_method_head(head)).then(|| &header[range])
+}
+
+fn object_method_head(mut head: &[Token<'_>]) -> bool {
+    if head.last().is_some_and(|token| token.text == ">") {
+        let Some(open) = before_group(head, "<", ">") else {
+            return false;
+        };
+        head = &head[..open];
     }
-    Some(&header[open + 1..close])
+    let Some((name, prefix)) = head.split_last() else {
+        return false;
+    };
+    let mut prefix = match name.text {
+        "]" => {
+            let Some(open) = before_group(head, "[", "]") else {
+                return false;
+            };
+            &head[..open]
+        }
+        key if identifier(key) || key.starts_with(['"', '\'']) => prefix,
+        _ => return false,
+    };
+    while let Some((modifier, before)) = prefix.split_last() {
+        if !matches!(modifier.text, "get" | "set" | "async" | "*") {
+            break;
+        }
+        prefix = before;
+    }
+    let control = matches!(
+        name.text,
+        "if" | "while" | "for" | "switch" | "with" | "catch"
+    );
+    match prefix {
+        [.., comma] if comma.text == "," => true,
+        [before @ .., open] if open.text == "{" => {
+            !control
+                || before.last().is_some_and(|token| {
+                    matches!(token.text, "=" | "return" | "(" | "[" | ":" | "?" | ",")
+                })
+        }
+        _ => false,
+    }
 }
 
 fn function_type_head(mut head: &[Token<'_>]) -> bool {
@@ -511,12 +800,12 @@ fn parameter<'tokens, 'source>(
 ) -> Option<Binding<'tokens, 'source>> {
     parameter_groups(parameters).find_map(|item| {
         let name = item.iter().position(|token| token.text != ".")?;
-        if item[name].text == receiver {
+        if same_identifier(item[name].text, receiver) {
             Some(Binding::plain(
                 annotation(&item[name + 1..]).unwrap_or_default(),
             ))
         } else {
-            destructured_binding(item, receiver)
+            destructured_binding(item, receiver).map(|(binding, _)| binding)
         }
     })
 }
@@ -570,7 +859,7 @@ struct Token<'a> {
 
 fn receiver<'source>(
     tokens: &[Token<'source>],
-) -> Option<(&'source str, Vec<Selection<'source>>, usize)> {
+) -> Option<(Cow<'source, str>, Vec<Selection<'source>>, usize)> {
     let (last, preceding) = tokens.split_last()?;
     if !matches!(last.text, "." | "?.") {
         return None;
@@ -587,15 +876,14 @@ fn receiver<'source>(
             if end > 0 && tokens[end - 1].text == "?." {
                 end -= 1;
             }
-        } else if identifier(name) {
+        } else {
+            let name = string_keys::identifier(name)?;
             if start == 0 || !matches!(tokens[start - 1].text, "." | "?.") {
                 path.reverse();
                 return Some((name, path, start));
             }
-            path.push(Selection::Field(name));
+            path.push(Selection::Field(Key::Text(name)));
             end = start - 1;
-        } else {
-            return None;
         }
     }
     None
@@ -635,12 +923,13 @@ enum Resolved<'tokens, 'source> {
     Joined(Join, Vec<Resolved<'tokens, 'source>>),
     Fields(Type<'tokens, 'source>),
     Filtered(Box<Resolved<'tokens, 'source>>, mapped::Filter<'source>),
-    Mapped(mapped::Keys<'source>, Type<'tokens, 'source>),
+    Mapped(Vec<mapped::PropertyKey<'source>>, Type<'tokens, 'source>),
     Remapped(Vec<mapped::RenamedKey<'source>>, Type<'tokens, 'source>),
     Indexed(KeyDomain, Type<'tokens, 'source>),
     Primitive(KeyDomain),
-    KeySet(mapped::Keys<'source>),
+    KeySet(Vec<mapped::PropertyKey<'source>>),
     Class(usize, Type<'tokens, 'source>),
+    ClassRest(Vec<TypedMember<'tokens, 'source>>),
     Sequence(Sequence<'tokens, 'source>),
     Builtin(&'static [&'static str]),
     Unknown,
@@ -711,7 +1000,9 @@ fn resolve_type<'tokens, 'source>(
         if first.text == "{" {
             let after = after_group(annotation, "{", "}")?;
             let body = subject.with_tokens(&annotation[1..after - 1]);
-            if let Some(mapped) = mapped::declaration(&body) {
+            if let Some(mapped) = mapped::declaration(&body, |name| {
+                body.parameter(name).is_some() || named_type(tokens, visible, name).is_some()
+            }) {
                 return Some(
                     mapped::resolve_declaration(source, mapped, |ty| {
                         resolve_type(source, ty, tokens, visible, remaining, budget)
@@ -733,8 +1024,8 @@ fn resolve_type<'tokens, 'source>(
             let keys = mapped::shape_keys(source, base)?;
             return Some(Resolved::KeySet(keys));
         }
-        if let Some(key) = destructure::quoted_key(first.text) {
-            return Some(Resolved::KeySet(vec![Cow::Borrowed(key)]));
+        if let Some(key) = string_keys::literal(first.text) {
+            return Some(Resolved::KeySet(vec![mapped::PropertyKey::string(key)]));
         }
         let (arguments, suffix) = generics::arguments(rest)?;
         if composed(suffix.first()) {
@@ -750,32 +1041,21 @@ fn resolve_type<'tokens, 'source>(
             return Some(Resolved::Primitive(domain));
         }
         let builtin_name = match first.text {
-            literal if literal.starts_with(['"', '\'']) => "string",
-            literal if literal.starts_with(|ch: char| ch.is_ascii_digit()) => "number",
-            "true" | "false" => "boolean",
-            name => name,
+            literal if literal.starts_with(['"', '\'']) => Cow::Borrowed("string"),
+            literal if literal.starts_with(|ch: char| ch.is_ascii_digit()) => {
+                Cow::Borrowed("number")
+            }
+            "true" | "false" => Cow::Borrowed("boolean"),
+            name => string_keys::identifier(name).unwrap_or(Cow::Borrowed(name)),
         };
-        let builtin = instance_members(builtin_name, "");
+        let builtin = instance_members(&builtin_name, "");
         if !builtin.is_empty() {
             return Some(Resolved::Builtin(builtin));
         }
-        let named = visible.iter().find_map(|&index| {
-            let [kind, name, operator, ..] = &tokens[index..] else {
-                return None;
-            };
-            if name.text != first.text {
-                return None;
-            }
-            match (kind.text, operator.text) {
-                ("type", "=" | "<")
-                | ("interface", "{" | "<")
-                | ("class", "{" | "<" | "extends" | "implements") => Some((kind.text, index)),
-                _ => None,
-            }
-        });
+        let named = named_type(tokens, visible, first.text);
         let Some((kind, index)) = named else {
-            return mapped::supports(first.text).then(|| {
-                mapped::utility(first.text, subject.with_tokens(arguments), |ty| {
+            return mapped::supports(&builtin_name).then(|| {
+                mapped::utility(&builtin_name, subject.with_tokens(arguments), |ty| {
                     resolve_type(source, ty, tokens, visible, remaining, budget)
                 })
                 .unwrap_or(Resolved::Unknown)
@@ -809,9 +1089,31 @@ fn resolve_type<'tokens, 'source>(
     }
 }
 
+fn named_type<'source>(
+    tokens: &[Token<'source>],
+    visible: &[usize],
+    name: &str,
+) -> Option<(&'source str, usize)> {
+    visible.iter().find_map(|&index| {
+        let [kind, candidate, operator, ..] = &tokens[index..] else {
+            return None;
+        };
+        if !same_identifier(candidate.text, name) {
+            return None;
+        }
+        match (kind.text, operator.text) {
+            ("type", "=" | "<")
+            | ("interface", "{" | "<")
+            | ("class", "{" | "<" | "extends" | "implements") => Some((kind.text, index)),
+            _ => None,
+        }
+    })
+}
+
 struct TypedMember<'tokens, 'source> {
-    name: &'source str,
+    name: Key<'source>,
     annotation: Option<Type<'tokens, 'source>>,
+    spreadable: bool,
 }
 
 fn class_members<'tokens, 'source>(
@@ -828,12 +1130,13 @@ fn class_members<'tokens, 'source>(
         };
         members.extend(
             class::members(source, declaration.body)
-                .filter(|member| seen.insert(member.name) && member.public)
+                .filter(|member| seen.insert(member.name.clone()) && member.public)
                 .map(|member| TypedMember {
                     name: member.name,
                     annotation: member
                         .annotation
                         .map(|annotation| subject.with_tokens(annotation)),
+                    spreadable: member.spreadable,
                 }),
         );
         let Some(base) = declaration.base else {
@@ -860,7 +1163,7 @@ fn base_class(tokens: &[Token<'_>], declaration_index: usize, base: &str) -> Opt
         let [kind, name, operator, ..] = &tokens[index..declaration_index] else {
             continue;
         };
-        if name.text != base {
+        if !same_identifier(name.text, base) {
             continue;
         }
         match (kind.text, operator.text) {
@@ -879,19 +1182,39 @@ fn composed(next: Option<&Token<'_>>) -> bool {
 fn fields<'tokens, 'source>(
     source: &'source str,
     body: &'tokens [Token<'source>],
-) -> impl Iterator<Item = (&'source str, Option<&'tokens [Token<'source>]>)> {
+) -> impl Iterator<Item = (Key<'source>, KeyDomain, Option<&'tokens [Token<'source>]>)> {
     body_members(source, body).filter_map(|member| {
-        let name = destructure::field_name(member.first()?.text)?;
-        let operator = if member.get(1)?.text == "?" { 2 } else { 1 };
+        let (name, domain, end) = member_key(member)?;
+        let operator = end + usize::from(member.get(end)?.text == "?");
         match member.get(operator)?.text {
-            ":" => Some((name, member.get(operator + 1..))),
-            "(" => Some((name, None)),
+            ":" => Some((name, domain, member.get(operator + 1..))),
+            "(" => Some((name, domain, None)),
             _ => None,
         }
     })
 }
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+fn member_key<'source>(tokens: &[Token<'source>]) -> Option<(Key<'source>, KeyDomain, usize)> {
+    let token = tokens.first()?.text;
+    if token == "[" {
+        let [_, name, close, ..] = tokens else {
+            return None;
+        };
+        return (close.text == "]")
+            .then(|| string_keys::literal(name.text))
+            .flatten()
+            .map(|name| (name, KeyDomain::String, 3));
+    }
+    let name = destructure::field_name(token)?;
+    let domain = if destructure::decimal_key(token) {
+        KeyDomain::Number
+    } else {
+        KeyDomain::String
+    };
+    Some((name, domain, 1))
+}
+
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum KeyDomain {
     Number,
     String,
@@ -916,9 +1239,9 @@ impl KeyDomain {
     fn matches(self, selection: &Selection<'_>) -> bool {
         match selection {
             Selection::Index(_) | Selection::NumericKey(_) => true,
-            _ => selection
-                .property_name()
-                .is_some_and(|key| self == Self::String || numeric_keys::is_numeric_name(&key)),
+            _ => selection.property_name().is_some_and(|key| {
+                self == Self::String || key.as_str().is_some_and(numeric_keys::is_numeric_name)
+            }),
         }
     }
 }
@@ -974,13 +1297,10 @@ fn new_member(tokens: &[Token<'_>]) -> bool {
         }
         _ => tokens,
     };
-    match tokens {
-        [open, name, colon, ..] if open.text == "[" => identifier(name.text) && colon.text == ":",
-        [name, next, ..] => {
-            destructure::field_name(name.text).is_some() && matches!(next.text, ":" | "?" | "(")
-        }
-        _ => false,
-    }
+    index_signature(tokens).is_some()
+        || member_key(tokens)
+            .and_then(|(_, _, end)| tokens.get(end))
+            .is_some_and(|next| matches!(next.text, ":" | "?" | "("))
 }
 
 fn field_end(source: &str, field: &[Token<'_>]) -> usize {
@@ -1028,5 +1348,13 @@ fn after_group(tokens: &[Token<'_>], open: &str, close: &str) -> Option<usize> {
 }
 
 fn identifier(name: &str) -> bool {
-    name.starts_with(|ch: char| ch.is_alphabetic() || matches!(ch, '_' | '$'))
+    string_keys::identifier(name).is_some()
+}
+
+fn same_identifier(left: &str, right: &str) -> bool {
+    left == right
+        || (left.contains('\\') || right.contains('\\'))
+            && string_keys::identifier(left)
+                .zip(string_keys::identifier(right))
+                .is_some_and(|(left, right)| left == right)
 }

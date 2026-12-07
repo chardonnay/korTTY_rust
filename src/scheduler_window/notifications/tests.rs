@@ -152,7 +152,13 @@ fn outcome_edits_accumulate_and_ignore_inactive_or_replaced_drafts() {
     assert!(!view.draft.desktop_notices.blocked);
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Desktop, false));
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Failed, false));
-    assert!(view.draft.desktop_notices.failed);
+    assert!(!view.draft.desktop_notices.failed);
+    assert!(view.draft.desktop_notices.warning(false).is_some());
+    let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Success, false));
+    assert_eq!(
+        view.draft.desktop_notices.warning(false),
+        Some("No trigger is selected, so this job never notifies.")
+    );
     scheduler.update_view(&mut view, Message::New);
     scheduler.update_view(&mut view, Message::Page(Page::Job));
     let _ = scheduler.edit_notifications(&mut view, &stamp, Edit::Setting(Field::Success, true));
@@ -219,7 +225,7 @@ fn webhook_edits_keep_their_destination_and_respect_current_vault_options() {
 }
 
 #[test]
-fn outcome_checkbox_and_webhook_picker_accept_ordinary_keys() {
+fn outcome_and_webhook_checkboxes_accept_ordinary_keys() {
     use crate::settings_search::test_input;
     use iced::keyboard::{Key, key::Named};
     use iced::{Font, Renderer, Size};
@@ -230,6 +236,10 @@ fn outcome_checkbox_and_webhook_picker_accept_ordinary_keys() {
     scheduler.set_webhook_choices(vec![destination("Fixture destination", "a")]);
     let mut view = scheduler.new_view();
     scheduler.update_view(&mut view, Message::Page(Page::Job));
+    scheduler.update_view(
+        &mut view,
+        Message::ToggleJobSection(super::super::JobSection::Notifications),
+    );
     let renderer = &mut Renderer::new(Font::DEFAULT, 13.0.into());
     let mut ui = UserInterface::build(
         view.view(&scheduler, true, true, None, false, Vec::new()),
@@ -250,15 +260,14 @@ fn outcome_checkbox_and_webhook_picker_accept_ordinary_keys() {
             Edit::Setting(Field::Success, true)
         )]
     ));
+    let id = "a".repeat(32);
     test_input::apply(
         &mut ui,
         renderer,
-        view.focus_notification_control(Control::Add),
+        view.focus_notification_control(Control::Target(&id)),
     );
-    assert!(test_input::press(&mut ui, renderer, Key::Named(Named::Space), None).is_empty());
-    assert!(test_input::press(&mut ui, renderer, Key::Named(Named::ArrowDown), None).is_empty());
-    let added = test_input::press(&mut ui, renderer, Key::Named(Named::Enter), None);
+    let added = test_input::press(&mut ui, renderer, Key::Named(Named::Space), None);
     assert!(
-        matches!(added.as_slice(), [Message::Notification(_, Edit::Add(id))] if id == &"a".repeat(32))
+        matches!(added.as_slice(), [Message::Notification(_, Edit::Add(selected))] if selected == &id)
     );
 }

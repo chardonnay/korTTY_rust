@@ -1,4 +1,4 @@
-use iced::widget::{self, column, container, row, rule, text, text_input};
+use iced::widget::{column, container, row, rule, text, text_input};
 use iced::{Alignment, Element, Length, Padding, font};
 
 use crate::connection_window::color_picker;
@@ -14,10 +14,6 @@ const LABEL_WIDTH: f32 = 97.0;
 const FIELD_WIDTH: f32 = 360.0;
 const COLUMN_GAP: f32 = 10.0;
 const FORM_WIDTH: f32 = LABEL_WIDTH + COLUMN_GAP + FIELD_WIDTH;
-
-pub(super) fn watermark_color_id() -> widget::Id {
-    widget::Id::new("settings-export-watermark-color")
-}
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -104,8 +100,15 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         true,
         Some(13),
     );
+    let text_target = |group, field| {
+        if dialog.revealed == Some(group) {
+            group
+        } else {
+            field
+        }
+    };
     let watermark_text = dialog.reveal_input(
-        Setting::ExportWatermark,
+        text_target(Setting::ExportWatermark, Setting::ExportWatermarkText),
         preferences.watermark_enabled,
         text_input(DEFAULT_WATERMARK, &preferences.watermark_text)
             .size(13)
@@ -116,21 +119,24 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
                     .then_some(move |text| send(Edit::WatermarkText(text))),
             ),
     );
-    let watermark_color = text_input(
-        "#RRGGBB",
-        dialog.export.color_input.as_deref().unwrap_or(&color_value),
-    )
-    .id(watermark_color_id())
-    .size(13)
-    .style(dialog_design::form_input)
-    .on_input_maybe(
-        preferences
-            .watermark_enabled
-            .then_some(move |text| send(Edit::WatermarkColor(text))),
-    )
-    .width(120);
+    let watermark_color = dialog.reveal_input(
+        Setting::ExportWatermarkColor,
+        preferences.watermark_enabled,
+        text_input(
+            "#RRGGBB",
+            dialog.export.color_input.as_deref().unwrap_or(&color_value),
+        )
+        .size(13)
+        .style(dialog_design::form_input)
+        .on_input_maybe(
+            preferences
+                .watermark_enabled
+                .then_some(move |text| send(Edit::WatermarkColor(text))),
+        )
+        .width(120),
+    );
     let footer_text = dialog.reveal_input(
-        Setting::ExportFooter,
+        text_target(Setting::ExportFooter, Setting::ExportFooterText),
         preferences.footer_enabled,
         text_input(DEFAULT_FOOTER, &preferences.footer_text)
             .size(13)
@@ -154,14 +160,14 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         container(text("Applies to supported session journal and snippet analysis exports.").size(12).style(text::secondary)).max_width(560),
         form_group(dialog, Setting::ExportWatermark, column![
             watermark_toggle,
-            field("Watermark text", preferences.watermark_enabled, watermark_text),
-            field("Watermark colour", preferences.watermark_enabled, row![palette, watermark_color].spacing(8).align_y(Alignment::Center)),
+            form_group(dialog, Setting::ExportWatermarkText, field(Setting::ExportWatermarkText.label(), preferences.watermark_enabled, watermark_text)),
+            form_group(dialog, Setting::ExportWatermarkColor, field(Setting::ExportWatermarkColor.label(), preferences.watermark_enabled, row![palette, watermark_color].spacing(8).align_y(Alignment::Center))),
             field_help("Shown faintly on PDF pages and HTML snippet analysis reports. Leave the text empty for the built-in watermark."),
         ].spacing(10)),
         container(rule::horizontal(1)).max_width(FORM_WIDTH),
         form_group(dialog, Setting::ExportFooter, column![
             footer_toggle,
-            field("Footer text", preferences.footer_enabled, footer_text),
+            form_group(dialog, Setting::ExportFooterText, field(Setting::ExportFooterText.label(), preferences.footer_enabled, footer_text)),
             field_help("Shown in PDF, HTML and Markdown. Leave the text empty for the built-in footer and repository link."),
         ].spacing(10)),
         container(rule::horizontal(1)).max_width(FORM_WIDTH),
@@ -343,7 +349,7 @@ mod tests {
         let _ = workspace.save_settings_to(id, |_| panic!("invalid color reached persistence"));
         assert_eq!(
             workspace.settings.0.as_ref().unwrap().revealed,
-            Some(Setting::ExportWatermark)
+            Some(Setting::ExportWatermarkColor)
         );
         let _ = workspace.update_settings(Message::Cancel(id));
         assert_eq!(fs::read(&path).unwrap(), original);

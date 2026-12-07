@@ -1,6 +1,10 @@
 //! Public instance members for same-document class declarations.
 
-use super::{Token, after_group, annotation, identifier, parameter_groups, skip_group};
+use super::{
+    Token, after_group, annotation, identifier, member_key, parameter_groups, skip_group,
+    string_keys,
+};
+use string_keys::Key;
 
 pub(super) struct Declaration<'tokens, 'source> {
     pub(super) body: &'tokens [Token<'source>],
@@ -15,11 +19,10 @@ pub(super) fn declaration<'tokens, 'source>(
     while let Some(token) = header.get(index) {
         match token.text {
             "{" => {
-                let end = after_group(&header[index..], "{", "}")?;
-                return Some(Declaration {
-                    body: &header[index + 1..index + end - 1],
-                    base,
-                });
+                let building = &header[index + 1..];
+                let body = after_group(&header[index..], "{", "}")
+                    .map_or(building, |end| &building[..end - 2]);
+                return Some(Declaration { body, base });
             }
             ";" | "=" => return None,
             "<" => index += after_group(&header[index..], "<", ">")?,
@@ -44,21 +47,57 @@ pub(super) fn declaration<'tokens, 'source>(
 }
 
 pub(super) struct Member<'tokens, 'source> {
-    pub(super) name: &'source str,
+    pub(super) name: Key<'source>,
     pub(super) annotation: Option<&'tokens [Token<'source>]>,
     pub(super) public: bool,
+    pub(super) spreadable: bool,
+}
+
+pub(super) struct Scope<'tokens, 'source> {
+    pub(super) area: &'tokens [Token<'source>],
+    pub(super) parameters: &'tokens [Token<'source>],
+    pub(super) instance: bool,
+}
+
+struct Entry<'tokens, 'source> {
+    member: Option<Member<'tokens, 'source>>,
+    constructor_parameters: &'tokens [Token<'source>],
+    scope: Option<Scope<'tokens, 'source>>,
 }
 
 pub(super) fn members<'tokens, 'source>(
     source: &'source str,
-    mut body: &'tokens [Token<'source>],
+    body: &'tokens [Token<'source>],
 ) -> impl Iterator<Item = Member<'tokens, 'source>> {
-    let mut properties = parameter_groups(&[]);
+    entries(source, body).flat_map(|entry| {
+        parameter_groups(entry.constructor_parameters)
+            .filter_map(parameter_property)
+            .chain(entry.member)
+    })
+}
+
+pub(super) fn receiver_scope<'tokens, 'source>(
+    source: &'source str,
+    body: &'tokens [Token<'source>],
+    offset: usize,
+) -> Option<Scope<'tokens, 'source>> {
+    entries(source, body)
+        .filter_map(|entry| entry.scope)
+        .find(|scope| {
+            scope
+                .area
+                .first()
+                .is_some_and(|first| first.start <= offset)
+                && scope.area.last().is_some_and(|last| offset <= last.start)
+        })
+}
+
+fn entries<'tokens, 'source>(
+    source: &'source str,
+    mut body: &'tokens [Token<'source>],
+) -> impl Iterator<Item = Entry<'tokens, 'source>> {
     std::iter::from_fn(move || {
         loop {
-            if let Some(property) = properties.find_map(parameter_property) {
-                return Some(property);
-            }
             let first = body.first()?;
             if matches!(first.text, ";" | ",") {
                 body = &body[1..];
@@ -67,25 +106,34 @@ pub(super) fn members<'tokens, 'source>(
             let mut public = true;
             let mut instance = true;
             let mut getter = false;
+            let mut spreadable = true;
             while let [modifier, next, ..] = body
                 && member_modifier(modifier.text)
-                && (identifier(next.text) || matches!(next.text, "#" | "{"))
+                && (identifier(next.text)
+                    || next.text.starts_with(['"', '\''])
+                    || matches!(next.text, "#" | "{" | "["))
             {
                 public &= !matches!(modifier.text, "private" | "protected");
                 instance &= modifier.text != "static";
                 getter |= modifier.text == "get";
+                spreadable &= modifier.text != "accessor";
                 body = &body[1..];
             }
-            if body.first()?.text == "#" {
-                instance = false;
+            let private_name = body.first()?.text == "#";
+            if private_name {
                 body = &body[1..];
             }
-            let name = body.first()?.text;
-            if !identifier(name) {
-                body = &body[skip_group(body)?..];
-                continue;
-            }
-            let mut operator = 1;
+            let (name, name_end) = match member_key(body) {
+                Some((name, _, end)) => (Some(name), end),
+                None if body.first()?.text == "[" => (None, after_group(body, "[", "]")?),
+                None => {
+                    body = &body[skip_group(body)?..];
+                    continue;
+                }
+            };
+            let constructor =
+                body[0].text != "[" && name.as_ref().and_then(Key::as_str) == Some("constructor");
+            let mut operator = name_end;
             if body
                 .get(operator)
                 .is_some_and(|token| matches!(token.text, "?" | "!"))
@@ -95,32 +143,52 @@ pub(super) fn members<'tokens, 'source>(
             if body.get(operator).is_some_and(|token| token.text == "<") {
                 operator += after_group(&body[operator..], "<", ">").unwrap_or(0);
             }
-            let (end, annotation) = if body.get(operator).is_some_and(|token| token.text == "(") {
-                let after = operator + after_group(&body[operator..], "(", ")")?;
-                if name == "constructor"
-                    && instance
-                    && body.get(after).is_some_and(|token| token.text == "{")
-                {
-                    properties = parameter_groups(&body[operator + 1..after - 1]);
-                }
-                let (length, return_type) = method_tail(source, &body[after..]);
-                (after + length, getter.then_some(return_type).flatten())
-            } else {
-                let end = member_end(source, body, 1, false);
-                let annotation = body
-                    .get(operator)
-                    .filter(|token| token.text == ":")
-                    .and_then(|_| body.get(operator + 1..end));
-                (end, annotation)
-            };
+            let mut constructor_parameters = &[][..];
+            let (end, annotation, scope) =
+                if body.get(operator).is_some_and(|token| token.text == "(") {
+                    spreadable = false;
+                    let after = operator + after_group(&body[operator..], "(", ")")?;
+                    let parameters = &body[operator + 1..after - 1];
+                    let method = method_tail(source, &body[after..]);
+                    if constructor && instance && method.area.is_some() {
+                        constructor_parameters = parameters;
+                    }
+                    let scope = method.area.map(|area| Scope {
+                        area,
+                        parameters,
+                        instance,
+                    });
+                    (
+                        after + method.length,
+                        getter.then_some(method.annotation).flatten(),
+                        scope,
+                    )
+                } else {
+                    let end = member_end(source, body, name_end, false);
+                    let annotation = body
+                        .get(operator)
+                        .filter(|token| token.text == ":")
+                        .and_then(|_| body.get(operator + 1..end));
+                    let scope = initializer(&body[operator.min(end)..end]).map(|area| Scope {
+                        area,
+                        parameters: &[],
+                        instance,
+                    });
+                    (end, annotation, scope)
+                };
             body = &body[end..];
-            if instance && name != "constructor" {
-                return Some(Member {
-                    name,
-                    annotation,
-                    public,
-                });
-            }
+            return Some(Entry {
+                member: name
+                    .filter(|_| instance && !constructor && !private_name)
+                    .map(|name| Member {
+                        name,
+                        annotation,
+                        public,
+                        spreadable,
+                    }),
+                constructor_parameters,
+                scope,
+            });
         }
     })
 }
@@ -144,21 +212,45 @@ fn parameter_property<'tokens, 'source>(
     let [name, rest @ ..] = tokens else {
         return None;
     };
-    if !property || !identifier(name.text) {
+    if !property {
         return None;
     }
     Some(Member {
-        name: name.text,
+        name: Key::Text(string_keys::identifier(name.text)?),
         annotation: annotation(rest),
         public,
+        spreadable: true,
     })
+}
+
+fn initializer<'tokens, 'source>(
+    mut member: &'tokens [Token<'source>],
+) -> Option<&'tokens [Token<'source>]> {
+    while let Some(token) = member.first() {
+        if token.text == "=" {
+            return Some(member);
+        }
+        let length = if token.text == "<" {
+            after_group(member, "<", ">").unwrap_or(1)
+        } else {
+            skip_group(member)?
+        };
+        member = &member[length..];
+    }
+    None
+}
+
+struct MethodTail<'tokens, 'source> {
+    length: usize,
+    annotation: Option<&'tokens [Token<'source>]>,
+    area: Option<&'tokens [Token<'source>]>,
 }
 
 fn method_tail<'tokens, 'source>(
     source: &str,
     tail: &'tokens [Token<'source>],
-) -> (usize, Option<&'tokens [Token<'source>]>) {
-    let (mut end, annotation) = if tail.first().is_some_and(|token| token.text == ":") {
+) -> MethodTail<'tokens, 'source> {
+    let (end, annotation) = if tail.first().is_some_and(|token| token.text == ":") {
         let first_type = if tail.get(1).is_some_and(|token| token.text == "{") {
             1 + after_group(&tail[1..], "{", "}").unwrap_or(tail.len() - 1)
         } else {
@@ -169,10 +261,15 @@ fn method_tail<'tokens, 'source>(
     } else {
         (0, None)
     };
-    if tail.get(end).is_some_and(|token| token.text == "{") {
-        end += after_group(&tail[end..], "{", "}").unwrap_or(tail.len() - end);
+    let area = tail.get(end).filter(|token| token.text == "{").map(|_| {
+        let body = &tail[end..];
+        &body[..after_group(body, "{", "}").unwrap_or(body.len())]
+    });
+    MethodTail {
+        length: end + area.map_or(0, <[_]>::len),
+        annotation,
+        area,
     }
-    (end, annotation)
 }
 
 fn member_end(source: &str, tokens: &[Token<'_>], mut index: usize, method: bool) -> usize {
@@ -181,10 +278,18 @@ fn member_end(source: &str, tokens: &[Token<'_>], mut index: usize, method: bool
             break;
         }
         let previous = &tokens[index - 1];
-        if (identifier(token.text) || token.text == "#")
+        let computed_member = token.text == "["
+            && member_key(&tokens[index..])
+                .and_then(|(_, _, end)| tokens.get(index + end))
+                .is_some_and(|next| matches!(next.text, ":" | "?" | "!" | "=" | "("));
+        if (identifier(token.text)
+            || token.text.starts_with(['"', '\''])
+            || token.text == "#"
+            || computed_member)
             && !matches!(previous.text, ":" | "=" | "." | "?" | "|" | "&")
             && source[previous.start + previous.text.len()..token.start].contains('\n')
             && (token.text == "#"
+                || computed_member
                 || member_modifier(token.text)
                 || tokens.get(index + 1).is_none_or(|next| {
                     matches!(next.text, ":" | "?" | "!" | "=" | "(" | ";" | "<")

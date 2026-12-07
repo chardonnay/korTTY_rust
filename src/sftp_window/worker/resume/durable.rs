@@ -78,6 +78,7 @@ pub(in crate::sftp_window::worker) fn find(control: &Control) -> Result<Reply> {
                     offer: Some(offer),
                     note: "Recovered a verified partial download. Review it before resuming."
                         .into(),
+                    discarded_stages: Vec::new(),
                 });
             }
             Err(_) => skipped += 1,
@@ -88,7 +89,11 @@ pub(in crate::sftp_window::worker) fn find(control: &Control) -> Result<Reply> {
     } else {
         format!("No resumable download found. {skipped} saved transfer(s) could not be verified.")
     };
-    Ok(Reply::InterruptedDownload { offer: None, note })
+    Ok(Reply::InterruptedDownload {
+        offer: None,
+        note,
+        discarded_stages: Vec::new(),
+    })
 }
 
 pub(in crate::sftp_window::worker) fn find_transfer(
@@ -105,11 +110,17 @@ pub(in crate::sftp_window::worker) fn find_transfer(
             "Saved transfers are unavailable in this window",
         )
     })?;
-    let uploads = super::upload::find(client, control, &snapshot)?;
-    if let Some(offer) = uploads.offer {
+    let super::upload::Found {
+        offer,
+        completed,
+        discarded_stages,
+        skipped,
+    } = super::upload::find(client, control, &snapshot)?;
+    if let Some(offer) = offer {
         return Ok(Reply::InterruptedDownload {
             offer: Some(offer),
             note: "Recovered a verified partial upload. Review it before resuming.".into(),
+            discarded_stages,
         });
     }
     let host_key = snapshot.1.host_key.to_openssh()?;
@@ -126,15 +137,17 @@ pub(in crate::sftp_window::worker) fn find_transfer(
             note: format!(
                 "{replacements} saved replacement upload(s). Confirm a fresh synchronization review of the same files to resume."
             ),
+            discarded_stages,
         });
     }
-    if uploads.completed != 0 || uploads.discarded != 0 || uploads.skipped != 0 {
+    if completed != 0 || !discarded_stages.is_empty() || skipped != 0 {
+        let discarded = discarded_stages.len();
         return Ok(Reply::InterruptedDownload {
             offer: None,
             note: format!(
-                "Saved uploads checked · {} already published · {} discarded · {} could not be verified.",
-                uploads.completed, uploads.discarded, uploads.skipped
+                "Saved uploads checked · {completed} already published · {discarded} discarded · {skipped} could not be verified."
             ),
+            discarded_stages,
         });
     }
     Ok(download)

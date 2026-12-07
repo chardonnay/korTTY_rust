@@ -1,0 +1,10 @@
+2;initial	initial
+02;padded title;other argument	padded title
++01;signed icon	signed icon
+-0;signed zero	signed zero
+ 2;leading whitespace	signed zero
+2 ;trailing whitespace	signed zero
+--2;invalid number	signed zero
+2147483648;out of range	signed zero
+2	signed zero
+00000000000000000000000002;many zeroes	many zeroes

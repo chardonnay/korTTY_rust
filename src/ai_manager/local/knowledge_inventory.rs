@@ -25,11 +25,65 @@ use crate::ai_manager::profiles::picker::DismissOnEscape as _;
 use crate::ai_manager::search::{InventoryAction, KnowledgeSetting, Reveal, Setting};
 use crate::workspace::dialog_design;
 
+pub(super) const PAGE_SCROLLBAR_WIDTH: f32 = 10.0;
+pub(super) const PAGE_SCROLLBAR_SPACING: f32 = 6.0;
+const ROW_PADDING: f32 = 8.0;
+const CELL_PADDING: f32 = 4.0;
+const DIVIDER_WIDTH: f32 = 1.0;
+const SOURCE_HEADERS: [&str; 7] = [
+    "Path",
+    "Type",
+    "Synchronization",
+    "Status",
+    "Files / chunks",
+    "Skipped / failed",
+    "Last indexed",
+];
+
 pub(super) fn body_heights(viewport_height: f32) -> (f32, f32) {
     // Reserve room for the introduction, table headings and action rows.
     let available = (viewport_height - 220.0).max(162.0);
     let sources = (available / 2.0).max(108.0);
     (available - sources, sources)
+}
+
+fn source_column_widths(viewport_width: f32) -> [u16; 7] {
+    // At the Java dialog's compact width, Path occupies a larger share of
+    // the table. The other columns share more of the extra room as it grows.
+    const COMPACT: [f32; 7] = [280.0, 55.0, 83.0, 62.0, 81.0, 83.0, 77.0];
+    const STANDARD: [f32; 7] = [333.0, 63.0, 123.0, 90.0, 109.0, 119.0, 105.0];
+    let standard_share = ((viewport_width - 728.0) / 220.0).clamp(0.0, 1.0);
+    std::array::from_fn(|index| {
+        (COMPACT[index] + (STANDARD[index] - COMPACT[index]) * standard_share).round() as u16
+    })
+}
+
+fn source_table_columns(viewport_width: f32) -> ([u16; 7], Option<f32>) {
+    let weights = source_column_widths(viewport_width);
+    if iced_tiny_skia::font_scale::current() <= 1.0 {
+        return (weights, None);
+    }
+
+    let borders = 2.0 * ROW_PADDING + (SOURCE_HEADERS.len() - 1) as f32 * DIVIDER_WIDTH;
+    let available =
+        (viewport_width - PAGE_SCROLLBAR_WIDTH - PAGE_SCROLLBAR_SPACING - borders).max(0.0);
+    let total = weights.iter().copied().map(f32::from).sum::<f32>();
+    let proportions = weights.map(|weight| available * f32::from(weight) / total);
+    let font = dialog_design::ui_font(iced::font::Weight::Bold);
+    let minimums =
+        SOURCE_HEADERS.map(|label| dialog_design::label_width(label, font) + 2.0 * CELL_PADDING);
+    if minimums
+        .iter()
+        .zip(proportions)
+        .all(|(&minimum, width)| minimum <= width.floor())
+    {
+        return (weights, None);
+    }
+
+    // Keep the original Path width while making room for the enlarged headings.
+    let widths = std::array::from_fn(|index| proportions[index].max(minimums[index]).ceil() as u16);
+    let width = widths.iter().copied().map(f32::from).sum::<f32>() + borders;
+    (widths, Some(width))
 }
 
 type SourceRows = BTreeMap<SourceKey, SourceResult>;
@@ -544,6 +598,7 @@ impl Dialog {
         state: &'a State,
         selected: Option<(usize, &'a Store)>,
         height: f32,
+        viewport_width: f32,
         editable: bool,
     ) -> Element<'a, Message> {
         let visible = selected.map_or_else(Vec::new, |(_, store)| store.source_keys().collect());
@@ -556,7 +611,7 @@ impl Dialog {
                     .first()
                     .and_then(|key| knowledge_navigation::advanced_action(index, store, key))
             });
-        let widths = [30, 6, 12, 11, 11, 12, 13];
+        let (widths, expanded_width) = source_table_columns(viewport_width);
         let rows = selected.into_iter().flat_map(|(store_index, store)| {
             let results = self.source_results.rows(state, store);
             let automatic = self
@@ -714,31 +769,31 @@ impl Dialog {
             "No sources in this store"
         };
         let table = inventory_with_header(
-            cells(
-                [
-                    "Path",
-                    "Type",
-                    "Synchronization",
-                    "Status",
-                    "Files / chunks",
-                    "Skipped / failed",
-                    "Last indexed",
-                ]
-                .map(str::to_owned),
-                widths,
-                true,
-            ),
+            cells(SOURCE_HEADERS.map(str::to_owned), widths, true),
             rows,
             placeholder,
             height,
             Some(knowledge_navigation::source_list_id()),
         );
+        let table = if let Some(width) = expanded_width {
+            scrollable(container(table).width(width))
+                .id(knowledge_navigation::source_columns_id())
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new(),
+                ))
+                .spacing(2)
+                .width(Length::Fill)
+                .into()
+        } else {
+            table
+        };
         knowledge_navigation::sources(
             table,
             selected.map(|(index, _)| index),
             visible,
             current,
             advanced,
+            expanded_width.is_some(),
             editable,
         )
     }
@@ -1134,13 +1189,10 @@ fn inventory_cells<'a, const N: usize>(
     header: bool,
     actions: [Option<Message>; N],
 ) -> Element<'a, Message> {
-    let font = Font {
-        weight: if header {
-            iced::font::Weight::Bold
-        } else {
-            iced::font::Weight::Normal
-        },
-        ..Font::DEFAULT
+    let font = if header {
+        dialog_design::ui_font(iced::font::Weight::Bold)
+    } else {
+        Font::DEFAULT
     };
     let alignment = if header {
         Alignment::Center
@@ -1152,7 +1204,7 @@ fn inventory_cells<'a, const N: usize>(
         values.into_iter().zip(widths).zip(actions).enumerate()
     {
         if column != 0 {
-            cells = cells.push(container(rule::vertical(1)).height(18));
+            cells = cells.push(container(rule::vertical(DIVIDER_WIDTH)).height(18));
         }
         let label = container(
             text(value.clone())
@@ -1162,7 +1214,7 @@ fn inventory_cells<'a, const N: usize>(
         )
         .width(Length::Fill)
         .align_x(alignment)
-        .padding([0, 4])
+        .padding([0.0, CELL_PADDING])
         .clip(true);
         let label: Element<'_, Message> = if let Some(action) = action {
             dialog_design::keyboard_table::action_with_id(
@@ -1207,7 +1259,7 @@ pub(super) fn inventory_row<'a, const N: usize>(
     action: Option<Message>,
 ) -> Element<'a, Message> {
     button(cells(values, widths, false))
-        .padding([5, 8])
+        .padding([5.0, ROW_PADDING])
         .width(Length::Fill)
         .style(move |theme, state| {
             let mut style = button::text(theme, state);
@@ -1276,7 +1328,7 @@ fn inventory_with_header<'a>(
     };
     column![
         container(header)
-            .padding([5, 8])
+            .padding([5.0, ROW_PADDING])
             .style(dialog_design::header),
         rule::horizontal(1),
         container(body)
@@ -1286,4 +1338,32 @@ fn inventory_with_header<'a>(
     ]
     .width(Length::Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced_tiny_skia::font_scale;
+
+    #[test]
+    fn enlarged_source_headings_fit_without_shrinking_the_path_column() {
+        let viewport = 736.0;
+        let (normal, expanded) = source_table_columns(viewport);
+        assert_eq!(normal, source_column_widths(viewport));
+        assert_eq!(expanded, None);
+
+        font_scale::with(1.6, || {
+            let (widths, expanded) = source_table_columns(viewport);
+            assert!(expanded.unwrap() > viewport);
+            let font = dialog_design::ui_font(iced::font::Weight::Bold);
+            for (label, width) in SOURCE_HEADERS.into_iter().zip(widths) {
+                assert!(
+                    f32::from(width)
+                        >= dialog_design::label_width(label, font) + 2.0 * CELL_PADDING
+                );
+            }
+            assert!(widths[0] >= 270);
+            assert_eq!(source_table_columns(1_800.0).1, None);
+        });
+    }
 }

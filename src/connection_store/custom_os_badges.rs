@@ -264,6 +264,37 @@ impl Catalog {
         Ok(())
     }
 
+    pub(crate) fn restore_image(&mut self, reference: &str, source: &Path) -> io::Result<()> {
+        let index = self.entry_index(reference)?;
+        let png = raster::load(source)?;
+        let (directory, _lock, records) = self.edit(false)?;
+        let record = &records[index];
+        let filename = record.filename();
+        match directory.open_private_file(&filename) {
+            Ok(file) => {
+                match read_bounded(file, MAX_STORED_PNG_BYTES) {
+                    Ok(bytes) => {
+                        if raster::validate_stored(bytes).is_ok() {
+                            return Err(invalid("The custom OS symbol already has an image."));
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+                    Err(error) => return Err(error),
+                }
+                directory.replace_file(&filename, &png)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                directory.publish_copy(&filename, &png)?;
+            }
+            Err(error) => return Err(error),
+        }
+        Arc::make_mut(&mut self.entries)[index] = CustomBadge::new(record.clone(), Some(png));
+        if let Err(error) = directory.sync() {
+            eprintln!("kortty: could not sync the OS symbol image: {error}");
+        }
+        Ok(())
+    }
+
     pub(crate) fn remove(&mut self, reference: &str) -> io::Result<()> {
         let index = self.entry_index(reference)?;
         let (directory, _lock, mut records) = self.edit(false)?;

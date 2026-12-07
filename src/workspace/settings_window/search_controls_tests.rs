@@ -221,6 +221,85 @@ fn searched_selectors_open_and_commit_the_corresponding_setting() {
 }
 
 #[test]
+fn terminal_color_search_controls_support_keyboard_changes_in_the_draft() {
+    let (mut workspace, id) = workspace();
+    let previous_profile = workspace.window_settings.themes.selected();
+    let previous_blink = workspace.window_settings.terminal_appearance().cursor_blink;
+    let previous_sgr = workspace.window_settings.colors.sgr_enabled;
+
+    for (query, setting) in [
+        ("color profile", Setting::TerminalColorProfile),
+        ("cursor blinks", Setting::TerminalCursorBlink),
+        ("enable terminal colors", Setting::TerminalSgrColors),
+    ] {
+        let _ = workspace.update_settings(Message::Search(id, query.into()));
+        let dialog = workspace.settings.0.as_ref().unwrap();
+        assert_eq!(
+            dialog
+                .search_results(false, &workspace.clipboard.policy)
+                .next(),
+            Some(SearchTarget::Setting(setting))
+        );
+    }
+
+    let messages = activate(
+        &mut workspace,
+        id,
+        Setting::TerminalCursorBlink,
+        &[Named::Space],
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Desktop::Settings(Message::Color(target, color_settings::Edit::CursorBlink(blink)))]
+            if *target == id && *blink != previous_blink
+    ));
+    let _ = workspace.update(messages.into_iter().next().unwrap());
+
+    let messages = activate(
+        &mut workspace,
+        id,
+        Setting::TerminalColorProfile,
+        &[Named::Space, Named::Home, Named::ArrowDown, Named::Enter],
+    );
+    let [Desktop::Settings(Message::Color(target, color_settings::Edit::Profile(profile)))] =
+        messages.as_slice()
+    else {
+        panic!("expected a color profile, got {messages:?}");
+    };
+    assert_eq!(*target, id);
+    assert!(profile.is_some());
+    let profile = *profile;
+    let _ = workspace.update(messages.into_iter().next().unwrap());
+
+    let messages = activate(
+        &mut workspace,
+        id,
+        Setting::TerminalSgrColors,
+        &[Named::Space],
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Desktop::Settings(Message::Color(target, color_settings::Edit::EnableSgr(enabled)))]
+            if *target == id && *enabled != previous_sgr
+    ));
+    let _ = workspace.update(messages.into_iter().next().unwrap());
+
+    let draft = &workspace.settings.0.as_ref().unwrap().draft.preferences;
+    assert_eq!(draft.themes.selected(), profile);
+    assert_eq!(draft.terminal_appearance().cursor_blink, !previous_blink);
+    assert_eq!(draft.colors.sgr_enabled, !previous_sgr);
+    assert_eq!(
+        workspace.window_settings.themes.selected(),
+        previous_profile
+    );
+    assert_eq!(
+        workspace.window_settings.terminal_appearance().cursor_blink,
+        previous_blink
+    );
+    assert_eq!(workspace.window_settings.colors.sgr_enabled, previous_sgr);
+}
+
+#[test]
 fn searched_notification_durations_accept_up_and_down_on_the_input() {
     for (setting, start) in [
         (Setting::CommandNotificationSeconds, 30_u16),

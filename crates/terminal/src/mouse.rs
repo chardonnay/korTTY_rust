@@ -78,6 +78,32 @@ enum Format {
     Pixels,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SavedMouseModes {
+    x10: Tracking,
+    tracking: Tracking,
+}
+
+impl SavedMouseModes {
+    pub(crate) fn apply(&mut self, mouse: &mut MouseState, mode: u16, save: bool) {
+        if let Some(tracking) = tracking_mode(mode) {
+            let slot = if tracking == Tracking::X10 {
+                &mut self.x10
+            } else {
+                &mut self.tracking
+            };
+            if save {
+                *slot = mouse.tracking;
+            } else {
+                mouse.tracking = *slot;
+            }
+        } else if !save && format_mode(mode).is_some() {
+            // XTerm 411 restores the default coordinate format for these mode requests.
+            mouse.format = Format::Classic;
+        }
+    }
+}
+
 impl MouseState {
     pub(crate) fn set_mode(&mut self, mode: u16, enabled: bool) {
         if let Some(tracking) = tracking_mode(mode) {

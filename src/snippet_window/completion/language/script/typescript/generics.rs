@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{Token, after_group, comma_groups, identifier};
+use super::{Token, after_group, comma_groups, identifier, same_identifier, skip_group};
 
 const MAX_TYPE_PARAMETERS: usize = 64;
 
@@ -33,10 +33,43 @@ impl<'tokens, 'source> Type<'tokens, 'source> {
         }
     }
 
+    pub(super) fn class_scope(
+        parameters: &'tokens [Token<'source>],
+        tokens: &'tokens [Token<'source>],
+    ) -> Self {
+        let parameters: Vec<_> = comma_groups(parameters, true)
+            .take(MAX_TYPE_PARAMETERS)
+            .filter(|parameter| {
+                parameter
+                    .first()
+                    .is_some_and(|token| identifier(token.text))
+            })
+            .collect();
+        let mut bindings: Vec<_> = parameters
+            .iter()
+            .map(|parameter| Binding {
+                name: parameter[0].text,
+                value: None,
+            })
+            .collect();
+        for (index, parameter) in parameters.into_iter().enumerate() {
+            if let Some(bound) = constraint(parameter) {
+                bindings[index].value = Some(Self {
+                    tokens: bound,
+                    bindings: Rc::new(bindings.clone()),
+                });
+            }
+        }
+        Self {
+            tokens,
+            bindings: Rc::new(bindings),
+        }
+    }
+
     pub(super) fn parameter(&self, name: &str) -> Option<Option<Self>> {
         self.bindings
             .iter()
-            .find(|binding| binding.name == name)
+            .find(|binding| same_identifier(binding.name, name))
             .map(|binding| binding.value.clone())
     }
 
@@ -73,6 +106,26 @@ impl<'tokens, 'source> Type<'tokens, 'source> {
             bindings: Rc::new(bindings),
         }
     }
+}
+
+fn constraint<'tokens, 'source>(
+    parameter: &'tokens [Token<'source>],
+) -> Option<&'tokens [Token<'source>]> {
+    let [_, extends, bound @ ..] = parameter else {
+        return None;
+    };
+    if extends.text != "extends" {
+        return None;
+    }
+    let mut end = 0;
+    while let Some(token) = bound.get(end).filter(|token| token.text != "=") {
+        end += if token.text == "<" {
+            after_group(&bound[end..], "<", ">")?
+        } else {
+            skip_group(&bound[end..])?
+        };
+    }
+    (end != 0).then_some(&bound[..end])
 }
 
 pub(super) fn arguments<'tokens, 'source>(

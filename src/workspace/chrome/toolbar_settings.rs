@@ -142,7 +142,6 @@ impl JavaTarget {
                 match target.as_str() {
                     "toolbar.gitBash" => Icon::GitBash,
                     "toolbar.settings.resources" => Icon::Resources,
-                    "toolbar.settings.security" => Icon::Security,
                     "toolbar.settings.privacy" => Icon::Privacy,
                     "toolbar.settings.language" => Icon::Language,
                     "toolbar.settings.translation" => Icon::Translation,
@@ -1019,8 +1018,11 @@ fn load_from(path: &Path) -> io::Result<Layout> {
                     *item = Item::Action(Action::SessionJournals)
                 }
                 Item::Reference(Reference::Logfile) => *item = Item::Action(Action::LogfileManager),
-                Item::Unavailable(JavaTarget::Action(target)) if target == "toolbar.gitBash" => {
-                    *item = Item::Action(Action::GitBash)
+                Item::Unavailable(JavaTarget::Action(target)) => {
+                    let replacement = java::read_action(target);
+                    if replacement.valid(group) {
+                        *item = replacement;
+                    }
                 }
                 Item::Reference(Reference::Keyboard) => {
                     *item = Item::Action(Action::KeyboardSettings)

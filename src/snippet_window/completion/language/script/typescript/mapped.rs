@@ -1,21 +1,35 @@
 //! Finite property sets for utility types and mapped object declarations.
 
-use std::{borrow::Cow, collections::HashSet};
+use std::collections::HashSet;
 
 use super::{
-    Join, Resolved, Type, after_group, body_members, comma_groups, destructure::quoted_key, fields,
-    identifier, index_signature,
+    Join, KeyDomain, MAX_LOOKUPS, Resolved, Token, Type, after_group, body_members, comma_groups,
+    fields, identifier, index_signature, same_identifier, string_keys, tokenize,
 };
+use string_keys::Key;
 
-pub(super) type Keys<'source> = Vec<Cow<'source, str>>;
+#[derive(Clone, Eq, Hash, PartialEq)]
+pub(super) struct PropertyKey<'source> {
+    pub(super) name: Key<'source>,
+    domain: KeyDomain,
+}
+
+impl<'source> PropertyKey<'source> {
+    pub(super) fn string(name: Key<'source>) -> Self {
+        Self {
+            name,
+            domain: KeyDomain::String,
+        }
+    }
+}
 
 pub(super) enum Filter<'source> {
-    Pick(Keys<'source>),
-    Omit(Keys<'source>),
+    Pick(Vec<Key<'source>>),
+    Omit(Vec<Key<'source>>),
 }
 
 impl Filter<'_> {
-    pub(super) fn keeps(&self, field: &str) -> bool {
+    pub(super) fn keeps(&self, field: &Key<'_>) -> bool {
         match self {
             Self::Pick(keys) => keys.iter().any(|key| key == field),
             Self::Omit(keys) => keys.iter().all(|key| key != field),
@@ -57,7 +71,10 @@ pub(super) fn utility<'tokens, 'source>(
         return indexed_value(resolve(first)?, second);
     }
     let base = resolve(first)?;
-    let keys = key_values(resolve(second)?)?;
+    let keys = key_values(resolve(second)?)?
+        .into_iter()
+        .map(|key| key.name)
+        .collect();
     let filter = match name {
         "Pick" => Filter::Pick(keys),
         _ => Filter::Omit(keys),
@@ -96,61 +113,201 @@ enum Remap<'source> {
 }
 
 enum Rename<'source> {
-    Literal(&'source str),
+    Literal(Key<'source>),
     Template {
-        prefix: &'source str,
-        suffix: &'source str,
+        parts: Vec<(Key<'source>, KeyExpression)>,
+        suffix: Key<'source>,
     },
+    Expression(KeyExpression),
+}
+
+struct KeyExpression {
+    domain: Option<KeyDomain>,
+    transforms: Vec<Intrinsic>,
+}
+
+enum Intrinsic {
+    Uppercase,
+    Lowercase,
+    Capitalize,
+    Uncapitalize,
 }
 
 impl<'source> Remap<'source> {
-    fn parse(key: &str, expression: &'source str) -> Option<Self> {
-        if expression == key {
-            return Some(Self::Identity);
+    fn parse(
+        key: &str,
+        tokens: &[Token<'source>],
+        shadowed: &impl Fn(&str) -> bool,
+    ) -> Option<Self> {
+        if let [expression] = tokens {
+            if same_identifier(expression.text, key) {
+                return Some(Self::Identity);
+            }
+            if expression.text == "never" {
+                return Some(Self::Empty);
+            }
+            if let Some(literal) = string_keys::quoted(expression.text) {
+                return Some(Self::Rename(Rename::Literal(literal)));
+            }
+            if let Some(literal) = expression.text.strip_prefix('`')?.strip_suffix('`') {
+                return Rename::template(key, literal, shadowed).map(Self::Rename);
+            }
         }
-        if expression == "never" {
-            return Some(Self::Empty);
-        }
-        if let Some(literal) = quoted_key(expression) {
-            return Some(Self::Rename(Rename::Literal(literal)));
-        }
-        let literal = expression.strip_prefix('`')?.strip_suffix('`')?;
-        if literal.contains('\\') {
-            return None;
-        }
-        let Some((prefix, interpolation)) = literal.split_once("${") else {
-            return Some(Self::Rename(Rename::Literal(literal)));
-        };
-        let (parameter, suffix) = interpolation.split_once('}')?;
-        let parameter = parameter.trim();
-        let property_key = parameter == key
-            || parameter
-                .split_once('&')
-                .is_some_and(|(parameter, domain)| {
-                    parameter.trim() == key
-                        && domain.split_whitespace().collect::<String>() == "(string|number)"
-                });
-        (property_key && !suffix.contains("${"))
-            .then_some(Self::Rename(Rename::Template { prefix, suffix }))
+        let expression = KeyExpression::parse(key, tokens, shadowed)?;
+        (!expression.transforms.is_empty()).then_some(Self::Rename(Rename::Expression(expression)))
     }
 }
 
 impl<'source> Rename<'source> {
-    fn name(&self, original: &str) -> Cow<'source, str> {
+    fn template(
+        key: &str,
+        mut literal: &'source str,
+        shadowed: &impl Fn(&str) -> bool,
+    ) -> Option<Self> {
+        let mut parts = Vec::new();
+        while let Some(start) = string_keys::interpolation(literal) {
+            if parts.len() == MAX_LOOKUPS {
+                return None;
+            }
+            let prefix = string_keys::template_fragment(&literal[..start])?;
+            let (expression, rest) = literal[start + 2..].split_once('}')?;
+            parts.push((
+                prefix,
+                KeyExpression::parse(key, &tokenize(expression), shadowed)?,
+            ));
+            literal = rest;
+        }
+        let suffix = string_keys::template_fragment(literal)?;
+        Some(if parts.is_empty() {
+            Self::Literal(suffix)
+        } else {
+            Self::Template { parts, suffix }
+        })
+    }
+
+    fn name(&self, original: &PropertyKey<'source>) -> Option<Key<'source>> {
+        const MAX_KEY_BYTES: usize = 4096;
         match self {
-            Self::Literal(name) => Cow::Borrowed(name),
-            Self::Template { prefix, suffix } => Cow::Owned(format!("{prefix}{original}{suffix}")),
+            Self::Literal(name) => Some(name.clone()),
+            Self::Expression(expression) => {
+                let name = expression.name(original)?;
+                (name.storage_len() <= MAX_KEY_BYTES).then_some(name)
+            }
+            Self::Template { parts, suffix } => {
+                let mut units = Vec::new();
+                let mut size = suffix.storage_len();
+                for (prefix, expression) in parts {
+                    let value = expression.name(original)?;
+                    size += prefix.storage_len() + value.storage_len();
+                    if size > MAX_KEY_BYTES {
+                        return None;
+                    }
+                    prefix.append_utf16(&mut units);
+                    value.append_utf16(&mut units);
+                }
+                suffix.append_utf16(&mut units);
+                Some(Key::from_utf16(units))
+            }
+        }
+    }
+}
+
+impl KeyExpression {
+    fn parse(
+        key: &str,
+        mut tokens: &[Token<'_>],
+        shadowed: &impl Fn(&str) -> bool,
+    ) -> Option<Self> {
+        let mut transforms = Vec::new();
+        while let [name, open, inner @ .., close] = tokens {
+            if open.text != "<" || close.text != ">" {
+                break;
+            }
+            let name = string_keys::identifier(name.text)?;
+            let transform = match name.as_ref() {
+                "Uppercase" => Intrinsic::Uppercase,
+                "Lowercase" => Intrinsic::Lowercase,
+                "Capitalize" => Intrinsic::Capitalize,
+                "Uncapitalize" => Intrinsic::Uncapitalize,
+                _ => return None,
+            };
+            if transforms.len() == MAX_LOOKUPS || same_identifier(&name, key) || shadowed(&name) {
+                return None;
+            }
+            transforms.push(transform);
+            tokens = inner;
+        }
+        let domain = if matches!(tokens, [token] if same_identifier(token.text, key)) {
+            None
+        } else {
+            let is_key = |token: &Token<'_>| same_identifier(token.text, key);
+            let constraint = match tokens {
+                [parameter, operator, domain @ ..] if is_key(parameter) && operator.text == "&" => {
+                    domain
+                }
+                [domain @ .., operator, parameter] if is_key(parameter) && operator.text == "&" => {
+                    domain
+                }
+                _ => return None,
+            };
+            match constraint
+                .iter()
+                .map(|token| token.text)
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
+                ["string"] => Some(KeyDomain::String),
+                ["number"] => Some(KeyDomain::Number),
+                ["(", "string", "|", "number", ")"] | ["(", "number", "|", "string", ")"] => None,
+                _ => return None,
+            }
+        };
+        Some(Self { domain, transforms })
+    }
+
+    fn name<'source>(&self, original: &PropertyKey<'source>) -> Option<Key<'source>> {
+        if self.domain.is_some_and(|domain| domain != original.domain)
+            || (!self.transforms.is_empty() && original.domain != KeyDomain::String)
+        {
+            return None;
+        }
+        let mut name = original.name.clone();
+        for transform in self.transforms.iter().rev() {
+            let first_only = matches!(transform, Intrinsic::Capitalize | Intrinsic::Uncapitalize);
+            name = name.transform_text(first_only, |text| transform.apply(text));
+        }
+        Some(name)
+    }
+}
+
+impl Intrinsic {
+    fn apply(&self, name: &str) -> String {
+        match self {
+            Self::Uppercase => name.to_uppercase(),
+            Self::Lowercase => name.to_lowercase(),
+            Self::Capitalize | Self::Uncapitalize => {
+                let Some(first) = name.chars().next() else {
+                    return name.into();
+                };
+                let mut mapped = match self {
+                    Self::Capitalize => first.to_uppercase().collect::<String>(),
+                    _ => first.to_lowercase().collect(),
+                };
+                mapped.push_str(&name[first.len_utf8()..]);
+                mapped
+            }
         }
     }
 }
 
 pub(super) struct RenamedKey<'source> {
-    pub(super) name: Cow<'source, str>,
-    pub(super) original: Cow<'source, str>,
+    pub(super) name: Key<'source>,
+    pub(super) original: Key<'source>,
 }
 
 pub(super) fn declaration<'tokens, 'source>(
     body: &Type<'tokens, 'source>,
+    shadowed: impl Fn(&str) -> bool,
 ) -> Option<Declaration<'tokens, 'source>> {
     let tokens = body.tokens;
     let (tokens, readonly) = match tokens {
@@ -175,10 +332,7 @@ pub(super) fn declaration<'tokens, 'source>(
     let (domain, remap) = match domain.iter().skip(1).position(|token| token.text == "as") {
         Some(position) => {
             let (domain, clause) = domain.split_at(position + 1);
-            let [_, expression] = clause else {
-                return None;
-            };
-            (domain, Remap::parse(key.text, expression.text)?)
+            (domain, Remap::parse(key.text, &clause[1..], &shadowed)?)
         }
         None => (domain, Remap::Identity),
     };
@@ -203,12 +357,13 @@ pub(super) fn declaration<'tokens, 'source>(
         && prefix.text == "keyof"
         && let [target @ .., open, index, close] = item
         && open.text == "["
-        && index.text == key.text
+        && same_identifier(index.text, key.text)
         && close.text == "]"
+        && target.len() == base.len()
         && target
             .iter()
-            .map(|token| token.text)
-            .eq(base.iter().map(|token| token.text))
+            .zip(base)
+            .all(|(left, right)| same_identifier(left.text, right.text))
     {
         return Some(Declaration {
             domain: body.with_tokens(base),
@@ -217,7 +372,10 @@ pub(super) fn declaration<'tokens, 'source>(
             remap,
         });
     }
-    if item.iter().any(|token| token.text == key.text) {
+    if item
+        .iter()
+        .any(|token| same_identifier(token.text, key.text))
+    {
         return None;
     }
     Some(Declaration {
@@ -242,16 +400,19 @@ pub(super) fn resolve_declaration<'tokens, 'source>(
             Some(item) => {
                 let keys = key_values(domain)?
                     .into_iter()
-                    .map(|key| rename.name(&key))
+                    .filter_map(|key| rename.name(&key).map(PropertyKey::string))
                     .collect();
                 Some(Resolved::Mapped(keys, item))
             }
             None => {
                 let keys = shape_keys(source, domain)?
                     .into_iter()
-                    .map(|original| {
-                        let name = rename.name(&original);
-                        RenamedKey { name, original }
+                    .filter_map(|original| {
+                        let name = rename.name(&original)?;
+                        Some(RenamedKey {
+                            name,
+                            original: original.name,
+                        })
                     })
                     .collect();
                 Some(Resolved::Remapped(keys, declaration.domain))
@@ -277,7 +438,7 @@ fn indexed_value<'tokens, 'source>(
     Some(Resolved::Mapped(key_values(domain)?, item))
 }
 
-fn key_values<'source>(value: Resolved<'_, 'source>) -> Option<Keys<'source>> {
+fn key_values<'source>(value: Resolved<'_, 'source>) -> Option<Vec<PropertyKey<'source>>> {
     match value {
         Resolved::KeySet(keys) => Some(keys),
         Resolved::Joined(Join::Union, parts) => {
@@ -294,7 +455,7 @@ fn key_values<'source>(value: Resolved<'_, 'source>) -> Option<Keys<'source>> {
 pub(super) fn shape_keys<'source>(
     source: &'source str,
     value: Resolved<'_, 'source>,
-) -> Option<Keys<'source>> {
+) -> Option<Vec<PropertyKey<'source>>> {
     match value {
         Resolved::Fields(body) => {
             if body_members(source, body.tokens).any(|member| index_signature(member).is_some()) {
@@ -302,7 +463,7 @@ pub(super) fn shape_keys<'source>(
             }
             Some(
                 fields(source, body.tokens)
-                    .map(|(name, _)| Cow::Borrowed(name))
+                    .map(|(name, domain, _)| PropertyKey { name, domain })
                     .collect(),
             )
         }
@@ -311,13 +472,16 @@ pub(super) fn shape_keys<'source>(
             let mut seen = HashSet::new();
             Some(
                 keys.into_iter()
-                    .filter_map(|key| seen.insert(key.name.clone()).then_some(key.name))
+                    .filter_map(|key| {
+                        seen.insert(key.name.clone())
+                            .then_some(PropertyKey::string(key.name))
+                    })
                     .collect(),
             )
         }
         Resolved::Filtered(base, filter) => {
             let mut keys = shape_keys(source, *base)?;
-            keys.retain(|name| filter.keeps(name));
+            keys.retain(|key| filter.keeps(&key.name));
             Some(keys)
         }
         Resolved::Joined(join, parts) => {

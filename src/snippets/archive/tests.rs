@@ -1122,36 +1122,35 @@ fn snippet_openpgp_rejects_wrong_fingerprints_subkey_injection_and_secret_key_fi
 #[ignore = "requires installed GnuPG solely as an interoperability verifier"]
 fn snippet_openpgp_gnupg_decrypts_a_native_zip_and_revoked_certificates_fail_closed() {
     use crate::snippets::recipients::{Action as Catalog, Change};
-    use std::os::unix::fs::DirBuilderExt as _;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::process::Command;
 
-    struct Agent(PathBuf);
+    struct Agent(tempfile::TempDir);
     impl Drop for Agent {
         fn drop(&mut self) {
             let _ = Command::new("gpgconf")
                 .arg("--homedir")
-                .arg(&self.0)
+                .arg(self.0.path())
                 .args(["--kill", "gpg-agent"])
                 .output();
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
     let profile = Profile::new();
     let library = layout_library(&profile);
     // Keep the GnuPG agent socket path within the Unix socket limit.
-    let mut nonce = [0; 16];
-    getrandom::fill(&mut nonce).unwrap();
-    let home = PathBuf::from(format!(
-        "/tmp/kortty-gpg-{:032x}",
-        u128::from_ne_bytes(nonce)
-    ));
-    fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
-    let _agent = Agent(home.clone());
+    let agent = Agent(
+        tempfile::Builder::new()
+            .prefix("gpg-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
+            .unwrap(),
+    );
+    let home = agent.0.path();
     let gpg = |args: &[&str]| {
         let output = Command::new("gpg")
             .args(["--no-options", "--homedir"])
-            .arg(&home)
+            .arg(home)
             .args([
                 "--batch",
                 "--yes",

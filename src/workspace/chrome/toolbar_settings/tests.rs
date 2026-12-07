@@ -98,6 +98,37 @@ fn old_windows_shell_slots_are_upgraded_in_place_on_windows() -> io::Result<()> 
 }
 
 #[test]
+fn newly_supported_java_actions_recover_their_original_toolbar_slots() -> io::Result<()> {
+    let scratch = Scratch::new()?;
+    let path = scratch.0.join("toolbar.json");
+    let unsupported = Item::Unavailable(JavaTarget::Action("toolbar.settings.language".into()));
+    let mut layout = Layout::default();
+    layout.settings.items = vec![
+        unsupported.clone(),
+        Item::Separator,
+        Item::Unavailable(JavaTarget::Action("toolbar.settings.security".into())),
+    ];
+    layout.terminal.items = vec![Item::Unavailable(JavaTarget::Action(
+        "toolbar.gitBash".into(),
+    ))];
+    save_to(&path, layout)?;
+    let loaded = load_from(&path)?;
+    assert_eq!(
+        loaded.items(Group::Settings),
+        [
+            unsupported,
+            Item::Separator,
+            Item::Settings(settings_window::Section::Security),
+        ]
+    );
+    assert_eq!(
+        loaded.items(Group::Terminal),
+        [Item::Action(Action::GitBash)]
+    );
+    Ok(())
+}
+
+#[test]
 fn saved_layout_round_trips_and_invalid_data_cannot_replace_it() -> io::Result<()> {
     let scratch = Scratch::new()?;
     let path = scratch.0.join("toolbar.json");

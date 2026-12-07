@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt as _, stream};
-use iced::widget::{button, column, pick_list, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Length, Task};
 use zeroize::Zeroizing;
 
@@ -1042,16 +1042,9 @@ impl Panel {
             } => {
                 if !outcome.answer.is_empty() {
                     body = body.push(
-                        scrollable(
-                            text(&outcome.answer)
-                                .size(font)
-                                .wrapping(text::Wrapping::WordOrGlyph),
-                        )
-                        .height(if preview.is_some() {
-                            Length::Fixed(100.0)
-                        } else {
-                            Length::Fill
-                        }),
+                        text(&outcome.answer)
+                            .size(font)
+                            .wrapping(text::Wrapping::WordOrGlyph),
                     );
                 }
                 if let Some(preview) = preview {
@@ -1062,9 +1055,12 @@ impl Panel {
                             Event::SelectPair(ticket, pair)
                         }))
                         .push(
-                            preview.views[pair as usize]
-                                .review_body()
-                                .map(move |event| Event::Preview(ticket, pair, event)),
+                            container(
+                                preview.views[pair as usize]
+                                    .review_body()
+                                    .map(move |event| Event::Preview(ticket, pair, event)),
+                            )
+                            .height(192),
                         );
                 }
                 if outcome.draft.is_some() {
@@ -1090,6 +1086,7 @@ impl Panel {
                             .then_some(Event::Stop(self.ticket)),
                     ),
                 );
+                body = column![scrollable(body).height(Length::Fill)].spacing(8);
             }
         }
         body.push(

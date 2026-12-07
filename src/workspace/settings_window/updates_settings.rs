@@ -80,7 +80,7 @@ pub(super) fn view<'a>(
             .align_y(Alignment::Center)
             .wrap(),
         ),
-        text("Automatic checks only show a dialog when a newer compatible release is available. You can check manually in Help → About kortty.").size(13),
+        text("Automatic checks can show a notice for a newer compatible release. Open Help → About kortty to review it or check manually.").size(13),
         (allowed && !preferences.enabled && settings.java_update_opt_in).then(|| {
             text("Your Java backup enabled automatic update checks. Enable the checkbox and save to use them in kortty.").size(13)
         }),

@@ -883,6 +883,7 @@ impl Workspace {
                     settings_window::Section::Backup => Icon::Backup,
                     settings_window::Section::Export => Icon::Export,
                     settings_window::Section::Updates => Icon::Updates,
+                    settings_window::Section::Security => Icon::Security,
                     settings_window::Section::Sftp => Icon::Sftp,
                     settings_window::Section::Editor => Icon::Editor,
                     settings_window::Section::SnippetEditor => Icon::Snippets,
@@ -1157,17 +1158,23 @@ mod tests {
     fn toolbar_opens_the_selected_settings_section_and_disables_unresolved_actions() {
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
-        let item = Item::Settings(settings_window::Section::Video);
-        let (icon, label) = workspace.toolbar_presentation(&item);
-        assert!(matches!(icon, Icon::Video));
-        assert_eq!(label, "Video");
-        assert!(matches!(
-            workspace.toolbar_item_action(owner, &item),
-            Some(WorkspaceMessage::Settings(settings_window::Message::OpenAt(
-                id,
-                settings_window::Section::Video
-            ))) if id == owner
-        ));
+        use settings_window::Section;
+        for section in [Section::Video, Section::Security] {
+            let item = Item::Settings(section);
+            let (icon, label) = workspace.toolbar_presentation(&item);
+            assert!(matches!(
+                (section, icon),
+                (Section::Video, Icon::Video) | (Section::Security, Icon::Security)
+            ));
+            assert_eq!(label, section.label());
+            assert!(matches!(
+                workspace.toolbar_item_action(owner, &item),
+                Some(WorkspaceMessage::Settings(settings_window::Message::OpenAt(
+                    id,
+                    opened
+                ))) if id == owner && opened == section
+            ));
+        }
         let unavailable = Item::Unavailable(super::super::toolbar_settings::JavaTarget::Action(
             "toolbar.settings.language".into(),
         ));

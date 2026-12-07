@@ -491,10 +491,8 @@ fn sync_detail(label: String) -> iced::widget::Text<'static> {
 
 impl FileView {
     fn new(ticket: u64, review: &Review) -> Self {
-        let mut diff = lines::View::default();
-        let _ = diff.update(lines::Message::Loaded(Ok(Arc::clone(&review.diff))));
         Self {
-            diff,
+            diff: lines::View::from_comparison(Arc::clone(&review.diff)),
             same_bytes: review.same_bytes,
             ticket,
             source: Arc::clone(&review.diff),
@@ -608,9 +606,7 @@ impl FileView {
                 self.same_bytes = review.same_bytes;
                 self.local_origins = Arc::clone(&review.local_origins);
                 self.remote_origins = Arc::clone(&review.remote_origins);
-                let _ = self
-                    .diff
-                    .update(lines::Message::Loaded(Ok(Arc::clone(&review.diff))));
+                self.diff = lines::View::from_comparison(Arc::clone(&review.diff));
                 if let Some(panel) = &mut self.ai {
                     panel.refresh_baseline();
                 }
@@ -625,7 +621,12 @@ impl FileView {
     pub(in crate::sftp_window) fn refresh_test_snapshot(
         &self,
     ) -> ([(&str, &str); 2], Option<&str>, bool) {
-        (self.source.sources(), self.notice.as_deref(), self.stale)
+        let displayed = self
+            .diff
+            .displayed_comparison()
+            .expect("displayed file diff");
+        assert!(std::ptr::eq(displayed, self.source.as_ref()));
+        (displayed.sources(), self.notice.as_deref(), self.stale)
     }
 
     fn view(&self, ai_font_size: u8) -> Element<'_, Message> {

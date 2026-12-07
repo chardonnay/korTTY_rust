@@ -824,6 +824,7 @@ fn omitted_java_preferences(root: roxmltree::Node<'_, '_>) -> Vec<&'static str> 
     const GROUPS: &[(&[&str], &str)] = &[
         (
             &[
+                "language",
                 "translationProfiles",
                 "defaultTranslationProfileId",
                 "translationApiProvider",
@@ -873,7 +874,7 @@ fn omitted_java_preferences(root: roxmltree::Node<'_, '_>) -> Vec<&'static str> 
             "Java terminal clipboard permissions require review in Terminal settings on this device.",
         ),
     ];
-    GROUPS
+    let mut notices: Vec<_> = GROUPS
         .iter()
         .filter_map(|(fields, notice)| {
             root.children()
@@ -888,7 +889,17 @@ fn omitted_java_preferences(root: roxmltree::Node<'_, '_>) -> Vec<&'static str> 
                 })
                 .then_some(*notice)
         })
-        .collect()
+        .collect();
+    let text = |name| preference_text(root, name).ok().flatten();
+    if text("telemetryEnabled").and_then(java_flag) == Some(true)
+        || text("telemetryConsentVersion")
+            .and_then(|value| value.parse::<i32>().ok())
+            .is_some_and(|version| version > 0)
+        || text("telemetryConsentDate").is_some_and(|date| !date.is_empty())
+    {
+        notices.push("The saved Java telemetry choice was omitted.");
+    }
+    notices
 }
 
 pub(crate) fn portable_java_preferences(
@@ -2315,6 +2326,43 @@ pub(crate) fn keep_legacy_job_journal_retention(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn java_language_and_recorded_telemetry_decisions_only_report_omissions() {
+        let cases = [
+            (
+                "<language>de</language>",
+                Some("Java localization settings for application text and the guide were omitted."),
+            ),
+            (
+                "<telemetryEnabled>false</telemetryEnabled><telemetryConsentVersion>0</telemetryConsentVersion>",
+                None,
+            ),
+            (
+                "<telemetryEnabled>1</telemetryEnabled>",
+                Some("The saved Java telemetry choice was omitted."),
+            ),
+            (
+                "<telemetryEnabled>false</telemetryEnabled><telemetryConsentVersion>2</telemetryConsentVersion>",
+                Some("The saved Java telemetry choice was omitted."),
+            ),
+            (
+                "<telemetryConsentDate>2026-12-01T10:11:12Z</telemetryConsentDate>",
+                Some("The saved Java telemetry choice was omitted."),
+            ),
+        ];
+        for (fields, notice) in cases {
+            let xml = format!("<globalSettings>{fields}</globalSettings>");
+            let import = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!(import.count, 0, "{fields}");
+            assert!(import.contents.is_none(), "{fields}");
+            assert_eq!(
+                import.omitted_java_preferences,
+                notice.into_iter().collect::<Vec<_>>(),
+                "{fields}"
+            );
+        }
+    }
 
     #[test]
     fn java_startup_password_distinguishes_optional_and_automatic_unlock() {

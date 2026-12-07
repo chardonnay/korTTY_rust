@@ -48,6 +48,103 @@ impl Write for InjectTarget {
 }
 
 #[test]
+#[ignore = "requires an installed OpenSSH sftp-server with request filtering"]
+fn openssh_server_copy_rejects_missing_extensions_without_client_payload() {
+    struct MetadataOnly(ChildStdin);
+
+    impl Write for MetadataOnly {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            // The packet length is sent separately from the request body.
+            const READ: u8 = 5;
+            const WRITE: u8 = 6;
+            if bytes.len() > 4 {
+                assert!(
+                    !matches!(bytes[0], READ | WRITE),
+                    "server copy attempted to send file data through the client"
+                );
+            }
+            self.0.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+
+    let profile = crate::snippets::tests::Profile::new();
+    let root = profile.0.canonicalize().unwrap();
+    let context = context(&root);
+    let source = root.join("source");
+    let destination = root.join("destination");
+    for path in [&source, &destination] {
+        fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+    }
+    fs::write(source.join("file"), b"server-only payload").unwrap();
+
+    for denied in ["copy-data", "hardlink"] {
+        let mut server = Server(
+            Process::new(std::env::var_os("SFTP_SERVER").expect("set SFTP_SERVER"))
+                .arg("-d")
+                .arg(&source)
+                .args(["-P", denied])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut client: Client = Sftp::new(
+            Box::new(server.0.stdout.take().unwrap()) as _,
+            Box::new(MetadataOnly(server.0.stdin.take().unwrap())) as _,
+        )
+        .unwrap();
+        assert_eq!(client.supports_copy_data(), denied != "copy-data");
+        assert_eq!(client.supports_hardlink(), denied != "hardlink");
+
+        super::upload::window(&context, |window, incoming, control| {
+            window.remote.load(Arc::new(
+                list_remote(&mut client, source.as_os_str().as_bytes()).unwrap(),
+            ));
+            let _ = window.update(WindowMessage::Select(
+                Side::Remote,
+                EntryName::Remote(b"file".to_vec()),
+            ));
+            let _ = window.update(WindowMessage::CopyOnServer);
+            let _ = window.update(WindowMessage::ServerCopyDirectory(
+                destination.to_str().unwrap().into(),
+            ));
+            let _ = window.update(WindowMessage::ReviewServerCopy);
+            let command = incoming.try_recv().unwrap();
+            assert!(matches!(
+                &command.operation,
+                Operation::ReviewServerCopy(..)
+            ));
+            let ticket = window.busy.as_ref().unwrap().id;
+            let error = execute(
+                &mut client,
+                command.operation,
+                control,
+                RemoteEditorPolicy::Deny,
+            )
+            .unwrap_err();
+            assert!(error.message.contains("copy-data and no-replace hard-link"));
+            let _ = window.update(WindowMessage::Done(ticket, Err(error)));
+            assert!(
+                window
+                    .status()
+                    .is_some_and(|status| status.contains("copy-data and no-replace hard-link"))
+            );
+            let _ = window.update(WindowMessage::ApproveServerCopy);
+            assert!(incoming.try_recv().is_err());
+        });
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+        assert_eq!(
+            fs::read(source.join("file")).unwrap(),
+            b"server-only payload"
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires an installed OpenSSH sftp-server with hardlink"]
 fn openssh_browser_server_draft_publishes_exact_bytes_without_replacing() {
     use crate::sftp_window::worker::draft_file;

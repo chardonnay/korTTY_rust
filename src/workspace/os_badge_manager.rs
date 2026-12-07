@@ -33,6 +33,7 @@ pub enum Event {
     JavaHintsLoaded(Result<BTreeSet<JavaBadgeHint>, String>),
     Select(String),
     Add,
+    RestoreImage,
     AdoptJava(JavaBadgeHint),
     JavaPage(bool),
     Rename,
@@ -104,7 +105,14 @@ enum Target {
 
 enum Change {
     Name(Target, String),
+    RestoreImage { reference: String, source: PathBuf },
     Delete(String),
+}
+
+#[derive(Clone)]
+enum ImageTarget {
+    Add(Option<JavaBadgeHint>),
+    Restore(String),
 }
 
 struct Browser {
@@ -113,7 +121,7 @@ struct Browser {
     page: usize,
     path: String,
     loading: bool,
-    java_origin: Option<JavaBadgeHint>,
+    target: ImageTarget,
 }
 
 impl Dialog {
@@ -163,20 +171,15 @@ impl Dialog {
         self.pending_java().count().saturating_sub(1) / PAGE_SIZE
     }
 
-    fn start_browse(&mut self, java_origin: Option<JavaBadgeHint>) -> Task<Message> {
+    fn start_browse(&mut self, target: ImageTarget) -> Task<Message> {
         if let Some(folder) = std::env::home_dir().or_else(|| std::env::current_dir().ok()) {
-            return self.browse(folder, String::new(), java_origin);
+            return self.browse(folder, String::new(), target);
         }
         self.problem = Some("Could not find a starting folder.".into());
         Task::none()
     }
 
-    fn browse(
-        &mut self,
-        folder: PathBuf,
-        path: String,
-        java_origin: Option<JavaBadgeHint>,
-    ) -> Task<Message> {
+    fn browse(&mut self, folder: PathBuf, path: String, target: ImageTarget) -> Task<Message> {
         let generation = self.advance();
         self.mode = Mode::Browse(Browser {
             folder: folder.clone(),
@@ -184,7 +187,7 @@ impl Dialog {
             page: 0,
             path,
             loading: true,
-            java_origin,
+            target,
         });
         let id = self.id;
         Task::perform(
@@ -197,7 +200,7 @@ impl Dialog {
         let Mode::Browse(browser) = &self.mode else {
             return Task::none();
         };
-        self.browse(path, browser.path.clone(), browser.java_origin.clone())
+        self.browse(path, browser.path.clone(), browser.target.clone())
     }
 
     fn choose_image(&mut self, path: PathBuf) -> Task<Message> {
@@ -208,7 +211,15 @@ impl Dialog {
         let Mode::Browse(browser) = &self.mode else {
             return Task::none();
         };
-        let java_origin = browser.java_origin.clone();
+        let java_origin = match &browser.target {
+            ImageTarget::Add(origin) => origin.clone(),
+            ImageTarget::Restore(reference) => {
+                return self.save(Change::RestoreImage {
+                    reference: reference.clone(),
+                    source: path,
+                });
+            }
+        };
         let fallback = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -254,6 +265,10 @@ impl Dialog {
                     ),
                     Change::Name(Target::Rename { reference, family }, name) => {
                         edit.rename(&reference, &name, &family).map_err(problem)?;
+                        Some(reference)
+                    }
+                    Change::RestoreImage { reference, source } => {
+                        edit.restore_image(&reference, &source).map_err(problem)?;
                         Some(reference)
                     }
                     Change::Delete(reference) => {
@@ -321,12 +336,17 @@ impl Dialog {
                 }
             }
             Event::Add if matches!(self.mode, Mode::List) => {
-                return self.start_browse(None);
+                return self.start_browse(ImageTarget::Add(None));
+            }
+            Event::RestoreImage if matches!(self.mode, Mode::List) => {
+                if let Some(badge) = self.selected().filter(|badge| badge.png().is_empty()) {
+                    return self.start_browse(ImageTarget::Restore(badge.reference().into()));
+                }
             }
             Event::AdoptJava(hint) if matches!(self.mode, Mode::List) => {
                 let pending = self.pending_java().any(|entry| entry == &hint);
                 if pending {
-                    return self.start_browse(Some(hint));
+                    return self.start_browse(ImageTarget::Add(Some(hint)));
                 }
             }
             Event::JavaPage(forward) if matches!(self.mode, Mode::List) => {
@@ -717,12 +737,12 @@ mod tests {
         let mut dialog = Dialog::new(id, window::Id::unique(), catalog);
         dialog.catalog_state = CatalogState::Ready;
         // Test double: the task is never run and its completion is injected below.
-        let _ = dialog.browse(PathBuf::new(), String::new(), None);
+        let _ = dialog.browse(PathBuf::new(), String::new(), ImageTarget::Add(None));
         let old_generation = dialog.generation;
         let _ = dialog.handle(Event::Dismiss);
         assert!(matches!(dialog.mode, Mode::List));
 
-        let _ = dialog.browse(PathBuf::new(), String::new(), None);
+        let _ = dialog.browse(PathBuf::new(), String::new(), ImageTarget::Add(None));
         let _ = dialog.handle(Event::Listed(old_generation, Err("old response".into())));
         assert!(dialog.problem.is_none());
         assert!(matches!(
@@ -750,7 +770,7 @@ mod tests {
             panic!("expected an image picker for the pending definition");
         };
         assert!(browser.path.is_empty());
-        assert_eq!(browser.java_origin.as_ref(), Some(&hint));
+        assert!(matches!(&browser.target, ImageTarget::Add(Some(origin)) if origin == &hint));
         let _ = dialog.browse_path(PathBuf::from("next-folder"));
         let chosen = PathBuf::from("user-selected.png");
         let _ = dialog.choose_image(chosen.clone());

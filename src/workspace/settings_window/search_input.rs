@@ -1,8 +1,6 @@
 use iced::widget::TextInput;
 use iced::{Element, window};
 
-pub(super) use crate::settings_search::scroll_to_row;
-
 use super::{Desktop, Message};
 
 pub(super) fn view<'a>(input: TextInput<'a, Desktop>, id: window::Id) -> Element<'a, Desktop> {

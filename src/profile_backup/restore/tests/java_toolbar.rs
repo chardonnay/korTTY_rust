@@ -14,6 +14,7 @@ const SETTINGS: &[u8] = br#"<globalSettings>
         <entry id="2" kind="SEPARATOR" section="TOOLS"/>
         <entry id="3" kind="ACTION" section="SETTINGS" target="toolbar.settings.video"/>
         <entry id="4" kind="ACTION" section="SETTINGS" target="toolbar.settings.language"/>
+        <entry id="security" kind="ACTION" section="SETTINGS" target="toolbar.settings.security"/>
         <entry id="5" kind="CONNECTION" section="CONNECTIONS" target="ssh-profile"/>
         <entry id="6" kind="CONNECTION" section="CONNECTIONS" target="local-profile"/>
         <entry id="7" kind="CONNECTION" section="CONNECTIONS" target="serial-profile"/>
@@ -129,6 +130,7 @@ fn java_toolbar_maps_exact_new_profiles_and_preserves_unavailable_buttons() {
         json!([
             {"settings": "video"},
             {"unavailable": {"action": "toolbar.settings.language"}},
+            {"settings": "security"},
         ])
     );
     let store = Store::open(local.0.join(CONNECTIONS)).unwrap();

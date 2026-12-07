@@ -1,10 +1,13 @@
 //! Literal keys from visible, immutable local bindings.
 
+use std::borrow::Cow;
+
 use super::destructure::{Selection, subscript};
+use super::string_keys::Key;
 use super::{
     MAX_LOOKUPS, Token, after_group, before_group, comma_groups, continues_expression,
     destructured_binding, ends_expression, identifier, numeric_keys, parameter, parameters,
-    skip_group, visible_indices, within_arrow_expression,
+    same_identifier, skip_group, visible_indices, within_arrow_expression,
 };
 
 const MAX_DECLARATION_TOKENS: usize = 1024;
@@ -19,19 +22,16 @@ pub(super) fn resolve<'source>(
     for _ in 0..MAX_LOOKUPS {
         let (declaration, value) = initializer(source, tokens, before, name)?;
         if stringify && let Some(key) = numeric_keys::bigint_name(value) {
-            return Some(Selection::OwnedField(key));
+            return Some(Selection::Field(Key::Text(Cow::Owned(key))));
         }
         match subscript(value) {
-            key @ (Selection::Field(_)
-            | Selection::OwnedField(_)
-            | Selection::Index(_)
-            | Selection::NumericKey(_))
+            key @ (Selection::Field(_) | Selection::Index(_) | Selection::NumericKey(_))
                 if !stringify =>
             {
                 return Some(key);
             }
             Selection::Variable(alias, conversion)
-                if alias != name && !(stringify && conversion) =>
+                if !same_identifier(alias, name) && !(stringify && conversion) =>
             {
                 name = alias;
                 before = declaration;
@@ -54,13 +54,19 @@ fn initializer<'tokens, 'source>(
         if matches!(token, "const" | "let" | "var") {
             let rest = &tokens[index + 1..before];
             let Some(items) = declaration_list(source, rest) else {
-                if rest.first().is_some_and(|token| token.text == name) {
+                if rest
+                    .first()
+                    .is_some_and(|token| same_identifier(token.text, name))
+                {
                     return None;
                 }
                 continue;
             };
             for item in comma_groups(items, false) {
-                if item.first().is_some_and(|key| key.text == name) {
+                if item
+                    .first()
+                    .is_some_and(|key| same_identifier(key.text, name))
+                {
                     if token != "const" {
                         return None;
                     }
@@ -74,7 +80,9 @@ fn initializer<'tokens, 'source>(
             }
         }
         if matches!(token, "function" | "class" | "enum")
-            && tokens.get(index + 1).is_some_and(|key| key.text == name)
+            && tokens
+                .get(index + 1)
+                .is_some_and(|key| same_identifier(key.text, name))
         {
             return None;
         }

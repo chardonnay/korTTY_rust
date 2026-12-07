@@ -133,6 +133,10 @@ fn round_trip_uses_protected_v4_and_v6_keys_and_checks_full_authentication() {
         let armor = fs::read_to_string(&path).unwrap();
         assert!(armor.contains(COMMENT));
         assert!(!armor.contains("fixture marker"));
+        assert_eq!(
+            armor.lines().any(|line| line.starts_with('=')),
+            version == KeyVersion::V4
+        );
         assert_eq!(read(&path, &key_path, &password).unwrap(), snapshot);
         assert!(
             read(
@@ -387,39 +391,33 @@ fn private_key_argon2_work_is_bounded_before_unlock() {
 #[test]
 #[ignore = "requires installed GnuPG solely as an interoperability verifier"]
 fn gnupg_decrypts_the_native_v4_backup() {
-    use std::os::unix::fs::DirBuilderExt as _;
+    use std::os::unix::fs::PermissionsExt as _;
     use std::process::Command;
 
-    struct Agent(PathBuf);
+    struct Agent(tempfile::TempDir);
     impl Drop for Agent {
         fn drop(&mut self) {
             let _ = Command::new("gpgconf")
                 .args(["--homedir"])
-                .arg(&self.0)
+                .arg(self.0.path())
                 .args(["--kill", "gpg-agent"])
                 .output();
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
-    let fixture = Fixture::new();
-    let (recipient, key) = enroll(&fixture.0, KeyVersion::V4, 13);
-    let key_path = fixture.key(&key);
-    let expected = snapshot();
-    let backup = fixture.backup(&expected, &recipient);
-    let mut nonce = [0; 16];
-    getrandom::fill(&mut nonce).unwrap();
     // A short absolute path fits the Unix domain socket limit on macOS.
-    let home = PathBuf::from(format!(
-        "/tmp/kortty-profile-gpg-{:032x}",
-        u128::from_ne_bytes(nonce)
-    ));
-    fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
-    let _agent = Agent(home.clone());
-    let gpg = |action: &str, path: &Path| {
+    let agent = Agent(
+        tempfile::Builder::new()
+            .prefix("gpg-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
+            .unwrap(),
+    );
+    let home = agent.0.path();
+    let gpg = |args: &[&str], path: Option<&Path>| {
         let output = Command::new("gpg")
             .args(["--no-options", "--homedir"])
-            .arg(&home)
+            .arg(home)
             .args([
                 "--batch",
                 "--yes",
@@ -427,9 +425,9 @@ fn gnupg_decrypts_the_native_v4_backup() {
                 "loopback",
                 "--passphrase",
                 "",
-                action,
             ])
-            .arg(path)
+            .args(args)
+            .args(path)
             .output()
             .unwrap();
         assert!(
@@ -439,7 +437,50 @@ fn gnupg_decrypts_the_native_v4_backup() {
         );
         Zeroizing::new(output.stdout)
     };
-    gpg("--import", &key_path);
-    let zip = gpg("--decrypt", &backup);
+
+    let uid = "kortty profile backup test <test@example.invalid>";
+    gpg(
+        &["--quick-generate-key", uid, "ed25519", "cert", "1d"],
+        None,
+    );
+    let listed = gpg(
+        &["--with-colons", "--fingerprint", "--list-keys", uid],
+        None,
+    );
+    let fingerprint = std::str::from_utf8(&listed)
+        .unwrap()
+        .lines()
+        .find(|line| line.starts_with("fpr:"))
+        .unwrap()
+        .split(':')
+        .nth(9)
+        .unwrap();
+    assert_eq!(fingerprint.len(), 40);
+    gpg(
+        &["--quick-add-key", fingerprint, "cv25519", "encr", "1d"],
+        None,
+    );
+
+    let fixture = Fixture::new();
+    let certificate = fixture.0.join("recipient.asc");
+    fs::write(
+        &certificate,
+        gpg(&["--armor", "--export", fingerprint], None).as_slice(),
+    )
+    .unwrap();
+    recipients::Action::Save(
+        fixture.0.join(recipients::FILE_NAME),
+        recipients::Change {
+            previous: None,
+            name: "GnuPG backup recipient".into(),
+            fingerprint: fingerprint.into(),
+            certificate: Some(certificate),
+        },
+    )
+    .run()
+    .unwrap();
+    let expected = snapshot();
+    let backup = fixture.backup(&expected, fingerprint);
+    let zip = gpg(&["--decrypt"], Some(&backup));
     assert_eq!(read_zip(&zip).unwrap(), expected);
 }

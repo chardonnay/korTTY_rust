@@ -29,7 +29,7 @@ pub(super) enum DragSource {
 #[derive(Default)]
 pub(super) struct State {
     active: Option<Outgoing>,
-    retained: Vec<(Instant, Arc<PreparedFileDrag>)>,
+    retained: Vec<(Instant, Outgoing)>,
     sequence: u64,
 }
 
@@ -39,6 +39,12 @@ struct Outgoing {
     source: DragSource,
     permit: Permit,
     prepared: Option<Arc<PreparedFileDrag>>,
+}
+
+impl Outgoing {
+    fn belongs_to(&self, id: window::Id) -> bool {
+        self.owner == id || matches!(&self.source, DragSource::Sftp(instance, _) if *instance == id)
+    }
 }
 
 impl Drop for Outgoing {
@@ -63,23 +69,24 @@ impl State {
     }
 
     pub(super) fn forget(&mut self, id: window::Id) {
-        if let Some(mut drag) = self.active.take_if(|drag| {
-            drag.owner == id
-                || matches!(&drag.source, DragSource::Sftp(instance, _) if *instance == id)
-        }) && let Some(prepared) = drag.prepared.take()
-        {
-            self.retained
-                .push((Instant::now() + CONSUMER_GRACE, prepared));
+        #[cfg(target_os = "macos")]
+        self.retained.retain(|(_, drag)| !drag.belongs_to(id));
+        if let Some(drag) = self.active.take_if(|drag| drag.belongs_to(id)) {
+            drag.permit.revoke();
+            #[cfg(target_os = "windows")]
+            if drag.prepared.is_some() {
+                self.retained.push((Instant::now() + CONSUMER_GRACE, drag));
+            }
         }
     }
 
     fn finish(&mut self, ticket: u64, outcome: Outcome) -> Option<Outgoing> {
-        let mut drag = self.active.take_if(|active| active.ticket == ticket)?;
-        if outcome == Outcome::Copied
-            && let Some(prepared) = drag.prepared.take()
-        {
-            self.retained
-                .push((Instant::now() + CONSUMER_GRACE, prepared));
+        let drag = self.active.take_if(|active| active.ticket == ticket)?;
+        if outcome == Outcome::Copied && drag.prepared.is_some() {
+            #[cfg(target_os = "windows")]
+            drag.permit.revoke();
+            self.retained.push((Instant::now() + CONSUMER_GRACE, drag));
+            return None;
         }
         Some(drag)
     }
@@ -103,6 +110,11 @@ fn cleanup_ticks() -> BoxStream<'static, Desktop> {
 impl Workspace {
     pub(super) fn native_file_drag_subscription(&self) -> Subscription<Desktop> {
         if !self.native_file_drag.retained.is_empty()
+            || self
+                .native_file_drag
+                .active
+                .as_ref()
+                .is_some_and(|drag| drag.prepared.is_some())
             || self
                 .sftp
                 .values()
@@ -242,6 +254,21 @@ impl Workspace {
                 let paths = prepared
                     .as_ref()
                     .map_or(local.as_slice(), |files| files.paths());
+                let write_promise: Option<file_drag::WritePromise> =
+                    prepared.as_ref().map(|files| {
+                        let files = Arc::downgrade(files);
+                        let permit = permit.clone();
+                        Arc::new(
+                            move |source: &std::path::Path, destination: &std::path::Path| {
+                                files
+                                    .upgrade()
+                                    .ok_or_else(|| {
+                                        std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+                                    })?
+                                    .write_promised_file(source, destination, || permit.allows())
+                            },
+                        ) as file_drag::WritePromise
+                    });
                 let window = native
                     .window_handle()
                     .map_err(|_| AppKitOutcome::Unavailable)?;
@@ -249,6 +276,7 @@ impl Workspace {
                     window,
                     (f64::from(origin.x), f64::from(origin.y)),
                     paths,
+                    write_promise,
                     move || permit.allows(),
                     send,
                 )
@@ -291,9 +319,9 @@ impl Workspace {
 
     pub(super) fn revalidate_native_file_drag(&mut self) {
         let now = Instant::now();
-        self.native_file_drag
-            .retained
-            .retain(|(deadline, _)| now < *deadline);
+        self.native_file_drag.retained.retain(|(deadline, drag)| {
+            now < *deadline && (!cfg!(target_os = "macos") || drag.permit.allows())
+        });
         let needs_policy = self
             .native_file_drag
             .active

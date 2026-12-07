@@ -8,7 +8,7 @@ use kortty_ssh::{Authentication, Connect, Endpoint, SshAbort, SshReader, SshSess
 use kortty_ssh::{TrustStore, WindowSize};
 use pgp::crypto::hash::HashAlgorithm;
 
-use crate::sftp_window::worker::resume::persist::remote_components;
+use crate::sftp_window::worker::resume::persist::{Phase, remote_components};
 
 use super::*;
 
@@ -126,6 +126,114 @@ fn live_sftp_upload_resumes_after_losing_an_acknowledged_write() {
     assert_eq!(fs::read(source).unwrap(), payload);
     scratch.cleanup(&mut client).unwrap();
     assert!(client.lstat(&scratch.path).unwrap_err().is_not_found());
+    drop(client);
+    session.close().unwrap();
+}
+
+#[test]
+#[ignore = "requires explicit KORTTY_SSH_EXEC_* credentials and CANCEL_UPLOAD_SCRATCH"]
+fn live_sftp_cancellation_defers_cleanup_until_the_stage_and_route_are_verified() {
+    let fixture = SshFixture::read("CANCEL_UPLOAD_SCRATCH", b"kortty-cancel-upload-live-");
+    let profile = crate::snippets::tests::Profile::new();
+    let local_root = profile.0.canonicalize().unwrap();
+    let context = fixture.context(local_root.join("profile"));
+    let source = local_root.join("upload.bin");
+    let payload: Vec<_> = (0..512 * 1024).map(|index| (index % 251) as u8).collect();
+    fs::write(&source, &payload).unwrap();
+    let mut scratch = RemoteScratch::create(&fixture, &context, &[UPLOAD]);
+    let target = scratch.target();
+    let transfer = Transfer {
+        source: Location::Local(source.clone()),
+        target_directory: Location::Remote(scratch.path.clone()),
+        name: EntryName::Local("upload.bin".into()),
+        kind: EntryKind::File,
+        title: "upload.bin".into(),
+        size: Some(payload.len() as u64),
+    };
+    let store = Store::new(&context.profile);
+    {
+        let progress = Progress::new(transfer.size);
+        let mut probe = Probe::new(Cut::WriteReply(CUT_AT_WRITE));
+        probe.cancel_on_cut = Some(progress.cancel.clone());
+        let (mut session, mut client) = fixture.open(Arc::new(probe)).unwrap();
+        let control = control(&context);
+        *control.resume_preferences.lock().unwrap() = ResumePreferences {
+            enabled: true,
+            keep_on_cancel: false,
+        };
+        let failure = upload::upload(
+            &mut client,
+            &transfer,
+            &source,
+            &target,
+            &progress,
+            &control,
+        )
+        .unwrap_err();
+        assert!(failure.disconnected && progress.stopped());
+        assert!(failure.partial.is_none());
+        drop(client);
+        session.close().unwrap();
+    }
+
+    let receipts = store.uploads().unwrap();
+    let [receipt] = receipts.as_slice() else {
+        panic!("one cleanup receipt must survive the disconnect");
+    };
+    assert!(matches!(receipt.phase, Phase::Discard));
+    let stage = receipt.stage().unwrap();
+    scratch.stage = Some(stage.clone());
+    let (mut session, mut client) = fixture.open(Arc::new(Probe::new(Cut::None))).unwrap();
+    let attrs = client.lstat(&stage).unwrap();
+    let offset = usize::try_from(attrs.size.unwrap()).unwrap();
+    assert!((1..payload.len()).contains(&offset));
+    let mut retained = Vec::new();
+    client
+        .download_regular(&stage, attrs, &mut retained)
+        .unwrap();
+    assert_eq!(retained, payload[..offset]);
+
+    for changed in [
+        Context {
+            route: route("different-route"),
+            ..context.clone()
+        },
+        Context {
+            host_key: HostKey::from_openssh(ROTATED).unwrap(),
+            ..context.clone()
+        },
+    ] {
+        let found = upload::find(&mut client, &control(&changed), &(1, changed.clone())).unwrap();
+        assert!(found.offer.is_none());
+        assert!(found.discarded_stages.is_empty());
+        assert_eq!(found.skipped, 0);
+        assert_eq!(client.lstat(&stage).unwrap().size, Some(offset as u64));
+    }
+
+    client.set_permissions(&stage, 0o644).unwrap();
+    let snapshot = (1, context.clone());
+    let found = upload::find(&mut client, &control(&context), &snapshot).unwrap();
+    assert!(found.offer.is_none());
+    assert!(found.discarded_stages.is_empty());
+    assert_eq!(found.skipped, 1);
+    assert_eq!(store.uploads().unwrap().len(), 1);
+    assert_eq!(client.lstat(&stage).unwrap().size, Some(offset as u64));
+
+    client.set_permissions(&stage, 0o600).unwrap();
+    let Reply::InterruptedDownload {
+        offer: None,
+        note,
+        discarded_stages,
+    } = storage::find_transfer(&mut client, &control(&context)).unwrap()
+    else {
+        panic!("a cancelled upload must never become a resumable offer");
+    };
+    assert!(note.contains("1 discarded"), "{note}");
+    assert_eq!(discarded_stages, [Location::Remote(stage.clone())]);
+    assert!(store.uploads().unwrap().is_empty());
+    assert!(client.lstat(&stage).unwrap_err().is_not_found());
+    assert!(client.lstat(&target).unwrap_err().is_not_found());
+    scratch.cleanup(&mut client).unwrap();
     drop(client);
     session.close().unwrap();
 }
@@ -351,6 +459,7 @@ struct Probe {
     first_write: AtomicU64,
     reads: Mutex<Vec<(u64, u32)>>,
     replacement: Option<Arc<replacement::Trace>>,
+    cancel_on_cut: Option<sync::Cancel>,
 }
 
 impl Probe {
@@ -362,6 +471,7 @@ impl Probe {
             first_write: AtomicU64::new(u64::MAX),
             reads: Mutex::new(Vec::new()),
             replacement: None,
+            cancel_on_cut: None,
         }
     }
 }
@@ -421,6 +531,9 @@ impl Read for WireInput {
                 self.read_probe_exact(&mut vec![0; value as usize])?;
             }
             Cut::None => unreachable!("the probe did not schedule a dropped reply"),
+        }
+        if let Some(cancel) = &self.probe.cancel_on_cut {
+            cancel.stop_local();
         }
         self.probe.cut.store(true, Ordering::Release);
         self.abort.abort();

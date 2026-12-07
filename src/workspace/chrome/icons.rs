@@ -48,10 +48,11 @@ pub(crate) enum Icon {
     Flag,
     Search,
     Clock,
+    Calendar,
 }
 
 impl Icon {
-    const COUNT: usize = Self::Clock as usize + 1;
+    const COUNT: usize = Self::Calendar as usize + 1;
 
     pub(crate) fn widget(self, enabled: bool, size: u16, color: Option<Rgb>) -> svg::Svg<'static> {
         thread_local! {
@@ -268,6 +269,11 @@ impl Icon {
             Self::Flag => ("M5 22 V3 H13 L15 5 H21 V15 H13 L11 13 H5", "M8 7 H11", BLUE),
             Self::Search => ("M10 3 A7 7 0 1 0 10.01 3 M15 15 L22 22", "M7 10 H13", BLUE),
             Self::Clock => ("M12 2 A10 10 0 1 0 12.01 2", "M12 6 V12 L16 15", BLUE),
+            Self::Calendar => (
+                "M4 5 H20 V21 H4 Z M4 10 H20 M8 3 V7 M16 3 V7",
+                "M8 14 H9 M12 14 H13 M16 14 H17 M8 17 H9 M12 17 H13",
+                BLUE,
+            ),
         }
     }
 }

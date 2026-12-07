@@ -8,7 +8,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, Size, Task, window};
 
-use crate::application_update::{self, Check, Offer, Pending, Progress, Saved};
+use crate::application_update::{self, Check, DownloadOutcome, Offer, Pending, Progress, Saved};
 
 use super::super::{
     application_updates::{PromptAction, record_downloaded_version, save_prompt_choice},
@@ -32,7 +32,7 @@ pub enum Event {
     DownloadUpdate,
     DeferUpdate(String, PromptAction),
     UpdateProgress(u64, Progress),
-    UpdateDownloaded(u64, Result<Saved, String>),
+    UpdateDownloaded(u64, Result<DownloadOutcome, String>),
     CancelUpdate,
     RevealUpdate,
     UpdateRevealed(bool),
@@ -455,9 +455,12 @@ impl Workspace {
                 Task::none()
             }
             Event::UpdateDownloaded(ticket, result) => {
-                if dialog.updates.finish(ticket, result.is_ok()) {
+                if dialog
+                    .updates
+                    .finish(ticket, matches!(&result, Ok(DownloadOutcome::Saved(_))))
+                {
                     match result {
-                        Ok(saved) => {
+                        Ok(DownloadOutcome::Saved(saved)) => {
                             dialog.updates.status = if saved.sync_failed {
                                 "Archive verified and saved. The filesystem could not confirm directory synchronization."
                             } else {
@@ -475,6 +478,13 @@ impl Workspace {
                             dialog.updates.saved = Some(saved);
                             if let Some(version) = version {
                                 self.remove_background_update_offer(&version);
+                            }
+                        }
+                        Ok(DownloadOutcome::ReviewExpired(reason)) => {
+                            let expired = dialog.updates.offer.take();
+                            dialog.updates.status = reason.clone();
+                            if let Some(offer) = expired {
+                                self.expire_background_update_offer(&offer, &reason);
                             }
                         }
                         Err(error) => dialog.updates.status = error,

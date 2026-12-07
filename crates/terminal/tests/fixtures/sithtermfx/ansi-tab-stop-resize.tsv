@@ -1,0 +1,7 @@
+retain-first-hidden-stop	14	10	14	1b5b33671b5b313b3131481b48	10	11
+drop-stops-beyond-first-hidden-column	14	9	14	1b5b33671b5b313b3131481b48	9	14
+set-at-pending-wrap	14	14	20	1b5b33671b5b313b313448581b48	14	15
+clear-at-pending-wrap-keeps-physical-stop	14	14	20	1b5b33671b5b313b3134481b48581b5b67	14	14
+clear-virtual-stop	14	14	20	1b5b33671b5b313b313448581b481b5b67	14	17
+clear-all-includes-virtual-stop	14	14	20	1b5b33671b5b313b313448581b481b5b3367	14	17
+default-stop-returns-on-growth	20	8	20	1b5b3367	8	9

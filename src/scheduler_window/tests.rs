@@ -41,6 +41,126 @@ pub(super) fn grouped_connection(host: &str) -> crate::connection_store::Connect
 }
 
 #[test]
+fn dependency_picker_rechecks_the_current_graph_before_applying_a_selection() {
+    use dependencies::{Event, List};
+
+    let profile = Profile::temporary();
+    let path = profile.file();
+    let root = JobId::new("root").unwrap();
+    let edited = JobId::new("edited").unwrap();
+    let direct = JobId::new("direct").unwrap();
+    let indirect = JobId::new("indirect").unwrap();
+    let fresh = JobId::new("fresh").unwrap();
+    let stale = JobId::new("stale").unwrap();
+    let action: SshCommand = serde_json::from_value(serde_json::json!({
+        "host": "server.example",
+        "port": 22,
+        "username": "operator",
+        "key_file": profile.0.join("fixture-key"),
+        "command": "true",
+    }))
+    .unwrap();
+    let job = |id: &JobId, dependencies| {
+        Job::new(id.clone(), id.as_str(), action.clone())
+            .unwrap()
+            .with_enabled(false)
+            .with_dependencies(DependencyMode::Gate, dependencies, None)
+    };
+    let graph = JobGraph::new(vec![
+        job(&root, vec![]),
+        job(&edited, vec![root.clone()]),
+        job(&direct, vec![edited.clone()]),
+        job(&indirect, vec![direct.clone()]),
+        job(&fresh, vec![]),
+        job(&stale, vec![]),
+    ])
+    .unwrap();
+    SchedulerStore::open(&path)
+        .unwrap()
+        .commit_with_actions(&graph, &[], &[])
+        .unwrap();
+
+    let mut window = TestWindow::open(path).unwrap();
+    let select = |list, id: &JobId, modifiers| {
+        Message::Dependencies(Event::Select(list, id.clone(), modifiers))
+    };
+    let mut other = window.runtime.new_view();
+    window.update(Message::Select(edited.clone()));
+    window.update(Message::Dependencies(Event::Toggle));
+    window.update(Message::Dependencies(Event::Open));
+    for ineligible in [&root, &edited, &direct, &indirect] {
+        window.update(select(List::Available, ineligible, Modifiers::empty()));
+    }
+    window.update(Message::Dependencies(Event::Apply));
+    assert!(!window.view.dirty());
+
+    window.update(Message::Dependencies(Event::Open));
+    window.update(select(List::Available, &fresh, Modifiers::empty()));
+    window.update(select(List::Available, &stale, Modifiers::SHIFT));
+    window.update(Message::Dependencies(Event::Close));
+    assert!(!window.view.dirty());
+    assert_eq!(
+        window.view.draft.dependencies,
+        BTreeSet::from([root.clone()])
+    );
+
+    window.update(Message::Dependencies(Event::Open));
+    window.update(select(List::Available, &fresh, Modifiers::empty()));
+    window.update(select(List::Available, &stale, Modifiers::SHIFT));
+    for message in [
+        Message::Select(stale.clone()),
+        Message::Dependencies(Event::Toggle),
+        Message::Dependencies(Event::Open),
+        select(List::Available, &edited, Modifiers::empty()),
+        Message::Dependencies(Event::Apply),
+        Message::Save,
+    ] {
+        assert!(window.runtime.update_view(&mut other, message).is_empty());
+    }
+    assert_eq!(
+        window.runtime.selected_job(&other).unwrap().dependencies(),
+        std::slice::from_ref(&edited),
+    );
+
+    window.update(Message::Dependencies(Event::Apply));
+    assert!(!window.view.dirty());
+    assert_eq!(
+        window.view.draft.dependencies,
+        BTreeSet::from([root.clone()])
+    );
+    assert_eq!(
+        window.view.status.as_deref(),
+        Some("Jobs changed. Review the available dependencies again."),
+    );
+
+    window.update(Message::Dependencies(Event::Open));
+    window.update(select(List::Available, &fresh, Modifiers::empty()));
+    window.update(Message::Dependencies(Event::Apply));
+    assert!(window.view.dirty());
+    assert_eq!(
+        window.selected_job().unwrap().dependencies(),
+        std::slice::from_ref(&root),
+    );
+    window.update(Message::Mode(Mode::Chain));
+    window.update(Message::Edit(Field::Age, "0".into()));
+    window.update(Message::Save);
+    let saved = window.selected_job().unwrap();
+    assert_eq!(saved.dependencies(), &[fresh.clone(), root.clone()]);
+    assert_eq!(saved.mode(), DependencyMode::Chain);
+    assert_eq!(saved.max_age_minutes(), None);
+
+    window.update(select(List::Attached, &fresh, Modifiers::empty()));
+    window.update(select(List::Attached, &root, Modifiers::SHIFT));
+    window.update(Message::Dependencies(Event::Remove));
+    window.update(Message::Edit(Field::Age, "45".into()));
+    window.update(Message::Save);
+    let saved = window.selected_job().unwrap();
+    assert!(saved.dependencies().is_empty());
+    assert_eq!(saved.max_age_minutes().unwrap().get(), 45);
+    assert!(!window.runtime.has_active_runs());
+}
+
+#[test]
 fn imported_privileged_adoption_requires_a_sudo_mode_current_pins_and_native_file_review() {
     use crate::clipboard_policy::ClipboardPolicy;
     use crate::job_executor::virtual_terminal::Options;
@@ -2499,6 +2619,29 @@ fn recurring_sftp_editor_admits_exact_chain_rounds_and_optional_calendar() {
         app.runtime.set_execution_allowed(true);
         app.update(Message::Select(id.clone()));
         app.update(Message::Page(Page::Action));
+        if calendar {
+            use super::calendar::{Endpoint, Event, Step};
+
+            let date_review = app.runtime.begin_sync_review(&mut app.view).unwrap();
+            app.update(Message::Page(Page::Job));
+            app.update(Message::Calendar(Event::Toggle(Endpoint::From)));
+            app.update(Message::Calendar(Event::Move(
+                Endpoint::From,
+                Step::Months(1),
+            )));
+            assert!(!date_review.cancelled.load(Ordering::Acquire));
+            app.update(Message::Calendar(Event::Choose(
+                Endpoint::From,
+                kortty_jobs::Date::constant(2030, 1, 1),
+            )));
+            assert!(date_review.cancelled.load(Ordering::Acquire));
+            assert_eq!(
+                app.status(),
+                Some("The recurring SFTP settings changed. Review the folders again.")
+            );
+            app.update(Message::Edit(Field::From, String::new()));
+            app.update(Message::Page(Page::Action));
+        }
         let pending = app.runtime.begin_sync_review(&mut app.view).unwrap();
         let mut other = app.runtime.new_view();
         app.runtime
@@ -4097,7 +4240,14 @@ fn scheduler_run_saves_the_draft_before_checking_cascade_dependencies() {
     let mut window = TestWindow::open(path).unwrap();
     window.runtime.set_execution_allowed(true);
     window.update(Message::Select(first.clone()));
-    window.update(Message::Dependency(predecessor.clone(), true));
+    window.update(Message::Dependencies(dependencies::Event::Toggle));
+    window.update(Message::Dependencies(dependencies::Event::Open));
+    window.update(Message::Dependencies(dependencies::Event::Select(
+        dependencies::List::Available,
+        predecessor.clone(),
+        Modifiers::empty(),
+    )));
+    window.update(Message::Dependencies(dependencies::Event::Apply));
     window.update(Message::Edit(Field::WorkingDirectory, "/updated".into()));
     assert!(window.update(Message::Run(true)).is_empty());
     assert!(!window.runtime.has_active_runs());
@@ -4396,6 +4546,7 @@ fn virtual_terminal_attachment_survives_reopen_and_is_removed_with_its_record() 
         imported_privileged: None,
         sudo: SudoMode::Disabled,
         virtual_terminal: Some(options),
+        virtual_terminal_when_disabled: None,
         journal_detail: JournalDetail::Off,
         automation_journal: None,
         desktop_notices: Default::default(),
@@ -4631,7 +4782,7 @@ fn scheduler_journal_sorts_runs_and_deletes_only_the_reviewed_visible_selection(
     let first = start(&mut window, &zulu, 0);
     finish(&mut window, first, RunOutcome::Success, "First run", 1);
     let second = start(&mut window, &amber, 2);
-    finish(&mut window, second, RunOutcome::Cancelled, "Second run", 3);
+    finish(&mut window, second, RunOutcome::Success, "Second run", 3);
     let running = start(&mut window, &active, 4);
 
     let sorted = |window: &TestWindow| {
@@ -4645,11 +4796,13 @@ fn scheduler_journal_sorts_runs_and_deletes_only_the_reviewed_visible_selection(
     };
     window.update(Message::Page(Page::Journal));
     assert_eq!(sorted(&window), [running, second, first]);
-    window.update(Message::JournalSort(JournalSortColumn::Job));
+    window.update(Message::JournalSort(JournalSortColumn::Job, false));
     assert_eq!(sorted(&window), [second, running, first]);
-    window.update(Message::JournalSort(JournalSortColumn::Job));
+    window.update(Message::JournalSort(JournalSortColumn::Job, false));
     assert_eq!(sorted(&window), [first, running, second]);
-    window.update(Message::JournalSort(JournalSortColumn::Summary));
+    window.update(Message::JournalSort(JournalSortColumn::Job, false));
+    assert_eq!(sorted(&window), [running, second, first]);
+    window.update(Message::JournalSort(JournalSortColumn::Summary, false));
     assert_eq!(sorted(&window), [running, first, second]);
 
     window.update(Message::SelectRecord(first));
@@ -4657,6 +4810,22 @@ fn scheduler_journal_sorts_runs_and_deletes_only_the_reviewed_visible_selection(
     window.update(Message::MarkRecord(running, true));
     assert_eq!(window.view.selected_run, Some(second));
     assert_eq!(window.view.marked_records, BTreeSet::from([first, second]));
+
+    window.update(Message::JournalSort(JournalSortColumn::Status, false));
+    assert_eq!(sorted(&window), [running, second, first]);
+    window.update(Message::JournalSort(JournalSortColumn::Summary, true));
+    assert_eq!(sorted(&window), [running, first, second]);
+    window.update(Message::JournalSort(JournalSortColumn::Summary, true));
+    assert_eq!(sorted(&window), [running, second, first]);
+    window.update(Message::JournalSort(JournalSortColumn::Job, true));
+    assert_eq!(sorted(&window), [running, second, first]);
+    window.update(Message::JournalSort(JournalSortColumn::Summary, true));
+    assert_eq!(sorted(&window), [running, second, first]);
+    window.update(Message::JournalSort(JournalSortColumn::Job, true));
+    assert_eq!(sorted(&window), [running, first, second]);
+    assert_eq!(window.view.selected_run, Some(second));
+    assert_eq!(window.view.marked_records, BTreeSet::from([first, second]));
+
     window.update(Message::DeleteRecord);
     assert!(window.view.confirm.is_none());
 
@@ -5002,6 +5171,7 @@ fn a_chain_waits_for_the_predecessor_journal_commit_with_session_journals() {
         imported_privileged: None,
         sudo: SudoMode::Disabled,
         virtual_terminal: None,
+        virtual_terminal_when_disabled: None,
         journal_detail: JournalDetail::Off,
         automation_journal: None,
         desktop_notices: Default::default(),
@@ -5129,6 +5299,73 @@ fn a_chain_waits_for_the_predecessor_journal_commit_with_session_journals() {
             .selected_session_journals(&window.view, run.id),
         None
     );
+}
+
+#[test]
+fn disabled_virtual_terminal_settings_survive_save_restart_and_reenable() {
+    let profile = Profile::temporary();
+    let path = profile.file();
+    let mut window = TestWindow::open(path.clone()).unwrap();
+    for (field, value) in [
+        (Field::Name, "Terminal preferences".into()),
+        (Field::Host, "example.test".into()),
+        (Field::Username, "operator".into()),
+        (Field::KeyFile, profile.0.join("key").display().to_string()),
+    ] {
+        window.update(Message::Edit(field, value));
+    }
+    window.update(Message::Enabled(false));
+    window.update(Message::EditCommand(text_editor::Action::Edit(
+        text_editor::Edit::Paste(Arc::new("printf fixture".into())),
+    )));
+    window.update(Message::VirtualTerminal(true));
+    for (field, value) in [
+        (Field::TerminalColumns, "132"),
+        (Field::TerminalRows, "49"),
+        (Field::TerminalInterval, "17"),
+        (Field::TerminalMaxFrames, "35"),
+        (Field::TerminalLimit, "92"),
+        (Field::TerminalColumns, "401"),
+    ] {
+        window.update(Message::Edit(field, value.into()));
+    }
+    window.update(Message::CaptureChanges(false));
+    window.update(Message::LimitIsSuccess(true));
+    window.update(Message::VirtualTerminal(false));
+    window.update(Message::Save);
+    assert_eq!(window.status(), Some("Job saved"));
+    drop(window);
+
+    let expected = virtual_terminal::Options {
+        columns: 132,
+        rows: 49,
+        interval_seconds: 17,
+        max_frames: 35,
+        limit_seconds: 92,
+        capture_changes: false,
+        limit_is_success: true,
+    };
+    let mut window = TestWindow::open(path).unwrap();
+    let disabled = window.selected_job().unwrap().action();
+    assert!(disabled.virtual_terminal.is_none());
+    assert_eq!(disabled.virtual_terminal_when_disabled, Some(expected));
+    assert!(!window.view.draft.virtual_terminal.enabled);
+
+    window.update(Message::VirtualTerminal(true));
+    window.update(Message::Save);
+    assert_eq!(window.status(), Some("Job saved"));
+    let enabled = window.selected_job().unwrap().action();
+    assert_eq!(enabled.virtual_terminal, Some(expected));
+    assert!(enabled.virtual_terminal_when_disabled.is_none());
+
+    window.update(Message::CommandSource(Source::RemoteMkdir));
+    window.update(Message::Edit(Field::RemotePath, "/fixture/output".into()));
+    window.update(Message::Save);
+    assert_eq!(window.status(), Some("Job saved"));
+    let remote = window.selected_job().unwrap().action();
+    assert!(matches!(remote.remote, Some(RemoteAction::Mkdir { .. })));
+    assert!(remote.virtual_terminal.is_none());
+    assert_eq!(remote.virtual_terminal_when_disabled, Some(expected));
 }
 
 #[test]
@@ -6934,6 +7171,142 @@ fn automation_policy_preserves_scheduler_options_and_invalidates_estimates() {
             .begin_automation_estimate(&mut window.view)
             .is_some()
     );
+}
+
+#[test]
+fn job_sections_follow_the_selected_journal_and_do_not_stage_disclosure_changes() {
+    let profile = Profile::temporary();
+    let mut app = TestWindow::open(profile.file()).unwrap();
+    for (field, value) in [
+        (Field::Name, "Draft session journal".to_owned()),
+        (Field::Host, "example.test".to_owned()),
+        (Field::Username, "operator".to_owned()),
+        (Field::KeyFile, profile.0.join("key").display().to_string()),
+    ] {
+        app.update(Message::Edit(field, value));
+    }
+    app.update(Message::EditCommand(text_editor::Action::Edit(
+        text_editor::Edit::Paste(Arc::new("true".into())),
+    )));
+    app.update(Message::Enabled(false));
+    app.update(Message::AutomationJournal(
+        automation_journal::Event::Enabled(true),
+    ));
+    app.update(Message::Save);
+    let saved = app.selected_job().unwrap().id().clone();
+    assert!(app.view.session_journal_expanded);
+    assert!(!app.view.notifications_expanded);
+    assert!(!app.view.dirty());
+
+    app.update(Message::ToggleJobSection(JobSection::SessionJournal));
+    app.update(Message::ToggleJobSection(JobSection::Notifications));
+    assert!(!app.view.session_journal_expanded);
+    assert!(app.view.notifications_expanded);
+    assert!(!app.view.dirty());
+
+    app.update(Message::New);
+    assert!(!app.view.session_journal_expanded);
+    assert!(app.view.notifications_expanded);
+    assert!(!app.view.dirty());
+    app.update(Message::Select(saved));
+    assert!(app.view.session_journal_expanded);
+    assert!(app.view.notifications_expanded);
+    assert!(!app.view.dirty());
+}
+
+#[test]
+fn journal_expiry_calendar_edits_only_the_current_fixed_date_draft() {
+    use crate::session_journal::automation::Retention;
+    use automation_journal::{Event as JournalEdit, RetentionMode};
+    use calendar::{Endpoint, Event, Step};
+    use kortty_jobs::Date;
+
+    let profile = Profile::temporary();
+    let path = profile.file();
+    let mut app = TestWindow::open(path.clone()).unwrap();
+    for (field, value) in [
+        (Field::Name, "Journal expiry".to_owned()),
+        (Field::Host, "example.test".to_owned()),
+        (Field::Username, "operator".to_owned()),
+        (Field::KeyFile, profile.0.join("key").display().to_string()),
+        (Field::From, "2028-01-03".to_owned()),
+    ] {
+        app.update(Message::Edit(field, value));
+    }
+    app.update(Message::EditCommand(text_editor::Action::Edit(
+        text_editor::Edit::Paste(Arc::new("true".into())),
+    )));
+    app.update(Message::Enabled(false));
+    app.update(Message::AutomationJournal(JournalEdit::Enabled(true)));
+    app.update(Message::Save);
+
+    let endpoint = Endpoint::JournalExpiry;
+    let leap_day = Date::constant(2028, 2, 29);
+    let later = Date::constant(2028, 4, 15);
+    let open = || Message::Calendar(Event::Toggle(endpoint));
+    let choose = |date| Message::Calendar(Event::Choose(endpoint, date));
+    app.update(open());
+    assert!(app.view.calendar.is_none());
+    assert!(!app.view.dirty());
+    app.update(Message::AutomationJournal(JournalEdit::Retention(
+        RetentionMode::Date,
+    )));
+    app.update(Message::AutomationJournal(JournalEdit::Date(
+        leap_day.to_string(),
+    )));
+    app.update(Message::Save);
+
+    app.update(open());
+    assert!(app.view.calendar.unwrap().is_for(endpoint));
+    app.update(choose(leap_day));
+    assert!(app.view.calendar.is_none());
+    assert!(!app.view.dirty());
+
+    app.update(open());
+    app.update(Message::Calendar(Event::Move(endpoint, Step::Months(1))));
+    app.update(choose(Date::MAX));
+    assert!(app.view.calendar.unwrap().is_for(endpoint));
+    assert!(!app.view.dirty());
+    app.update(Message::ToggleJobSection(JobSection::SessionJournal));
+    assert!(app.view.calendar.is_none());
+    app.update(choose(later));
+    assert_eq!(app.view.draft.date_text(endpoint), "2028-02-29");
+    app.update(Message::ToggleJobSection(JobSection::SessionJournal));
+
+    app.update(open());
+    app.view.set_automation_journal_allowed(false);
+    assert!(app.view.calendar.is_none());
+    app.update(open());
+    app.update(choose(later));
+    assert_eq!(app.view.draft.date_text(endpoint), "2028-02-29");
+    assert!(!app.view.dirty());
+    app.view.set_automation_journal_allowed(true);
+
+    app.update(open());
+    app.update(choose(later));
+    assert!(app.view.calendar.is_none());
+    assert!(app.view.dirty());
+    assert_eq!(app.view.draft.date_text(Endpoint::From), "2028-01-03");
+    assert_eq!(
+        app.selected_job()
+            .unwrap()
+            .action()
+            .automation_journal
+            .as_ref()
+            .unwrap()
+            .retention,
+        Retention::Date {
+            date: leap_day.to_string()
+        },
+    );
+    app.update(Message::Save);
+    assert_eq!(app.status(), Some("Job saved"));
+    drop(app);
+    let reopened = TestWindow::open(path).unwrap();
+    assert_eq!(reopened.view.draft.date_text(endpoint), "2028-04-15");
+    assert_eq!(reopened.view.draft.date_text(Endpoint::From), "2028-01-03");
+    assert!(!reopened.view.dirty());
+    assert!(!reopened.runtime.has_active_runs());
 }
 
 #[test]

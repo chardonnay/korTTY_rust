@@ -349,7 +349,21 @@ impl Workspace {
     }
 
     pub(super) fn show_vault(&mut self, source: window::Id) -> Task<Message> {
+        self.show_vault_in_scope(source, vault_window::Scope::Credentials)
+    }
+
+    pub(super) fn show_vault_in_scope(
+        &mut self,
+        source: window::Id,
+        scope: vault_window::Scope,
+    ) -> Task<Message> {
         if let Some(id) = self.vault_id {
+            if self.environment_for_vault(id).is_none()
+                && self.placed_dialog_owner(id).is_none()
+                && let Some(vault) = &mut self.vault
+            {
+                vault.set_scope(scope);
+            }
             return window::gain_focus(self.environment_for_vault(id).unwrap_or(id));
         }
         if self.vault.is_none() {
@@ -366,6 +380,7 @@ impl Workspace {
                         .windows
                         .contains_key(&source)
                         .then_some(source)
+                        .or_else(|| self.scheduler_owners.get(&source).copied())
                         .or_else(|| {
                             self.connection_managers
                                 .get(&source)
@@ -379,22 +394,31 @@ impl Workspace {
                 }
             }
         }
-        if let Some(vault) = &mut self.vault
-            && let Ok(store) = profile::connections_path().and_then(Store::open)
-        {
-            vault.set_sudo_groups(store.groups());
+        if let Some(vault) = &mut self.vault {
+            vault.set_scope(scope);
+            if let Ok(store) = profile::connections_path().and_then(Store::open) {
+                vault.set_sudo_groups(store.groups());
+            }
         }
-        let (id, opened) = self.open_placed_dialog(
-            DialogKind::CredentialVault,
-            window::Settings {
-                size: Size::new(930.0, 585.0),
-                min_size: Some(Size::new(690.0, 410.0)),
-                exit_on_close_request: false,
-                ..window::Settings::default()
+        let webhook_targets = scope == vault_window::Scope::WebhookTargets;
+        let settings = window::Settings {
+            size: if webhook_targets {
+                Size::new(760.0, 508.0)
+            } else {
+                Size::new(930.0, 585.0)
             },
-        );
+            min_size: Some(Size::new(690.0, 410.0)),
+            exit_on_close_request: false,
+            ..window::Settings::default()
+        };
+        let (id, opened) = if webhook_targets {
+            self.open_owned_placed_dialog(source, DialogKind::CredentialVault, settings, None)
+        } else {
+            let (id, opened) = self.open_placed_dialog(DialogKind::CredentialVault, settings);
+            (id, opened.map(|_| Message::Noop))
+        };
         self.vault_id = Some(id);
-        opened.map(|_| Message::Noop)
+        opened
     }
 
     pub(super) fn load_vault_status(&mut self) {
@@ -1371,6 +1395,13 @@ impl Workspace {
             return Task::none();
         }
         let message = match message {
+            VaultMessage::Focus => {
+                let target = self.environment_for_vault(id).unwrap_or(id);
+                return self.placed_dialog_owner(id).map_or_else(
+                    || window::gain_focus(target),
+                    |owner| iced_runtime::window::gain_focus_from(target, owner),
+                );
+            }
             VaultMessage::FocusUnlock => return self.focus_vault_unlock(id),
             VaultMessage::ManageEnvironments => return self.show_environment(id),
             VaultMessage::ReviewStartupUnlock | VaultMessage::RememberStartupUnlock
@@ -1605,7 +1636,7 @@ impl Workspace {
         let close = if unlock.is_some() {
             window::close(id)
         } else {
-            self.close_placed_dialog(id)
+            self.close_placed_dialog_with_focus(id, self.placed_dialog_owner(id))
         };
         let close = Task::batch([close, environment]).chain(focus);
         if self.quit_waiting_profile == Some(id) || self.should_exit_after_window_close() {

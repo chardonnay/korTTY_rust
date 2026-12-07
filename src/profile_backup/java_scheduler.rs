@@ -21,9 +21,10 @@ use crate::connection_store::{import::normalize_java_group_path, valid_group_pat
 use crate::job_executor::virtual_terminal::Options as TerminalOptions;
 use crate::scheduler_window::{
     ArchiveFormat, ConnectionGroup, ConnectionRef, ImportedAiAction, JournalDetail,
-    MAX_ARCHIVE_EXCLUDES, MAX_ARCHIVE_SOURCES, MAX_SELECTED_GROUPS, MAX_TARGETS, RemoteAction,
-    RemotePath, SnippetLink, SshCommand, SudoMode, SymbolicMode, TargetGroups, agent::Kind,
-    imported_archive, imported_privileged, imported_transfer, mode_from_text, owner_id_from_text,
+    MAX_ARCHIVE_EXCLUDES, MAX_ARCHIVE_SOURCES, MAX_SELECTED_GROUPS, MAX_TARGETS, NoticeField,
+    NoticeSettings, RemoteAction, RemotePath, SnippetLink, SshCommand, SudoMode, SymbolicMode,
+    TargetGroups, agent::Kind, imported_archive, imported_privileged, imported_transfer,
+    mode_from_text, owner_id_from_text,
 };
 use crate::session_journal::automation::{Closing, Keep, MAX_DAYS, Options, Retention};
 use crate::snippets::SnippetId;
@@ -33,6 +34,7 @@ use super::java_secrets::parse_xml;
 const MAX_XML_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SOURCE_ID_BYTES: usize = 128;
 const MAX_ARGUMENTS: usize = 64;
+const MAX_NOTIFICATION_TRIGGERS: usize = 64;
 const MAX_TIMES: usize = 24 * 60;
 const DEFAULT_JAVA_SWARM_PARALLELISM: i32 = 4;
 const ARCHIVE_TARGET_ID_PREFIX: &str = "java-archive-";
@@ -44,6 +46,8 @@ pub(super) struct Review {
     pub(super) jobs: Vec<ImportedJob>,
     pub(super) omitted: BTreeMap<Omission, usize>,
     pub(super) unsupported_sections: usize,
+    pub(super) invalid_desktop_notices: usize,
+    pub(super) jobs_with_webhook_targets: usize,
 }
 
 pub(super) struct BoundReview {
@@ -101,8 +105,10 @@ pub(super) struct ImportedJob {
     pub(super) action: Action,
     pub(super) working_directory: Option<String>,
     virtual_terminal: Option<TerminalOptions>,
+    virtual_terminal_when_disabled: Option<TerminalOptions>,
     journal_detail: JournalDetail,
     automation_journal: Option<Options>,
+    desktop_notices: NoticeSettings,
 }
 
 pub(super) enum Action {
@@ -323,9 +329,10 @@ impl ImportedJob {
             imported_privileged,
             sudo: SudoMode::Disabled,
             virtual_terminal: self.virtual_terminal,
+            virtual_terminal_when_disabled: self.virtual_terminal_when_disabled,
             journal_detail: self.journal_detail,
             automation_journal: self.automation_journal,
-            desktop_notices: Default::default(),
+            desktop_notices: self.desktop_notices,
             webhook_targets: Vec::new(),
         };
         if let Some(draft) = route_draft {
@@ -432,7 +439,12 @@ pub(super) fn inspect(bytes: &[u8]) -> io::Result<Review> {
             return Err(invalid("Duplicate Java Scheduler job identity."));
         }
         match id.and_then(|id| parse_job(&fields, id)) {
-            Ok(job) => review.jobs.push(job),
+            Ok(mut job) => {
+                if let Some(notifications) = fields.get("notifications") {
+                    job.desktop_notices = review.read_job_notices(notifications);
+                }
+                review.jobs.push(job);
+            }
             Err(reason) => *review.omitted.entry(reason).or_default() += 1,
         }
     }
@@ -461,6 +473,22 @@ pub(super) fn inspect(bytes: &[u8]) -> io::Result<Review> {
 }
 
 impl Review {
+    fn read_job_notices(&mut self, node: Node<'_, '_>) -> NoticeSettings {
+        let has_webhooks = node
+            .children()
+            .filter(|child| child.has_tag_name("webhookTargetIds"))
+            .flat_map(|wrapper| wrapper.children())
+            .any(|child| {
+                child.has_tag_name("targetId")
+                    && child.text().is_some_and(|id| !id.trim().is_empty())
+            });
+        self.jobs_with_webhook_targets += usize::from(has_webhooks);
+        parse_desktop_notices(node).unwrap_or_else(|_| {
+            self.invalid_desktop_notices += 1;
+            NoticeSettings::from_enabled_fields(false, [])
+        })
+    }
+
     pub(super) fn associate_ai_profiles<'a>(
         &mut self,
         sources: impl Iterator<Item = &'a JavaProfileSource>,
@@ -733,7 +761,7 @@ fn valid_bound_job(job: &Job<SshCommand>) -> bool {
             .automation_journal
             .as_ref()
             .is_none_or(|options| options.summary_profile.is_none())
-        && action.desktop_notices == Default::default()
+        && !action.desktop_notices.notifies_on_cancellation()
         && action.webhook_targets.is_empty()
         && action
             .working_directory
@@ -840,11 +868,19 @@ fn parse_job(fields: &Fields<'_, '_>, id: JobId) -> ParseResult<ImportedJob> {
     if source_targets.is_empty() && source_groups.is_empty() {
         return Err(Omission::InvalidTargets);
     }
-    let mut virtual_terminal = if action_fields.boolean("ptyEnabled", false)? {
+    let pty_enabled = action_fields.boolean("ptyEnabled", false)?;
+    let mut virtual_terminal = if pty_enabled {
         if file_or_non_shell {
             return Err(Omission::UnsupportedExecutionOptions);
         }
         Some(parse_virtual_terminal(&action_fields)?)
+    } else {
+        None
+    };
+    let virtual_terminal_when_disabled = if !pty_enabled {
+        parse_virtual_terminal(&action_fields)
+            .ok()
+            .filter(|options| *options != TerminalOptions::default())
     } else {
         None
     };
@@ -924,9 +960,31 @@ fn parse_job(fields: &Fields<'_, '_>, id: JobId) -> ParseResult<ImportedJob> {
         action,
         working_directory,
         virtual_terminal,
+        virtual_terminal_when_disabled,
         journal_detail,
         automation_journal,
+        desktop_notices: NoticeSettings::default(),
     })
+}
+
+fn parse_desktop_notices(node: Node<'_, '_>) -> ParseResult<NoticeSettings> {
+    let fields = Fields::new(node)?;
+    let desktop = fields.boolean("desktop", true)?;
+    let defaults = [NoticeField::Failed, NoticeField::Blocked];
+    if fields.get("triggers").is_none() {
+        return Ok(NoticeSettings::from_enabled_fields(desktop, defaults));
+    }
+    let triggers = fields.text_list("triggers", "trigger", MAX_NOTIFICATION_TRIGGERS)?;
+    let triggers = triggers
+        .iter()
+        .filter_map(|trigger| match trigger.as_str() {
+            "FAILED" => Some(NoticeField::Failed),
+            "BLOCKED" => Some(NoticeField::Blocked),
+            "RECOVERED" => Some(NoticeField::Recovered),
+            "SUCCESS" => Some(NoticeField::Success),
+            _ => None,
+        });
+    Ok(NoticeSettings::from_enabled_fields(desktop, triggers))
 }
 
 fn parse_targets(fields: &Fields<'_, '_>, limit: usize) -> ParseResult<Vec<String>> {
@@ -2012,8 +2070,9 @@ mod tests {
 
     #[test]
     fn java_scheduler_virtual_terminal_maps_defaults_and_java_clamped_values() -> io::Result<()> {
+        let xml = XML.replacen("<runtimeLimitSuccess>false</runtimeLimitSuccess>", "", 1);
         let import = |controls| {
-            let xml = XML.replacen("<ptyEnabled>false</ptyEnabled>", controls, 1);
+            let xml = xml.replacen("<ptyEnabled>false</ptyEnabled>", controls, 1);
             let reviewed = inspect(xml.as_bytes())?;
             reviewed
                 .jobs
@@ -2059,6 +2118,26 @@ mod tests {
              <ptyColumns>unused</ptyColumns>",
         )?;
         assert!(inactive.action().virtual_terminal.is_none());
+        assert!(inactive.action().virtual_terminal_when_disabled.is_none());
+        let configured = import(
+            "<ptyEnabled>false</ptyEnabled><ptyColumns>132</ptyColumns>
+             <ptyRows>49</ptyRows><screenshotIntervalSeconds>17</screenshotIntervalSeconds>
+             <screenshotOnChange>false</screenshotOnChange><maxScreenshots>35</maxScreenshots>
+             <runtimeLimitSeconds>92</runtimeLimitSeconds><runtimeLimitSuccess>true</runtimeLimitSuccess>",
+        )?;
+        assert!(configured.action().virtual_terminal.is_none());
+        assert_eq!(
+            configured.action().virtual_terminal_when_disabled,
+            Some(TerminalOptions {
+                columns: 132,
+                rows: 49,
+                interval_seconds: 17,
+                capture_changes: false,
+                max_frames: 35,
+                limit_seconds: 92,
+                limit_is_success: true,
+            }),
+        );
         Ok(())
     }
 
@@ -2388,6 +2467,12 @@ Keep it read-only</aiPrompt>
         forged["definitions"][0]["enabled"] = serde_json::json!(false);
         let command_id = reviewed.jobs.jobs()[0].id().as_str();
         forged["actions"][command_id]["sudo"] = serde_json::json!("passwordless");
+        assert!(decode(&serde_json::to_vec(&forged)?).is_err());
+        forged["actions"][command_id]
+            .as_object_mut()
+            .unwrap()
+            .remove("sudo");
+        forged["actions"][command_id]["desktop_notices"] = serde_json::json!({"cancelled": true});
         assert!(decode(&serde_json::to_vec(&forged)?).is_err());
 
         let missing_target = inspect(XML.as_bytes())?.bind_all(

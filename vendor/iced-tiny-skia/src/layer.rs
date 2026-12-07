@@ -10,6 +10,16 @@ use std::sync::Arc;
 
 pub type Stack = layer::Stack<Layer>;
 
+pub(crate) fn quad_shadow_bounds(quad: &Quad) -> Rectangle {
+    let shadow = quad.shadow;
+    Rectangle {
+        x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
+        y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
+        width: quad.bounds.width + shadow.blur_radius * 2.0,
+        height: quad.bounds.height + shadow.blur_radius * 2.0,
+    }
+}
+
 fn text_visible_bounds(text: &Text) -> Option<Rectangle> {
     match text {
         Text::Editor {
@@ -253,7 +263,12 @@ impl Layer {
             &previous.quads,
             &current.quads,
             |(quad, _)| {
-                quad.bounds
+                let painted_bounds = if quad.shadow.color.a > 0.0 {
+                    quad.bounds.union(&quad_shadow_bounds(quad))
+                } else {
+                    quad.bounds
+                };
+                painted_bounds
                     .expand(1.0)
                     .intersection(&current.bounds)
                     .into_iter()
@@ -499,6 +514,141 @@ mod tests {
     use crate::core::text::Renderer as _;
     use crate::core::{Font, Size, alignment};
     use crate::graphics::Viewport;
+
+    #[test]
+    fn removing_a_fractional_layer_repaints_antialiased_edges() {
+        for scale in [1.0, 2.0] {
+            let size = (64.0 * scale) as u32;
+            let viewport =
+                Viewport::with_physical_size(Size::new(size, size), scale);
+            let full = Rectangle::with_size(viewport.logical_size());
+            let layer_bounds = Rectangle::new(
+                Point::new(4.0, 12.0 + 0.25 / scale),
+                Size::new(32.0, 10.0),
+            );
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut pixels = tiny_skia::Pixmap::new(size, size).unwrap();
+            let mut mask = tiny_skia::Mask::new(size, size).unwrap();
+            renderer.reset(full);
+            renderer.start_layer(layer_bounds);
+            renderer.fill_quad(
+                core::renderer::Quad {
+                    bounds: layer_bounds,
+                    ..core::renderer::Quad::default()
+                },
+                Color::BLACK,
+            );
+            renderer.end_layer();
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &[full],
+                Color::WHITE,
+            );
+            let edge_row = ((layer_bounds.y + layer_bounds.height) * scale)
+                .floor() as usize;
+            assert_ne!(
+                pixels.pixels()[edge_row * size as usize + 8],
+                pixels.pixels()[0],
+                "expected an antialiased edge at scale {scale}"
+            );
+            let previous = renderer.layers().to_vec();
+
+            renderer.reset(full);
+            let damage = damage::group(
+                damage::diff(
+                    &previous,
+                    renderer.layers(),
+                    |layer| vec![layer.bounds],
+                    Layer::damage,
+                ),
+                full,
+            );
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &damage,
+                Color::WHITE,
+            );
+            assert!(
+                pixels.pixels().iter().all(|pixel| *pixel == pixels.pixels()[0]),
+                "stale edge pixels at scale {scale}"
+            );
+        }
+    }
+
+    #[test]
+    fn removing_a_shadow_matches_a_full_repaint() {
+        for scale in [1.0, 2.0] {
+            let width = (220.0 * scale) as u32;
+            let height = (140.0 * scale) as u32;
+            let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
+            let full = Rectangle::with_size(viewport.logical_size());
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut pixels = tiny_skia::Pixmap::new(width, height).unwrap();
+            let mut mask = tiny_skia::Mask::new(width, height).unwrap();
+            let panel = Rectangle::new(Point::new(54.0, 37.0), Size::new(106.0, 65.0));
+            let owner = core::renderer::Quad {
+                bounds: full,
+                ..core::renderer::Quad::default()
+            };
+            renderer.reset(full);
+            renderer.fill_quad(owner, Color::WHITE);
+            renderer.fill_quad(
+                core::renderer::Quad {
+                    bounds: panel,
+                    shadow: core::Shadow {
+                        color: Color::BLACK.scale_alpha(0.55),
+                        offset: core::Vector::new(3.0, 4.0),
+                        blur_radius: 18.0,
+                    },
+                    ..core::renderer::Quad::default()
+                },
+                Color::WHITE,
+            );
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &[full],
+                Color::WHITE,
+            );
+            assert!(
+                pixels
+                    .pixels()
+                    .iter()
+                    .any(|pixel| *pixel != pixels.pixels()[0])
+            );
+            let previous = renderer.layers().to_vec();
+
+            renderer.reset(full);
+            renderer.fill_quad(owner, Color::WHITE);
+            let damage = damage::group(
+                damage::diff(
+                    &previous,
+                    renderer.layers(),
+                    |layer| vec![layer.bounds],
+                    Layer::damage,
+                ),
+                full,
+            );
+            renderer.draw(
+                &mut pixels.as_mut(),
+                &mut mask,
+                &viewport,
+                &damage,
+                Color::WHITE,
+            );
+            let different = pixels
+                .pixels()
+                .iter()
+                .filter(|pixel| **pixel != pixels.pixels()[0])
+                .count();
+            assert_eq!(different, 0, "stale shadow pixels at scale {scale}");
+        }
+    }
 
     fn cached_label(
         renderer: &mut Renderer,

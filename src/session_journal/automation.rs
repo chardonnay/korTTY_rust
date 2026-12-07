@@ -80,14 +80,15 @@ impl Default for Retention {
 }
 
 impl Retention {
+    pub(crate) fn valid_fixed_date(date: Date) -> bool {
+        date.year() >= 0 && date.tomorrow().is_ok()
+    }
+
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Days { days } => (1..=MAX_DAYS).contains(days),
             Self::Date { date } => {
-                date.len() == 10
-                    && date
-                        .parse::<Date>()
-                        .is_ok_and(|date| date.tomorrow().is_ok())
+                date.len() == 10 && date.parse::<Date>().is_ok_and(Self::valid_fixed_date)
             }
             Self::Forever => true,
         }

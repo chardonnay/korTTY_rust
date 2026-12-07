@@ -9,7 +9,7 @@ use iced::{Subscription, Task};
 use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
-use crate::application_update::{self, Cancel, Check, Preferences};
+use crate::application_update::{self, Cancel, Check, Offer, Preferences};
 use crate::private_files::{Directory, require_single_link};
 use crate::profile;
 
@@ -257,6 +257,27 @@ impl State {
         self.status = Some(status);
         self.next = Some(Instant::now() + RETRY);
     }
+
+    fn discard_offer(
+        &mut self,
+        matches_offer: impl FnOnce(&Offer) -> bool,
+        status: impl FnOnce() -> String,
+    ) -> bool {
+        let Some(Check::Available(offer)) = &self.checked else {
+            return false;
+        };
+        if !matches_offer(offer) {
+            return false;
+        }
+        self.checked = None;
+        self.pending_notice = None;
+        self.status = Some(status());
+        true
+    }
+}
+
+fn update_notice(version: &str) -> String {
+    format!("Rust update {version} is available. Open Help → About kortty to review the archive.")
 }
 
 impl Workspace {
@@ -318,6 +339,7 @@ impl Workspace {
     pub(super) fn background_application_update(&self) -> Option<&Check> {
         let consent = self.application_update_consent()?;
         let check = self.application_updates.checked.as_ref()?;
+        consent.authorize().ok()?;
         if let Check::Available(offer) = check {
             let now = clock().ok()?;
             let today = local_date(now, &TimeZone::system())?;
@@ -335,13 +357,26 @@ impl Workspace {
     }
 
     pub(super) fn remove_background_update_offer(&mut self, version: &str) {
-        if matches!(&self.application_updates.checked, Some(Check::Available(offer)) if offer.version() == version)
-        {
-            self.application_updates.checked = None;
-            self.application_updates.pending_notice = None;
-            self.application_updates.status = Some(format!(
+        self.application_updates.discard_offer(
+            |offer| offer.version() == version,
+            || format!(
                 "Automatic prompts for version {version} are paused. You can still check manually."
-            ));
+            ),
+        );
+    }
+
+    pub(super) fn expire_background_update_offer(&mut self, expired: &Offer, reason: &str) {
+        if self
+            .application_updates
+            .discard_offer(|offer| offer == expired, || reason.into())
+        {
+            self.present_background_application_update(None);
+            let notice = update_notice(expired.version());
+            for window in self.windows.values_mut() {
+                if window.notice.as_deref() == Some(notice.as_str()) {
+                    window.notice = None;
+                }
+            }
         }
     }
 
@@ -517,6 +552,11 @@ impl Workspace {
         else {
             return;
         };
+        if let Err(reason) = consent.authorize() {
+            let expired = offer.clone();
+            self.expire_background_update_offer(&expired, &reason);
+            return;
+        }
         let version = offer.version().to_owned();
         self.application_updates.pending_notice = None;
         let persist = || -> io::Result<bool> {
@@ -542,7 +582,7 @@ impl Workspace {
             })
         };
         if persist().unwrap_or(false) {
-            self.notice(owner, format!("Rust update {version} is available. Open Help → About kortty to review the archive."));
+            self.notice(owner, update_notice(&version));
         }
     }
 }
@@ -700,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_automatic_notice_rechecks_the_saved_choice_when_a_window_gains_focus() {
+    fn a_pending_automatic_notice_rechecks_the_saved_choice_and_consent_on_focus() {
         let profile = crate::snippets::tests::Profile::new();
         let settings = profile.0.join("window-settings.json");
         let preferences = Preferences {
@@ -752,6 +792,50 @@ mod tests {
         let directory = Directory::open(&profile.0, false).unwrap();
         let saved = Cadence::load(&directory).unwrap();
         assert_eq!(saved.last_notice.unwrap().version, "9.0.1");
+
+        let window = workspace.windows.get_mut(&owner).unwrap();
+        window.focused = false;
+        window.notice = None;
+        complete(&mut workspace, "9.0.2", false);
+        assert_eq!(workspace.application_updates.pending_notice, Some(false));
+        WindowSettings::default().save(&settings).unwrap();
+        workspace.windows.get_mut(&owner).unwrap().focused = true;
+        workspace.deliver_application_update_notice();
+        assert!(workspace.application_updates.pending_notice.is_none());
+        assert!(workspace.application_updates.checked.is_none());
+        assert!(workspace.windows[&owner].notice.is_none());
+        let saved = Cadence::load(&directory).unwrap();
+        assert_eq!(saved.last_notice.unwrap().version, "9.0.1");
+    }
+
+    #[test]
+    fn expiring_a_review_removes_the_matching_background_offer_and_its_notice() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let (peer, _) = workspace.open_window(false);
+        let expired = Offer::fixture("9.0.0");
+        let other = Offer::fixture("9.0.1");
+        workspace.application_updates.checked = Some(Check::Available(expired.clone()));
+        workspace.application_updates.pending_notice = Some(true);
+        workspace.notice(owner, update_notice(expired.version()));
+        workspace.notice(peer, "Other activity".into());
+
+        workspace.expire_background_update_offer(&other, "Other review expired");
+        assert!(workspace.application_updates.checked.is_some());
+        assert!(workspace.windows[&owner].notice.is_some());
+
+        workspace.expire_background_update_offer(&expired, "Review expired");
+        assert!(workspace.application_updates.checked.is_none());
+        assert!(workspace.application_updates.pending_notice.is_none());
+        assert_eq!(
+            workspace.application_updates.status.as_deref(),
+            Some("Review expired")
+        );
+        assert!(workspace.windows[&owner].notice.is_none());
+        assert_eq!(
+            workspace.windows[&peer].notice.as_deref(),
+            Some("Other activity")
+        );
     }
 
     #[test]

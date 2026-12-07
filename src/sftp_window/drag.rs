@@ -758,7 +758,7 @@ struct Context {
     event: Dispatch,
     active: Option<Source>,
     desktop_hover: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pointer: Option<Point>,
 }
 
@@ -959,7 +959,7 @@ impl Widget<Message, Theme, Renderer> for Area<'_> {
             let before = gesture.active().is_some() || gesture.desktop_hover;
             let mut context = self.zone.0.borrow_mut();
             context.event = gesture.event(event, &mut cursor);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             {
                 context.pointer = cursor.position();
             }

@@ -595,7 +595,11 @@ impl ArchiveFormat {
     }
 
     pub(crate) fn valid_level(self, level: u8) -> bool {
-        level <= 9 && (level != 0 || self != Self::TarBz2)
+        self.level_bounds().contains(&i64::from(level))
+    }
+
+    pub(super) fn level_bounds(self) -> std::ops::RangeInclusive<i64> {
+        i64::from(self == Self::TarBz2)..=9
     }
 
     pub(crate) fn level_hint(self) -> &'static str {

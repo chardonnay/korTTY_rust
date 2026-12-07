@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use iced::Task;
 use iced::widget::{pane_grid, text_editor};
+use iced::{Task, keyboard::Modifiers};
 use jiff::{Span, Timestamp, tz::OffsetConflict};
 use kortty_jobs::{
     Blocker, FinishedRunMetadata, JobGraph, JobId, MAX_JOURNAL_RECORDS, RunBatch, RunId,
@@ -28,12 +28,14 @@ use crate::snippets::{self, Library, SnippetId};
 
 pub(crate) mod agent;
 mod automation_journal;
+pub(crate) mod calendar;
 pub(crate) use automation_journal::SummaryProvider as AutomationSummaryProvider;
 pub(crate) use automation_journal::{Draft as SwarmJournalDraft, Event as SwarmJournalEdit};
 pub(crate) use automation_journal::{
     Estimate as AutomationEstimate, ModelEstimate as AutomationModelEstimate,
 };
 mod connection;
+pub(crate) mod dependencies;
 pub(crate) mod firing;
 mod form;
 pub(crate) mod imported_archive;
@@ -44,6 +46,7 @@ mod journal_search;
 pub(crate) mod journal_stats;
 pub(crate) mod local_path;
 mod notifications;
+pub(crate) use notifications::{Field as NoticeField, Settings as NoticeSettings};
 pub(crate) mod ownership;
 pub(crate) mod privileged;
 mod remote;
@@ -54,10 +57,11 @@ pub(crate) mod script;
 mod standing_index;
 pub(crate) mod sync;
 pub(crate) mod target_picker;
+mod time_controls;
 mod view;
 pub(crate) use view::web_review::{RunningWebKind, RunningWebReview};
 pub(crate) mod webhooks;
-mod working_directory;
+pub(crate) mod working_directory;
 
 #[cfg(test)]
 mod tests;
@@ -76,7 +80,7 @@ pub(crate) use remote::{
 };
 use script::{Language, MAX_COMMAND_BYTES, shell_quote};
 pub(crate) use script::{Script, SnippetLink};
-use view::{DiagramView, JournalSort, JournalSortColumn, Layout};
+use view::{DiagramView, JobSort, JobSortColumn, JournalSort, JournalSortColumn, Layout};
 use working_directory::{Browser as DirectoryBrowser, Message as DirectoryMessage};
 
 const SAVE_RETRY: Duration = Duration::from_secs(2);
@@ -194,6 +198,8 @@ pub struct SshCommand {
     pub(crate) sudo: SudoMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtual_terminal: Option<virtual_terminal::Options>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) virtual_terminal_when_disabled: Option<virtual_terminal::Options>,
     #[serde(default, skip_serializing_if = "JournalDetail::is_off")]
     pub(crate) journal_detail: JournalDetail,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,6 +343,12 @@ impl SshCommand {
             }
         }
         if let Some(options) = self.virtual_terminal {
+            options.validate()?;
+        }
+        if let Some(options) = self.virtual_terminal_when_disabled {
+            if self.virtual_terminal.is_some() {
+                return Err("Choose either active or inactive virtual terminal settings.".into());
+            }
             options.validate()?;
         }
         if !self.journal_detail.is_off() && !self.supports_journal_output() {
@@ -769,6 +781,42 @@ impl fmt::Display for SnippetChoice {
     }
 }
 
+impl SnippetChoice {
+    fn for_snippet(snippet: &crate::snippets::Snippet) -> Self {
+        let category = snippet.category().trim();
+        let name = snippet.name();
+        let language = snippet.language();
+        let label = if category.is_empty() {
+            format!("{name} [{language}]")
+        } else {
+            format!("{category} / {name} [{language}]")
+        };
+        Self {
+            id: snippet.id(),
+            label,
+        }
+    }
+
+    fn matches_terms(&self, terms: &[String]) -> bool {
+        if terms.is_empty() {
+            return true;
+        }
+        let id = String::from(self.id);
+        let uuid = format!(
+            "{}-{}-{}-{}-{}",
+            &id[..8],
+            &id[8..12],
+            &id[12..16],
+            &id[16..20],
+            &id[20..],
+        );
+        let searchable = format!("{}\n{id}\n{uuid}", self.label.to_lowercase());
+        terms
+            .iter()
+            .all(|term| journal_search::matches_term(&searchable, term))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Page {
     #[default]
@@ -776,6 +824,12 @@ pub enum Page {
     Action,
     Journal,
     Diagram,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum JobSection {
+    Notifications,
+    SessionJournal,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -786,6 +840,18 @@ pub enum DirectoryField {
 }
 
 impl DirectoryField {
+    fn browse_control(self) -> (view::action_controls::Control, &'static str) {
+        use view::action_controls::Control;
+        match self {
+            Self::WorkingDirectory => (Control::BrowseWorkingDirectory, "Browse working directory"),
+            Self::RemotePath => (Control::BrowseRemotePath, "Browse remote path"),
+            Self::RemoteDestination => (
+                Control::BrowseRemoteDestination,
+                "Browse remote destination",
+            ),
+        }
+    }
+
     fn field(self) -> Field {
         match self {
             Self::WorkingDirectory => Field::WorkingDirectory,
@@ -833,7 +899,8 @@ pub enum Message {
     JournalSearchMode(JournalSearchMode),
     JournalColumns,
     JournalColumn(JournalColumn, bool),
-    JournalSort(JournalSortColumn),
+    JournalSort(JournalSortColumn, bool),
+    JobSort(JobSortColumn, bool),
     BrowseJournalRecord(RunId),
     EditJournalRetention(String),
     SaveJournalRetention,
@@ -844,6 +911,9 @@ pub enum Message {
     Select(JobId),
     ToggleConnectionDetails,
     Edit(Field, String),
+    Calendar(calendar::Event),
+    ToggleJobSection(JobSection),
+    PermissionsHelp(bool),
     AdoptImportedArchive,
     AdoptImportedTransfer(imported_transfer::Mode),
     ImportedStagingSudo(SudoMode),
@@ -939,6 +1009,7 @@ pub enum Message {
     ArchiveReuseOutput(bool),
     ArchivePassword(CredentialChoice),
     OpenCredentialVault,
+    OpenWebhookTargets,
     Sudo(SudoMode),
     CommandSource(Source),
     ConnectionSelected(ConnectionChoice),
@@ -949,6 +1020,7 @@ pub enum Message {
     ConnectionGroupRemoved(ConnectionGroup),
     RefreshConnectionGroups,
     ScriptLanguage(Language),
+    SnippetSearch(String),
     SnippetSelected(SnippetChoice),
     Enabled(bool),
     ScheduleEnabled(bool),
@@ -968,7 +1040,7 @@ pub enum Message {
     AddFixedTimes,
     SelectFixedTime(Time),
     RemoveFixedTime(Time),
-    Dependency(JobId, bool),
+    Dependencies(dependencies::Event),
     Mode(Mode),
     Save,
     Run(bool),
@@ -1112,6 +1184,7 @@ pub struct SchedulerWindow {
     connection_store_path: Option<PathBuf>,
     archive_passwords: Vec<CredentialChoice>,
     webhook_choices: Vec<webhooks::Choice>,
+    job_webhooks_allowed: bool,
     agent_profiles: agent::ProfileChoices,
     draining: bool,
     active: BTreeMap<RunId, Active>,
@@ -1136,6 +1209,11 @@ pub(crate) struct SchedulerView {
     page: Page,
     layout: Layout,
     draft: Draft,
+    calendar: Option<calendar::Popup>,
+    dependencies: dependencies::Editor,
+    notifications_expanded: bool,
+    session_journal_expanded: bool,
+    permissions_help: bool,
     baseline: Option<(kortty_jobs::JobDefinition, SshCommand)>,
     dirty: bool,
     selected_run: Option<RunId>,
@@ -1144,6 +1222,8 @@ pub(crate) struct SchedulerView {
     marked_records: BTreeSet<RunId>,
     journal_search: journal_search::Search,
     journal_sort: JournalSort,
+    job_sort: JobSort,
+    modifiers: Modifiers,
     journal_retention_draft: Option<(u16, String)>,
     journal_retention_java: journal_retention_java::Editor,
     confirm: Option<Confirmation>,
@@ -1180,6 +1260,21 @@ pub(crate) enum JournalDetails {
 }
 
 impl SchedulerView {
+    pub(crate) fn close_calendar(&mut self) {
+        self.calendar = None;
+    }
+
+    pub(crate) fn set_modifiers(&mut self, modifiers: Modifiers) {
+        self.modifiers = modifiers;
+    }
+
+    fn discard_sftp_schedule_review(&mut self) {
+        if self.sync_review.discard_standing() {
+            self.status =
+                Some("The recurring SFTP settings changed. Review the folders again.".into());
+        }
+    }
+
     pub(crate) fn apply_journal_divider(&mut self, parts: Option<u16>) {
         let parts = parts
             .filter(|parts| JOURNAL_DIVIDER_RANGE.contains(parts))
@@ -1253,6 +1348,9 @@ impl SchedulerView {
     }
 
     fn load_draft(&mut self, job: Option<&kortty_jobs::Job<SshCommand>>, rsync_program: &str) {
+        self.close_calendar();
+        self.dependencies.reset();
+        self.permissions_help = false;
         self.directory_browser = None;
         self.local_path_picker = None;
         self.ownership_review = None;
@@ -1270,6 +1368,7 @@ impl SchedulerView {
             &mut self.draft.automation_journal.estimate,
         );
         self.draft = draft;
+        self.session_journal_expanded = self.draft.automation_journal.enabled();
         self.baseline = job.map(|job| (job.definition(), job.action().clone()));
         self.dirty = false;
     }
@@ -1316,7 +1415,24 @@ impl SchedulerView {
     pub(crate) fn set_automation_journal_allowed(&mut self, allowed: bool) {
         self.automation_journal_denied = !allowed;
         if !allowed {
+            self.close_journal_calendar();
             self.clear_automation_estimate();
+        }
+    }
+
+    fn can_choose_journal_expiry(&self) -> bool {
+        !self.automation_journal_denied
+            && self.session_journal_expanded
+            && self.draft.shows_session_journal()
+            && self.draft.automation_journal.uses_fixed_expiry()
+    }
+
+    fn close_journal_calendar(&mut self) {
+        if self
+            .calendar
+            .is_some_and(|popup| popup.is_for(calendar::Endpoint::JournalExpiry))
+        {
+            self.close_calendar();
         }
     }
 
@@ -1401,6 +1517,9 @@ impl SchedulerView {
         use std::sync::atomic::{AtomicU64, Ordering};
 
         static NEXT_CONFIRMATION: AtomicU64 = AtomicU64::new(1 << 47);
+        self.close_calendar();
+        self.dependencies.close();
+        self.permissions_help = false;
         self.confirmation_id = NEXT_CONFIRMATION.fetch_add(1 << 16, Ordering::Relaxed);
         self.confirm = Some(confirmation);
     }
@@ -1457,12 +1576,20 @@ impl SchedulerView {
         self.directory_browser.is_some()
     }
 
+    pub(crate) fn directory_browser_view(&self) -> Option<iced::Element<'_, DirectoryMessage>> {
+        self.directory_browser.as_ref().map(DirectoryBrowser::view)
+    }
+
+    pub(crate) fn cancel_directory_browser(&mut self) {
+        self.directory_browser = None;
+    }
+
     pub(crate) fn update_directory_browser(&mut self, message: DirectoryMessage) -> Task<Message> {
         let Some(browser) = self.directory_browser.as_mut() else {
             return Task::none();
         };
         match message {
-            DirectoryMessage::Cancel => self.directory_browser = None,
+            DirectoryMessage::Cancel => self.cancel_directory_browser(),
             DirectoryMessage::Choose => {
                 if let Some(path) = browser.selected_path() {
                     self.draft.set(browser.field.field(), path.to_owned());
@@ -1539,6 +1666,7 @@ impl SchedulerWindow {
             connection_store_path: None,
             archive_passwords: Vec::new(),
             webhook_choices: Vec::new(),
+            job_webhooks_allowed: true,
             agent_profiles: agent::ProfileChoices::default(),
             draining: false,
             active: BTreeMap::new(),
@@ -1600,6 +1728,7 @@ impl SchedulerWindow {
         let draft = Draft::from_swarm_handoff(handoff)?;
         view.load_draft(None, &self.rsync_program);
         view.draft = draft;
+        view.session_journal_expanded = view.draft.automation_journal.enabled();
         view.page = Page::Job;
         view.dirty = true;
         view.status = Some("Swarm draft ready. Review the action and save to keep it.".into());
@@ -1611,6 +1740,12 @@ impl SchedulerWindow {
         view.reconcile_local_path_picker();
         if view.page != Page::Job || !view.draft.can_choose_saved_targets() {
             view.draft.target_picker = None;
+        }
+        if view.page != Page::Job {
+            view.dependencies.close();
+        }
+        if !view.can_choose_journal_expiry() {
+            view.close_journal_calendar();
         }
         if view
             .journal_retention_draft
@@ -1692,11 +1827,11 @@ impl SchedulerWindow {
                 library
                     .entries()
                     .iter()
-                    .filter(|entry| Language::from_snippet(entry.language()).is_some())
-                    .map(|entry| SnippetChoice {
-                        id: entry.id(),
-                        label: format!("{} ({})", entry.name(), entry.language()),
+                    .filter(|entry| {
+                        Language::from_snippet(entry.language()).is_some()
+                            && !entry.content().trim().is_empty()
                     })
+                    .map(SnippetChoice::for_snippet)
                     .collect()
             },
         );
@@ -1944,8 +2079,12 @@ impl SchedulerWindow {
     }
 
     pub(crate) fn set_webhook_choices(&mut self, mut choices: Vec<webhooks::Choice>) {
-        choices.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.id.cmp(&b.id)));
+        choices.sort_by_cached_key(|choice| (choice.label.to_lowercase(), choice.id.clone()));
         self.webhook_choices = choices;
+    }
+
+    pub(crate) fn set_job_webhooks_allowed(&mut self, allowed: bool) {
+        self.job_webhooks_allowed = allowed;
     }
 
     pub(crate) fn set_agent_profiles(&mut self, config: Option<&Configuration>, allow_cli: bool) {
@@ -2316,10 +2455,54 @@ impl SchedulerWindow {
     }
 
     fn apply_view(&mut self, view: &mut SchedulerView, message: Message, now: SystemTime) {
+        let message = match message {
+            Message::Dependencies(event) => {
+                if view.page != Page::Job
+                    || view.confirm.is_some()
+                    || view.directory_browser.is_some()
+                    || view.ownership_review.is_some()
+                {
+                    return;
+                }
+                if matches!(event, dependencies::Event::Open) {
+                    view.close_calendar();
+                }
+                match view
+                    .dependencies
+                    .update(self.scheduler.graph(), &view.draft, event)
+                {
+                    Ok(Some(change)) => {
+                        view.draft.apply_dependencies(change);
+                        view.dirty = true;
+                        view.discard_sftp_schedule_review();
+                    }
+                    Ok(None) => {}
+                    Err(error) => view.status = Some(error.into()),
+                }
+                return;
+            }
+            Message::Calendar(event) => {
+                if view.page != Page::Job
+                    || view.confirm.is_some()
+                    || view.directory_browser.is_some()
+                    || view.ownership_review.is_some()
+                    || event.endpoint() == calendar::Endpoint::JournalExpiry
+                        && !view.can_choose_journal_expiry()
+                {
+                    return;
+                }
+                let today = || jiff::Timestamp::now().to_zoned(self.zone.clone()).date();
+                let Some(edit) = calendar::update(&mut view.calendar, &view.draft, event, today)
+                else {
+                    return;
+                };
+                edit
+            }
+            message => message,
+        };
         let edits_sftp_authority = matches!(
             &message,
             Message::ScheduleEnabled(_)
-                | Message::Dependency(..)
                 | Message::Mode(_)
                 | Message::Weekday(..)
                 | Message::AllWeekdays(_)
@@ -2341,12 +2524,25 @@ impl SchedulerWindow {
                     _,
                 )
         );
-        if edits_sftp_authority && view.sync_review.discard_standing() {
-            view.status =
-                Some("The recurring SFTP settings changed. Review the folders again.".into());
+        if edits_sftp_authority {
+            view.discard_sftp_schedule_review();
         }
         match message {
+            Message::ToggleJobSection(section)
+                if view.page == Page::Job
+                    && view.confirm.is_none()
+                    && view.directory_browser.is_none()
+                    && view.ownership_review.is_none() =>
+            {
+                let expanded = match section {
+                    JobSection::Notifications => &mut view.notifications_expanded,
+                    JobSection::SessionJournal => &mut view.session_journal_expanded,
+                };
+                *expanded = !*expanded;
+            }
             Message::Page(page) => {
+                view.close_calendar();
+                view.permissions_help = false;
                 view.page = page;
                 if page != Page::Action
                     && view
@@ -2365,6 +2561,12 @@ impl SchedulerWindow {
             Message::ResizeJobs(event) => view.layout.jobs.resize(event.split, event.ratio),
             Message::ToggleConnectionDetails if view.page == Page::Job => {
                 view.draft.connection_details = !view.draft.connection_details;
+            }
+            Message::PermissionsHelp(open) => {
+                view.permissions_help = open
+                    && view.page == Page::Action
+                    && view.draft.source == Source::RemoteChmod
+                    && view.confirm.is_none();
             }
             Message::ResizeJournal(event)
                 if view.page == Page::Journal
@@ -2386,8 +2588,11 @@ impl SchedulerWindow {
             Message::JournalColumn(column, enabled) if view.page == Page::Journal => {
                 view.journal_search.set_column(column, enabled);
             }
-            Message::JournalSort(column) if view.page == Page::Journal => {
-                view.journal_sort.select(column);
+            Message::JournalSort(column, additive) if view.page == Page::Journal => {
+                view.journal_sort.select(column, additive);
+            }
+            Message::JobSort(column, additive) => {
+                view.job_sort.select(column, additive);
             }
             Message::EditJournalRetention(input) if view.page == Page::Journal => {
                 let input = input.chars().take(5).collect();
@@ -2835,7 +3040,7 @@ impl SchedulerWindow {
                     view.dirty |= view.draft.select_archive_password(choice.id);
                 }
             }
-            Message::OpenCredentialVault => {}
+            Message::OpenCredentialVault | Message::OpenWebhookTargets => {}
             Message::Sudo(mode)
                 if !view.draft.has_imported_archive()
                     && !view.draft.has_imported_transfer()
@@ -2845,6 +3050,7 @@ impl SchedulerWindow {
                 view.dirty = true;
             }
             Message::CommandSource(source) => {
+                view.permissions_help = false;
                 view.draft.select_source(source);
                 if view.baseline.is_none() && source.is_agent() {
                     view.draft
@@ -2915,7 +3121,20 @@ impl SchedulerWindow {
                 view.draft.script_language = language;
                 view.dirty = true;
             }
-            Message::SnippetSelected(choice) => {
+            Message::SnippetSearch(query)
+                if view.draft.source == Source::Snippet
+                    && query.len() <= journal_search::MAX_QUERY_BYTES =>
+            {
+                view.draft.snippet_search = query;
+            }
+            Message::SnippetSelected(choice)
+                if view.draft.source == Source::Snippet
+                    && self
+                        .snippet_choices
+                        .iter()
+                        .any(|entry| entry.id == choice.id)
+                    && view.draft.snippet_id != Some(choice.id) =>
+            {
                 view.draft.snippet_id = Some(choice.id);
                 view.dirty = true;
             }
@@ -2986,10 +3205,6 @@ impl SchedulerWindow {
             }
             Message::RemoveFixedTime(time) if view.page == Page::Job => {
                 view.dirty |= view.draft.remove_fixed_time(time);
-            }
-            Message::Dependency(id, checked) => {
-                view.draft.set_dependency(id, checked);
-                view.dirty = true;
             }
             Message::Mode(mode) => {
                 view.draft.mode = mode;

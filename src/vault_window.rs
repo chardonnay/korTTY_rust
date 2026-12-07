@@ -59,6 +59,7 @@ impl fmt::Debug for SecretEdit {
 
 #[derive(Clone, Debug)]
 pub enum Message {
+    Focus,
     FocusUnlock,
     Primary(SecretEdit),
     Confirm(SecretEdit),
@@ -262,6 +263,19 @@ struct Finished {
     recovery_key_changed: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Credentials,
+    WebhookTargets,
+}
+
+impl Scope {
+    fn includes(self, kind: CredentialKind) -> bool {
+        Kind::from_native(kind).is_some()
+            && (self == Self::Credentials || kind == CredentialKind::JobWebhookUrl)
+    }
+}
+
 pub struct VaultWindow {
     path: PathBuf,
     exists: bool,
@@ -281,6 +295,7 @@ pub struct VaultWindow {
     busy: bool,
     confirming_close: bool,
     unlock_prompt: Option<UnlockPrompt>,
+    scope: Scope,
 }
 
 #[derive(Clone, Default)]
@@ -425,7 +440,29 @@ impl VaultWindow {
             busy: false,
             confirming_close: false,
             unlock_prompt: None,
+            scope: Scope::Credentials,
         })
+    }
+
+    pub(crate) fn set_scope(&mut self, scope: Scope) {
+        if self.scope == scope
+            || self.busy
+            || self.confirming_close
+            || self.operation.is_some()
+            || self.draft.is_some()
+            || self.unlock_prompt.is_some()
+        {
+            return;
+        }
+        self.revoke_webhook_test();
+        self.scope = scope;
+        if self.selected_entry().is_none() {
+            self.selected = None;
+        }
+    }
+
+    pub(crate) fn shows_webhook_targets(&self) -> bool {
+        self.scope == Scope::WebhookTargets
     }
 
     pub(crate) fn can_unlock_existing(&self) -> bool {
@@ -491,6 +528,7 @@ impl VaultWindow {
 
     pub(crate) fn close_form(&mut self) {
         self.clear_form();
+        self.scope = Scope::Credentials;
         if self.unlock_prompt.take().is_some() && self.vault.is_none() {
             self.status = None;
         }
@@ -1198,10 +1236,22 @@ impl VaultWindow {
             Message::NewEntry if self.operation.is_none() && self.draft.is_none() => {
                 if self.vault.is_some() {
                     self.revoke_webhook_test();
-                    self.draft = Some(EntryDraft::new());
+                    let mut draft = EntryDraft::new();
+                    if self.scope == Scope::WebhookTargets {
+                        draft.kind = Kind::JobWebhookUrl;
+                    }
+                    self.draft = Some(draft);
                 }
             }
-            Message::Select(id) if self.draft.is_none() && self.operation.is_none() => {
+            Message::Select(id)
+                if self.draft.is_none()
+                    && self.operation.is_none()
+                    && self
+                        .vault
+                        .as_ref()
+                        .and_then(|vault| vault.get(&id))
+                        .is_some_and(|entry| self.scope.includes(entry.kind)) =>
+            {
                 if self.selected.as_deref() != Some(&id) {
                     self.revoke_webhook_test();
                 }
@@ -1214,7 +1264,9 @@ impl VaultWindow {
                     .filter(|entry| entry.kind != CredentialKind::TemporarySshKey)
                     .map(EntryDraft::from_entry);
             }
-            Message::Field(field) => {
+            Message::Field(field)
+                if self.scope == Scope::Credentials || !matches!(field, Field::Kind(_)) =>
+            {
                 if let Some(draft) = &mut self.draft {
                     draft.update(field);
                     draft.webhook_revision = Arc::new(());
@@ -1386,7 +1438,7 @@ impl VaultWindow {
         self.vault
             .as_ref()?
             .get(self.selected.as_deref()?)
-            .filter(|entry| Kind::from_native(entry.kind).is_some())
+            .filter(|entry| self.scope.includes(entry.kind))
     }
 
     fn master_confirmed(&self, master: &Secret) -> bool {
@@ -1401,9 +1453,15 @@ impl VaultWindow {
         if let Some(prompt) = &self.unlock_prompt {
             return self.unlock_prompt_view(prompt);
         }
+        let webhook_targets = self.shows_webhook_targets();
         let mut contents = column![
             row![
-                text("Credential vault").size(23),
+                text(if webhook_targets {
+                    "Webhook targets"
+                } else {
+                    "Credential vault"
+                })
+                .size(23),
                 space::horizontal(),
                 button("Close").on_press(Message::Close)
             ]
@@ -1438,8 +1496,12 @@ impl VaultWindow {
             let entry = self.selected_entry().filter(|_| !editing);
             contents = contents.push(
                 row![
-                    button("New credential")
-                        .on_press_maybe((!editing).then_some(Message::NewEntry)),
+                    button(if webhook_targets {
+                        "New webhook target"
+                    } else {
+                        "New credential"
+                    })
+                    .on_press_maybe((!editing).then_some(Message::NewEntry)),
                     button("Edit").on_press_maybe(
                         entry
                             .is_some_and(|entry| entry.kind != CredentialKind::TemporarySshKey)
@@ -1448,14 +1510,14 @@ impl VaultWindow {
                     button("Delete")
                         .style(button::danger)
                         .on_press_maybe(entry.is_some().then_some(Message::DeleteEntry)),
-                    button("Change master password")
-                        .on_press_maybe((!editing).then_some(Message::ChangeMaster)),
-                    button("Encrypted backup")
-                        .on_press_maybe((!editing).then_some(Message::Backup)),
-                    button("Manage Environments…").on_press_maybe(
+                    (!webhook_targets).then(|| button("Change master password")
+                        .on_press_maybe((!editing).then_some(Message::ChangeMaster))),
+                    (!webhook_targets).then(|| button("Encrypted backup")
+                        .on_press_maybe((!editing).then_some(Message::Backup))),
+                    (!webhook_targets).then(|| button("Manage Environments…").on_press_maybe(
                         self.can_manage_environments()
                             .then_some(Message::ManageEnvironments)
-                    ),
+                    )),
                     button("Lock").on_press_maybe((!editing).then_some(Message::Lock)),
                 ]
                 .spacing(6)
@@ -1464,7 +1526,7 @@ impl VaultWindow {
             let mut entries = column![].spacing(6);
             for entry in vault
                 .entries()
-                .filter(|entry| Kind::from_native(entry.kind).is_some())
+                .filter(|entry| self.scope.includes(entry.kind))
             {
                 let environment = environments.display_label(&entry.environment);
                 entries = entries.push(
@@ -1618,8 +1680,17 @@ impl VaultWindow {
         match self.operation {
             Some(Operation::Delete) => {
                 return column![
-                    text("Delete this credential from the vault?"),
-                    text("Connections that refer to it will need a different credential.").size(13),
+                    text(if self.scope == Scope::WebhookTargets {
+                        "Delete this webhook target from the vault?"
+                    } else {
+                        "Delete this credential from the vault?"
+                    }),
+                    text(if self.scope == Scope::WebhookTargets {
+                        "Jobs assigned to this target will need a different destination."
+                    } else {
+                        "Connections that refer to it will need a different credential."
+                    })
+                    .size(13),
                     row![
                         button("Cancel").on_press(Message::CancelEdit),
                         button("Delete credential")
@@ -1703,7 +1774,7 @@ impl VaultWindow {
                     "Sends sample data using these draft settings.",
                 )
             });
-            return draft.view(environments, &self.sudo_groups, webhook_test);
+            return draft.view(environments, &self.sudo_groups, webhook_test, self.scope);
         }
         if let Some(entry) = self.selected_entry() {
             let kind = Kind::from_native(entry.kind).expect("visible credential kind");
@@ -1756,7 +1827,12 @@ impl VaultWindow {
             .spacing(8)
             .into();
         }
-        text("Select a credential or create one.").into()
+        text(if self.scope == Scope::WebhookTargets {
+            "Select a webhook target or create one."
+        } else {
+            "Select a credential or create one."
+        })
+        .into()
     }
 
     fn webhook_test_control(
@@ -2056,8 +2132,11 @@ impl EntryDraft {
         environments: &'a Catalog,
         groups: &'a [String],
         webhook_test: Option<Element<'a, Message>>,
+        view_scope: Scope,
     ) -> Element<'a, Message> {
-        let kinds: &[Kind] = if self.id.is_none() {
+        let kinds: &[Kind] = if view_scope == Scope::WebhookTargets {
+            &[Kind::JobWebhookUrl]
+        } else if self.id.is_none() {
             &[
                 Kind::Password,
                 Kind::PasswordCommand,
@@ -2378,6 +2457,53 @@ mod tests {
         assert!(revision.upgrade().is_none());
         assert!(window.choices(Kind::QdrantApiKey).is_empty());
         assert!(window.qdrant_api_key(&id).is_err());
+    }
+
+    #[test]
+    fn scheduler_webhook_scope_filters_selection_and_preserves_a_pending_edit() {
+        let profile = crate::snippets::tests::Profile::new();
+        let path = profile.0.join("vault.bin");
+        let mut vault = Vault::create(&path, b"webhook-fixture-master").unwrap();
+        let ssh = vault
+            .save(
+                CredentialInput {
+                    label: "Fixture SSH password".into(),
+                    ..CredentialInput::default()
+                },
+                Secret::new("fixture-password".into()),
+            )
+            .unwrap();
+        let webhook = vault
+            .save(
+                CredentialInput {
+                    label: "Fixture webhook".into(),
+                    kind: CredentialKind::JobWebhookUrl,
+                    ..CredentialInput::default()
+                },
+                Secret::new("https://hooks.example.test/fixture".into()),
+            )
+            .unwrap();
+        let mut window = VaultWindow::with_unlocked_fixture(path, vault);
+        let _ = window.update(Message::Select(ssh.clone()));
+        window.set_scope(Scope::WebhookTargets);
+        assert!(window.selected_entry().is_none());
+        let _ = window.update(Message::Select(ssh.clone()));
+        assert!(window.selected.is_none());
+        let _ = window.update(Message::Select(webhook.clone()));
+        assert_eq!(window.selected_entry().unwrap().id, webhook);
+
+        let _ = window.update(Message::NewEntry);
+        let _ = window.update(Message::Field(Field::Label("Pending endpoint".into())));
+        let _ = window.update(Message::Field(Field::Kind(Kind::Password)));
+        window.set_scope(Scope::Credentials);
+        assert!(window.shows_webhook_targets());
+        let draft = window.draft.as_ref().unwrap();
+        assert!(draft.kind == Kind::JobWebhookUrl);
+        assert_eq!(draft.label, "Pending endpoint");
+        assert!(!window.request_close());
+        window.close_form();
+        let _ = window.update(Message::Select(ssh.clone()));
+        assert_eq!(window.selected_entry().unwrap().id, ssh);
     }
 
     #[test]

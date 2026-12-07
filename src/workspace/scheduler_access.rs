@@ -2,6 +2,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use iced::futures::{StreamExt, stream::BoxStream};
+use iced::keyboard::Modifiers;
 use iced::{Element, Size, Subscription, Task, window};
 use kortty_jobs::{JobId, RunRequest, WebhookOutcome};
 
@@ -331,6 +332,18 @@ impl Workspace {
         self.scheduler_owners.contains_key(&id)
     }
 
+    pub(super) fn scheduler_view_modifiers(&mut self, id: window::Id, modifiers: Modifiers) {
+        if let Some(view) = self.scheduler_views.get_mut(&id) {
+            view.set_modifiers(modifiers);
+        } else {
+            for tool in self.hosted_tools_in(id) {
+                if let Some(view) = self.scheduler_views.get_mut(&tool.instance) {
+                    view.set_modifiers(modifiers);
+                }
+            }
+        }
+    }
+
     pub(super) fn native_scheduler_close_targets(
         &self,
         owner: Option<window::Id>,
@@ -454,7 +467,7 @@ impl Workspace {
     }
 
     pub(super) fn remove_hosted_scheduler(&mut self, id: window::Id) -> Task<Message> {
-        let close = self.close_scheduler_target_owner(id);
+        let close = self.close_scheduler_picker_owner(id);
         if !self.is_scheduler_window(id) {
             self.scheduler_views.remove(&id);
         }
@@ -577,15 +590,20 @@ impl Workspace {
             message,
             scheduler_window::Message::TargetPicker(scheduler_window::target_picker::Event::Open)
         );
-        if opening_targets
+        if (opening_targets || matches!(message, scheduler_window::Message::BrowseDirectory(_)))
             && self
-                .scheduler_target_windows
+                .scheduler_picker_windows
                 .values()
                 .any(|child| child.owner == id && child.closing)
         {
             return Task::none();
         }
         let message = match message {
+            scheduler_window::Message::DirectoryBrowser(event)
+                if self.scheduler_picker_windows.contains_key(&id) =>
+            {
+                return self.update_scheduler_directory(id, event);
+            }
             scheduler_window::Message::LocalPathPicked(ticket, path) => {
                 let owner = self.scheduler_local_picker_owner(id);
                 let Some((scheduler, view)) = self
@@ -600,11 +618,13 @@ impl Workspace {
                     .map(move |message| Message::Scheduler(id, message));
             }
             scheduler_window::Message::Traverse(backwards) => {
+                let running_web = self.firing_web_panel().is_some();
                 return self
                     .scheduler_views
-                    .get(&id)
+                    .get_mut(&id)
                     .map_or_else(Task::none, |view| {
-                        if view.can_show_running_web() && self.firing_web_panel().is_some() {
+                        view.close_calendar();
+                        if view.can_show_running_web() && running_web {
                             view.traverse_running_web(backwards)
                         } else {
                             view.traverse(backwards)
@@ -1078,6 +1098,13 @@ impl Workspace {
                     .or_else(|| self.hosted_tool_owner(id));
                 return owner.map_or_else(Task::none, |owner| self.show_vault(owner));
             }
+            scheduler_window::Message::OpenWebhookTargets => {
+                return self
+                    .scheduler_local_picker_owner(id)
+                    .map_or_else(Task::none, |owner| {
+                        self.show_vault_in_scope(owner, crate::vault_window::Scope::WebhookTargets)
+                    });
+            }
             scheduler_window::Message::Notification(draft, edit) => {
                 self.refresh_scheduler_credentials();
                 let Some((scheduler, view)) = self
@@ -1215,7 +1242,9 @@ impl Workspace {
         scheduler.set_swarm_chats_allowed(swarm_chats_allowed);
         let reveal_job = matches!(
             message,
-            scheduler_window::Message::Select(_) | scheduler_window::Message::Save
+            scheduler_window::Message::Select(_)
+                | scheduler_window::Message::Save
+                | scheduler_window::Message::JobSort(_, _)
         );
         let reveal_journal = matches!(
             message,
@@ -1223,7 +1252,7 @@ impl Workspace {
                 | scheduler_window::Message::BrowseJournalRecord(_)
                 | scheduler_window::Message::MarkRecord(_, true)
                 | scheduler_window::Message::SelectActiveRun(_)
-                | scheduler_window::Message::JournalSort(_)
+                | scheduler_window::Message::JournalSort(_, _)
         );
         let review_run = match &message {
             scheduler_window::Message::SelectActiveRun(run) => Some(*run),
@@ -1240,7 +1269,21 @@ impl Workspace {
         let previous_web_focus = view.prior_unattended_web_focus(&message);
         let previous_confirmation = view.confirmation_focus();
         let previous_transfer_review = view.transfer_review_id();
+        let moving_dependency = match message {
+            scheduler_window::Message::Dependencies(
+                scheduler_window::dependencies::Event::Move(list, ..),
+            ) => Some(list),
+            _ => None,
+        };
+        let selecting_fixed_time = matches!(message, scheduler_window::Message::SelectFixedTime(_));
         let requests = scheduler.update_view(view, message);
+        let dependency_focus =
+            moving_dependency.map_or_else(Task::none, |list| view.reveal_dependency(list));
+        let fixed_time_focus = if selecting_fixed_time {
+            view.reveal_fixed_time()
+        } else {
+            Task::none()
+        };
         let web_focus = view.focus_after_unattended_web(previous_web_focus);
         let transfer_focus = view.focus_after_transfer_review(previous_transfer_review);
         let agent_focus = if deciding_agent && view.agent_review_instance().is_none() {
@@ -1288,6 +1331,8 @@ impl Workspace {
             picker,
             target_focus,
             job_focus,
+            dependency_focus,
+            fixed_time_focus,
             journal_focus,
             agent_focus,
             transfer_focus,
@@ -1410,7 +1455,8 @@ impl Workspace {
         id: window::Id,
         field: DirectoryField,
     ) -> Task<Message> {
-        if self.clipboard.policy.problem.is_some()
+        if self.scheduler_local_picker_owner(id).is_none()
+            || self.clipboard.policy.problem.is_some()
             || self.isolation_required()
             || !self
                 .scheduler
@@ -1436,9 +1482,12 @@ impl Workspace {
             return Task::none();
         };
         match credentials {
-            Ok(credentials) => view
-                .open_directory_browser(field, target, path, credentials)
-                .map(move |message| Message::Scheduler(id, message)),
+            Ok(credentials) => {
+                let browse = view
+                    .open_directory_browser(field, target, path, credentials)
+                    .map(move |message| Message::Scheduler(id, message));
+                Task::batch([self.show_scheduler_directory(id, field), browse])
+            }
             Err(error) => {
                 view.report_status(error.into());
                 Task::none()
@@ -3255,6 +3304,7 @@ impl Workspace {
 
     pub(super) fn refresh_scheduler_credentials(&mut self) {
         if let Some(scheduler) = &mut self.scheduler {
+            scheduler.set_job_webhooks_allowed(self.clipboard.policy.job_webhooks_allowed);
             scheduler.set_archive_passwords(
                 self.vault
                     .as_ref()
@@ -3272,6 +3322,7 @@ impl Workspace {
             return Task::none();
         };
         let shutting_down = self.exiting || self.scheduler_draining;
+        scheduler.set_job_webhooks_allowed(self.clipboard.policy.job_webhooks_allowed);
         let allowed = !shutting_down && self.clipboard.policy.job_webhooks_allowed;
         let vault = self.vault.as_ref();
         scheduler.revoke_webhooks(allowed, |id| {
@@ -3630,7 +3681,7 @@ impl Workspace {
         if self.scheduler_owners.remove(&id).is_none() {
             return Task::none();
         }
-        let targets = self.close_scheduler_target_owner(id);
+        let targets = self.close_scheduler_picker_owner(id);
         self.scheduler_views.remove(&id);
         Task::batch([targets, self.close_placed_dialog(id)])
     }
@@ -4206,6 +4257,49 @@ mod tests {
         };
         assert!(workspace.scheduler_views[second].dirty());
         assert!(!scratch.0.join("jobs.json").exists());
+    }
+
+    #[test]
+    fn scheduler_webhook_targets_gate_the_native_owner_in_both_window_modes() {
+        use crate::vault_window::{Message as VaultMessage, VaultWindow};
+
+        for hosted in [false, true] {
+            let scratch = Scratch::new();
+            let mut workspace = Workspace {
+                scheduler: Some(SchedulerWindow::open(scratch.0.join("jobs.json")).unwrap()),
+                vault: Some(VaultWindow::open(scratch.0.join("vault.bin")).unwrap()),
+                ..Workspace::default()
+            };
+            workspace.window_settings.open_tool_windows_as_tabs = hosted;
+            let (main, _) = workspace.open_window(false);
+            let _ = workspace.show_scheduler(main);
+            let scheduler = *workspace.scheduler_views.keys().next().unwrap();
+            let owner = if hosted { main } else { scheduler };
+
+            let _ = workspace
+                .update_scheduler(scheduler, scheduler_window::Message::OpenWebhookTargets);
+            let dialog = workspace.vault_id.unwrap();
+            assert_eq!(workspace.placed_dialog_owner(dialog), Some(owner));
+            assert!(matches!(workspace.native_application_modal(owner),
+                Some((modal, Message::Vault(target, VaultMessage::Focus))) if modal == dialog && target == dialog));
+            let focus = workspace.update_vault(dialog, VaultMessage::Focus);
+            let mut action = iced_runtime::task::into_stream(focus).unwrap();
+            assert!(matches!(
+                iced::futures::executor::block_on(action.next()),
+                Some(iced_runtime::Action::Window(iced_runtime::window::Action::GainFocusFrom {
+                    target,
+                    source,
+                })) if target == dialog && source == owner
+            ));
+            assert!(workspace.native_application_modal(dialog).is_none());
+            if !hosted {
+                assert!(workspace.native_application_modal(main).is_none());
+                let _ = workspace.show_vault(main);
+                assert!(workspace.vault.as_ref().unwrap().shows_webhook_targets());
+            }
+            let _ = workspace.update_vault(dialog, VaultMessage::Close);
+            assert!(workspace.native_application_modal(owner).is_none());
+        }
     }
 
     #[test]

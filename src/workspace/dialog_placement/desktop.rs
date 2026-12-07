@@ -12,7 +12,7 @@ use super::Owner;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "linux")]
-pub(super) use wayland::Opening;
+pub(super) use wayland::{GeometryChange, Opening, OutputFit};
 
 enum Bounds {
     Desktop {
@@ -49,14 +49,16 @@ pub(super) fn open(
             Some(Bounds::Monitor(monitor)) => {
                 // Wayland exposes the output size. Leave space for decorations and
                 // panels, and let the compositor apply any tighter bounds.
+                #[cfg(target_os = "linux")]
+                let available = wayland::available(monitor);
+                #[cfg(not(target_os = "linux"))]
                 let available = Size::new(
                     (monitor.width - 16.0).max(1.0),
                     (monitor.height - 48.0).max(1.0),
                 );
                 #[cfg(target_os = "linux")]
                 {
-                    maximize_on_wayland =
-                        fit_fresh_settings && settings.size.height > available.height;
+                    maximize_on_wayland = fit_fresh_settings && exceeds(settings.size, available);
                 }
                 fit_size(&mut settings, available);
                 saved
@@ -69,6 +71,7 @@ pub(super) fn open(
             id,
             settings,
             maximize_on_wayland,
+            fit_fresh_settings,
             opening.clone(),
             owner,
         );
@@ -84,11 +87,29 @@ pub(super) fn open(
 }
 
 #[cfg(target_os = "linux")]
+pub(super) fn wayland_monitor(id: window::Id) -> Task<Option<Size>> {
+    window::run(id, |native| {
+        matches!(
+            native.display_handle().ok().map(|handle| handle.as_raw()),
+            Some(window::raw_window_handle::RawDisplayHandle::Wayland(_))
+        )
+    })
+    .then(move |wayland| {
+        if wayland {
+            window::monitor_size(id)
+        } else {
+            Task::done(None)
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn open_linux(
     reference: window::Id,
     id: window::Id,
     settings: window::Settings,
     maximize_on_wayland: bool,
+    fit_fresh_settings: bool,
     opening: Option<Opening>,
     owner: Option<Owner>,
 ) -> Task<window::Id> {
@@ -126,6 +147,16 @@ fn open_linux(
             }
             _ => None,
         };
+        if let Some(parent) = wayland_parent
+            && fit_fresh_settings
+            && !settings.maximized
+        {
+            return window::size(parent).then(move |parent_size| {
+                let mut settings = settings.clone();
+                fit_fresh_wayland_settings(&mut settings, parent_size);
+                open_native(id, settings, Some(parent))
+            });
+        }
         open_native(id, settings, wayland_parent)
     })
 }
@@ -258,12 +289,56 @@ fn fit_size(settings: &mut window::Settings, available: Size) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn exceeds(size: Size, available: Size) -> bool {
+    size.width > available.width || size.height > available.height
+}
+
+#[cfg(target_os = "linux")]
+fn fit_fresh_wayland_settings(settings: &mut window::Settings, parent_size: Size) {
+    // Wayland places the transient relative to its owner. A window that fits
+    // inside the owner can keep its footer in view even near an output edge.
+    if settings
+        .min_size
+        .is_some_and(|minimum| exceeds(minimum, parent_size))
+    {
+        settings.maximized = true;
+    } else {
+        fit_size(settings, parent_size);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use iced::futures::{StreamExt, executor::block_on};
     use iced_runtime::{Action, task, window::Action as WindowAction};
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fresh_settings_fit_the_wayland_owner_or_request_maximization() {
+        let preferred = Size::new(1120.0, 1080.0);
+        let minimum = Size::new(620.0, 450.0);
+        for (owner, expected, maximized) in [
+            (Size::new(1400.0, 1200.0), preferred, false),
+            (Size::new(1000.0, 640.0), Size::new(1000.0, 640.0), false),
+            (Size::new(1500.0, 720.0), Size::new(1120.0, 720.0), false),
+            (Size::new(620.0, 450.0), minimum, false),
+            (Size::new(600.0, 720.0), preferred, true),
+            (Size::new(1000.0, 300.0), preferred, true),
+        ] {
+            let mut settings = window::Settings {
+                size: preferred,
+                min_size: Some(minimum),
+                ..window::Settings::default()
+            };
+            fit_fresh_wayland_settings(&mut settings, owner);
+            assert_eq!(settings.size, expected);
+            assert_eq!(settings.min_size, Some(minimum));
+            assert_eq!(settings.maximized, maximized);
+        }
+    }
 
     #[test]
     fn native_open_preserves_exact_wayland_owner() {

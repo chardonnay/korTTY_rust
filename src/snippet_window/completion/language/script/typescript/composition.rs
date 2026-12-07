@@ -90,7 +90,7 @@ fn atom_end(tokens: &[Token<'_>]) -> Option<usize> {
                 let (_, suffix) = generics::arguments(&tokens[start + 1..])?;
                 tokens.len() - suffix.len() - start
             }
-            _ if first.starts_with(['"', '\''])
+            _ if first.starts_with(['"', '\'', '`'])
                 || first.starts_with(|ch: char| ch.is_ascii_digit()) =>
             {
                 1

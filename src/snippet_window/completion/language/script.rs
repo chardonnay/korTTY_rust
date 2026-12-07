@@ -6,6 +6,8 @@ use super::{Suggestions, identifier, in_code};
 
 mod typescript;
 
+pub(super) use typescript::{cooked_member, member_token};
+
 const GLOBALS: &[&str] = &[
     "Array",
     "ArrayBuffer",
@@ -125,14 +127,16 @@ const TYPES: &[&str] = &[
     "ReturnType",
 ];
 
-pub(super) fn suggest(lead: &str, typescript: bool) -> Suggestions {
+pub(super) fn suggest(lead: &str, typescript: Option<&str>) -> Suggestions {
     let mut result = Suggestions::default();
     if !in_code(lead, true) {
         return result;
     }
-    if let Some(expression) = lead.strip_suffix('.') {
+    if let Some(expression) = lead.trim_end().strip_suffix('.') {
         let receiver = expression.trim_end_matches('?').trim_end();
-        if typescript && let Some(members) = typescript::members(lead) {
+        if let Some(source) = typescript
+            && let Some(members) = typescript::members(source, lead.len())
+        {
             for member in members {
                 result.add(&member, &member);
             }
@@ -159,7 +163,7 @@ pub(super) fn suggest(lead: &str, typescript: bool) -> Suggestions {
     result.generic = true;
     result.words(KEYWORDS);
     result.words(GLOBALS);
-    if typescript {
+    if typescript.is_some() {
         result.words(TYPES);
     }
     result

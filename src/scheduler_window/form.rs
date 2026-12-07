@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use iced::widget::{
     Id, button, checkbox, column, pick_list, row, scrollable, text, text_editor, text_input,
@@ -18,6 +18,7 @@ use crate::job_executor::virtual_terminal::Options as TerminalOptions;
 use crate::sftp_window::privileged_file::ProtectedOperation;
 use crate::snippets::SnippetId;
 
+use super::calendar::{self, Endpoint};
 use super::local_path::{FieldTarget as LocalTarget, Mode as LocalMode, Request as LocalRequest};
 use super::ownership;
 use super::privileged::{
@@ -135,6 +136,7 @@ pub(super) struct Draft {
     pub source: Source,
     pub script_language: Language,
     pub snippet_id: Option<SnippetId>,
+    pub(super) snippet_search: String,
     script_arguments: text_editor::Content,
     archive_sources: text_editor::Content,
     archive_excludes: text_editor::Content,
@@ -221,7 +223,7 @@ pub(super) struct Draft {
     interval: String,
     age: String,
     pub mode: Mode,
-    dependencies: BTreeSet<JobId>,
+    pub(super) dependencies: BTreeSet<JobId>,
 }
 
 impl Default for Draft {
@@ -246,6 +248,7 @@ impl Default for Draft {
             source: Source::Command,
             script_language: Language::default(),
             snippet_id: None,
+            snippet_search: String::new(),
             script_arguments: text_editor::Content::new(),
             archive_sources: text_editor::Content::new(),
             archive_excludes: text_editor::Content::new(),
@@ -314,7 +317,7 @@ impl Default for Draft {
             privileged_standing: false,
             enabled: true,
             schedule_enabled: false,
-            virtual_terminal: TerminalDraft::from_options(None),
+            virtual_terminal: TerminalDraft::from_options(None, None),
             journal_detail: JournalDetail::LimitedRedacted,
             automation_journal: super::automation_journal::Draft::from_options(None),
             desktop_notices: super::notifications::Settings::default(),
@@ -385,6 +388,13 @@ impl Draft {
         }
     }
 
+    pub(super) fn shows_session_journal(&self) -> bool {
+        self.imported_archive.is_none()
+            && self.imported_transfer.is_none()
+            && self.imported_privileged.is_none()
+            && self.supports_automation_journal()
+    }
+
     pub(super) fn supports_journal_output(&self) -> bool {
         matches!(
             self.source,
@@ -439,16 +449,18 @@ impl Draft {
 
     fn browse_directory_button(
         &self,
+        scope: &Id,
         field: DirectoryField,
         enabled: bool,
     ) -> Element<'_, Message> {
-        button("Browse…")
-            .style(button::secondary)
-            .on_press_maybe(
-                (enabled && self.directory_browser_target(field).is_some())
-                    .then_some(Message::BrowseDirectory(field)),
-            )
-            .into()
+        let (control, label) = field.browse_control();
+        control.button_content(
+            scope,
+            label,
+            button("Browse…").style(crate::workspace::dialog_design::form_button),
+            (enabled && self.directory_browser_target(field).is_some())
+                .then_some(Message::BrowseDirectory(field)),
+        )
     }
 
     fn local_path_modes(&self, target: LocalTarget) -> &[LocalMode] {
@@ -601,22 +613,37 @@ impl Draft {
         }
     }
 
-    fn owner_id_entry(&self, kind: AccountKind, can_lookup: bool) -> Element<'_, Message> {
+    fn owner_id_entry(
+        &self,
+        scope: &Id,
+        kind: AccountKind,
+        can_lookup: bool,
+    ) -> Element<'_, Message> {
         let (field, value) = self.owner_id_field(kind);
-        let placeholder = match kind {
-            AccountKind::User => "Numeric UID (optional)",
-            AccountKind::Group => "Numeric GID (optional)",
+        let (placeholder, label, control) = match kind {
+            AccountKind::User => (
+                "Numeric UID (optional)",
+                "Select owner",
+                ActionControl::SelectOwner,
+            ),
+            AccountKind::Group => (
+                "Numeric GID (optional)",
+                "Select group",
+                ActionControl::SelectGroup,
+            ),
         };
         row![
             input(field, placeholder, value),
-            button("Resolve Name…")
-                .style(button::secondary)
-                .on_press_maybe(
-                    (can_lookup && self.ownership_target().is_some())
-                        .then_some(Message::Ownership(ownership::Message::Start(kind)))
-                ),
+            control.button_content(
+                scope,
+                label,
+                button("Select…").style(crate::workspace::dialog_design::form_button),
+                (can_lookup && self.ownership_target().is_some())
+                    .then_some(Message::Ownership(ownership::Message::Start(kind))),
+            ),
         ]
         .spacing(8)
+        .align_y(iced::Alignment::Center)
         .into()
     }
 
@@ -660,7 +687,10 @@ impl Draft {
                 text_editor::Content::with_text(&arguments.join("\n"))
             }),
             enabled: job.enabled(),
-            virtual_terminal: TerminalDraft::from_options(action.virtual_terminal),
+            virtual_terminal: TerminalDraft::from_options(
+                action.virtual_terminal,
+                action.virtual_terminal_when_disabled,
+            ),
             journal_detail: action.journal_detail,
             automation_journal: super::automation_journal::Draft::from_options(
                 action.automation_journal.as_ref(),
@@ -1015,6 +1045,7 @@ impl Draft {
         };
         if value.len() <= MAX_FIELD_BYTES && *target != value {
             *target = value;
+            self.virtual_terminal.remember_valid_number(field);
             match field {
                 Field::RemoteUid => self.reviewed_uid = None,
                 Field::RemoteGid => self.reviewed_gid = None,
@@ -1177,6 +1208,7 @@ impl Draft {
                 options
                     .virtual_terminal
                     .filter(|_| mode == SudoMode::Passwordless),
+                self.virtual_terminal.preferred_options(),
             );
         }
         match settings {
@@ -1638,10 +1670,7 @@ impl Draft {
             schedule: Some(self.schedule()?),
             mode: self.mode.into(),
             predecessors: self.dependencies.iter().cloned().collect(),
-            max_age_minutes: optional_parse(
-                &self.age,
-                "Enter a positive dependency age in minutes",
-            )?,
+            max_age_minutes: self.dependency_age()?,
         };
         triggers.validate()?;
         let zone = kortty_jobs::TimeZone::try_system().unwrap_or(kortty_jobs::TimeZone::UTC);
@@ -2903,12 +2932,18 @@ impl Draft {
             .collect()
     }
 
-    pub fn set_dependency(&mut self, id: JobId, checked: bool) {
-        if checked {
-            self.dependencies.insert(id);
-        } else {
-            self.dependencies.remove(&id);
+    pub(super) fn apply_dependencies(&mut self, change: super::dependencies::Change) {
+        match change {
+            super::dependencies::Change::Add(ids) => self.dependencies.extend(ids),
+            super::dependencies::Change::Remove(ids) => {
+                self.dependencies.retain(|id| !ids.contains(id));
+            }
         }
+    }
+
+    fn dependency_age(&self) -> Result<Option<NonZeroU32>, String> {
+        optional_parse(&self.age, "Enter a dependency age in whole minutes")
+            .map(|value| value.and_then(NonZeroU32::new))
     }
 
     pub fn set_day(&mut self, day: Weekday, checked: bool) {
@@ -2997,6 +3032,16 @@ impl Draft {
                 PathBuf::from(self.key_file.trim()),
             )
         };
+        let virtual_terminal = if self.source.is_remote() || self.source.is_agent() {
+            None
+        } else {
+            self.virtual_terminal.build()?
+        };
+        let virtual_terminal_when_disabled = if virtual_terminal.is_none() {
+            self.virtual_terminal.preferred_options()
+        } else {
+            None
+        };
         let mut action = SshCommand {
             host,
             port,
@@ -3017,11 +3062,8 @@ impl Draft {
             imported_transfer: self.imported_transfer.clone(),
             imported_privileged: self.imported_privileged.clone(),
             sudo: self.sudo,
-            virtual_terminal: if self.source.is_remote() || self.source.is_agent() {
-                None
-            } else {
-                self.virtual_terminal.build()?
-            },
+            virtual_terminal,
+            virtual_terminal_when_disabled,
             journal_detail: if self.supports_journal_output() {
                 self.journal_detail
             } else {
@@ -3337,10 +3379,7 @@ impl Draft {
             name: self.name.trim().into(),
             enabled: self.enabled && !self.requires_import_review(),
             mode: self.mode.into(),
-            max_age_minutes: optional_parse(
-                &self.age,
-                "Enter a positive dependency age in minutes",
-            )?,
+            max_age_minutes: self.dependency_age()?,
             dependencies: self.dependencies.iter().cloned().collect(),
             schedule: Some(self.schedule()?),
         };
@@ -3399,36 +3438,20 @@ impl Draft {
     pub(super) fn job_view<'a>(
         &'a self,
         runtime: &'a super::SchedulerWindow,
-        scope: &Id,
+        view: &'a super::SchedulerView,
         summary_profiles: Vec<super::AutomationSummaryProvider>,
         journal_allowed: bool,
+        journal_activity: Option<String>,
     ) -> Element<'a, Message> {
+        use super::time_controls::{self, TimeField};
         use crate::workspace::dialog_design::accessibility;
         use iced_runtime::accessibility::Role;
 
+        let scope = view.form_scope();
         let can_browse = runtime.can_browse_directory();
         let native_action = self.imported_archive.is_none()
             && self.imported_transfer.is_none()
             && self.imported_privileged.is_none();
-        let mut dependencies = runtime
-            .scheduler
-            .graph()
-            .jobs()
-            .iter()
-            .filter(|job| self.id.as_ref() != Some(job.id()))
-            .peekable();
-        let mut predecessor_choices = column![text("Predecessors").size(16)].spacing(6);
-        if dependencies.peek().is_none() {
-            predecessor_choices = predecessor_choices.push(text("No other jobs").size(13));
-        }
-        for job in dependencies {
-            let id = job.id().clone();
-            predecessor_choices = predecessor_choices.push(
-                checkbox(self.dependencies.contains(&id))
-                    .label(job.name())
-                    .on_toggle(move |value| Message::Dependency(id.clone(), value)),
-            );
-        }
         let all_days = checkbox(self.days.len() == DAYS.len())
             .label("All")
             .on_toggle(Message::AllWeekdays);
@@ -3441,6 +3464,11 @@ impl Draft {
                         .on_toggle(move |checked| Message::Weekday(day, checked)),
                 )
             });
+        let interval = if self.interval.is_empty() {
+            "0"
+        } else {
+            &self.interval
+        };
         let enabled = self.enabled && !self.requires_import_review();
         let enable = (!self.requires_import_review()).then_some(Message::Enabled);
         let name_focus = iced::widget::Id::from("scheduler-job-name");
@@ -3467,7 +3495,7 @@ impl Draft {
             form_row("Connection", self.job_connections(runtime)),
             (!self.source.is_remote()).then(|| form_row("Working directory", row![
                 input(Field::WorkingDirectory, "Remote login directory if blank", &self.working_directory),
-                self.browse_directory_button(DirectoryField::WorkingDirectory, can_browse),
+                self.browse_directory_button(scope, DirectoryField::WorkingDirectory, can_browse),
             ].spacing(6))),
             (native_action && self.supports_journal_output()).then(|| super::view::journal_detail_view(
                 scope,
@@ -3478,34 +3506,114 @@ impl Draft {
             checkbox(self.schedule_enabled)
                 .label("Run automatically")
                 .on_toggle(Message::ScheduleEnabled),
-            form_row("Active from", input(Field::From, "YYYY-MM-DD", &self.from)),
-            form_row("Active until", input(Field::Until, "YYYY-MM-DD", &self.until)),
-            form_row("Window start", time_entry(Field::WindowStart, &self.window_start)),
-            form_row("Window end", time_entry(Field::WindowEnd, &self.window_end)),
-            form_row("Interval minutes", input(Field::Interval, "0 or blank for no interval", &self.interval)),
-            form_row("Fixed times", self.fixed_time_view()),
+            self.date_entry(Endpoint::From, scope, view.calendar),
+            self.date_entry(Endpoint::Until, scope, view.calendar),
+            form_row("Window start", TimeField::WindowStart.view(scope, &self.window_start)),
+            form_row("Window end", TimeField::WindowEnd.view(scope, &self.window_end)),
+            form_row("Interval minutes", row![
+                ActionControl::ScheduleInterval.number_step(
+                    scope, "Interval minutes", interval, 0..=i64::from(u32::MAX), 5,
+                    Some(|value| Message::Edit(Field::Interval, value)),
+                ),
+                text("0 = no interval").size(13),
+            ].spacing(8).align_y(iced::Alignment::Center)),
+            form_row("Fixed times", time_controls::fixed_times(scope, &self.fixed_input, &self.fixed_times, self.selected_fixed)),
             form_row("Weekdays", weekdays.wrap()),
             text("All weekdays are allowed if none are selected. Without times or an interval, the job uses the window start.").size(12),
-            text("Dependencies").size(17),
-            form_row("Dependency mode", pick_list(Mode::ALL, Some(self.mode), Message::Mode)),
-            form_row("Maximum predecessor age", input(Field::Age, "Minutes", &self.age)),
-            predecessor_choices,
-            (native_action && self.supports_automation_journal())
-                .then(|| self.automation_journal_view(journal_allowed, summary_profiles)),
-            native_action.then(|| form_row(
-                "Outcome notifications",
-                self.desktop_notices.view(scope, !self.webhook_targets.is_empty(), |edit| {
-                    self.notification_edit(edit)
-                }),
-            )),
-            (native_action && !self.has_unresolved_imported_ai()).then(|| form_row(
-                "Webhooks",
-                self.webhook_view(scope, &runtime.webhook_choices),
+            view.dependencies.disclosure(scope, self.dependencies.len()),
+            view.dependencies.expanded.then(|| self.dependency_fields(runtime, view)),
+            native_action.then(|| self.notifications_section(runtime, view)),
+            self.shows_session_journal().then(|| self.session_journal_section(
+                view, journal_allowed, summary_profiles, journal_activity,
             )),
         ]
         .spacing(8)
         .padding(8)
         .into()
+    }
+
+    fn dependency_fields<'a>(
+        &'a self,
+        runtime: &'a super::SchedulerWindow,
+        view: &'a super::SchedulerView,
+    ) -> Element<'a, Message> {
+        let scope = view.form_scope();
+        let hint = match self.mode {
+            Mode::Condition => {
+                "The job keeps its own schedule. A scheduled run is blocked unless every predecessor's last run succeeded."
+            }
+            Mode::Chain => {
+                "The job starts automatically as soon as every predecessor has succeeded since this job last ran. An own schedule is optional and is checked like a condition."
+            }
+        };
+        let value = if self.age.is_empty() { "0" } else { &self.age };
+        let age_label = "Max. age of success (min)";
+        column![
+            form_row(
+                "Depends on",
+                view.dependencies
+                    .attached(scope, runtime.scheduler.graph(), self, view.modifiers)
+            ),
+            form_row(
+                "Mode",
+                ActionPicker::DependencyMode.bind(
+                    scope,
+                    "Dependency mode",
+                    pick_list(Mode::ALL, Some(self.mode), Message::Mode)
+                )
+            ),
+            form_row("", text(hint).size(13).width(Length::Fill)),
+            form_row(
+                age_label,
+                row![
+                    ActionControl::DependencyAge.number_step(
+                        scope,
+                        age_label,
+                        value,
+                        0..=i64::from(u32::MAX),
+                        15,
+                        Some(|value| Message::Edit(Field::Age, value))
+                    ),
+                    text("0 = unlimited").size(13),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+            )
+        ]
+        .spacing(6)
+        .padding([0, 8])
+        .into()
+    }
+
+    pub(super) fn date_text(&self, endpoint: Endpoint) -> &str {
+        match endpoint {
+            Endpoint::From => &self.from,
+            Endpoint::Until => &self.until,
+            Endpoint::JournalExpiry => self.automation_journal.expiry_date(),
+        }
+    }
+
+    fn date_entry<'a>(
+        &'a self,
+        endpoint: Endpoint,
+        scope: &Id,
+        popup: Option<calendar::Popup>,
+    ) -> Element<'a, Message> {
+        let value = self.date_text(endpoint);
+        form_row(
+            endpoint.label(),
+            calendar::entry(
+                endpoint,
+                scope,
+                value,
+                popup,
+                text_input("YYYY-MM-DD", value)
+                    .on_input(move |value| endpoint.edit(value))
+                    .style(crate::workspace::dialog_design::form_input)
+                    .into(),
+                true,
+            ),
+        )
     }
 
     fn job_connections<'a>(&'a self, runtime: &'a super::SchedulerWindow) -> Element<'a, Message> {
@@ -3585,48 +3693,8 @@ impl Draft {
         .into()
     }
 
-    fn fixed_time_view(&self) -> Element<'_, Message> {
-        let controls = row![
-            text_input("HH:MM or comma-separated times", &self.fixed_input)
-                .width(Length::Fill)
-                .on_input(Message::FixedTimeInput)
-                .on_submit(Message::AddFixedTimes),
-            time_presets(Message::FixedTimeInput),
-            button("Add").on_press_maybe(
-                (!self.fixed_input.trim().is_empty()).then_some(Message::AddFixedTimes)
-            ),
-            button("Remove")
-                .style(button::secondary)
-                .on_press_maybe(self.selected_fixed.map(Message::RemoveFixedTime)),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-        let mut content = column![controls].spacing(6);
-        if self.fixed_times.is_empty() {
-            content = content.push(text("No fixed times").size(13));
-        } else {
-            let times =
-                self.fixed_times
-                    .iter()
-                    .copied()
-                    .fold(column![].spacing(1), |list, time| {
-                        let selected = self.selected_fixed == Some(time);
-                        list.push(
-                            button(text(time_text(time)))
-                                .style(move |theme, status| {
-                                    if selected {
-                                        button::primary(theme, status)
-                                    } else {
-                                        button::subtle(theme, status)
-                                    }
-                                })
-                                .width(Length::Fill)
-                                .on_press(Message::SelectFixedTime(time)),
-                        )
-                    });
-            content = content.push(scrollable(times).height(96).width(Length::Fill));
-        }
-        content.width(Length::Fill).into()
+    pub(super) fn selected_fixed_time(&self) -> Option<Time> {
+        self.selected_fixed
     }
 
     pub(super) fn action_view<'a>(
@@ -3852,31 +3920,87 @@ impl Draft {
         .into()
     }
 
-    fn automation_journal_view(
+    fn session_journal_section(
         &self,
+        view: &super::SchedulerView,
         allowed: bool,
         profiles: Vec<super::AutomationSummaryProvider>,
+        activity: Option<String>,
     ) -> Element<'_, Message> {
-        if !allowed {
-            return form_row(
-                "Automation journal",
-                text("Application policy disables automation journal capture.").size(12),
-            );
-        }
+        use super::{JobSection, view::job_disclosure};
+
+        let enabled = self.automation_journal.enabled();
+        let badge = match (enabled, allowed) {
+            (_, false) => ("Blocked by policy", false),
+            (true, true) => ("Active", true),
+            (false, true) => ("Disabled", false),
+        };
         let virtual_terminal =
             !self.source.is_remote() && !self.source.is_agent() && self.virtual_terminal.enabled;
-        form_row(
-            "Automation journal",
-            column![
-                self.automation_journal
-                    .view(self.source.is_remote(), virtual_terminal, profiles)
-                    .map(Message::AutomationJournal),
-                self.automation_journal
+        column![
+            job_disclosure(
+                view.form_scope(),
+                909,
+                "Session journal per run".into(),
+                view.session_journal_expanded,
+                Some(badge),
+                Message::ToggleJobSection(JobSection::SessionJournal),
+            ),
+            view.session_journal_expanded.then(|| column![
+                self.automation_journal.job_view(
+                    self.source.is_remote(),
+                    virtual_terminal,
+                    allowed,
+                    profiles,
+                    view.calendar
+                ),
+                (allowed && enabled).then(|| self
+                    .automation_journal
                     .estimate
-                    .view(self.automation_estimate_subject().as_ref()),
+                    .view(self.automation_estimate_subject().as_ref())),
+                activity.map(|activity| text(activity).size(13)),
             ]
-            .spacing(6),
-        )
+            .spacing(8)
+            .padding([2, 8])),
+        ]
+        .spacing(6)
+        .into()
+    }
+
+    fn notifications_section<'a>(
+        &'a self,
+        runtime: &'a super::SchedulerWindow,
+        view: &super::SchedulerView,
+    ) -> Element<'a, Message> {
+        use super::{JobSection, view::job_disclosure};
+        let scope = view.form_scope();
+        column![
+            job_disclosure(
+                scope,
+                908,
+                "Notifications".into(),
+                view.notifications_expanded,
+                None,
+                Message::ToggleJobSection(JobSection::Notifications),
+            ),
+            view.notifications_expanded.then(|| column![
+                self.desktop_notices
+                    .view(scope, |edit| self.notification_edit(edit)),
+                (!self.has_unresolved_imported_ai())
+                    .then(|| self.webhook_view(scope, &runtime.webhook_choices)),
+                self.desktop_notices
+                    .warning(!self.webhook_targets.is_empty())
+                    .map(|warning| text(warning).size(13)),
+                (!runtime.job_webhooks_allowed && !self.webhook_targets.is_empty()).then(|| {
+                    text("Application policy blocks delivery to the selected webhook targets.")
+                        .size(13)
+                }),
+            ]
+            .spacing(8)
+            .padding([2, 8])),
+        ]
+        .spacing(6)
+        .into()
     }
 
     fn notification_edit(&self, edit: super::notifications::Edit) -> Message {
@@ -3901,71 +4025,80 @@ impl Draft {
         use super::webhooks::Format;
         use crate::workspace::dialog_design::keyboard_table;
 
-        let mut targets = column![text(
-            "Send selected outcomes by HTTPS. Each vault destination has its own format, enabled state and summary preference."
-        ).size(12)]
-        .spacing(6);
-        for target in &self.webhook_targets {
-            let id = target.credential.as_str();
-            let choice = choices.iter().find(|choice| choice.id == id);
-            let name = choice.map_or("Locked or missing destination", |choice| {
-                choice.label.as_str()
-            });
-            let format: Element<'_, Message> = match choice {
-                Some(choice) if choice.uses_job_format() => {
+        let mut targets = column![text("Send to these webhook targets").size(13)].spacing(6);
+        if choices.is_empty() && self.webhook_targets.is_empty() {
+            targets = targets.push(text("No webhook targets available.").size(13));
+        }
+        for choice in choices {
+            let id = choice.id.as_str();
+            let target = self
+                .webhook_targets
+                .iter()
+                .find(|target| target.credential == id);
+            let attached = target.is_some();
+            let can_toggle = attached || self.can_add_webhook(choice);
+            let format = target.filter(|_| choice.uses_job_format()).map_or_else(
+                || choice.settings.format.to_string(),
+                |target| target.format.to_string(),
+            );
+            let suffix = if choice.settings.enabled {
+                ""
+            } else {
+                " (disabled)"
+            };
+            let toggle = move |selected| {
+                self.notification_edit(if selected {
+                    Edit::Add(id.to_owned())
+                } else {
+                    Edit::Remove(id.to_owned())
+                })
+            };
+            targets = targets.push(keyboard_table::action_with_id(
+                checkbox(attached)
+                    .label(format!("{} · {format}{suffix}", choice.label))
+                    .on_toggle_maybe(can_toggle.then_some(toggle))
+                    .into(),
+                can_toggle.then(|| toggle(!attached)),
+                true,
+                Some(Control::Target(id).focus(scope)),
+            ));
+            if let Some(target) = target.filter(|_| choice.uses_job_format()) {
+                targets = targets.push(
                     pick_list(Format::ALL, Some(target.format), move |format| {
                         self.notification_edit(Edit::Format(id.to_owned(), format))
                     })
-                    .keyboard_navigation(Control::Format(id).focus(scope))
-                    .into()
-                }
-                Some(choice) if !choice.settings.enabled => {
-                    text("Disabled in vault").size(12).into()
-                }
-                Some(choice) => text(choice.settings.format.to_string()).size(12).into(),
-                None => text(target.format.to_string()).size(12).into(),
-            };
+                    .keyboard_navigation(Control::Format(id).focus(scope)),
+                );
+            }
+        }
+        for target in self
+            .webhook_targets
+            .iter()
+            .filter(|target| !choices.iter().any(|choice| choice.id == target.credential))
+        {
+            let id = target.credential.as_str();
             let remove = self.notification_edit(Edit::Remove(id.to_owned()));
             targets = targets.push(
-                column![
-                    text(name).wrapping(text::Wrapping::WordOrGlyph),
-                    row![
-                        format,
-                        keyboard_table::action_with_id(
-                            button("Remove").on_press(remove.clone()).into(),
-                            Some(remove),
-                            true,
-                            Some(Control::Remove(id).focus(scope)),
-                        ),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center)
-                    .wrap(),
+                row![
+                    text(format!("Locked or missing destination · {}", target.format)).size(13),
+                    keyboard_table::action_with_id(
+                        button("Remove").on_press(remove.clone()).into(),
+                        Some(remove),
+                        true,
+                        Some(Control::Remove(id).focus(scope)),
+                    ),
                 ]
-                .spacing(4),
-            );
-        }
-        let available: Vec<_> = choices
-            .iter()
-            .filter(|choice| self.can_add_webhook(choice))
-            .cloned()
-            .collect();
-        if !available.is_empty() {
-            targets = targets.push(
-                pick_list(available, None::<super::webhooks::Choice>, |choice| {
-                    self.notification_edit(Edit::Add(choice.id))
-                })
-                .placeholder("Add webhook destination")
-                .width(Length::Fill)
-                .keyboard_navigation(Control::Add.focus(scope)),
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .wrap(),
             );
         }
         targets
             .push(keyboard_table::action_with_id(
-                button("Open credential vault")
-                    .on_press(Message::OpenCredentialVault)
+                button("Webhook targets…")
+                    .on_press(Message::OpenWebhookTargets)
                     .into(),
-                Some(Message::OpenCredentialVault),
+                Some(Message::OpenWebhookTargets),
                 true,
                 Some(Control::Vault.focus(scope)),
             ))
@@ -4248,7 +4381,7 @@ impl Draft {
         }
         if settings.format == ArchiveFormat::ZipPassword {
             fields = fields
-                .push(self.archive_password_picker(passwords))
+                .push(self.archive_password_picker(scope, passwords))
                 .push(text("Select an archive password from the Rust vault. AES-256 protects file contents. File names remain visible.").size(12));
         }
         let adopt = if settings.java_sudo {
@@ -4263,6 +4396,7 @@ impl Draft {
 
     fn archive_password_picker<'a>(
         &'a self,
+        scope: &Id,
         passwords: &'a [CredentialChoice],
     ) -> Element<'a, Message> {
         let choice = passwords
@@ -4271,16 +4405,25 @@ impl Draft {
         form_row(
             "Archive password",
             row![
-                pick_list(passwords, choice, Message::ArchivePassword).placeholder(
-                    if self.archive_password.is_some() {
-                        "Saved password reference"
-                    } else {
-                        "Choose a ZIP archive password"
-                    }
+                ActionPicker::ArchivePassword.bind(
+                    scope,
+                    "Archive password",
+                    pick_list(passwords, choice, Message::ArchivePassword).placeholder(
+                        if self.archive_password.is_some() {
+                            "Saved password reference"
+                        } else {
+                            "Choose a ZIP archive password"
+                        }
+                    )
                 ),
-                button("Open Vault…").on_press(Message::OpenCredentialVault),
+                ActionControl::ArchiveVault.button(
+                    scope,
+                    "Open Vault…",
+                    Some(Message::OpenCredentialVault),
+                ),
             ]
-            .spacing(8),
+            .spacing(8)
+            .wrap(),
         )
     }
 
@@ -4787,6 +4930,45 @@ impl Draft {
             ));
         }
         if self.source.is_remote() {
+            editor = editor.push(match self.source {
+                Source::RemoteUpload | Source::RemoteDownload => {
+                    Some(local("Local path", "Absolute local file path"))
+                }
+                Source::RemoteUploadFolder => {
+                    Some(local("Local path", "Absolute local source folder"))
+                }
+                Source::RemoteDownloadFolder => {
+                    Some(local("Local path", "Absolute new local folder"))
+                }
+                _ => None,
+            });
+            if self.source == Source::RemoteArchive {
+                editor = editor
+                    .push(form_row(
+                        "Archive sources",
+                        ActionControl::ArchiveSources.editor(
+                            scope,
+                            "Archive sources",
+                            text_editor(&self.archive_sources)
+                                .placeholder("One absolute source file or folder path per line")
+                                .height(110)
+                                .on_action(Message::EditArchiveSources),
+                            &self.archive_sources,
+                        ),
+                    ))
+                    .push(form_row(
+                        "Archive excludes",
+                        ActionControl::ArchiveExcludes.editor(
+                            scope,
+                            "Archive excludes",
+                            text_editor(&self.archive_excludes)
+                                .placeholder("One optional exclude glob per line, e.g. *.log")
+                                .height(80)
+                                .on_action(Message::EditArchiveExcludes),
+                            &self.archive_excludes,
+                        ),
+                    ));
+            }
             let protected_file =
                 self.source == Source::RsyncUpload && self.rsync_existing.is_some();
             let browse_remote = can_browse
@@ -4811,6 +4993,10 @@ impl Draft {
                             } else {
                                 "Server destination"
                             }
+                        } else if self.source == Source::RemoteArchive {
+                            "Archive path"
+                        } else if matches!(self.source, Source::RemoteRename | Source::RemoteCopy) {
+                            "Remote source"
                         } else if rsync_batch {
                             "First server source"
                         } else {
@@ -4833,9 +5019,14 @@ impl Draft {
                                 },
                                 &self.remote_path,
                             ),
-                            self.browse_directory_button(DirectoryField::RemotePath, browse_remote),
+                            self.browse_directory_button(
+                                scope,
+                                DirectoryField::RemotePath,
+                                browse_remote
+                            ),
                         ]
-                        .spacing(6),
+                        .spacing(6)
+                        .align_y(iced::Alignment::Center),
                     )
                 }),
             );
@@ -4848,27 +5039,35 @@ impl Draft {
                             "Absolute new path on the SSH server",
                             &self.remote_destination
                         ),
-                        self.browse_directory_button(DirectoryField::RemoteDestination, can_browse),
+                        self.browse_directory_button(
+                            scope,
+                            DirectoryField::RemoteDestination,
+                            can_browse
+                        ),
                     ]
-                    .spacing(6),
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
                 )
             };
             return match self.source {
                 Source::RemoteRename => editor.push(destination()),
-                Source::RemoteChmod => editor
-                    .push(form_row("Permissions", input(
-                        Field::RemoteMode,
-                        "Octal or symbolic mode (e.g. 0755 or u+rw,o-w)",
-                        &self.remote_mode,
-                    )))
-                    .push(text(if self.sudo == SudoMode::Disabled {
-                        "Symbolic modes require explicit u, g, o or a and an OpenSSH server with lsetstat support."
-                    } else {
-                        "Symbolic modes require explicit u, g, o or a. Privileged chmod changes ordinary permission bits only."
-                    }).size(12)),
+                Source::RemoteChmod => editor.push(form_row(
+                    "Permissions",
+                    row![
+                        input(Field::RemoteMode, "Octal or symbolic mode", &self.remote_mode),
+                        ActionControl::PermissionsHelp.button_content(
+                            scope,
+                            "Permission syntax",
+                            button("?").style(crate::workspace::dialog_design::form_button),
+                            Some(Message::PermissionsHelp(true)),
+                        ),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Center),
+                )),
                 Source::RemoteChown => editor
-                    .push(form_row("Owner", self.owner_id_entry(AccountKind::User, can_browse)))
-                    .push(form_row("Group", self.owner_id_entry(AccountKind::Group, can_browse)))
+                    .push(form_row("Owner", self.owner_id_entry(scope, AccountKind::User, can_browse)))
+                    .push(form_row("Group", self.owner_id_entry(scope, AccountKind::Group, can_browse)))
                     .push((can_browse && self.ownership_target().is_none()).then(|| {
                         text("Name lookup requires one saved SSH connection with verified host keys.")
                             .size(12)
@@ -4898,24 +5097,32 @@ impl Draft {
                 Source::RemoteArchive => {
                     let mut archive = editor
                         .push(checkbox(self.archive_server_only).label("Create entirely on the server").on_toggle(Message::ArchiveServerOnly))
-                        .push(form_row("Archive format", pick_list(self.archive_formats(), Some(self.archive_format), Message::ArchiveFormat)))
-                        .push(form_row("Archive sources", text_editor(&self.archive_sources).placeholder("One absolute source file or folder path per line").height(Length::Fixed(110.0)).on_action(Message::EditArchiveSources)))
-                        .push(form_row("Archive excludes", text_editor(&self.archive_excludes).placeholder("One optional exclude glob per line, e.g. *.log").height(Length::Fixed(80.0)).on_action(Message::EditArchiveExcludes)));
-                    let compression = match self.archive_format {
-                        ArchiveFormat::Zip | ArchiveFormat::ZipPassword => Some("ZIP compression level 0–9"),
-                        ArchiveFormat::SevenZip => Some("7z compression level 0–9"),
-                        ArchiveFormat::Tar | ArchiveFormat::SevenZipPassword => None,
-                        ArchiveFormat::TarBz2 => Some("bzip2 compression level 1–9"),
-                    };
-                    if let Some(label) = compression {
-                        archive = archive.push(form_row("Compression", input(Field::ArchiveLevel, label, &self.archive_level)));
-                    }
+                        .push(form_row(
+                            "Archive format",
+                            ActionPicker::ArchiveFormat.bind(
+                                scope,
+                                "Archive format",
+                                pick_list(self.archive_formats(), Some(self.archive_format), Message::ArchiveFormat),
+                            ),
+                        ));
                     if self.archive_format == ArchiveFormat::ZipPassword {
                         archive = archive
-                            .push(self.archive_password_picker(archive_passwords))
+                            .push(self.archive_password_picker(scope, archive_passwords))
                             .push(text("The vault must be unlocked when the job starts. AES-256 protects file contents. File names remain visible.").size(12));
                     }
-                    archive = archive.push(self.local_path_row(scope, "Local archive path", "Optional absolute local archive path", LocalTarget::ArchiveCopy));
+                    if !matches!(self.archive_format, ArchiveFormat::Tar | ArchiveFormat::SevenZipPassword) {
+                        archive = archive.push(form_row(
+                            "Compression",
+                            ActionControl::ArchiveCompression.number(
+                                scope,
+                                self.archive_format.level_hint(),
+                                &self.archive_level,
+                                self.archive_format.level_bounds(),
+                                Some(|value| Message::Edit(Field::ArchiveLevel, value)),
+                            ),
+                        ));
+                    }
+                    archive = archive.push(self.local_path_row(scope, "Archive download path", "Optional absolute local archive path", LocalTarget::ArchiveCopy));
                     let server_paths = self.archive_member_layout == ArchiveMemberLayout::ServerPath;
                     if self.archive_server_only {
                         if self.archive_format.supports_server_member_paths() {
@@ -4928,8 +5135,8 @@ impl Draft {
                     }
                     if self.server_output_enabled() {
                         archive = archive
-                            .push(form_row("Output owner", self.owner_id_entry(AccountKind::User, can_browse)))
-                            .push(form_row("Output group", self.owner_id_entry(AccountKind::Group, can_browse)))
+                            .push(form_row("Output owner", self.owner_id_entry(scope, AccountKind::User, can_browse)))
+                            .push(form_row("Output group", self.owner_id_entry(scope, AccountKind::Group, can_browse)))
                             .push(form_row("Output permissions", input(Field::ArchiveMode, "Three octal digits, defaults to 600", &self.archive_mode)))
                             .push(text("A local copy requires file-transfer permission. The server archive is kept if the local copy fails.").size(12));
                     }
@@ -4968,17 +5175,14 @@ impl Draft {
                     .push(form_row("Confirmation", input(Field::RemoteDeleteConfirmation, "Repeat the exact remote path to confirm", &self.remote_delete_confirmation)))
                     .push(text("Every run permanently deletes the configured path. A failed or cancelled recursive run may leave a partially deleted tree.").size(12)),
                 Source::RemoteUpload | Source::RemoteDownload => editor
-                    .push(local("Local path", "Absolute local file path"))
                     .push(text(if self.sudo == SudoMode::Disabled {
                         "Transfers require a new destination file and support up to 1 GiB per run."
                     } else {
                         "Privileged transfers require a new destination file and a separate saved approval."
                     }).size(12)),
                 Source::RemoteUploadFolder => editor
-                    .push(local("Local path", "Absolute local source folder"))
                     .push(text("Creates a new private server folder and skips links and special files. Requires hard-link support. An interrupted upload can leave a private partial folder.").size(12)),
                 Source::RemoteDownloadFolder => editor
-                    .push(local("Local path", "Absolute new local folder"))
                     .push(text("Creates the local folder after the download completes. Links and special files are skipped.").size(12)),
                 Source::PrivilegedTreeDownload => editor
                     .push(local("Local destination",
@@ -5090,15 +5294,36 @@ impl Draft {
             let choice = snippets
                 .iter()
                 .find(|choice| Some(choice.id) == self.snippet_id);
+            let terms = super::journal_search::terms(&self.snippet_search).collect::<Vec<_>>();
+            let options = snippets
+                .iter()
+                .filter(|entry| Some(entry.id) == self.snippet_id || entry.matches_terms(&terms))
+                .cloned()
+                .collect::<Vec<_>>();
+            let no_matches = !terms.is_empty() && options.is_empty();
             editor = editor.push(form_row(
-                "Snippet",
+                "Snippet search",
+                text_input(
+                    "Name, category, language or ID (* as wildcard)",
+                    &self.snippet_search,
+                )
+                .id(ActionControl::SnippetSearch.focus(scope))
+                .width(Length::Fill)
+                .on_input(Message::SnippetSearch),
+            ));
+            editor = editor.push(form_row(
+                "Snippet script",
                 ActionPicker::Snippet.bind(
                     scope,
-                    "Snippet",
-                    pick_list(snippets, choice, Message::SnippetSelected)
-                        .accessibility_key(|choice| format!("{:?}", choice.id))
+                    "Snippet script",
+                    pick_list(options, choice, Message::SnippetSelected)
+                        .width(Length::Fill)
+                        .menu_height(240)
+                        .accessibility_key(|choice| String::from(choice.id))
                         .placeholder(if self.snippet_id.is_some() && choice.is_none() {
                             "Linked snippet unavailable"
+                        } else if no_matches {
+                            "No matching snippets"
                         } else {
                             "Choose a saved Bash, shell, Python, Perl or Ruby snippet"
                         }),
@@ -5131,9 +5356,14 @@ impl Draft {
             ));
         }
         if self.source != Source::Command {
+            let label = if self.source == Source::Snippet {
+                "Snippet parameters"
+            } else {
+                "Arguments"
+            };
             editor = editor.push(form_row(
-                "Arguments",
-                ActionControl::Arguments.editor(scope, "Arguments", text_editor(&self.script_arguments)
+                label,
+                ActionControl::Arguments.editor(scope, label, text_editor(&self.script_arguments)
                     .font(iced::Font::MONOSPACE)
                     .height(78)
                     .placeholder("Optional arguments, one per line")
@@ -5538,12 +5768,16 @@ pub(super) struct TerminalDraft {
     limit: String,
     pub capture_changes: bool,
     pub limit_is_success: bool,
+    last_valid: TerminalOptions,
 }
 
 impl TerminalDraft {
-    fn from_options(options: Option<TerminalOptions>) -> Self {
+    fn from_options(
+        options: Option<TerminalOptions>,
+        when_disabled: Option<TerminalOptions>,
+    ) -> Self {
         let enabled = options.is_some();
-        let options = options.unwrap_or_default();
+        let options = options.or(when_disabled).unwrap_or_default();
         Self {
             enabled,
             columns: options.columns.to_string(),
@@ -5553,7 +5787,49 @@ impl TerminalDraft {
             limit: options.limit_seconds.to_string(),
             capture_changes: options.capture_changes,
             limit_is_success: options.limit_is_success,
+            last_valid: options,
         }
+    }
+
+    fn remember_valid_number(&mut self, field: Field) {
+        let options = &mut self.last_valid;
+        match field {
+            Field::TerminalColumns => {
+                options.columns =
+                    remembered_number(&self.columns, TerminalOptions::COLUMNS, options.columns);
+            }
+            Field::TerminalRows => {
+                options.rows = remembered_number(&self.rows, TerminalOptions::ROWS, options.rows);
+            }
+            Field::TerminalInterval => {
+                options.interval_seconds = remembered_number(
+                    &self.interval,
+                    TerminalOptions::INTERVAL_SECONDS,
+                    options.interval_seconds,
+                );
+            }
+            Field::TerminalMaxFrames => {
+                options.max_frames =
+                    remembered_number(&self.frames, TerminalOptions::FRAMES, options.max_frames);
+            }
+            Field::TerminalLimit => {
+                options.limit_seconds = remembered_number(
+                    &self.limit,
+                    TerminalOptions::LIMIT_SECONDS,
+                    options.limit_seconds,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn preferred_options(&self) -> Option<TerminalOptions> {
+        let options = TerminalOptions {
+            capture_changes: self.capture_changes,
+            limit_is_success: self.limit_is_success,
+            ..self.last_valid
+        };
+        (options != TerminalOptions::default()).then_some(options)
     }
 
     fn build(&self) -> Result<Option<TerminalOptions>, String> {
@@ -5574,8 +5850,45 @@ impl TerminalDraft {
     }
 
     fn view(&self, scope: &Id) -> Element<'_, Message> {
-        let field = |control, field, label, value| {
-            terminal_field(scope, control, field, label, value, self.enabled)
+        let field = |control: ActionControl, field, label, value, bounds| {
+            control.number(
+                scope,
+                label,
+                value,
+                bounds,
+                self.enabled
+                    .then_some(move |value| Message::Edit(field, value)),
+            )
+        };
+        let label = |title| {
+            text(title).size(13).style(if self.enabled {
+                text::default
+            } else {
+                text::secondary
+            })
+        };
+        let dimensions = row![
+            field(
+                ActionControl::TerminalColumns,
+                Field::TerminalColumns,
+                "Columns",
+                &self.columns,
+                TerminalOptions::COLUMNS
+            ),
+            label("×"),
+            field(
+                ActionControl::TerminalRows,
+                Field::TerminalRows,
+                "Rows",
+                &self.rows,
+                TerminalOptions::ROWS
+            ),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center)
+        .wrap();
+        let option = |control: ActionControl, label, value, edit| {
+            control.toggle_maybe(scope, label, value, self.enabled.then_some(edit))
         };
         column![
             ActionControl::VirtualTerminal.toggle(
@@ -5585,24 +5898,29 @@ impl TerminalDraft {
                 Message::VirtualTerminal
             ),
             row![
-                field(ActionControl::TerminalColumns, Field::TerminalColumns, "Columns", &self.columns),
-                field(ActionControl::TerminalRows, Field::TerminalRows, "Rows", &self.rows),
-                field(ActionControl::TerminalInterval, Field::TerminalInterval, "Frame interval (seconds)", &self.interval),
-                field(ActionControl::TerminalFrames, Field::TerminalMaxFrames, "Maximum frames", &self.frames),
-                field(ActionControl::TerminalLimit, Field::TerminalLimit, "Runtime limit (seconds)", &self.limit),
-            ].spacing(8).wrap(),
-            ActionControl::CaptureChanges.toggle_maybe(
-                scope,
-                "Capture changed screens",
-                self.capture_changes,
-                self.enabled.then_some(Message::CaptureChanges),
-            ),
-            ActionControl::LimitIsSuccess.toggle_maybe(
-                scope,
-                "Count reaching the runtime limit as success",
-                self.limit_is_success,
-                self.enabled.then_some(Message::LimitIsSuccess),
-            ),
+                label("Size"),
+                dimensions,
+            ].spacing(6).align_y(iced::Alignment::Center).wrap(),
+            row![
+                label("Screenshot every"),
+                row![
+                    field(ActionControl::TerminalInterval, Field::TerminalInterval, "Frame interval (seconds)", &self.interval, TerminalOptions::INTERVAL_SECONDS),
+                    label("s (0 = off)"),
+                ].spacing(6).align_y(iced::Alignment::Center),
+                option(ActionControl::CaptureChanges, "Capture changed screens", self.capture_changes, Message::CaptureChanges),
+            ].spacing(6).align_y(iced::Alignment::Center).wrap(),
+            row![
+                label("Maximum frames"),
+                field(ActionControl::TerminalFrames, Field::TerminalMaxFrames, "Maximum frames", &self.frames, TerminalOptions::FRAMES),
+            ].spacing(6).align_y(iced::Alignment::Center).wrap(),
+            row![
+                label("Runtime limit"),
+                row![
+                    field(ActionControl::TerminalLimit, Field::TerminalLimit, "Runtime limit (seconds)", &self.limit, TerminalOptions::LIMIT_SECONDS),
+                    label("s"),
+                ].spacing(6).align_y(iced::Alignment::Center),
+                option(ActionControl::LimitIsSuccess, "Count reaching the runtime limit as success", self.limit_is_success, Message::LimitIsSuccess),
+            ].spacing(6).align_y(iced::Alignment::Center).wrap(),
             text("An interval of zero disables periodic frames. The runtime limit is capped at one hour, including when set to zero. The journal stores visible output, which can contain sensitive data.").size(12),
         ]
         .spacing(6)
@@ -5617,26 +5935,17 @@ fn parse_count<T: std::str::FromStr>(value: &str, label: &str) -> Result<T, Stri
         .map_err(|_| format!("Virtual terminal: enter a number for {label}"))
 }
 
-fn terminal_field<'a>(
-    scope: &Id,
-    control: ActionControl,
-    field: Field,
-    label: &'static str,
-    value: &'a str,
-    enabled: bool,
-) -> Element<'a, Message> {
-    column![
-        text(label).size(12),
-        control.input(
-            scope,
-            label,
-            value,
-            enabled.then_some(move |value| Message::Edit(field, value))
-        )
-    ]
-    .width(145)
-    .spacing(3)
-    .into()
+fn remembered_number<T: TryFrom<i64>>(
+    text: &str,
+    bounds: std::ops::RangeInclusive<i64>,
+    previous: T,
+) -> T {
+    text.trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|number| bounds.contains(number))
+        .and_then(|number| T::try_from(number).ok())
+        .unwrap_or(previous)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -5652,8 +5961,8 @@ impl Mode {
 impl std::fmt::Display for Mode {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            Self::Condition => "Condition",
-            Self::Chain => "Chain",
+            Self::Condition => "Condition (own schedule)",
+            Self::Chain => "Chain (start after predecessors)",
         })
     }
 }
@@ -5701,30 +6010,6 @@ fn input<'a>(
         .on_input(move |value| Message::Edit(field, value))
 }
 
-fn time_entry(field: Field, value: &str) -> Element<'_, Message> {
-    row![
-        input(field, "HH:MM", value),
-        time_presets(move |value| Message::Edit(field, value)),
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center)
-    .into()
-}
-
-fn time_presets<'a>(select: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
-    static VALUES: OnceLock<Vec<String>> = OnceLock::new();
-    let values = VALUES.get_or_init(|| {
-        (0..24 * 60)
-            .step_by(5)
-            .chain(std::iter::once(23 * 60 + 59))
-            .map(|minute| format!("{:02}:{:02}", minute / 60, minute % 60))
-            .collect()
-    });
-    pick_list(values.as_slice(), None::<String>, select)
-        .placeholder("Presets")
-        .into()
-}
-
 fn optional_parse<T: std::str::FromStr>(value: &str, error: &str) -> Result<Option<T>, String> {
     let value = value.trim();
     (!value.is_empty())
@@ -5736,7 +6021,7 @@ fn optional_text(value: Option<impl ToString>) -> String {
     value.map(|value| value.to_string()).unwrap_or_default()
 }
 
-fn parse_time(value: &str) -> Result<Time, String> {
+pub(super) fn parse_time(value: &str) -> Result<Time, String> {
     let value = value.trim();
     if value.len() == 5
         && value.as_bytes().get(2) == Some(&b':')
@@ -5747,7 +6032,7 @@ fn parse_time(value: &str) -> Result<Time, String> {
     Err("Enter schedule times as HH:MM".into())
 }
 
-fn time_text(time: Time) -> String {
+pub(super) fn time_text(time: Time) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 

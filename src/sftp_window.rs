@@ -93,6 +93,8 @@ pub(crate) use worker::sync::{
 const PAGE_SIZE: usize = 160;
 const SERVER_COPY_PAGE_SIZE: usize = 16;
 const HISTORY_LIMIT: usize = 32;
+const BROWSER_CHROME_HEIGHT: f32 = 380.0;
+const BROWSER_MIN_LIST_HEIGHT: f32 = 144.0;
 pub(crate) const MAX_SELECTION: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +260,28 @@ impl Panel {
         self.allocation_batch = None;
         self.local_names = Arc::default();
         self.reorder();
+    }
+
+    fn remove_discarded_stages(&mut self, stages: &[Location]) {
+        let Some(directory) = self.directory.as_mut().filter(|_| !stages.is_empty()) else {
+            return;
+        };
+        let Directory { path, entries, .. } = Arc::make_mut(directory);
+        let previous_count = entries.len();
+        entries.retain(|entry| {
+            if path
+                .with(&entry.name)
+                .is_some_and(|path| stages.contains(&path))
+            {
+                self.selected.remove(&entry.name);
+                false
+            } else {
+                true
+            }
+        });
+        if entries.len() != previous_count {
+            self.reorder();
+        }
     }
 
     fn sort(&mut self, column: SortColumn) {
@@ -1166,6 +1190,12 @@ impl SftpWindow {
         {
             *previous = None;
         }
+    }
+
+    pub(crate) fn stop_for_quit(&mut self) -> Vec<Receiver<()>> {
+        // Release the live offer while leaving its durable checkpoint for the next process.
+        drop(self.retain_partial());
+        self.stop()
     }
 
     pub fn stop(&mut self) -> Vec<Receiver<()>> {
@@ -2671,7 +2701,12 @@ impl SftpWindow {
                         });
                     }
                 }
-                worker::Reply::InterruptedDownload { offer, note } => {
+                worker::Reply::InterruptedDownload {
+                    offer,
+                    note,
+                    discarded_stages,
+                } => {
+                    self.remote.remove_discarded_stages(discarded_stages);
                     if self.resume_preferences.enabled && self.transfer_allowed && !self.incognito {
                         self.partial = offer.clone();
                         self.partial_row = None;
@@ -2859,19 +2894,33 @@ impl SftpWindow {
             return comparison.view(self.comparison_ai_font_size);
         }
         if let Some(prompt) = &self.prompt {
-            if matches!(prompt, Prompt::Conflict { .. })
-                && self.parallel.active()
-                && let Some(queue) =
-                    self.workbench
-                        .view(false, &self.live_partial_ids(), &self.parallel)
-            {
-                return column![self.prompt_view(prompt), queue].padding(8).into();
-            }
             return self.prompt_view(prompt);
         }
         if let Some(preview) = self.image_view() {
             return preview;
         }
+        responsive(move |bounds| {
+            let listing_height =
+                (bounds.height - BROWSER_CHROME_HEIGHT).max(BROWSER_MIN_LIST_HEIGHT);
+            drag::scope(|zone| {
+                self.browser_view(
+                    zone,
+                    listing_height,
+                    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                    desktop_drag,
+                )
+            })
+        })
+        .into()
+    }
+
+    fn browser_view(
+        &self,
+        zone: drag::Zone,
+        listing_height: f32,
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        desktop_drag: bool,
+    ) -> Element<'_, Message> {
         let mut top = row![text(self.target.label()).size(18)].spacing(8);
         let disconnected = self.worker.as_ref().is_none_or(worker::Worker::is_closed);
         if disconnected {
@@ -2954,26 +3003,29 @@ impl SftpWindow {
             top = top.push(text(label).size(13));
         }
         top = top.push(button("Close").on_press(Message::Close));
-        let panels = drag::scope(|zone| {
-            row![
-                self.panel_view(
-                    Side::Local,
-                    zone.clone(),
-                    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-                    desktop_drag
-                ),
-                self.panel_view(
-                    Side::Remote,
-                    zone,
-                    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-                    desktop_drag
-                )
-            ]
-            .spacing(12)
-            .height(Length::Fill)
-            .into()
-        });
-        let mut content = column![top.wrap(), panels,].padding(12).spacing(8);
+        let panels = row![
+            self.panel_view(
+                Side::Local,
+                zone.clone(),
+                listing_height,
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                desktop_drag
+            ),
+            self.panel_view(
+                Side::Remote,
+                zone,
+                listing_height,
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                desktop_drag
+            )
+        ]
+        .spacing(12);
+        let mut content = column![panels]
+            .padding(iced::Padding {
+                top: 0.0,
+                ..12.into()
+            })
+            .spacing(8);
         if let Some((job, _)) = &self.desktop_drop.local_job {
             content = content.push(text(if job.stopping() {
                 "Stopping local copy…"
@@ -3070,7 +3122,15 @@ impl SftpWindow {
                 });
             content = content.push(scrollable(rows).height(72));
         }
-        content.height(Length::Fill).into()
+        column![
+            container(top.wrap()).padding(iced::Padding {
+                bottom: 8.0,
+                ..12.into()
+            }),
+            scrollable(content).height(Length::Fill),
+        ]
+        .height(Length::Fill)
+        .into()
     }
 
     fn panel_available(&self, side: Side) -> bool {
@@ -3089,6 +3149,7 @@ impl SftpWindow {
         &'a self,
         side: Side,
         zone: drag::Zone,
+        listing_height: f32,
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         desktop_drag: bool,
     ) -> Element<'a, Message> {
@@ -3315,7 +3376,7 @@ impl SftpWindow {
                 browser::breadcrumbs_view(panel.directory.as_ref(), available),
                 filter.wrap(),
                 listing_keys::wrap(
-                    self.panel_listing(side, available, page, zone),
+                    self.panel_listing(side, available, page, zone, listing_height),
                     side,
                     self.busy.is_none() && panel.directory.is_some(),
                     can_change_selection,
@@ -3333,8 +3394,7 @@ impl SftpWindow {
                     scrollable::Scrollbar::new()
                 )),
             ]
-            .spacing(6)
-            .height(Length::Fill),
+            .spacing(6),
         )
         .width(Length::Fill)
         .into();
@@ -3347,6 +3407,7 @@ impl SftpWindow {
         available: bool,
         page: usize,
         zone: drag::Zone,
+        height: f32,
     ) -> Element<'a, Message> {
         let panel = self.panel(side);
         responsive(move |bounds| {
@@ -3463,10 +3524,11 @@ impl SftpWindow {
                 table.into()
             }
         })
+        .height(height)
         .into()
     }
 
-    fn prompt_view<'a>(&self, prompt: &'a Prompt) -> Element<'a, Message> {
+    fn prompt_view<'a>(&'a self, prompt: &'a Prompt) -> Element<'a, Message> {
         match prompt {
             Prompt::Ownership(draft) => draft.view(),
             Prompt::Archive(draft) => draft.view(),
@@ -3635,31 +3697,48 @@ impl SftpWindow {
                 conflict,
                 apply_all,
                 ..
-            } => column![
-                text("Destination already exists").size(20),
-                text(conflict.description()),
-                checkbox(*apply_all)
-                    .label("Apply this choice to matching conflicts in this batch")
-                    .on_toggle(move |apply| Message::ApplyConflictToBatch(*ticket, apply)),
-                row![
-                    button("Skip").on_press(Message::Resolve(*ticket, ConflictChoice::Skip)),
-                    button("Keep both").on_press_maybe(
-                        (!self.parallel_saturated())
-                            .then_some(Message::Resolve(*ticket, ConflictChoice::KeepBoth))
-                    ),
-                    button("Replace").on_press_maybe(
-                        (conflict.can_replace() && !self.parallel_saturated())
-                            .then_some(Message::Resolve(*ticket, ConflictChoice::Replace))
-                    ),
-                    button("Pause queue").on_press(Message::Dismiss),
-                    button("Cancel batch").on_press(Message::CancelConflictBatch(*ticket)),
+            } => {
+                let mut details =
+                    column![text(conflict.description()).wrapping(text::Wrapping::WordOrGlyph)]
+                        .spacing(12);
+                if self.parallel.active()
+                    && let Some(queue) =
+                        self.workbench
+                            .view(false, &self.live_partial_ids(), &self.parallel)
+                {
+                    details = details.push(queue);
+                }
+                column![
+                    text("Destination already exists").size(20),
+                    scrollable(details)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .direction(scrollable::Direction::Vertical(
+                            scrollable::Scrollbar::default().spacing(4)
+                        )),
+                    checkbox(*apply_all)
+                        .label("Apply this choice to matching conflicts in this batch")
+                        .on_toggle(move |apply| Message::ApplyConflictToBatch(*ticket, apply)),
+                    row![
+                        button("Skip").on_press(Message::Resolve(*ticket, ConflictChoice::Skip)),
+                        button("Keep both").on_press_maybe(
+                            (!self.parallel_saturated())
+                                .then_some(Message::Resolve(*ticket, ConflictChoice::KeepBoth))
+                        ),
+                        button("Replace").on_press_maybe(
+                            (conflict.can_replace() && !self.parallel_saturated())
+                                .then_some(Message::Resolve(*ticket, ConflictChoice::Replace))
+                        ),
+                        button("Pause queue").on_press(Message::Dismiss),
+                        button("Cancel batch").on_press(Message::CancelConflictBatch(*ticket)),
+                    ]
+                    .spacing(8)
+                    .wrap()
                 ]
-                .spacing(8)
-                .wrap()
-            ]
-            .padding(16)
-            .spacing(12)
-            .into(),
+                .padding(16)
+                .spacing(12)
+                .into()
+            }
             Prompt::Delete { directory, entries } => column![
                 text(format!("Delete {} selected entries?", entries.len())).size(20),
                 text(directory.display()),
@@ -3802,6 +3881,91 @@ fn parent(path: &Path) -> io::Result<&Path> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn sftp_browser_layout_keeps_both_file_lists_visible_at_minimum_size() {
+        use iced::advanced::widget::{Operation, Tree, operation};
+        use iced::advanced::{Layout, layout::Limits};
+        use iced::{Font, Rectangle, Renderer, Size, Vector};
+
+        #[derive(Default)]
+        struct ScrollRegions(Vec<(Rectangle, Rectangle)>);
+
+        impl Operation for ScrollRegions {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                content: Rectangle,
+                _translation: Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                self.0.push((bounds, content));
+            }
+        }
+
+        let fixture = crate::snippets::tests::Profile::new();
+        for index in 0..30 {
+            std::fs::write(fixture.0.join(format!("file-{index:02}.txt")), b"test").unwrap();
+        }
+        let local = files::list_local(&fixture.0).unwrap();
+        let mut remote_entries = local.entries.clone();
+        for entry in &mut remote_entries {
+            entry.name = EntryName::Remote(entry.display.as_bytes().to_vec());
+        }
+        let target = serde_json::from_value(serde_json::json!({
+            "host": "localhost", "port": 22, "username": "fixture"
+        }))
+        .unwrap();
+        let mut window = SftpWindow::new(target, None, true, RemoteEditorPolicy::Allow);
+        window.local.load(Arc::new(local));
+        window.remote.load(Arc::new(Directory::sorted(
+            Location::Remote(b"/server".to_vec()),
+            remote_entries,
+        )));
+        window.configure_saved_downloads(Some(fixture.0.clone()));
+        window.history.push_back("Finished transfer".into());
+
+        let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        for size in [Size::new(700.0, 380.0), Size::new(1140.0, 710.0)] {
+            let mut view = window.view(
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                false,
+            );
+            let mut tree = Tree::new(view.as_widget());
+            let node =
+                view.as_widget_mut()
+                    .layout(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+            let mut regions = ScrollRegions::default();
+            view.as_widget_mut()
+                .operate(&mut tree, Layout::new(&node), &renderer, &mut regions);
+            let lists: Vec<_> = regions
+                .0
+                .iter()
+                .filter(|(bounds, content)| {
+                    (490.0..=650.0).contains(&bounds.width) && content.height > bounds.height
+                })
+                .map(|(bounds, _)| *bounds)
+                .collect();
+            assert_eq!(lists.len(), 2, "{size:?}: {:?}", regions.0);
+            assert!(lists[0].x < lists[1].x);
+            assert!(
+                lists
+                    .iter()
+                    .all(|list| list.height >= 80.0 && size.height - list.y >= 48.0),
+                "{size:?}: {lists:?}"
+            );
+            if size.height == 380.0 {
+                assert!(regions.0.iter().any(|(bounds, content)| {
+                    bounds.width > 650.0 && content.height > bounds.height
+                }));
+            }
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn sftp_local_listing_preserves_native_owner_and_group_ids() {
@@ -3817,6 +3981,77 @@ mod tests {
             (listing.entries[0].owner, listing.entries[0].group),
             (Some(metadata.uid()), Some(metadata.gid()))
         );
+    }
+
+    #[test]
+    fn sftp_conflict_keeps_scope_and_decisions_below_scrollable_details() {
+        use iced::advanced::widget::Tree;
+        use iced::advanced::{Layout, layout::Limits};
+        use iced::{Font, Renderer, Size};
+        use kortty_ssh::sftp::Attributes;
+
+        let target = serde_json::from_value(serde_json::json!({
+            "host": "localhost", "port": 22, "username": "fixture"
+        }))
+        .unwrap();
+        let mut window = SftpWindow::new(target, None, true, RemoteEditorPolicy::Allow);
+        let component = "a".repeat(220);
+        let destination = format!("/{component}").repeat(8);
+        window.prompt = Some(Prompt::Conflict {
+            row: 1,
+            ticket: 1,
+            conflict: worker::Conflict {
+                transfer: worker::Transfer {
+                    source: Location::Local(PathBuf::from("review.txt")),
+                    target_directory: Location::Remote(destination.into_bytes()),
+                    name: EntryName::Local("review.txt".into()),
+                    kind: EntryKind::File,
+                    title: "review.txt".into(),
+                    size: Some(19),
+                },
+                existing: worker::Stamp::Remote(Attributes {
+                    size: Some(11),
+                    permissions: Some(0o100644),
+                    ..Attributes::default()
+                }),
+                can_replace: true,
+            },
+            apply_all: false,
+        });
+
+        let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+        iced_tiny_skia::font_scale::with(1.6, || {
+            for size in [Size::new(700.0, 380.0), Size::new(1140.0, 710.0)] {
+                let mut view = window.view(
+                    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+                    false,
+                );
+                let mut tree = Tree::new(view.as_widget());
+                let node = view.as_widget_mut().layout(
+                    &mut tree,
+                    &renderer,
+                    &Limits::new(Size::ZERO, size),
+                );
+
+                let mut children = Layout::new(&node).children();
+                let heading = children.next().unwrap().bounds();
+                let details = children.next().unwrap();
+                let scope = children.next().unwrap().bounds();
+                let decisions = children.next().unwrap().bounds();
+                assert!(children.next().is_none());
+                let viewport = details.bounds();
+                let content = details.children().next().unwrap().bounds();
+                assert!(viewport.height >= 100.0);
+                assert!(content.width <= viewport.width);
+                if size.height == 380.0 {
+                    assert!(content.height > viewport.height);
+                }
+                assert!(heading.y + heading.height <= viewport.y);
+                assert!(viewport.y + viewport.height <= scope.y);
+                assert!(scope.y + scope.height <= decisions.y);
+                assert!(decisions.height > 0.0 && decisions.y + decisions.height <= size.height);
+            }
+        });
     }
 
     impl SftpWindow {

@@ -80,6 +80,31 @@ and all fields empty. The pinned Java core's tab destinations, underlined
 padding and cursor reports distinguish clearing all stops, clearing the
 current stop and keeping the existing stops.
 
+`ansi-tab-stop-resize.tsv` covers the first column hidden by a width
+reduction and the virtual cursor immediately after a full line. Each row
+contains the case name, initial, intermediate and final widths, setup
+bytes in hex, and one-based tab destinations at the last two widths.
+The intermediate grid has six rows so a height-only resize is also
+covered. A tab still stops within the visible grid. Widening reveals a
+stop saved at the first hidden column and restores defaults in newly
+visible columns. Clear All also clears a pending virtual stop.
+Replay with `DecTabReferenceReplayTest#tabStopsTrackTheFirstHiddenColumnAcrossResize`
+against the pinned Java core.
+
+`ansi-osc-title.tsv` records each OSC body and the resulting title. The
+cases cover canonical selectors, signed and zero-padded numbers, a title
+followed by a second argument, invalid numbers and a missing title field.
+Run `DecTabReferenceReplayTest#oscTitleUsesItsNumericCommand` against the
+pinned Java core. The Rust title tests feed the same cases across three
+chunk sizes and verify strict filtering with Windows-1252 separately.
+
+`ansi-osc-hyperlink.tsv` records each OSC terminator, command body and
+the link target expected on the following cell. The cases cover signed
+and zero-padded selectors, URI semicolons, ignored commands and explicit
+link closure. Run `DecTabReferenceReplayTest#oscHyperlinksUseTheirNumericCommand`
+against the pinned Java core. Rust replays the stream at three chunk
+sizes and tests strict VT220 link filtering separately.
+
 `dec-csi-tab-movement.bin` checks incoming `CSI I` and `CSI Z` at ordinary
 columns with custom stops and at a pending wrap. The ten ANSI profiles
 leave the cursor in place for those sequences. A horizontal tab byte still
@@ -113,6 +138,20 @@ for this comparison. Rust's Xterm profile follows the native XTerm
 reference for mode 45.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 
+`xterm-extended-reverse-wrap.tsv` records 20 streams from native Fedora
+ARM64 XTerm 411 at the same grid size. It covers mode 1045 across hard
+line boundaries and the vertical and horizontal margins, autowrap
+gating, counts from a pending wrap, independent mode 45 and 1045
+reports, and private mode save and restore through both resets.
+
+`xterm-private-mode-save.tsv` covers 90 exchanges with Fedora ARM64
+XTerm 411 at the same grid size. Each row has a case name, hex input and
+hex replies. The cases cover selective XTSAVE and XTRESTORE, ordinary
+mode values through resets, alternate-page aliases, cursor save and
+restore, mouse tracking and coordinate formats, and bracketed paste
+nesting. The replay sets the configured cursor blink preference to the
+reference default and initializes mode 1039 before its cases.
+
 `dec-cursor-left-right-parameters.bin` checks CUF (`CSI C`) and CUB (`CSI D`)
 with omitted, explicit zero, and leading-empty counts. The ten ANSI profiles
 use the first numeric count, including when several counts are supplied. The
@@ -144,6 +183,38 @@ at a pending wrap and at ordinary columns. The ten ANSI profiles retain the
 cursor in both cases. The fixture checks cursor reports, the next printable
 character's wrap, and CUP coordinates under each origin setting.
 
+`dec-origin-mode-write.bin` leaves the cursor above or below a partial
+scrolling region when DECOM is set. A report immediately after the mode
+change still returns the physical position. The top margin applies after
+any pending wrap when printing above the region. A write below the
+region keeps its physical row. The capture checks both autowrap
+settings, a line feed before printing, the resulting cells and their
+rendition.
+
+`ansi-explicit-line-wrap.tsv` covers the soft-wrap metadata after vertical
+cursor movement. Each row records a case name, input bytes in hex, the
+soft-wrap flags for a 16 × 5 grid, and the screen, rendition and cursor
+capture in hex. The cases include cursor reports before a write, explicit
+line steps, Index and Reverse Index, a pending wrap, tab padding in origin
+mode, and Kitty placements with and without cursor movement. Rust runs the
+text and tab cases on all ten ANSI profiles and the Kitty cases on Xterm.
+The pinned Java replay uses the same streams and enables Kitty on its test
+display. Regenerate the capture with
+`-Dtest=DecTabReferenceReplayTest#writesAfterExplicitMotionRetirePreviousSoftWraps`
+and `-Ddec.reference.record=true`.
+
+`ansi-display-alignment.tsv` covers DECCOLM and DECALN at 16, 80 and 132
+columns with five rows. Each row gives the case name, width, input bytes in
+hex and the Java capture in hex. The capture records cursor positions,
+terminal replies, visible cells, rendition, soft-wrap flags and scrollback.
+DECCOLM covers both modes, their margin reset, the pending cursor wrap and
+the current grid size. DECALN covers the fill pattern, the next print after
+a pending wrap, rendition, history and the primary page after leaving the
+alternate page. Rust replays each case on all ten ANSI profiles with one-byte
+chunks, seven-byte chunks and the complete stream. Regenerate the capture
+with `-Dtest=DecTabReferenceReplayTest#screenAlignmentAndColumnModeMatchTheReference`
+and `-Ddec.reference.record=true`.
+
 `dec-absolute-row.bin` compares CUP and VPA with origin mode active. CUP
 uses the scrolling region's origin. VPA uses the physical row and preserves
 the column, including the pending wrap after a full-width line. The capture
@@ -154,6 +225,17 @@ active. The reference applies the top margin to the current row, or the row
 after a line step, and limits the result to the bottom margin. The capture
 checks the four moves, the bottom limit, and a physical column address
 after origin mode is disabled.
+
+`ansi-supplementary-cursor.tsv` records eight UTF-8 input streams and
+the corresponding cursor replies on the ten ANSI profiles. Cursor
+addressing and backward motion skip the second cell of a supplementary
+character toward its leading cell. Cursor Forward and a tab stop skip
+forward. A forward step at the right edge can leave a virtual column
+for the next write to wrap. A wide BMP character remains addressable in
+both columns. The replay covers Index, vertical movement, physical row
+addressing and restoring a saved column after writing a glyph over it.
+Regenerate with `-Dtest=DecTabReferenceReplayTest#cursorMotionAroundSupplementaryCharacters`
+and `-Ddec.reference.record=true`.
 
 `dec-cursor-position-parameters.bin` covers empty fields in Cursor Next
 Line, Cursor Preceding Line, column and row addressing, and both forms of
@@ -183,6 +265,13 @@ fields before a later SGR operand are skipped. Explicit zero and the
 final empty field reset the rendition. An empty command resets it too.
 The Rust color regression covers sparse RGB operands together with
 colon-delimited color and underline subparameters.
+
+`ansi-sgr-malformed-colors.bin` covers recovery after unsupported color
+selectors, incomplete RGB components and out-of-range values. The ten ANSI
+profiles preserve, set or reset the remaining rendition attributes as the
+pinned core does. The capture checks that valid color operands are consumed
+and records the cursor position and its report. The Rust display color test
+checks the retained colors and the default index for an omitted operand.
 
 `dec-scroll-parameters.bin` exercises Scroll Up and Scroll Down (`CSI S` and
 `CSI T`). The capture compares an omitted count, an explicit zero, and counts
@@ -322,11 +411,18 @@ Rust separately checks that the cursor saved on entering the alternate page
 follows reflow of the hidden primary page until a later save replaces it.
 
 `ansi-charset-designations.tsv` records the rendered printable ASCII range
-for 18 designators on the ten ANSI profiles. It covers ASCII, national
-replacement sets and both DEC Special Graphics designators. The Java output
-contains Ô at the Finnish reverse-solidus position and ASCII for the French
-Canadian `9` designator. Rust checks DEC's Ö and both the `9` and `Q`
-designators against the VT330/340 guide.
+for 20 designators on the ten ANSI profiles. Each case replaces the existing
+DEC Special Graphics designation. It covers both standard-character ROM
+selectors, national replacement sets and both DEC Special Graphics
+designators. The Java output contains Ô at the Finnish reverse-solidus
+position and ASCII for the French Canadian `9` and Norwegian/Danish grave
+accent designators. Rust checks DEC's Ö and the documented national aliases.
+
+A separate replay checks DEC Supplemental Graphic (`%5`) in G0 through
+G3. It covers left and right locking shifts, single shifts, and downgrade
+to VT100 conformance followed by return to the native profile. The
+designation applies at DEC conformance level three and higher.
+[DEC VT100/132 character set selections](https://vt100.net/dec/ek-vt1ac-ug-002.pdf#page=63) · [DEC VT330/340 graphic set selection](https://vt100.net/dec/ek-vt3xx-hr-002.pdf#page=32) · [DEC VT520 character set designators](https://vt100.net/dec/ek-vt520-rm.pdf#page=352)
 
 `ansi-single-shifts.tsv` records the case, input bytes in hex, pinned Java
 glyphs, and expected Rust glyphs. The eight profiles with four graphic
@@ -432,12 +528,14 @@ copy `dec-tabs.bin`, `dec-tab-clear-parameters.bin`, `dec-csi-tab-movement.bin`,
 `dec-relative-position.bin`,
 `dec-absolute-row.bin`, `dec-absolute-column.bin`, `dec-vertical-motion.bin`,
 `dec-cursor-up-down-wrap.bin`, `dec-cursor-up-down-bounds.bin`, `dec-origin-mode-cursor.bin`,
+`dec-origin-mode-write.bin`,
 `dec-line-edit-columns.bin`, `dec-line-edit-wrap.bin`, `dec-line-edit-bounds.bin`,
 `dec-line-edit-parameters.bin`, `dec-scroll-parameters.bin`,
 `dec-resize-margins.bin`, `dec-single-row-region.bin`, `dec-erase-display.bin`,
 `dec-partial-erase-display.bin`, `dec-erase-saved-lines.bin`,
 `dec-erase-parameters.bin`, `dec-erase-saved-lines-parameters.bin`,
 `dec-erase-right-margin.bin`, `dec-character-edit-right-margin.bin`,
+`ansi-sgr-malformed-colors.bin`,
 `dec-character-edit-last-column.bin`, `dec-character-edit-parameters.bin`,
 `dec-autowrap-toggle.bin`,
 `dec-cursor-report-wrap.bin`, `dec-cursor-report-origin.bin`, `dec-device-status.bin`,

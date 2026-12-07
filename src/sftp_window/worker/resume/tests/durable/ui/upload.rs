@@ -1,4 +1,5 @@
-use crate::sftp_window::{Message as WindowMessage, Side};
+use crate::sftp_window::worker::resume::persist::{Phase, UploadRecord, remote_components};
+use crate::sftp_window::{LocalSource, Message as WindowMessage, Side};
 
 use super::*;
 
@@ -194,4 +195,73 @@ fn sftp_window_reopens_an_upload_and_resolves_a_lost_publish_acknowledgement() {
         }
         assert_eq!(fs::read(&source).unwrap(), b"first last");
     }
+}
+
+#[test]
+fn sftp_window_removes_a_verified_cancelled_stage_from_the_server_listing() {
+    let fixture = crate::snippets::tests::Profile::new();
+    let root = fixture.0.canonicalize().unwrap();
+    let context = context(&root);
+    let store = Store::new(&context.profile);
+    let source = root.join("upload.bin");
+    fs::write(&source, b"first last").unwrap();
+    let record = UploadRecord {
+        id: "0123456789abcdef0123456789abcdef".into(),
+        route: context.route.clone(),
+        host_key: context.host_key.to_openssh().unwrap(),
+        remote: b"/remote/upload.bin".to_vec(),
+        source: LocalSource::open(&source)
+            .unwrap()
+            .upload_source(&|| false)
+            .unwrap(),
+        uid: 1000,
+        gid: 1001,
+        title: "upload.bin".into(),
+        phase: Phase::Discard,
+    };
+    let stage = record.stage().unwrap();
+    let (parent, name) = remote_components(&stage).unwrap();
+    store.save_upload(record, &|| true).unwrap();
+
+    window(&context, |window, incoming, control| {
+        window.remote.load(Arc::new(Directory::sorted(
+            Location::Remote(parent.to_vec()),
+            [name, b"keep.bin"]
+                .into_iter()
+                .map(|name| Entry {
+                    name: EntryName::Remote(name.to_vec()),
+                    display: String::from_utf8_lossy(name).into_owned(),
+                    hidden: name.starts_with(b"."),
+                    kind: EntryKind::File,
+                    size: Some(5),
+                    modified: None,
+                    owner: None,
+                    group: None,
+                    mode: Some(0o100600),
+                })
+                .collect(),
+        )));
+        let kept = EntryName::Remote(b"keep.bin".to_vec());
+        window.remote.toggle(kept.clone(), true);
+        window.remote.toggle(EntryName::Remote(name.to_vec()), true);
+        let _ = window.update(WindowMessage::FindInterruptedDownload);
+        let mut reconnected = client(|bytes| {
+            realpath(bytes, 1);
+            stage_attributes(bytes, 2, 5);
+            verify_stage(bytes, 3, b"first");
+            realpath(bytes, 11);
+            status(bytes, 12, 0);
+        });
+        complete_operation(
+            window,
+            control,
+            incoming.try_recv().unwrap(),
+            &mut reconnected,
+        );
+        assert!(window.partial.is_none());
+        assert!(window.status().unwrap().contains("1 discarded"));
+        assert_eq!(window.remote.entries().len(), 1);
+        assert_eq!(window.remote.selected().unwrap().1.name, kept);
+        assert!(store.uploads().unwrap().is_empty());
+    });
 }

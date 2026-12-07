@@ -1164,8 +1164,9 @@ fn test_profile(profile: &Path, id: &str) -> Result<local_ai::Profile, String> {
 
 fn test_model(profile: &Path, id: &str, cancelled: &AtomicBool) -> Result<(), String> {
     let pending = local_ai::start(test_profile(profile, id)?, |client| {
+        // The connectivity probe only needs evidence that the model generated text.
         let answer = client
-            .complete_text_before(
+            .complete_before(
                 "Reply briefly.",
                 "This is a local MLX test. Reply OK.",
                 false,

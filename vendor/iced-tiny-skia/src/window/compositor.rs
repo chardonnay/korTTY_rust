@@ -245,11 +245,11 @@ fn physical_damage(
     viewport: &Viewport,
 ) -> Option<softbuffer::Rect> {
     let size = viewport.physical_size();
-    let bounds = bounds * viewport.scale_factor();
-    let x = (bounds.x.floor() as u32).min(size.width);
-    let y = (bounds.y.floor() as u32).min(size.height);
-    let right = ((bounds.x + bounds.width).ceil() as u32).min(size.width);
-    let bottom = ((bounds.y + bounds.height).ceil() as u32).min(size.height);
+    let bounds = crate::physical_damage_bounds(bounds, viewport.scale_factor());
+    let x = (bounds.x as u32).min(size.width);
+    let y = (bounds.y as u32).min(size.height);
+    let right = ((bounds.x + bounds.width) as u32).min(size.width);
+    let bottom = ((bounds.y + bounds.height) as u32).min(size.height);
     Some(softbuffer::Rect {
         x,
         y,

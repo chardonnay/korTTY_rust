@@ -48,7 +48,7 @@ impl ScreenSnapshot {
             return Some(bytes);
         }
 
-        if self.profile != TerminalProfile::Xterm && key == TerminalKey::Tab && modifiers.shift {
+        if key == TerminalKey::Tab && modifiers.shift {
             self.dec_mode.append_controls(&mut bytes, b"\x1b[Z");
             return Some(bytes);
         }

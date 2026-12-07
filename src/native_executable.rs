@@ -9,13 +9,13 @@ pub(crate) enum Platform {
     Macos,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Architecture {
     X86_64,
     Aarch64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct ExecutableTarget {
     pub(crate) platform: Platform,
     architecture: Architecture,

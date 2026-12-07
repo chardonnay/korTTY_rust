@@ -25,9 +25,10 @@ use std::{
 };
 
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, scrollable, text, text_editor, text_input,
+    button, checkbox, column, container, pick_list, responsive, row, scrollable, text, text_editor,
+    text_input,
 };
-use iced::{Element, Font, Length, Task, window};
+use iced::{Element, Font, Length, Size, Task, window};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -1710,6 +1711,16 @@ impl Chat {
         id: window::Id,
         palette: chat_appearance::Palette,
     ) -> Element<'a, Message> {
+        responsive(move |size| self.view_with_size(workspace, id, palette, size)).into()
+    }
+
+    fn view_with_size<'a>(
+        &'a self,
+        workspace: &'a Workspace,
+        id: window::Id,
+        palette: chat_appearance::Palette,
+        size: Size,
+    ) -> Element<'a, Message> {
         let config = workspace.ai_chat_configuration();
         let config = config.as_deref();
         let policy = &workspace.clipboard.policy.ai_memory;
@@ -1991,9 +2002,48 @@ impl Chat {
             } else {
                 text(self.response_language.to_string()).into()
             };
+            // Leave room for the transcript when the terminal leaves little vertical space.
+            let compact = size.height < 500.0;
+            let profiles = row![
+                text("AI profile"),
+                pick_list(self.choices.as_slice(), self.selected_choice(), |choice| {
+                    Message::Profile(choice.id)
+                })
+                .width(Length::Fill),
+            ]
+            .spacing(8)
+            .width(Length::Fill);
+            let language = row![text("Response language"), language]
+                .spacing(8)
+                .width(Length::Fill);
+            let request_settings: Element<'_, Message> = if compact && size.width >= 640.0 {
+                row![profiles, language].spacing(16).into()
+            } else {
+                column![profiles, language].spacing(8).into()
+            };
+            let memory_settings = memory_available.then(|| {
+                let saved = checkbox(self.include_memory)
+                    .label("Include saved AI memory")
+                    .on_toggle_maybe(
+                        (self.saving.is_none() && self.save_title.is_none())
+                            .then_some(Message::IncludeMemory),
+                    );
+                let external = (external_allowed && self.include_memory).then(|| {
+                    checkbox(self.include_external_memory)
+                        .label("Include approved external references")
+                        .on_toggle_maybe(
+                            (self.saving.is_none() && self.save_title.is_none())
+                                .then_some(Message::IncludeExternalMemory),
+                        )
+                });
+                if compact {
+                    Element::from(row![saved, external].spacing(16).wrap())
+                } else {
+                    column![saved, external].spacing(8).into()
+                }
+            });
             column![
-                row![text("AI profile"), pick_list(self.choices.as_slice(), self.selected_choice(), |choice| Message::Profile(choice.id)).width(Length::Fill)].spacing(8),
-                row![text("Response language"), language].spacing(8),
+                request_settings,
                 (web_available && self.code_actions_available()).then(|| {
                     if self.web.included().is_some() {
                         button("Remove web excerpts from next review").on_press(Message::Web(web::Message::Close))
@@ -2002,16 +2052,7 @@ impl Chat {
                     }
                 }),
                 organization_available.then(|| text("Organization rules are included in each request.").size(13)),
-                memory_available.then(|| {
-                    checkbox(self.include_memory)
-                        .label("Include saved AI memory")
-                        .on_toggle_maybe((self.saving.is_none() && self.save_title.is_none()).then_some(Message::IncludeMemory))
-                }),
-                (memory_available && external_allowed && self.include_memory).then(|| {
-                    checkbox(self.include_external_memory)
-                        .label("Include approved external references")
-                        .on_toggle_maybe((self.saving.is_none() && self.save_title.is_none()).then_some(Message::IncludeExternalMemory))
-                }),
+                memory_settings,
                 (memory_available && !external_allowed).then(|| text("Managed policy blocks external AI memory files.").size(13)),
                 self.turns.is_empty().then(|| text("Terminal output. Recognized credentials are masked. You can edit the selection.")),
                 body,
@@ -2023,7 +2064,7 @@ impl Chat {
                     ].spacing(8)
                 }),
                 text_editor(&self.question).on_action(Message::Question).size(self.conversation.font_size())
-                    .height(90).placeholder(prompt).style(move |_, status| palette.editor(status)),
+                    .height(if compact { 52 } else { 90 }).placeholder(prompt).style(move |_, status| palette.editor(status)),
             ].height(Length::Fill).spacing(8).into()
         };
         let save_form = self.save_title.as_ref().map(|title| {

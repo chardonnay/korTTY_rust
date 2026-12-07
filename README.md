@@ -481,6 +481,11 @@ The exact built-in Java MiniMax CLI template restores as a MiniMax draft. Select
 
 Supported Java Scheduler command, snippet-script, AI Agent and AI Swarm jobs restore disabled. Targets must resolve to SSH connections added by the same restore. Explicit connections and selected folders retain their order. Each selected folder and its descendants must resolve to exactly the SSH targets recorded in the backup. The importer skips affected jobs if a member cannot be restored or local folder membership changes the selection. Snippet jobs also require matching snippet and variable definitions. A command or snippet job with one saved SSH target and no sudo retains its enabled virtual terminal settings, including screen dimensions and capture and runtime limits. Existing job IDs take precedence. For an imported AI job, open **Action**, select a native AI profile, and check the goal, working directory and targets before saving. A matching profile from the backup is offered after its AI Manager review. The first native save leaves the job disabled. Use the native action review before enabling or running it. The import omits Java command approvals, unsupported actions and execution options, Scheduler credentials, host pins, run history, and webhooks.
 
+The Scheduler import keeps each job's desktop notification choice and its
+failure, blocked, recovery and success triggers. An empty trigger list
+stays empty. For a job with webhook assignments, the preview asks you to
+choose destinations on this device.
+
 For an imported Java Scheduler upload, download or sync job, open **Action**.
 Check the displayed Java paths, enter the path on this device and choose a
 file, new-folder or reviewed folder-copy action for one saved SSH target.

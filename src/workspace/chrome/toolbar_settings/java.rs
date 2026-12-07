@@ -214,7 +214,7 @@ fn read_entry(node: Node<'_, '_>) -> Option<(Group, Item)> {
     Some((group, item))
 }
 
-fn read_action(id: &str) -> Item {
+pub(super) fn read_action(id: &str) -> Item {
     use Action::*;
     use settings_window::Section as SettingsSection;
 
@@ -235,6 +235,7 @@ fn read_action(id: &str) -> Item {
         "toolbar.settings.backup" => return Item::Settings(SettingsSection::Backup),
         "toolbar.settings.export" => return Item::Settings(SettingsSection::Export),
         "toolbar.settings.updates" => return Item::Settings(SettingsSection::Updates),
+        "toolbar.settings.security" => return Item::Settings(SettingsSection::Security),
         "toolbar.settings.sftp" => return Item::Settings(SettingsSection::Sftp),
         "toolbar.settings.editor" => return Item::Settings(SettingsSection::Editor),
         "toolbar.settings.snippetEditor" => return Item::Settings(SettingsSection::SnippetEditor),

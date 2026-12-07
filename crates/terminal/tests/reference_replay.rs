@@ -62,6 +62,57 @@ const CAPTURES: &[Capture] = &[
 ];
 
 #[test]
+fn ansi_osc_hyperlinks_use_the_numeric_command_like_the_reference() {
+    for profile in ANSI_PROFILES {
+        for chunk_size in [1, 7, 128] {
+            let mut terminal = Terminal::with_profile(40, 5, profile);
+            for (index, entry) in include_str!("fixtures/sithtermfx/ansi-osc-hyperlink.tsv")
+                .lines()
+                .enumerate()
+            {
+                let (terminator, rest) = entry.split_once('\t').unwrap();
+                let (body, target) = rest.split_once('\t').unwrap();
+                let terminator = match terminator {
+                    "BEL" => "\x07",
+                    "ST" => "\x1b\\",
+                    _ => panic!("unknown OSC terminator: {terminator}"),
+                };
+                let marker = char::from(b'A' + u8::try_from(index).unwrap());
+                let input = format!("\x1b]{body}{terminator}{marker}");
+                for chunk in input.as_bytes().chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let screen = terminal.snapshot();
+                let cell = &screen.cells[index];
+                assert_eq!(cell.text, marker.to_string(), "{profile:?}, {body}");
+                assert_eq!(
+                    cell.hyperlink.as_deref(),
+                    (target != "-").then_some(target),
+                    "{profile:?}, {body}, chunk size {chunk_size}",
+                );
+                assert!(terminal.take_responses().is_empty());
+                assert_eq!(terminal.take_bell_events(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_osc_hyperlink_aliases_follow_the_strict_link_filter() {
+    let mut terminal = Terminal::with_profile(40, 5, TerminalProfile::Vt220);
+    terminal.set_strict_escape_filter(true);
+    terminal.advance(b"\x1b]008;;file:///tmp/fixture\x07A\x1b]+8;;https://example.test/\x07B");
+    terminal.advance(b"\x1b]+0008;;\x1b\\C");
+    let screen = terminal.snapshot();
+    assert_eq!(screen.cells[0].hyperlink, None);
+    assert_eq!(
+        screen.cells[1].hyperlink.as_deref(),
+        Some("https://example.test/")
+    );
+    assert_eq!(screen.cells[2].hyperlink, None);
+}
+
+#[test]
 fn ansi_cursor_styles_use_numeric_parameters_without_moving_the_cursor() {
     let style_requests: &[(&[u8], CursorShape, bool)] = &[
         (b"\x1b[ q", CursorShape::Block, true),
@@ -496,19 +547,61 @@ fn ansi_graphic_designations_cover_the_printable_range() {
         .lines()
         .find_map(|line| line.strip_prefix("Q\t"))
         .unwrap();
+    let norwegian_danish = reference
+        .lines()
+        .find_map(|line| line.strip_prefix("E\t"))
+        .unwrap();
     for entry in reference.lines() {
         let (selector, reference) = entry.split_once('\t').unwrap();
-        let mut input = b"\x1b(".to_vec();
+        let mut input = b"\x1b(0\x1b(".to_vec();
         input.extend_from_slice(selector.as_bytes());
         input.extend(b' '..=b'~');
-        // Keep the DEC Finnish glyph and the second French Canadian designator.
+        // Keep the DEC Finnish glyph and the documented national aliases.
         let expected = match selector {
             "C" | "5" => reference.replace('Ô', "Ö"),
             "9" => french_canadian.to_owned(),
+            "`" => norwegian_danish.to_owned(),
             _ => reference.to_owned(),
         };
         for profile in ANSI_PROFILES {
             assert_graphic_text(profile, &input, &expected, selector);
+        }
+    }
+}
+
+#[test]
+fn dec_supplemental_designation_uses_the_selected_slot_at_level_three_and_later() {
+    let cases: &[(&str, &[u8], &str, &str)] = &[
+        ("G0", b"\x1b(0q\x1b(%5q", "─ñ", "──"),
+        ("G1", b"\x1b)0\x0eq\x1b)%5q\x0fq", "─ñq", "──q"),
+        ("G2 single shift", b"\x1b*B\x1b*%5\x1bNqQ", "ñQ", "qQ"),
+        ("G3 single shift", b"\x1b+B\x1b+%5\x1bOqQ", "ñQ", "qQ"),
+    ];
+    for profile in ANSI_PROFILES {
+        let supported = matches!(
+            profile,
+            TerminalProfile::Vt320
+                | TerminalProfile::Vt420
+                | TerminalProfile::Vt520
+                | TerminalProfile::Cterm
+        );
+        for &(name, input, designated, unchanged) in cases {
+            let expected = if supported { designated } else { unchanged };
+            assert_graphic_text(profile, input, expected, name);
+        }
+        if supported {
+            assert_graphic_text(
+                profile,
+                b"\x1b*B\x1b*%5\x1b}\xf1\x1bnq",
+                "ññ",
+                "G2 right and left locking shifts",
+            );
+            assert_graphic_text(
+                profile,
+                b"\x1b[61;1\"p\x1b(0\x1b(%5q\x1b[63;1\"p\x1b(%5q",
+                "─ñ",
+                "VT100 conformance and return to the native profile",
+            );
         }
     }
 }
@@ -684,8 +777,9 @@ fn decode_fixture_hex(hex: &str) -> Vec<u8> {
 
 #[test]
 fn xterm_reverse_wrap_matches_native_cursor_and_mode_reports() {
-    let fixture = include_str!("fixtures/sithtermfx/xterm-reverse-wrap.tsv");
-    for line in fixture.lines() {
+    let ordinary = include_str!("fixtures/sithtermfx/xterm-reverse-wrap.tsv");
+    let extended = include_str!("fixtures/sithtermfx/xterm-extended-reverse-wrap.tsv");
+    for line in ordinary.lines().chain(extended.lines()) {
         let fields: Vec<_> = line.split('\t').collect();
         let [label, input, response] = fields.as_slice() else {
             panic!("invalid reverse-wrap fixture row: {line}");
@@ -694,6 +788,31 @@ fn xterm_reverse_wrap_matches_native_cursor_and_mode_reports() {
         let response = decode_fixture_hex(response);
         for chunk_size in [1, 7, input.len()] {
             let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                terminal.take_responses(),
+                response,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn xterm_private_mode_save_and_restore_match_native_replies() {
+    let fixture = include_str!("fixtures/sithtermfx/xterm-private-mode-save.tsv");
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [label, input, response] = fields.as_slice() else {
+            panic!("invalid private mode fixture row: {line}");
+        };
+        let input = decode_fixture_hex(input);
+        let response = decode_fixture_hex(response);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            terminal.set_default_cursor_style(CursorShape::Block, false);
             for chunk in input.chunks(chunk_size) {
                 terminal.advance(chunk);
             }
@@ -987,6 +1106,39 @@ fn check_ansi_screen_and_history(input: &[u8], expected: &str) {
                 append_styled_row(&mut actual, screen.row(row).unwrap());
             }
             assert_eq!(actual, expected, "{profile:?}, chunk size {chunk_size}");
+        }
+    }
+}
+
+#[test]
+fn ansi_back_tab_uses_the_terminal_core_including_xterm() {
+    let modifiers = KeyModifiers {
+        shift: true,
+        ..KeyModifiers::default()
+    };
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 4, profile);
+        assert_eq!(
+            terminal
+                .snapshot()
+                .encode_key(TerminalKey::Tab, modifiers)
+                .as_deref(),
+            Some(b"\x1b[Z".as_slice()),
+            "{profile:?}"
+        );
+        if !matches!(
+            profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt100 | TerminalProfile::Vt102
+        ) {
+            terminal.advance(b"\x1b G");
+            assert_eq!(
+                terminal
+                    .snapshot()
+                    .encode_key(TerminalKey::Tab, modifiers)
+                    .as_deref(),
+                Some(b"\x9bZ".as_slice()),
+                "{profile:?} with eight-bit controls"
+            );
         }
     }
 }

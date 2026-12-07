@@ -1,12 +1,13 @@
 use std::borrow::Borrow;
+use std::ops::RangeInclusive;
 
+use iced::Element;
 use iced::advanced::text::highlighter::PlainText;
 use iced::widget::{Id, PickList, button, checkbox, text_editor, text_input};
-use iced::{Element, Length};
 use iced_runtime::accessibility::{self as native, Action, NodeId, Role};
 
 use super::Message;
-use crate::workspace::dialog_design::accessibility;
+use crate::workspace::dialog_design::{accessibility, form_checkbox, form_select, number_input};
 
 #[derive(Clone, Copy)]
 pub(in crate::scheduler_window) enum Picker {
@@ -20,6 +21,12 @@ pub(in crate::scheduler_window) enum Picker {
     JournalOutput,
     Knowledge,
     ImportedSudo,
+    ArchiveFormat,
+    ArchivePassword,
+    DependencyMode,
+    WindowStart,
+    WindowEnd,
+    FixedTime,
 }
 
 impl Picker {
@@ -43,12 +50,10 @@ impl Picker {
         V: Borrow<T> + 'a,
     {
         let id = self.node();
-        picker.keyboard_navigation(self.focus(scope)).accessibility(
-            id,
-            label,
-            NodeId(id.0 + 1),
-            NodeId(id.0 + 2),
-        )
+        picker
+            .style(form_select)
+            .keyboard_navigation(self.focus(scope))
+            .accessibility(id, label, NodeId(id.0 + 1), NodeId(id.0 + 2))
     }
 
     pub(in crate::scheduler_window) fn read_only<'a>(
@@ -91,6 +96,19 @@ pub(in crate::scheduler_window) enum Control {
     ReviewPrivilegedTransfer,
     CancelTransferReview,
     ApproveTransferReview,
+    SnippetSearch,
+    ArchiveSources,
+    ArchiveExcludes,
+    ArchiveVault,
+    ArchiveCompression,
+    BrowseWorkingDirectory,
+    BrowseRemotePath,
+    BrowseRemoteDestination,
+    SelectOwner,
+    SelectGroup,
+    PermissionsHelp,
+    DependencyAge,
+    ScheduleInterval,
 }
 
 impl Control {
@@ -125,9 +143,19 @@ impl Control {
         label: &'static str,
         message: Option<Message>,
     ) -> Element<'a, Message> {
+        self.button_content(scope, label, button(label), message)
+    }
+
+    pub(in crate::scheduler_window) fn button_content<'a>(
+        self,
+        scope: &Id,
+        label: &'static str,
+        content: button::Button<'a, Message>,
+        message: Option<Message>,
+    ) -> Element<'a, Message> {
         let id = self as u64;
         accessibility::keyboard_press(
-            button(label).on_press_maybe(message.clone()).into(),
+            content.on_press_maybe(message.clone()).into(),
             id,
             accessibility::named(Role::Button, label),
             widget_id(scope, id),
@@ -155,7 +183,11 @@ impl Control {
     ) -> Element<'a, Message> {
         let id = self as u64;
         accessibility::keyboard_press(
-            checkbox(value).label(label).on_toggle_maybe(edit).into(),
+            checkbox(value)
+                .label(label)
+                .style(form_checkbox)
+                .on_toggle_maybe(edit)
+                .into(),
             id,
             accessibility::checked(Role::CheckBox, label, value),
             widget_id(scope, id),
@@ -164,25 +196,44 @@ impl Control {
         )
     }
 
-    pub(in crate::scheduler_window) fn input<'a>(
+    pub(in crate::scheduler_window) fn number<'a>(
         self,
         scope: &Id,
         label: &'static str,
         value: &'a str,
+        bounds: RangeInclusive<i64>,
+        edit: Option<impl Fn(String) -> Message + Copy + 'a>,
+    ) -> Element<'a, Message> {
+        self.number_step(scope, label, value, bounds, 1, edit)
+    }
+
+    pub(in crate::scheduler_window) fn number_step<'a>(
+        self,
+        scope: &Id,
+        label: &'static str,
+        value: &'a str,
+        bounds: RangeInclusive<i64>,
+        step: i64,
         edit: Option<impl Fn(String) -> Message + Copy + 'a>,
     ) -> Element<'a, Message> {
         let id = self as u64;
         let focus = widget_id(scope, id);
-        accessibility::text_value(
-            text_input(label, value)
-                .id(focus.clone())
-                .width(Length::Fill)
-                .on_input_maybe(edit)
-                .into(),
+        let input = text_input("", value).id(focus.clone()).on_input_maybe(edit);
+        let width = match self {
+            Self::ScheduleInterval => 145.0,
+            _ => 69.0,
+        };
+        accessibility::spin(
+            number_input(input, value, bounds.clone(), step, edit, width),
             id,
             label,
             focus,
             value,
+            accessibility::SpinRange {
+                bounds,
+                step,
+                allow_empty: false,
+            },
             edit,
         )
     }

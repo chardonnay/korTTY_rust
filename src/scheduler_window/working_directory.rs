@@ -2,12 +2,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 
-use iced::widget::{button, column, row, scrollable, text, text_input};
-use iced::{Element, Length, Task};
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::{
+    Id, button, column, container, mouse_area, row, rule, scrollable, space, text, text_input,
+};
+use iced::{Alignment, Element, Length, Task};
 
 use crate::job_executor::{self, Credentials};
 use crate::sftp_window::worker::{Operation, Reply, Worker};
 use crate::sftp_window::{Directory, EntryKind, EntryName, Location};
+use crate::workspace::dialog_design::{
+    self,
+    keyboard_table::{self, TableKey},
+};
 
 use super::{
     DirectoryField, MAX_WORKING_DIRECTORY_BYTES, Message as Scheduler, remote::windows_drive_root,
@@ -21,7 +28,13 @@ pub enum Message {
     Listed(u64, ListResult),
     Path(String),
     List(String),
+    Select(usize),
+    OpenChild(usize),
+    Open,
+    Refresh,
+    MoveSelection(isize),
     Page(bool),
+    Traverse(bool),
     Choose,
     Cancel,
 }
@@ -42,7 +55,11 @@ pub(super) struct Browser {
     path: String,
     busy: bool,
     offset: usize,
+    selected: Option<usize>,
     error: Option<String>,
+    scope: Id,
+    path_input: Id,
+    scroll: Id,
 }
 
 impl Browser {
@@ -78,7 +95,11 @@ impl Browser {
             path,
             busy: true,
             offset: 0,
+            selected: None,
             error: None,
+            scope: Id::unique(),
+            path_input: Id::unique(),
+            scroll: Id::unique(),
         };
         let task = Task::future(async move {
             let worker = match started {
@@ -112,7 +133,9 @@ impl Browser {
                             self.path = path.to_owned();
                             self.directory = Some(directory);
                             self.offset = 0;
+                            self.selected = None;
                             self.error = None;
+                            return self.focus_path();
                         }
                         None => self.error = Some("The server returned an unusable path.".into()),
                     },
@@ -123,6 +146,29 @@ impl Browser {
                 self.path = path;
             }
             Message::List(path) if !self.busy => return self.list(path),
+            Message::Select(index) if !self.busy && self.visible_child(index).is_some() => {
+                self.selected = Some(index);
+                return self.focus_row(index);
+            }
+            Message::MoveSelection(index) if !self.busy => {
+                return self.select_visible_row(index);
+            }
+            Message::OpenChild(index) if !self.busy => {
+                if let Some(path) = self.visible_child(index) {
+                    return self.list(path);
+                }
+            }
+            Message::Open if !self.busy => {
+                if self.canonical_path() != Some(self.path.as_str()) {
+                    return self.list(self.path.clone());
+                }
+                if let Some(path) = self.selected.and_then(|index| self.visible_child(index)) {
+                    return self.list(path);
+                }
+            }
+            Message::Refresh if !self.busy => {
+                return self.list(self.canonical_path().unwrap_or(&self.path).to_owned());
+            }
             Message::Page(next) if !self.busy => {
                 if next {
                     if self.children().count() > self.offset + PAGE_SIZE {
@@ -131,7 +177,9 @@ impl Browser {
                 } else {
                     self.offset = self.offset.saturating_sub(PAGE_SIZE);
                 }
+                self.selected = None;
             }
+            Message::Traverse(backwards) => return self.traverse(backwards),
             _ => {}
         }
         Task::none()
@@ -173,8 +221,65 @@ impl Browser {
     }
 
     pub(super) fn selected_path(&self) -> Option<&str> {
-        let canonical = usable_path(&self.directory.as_ref()?.path)?;
+        let canonical = self.canonical_path()?;
         (!self.busy && self.error.is_none() && self.path == canonical).then_some(canonical)
+    }
+
+    fn canonical_path(&self) -> Option<&str> {
+        usable_path(&self.directory.as_ref()?.path)
+    }
+
+    fn visible_child(&self, index: usize) -> Option<String> {
+        if !(self.offset..self.offset + PAGE_SIZE).contains(&index) {
+            return None;
+        }
+        let (_, parent, name) = self.children().nth(index)?;
+        Some(format!("{parent}/{name}"))
+    }
+
+    fn row_id(&self, index: usize) -> Id {
+        Id::from(format!("{:?}/directory/{index}", self.scope))
+    }
+
+    fn focus_path(&self) -> Task<Scheduler> {
+        self.focus(self.path_input.clone())
+    }
+
+    fn focus_row(&self, index: usize) -> Task<Scheduler> {
+        let id = self.row_id(index);
+        self.focus(id.clone())
+            .chain(dialog_design::scroll::reveal_row(self.scroll.clone(), id))
+    }
+
+    fn focus(&self, id: Id) -> Task<Scheduler> {
+        use iced::advanced::widget::operation::{focusable, scope};
+        iced_runtime::task::effect(iced_runtime::Action::widget(scope(
+            self.scope.clone(),
+            focusable::focus(id),
+        )))
+    }
+
+    fn select_visible_row(&mut self, index: isize) -> Task<Scheduler> {
+        let end = self.children().count().min(self.offset + PAGE_SIZE);
+        if self.offset >= end {
+            return Task::none();
+        }
+        let index = index.clamp(self.offset as isize, end as isize - 1) as usize;
+        self.selected = Some(index);
+        self.focus_row(index)
+    }
+
+    fn traverse(&self, backwards: bool) -> Task<Scheduler> {
+        use iced::advanced::widget::operation::{focusable, scope};
+        let step = if backwards {
+            iced_runtime::Action::widget(scope(self.scope.clone(), focusable::focus_previous()))
+        } else {
+            iced_runtime::Action::widget(scope(self.scope.clone(), focusable::focus_next()))
+        };
+        iced_runtime::task::effect(step).chain(dialog_design::scroll::reveal_focused(
+            self.scope.clone(),
+            self.scroll.clone(),
+        ))
     }
 
     fn children(&self) -> impl Iterator<Item = (&str, &str, &str)> {
@@ -190,82 +295,149 @@ impl Browser {
                 let parent = parent?;
                 let name = std::str::from_utf8(name).ok()?;
                 (parent.len() + 1 + name.len() <= MAX_WORKING_DIRECTORY_BYTES
+                    && !matches!(name, "" | "." | "..")
+                    && !name.contains('/')
                     && !name.chars().any(char::is_control))
                 .then_some((entry.display.as_str(), parent, name))
             })
         })
     }
 
-    pub(super) fn view(&self) -> Element<'_, Scheduler> {
-        let event = Scheduler::DirectoryBrowser;
+    pub(super) fn view(&self) -> Element<'_, Message> {
         let browse = !self.busy && self.worker.is_some();
         let path = self.path.clone();
-        let mut field = text_input("Remote directory", &self.path);
+        let mut field = text_input("Remote directory", &self.path)
+            .id(self.path_input.clone())
+            .style(dialog_design::form_input);
         if browse {
-            field = field
-                .on_input(move |path| event(Message::Path(path)))
-                .on_submit(event(Message::List(path.clone())));
+            field = field.on_input(Message::Path).on_submit(Message::List(path));
         }
-        let up = self
-            .directory
-            .as_ref()
-            .and_then(|directory| usable_path(&directory.path))
-            .and_then(parent_path);
-        let mut entries = column![].spacing(2);
-        for (label, parent, name) in self.children().skip(self.offset).take(PAGE_SIZE) {
-            entries = entries.push(
-                button(text(label))
-                    .style(button::subtle)
-                    .width(Length::Fill)
-                    .on_press_maybe(
-                        browse.then(|| event(Message::List(format!("{parent}/{name}")))),
-                    ),
+        let up = self.canonical_path().and_then(parent_path);
+        let children = self.children().count();
+        let open = self.canonical_path() != Some(self.path.as_str()) || self.selected.is_some();
+        let mut entries = column![].spacing(1);
+        for (index, (label, _, _)) in self
+            .children()
+            .enumerate()
+            .skip(self.offset)
+            .take(PAGE_SIZE)
+        {
+            let selected = self.selected == Some(index);
+            let content = container(text(label).wrapping(text::Wrapping::Glyph))
+                .width(Length::Fill)
+                .padding([6, 8])
+                .style(move |theme| dialog_design::table_row(theme, selected, false));
+            let mut row = mouse_area(content);
+            if browse {
+                row = row
+                    .on_press(Message::Select(index))
+                    .on_double_click(Message::OpenChild(index));
+            }
+            let row = keyboard_table::control_with_id_enabled(
+                row.into(),
+                self.row_id(index),
+                browse,
+                move |key, modifiers, repeat| {
+                    if !modifiers.is_empty() {
+                        return TableKey::Ignored;
+                    }
+                    let index = index as isize;
+                    let event = match key {
+                        Key::Named(Named::ArrowUp) => Message::MoveSelection(index - 1),
+                        Key::Named(Named::ArrowDown) => Message::MoveSelection(index + 1),
+                        Key::Named(Named::Home) => Message::MoveSelection(0),
+                        Key::Named(Named::End) => Message::MoveSelection(isize::MAX),
+                        Key::Named(Named::Space) => Message::Select(index as usize),
+                        Key::Named(Named::Enter) => Message::OpenChild(index as usize),
+                        _ => return TableKey::Ignored,
+                    };
+                    TableKey::Handled(
+                        (!repeat || matches!(event, Message::MoveSelection(_))).then_some(event),
+                    )
+                },
             );
+            entries = entries.push(row);
         }
-        let mut view = column![
-            text(match self.field {
-                DirectoryField::WorkingDirectory => "Select Remote Working Directory",
-                DirectoryField::RemotePath => "Select Remote Directory",
-                DirectoryField::RemoteDestination => "Select Remote Destination Directory",
-            })
-            .size(20),
-            text(&self.target).size(13),
+        let action = |label, message: Option<Message>, primary| {
+            let button = button(label).on_press_maybe(message.clone());
+            let button = if primary {
+                button
+            } else {
+                button.style(dialog_design::secondary_button)
+            };
+            keyboard_table::action(button.into(), message, true)
+        };
+        let status = if self.busy {
+            "Loading remote directories…"
+        } else if let Some(error) = &self.error {
+            error
+        } else if children == 0 {
+            "No subdirectories"
+        } else {
+            ""
+        };
+        let view = column![
+            text("Browse directories on the selected server.").size(14),
+            text(&self.target).size(13).style(text::secondary),
+            rule::horizontal(1),
+            row![text("Path"), field]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            scrollable(entries)
+                .id(self.scroll.clone())
+                .height(Length::Fill)
+                .width(Length::Fill),
             row![
-                field,
-                button("Go / Refresh").on_press_maybe(browse.then(|| event(Message::List(path)))),
-                button("Up").on_press_maybe(
-                    up.filter(|_| browse)
-                        .map(|path| event(Message::List(path.into())))
+                action(
+                    "Up",
+                    up.filter(|_| browse).map(|path| Message::List(path.into())),
+                    false
                 ),
+                action("Open", (browse && open).then_some(Message::Open), false),
+                action("Refresh", browse.then_some(Message::Refresh), false),
+                space::horizontal(),
+                (children > PAGE_SIZE).then(|| row![
+                    action(
+                        "Previous",
+                        (browse && self.offset > 0).then_some(Message::Page(false)),
+                        false
+                    ),
+                    action(
+                        "Next",
+                        (browse && children > self.offset + PAGE_SIZE)
+                            .then_some(Message::Page(true)),
+                        false
+                    ),
+                ]
+                .spacing(8)),
             ]
             .spacing(8),
-            scrollable(entries).height(Length::Fill),
+            text(status).wrapping(text::Wrapping::Glyph).size(13),
+            rule::horizontal(1),
             row![
-                button("Previous").on_press_maybe(
-                    (browse && self.offset > 0).then_some(event(Message::Page(false)))
+                space::horizontal(),
+                action("Cancel", Some(Message::Cancel), false),
+                action(
+                    "Select",
+                    self.selected_path().map(|_| Message::Choose),
+                    true
                 ),
-                button("Next").on_press_maybe(
-                    (browse && self.children().count() > self.offset + PAGE_SIZE)
-                        .then_some(event(Message::Page(true)))
-                ),
-                iced::widget::space::horizontal(),
-                button("Use This Directory")
-                    .on_press_maybe(self.selected_path().map(|_| event(Message::Choose))),
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(event(Message::Cancel)),
             ]
             .spacing(8),
         ]
         .padding(12)
         .spacing(8)
         .height(Length::Fill);
-        if let Some(error) = &self.error {
-            view = view.push(text(error));
-        } else if self.busy {
-            view = view.push(text("Loading remote directories…"));
-        }
-        view.into()
+        dialog_design::on_key_press(
+            container(view).id(self.scope.clone()).into(),
+            |key, modifiers| match key {
+                Key::Named(Named::Escape) => Some(Message::Cancel),
+                Key::Named(Named::Tab) if (modifiers - Modifiers::SHIFT).is_empty() => {
+                    Some(Message::Traverse(modifiers.shift()))
+                }
+                _ => None,
+            },
+        )
     }
 }
 
@@ -303,7 +475,7 @@ pub(super) fn parent_path(path: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::{
         ConnectionChoice, ConnectionRef, Field, Page, RemoteAction, SchedulerView, Source,
     };
@@ -322,8 +494,26 @@ mod tests {
             path: ".".into(),
             busy: true,
             offset: 0,
+            selected: None,
             error: None,
+            scope: Id::unique(),
+            path_input: Id::unique(),
+            scroll: Id::unique(),
         }
+    }
+
+    pub(crate) fn stage_directory_listing(
+        view: &mut SchedulerView,
+        field: DirectoryField,
+        path: &str,
+    ) {
+        let mut browser = pending_browser(field, None);
+        let listing = Directory::sorted(Location::Remote(path.as_bytes().to_vec()), Vec::new());
+        let _ = browser.update(Message::Listed(
+            browser.generation,
+            ListResult(Ok(Arc::new(listing))),
+        ));
+        view.directory_browser = Some(browser);
     }
 
     #[test]

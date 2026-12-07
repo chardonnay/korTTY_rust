@@ -8,7 +8,7 @@ use crate::workspace::dialog_design;
 
 use super::{Desktop, Dialog, Message, Setting, highlighted};
 
-const LABEL_WIDTH: f32 = 72.0;
+const LABEL_WIDTH: f32 = 90.0;
 
 #[derive(Clone, Debug)]
 pub enum Edit {
@@ -37,12 +37,13 @@ pub(super) fn update(dialog: &mut Dialog, edit: Edit) {
     }
 }
 
-pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
+pub(super) fn view(dialog: &Dialog, ui_scale: f32) -> Element<'_, Desktop> {
     let id = dialog.id;
     let edit = move |edit| Desktop::Settings(Message::EditorCaret(id, edit));
     let preferences = dialog.draft.preferences.editor_caret;
     let color = preferences.color.to_string();
     let input = dialog.editor_cursor_color_input.as_deref();
+    let label_width = LABEL_WIDTH * ui_scale.max(1.0);
     let palette = dialog
         .palette
         .view(
@@ -55,7 +56,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         text("Editor Settings").size(14).font(dialog_design::ui_font(font::Weight::Bold)),
         container(text("The File Editor uses the terminal font and colors from the Font and Colors tabs.").size(12).style(text::secondary)).max_width(400),
         highlighted(dialog, Setting::EditorCursorStyle, row![
-            text(Setting::EditorCursorStyle.label()).size(13).width(LABEL_WIDTH),
+            text(Setting::EditorCursorStyle.label()).size(13).width(label_width),
             pick_list(Shape::ALL, Some(preferences.shape), move |shape| edit(Edit::Shape(shape)))
                 .keyboard_navigation(dialog.control_id(Setting::EditorCursorStyle, true))
                 .text_size(13)
@@ -63,7 +64,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Desktop> {
         ].spacing(10).align_y(Alignment::Center)),
         highlighted(dialog, Setting::EditorCursorColor, column![
             row![
-                text(Setting::EditorCursorColor.label()).size(13).width(LABEL_WIDTH),
+                text(Setting::EditorCursorColor.label()).size(13).width(label_width),
                 row![
                     palette,
                     dialog.reveal_input(

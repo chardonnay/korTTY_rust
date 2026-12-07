@@ -112,6 +112,48 @@ pub(crate) fn popover_with_keyboard<'a, Message: Clone + 'a>(
     interactive_popover(trigger, contents, dismiss, false, keyboard)
 }
 
+pub(crate) fn information_dialog<'a, Message: Clone + 'a>(
+    owner: Element<'a, Message>,
+    contents: Option<Element<'a, Message>>,
+    dismiss: Message,
+) -> Element<'a, Message> {
+    let close = dismiss.clone();
+    modal_dialog(owner, contents, dismiss, move |key, modifiers| {
+        (modifiers.is_empty() && matches!(key, Key::Named(Named::Enter | Named::Space)))
+            .then(|| close.clone())
+    })
+}
+
+pub(crate) fn modal_dialog<'a, Message: Clone + 'a>(
+    owner: Element<'a, Message>,
+    contents: Option<Element<'a, Message>>,
+    dismiss: Message,
+    keyboard: impl Fn(&Key, Modifiers) -> Option<Message> + 'a,
+) -> Element<'a, Message> {
+    Element::new(Anchor {
+        trigger: owner,
+        open_context: None,
+        popup: contents.map(|contents| {
+            let close = dismiss.clone();
+            AnchorContent {
+                contents,
+                placement: Placement::Dialog,
+                commands: Some(Commands {
+                    dismiss,
+                    keyboard: Box::new(move |key, modifiers| {
+                        if modifiers.is_empty() && *key == Key::Named(Named::Escape) {
+                            Some(close.clone())
+                        } else {
+                            keyboard(key, modifiers)
+                        }
+                    }),
+                    forward_input: false,
+                }),
+            }
+        }),
+    })
+}
+
 /// An option list can dismiss itself while letting the parent handle the same outside click.
 pub(in crate::workspace) fn popover_options<'a, Message: Clone + 'a>(
     trigger: Element<'a, Message>,
@@ -257,6 +299,7 @@ enum Placement {
     Side,
     PreviewLeft,
     Centered,
+    Dialog,
 }
 
 type KeyboardHandler<'a, Message> = dyn Fn(&Key, Modifiers) -> Option<Message> + 'a;
@@ -489,6 +532,22 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
 {
     fn layout(&mut self, renderer: &Renderer, viewport: Size) -> layout::Node {
         self.window = viewport;
+        if matches!(self.placement, Placement::Dialog) {
+            let limits = layout::Limits::new(
+                Size::ZERO,
+                Size::new(
+                    (viewport.width - 24.0).max(0.0),
+                    (viewport.height - 24.0).max(0.0),
+                ),
+            );
+            let node = self
+                .contents
+                .as_widget_mut()
+                .layout(self.tree, renderer, &limits);
+            let x = (viewport.width - node.size().width) / 2.0;
+            let y = (viewport.height - node.size().height) / 2.0;
+            return node.move_to(Point::new(x.max(0.0), y.max(0.0)));
+        }
         if matches!(self.placement, Placement::Centered) {
             let inset = 40.0_f32.min(viewport.height * 0.12);
             let limits = layout::Limits::new(
@@ -612,6 +671,11 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
         }
         let bounds = layout.bounds();
         let over = cursor.is_over(bounds);
+        let dialog = matches!(self.placement, Placement::Dialog);
+        if dialog && !over && matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) {
+            shell.capture_event();
+            return;
+        }
         if !over
             && (!popover || cursor.position().is_some())
             && (!search_options || cursor.position().is_some() && !cursor.is_over(self.anchor))
@@ -627,18 +691,19 @@ impl<'view, Message: Clone + 'view> Overlay<Message, Theme, Renderer>
         self.contents.as_widget_mut().update(
             self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
         );
-        let modal_panel = popover || matches!(self.placement, Placement::Centered);
+        let modal_panel = popover || dialog || matches!(self.placement, Placement::Centered);
         let keyboard = modal_panel && matches!(event, Event::Keyboard(_));
         let mouse_wheel = (modal_panel || search_options && over)
             && matches!(event, Event::Mouse(mouse::Event::WheelScrolled { .. }));
-        let mouse_button =
-            (modal_panel || search_options || matches!(self.placement, Placement::Side))
-                && over
-                && matches!(
-                    event,
-                    Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_))
-                );
-        if keyboard || mouse_wheel || mouse_button {
+        let mouse_button = (dialog
+            || over
+                && (modal_panel || search_options || matches!(self.placement, Placement::Side)))
+            && matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_))
+            );
+        let touch = dialog && matches!(event, Event::Touch(_));
+        if keyboard || mouse_wheel || mouse_button || touch {
             shell.capture_event();
         }
     }

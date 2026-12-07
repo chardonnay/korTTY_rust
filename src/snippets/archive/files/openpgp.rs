@@ -486,12 +486,14 @@ pub(crate) fn encrypt_profile_zip(
     let certificate =
         recipients::certificate_by_fingerprint(&root.join(recipients::FILE_NAME), fingerprint)?;
     let key = pinned_certificate(certificate.as_bytes(), &normalize_fingerprint(fingerprint)?)?;
+    let encryption = Encryption::select(&key)?;
     let headers = Headers::from([("Comment".to_owned(), vec![comment.to_owned()])]);
     let armor = ArmorOptions {
         headers: Some(&headers),
-        include_checksum: false,
+        // GnuPG 2.4 can reject checksumless armor for some v1 SEIPD lengths.
+        include_checksum: encryption.aead.is_none(),
     };
-    Encryption::select(&key)?.write_named(archive, output, name, Some(armor))
+    encryption.write_named(archive, output, name, Some(armor))
 }
 
 /// Encrypts the supplied document or archive for the unchanged, fingerprint-pinned selection.

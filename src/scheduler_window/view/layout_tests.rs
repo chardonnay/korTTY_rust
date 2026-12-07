@@ -32,6 +32,88 @@ impl Operation for Viewports {
 }
 
 #[test]
+fn scheduler_permission_help_is_modal_and_preserves_the_action_draft() {
+    use crate::scheduler_window::form::{Field, Source};
+    use crate::scheduler_window::view::action_controls::Control as ActionControl;
+    use iced::advanced::clipboard;
+    use iced::keyboard::{Key, key::Named};
+    use iced::{Event, Point, mouse};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::PermissionsHelp(true));
+    assert!(!view.permissions_help);
+    runtime.update_view(&mut view, Message::Page(Page::Action));
+    runtime.update_view(&mut view, Message::PermissionsHelp(true));
+    assert!(!view.permissions_help);
+    runtime.update_view(&mut view, Message::CommandSource(Source::RemoteChmod));
+    runtime.update_view(
+        &mut view,
+        Message::Edit(Field::RemoteMode, "u+rw,o-w".into()),
+    );
+
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let size = Size::new(700.0, 440.0);
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(
+        &mut ui,
+        &renderer,
+        iced::widget::operation::focus(ActionControl::PermissionsHelp.focus(&view.layout.scope)),
+    );
+    let mut open = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(open.as_slice(), [Message::PermissionsHelp(true)]));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, open.pop().unwrap());
+    assert!(view.permissions_help);
+
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let mut messages = Vec::new();
+    let (_, statuses) = ui.update(
+        &[
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(Point::new(40.0, 200.0)),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert_eq!(statuses, [iced::event::Status::Captured; 2]);
+    assert!(messages.is_empty());
+    assert!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None).is_empty());
+    let mut close = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Escape), None);
+    assert!(matches!(
+        close.as_slice(),
+        [Message::PermissionsHelp(false)]
+    ));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, close.pop().unwrap());
+    assert!(!view.permissions_help);
+    assert!(view.dirty);
+    assert_eq!(view.draft.source, Source::RemoteChmod);
+
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        size,
+        cache,
+        &mut renderer,
+    );
+    let open = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+    assert!(matches!(open.as_slice(), [Message::PermissionsHelp(true)]));
+}
+
+#[test]
 fn imported_staging_keyboard_adopts_a_draft_and_reaches_transfer_review() {
     use crate::scheduler_window::SudoMode;
     use crate::scheduler_window::form::{Field, Source};
@@ -368,6 +450,157 @@ fn transfer_review_keyboard_decisions_bind_the_visible_file_or_folder_review() {
 }
 
 #[test]
+fn snippet_filter_keeps_the_saved_link_and_keyboard_selects_the_matching_snippet() {
+    use crate::scheduler_window::form::Source;
+    use crate::snippets::{Input, Library};
+    use iced::keyboard::{Key, key::Named};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut library = Library::open(runtime.snippet_path().to_owned()).unwrap();
+    let mut add = |name: &str, category: &str| {
+        library
+            .save(
+                None,
+                Input {
+                    name: name.into(),
+                    category: category.into(),
+                    language: "bash".into(),
+                    content: "printf fixture".into(),
+                },
+            )
+            .unwrap()
+    };
+    let nonmatch = add("Unrelated", "Archive");
+    let original = add("List", "Local");
+    let replacement = add("Backup update", "Systems");
+    runtime.refresh_snippets();
+
+    let mut view = runtime.new_view();
+    view.draft.source = Source::Snippet;
+    view.draft.snippet_id = Some(original);
+    runtime.update_view(&mut view, Message::Page(Page::Action));
+
+    let scope = &view.layout.scope;
+    let filter = action_controls::Control::SnippetSearch.focus(scope);
+    let picker = action_controls::Picker::Snippet.focus(scope);
+    let bounds = Size::new(700.0, 440.0);
+    let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        bounds,
+        Cache::default(),
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, iced::widget::operation::focus(filter));
+    let query = "sYs back*update bash";
+    let edits = query
+        .chars()
+        .map(|character| {
+            let value = character.to_string();
+            test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Character(value.as_str().into()),
+                Some(&value),
+            )
+        })
+        .last()
+        .unwrap();
+    assert!(matches!(edits.as_slice(), [Message::SnippetSearch(value)] if value == query));
+    let cache = ui.into_cache();
+    runtime.update_view(&mut view, edits.into_iter().next().unwrap());
+    assert_eq!(view.draft.snippet_id, Some(original));
+    assert!(!view.dirty);
+
+    let mut ui = UserInterface::build(
+        view.view(&runtime, true, true, None, false, Vec::new()),
+        bounds,
+        cache,
+        &mut renderer,
+    );
+    test_input::apply(&mut ui, &renderer, view.traverse::<Message>(false));
+    let press =
+        |ui: &mut _, renderer: &mut _, key| test_input::press(ui, renderer, Key::Named(key), None);
+    assert!(press(&mut ui, &mut renderer, Named::Space).is_empty());
+    assert!(press(&mut ui, &mut renderer, Named::Home).is_empty());
+    assert!(press(&mut ui, &mut renderer, Named::Escape).is_empty());
+    assert!(press(&mut ui, &mut renderer, Named::Space).is_empty());
+    assert!(press(&mut ui, &mut renderer, Named::Home).is_empty());
+    let keep = press(&mut ui, &mut renderer, Named::Enter);
+    assert!(matches!(keep.as_slice(), [Message::SnippetSelected(choice)] if choice.id == original));
+    test_input::apply(&mut ui, &renderer, iced::widget::operation::focus(picker));
+    assert!(press(&mut ui, &mut renderer, Named::Space).is_empty());
+    assert!(press(&mut ui, &mut renderer, Named::End).is_empty());
+    let choose = press(&mut ui, &mut renderer, Named::Enter);
+    assert!(
+        matches!(choose.as_slice(), [Message::SnippetSelected(choice)] if choice.id == replacement)
+    );
+    drop(ui);
+    runtime.update_view(&mut view, keep.into_iter().next().unwrap());
+    assert!(!view.dirty);
+    runtime.update_view(&mut view, choose.into_iter().next().unwrap());
+    assert!(view.dirty);
+    assert_eq!(view.draft.snippet_id, Some(replacement));
+    assert_ne!(view.draft.snippet_id, Some(nonmatch));
+}
+
+#[test]
+fn compact_action_tab_steps_virtual_terminal_dimensions_from_the_keyboard() {
+    use crate::scheduler_window::form::Field;
+    use iced::keyboard::{Key, key::Named};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let mut runtime = SchedulerWindow::open(profile.file()).unwrap();
+    let mut view = runtime.new_view();
+    let action_focus = Control::ActionTab.focus(&view.layout);
+    let toggle_focus = action_controls::Control::VirtualTerminal.focus(&view.layout.scope);
+    let columns_focus = action_controls::Control::TerminalColumns.focus(&view.layout.scope);
+    let render = |view: &SchedulerView, runtime: &SchedulerWindow, focus, key| {
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            view.view(runtime, true, true, None, false, Vec::new()),
+            Size::new(700.0, 440.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(&mut ui, &renderer, iced::widget::operation::focus(focus));
+        test_input::press(&mut ui, &mut renderer, Key::Named(key), None)
+    };
+
+    let navigate = render(&view, &runtime, action_focus, Named::Enter);
+    assert!(matches!(navigate.as_slice(), [Message::Page(Page::Action)]));
+    runtime.update_view(&mut view, navigate.into_iter().next().unwrap());
+    let toggle = render(&view, &runtime, toggle_focus, Named::Space);
+    assert!(matches!(
+        toggle.as_slice(),
+        [Message::VirtualTerminal(true)]
+    ));
+    runtime.update_view(&mut view, toggle.into_iter().next().unwrap());
+
+    let increment = render(&view, &runtime, columns_focus.clone(), Named::ArrowUp);
+    assert!(matches!(
+        increment.as_slice(),
+        [Message::Edit(Field::TerminalColumns, value)] if value == "121"
+    ));
+    runtime.update_view(&mut view, increment.into_iter().next().unwrap());
+    assert!(matches!(
+        render(&view, &runtime, columns_focus.clone(), Named::ArrowDown).as_slice(),
+        [Message::Edit(Field::TerminalColumns, value)] if value == "120"
+    ));
+
+    runtime.update_view(
+        &mut view,
+        Message::Edit(Field::TerminalColumns, "400".into()),
+    );
+    assert!(render(&view, &runtime, columns_focus.clone(), Named::ArrowUp).is_empty());
+    assert!(matches!(
+        render(&view, &runtime, columns_focus, Named::ArrowDown).as_slice(),
+        [Message::Edit(Field::TerminalColumns, value)] if value == "399"
+    ));
+}
+
+#[test]
 fn action_form_exposes_source_editors_and_reveals_workflow_review() {
     use crate::scheduler_window::form::Source;
     use iced::keyboard::{Key, key::Named};
@@ -469,8 +702,7 @@ fn action_form_exposes_source_editors_and_reveals_workflow_review() {
     let terminal = snapshot(&mut ui, &renderer);
     let output = {
         let mut job = UserInterface::build(
-            view.draft
-                .job_view(&runtime, &view.layout.scope, Vec::new(), true),
+            view.draft.job_view(&runtime, &view, Vec::new(), true, None),
             size,
             Cache::default(),
             &mut renderer,
@@ -485,7 +717,7 @@ fn action_form_exposes_source_editors_and_reveals_workflow_review() {
     assert!(output.is_disabled());
     assert!(output.value().unwrap().contains("terminal recording"));
     assert!(
-        find(&terminal, "Columns", Role::TextInput)
+        find(&terminal, "Columns", Role::SpinButton)
             .1
             .supports_action(Action::SetValue)
     );
@@ -625,13 +857,105 @@ fn wrapped_controls_and_long_status_leave_room_for_job_rows() {
         };
         assert!(jobs.height >= size.height * 0.25, "{size:?}: {jobs:?}");
         assert!(
-            jobs.width >= 640.0,
-            "Columns must remain readable: {jobs:?}"
+            jobs.width > 0.0 && jobs.width <= size.width,
+            "The job table must fit the pane: {jobs:?}"
         );
         assert!(actions.height > 0.0 && actions.height <= size.height * 0.45);
         assert!(jobs.y + jobs.height <= actions.y);
         assert!(actions.y + actions.height <= size.height);
     }
+}
+
+#[test]
+fn sorting_jobs_moves_table_navigation_without_editing_the_draft_or_graph() {
+    use crate::scheduler_window::form::Field;
+    use iced::keyboard::{Key, key::Named};
+    use kortty_jobs::{JobGraph, SchedulerStore};
+
+    let profile = crate::scheduler_window::tests::Profile::temporary();
+    let path = profile.file();
+    let action: SshCommand = serde_json::from_value(serde_json::json!({
+        "command": "true",
+        "host": "layout.example",
+        "port": 22,
+        "username": "operator",
+        "key_file": path.with_file_name("unused-sort-fixture-key"),
+    }))
+    .unwrap();
+    let jobs = [
+        ("zebra", "Zebra", false),
+        ("beta", "beta", true),
+        ("alpha", "Alpha", true),
+    ]
+    .map(|(id, name, enabled)| {
+        Job::new(JobId::new(id).unwrap(), name, action.clone())
+            .unwrap()
+            .with_enabled(enabled)
+    });
+    SchedulerStore::open(&path)
+        .unwrap()
+        .commit_with_actions(&JobGraph::new(jobs.into()).unwrap(), &[], &[])
+        .unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let mut runtime = SchedulerWindow::open(path.clone()).unwrap();
+    let mut view = runtime.new_view();
+    runtime.update_view(&mut view, Message::Edit(Field::Name, "Draft Zebra".into()));
+
+    let press = |view: &SchedulerView, runtime: &SchedulerWindow, focus, key| {
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            view.view(runtime, true, false, None, false, Vec::new()),
+            Size::new(900.0, 620.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(&mut ui, &renderer, iced::widget::operation::focus(focus));
+        test_input::press(&mut ui, &mut renderer, Key::Named(key), None)
+    };
+    let activate = |view: &SchedulerView, runtime: &SchedulerWindow, column: JobSortColumn| {
+        press(
+            view,
+            runtime,
+            column.control().focus(&view.layout),
+            Named::Enter,
+        )
+        .pop()
+        .unwrap()
+    };
+    let check_selection = |view: &SchedulerView, runtime: &SchedulerWindow, key, expected: &str| {
+        let messages = press(view, runtime, view.layout.job_table.clone(), key);
+        assert!(matches!(messages.as_slice(), [Message::Select(id)] if id.as_str() == expected));
+    };
+    let sort = activate(&view, &runtime, JobSortColumn::Name);
+    runtime.update_view(&mut view, sort);
+    check_selection(&view, &runtime, Named::Home, "alpha");
+    check_selection(&view, &runtime, Named::End, "zebra");
+    check_selection(&runtime.new_view(), &runtime, Named::Home, "zebra");
+    let sort = activate(&view, &runtime, JobSortColumn::Enabled);
+    runtime.update_view(&mut view, sort);
+    runtime.update_view(&mut view, Message::JobSort(JobSortColumn::Name, true));
+    check_selection(&view, &runtime, Named::Home, "zebra");
+    check_selection(&view, &runtime, Named::ArrowDown, "alpha");
+    let sort = activate(&view, &runtime, JobSortColumn::Name);
+    runtime.update_view(&mut view, sort);
+    check_selection(&view, &runtime, Named::End, "alpha");
+    let sort = activate(&view, &runtime, JobSortColumn::Name);
+    runtime.update_view(&mut view, sort);
+    assert!(view.job_sort.columns.is_empty());
+    check_selection(&view, &runtime, Named::End, "alpha");
+    let selected = view.draft.id.clone().unwrap();
+    assert_eq!(selected.as_str(), "zebra");
+    assert_eq!(view.draft.build(selected).unwrap().name(), "Draft Zebra");
+    assert!(view.dirty);
+    let graph_ids = runtime
+        .scheduler
+        .graph()
+        .jobs()
+        .iter()
+        .map(|job| job.id().as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(graph_ids, ["zebra", "beta", "alpha"]);
+    assert_eq!(std::fs::read(path).unwrap(), original);
 }
 
 #[test]
@@ -678,14 +1002,14 @@ fn job_arrows_and_keyboard_actions_keep_their_distinct_meaning() {
         matches!(test_input::press(&mut ui, &mut renderer, Key::Named(Named::ArrowDown), None).as_slice(),
         [Message::Select(id)] if id.as_str() == "second")
     );
-    test_input::apply(
-        &mut ui,
-        &renderer,
-        iced_runtime::task::effect(iced_runtime::Action::widget(operation::scope(
-            view.layout.scope.clone(),
-            operation::focusable::focus_next(),
-        ))),
-    );
+    for column in JobSortColumn::ALL {
+        test_input::apply(&mut ui, &renderer, view.traverse::<Message>(false));
+        assert!(matches!(
+            test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
+            [Message::JobSort(key, false)] if *key == column
+        ));
+    }
+    test_input::apply(&mut ui, &renderer, view.traverse::<Message>(false));
     assert!(matches!(
         test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None).as_slice(),
         [Message::New]
@@ -1023,7 +1347,14 @@ fn compact_journal_keeps_runs_visible_and_browsing_separate_from_marking() {
     );
     let cache = ui.into_cache();
     runtime.update_view(&mut view, previous.into_iter().next().unwrap());
-    runtime.update_view(&mut view, Message::JournalSort(JournalSortColumn::Started));
+    runtime.update_view(
+        &mut view,
+        Message::JournalSort(JournalSortColumn::Started, false),
+    );
+    runtime.update_view(
+        &mut view,
+        Message::JournalSort(JournalSortColumn::Started, false),
+    );
     let mut ui = UserInterface::build(
         journal(&view, &runtime),
         Size::new(680.0, 440.0),
