@@ -1811,7 +1811,8 @@ mod tests {
         assert_ne!(old_revision, fresh_revision);
         let observation = Observation {
             placement: Some(changed_while_disabled),
-            ..Observation::default()
+            #[cfg(target_os = "linux")]
+            output: None,
         };
         let _ = state.checked(id, old_revision, observation);
         assert_eq!(state.open[&id].current, Some(saved));
