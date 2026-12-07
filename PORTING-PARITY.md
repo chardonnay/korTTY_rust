@@ -51685,3 +51685,21 @@ stages.
 [Apple Silicon compact draft](target/verification/connection-ai-compact-native/native/macos/compact-keyboard-draft-client.png) ·
 [Fedora compact draft](target/verification/connection-ai-compact-native/native/fedora-x11/compact-keyboard-draft.png) ·
 [Native desktop receipt](target/verification/connection-ai-compact-native/verified.json)
+
+The same portable packages verified the editor on a private Fedora ARM64
+Mutter Wayland desktop and repeated the picker workflow on Apple Silicon.
+In both cases, a click opened each menu and keyboard navigation selected
+Office Atlas and the explicit Standard design. Searching by description
+added Atlas to the connection. Saving while the tag filter displayed
+Beacon kept Atlas, Zebra and the unavailable skill. The native editor
+reopened at 125 percent scale with Office Atlas and Standard selected.
+
+The compact editor accepted Review Beacon and Floating from the menus.
+After disabling execution, Tab passed the read-only Floating picker and
+reached the skill filter and list. Searching for `worksheet` and pressing
+Space checked Beacon. Discard returned to the Connection Manager and
+left the saved connection and AI configuration byte-identical. Both
+private profiles and extracted packages were removed after the checks.
+[Apple Silicon compact draft](target/verification/connection-ai-compact-native/pickers-macos/compact-keyboard-draft.png) ·
+[Fedora Wayland compact draft](target/verification/connection-ai-compact-native/wayland/desktop/compact-keyboard-draft.png) ·
+[Picker and restart receipt](target/verification/connection-ai-compact-native/verified-pickers.json)
