@@ -2695,6 +2695,9 @@ impl Perform for Model {
             ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
                 self.report_device_attributes();
             }
+            ([b'\''], '}' | '~') if self.supports_rectangles() => {
+                self.edit_columns(count, action == '~');
+            }
             ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.supports_rectangles() => {
                 self.edit_rectangle(params, action, numeric_fields);
             }

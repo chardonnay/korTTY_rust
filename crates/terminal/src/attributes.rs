@@ -114,6 +114,17 @@ impl Style {
         }
     }
 
+    pub(crate) fn xterm_erase(self) -> Self {
+        Self {
+            foreground: self.foreground,
+            background: self.background,
+            inverse: self.inverse,
+            sgr_38_foreground: self.sgr_38_foreground,
+            bold_foreground: self.foreground_is_bold().then_some(true),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn apply_sgr(
         &mut self,
         params: &vte::Params,

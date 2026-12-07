@@ -58,6 +58,24 @@ impl Model {
         }
     }
 
+    pub(crate) fn edit_columns(&mut self, count: usize, delete: bool) {
+        let cursor = self.cursor();
+        if !(self.scroll_top..=self.scroll_bottom).contains(&cursor.row)
+            || !(self.scroll_left..=self.scroll_right).contains(&cursor.column)
+        {
+            return;
+        }
+        let rectangle = Rectangle {
+            top: self.scroll_top,
+            left: cursor.column,
+            bottom: self.scroll_bottom,
+            right: self.scroll_right,
+        };
+        let style = self.style.xterm_erase();
+        self.screen_mut()
+            .edit_columns(rectangle, count, delete, style);
+    }
+
     fn rectangular_position(&self, row: u16, column: u16) -> (usize, usize) {
         let (top, left) = if self.origin_mode {
             (self.scroll_top, self.scroll_left)

@@ -871,7 +871,59 @@ fn xterm_rectangle_extent_matches_native_replies() {
 
 #[test]
 fn xterm_rectangle_edits_match_native_cells_and_replies() {
-    let fixture = include_str!("fixtures/sithtermfx/xterm-rectangle-cells.tsv");
+    replay_xterm_cells_fixture(include_str!(
+        "fixtures/sithtermfx/xterm-rectangle-cells.tsv"
+    ));
+}
+
+#[test]
+fn xterm_column_edits_match_native_cells_and_replies() {
+    replay_xterm_cells_fixture(include_str!("fixtures/sithtermfx/xterm-column-edits.tsv"));
+}
+
+#[test]
+fn dec_column_edits_require_later_conformance() {
+    for profile in ANSI_PROFILES {
+        let supported = matches!(
+            profile,
+            TerminalProfile::Xterm | TerminalProfile::Vt420 | TerminalProfile::Vt520
+        );
+        for (command, edited) in [(b"\x1b['}".as_slice(), "A BCD "), (b"\x1b['~", "ACD   ")] {
+            let mut terminal = Terminal::with_profile(6, 3, profile);
+            terminal.advance(b"ABCD\x1b[2;1Habcd\x1b[1;2H");
+            terminal.advance(command);
+            let snapshot = terminal.snapshot();
+            let first_row: String = snapshot
+                .row(0)
+                .unwrap()
+                .iter()
+                .map(|cell| cell.text.chars().next().unwrap_or(' '))
+                .collect();
+            assert_eq!(
+                first_row,
+                if supported { edited } else { "ABCD  " },
+                "{profile:?}"
+            );
+            assert_eq!(
+                (snapshot.cursor.column, snapshot.cursor.row),
+                (1, 0),
+                "{profile:?}"
+            );
+        }
+    }
+
+    for profile in [TerminalProfile::Vt420, TerminalProfile::Vt520] {
+        let mut terminal = Terminal::with_profile(6, 3, profile);
+        terminal.advance(b"\x1b[61;1\"pABCD\x1b[1;2H\x1b['}");
+        assert_eq!(
+            terminal.snapshot().row(0).unwrap()[1].text,
+            "B",
+            "{profile:?}"
+        );
+    }
+}
+
+fn replay_xterm_cells_fixture(fixture: &str) {
     for line in fixture.lines() {
         let [label, input, cells, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
         let input = decode_fixture_hex(input);
