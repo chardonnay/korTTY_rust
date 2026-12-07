@@ -9267,6 +9267,13 @@ with their own review requirements, including privileged commands and
 exact-path confirmation for ordinary recursive deletes.
 [Java Scheduler sudo-staging import](PORTING-PARITY.md#december-7-java-scheduler-sudo-staging-option)
 
+Relative Java Scheduler rename operands are preserved in disabled
+drafts on their saved SSH routes. The operator verifies the absolute
+source and destination in the native action before enabling it.
+Include a legacy `newName` restore and a rename with two relative
+operands in the signed-candidate acceptance.
+[Relative Scheduler rename import](PORTING-PARITY.md#december-7-relative-paths-in-java-scheduler-renames)
+
 The additive importer handles individual fields. The November 18 check
 compared the 346 top-level non-static fields in the tagged
 `GlobalSettings.java` with the 42 readers in the

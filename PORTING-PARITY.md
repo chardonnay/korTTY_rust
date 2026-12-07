@@ -51968,3 +51968,31 @@ private stages, development outputs and owned peers.
 [Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1759) ·
 [Tagged Java SFTP runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L485-L526) ·
 [Tagged Java fixtures](target/verification/java-scheduler-staging-option/tagged-java.log)
+
+## December 7 relative paths in Java Scheduler renames
+
+The tagged Java runner passes the source and destination to SFTP, with
+`newName` as a fallback for a missing destination. A pinned OpenSSH
+loopback session confirmed that the server resolves a relative operand
+under the initial SFTP directory. The fixture used a source in a
+different directory, then renamed an entry using two relative operands.
+
+Rust keeps the archived operands as review hints in disabled drafts
+bound to the saved SSH routes. The restore preview identifies the
+drafts. Adoption checks the saved route and host pins and opens the
+native SFTP rename editor. The job requires valid absolute server paths
+before saving the rename and stays disabled after adoption. Existing
+absolute imports follow the native rename path.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 44 Java
+Scheduler tests and six remote-action tests on `592d7d31523b`. The
+restore regression checks the legacy destination, explicit destination
+precedence, two relative operands, invalid absolute paths and exact
+replay. The adoption regression checks host pins, disabled state and
+validation of both absolute paths. The separate signed Java PTY backup
+test remained opt-in. Strict Clippy passed on all three hosts. Each host
+removed its private test stage and development outputs.
+[Native results and source digest](target/verification/java-scheduler-relative-rename/verified.json) ·
+[Loopback SFTP checks](target/verification/java-scheduler-relative-rename/sftp-relative.log) ·
+[Tagged Java runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L543-L554) ·
+[Tagged Java SFTP call](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerRemoteSession.java#L524-L527)
