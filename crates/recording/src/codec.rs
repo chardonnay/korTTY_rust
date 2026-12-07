@@ -217,7 +217,7 @@ impl<'a> VisualCell<'a> {
             text: if style.hidden || width == 0 { "" } else { text },
             style: if include_style {
                 Style {
-                    sgr_38_foreground: false,
+                    xterm_literal_foreground: false,
                     ..style
                 }
             } else {

@@ -171,6 +171,12 @@ XTerm 411 at the same grid size with VT420 conformance. The cases compare
 SGR 4 and SGR 21, selected-field restores, cursor save and presentation
 reports, both terminal resets and rectangular rendition replies.
 
+`xterm-rectangle-attributes.tsv` records XTerm 411 on Fedora ARM64 at
+VT420 conformance in a 12-by-5 grid. Each row gives the case, hex input
+and hex replies. These cases distinguish stream and rectangle extent,
+conceal and its reset, independent underline attributes, and palette
+indices retained when a cell's bold attribute changes.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

@@ -2644,7 +2644,7 @@ impl Perform for Model {
                 {
                     self.style.foreground = Color::Default;
                     self.style.background = Color::Default;
-                    self.style.sgr_38_foreground = false;
+                    self.style.xterm_literal_foreground = false;
                 }
             }
             ([], 'r') => {
@@ -2691,10 +2691,13 @@ impl Perform for Model {
             ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
                 self.report_device_attributes();
             }
-            ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.dec_mode.level >= 4 => {
+            ([b'$'], 'x' | 'z' | '{' | 'v') if self.dec_mode.level >= 4 => {
                 self.edit_rectangle(params, action);
             }
-            ([b'*'], 'x') if self.dec_mode.level >= 4 && first <= 2 => {
+            ([b'$'], 'r' | 't') if self.supports_rectangular_attributes() => {
+                self.edit_rectangle(params, action);
+            }
+            ([b'*'], 'x') if self.supports_rectangular_attributes() && first <= 2 => {
                 self.rectangle_attributes = first == 2;
             }
             ([b','], 'q') if self.profile == TerminalProfile::Vt520 => {
@@ -2865,6 +2868,10 @@ impl Model {
     }
 
     fn supports_horizontal_margins(&self) -> bool {
+        self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 4
+    }
+
+    fn supports_rectangular_attributes(&self) -> bool {
         self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 4
     }
 

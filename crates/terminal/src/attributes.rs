@@ -18,8 +18,8 @@ pub enum Color {
 pub struct Style {
     pub foreground: Color,
     pub background: Color,
-    /// The foreground was selected with extended SGR 38, so Xterm reports its literal index.
-    pub sgr_38_foreground: bool,
+    /// Xterm reports the literal index after extended SGR or a rectangular bold edit.
+    pub xterm_literal_foreground: bool,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -68,12 +68,12 @@ impl Style {
 
     pub(crate) fn for_xterm_rendition_report(mut self) -> Self {
         if self.bold
-            && !self.sgr_38_foreground
+            && !self.xterm_literal_foreground
             && let Color::Indexed(index @ 0..=7) = self.foreground
         {
             self.foreground = Color::Indexed(index + 8);
         }
-        self.sgr_38_foreground = false;
+        self.xterm_literal_foreground = false;
         self
     }
 
@@ -162,14 +162,14 @@ impl Style {
                 29 => self.strikethrough = false,
                 30..=37 if colors => {
                     self.foreground = Color::Indexed((param[0] - 30) as u8);
-                    self.sgr_38_foreground = false;
+                    self.xterm_literal_foreground = false;
                 }
                 40..=47 if colors => self.background = Color::Indexed((param[0] - 40) as u8),
                 90..=97 if colors => self.foreground = Color::Indexed((param[0] - 82) as u8),
                 100..=107 if colors => self.background = Color::Indexed((param[0] - 92) as u8),
                 39 if colors => {
                     self.foreground = Color::Default;
-                    self.sgr_38_foreground = false;
+                    self.xterm_literal_foreground = false;
                 }
                 49 if colors => self.background = Color::Default,
                 38 | 48 => {
@@ -180,7 +180,7 @@ impl Style {
                         if colors {
                             if param[0] == 38 {
                                 self.foreground = color;
-                                self.sgr_38_foreground = true;
+                                self.xterm_literal_foreground = true;
                             } else {
                                 self.background = color;
                             }
@@ -258,7 +258,7 @@ impl SavedRenditions {
         if selected(31) {
             style.background = saved.background;
             // Xterm restores its SGR 38 flag with the background selector.
-            style.sgr_38_foreground = saved.sgr_38_foreground;
+            style.xterm_literal_foreground = saved.xterm_literal_foreground;
         }
     }
 }

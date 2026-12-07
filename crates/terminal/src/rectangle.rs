@@ -1,6 +1,6 @@
 use vte::Params;
 
-use crate::{Cell, Model, Style};
+use crate::{Cell, Model, Style, TerminalProfile};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Rectangle {
@@ -182,6 +182,7 @@ impl Model {
             }
             'r' | 't' => {
                 let reverse = action == 't';
+                let xterm = self.profile == TerminalProfile::Xterm;
                 let rectangle_only = self.rectangle_attributes;
                 let columns = self.columns;
                 let attributes = values.collect::<Vec<_>>();
@@ -199,7 +200,7 @@ impl Model {
                     let line = &mut self.screen_mut().lines[row];
                     let (left, right) = line.glyph_bounds(left, right);
                     for cell in &mut line.cells[left..=right] {
-                        apply_attributes(&mut cell.style, &attributes, reverse);
+                        apply_attributes(&mut cell.style, &attributes, reverse, xterm);
                     }
                 }
             }
@@ -221,7 +222,8 @@ fn xterm_report_axis(start: u16, end: u16, first: usize, last: usize) -> (usize,
     (coordinate(start, first), coordinate(end, last))
 }
 
-fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool) {
+fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool, xterm: bool) {
+    let before = *style;
     let attributes = if attributes.is_empty() {
         &[0]
     } else {
@@ -239,11 +241,18 @@ fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool) {
             4 => style.underline = !reverse || !style.underline,
             5 => style.blink = !reverse || !style.blink,
             7 => style.inverse = !reverse || !style.inverse,
+            8 if xterm => style.hidden = !reverse || !style.hidden,
             22 if !reverse => style.bold = false,
             24 if !reverse => style.underline = false,
             25 if !reverse => style.blink = false,
             27 if !reverse => style.inverse = false,
+            28 if xterm && !reverse => style.hidden = false,
             _ => {}
         }
+    }
+    if xterm && before.bold != style.bold {
+        // Xterm changes the bold bit without recomputing the color written with the cell.
+        style.foreground = before.for_xterm_rendition_report().foreground;
+        style.xterm_literal_foreground = true;
     }
 }
