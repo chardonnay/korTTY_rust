@@ -445,6 +445,67 @@ fn imported_named_ownership_requires_current_pins_and_numeric_ids_without_sudo()
 }
 
 #[test]
+fn java_scheduler_imported_relative_rename_requires_native_absolute_paths() {
+    use crate::clipboard_policy::ClipboardPolicy;
+    use kortty_ssh::{HostKey, TrustStore};
+    use serde_json::json;
+
+    let profile = Profile::temporary();
+    let mut connections = ConnectionStore::open(profile.0.join("connections.json")).unwrap();
+    let route_id = connections
+        .save(grouped_connection("rename.example"))
+        .unwrap();
+    let route = ConnectionRef::from(connections.get(route_id).unwrap());
+    let id = JobId::new("imported-relative-rename").unwrap();
+    let action: SshCommand = serde_json::from_value(json!({
+        "connection": route,
+        "imported_privileged": {"routes": [route], "settings": {"kind": "file",
+            "action": {"operation": "ordinary_rename", "from": "incoming/old", "to": "done/new"}}}
+    }))
+    .unwrap();
+    let job = Job::new(id.clone(), "Imported rename", action)
+        .unwrap()
+        .with_enabled(false);
+    let mut draft = Draft::from_job(&job);
+    let host = Endpoint::new("rename.example", 22).unwrap();
+    let key = HostKey::from_openssh(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBm/RAlphM3+hUG6wWfcO5bIUIaqMLa2ywxcOK1wMWbh",
+    )
+    .unwrap();
+    let pinned = TrustStore::from_pins(vec![(host, key)]).unwrap();
+    let untrusted = TrustStore::from_pins(Vec::new()).unwrap();
+    let policy = ClipboardPolicy {
+        scheduler_sudo_allowed: false,
+        ..ClipboardPolicy::default()
+    };
+    let shared = SharedTargets::default();
+    let adopt = |draft: &mut Draft, trust| {
+        draft.adopt_imported_privileged(&connections, &shared, trust, &policy, &profile.0)
+    };
+    assert!(
+        adopt(&mut draft, &untrusted)
+            .unwrap_err()
+            .contains("host key")
+    );
+    assert!(draft.has_imported_privileged());
+    assert!(adopt(&mut draft, &pinned).unwrap());
+    assert_eq!(draft.sudo, SudoMode::Disabled);
+    assert!(draft.build(id.clone()).unwrap_err().contains("absolute"));
+    draft.set(Field::RemotePath, "/srv/incoming/old".into());
+    assert!(draft.build(id.clone()).unwrap_err().contains("absolute"));
+    draft.set(Field::RemoteDestination, "/srv/done/new".into());
+    let adopted = draft.build(id).unwrap();
+    assert!(!adopted.enabled());
+    assert_eq!(adopted.action().sudo, SudoMode::Disabled);
+    assert!(adopted.action().imported_privileged.is_none());
+    assert_eq!(adopted.action().connection.as_ref(), Some(&route));
+    assert!(
+        matches!(adopted.action().remote_action(), Ok(RemoteAction::Rename { from, to })
+            if from.as_str() == "/srv/incoming/old" && to.as_str() == "/srv/done/new")
+    );
+}
+
+#[test]
 fn imported_archive_adoption_requires_its_route_pins_local_path_and_vault_choice() {
     use kortty_server_archive::protocol::ArchiveMemberLayout;
     use kortty_ssh::{HostKey, TrustStore};

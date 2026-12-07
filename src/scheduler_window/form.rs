@@ -1238,7 +1238,7 @@ impl Draft {
                 self.source = Source::RemoteMkdir;
                 self.remote_path = path;
             }
-            FileAction::Rename { from, to } => {
+            FileAction::Rename { from, to } | FileAction::OrdinaryRename { from, to } => {
                 self.source = Source::RemoteRename;
                 self.remote_path = from;
                 self.remote_destination = to;
@@ -4437,9 +4437,12 @@ impl Draft {
         use imported_privileged::{FileAction, Settings};
 
         let sudo = imported.settings.requires_sudo();
+        let relative_rename = imported.settings.is_relative_rename();
         let mut fields = column![
             text(if sudo {
                 "Imported Java sudo action"
+            } else if relative_rename {
+                "Imported Java rename"
             } else {
                 "Imported Java ownership action"
             })
@@ -4481,6 +4484,9 @@ impl Draft {
                     },
                 );
                 let note = match action {
+                    FileAction::OrdinaryRename { .. } => {
+                        Some("Verify both absolute paths on the saved SSH target.")
+                    }
                     FileAction::Chown { .. } | FileAction::OrdinaryChown { .. } => Some(
                         "Review names on the server or enter the numeric IDs in the native action.",
                     ),
@@ -4540,6 +4546,8 @@ impl Draft {
                     scope,
                     if sudo {
                         "Use native sudo action"
+                    } else if relative_rename {
+                        "Use native rename action"
                     } else {
                         "Use native ownership action"
                     },
@@ -5731,7 +5739,7 @@ impl std::fmt::Display for Source {
         formatter.write_str(match self {
             Self::Command => "Command",
             Self::ImportedTransfer => "Imported Java SFTP transfer",
-            Self::ImportedPrivileged => "Imported Java sudo action",
+            Self::ImportedPrivileged => "Imported Java action",
             Self::Script => "Script",
             Self::Snippet => "Shared snippet",
             Self::RemoteMkdir => "SFTP · Create directory",

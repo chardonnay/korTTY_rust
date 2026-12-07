@@ -14,6 +14,8 @@ use super::{
 pub(crate) const REVIEW_REQUIRED: &str =
     "Review the imported sudo action and choose a sudo mode before running or enabling this job.";
 const OWNERSHIP_REVIEW_REQUIRED: &str = "Review the imported ownership action and confirm its numeric UID or GID before enabling this job.";
+const RENAME_REVIEW_REQUIRED: &str =
+    "Enter absolute server paths for the imported rename before running or enabling this job.";
 
 #[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +28,8 @@ impl Draft {
     pub(super) fn review_required(&self) -> &'static str {
         if self.settings.requires_sudo() {
             REVIEW_REQUIRED
+        } else if self.settings.is_relative_rename() {
+            RENAME_REVIEW_REQUIRED
         } else {
             OWNERSHIP_REVIEW_REQUIRED
         }
@@ -59,6 +63,8 @@ impl Draft {
         {
             return Err(if sudo {
                 "Application policy forbids this Scheduler sudo action."
+            } else if self.settings.is_relative_rename() {
+                "Application policy forbids this Scheduler rename action."
             } else {
                 "Application policy forbids this Scheduler ownership action."
             });
@@ -124,7 +130,16 @@ impl Settings {
         !matches!(
             self,
             Self::File {
-                action: FileAction::OrdinaryChown { .. }
+                action: FileAction::OrdinaryChown { .. } | FileAction::OrdinaryRename { .. }
+            }
+        )
+    }
+
+    pub(crate) fn is_relative_rename(&self) -> bool {
+        matches!(
+            self,
+            Self::File {
+                action: FileAction::OrdinaryRename { .. }
             }
         )
     }
@@ -187,6 +202,10 @@ pub(crate) enum FileAction {
         from: String,
         to: String,
     },
+    OrdinaryRename {
+        from: String,
+        to: String,
+    },
     Chmod {
         path: String,
         permissions: String,
@@ -214,7 +233,7 @@ impl FileAction {
     pub(super) fn label(&self) -> &'static str {
         match self {
             Self::Mkdir { .. } => "Create directory",
-            Self::Rename { .. } => "Rename or move",
+            Self::Rename { .. } | Self::OrdinaryRename { .. } => "Rename or move",
             Self::Chmod { .. } => "Change permissions",
             Self::Chown { .. } | Self::OrdinaryChown { .. } => "Change ownership",
             Self::Copy { .. } => "Copy on server",
@@ -225,7 +244,9 @@ impl FileAction {
     pub(super) fn fields(&self) -> Vec<(&'static str, &str)> {
         match self {
             Self::Mkdir { path } | Self::Delete { path } => vec![("Server path", path)],
-            Self::Rename { from, to } | Self::Copy { from, to } => {
+            Self::Rename { from, to }
+            | Self::OrdinaryRename { from, to }
+            | Self::Copy { from, to } => {
                 vec![("Source path", from), ("Destination path", to)]
             }
             Self::Chmod { path, permissions } => {
@@ -244,10 +265,17 @@ impl FileAction {
             .iter()
             .any(|(_, value)| !display_text(value, 4096, false))
         {
-            Err("Invalid imported file action settings.")
-        } else {
-            Ok(())
+            return Err("Invalid imported file action settings.");
         }
+        if let Self::OrdinaryRename { from, to } = self {
+            if from.starts_with('/') && to.starts_with('/') {
+                return Err("The imported rename must contain a relative path.");
+            }
+            for path in [from, to].into_iter().filter(|path| path.starts_with('/')) {
+                RemotePath::try_from(path.clone())?;
+            }
+        }
+        Ok(())
     }
 }
 

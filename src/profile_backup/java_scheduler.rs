@@ -606,7 +606,20 @@ impl Review {
     pub(super) fn ownership_drafts(&self) -> usize {
         self.jobs
             .iter()
-            .filter(|job| matches!(&job.action, Action::Privileged(settings) if !settings.requires_sudo()))
+            .filter(|job| {
+                matches!(&job.action, Action::Privileged(settings)
+                if !settings.requires_sudo() && !settings.is_relative_rename())
+            })
+            .count()
+    }
+
+    pub(super) fn relative_rename_drafts(&self) -> usize {
+        self.jobs
+            .iter()
+            .filter(|job| {
+                matches!(&job.action, Action::Privileged(settings)
+                if settings.is_relative_rename())
+            })
             .count()
     }
 
@@ -868,11 +881,10 @@ fn parse_job(fields: &Fields<'_, '_>, id: JobId) -> ParseResult<ImportedJob> {
     if source_targets.is_empty() && source_groups.is_empty() {
         return Err(Omission::InvalidTargets);
     }
-    let pty_enabled = action_fields.boolean("ptyEnabled", false)?;
+    // The Java form saves the PTY checkbox for every action. Only its shell-command
+    // runner consults it, including for snippet scripts.
+    let pty_enabled = !file_or_non_shell && action_fields.boolean("ptyEnabled", false)?;
     let mut virtual_terminal = if pty_enabled {
-        if file_or_non_shell {
-            return Err(Omission::UnsupportedExecutionOptions);
-        }
         Some(parse_virtual_terminal(&action_fields)?)
     } else {
         None
@@ -1189,12 +1201,7 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         return Err(Omission::UnsupportedAction);
     }
     let use_sudo = fields.boolean("useSudo", false)?;
-    let sudo_staging = fields.boolean("sudoStagingEnabled", false)?;
-    if !matches!(
-        kind,
-        "SFTP_ARCHIVE" | "RSYNC_SYNC" | "SFTP_UPLOAD" | "SFTP_DOWNLOAD" | "SFTP_SYNC"
-    ) && (sudo_staging || (use_sudo && matches!(kind, "AI_AGENT" | "AI_SWARM")))
-    {
+    if use_sudo && matches!(kind, "AI_AGENT" | "AI_SWARM") {
         return Err(Omission::UnsupportedExecutionOptions);
     }
     match kind {
@@ -1244,13 +1251,50 @@ fn parse_action(fields: &Fields<'_, '_>) -> ParseResult<Action> {
         "AI_SWARM" => parse_ai_action(fields, Kind::Swarm),
         "SFTP_ARCHIVE" => parse_archive_draft(fields, use_sudo),
         "SFTP_UPLOAD" | "SFTP_DOWNLOAD" | "SFTP_SYNC" => {
-            parse_transfer_draft(fields, kind, use_sudo && sudo_staging)
+            // Java saves this checkbox for every action and uses it only for SFTP transfers.
+            let staged = use_sudo && fields.boolean("sudoStagingEnabled", false)?;
+            parse_transfer_draft(fields, kind, staged)
         }
         "RSYNC_SYNC" => parse_rsync_draft(fields, use_sudo),
         _ if use_sudo => parse_privileged_file(fields, kind),
+        "SFTP_RENAME" => parse_ordinary_rename(fields),
         "SFTP_CHOWN" => parse_ordinary_chown(fields),
         _ => parse_remote_action(fields, kind).map(|action| Action::Remote(Box::new(action))),
     }
+}
+
+fn parse_ordinary_rename(fields: &Fields<'_, '_>) -> ParseResult<Action> {
+    let from = fields
+        .java_text("remoteSourcePath")?
+        .ok_or(Omission::InvalidDefinition)?;
+    let to = match fields.java_text("remoteDestinationPath")? {
+        Some(path) => path,
+        None => fields
+            .java_text("newName")?
+            .ok_or(Omission::InvalidDefinition)?,
+    };
+    if from.starts_with('/') && to.starts_with('/') {
+        let action = RemoteAction::Rename {
+            from: remote_path(from)?,
+            to: remote_path(to)?,
+        };
+        action
+            .validate_definition()
+            .map_err(|_| Omission::InvalidDefinition)?;
+        return Ok(Action::Remote(Box::new(action)));
+    }
+
+    // Java sends relative operands verbatim, so their meaning depends on the SFTP session.
+    let settings = imported_privileged::Settings::File {
+        action: imported_privileged::FileAction::OrdinaryRename {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        },
+    };
+    settings
+        .validate()
+        .map_err(|_| Omission::InvalidDefinition)?;
+    Ok(Action::Privileged(Box::new(settings)))
 }
 
 fn parse_ordinary_chown(fields: &Fields<'_, '_>) -> ParseResult<Action> {
@@ -1482,13 +1526,6 @@ fn parse_remote_action(fields: &Fields<'_, '_>, kind: &str) -> ParseResult<Remot
             }
             RemoteAction::Mkdir { path }
         }
-        "SFTP_RENAME" => RemoteAction::Rename {
-            from: path("remoteSourcePath")?,
-            to: match fields.java_text("remoteDestinationPath")? {
-                Some(destination) => remote_path(destination)?,
-                None => path("newName")?,
-            },
-        },
         "SFTP_CHMOD" => {
             let path = path("remotePath")?;
             let permissions = fields
@@ -2070,7 +2107,13 @@ mod tests {
 
     #[test]
     fn java_scheduler_virtual_terminal_maps_defaults_and_java_clamped_values() -> io::Result<()> {
-        let xml = XML.replacen("<runtimeLimitSuccess>false</runtimeLimitSuccess>", "", 1);
+        let xml = XML
+            .replacen("<runtimeLimitSuccess>false</runtimeLimitSuccess>", "", 1)
+            .replacen(
+                "<sudoStagingEnabled>false</sudoStagingEnabled>",
+                "<sudoStagingEnabled>true</sudoStagingEnabled>",
+                1,
+            );
         let import = |controls| {
             let xml = xml.replacen("<ptyEnabled>false</ptyEnabled>", controls, 1);
             let reviewed = inspect(xml.as_bytes())?;
@@ -2142,6 +2185,66 @@ mod tests {
     }
 
     #[test]
+    fn java_scheduler_non_shell_actions_keep_pty_preferences_inactive() -> io::Result<()> {
+        let pty = concat!(
+            "<ptyEnabled>true</ptyEnabled><ptyColumns>132</ptyColumns>",
+            "<ptyRows>49</ptyRows><runtimeLimitSeconds>92</runtimeLimitSeconds>",
+            "<sudoStagingEnabled>true</sudoStagingEnabled>"
+        );
+        let expected = TerminalOptions {
+            columns: 132,
+            rows: 49,
+            limit_seconds: 92,
+            ..TerminalOptions::default()
+        };
+        for (kind, body) in [
+            ("AI_AGENT", "<aiPrompt>Inspect the fixture</aiPrompt>"),
+            ("AI_SWARM", "<aiPrompt>Inspect the fixture</aiPrompt>"),
+            ("SFTP_MKDIR", "<remotePath>/srv/new</remotePath>"),
+            (
+                "SFTP_UPLOAD",
+                "<localPath>/fixture.txt</localPath><remotePath>/srv/fixture.txt</remotePath>\
+                 <useSudo>true</useSudo>",
+            ),
+        ] {
+            let source = format!(
+                "<jobScheduler><jobs><job><id>3f9bab16-184b-4e13-bf71-e37331b8843a</id>\
+                 <name>Dormant virtual terminal</name><enabled>true</enabled>\
+                 <connectionId>{PRIMARY}</connectionId><action><type>{kind}</type>\
+                 {body}{pty}</action></job></jobs></jobScheduler>"
+            );
+            let reviewed = inspect(source.as_bytes())?;
+            assert!(
+                reviewed.omitted.is_empty(),
+                "{kind}: {:?}",
+                reviewed.omitted
+            );
+            let [job] = reviewed
+                .jobs
+                .try_into()
+                .unwrap_or_else(|_| panic!("expected one imported {kind} job"));
+            let [bound] = job
+                .bind(
+                    |id| (id == PRIMARY).then(|| connection(17, "fixture.example")),
+                    |_| None,
+                    |_| None,
+                    |_| false,
+                )
+                .unwrap()
+                .try_into()
+                .unwrap_or_else(|_| panic!("expected one bound {kind} job"));
+            assert!(!bound.enabled(), "{kind}");
+            assert!(bound.action().virtual_terminal.is_none(), "{kind}");
+            assert_eq!(
+                bound.action().virtual_terminal_when_disabled,
+                Some(expected),
+                "{kind}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn java_scheduler_virtual_terminal_omits_unsupported_and_invalid_jobs() -> io::Result<()> {
         let command = "<command>pwd</command>";
         let single = format!("<connectionId>{PRIMARY}</connectionId>");
@@ -2149,13 +2252,6 @@ mod tests {
             (
                 "AI_AGENT",
                 "<aiPrompt>Inspect the fixture</aiPrompt>",
-                single.as_str(),
-                "",
-                Omission::UnsupportedExecutionOptions,
-            ),
-            (
-                "COMMAND",
-                command,
                 single.as_str(),
                 "<useSudo>true</useSudo><sudoStagingEnabled>true</sudoStagingEnabled>",
                 Omission::UnsupportedExecutionOptions,

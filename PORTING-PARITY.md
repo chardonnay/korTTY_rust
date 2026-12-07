@@ -51880,3 +51880,119 @@ exit.
 [Normal profile menu](target/verification/connection-ai-windows-packaged/verified-workflow/normal-profile-menu.png) ·
 [Compact draft](target/verification/connection-ai-windows-packaged/verified-workflow/compact-list-after-toggle.png) ·
 [Native verification record](target/verification/connection-ai-windows-packaged/verified.json)
+
+## December 7 packaged ANSI graphic sets on ARM64
+
+The macOS, Fedora X11, Fedora Wayland and Windows desktop sessions
+ran the portable packages from `9a31026185a6`. The application and fixture
+sources match the PR #59 merge. Each desktop restored all ten ANSI
+profiles with a private local shell and observed the matching `TERM`.
+
+Each desktop matched 300 visible grids and 300 exact cursor replies.
+The batch covers the 95 printable ASCII inputs for each of 20 G0
+designators per profile, 56 locking and single-shift cases, and 44
+supplemental designation and conformance cases. The expected grids
+follow the pinned SithTermFX captures and their documented DEC
+differences. Windows loaded the bundled ConPTY DLL and used the
+bundled OpenConsole on the interactive desktop. The private sessions
+and owned processes were removed after the runs.
+[Native graphic-set verification](target/verification/ansi-charset-desktop-arm64/verified.json) ·
+[Package verification](target/verification/arm64-portable-9a31026/verified.json)
+
+## December 7 native Java recording interchange on ARM64
+
+The Apple Silicon, Windows ARM64 and Fedora X11 portable packages from
+`9a31026185a6` imported a styled GZIP recording from the Java `v2.26.0`
+writer and its plain JSONL equivalent through Video Manager. The six
+imports produced byte-identical native files. A second plain import reported the existing name and preserved
+the original bytes. The viewer displayed the three expected frames
+with direct jumps to seconds two and three. Stop returned to the first
+frame.
+
+The three viewers exported the complete range with terminal colors and
+styles and produced byte-identical Java GZIP files. The tagged Java reader
+verified three frames at 24 × 4, their durations of one, two and one
+seconds, the wide character and combining mark, both foreground colors,
+the background color, bold and underline. All three applications exited
+with code zero. The private stages and the Windows task were removed.
+[Native import, playback and export receipts](target/verification/java-recording-arm64/verified.json) ·
+[Tagged Java readback](target/verification/java-recording-arm64/java-roundtrip.log)
+
+## December 7 dormant Java Scheduler virtual-terminal settings
+
+The tagged Java Scheduler form writes its virtual-terminal checkbox and
+settings for every action. The runner consults the checkbox for shell
+commands and snippet scripts. The tagged JAXB harness switched an
+enabled PTY from Command to AI Agent, AI Swarm, SFTP directory creation
+and a staged SFTP upload. A round trip retained the 132 × 49 grid and
+92-second limit in every case.
+
+Rust now restores those jobs as disabled drafts and retains the grid and
+runtime limit as inactive preferences. The restore regression checks each
+action after binding its reviewed target. The shell-action fixtures
+continue to check the active PTY settings, malformed options and
+disabled terminal preferences.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 43 Scheduler
+and 18 virtual-terminal tests on `dfb03ace2a5c`. Strict Clippy passed
+on all three. The two OpenSSH fixture tests and the separate tagged
+encrypted archive test remained opt-in. The hosts removed their private
+test stages and development outputs.
+[Native results and source digests](target/verification/java-scheduler-dormant-pty/verified.json) ·
+[Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1745) ·
+[Tagged Java command runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L429-L475) ·
+[Java fixture output](target/verification/java-scheduler-dormant-pty/tagged-java.log)
+
+## December 7 Java Scheduler sudo-staging option
+
+The tagged Java form saves the sudo-staging checkbox independently of
+the action. The tagged JAXB harness retained it when switching to nine
+action types. The Java runner checks the option in SFTP upload and
+download, including sync through those two paths.
+
+Rust now evaluates staging on the same transfer paths. A privileged
+command, snippet or file operation still requires its own route and
+sudo review. An ordinary recursive delete still requires exact-path
+confirmation. Restored AI jobs with an explicit sudo request remain
+outside the supported import. The restore suite checks both the saved
+drafts and repeat restore.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 43 Scheduler
+and 18 virtual-terminal tests on `f2cee8d0ffb6`. Strict Clippy passed
+on all three. Apple Silicon and Fedora also ran the two opt-in tests
+against private pinned OpenSSH servers, verifying separate redacted
+output and PTY recordings with journal screenshots. The separate
+tagged encrypted archive test stayed opt-in. The hosts removed the
+private stages, development outputs and owned peers.
+[Native results and source digests](target/verification/java-scheduler-staging-option/verified.json) ·
+[Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1759) ·
+[Tagged Java SFTP runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L485-L526) ·
+[Tagged Java fixtures](target/verification/java-scheduler-staging-option/tagged-java.log)
+
+## December 7 relative paths in Java Scheduler renames
+
+The tagged Java runner passes the source and destination to SFTP, with
+`newName` as a fallback for a missing destination. A pinned OpenSSH
+loopback session confirmed that the server resolves a relative operand
+under the initial SFTP directory. The fixture used a source in a
+different directory, then renamed an entry using two relative operands.
+
+Rust keeps the archived operands as review hints in disabled drafts
+bound to the saved SSH routes. The restore preview identifies the
+drafts. Adoption checks the saved route and host pins and opens the
+native SFTP rename editor. The job requires valid absolute server paths
+before saving the rename and stays disabled after adoption. Existing
+absolute imports follow the native rename path.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 44 Java
+Scheduler tests and six remote-action tests on `592d7d31523b`. The
+restore regression checks the legacy destination, explicit destination
+precedence, two relative operands, invalid absolute paths and exact
+replay. The adoption regression checks host pins, disabled state and
+validation of both absolute paths. The separate signed Java PTY backup
+test remained opt-in. Strict Clippy passed on all three hosts. Each host
+removed its private test stage and development outputs.
+[Native results and source digest](target/verification/java-scheduler-relative-rename/verified.json) ·
+[Loopback SFTP checks](target/verification/java-scheduler-relative-rename/sftp-relative.log) ·
+[Tagged Java runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L543-L554) ·
+[Tagged Java SFTP call](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerRemoteSession.java#L524-L527)
