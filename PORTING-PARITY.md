@@ -51703,3 +51703,22 @@ private profiles and extracted packages were removed after the checks.
 [Apple Silicon compact draft](target/verification/connection-ai-compact-native/pickers-macos/compact-keyboard-draft.png) ·
 [Fedora Wayland compact draft](target/verification/connection-ai-compact-native/wayland/desktop/compact-keyboard-draft.png) ·
 [Picker and restart receipt](target/verification/connection-ai-compact-native/verified-pickers.json)
+
+## December 7 Xterm rectangular attribute edits
+
+Fedora ARM64 XTerm 411 at VT420 conformance returned 25 rendition
+replies for 17 DECCARA and DECRARA cases. The fixture checks rectangular
+and stream extent, setting, reversing and clearing concealment, and
+retaining concealment and double underline during SGR 0. Changing bold
+preserves the foreground palette choice. The renderer still applies the
+configured bold-color preference to that choice.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 verified source
+`4cb3d726a98a`. Each passed 363 terminal and recording tests, strict
+Clippy for those crates, and all 17 native PTY cases with bytewise,
+seven-byte and whole-case parser input. Windows used the bundled ARM64
+ConPTY DLL and OpenConsole. The Apple Silicon application also passed
+`cargo check`. The test stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-attributes.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-attributes/verified.json)

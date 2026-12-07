@@ -11610,6 +11610,16 @@ independently, and DEC soft reset keeps SGR 21 active. Include the native
 rendition and replay cases in signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-double-underline)
 
+#### Xterm rectangular attribute edits
+
+DECCARA and DECRARA change or reverse cell attributes in the area
+selected by DECSACE. The Xterm profile supports concealment and retains
+the existing foreground color when the edit changes bold. SGR 0 and
+SGR 24 in a rectangular edit preserve the independent double underline.
+The 17 cases passed on Apple Silicon, Fedora ARM64 and Windows ARM64.
+Carry the fixture into signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-attribute-edits)
+
 #### ANSI mouse input reports
 
 The pinned Java core recorded 408 mouse input cases per ANSI profile.
