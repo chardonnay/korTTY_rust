@@ -12097,6 +12097,29 @@ separate NIST ECDSA adapters both still need a backend that meets the agreed
 cryptography scope and native interoperability checks.
 [Read-only dependency report](target/verification/three-arm64-integration-20261203/december-3-read-only-cryptography-recheck.json) · [rPGP migration](https://github.com/rpgp/rpgp/pull/573)
 
+The December 7 refresh checked `402df502` and the tracked lockfile at
+SHA-256 `1ce7777e8d6b2fe7765c2919281b5061ee5f5e5c34a752f6467feedef29652b7`.
+PR #54 moved SSH and OpenPGP RSA to 0.10.0, and GitHub reports the RSA
+alert as fixed. For RUSTSEC-2026-0387, the affected registry copy is still
+`crypto-bigint 0.5.5`. The desktop OpenPGP graph reaches it through
+`cx448 0.1.1` and `elliptic-curve 0.13.8`. Sunset's enabled ECDSA
+adapters also use that elliptic-curve generation.
+
+Published rPGP 0.22.0 retains those dependencies and RSA 0.9.10.
+The open RustCrypto migration uses `crypto-bigint 0.7.11`,
+elliptic-curve 0.14 and the prerelease X448 provider. The current
+`cmov` approval covers SSH and OpenPGP RSA. Extending it to the
+affected curves requires a scope decision. Keep the existing RSA
+migration when evaluating an OpenPGP update, and qualify its legacy
+backup and the SSH ECDSA wire fixtures before release.
+[Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) · [rPGP 0.22.0 manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) · [Current dependency evidence](target/verification/openpgp-rsa-baseline-402df50/dependency-assessment.json)
+
+Native ARM64 tests at that revision opened both archived Java/GnuPG RSA
+fixtures and round-tripped a new RSA backup on macOS, Fedora and Windows.
+The OpenPGP test filter passed 36 tests on macOS and 34 each on Fedora and
+Windows. Two opt-in GnuPG tests were ignored on macOS and Fedora.
+[Native RSA backup baseline](target/verification/openpgp-rsa-baseline-402df50/verified.json)
+
 The same lockfile resolves `curve25519-dalek 4.1.3` through `ed25519-dalek`,
 `x25519-dalek` and `pgp`. RUSTSEC-2026-0620 matches the version and requires
 the x86-64 AVX-512 backend. The locked crate compiles that backend only with
