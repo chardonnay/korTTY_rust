@@ -51898,3 +51898,23 @@ bundled OpenConsole on the interactive desktop. The private sessions
 and owned processes were removed after the runs.
 [Native graphic-set verification](target/verification/ansi-charset-desktop-arm64/verified.json) ·
 [Package verification](target/verification/arm64-portable-9a31026/verified.json)
+
+## December 7 native Java recording interchange on ARM64
+
+The Windows ARM64 and Fedora X11 portable packages from `9a31026185a6`
+imported a styled GZIP recording from the Java `v2.26.0` writer and its
+plain JSONL equivalent through Video Manager. The four imports produced
+byte-identical native files. A second plain import reported the existing name and preserved
+the original bytes. The viewer displayed the three expected frames
+with direct jumps to seconds two and three. Stop returned to the first
+frame.
+
+Both viewers exported the complete range with terminal colors and styles
+and produced byte-identical Java GZIP files. The tagged Java reader
+verified three frames at 24 × 4, their durations of one, two and one
+seconds, the wide character and combining mark, both foreground colors,
+the background color, bold and underline. The Windows application in its
+interactive session and the Fedora X11 application both exited with code
+zero. The private stages and the Windows task were removed.
+[Native import, playback and export receipts](target/verification/java-recording-arm64/verified.json) ·
+[Tagged Java readback](target/verification/java-recording-arm64/java-roundtrip.log)
