@@ -51722,3 +51722,23 @@ ConPTY DLL and OpenConsole. The Apple Silicon application also passed
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-attributes.tsv) ·
 [Native verification record](target/verification/xterm-rectangle-attributes/verified.json)
+
+## December 7 Xterm rectangle fill, copy and erase
+
+The Fedora ARM64 XTerm 411 reference captured 39 cases on a 12-by-5
+UTF-8 grid. Per-cell checksums gave the final screen, including Latin-1,
+DEC line drawing and wide characters spanning rectangle boundaries.
+The fixture also contains 51 cursor and rendition replies. One native
+rendition reply encodes the default foreground with the invalid token
+`3-1`. The fixture uses SGR 0 for that default, followed by the captured
+background selector.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 364 terminal
+and recording tests and strict Clippy for those crates on `426bd0850a2d`.
+Native PTY replay compared every cell and reply at three input splits.
+Windows used the bundled ARM64 ConPTY DLL and OpenConsole. The Apple
+Silicon application passed `cargo check`. The private stages and
+development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-cells.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-cells/verified.json)

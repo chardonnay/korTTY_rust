@@ -11620,6 +11620,16 @@ The 17 cases passed on Apple Silicon, Fedora ARM64 and Windows ARM64.
 Carry the fixture into signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-attribute-edits)
 
+#### Xterm rectangle fill, copy and erase
+
+The Xterm profile handles DECFRA, DECCRA, DECERA and DECSERA. Fill
+applies the character set and defaults to a space. Copies can overlap
+and clip at the active origin margins. Ordinary erase clears protected
+cells. Selective erase preserves protected cells and keeps the rendition
+of cleared cells. The 39 screen and reply cases passed on Apple Silicon,
+Fedora ARM64 and Windows ARM64. Include them in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangle-fill-copy-and-erase)
+
 #### ANSI mouse input reports
 
 The pinned Java core recorded 408 mouse input cases per ANSI profile.
