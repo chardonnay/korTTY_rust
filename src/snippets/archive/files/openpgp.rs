@@ -17,9 +17,11 @@ use pgp::packet::{
     Packet, PacketParser, PacketTrait, PublicKey, PublicSubkey, Signature, SignatureType,
     SubpacketData,
 };
-use pgp::types::{EncryptionKey, KeyDetails, KeyVersion, PublicParams, SignedUser, Tag};
+use pgp::ser::Serialize as _;
+use pgp::types::{
+    EncryptionKey, KeyDetails, KeyVersion, PublicParams, RsaPublicParams, SignedUser, Tag,
+};
 use rand::{SeedableRng, rngs::StdRng};
-use rsa::traits::PublicKeyParts as _;
 use zeroize::Zeroizing;
 
 use super::{absolute, invalid, profile};
@@ -598,7 +600,7 @@ fn usable_signature(signature: &Signature, key: &impl KeyDetails, now: u64) -> b
 
 fn strong_primary(key: &PublicKey) -> bool {
     match key.public_params() {
-        PublicParams::RSA(params) => params.key.n().bits() >= 3072,
+        PublicParams::RSA(params) => strong_rsa_modulus(params),
         PublicParams::ECDSA(params) => strong_curve(params.curve()),
         PublicParams::Ed25519(_) | PublicParams::Ed448(_) => true,
         PublicParams::EdDSALegacy(params) => params.curve() == ECCCurve::Ed25519Legacy,
@@ -609,7 +611,7 @@ fn strong_primary(key: &PublicKey) -> bool {
 fn strong_encryption_key(key: &impl KeyDetails) -> bool {
     match (key.algorithm(), key.public_params()) {
         (PublicKeyAlgorithm::RSA | PublicKeyAlgorithm::RSAEncrypt, PublicParams::RSA(params)) => {
-            params.key.n().bits() >= 3072
+            strong_rsa_modulus(params)
         }
         (PublicKeyAlgorithm::ECDH, PublicParams::ECDH(params)) => {
             params.curve() == ECCCurve::Curve25519Legacy || strong_curve(params.curve())
@@ -617,6 +619,31 @@ fn strong_encryption_key(key: &impl KeyDetails) -> bool {
         (PublicKeyAlgorithm::X25519, PublicParams::X25519(_))
         | (PublicKeyAlgorithm::X448, PublicParams::X448(_)) => true,
         _ => false,
+    }
+}
+
+fn strong_rsa_modulus(params: &RsaPublicParams) -> bool {
+    // The first MPI in OpenPGP RSA public parameters is the modulus.
+    params
+        .to_bytes()
+        .ok()
+        .and_then(|encoded| encoded.first_chunk::<2>().copied())
+        .is_some_and(|bits| u16::from_be_bytes(bits) >= 3072)
+}
+
+#[cfg(test)]
+#[test]
+fn openpgp_rsa_minimum_uses_bits_instead_of_rounded_bytes() {
+    for (bits, high_byte, strong) in [(3071u16, 0x40, false), (3072, 0x80, true)] {
+        let mut encoded = bits.to_be_bytes().to_vec();
+        let mut modulus = [0; 384];
+        modulus[0] = high_byte;
+        modulus[383] = 1;
+        encoded.extend(modulus);
+        // RSA public exponent 65537, encoded as a 17-bit MPI.
+        encoded.extend([0, 17, 1, 0, 1]);
+        let params = RsaPublicParams::try_from_reader(encoded.as_slice()).unwrap();
+        assert_eq!(strong_rsa_modulus(&params), strong, "{bits} bits");
     }
 }
 

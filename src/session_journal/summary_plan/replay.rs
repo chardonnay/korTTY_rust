@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use pgp::crypto::hash::HashAlgorithm;
-use rsa::signature::digest::DynDigest;
+use sha2::digest::DynDigest;
 
 use super::super::CapturePage;
 use super::super::summary_job::{MAX_PAGES, capture_has_gap, check_active};

@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use pgp::crypto::hash::HashAlgorithm;
-use rsa::signature::digest::DynDigest;
 use serde::{Deserialize, Serialize};
+use sha2::digest::DynDigest;
 use zeroize::Zeroizing;
 
 use crate::ai_manager::JavaProfileSource;

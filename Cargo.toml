@@ -52,7 +52,6 @@ rand = { version = "0.8.8", default-features = false, features = ["std_rng"] }
 regex = "1"
 resvg = { version = "0.49", default-features = false }
 roxmltree = "0.21.2"
-rsa = { version = "0.10.0", default-features = false }
 ruzstd = "=0.9.1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

@@ -577,7 +577,7 @@ impl Node {
 
 struct DigestCopy<'a, C, W> {
     stopped: &'a C,
-    digest: &'a mut dyn rsa::signature::digest::DynDigest,
+    digest: &'a mut dyn sha2::digest::DynDigest,
     output: W,
 }
 
