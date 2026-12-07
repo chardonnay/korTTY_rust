@@ -302,11 +302,11 @@ impl Application {
                 if let State::Locked(gate) = &self.0
                     && gate.prompt.is_animating()
                 {
-                    let id = gate.window;
                     Subscription::batch([
                         events,
                         window::frames()
-                            .map(move |now| Message::Vault(id, VaultMessage::LoginFrame(now))),
+                            .with(gate.window)
+                            .map(|(id, now)| Message::Vault(id, VaultMessage::LoginFrame(now))),
                     ])
                 } else {
                     events
