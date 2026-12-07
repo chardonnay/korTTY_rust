@@ -1,19 +1,80 @@
 # Remaining Java-to-Rust porting plan
 
-Reviewed on 2026-12-05 against the PR #49 merge `51a648cd6a84` on
-`main`, the native workspace checks on the identical tree `e04584d16cab`,
-the local ARM64 release builds from tree `26ee1274b75d`, and the native
-test and installer records for integration tree `d73a5aab82b6`. The Security
-manual links also have native package verification from `229d1cdb8015`
-on Fedora and Windows. This plan tracks ARM64 candidate acceptance
-separately from the broader release matrix.
-The agreed scope is in
-[HANDOFF.md](HANDOFF.md). The [parity record](PORTING-PARITY.md) identifies the
-revisions, environments and results of completed checks. Raw logs and images
-under `target/verification/` are local to the producing checkout. Older artifact
-paths shown as code identify files to retrieve onto this desktop when needed.
+<a id="current-result-and-actionable-backlog"></a>
 
-## Current result and actionable backlog
+## First ARM64 release
+
+Scope revised on 2026-12-07. The first release covers the desktop path from
+launch through a local or SSH session and a basic file transfer. Give the
+visible workflows below priority. Schedule backend work when a workflow,
+user data, or the security or installation of the shipped app depends on it.
+The [handoff](HANDOFF.md) describes the scope of the full port.
+
+### Next milestones in priority order
+
+| Order | Work for the first release | Ready when |
+| --- | --- | --- |
+| 1 | **Startup login.** Port the Java master-password dialog and its full-window animation. | The packaged app passes the [visual and functional login checks](#startup-master-password-dialog) on every release desktop. |
+| 2 | **Main window and terminal.** Match the Java menus, toolbar and core Settings. Open a local shell, type, select and copy text, resize the terminal, switch tabs and splits, and reopen the saved workspace. | The layouts and focus match the Java reference. The shell keeps running when switching panes. Saved settings survive restart and Cancel discards edits. |
+| 3 | **Connections and file transfers.** Create and edit a saved SSH connection in the Connection Manager and open it from Quick Connect. Review the host key, authenticate, reconnect, then browse, upload and download a file in SFTP. | Each action works from the GUI with a disposable profile. Rejecting a host key keeps the connection closed. The downloaded file matches the original. |
+| 4 | **Release candidate.** Freeze one commit and exercise the workflows above in locally built packages on Apple Silicon, Windows ARM64 and Fedora ARM64. | Close the independent SSH review and the open cryptography finding. Record native test results, package signatures, install, upgrade, profile retention, removal and the required desktop performance results before publication. [Release qualification](#order-for-reaching-arm64-release-acceptance) |
+
+### Startup master-password dialog
+
+**Open.** Java v2.26.0 shows the normal login for an existing vault in a
+1080 × 560 logical-pixel window. Rust currently opens a 510 × 285 window
+with a column of controls. Its password checks already distinguish a successful
+unlock, a retry and cancellation. Use the full-window layout whenever the
+first release prompts for an existing vault at startup. [Java login scene](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L848-L935) · [Rust startup window](src/startup.rs) · [Rust password form](src/vault_window/startup.rs)
+
+- Bundle the original `kortty_logo_ai_pingpong.mp4` animation with the app.
+  Start it automatically, muted and looping, behind the entire login form.
+  Preserve its aspect ratio, scale it to reach all four edges of the client
+  area and crop the overflow. Stop playback when the window closes.
+  [Java video asset](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/resources/icon/kortty_logo_ai_pingpong.mp4) · [Java playback and fallback](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L1166-L1245)
+- Put the translucent password card on the left, vertically centered, with
+  the version in the upper left and the animated logo visible on the right.
+  At the reference size the card is at most 360 logical pixels wide with a
+  56-pixel left inset. Match the Java heading, masked field, inline error
+  and Login and Cancel buttons. Keep the form legible and usable on a
+  smaller desktop or at higher display scaling.
+- Start the installed app with a disposable existing vault and required login.
+  Check keyboard focus, Enter to submit, a wrong password followed by a
+  successful retry, and Escape or window close to cancel startup. The workspace
+  opens only after successful authentication. Also exercise first-run vault
+  creation with confirmation, managed password requirements and remembered
+  unlock through their existing paths. Java gives first-run setup its own
+  layout. [Java login and retry](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L389-L419) · [Vault startup checks](#windows-arm64-vault-and-ssh-reconnect)
+- Compare Java and the packaged Rust app side by side at the same theme,
+  window size and display scale on macOS, Windows ARM64, Fedora Wayland and
+  Fedora X11. Record the build and scale, paired screenshots for placement,
+  and a short capture or timed frames spanning a loop for motion and cropping.
+  Trigger a playback error and check that the static logo and controls work.
+  Acceptance of a healthy package requires the moving video on each desktop.
+
+### After the first release
+
+Queue additional GUI work ahead of optional internals, starting with the
+remaining Settings, tool dialogs and alternate login designs. Later work
+includes advanced AI Manager and agent workflows, configured web and Qdrant
+providers, Scheduler automation and privileged transfers, specialist terminal
+emulation cases, recording and export enhancements, and additional processor
+architectures and package formats. Existing regression tests still run.
+Use the [full-port milestones](#full-port-milestones) to pick up these items
+after the first release. A defect that breaks a first-release workflow belongs
+with that workflow.
+
+## Verification history and full-port backlog
+
+The latest recorded native package preflight used source `cf293e56bbb7`.
+The packages subsequently passed the ANSI alternate-page checks on the same
+four desktops. These runs establish the terminal baseline. The animated login
+still needs its own packaged desktop evidence.
+[Package preflight](PORTING-PARITY.md#december-7-post-merge-arm64-package-preflight) · [ANSI desktop results](PORTING-PARITY.md#december-7-packaged-ansi-alternate-page-and-cursor-parity)
+
+The [parity record](PORTING-PARITY.md) identifies the revisions, environments
+and results of earlier checks. Raw logs and images under `target/verification/`
+are local to the producing checkout.
 
 **GitHub marked CodeQL alert #187 fixed on `main` at `cf3302d9c959`.
 Release qualification is still open on all three ARM64 platforms.** PR #47
@@ -337,13 +398,16 @@ final signed candidate.
 
 ### ARM64 completion checklist
 
+This checklist covers the full ARM64 port. The [first release](#first-arm64-release)
+has a smaller set of desktop workflows.
+
 | Work to close | Remaining action and exit evidence |
 | --- | --- |
 | **1. Finish workflow and terminal parity** | Complete dialog layout, focus and drafts, notifications and the remaining SithTermFX key, reply, character-set, mode and resize cases. Exercise protected SFTP and imported Java Scheduler combinations. Verify AI and web consent and cancellation and configured Qdrant recovery. Carry the [15 native outline fixtures](#native-outline-jumps-after-edits), [analysis source links](#source-links-in-current-and-outdated-analyses), [imported analysis restart](#native-review-of-imported-java-analysis) and [mixed terminal and Editor restart](PORTING-PARITY.md#december-5-mixed-terminal-and-editor-session-restore-on-arm64) into signed candidate acceptance. [Platform acceptance](#remaining-arm64-acceptance-by-platform) · [Native gates V1–V5](#native-acceptance-and-release-gates) |
 | **In parallel, prepare the release prerequisites** | Qualify the OpenPGP and `crypto-bigint` fixes and obtain independent SSH review. Arrange signing on each platform, notarization and a 5K display on macOS, access to the configured services, and publication of a compatible signed Windows ARM64 runtime. [Release prerequisites](#arm64-release-prerequisites) |
 | **2. Qualify one fixed commit** | Run formatting, strict workspace Clippy, workspace and documentation suites, and both live SSH reconnect cases on the three local ARM64 hosts. Build the release application once per platform. Record desktop regressions, signed package hashes, install, upgrade, removal, profile preservation, installed SSH isolation and same-host Java/Rust performance. [Execution order](#order-for-reaching-arm64-release-acceptance) · [Native gates V6–V7](#native-acceptance-and-release-gates) |
 
-The [remaining milestones](#next-milestones-in-priority-order) also cover
+The [full-port milestones](#full-port-milestones) also cover
 the policy, update, help and distribution checks for these targets.
 
 The terminal Alt escape mode has desktop evidence on all three hosts.
@@ -429,6 +493,10 @@ fixing any gaps it exposes.
 [Detailed native gates](#native-acceptance-and-release-gates) · [Dialog inventory](#gui-dialog-design-parity) · [Qdrant and restart](#arm64-qdrant-index-recovery) · [Windows banner lifecycle](PORTING-PARITY.md#december-3-windows-arm64-coding-agent-banner-activation) · [Windows runtime evidence](PORTING-PARITY.md#windows-arm64-runtime-repair)
 
 ### Changes required for the ARM64 candidate
+
+Use the [first-release workflows](#next-milestones-in-priority-order) to select
+the applicable cases from this inventory. Keep specialist cases with their
+full-port milestones.
 
 - **Carry the verified Fedora Wayland SFTP fix into the signed candidate.**
   The integrated package includes the fix. Repeat both window modes and
@@ -528,6 +596,11 @@ candidate.
 [Previous desktop follow-up](PORTING-PARITY.md#december-4-desktop-follow-up-on-the-verified-arm64-packages) · [Integrated ConPTY receipt](target/verification/arm64-integrated-candidate-20261205/windows-conpty/verified.json) · [Integrated SSH receipt](target/verification/arm64-integrated-candidate-20261205/windows-conpty-ssh/verified.json)
 
 ### ARM64 release prerequisites
+
+For the first public release, arrange the independent SSH review, resolve
+the remaining curve dependency finding and qualify signing, installation and
+desktop performance for the packages being shipped. Configured services and
+the published Windows AI runtime belong to the later AI milestone.
 
 | Work | What closes it |
 | --- | --- |
@@ -659,20 +732,18 @@ these focused cases into candidate acceptance.
 
 ### Order for reaching ARM64 release acceptance
 
-1. Group the open dialog, Java Scheduler, protected SFTP and terminal
-   checks by desktop. Use the verified integrated packages as each
-   native archive becomes available. Run routine Fedora compositor checks
+1. Work through the [first-release GUI milestones](#next-milestones-in-priority-order),
+   starting with the master-password window. Run routine Fedora compositor checks
    with the compiler idle and keep the Wayland contention test separate.
    Fix reproducible gaps by subsystem. Group changes before rebuilding
    on affected hosts, then reuse one build per host for the related
    cases. Use the existing package for unaffected runtime paths. Record
    the source revision, platform, setup and result for each check.
-   [AI Manager cases](#remaining-ai-manager-native-cases) · [File operations](#file-operation-contracts-to-preserve) · [Native gates V1–V5](#native-acceptance-and-release-gates)
-2. In parallel, qualify fixes for the affected `crypto-bigint` and
-   OpenPGP RSA dependency paths and arrange the independent SSH review.
-   Prepare the [external release prerequisites](#arm64-release-prerequisites)
-   and run configured service checks as access becomes available.
-3. Freeze one candidate commit after the required fixes. Build and verify
+   [Dialog comparison](#gui-dialog-design-parity) · [File operations](#file-operation-contracts-to-preserve)
+2. In parallel, qualify the remaining `crypto-bigint` curve path, arrange
+   the independent SSH review and prepare the signing and native package
+   checks. [Release prerequisites](#arm64-release-prerequisites)
+3. Freeze one candidate commit after the core GUI fixes. Build and verify
    locally on the three ARM64 hosts in parallel. Reuse the native workspace
    test executable for both opt-in live SSH reconnect cases. Build the
    release application once per host and reuse it across the candidate
@@ -838,7 +909,11 @@ acceptance.
 [Native desktop evidence](PORTING-PARITY.md#december-5-native-terminal-clipboard-consent)
 [Paste, Strict and managed policy receipts](target/verification/arm64-shell-status-candidate-20261205/clipboard-final/verified.json)
 
-### Next milestones in priority order
+### Full-port milestones
+
+These are the remaining milestones for full Java parity. Use the [first-release
+order](#next-milestones-in-priority-order) when selecting work for the initial
+ARM64 packages.
 
 | Work to close | Next action | Completion evidence |
 | --- | --- | --- |
@@ -942,19 +1017,16 @@ workspace compilation one after the other while the other ARM64 hosts
 continue in parallel. Reuse the emitted binaries for the related tests.
 [Fedora compiler contention sample](target/verification/arm64-integrated-candidate-20261205/fedora-compile-contention.json)
 
-**Start external work in parallel.** Refresh the remaining `crypto-bigint`
-finding and arrange independent SSH review. Establish access
-to the configured providers, native Intel macOS and Windows x64 desktops,
-Linux x86-64 package testing, Developer ID signing and notarization, and
-a 5,120 × 2,880 Mac display. Record the owner and missing prerequisite for
-each outstanding gate and continue the ready workflows while access is pending.
+Arrange the remaining `crypto-bigint` qualification, independent SSH review,
+publisher signing, macOS notarization and the 5,120 × 2,880 Mac display alongside
+the GUI work. Track configured provider access and Intel macOS, Windows x64
+and Linux x86-64 qualification with the later milestones.
 [Security and release gates](#native-acceptance-and-release-gates) · [Mac benchmark prerequisites](#november-30-apple-silicon-release-preflight)
 
-**Optional scope decision.** The owner can settle full Monaco features,
-third-party terminal effects and optional telemetry together. The proposed
-first release keeps the agreed native editor navigation and the eleven
-built-in effects. Moving any additional item to a later release requires an
-explicit product decision. [Recorded scope](#scope-and-recorded-decisions)
+The first release retains the existing native editor navigation and the eleven
+built-in terminal effects. Further editor parity, third-party terminal effects
+and optional telemetry belong to the later scope discussion.
+[Recorded scope](#scope-and-recorded-decisions)
 
 ### Verification history by revision
 
@@ -1114,7 +1186,7 @@ notification service and recorded the delivery in the journal.
 
 ### Remaining implementation and focused acceptance
 
-These source comparisons supply cases for the [active milestones](#next-milestones-in-priority-order).
+These source comparisons supply cases for the [full-port milestones](#full-port-milestones).
 
 | Area | What the source comparison establishes | Next deliverable |
 | --- | --- | --- |
@@ -4641,10 +4713,9 @@ traces step copying and both search matchers.
 
 ### GUI dialog design parity
 
-**Open, highest UI priority. Every Rust GUI dialog with a Java counterpart
-must match the design of that dialog in Java v2.26.0.** The current Rust
-dialogs have been reported as difficult to scan. Use the tagged Java dialog
-as the reference for these corrections.
+Compare each dialog with its Java v2.26.0 counterpart as its workflow enters
+scope. The [startup master-password dialog](#startup-master-password-dialog)
+has first priority.
 
 - **Structure.** Match the navigation, tab and section order, field groups,
   and the sequence of labels and controls. Keep related settings together
@@ -4656,14 +4727,12 @@ as the reference for these corrections.
 - **Resizing.** Compare the initial window size, which regions grow or scroll,
   and where the action buttons sit. At small window sizes and higher display
   scaling, labels and fields must remain readable and all actions reachable.
-- **Verification.** Inventory the dialogs from their normal menu entries.
-  Start with Settings, Connection Manager and its connection editor, AI
-  Manager and the Agent Design chooser. Include Scheduler, SFTP and the
-  remaining dialogs. For each, compare Java and Rust screenshots side by
-  side on the same platform, with the same state, language, theme, window
-  size and display scale. Record those conditions, correct visible
-  differences, and verify the revised
-  layout on the native desktops covered by V2. For a Rust-only dialog,
+- **Verification.** Open the startup dialog by launching the app and each
+  other dialog from its normal entry point. Follow the first-release order
+  for the core dialogs. Compare Java and Rust screenshots side by side on
+  the same platform, with the same state, language, theme, window size and
+  display scale. Record those conditions, correct visible differences and
+  verify the revised layout on the native desktops covered by V2. For a Rust-only dialog,
   follow the grouping and action placement of the closest Java workflow.
 
 The [tagged Java dialog sources](https://github.com/chardonnay/korTTY/tree/v2.26.0/src/main/java/de/kortty/ui)
@@ -6985,7 +7054,8 @@ not been identified.
 ## Implementation order
 
 Use the [next milestones in priority order](#next-milestones-in-priority-order)
-to select work. The notes below give the detailed cases for those milestones.
+to select first-release work. The detailed cases below also cover the
+[later milestones](#full-port-milestones).
 
 For the Security, connection and Scheduler walkthrough, use disposable
 credentials. Cover a fresh sandboxed local launch, unavailable-backend
@@ -10634,6 +10704,10 @@ at `e3c1760`. See [local verification](README.md#verification) and
 Publisher packages and clean-system acceptance remain in V7.
 
 ## Native acceptance and release gates
+
+Use the [first-release checklist](#next-milestones-in-priority-order) to select
+the workflows for the initial ARM64 packages. The V1–V7 table also tracks
+acceptance of the full port across additional features and architectures.
 
 Existing results close only their recorded build/platform/conditions.
 Cross-compilation, loopback fixtures and emulation must be labelled as such.
