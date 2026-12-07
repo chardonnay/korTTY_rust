@@ -4600,7 +4600,7 @@ records the broader comparison with the tagged Java release.
 | Area | Verified | Remaining acceptance |
 | --- | --- | --- |
 | D4 · SFTP executable settings | Both searchable fields and their owned file choosers passed Save, Cancel, restart and keyboard Browse on macOS and Windows ARM64. This Mac verified an external edit returned to its original SFTP path, a reviewed rsync transfer, and fresh review after either program changed. [Java Settings](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L2464-L2540) · [Rust Settings](src/workspace/settings_window/sftp_settings.rs) · [Live transfers](PORTING-PARITY.md#november-24-native-macos-sftp-executable-live-use-acceptance) | This milestone is complete for its recorded desktop and live-transfer cases. |
-| D4 · Settings search | The November 26 fixture declared 116 targets and offered 114. Of these, 104 transferred focus. Ten had explicit conditional or read-only dispositions. Native checks include first visits, switches, selectors, sliders, footer actions, Agent Design preview and Theme entry. Fedora X11, native GNOME Wayland and Windows ARM64 verified search, keyboard activation, Cancel, Save and restart for imported Java session preferences at normal and compact sizes. [Inventory and ten exceptions](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) · [Preview and Theme](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) · [Imported session preferences](PORTING-PARITY.md#december-7-imported-java-session-preferences-on-arm64) | Exercise session-content restoration, extend the imported preference checks to macOS, and cover the remaining conditional pages and nested dialogs. Check focus, the visible control and Save/Cancel at normal and compact sizes. |
+| D4 · Settings search | The November 26 fixture declared 116 targets and offered 114. Of these, 104 transferred focus. Ten had explicit conditional or read-only dispositions. Native checks include first visits, switches, selectors, sliders, footer actions, Agent Design preview and Theme entry. Apple Silicon, Fedora X11, native GNOME Wayland and Windows ARM64 verified search, keyboard activation, Cancel, Save and restart for imported Java session preferences at normal and compact sizes. [Inventory and ten exceptions](PORTING-PARITY.md#november-26-conditional-settings-controls-and-action-anchors) · [Preview and Theme](PORTING-PARITY.md#november-26-settings-preview-focus-and-theme-form-entry) · [Imported session preferences](PORTING-PARITY.md#december-7-imported-java-session-preferences-on-arm64) | Carry the recorded encrypted session-content restoration cases into the release candidate and cover the remaining conditional pages and nested dialogs. Check focus, the visible control and Save/Cancel at normal and compact sizes. |
 | B4 · AI Manager search | The November 27 inventory exercised 351 search keys in 47 states. It observed 225 offered targets and 158 focused targets. Every offered row rendered, and every focused control was visible. [Recorded inventory](PORTING-PARITY.md#november-27-knowledge-store-and-source-table-keyboard-navigation) | Extend native first-visit, selection retention and keyboard activation checks to the remaining configured-provider and runtime states. [AI Manager workflows](#remaining-ai-manager-native-cases) |
 
 The [November 23 review](PORTING-PARITY.md#november-23-dialog-parity-review)
@@ -11257,6 +11257,40 @@ and cursor reports across all ten ANSI profiles. All 315 terminal tests
 passed on each local ARM64 host. Carry the replay into native terminal
 acceptance for the signed candidate.
 [Correction and native checks](PORTING-PARITY.md#december-5-ansi-tab-stop-clearing)
+
+#### VT520 default tab stops
+
+`DECST8C` replaces cleared and custom tab stops with stops at columns 9,
+17, 25 and every eighth column thereafter. The command keeps the
+cursor in place and applies at VT520 conformance. The native reference
+captures cover VT520 and VT420, also used to check the Rust Xterm
+profile. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed
+345 terminal tests and all 99 captured PTY replays. Carry the fixture
+into the signed-candidate terminal checks.
+[Reference and native verification](PORTING-PARITY.md#december-7-vt520-default-tab-stops)
+
+#### ANSI tab stop state
+
+Applications can read the current tab stops with `CSI 2 $ w` and
+restore the reported table with `DCS 2 $ t … ST` on Xterm and at DEC
+conformance level 3 or higher. The replay covers custom and empty
+tables, tab movement, cancelled restores and older conformance levels.
+The full-width test verifies the 1,024-column table using UTF-8 C1
+controls. Apple Silicon, Fedora ARM64 and Windows ARM64 each passed
+347 terminal tests and all 120 native PTY replays. Include the
+fixture in the signed-candidate terminal checks.
+[Reference and native verification](PORTING-PARITY.md#december-7-ansi-tab-stop-state-report-and-restore)
+
+#### ANSI cursor presentation state
+
+`CSI 1 $ w` reports the cursor position, rendition, protection,
+origin mode, pending wrap, shifts and character sets. Applications
+restore the reported state with `DCS 1 $ t … ST` on Xterm and at DEC
+conformance level 3 or higher. Apple Silicon, Fedora ARM64 and
+Windows ARM64 each passed 349 terminal tests and all 111 native
+PTY replays. Include the fixture in the signed-candidate terminal
+checks.
+[Reference and native verification](PORTING-PARITY.md#december-7-ansi-cursor-presentation-state)
 
 #### ANSI tab stops at the right margin after resize
 

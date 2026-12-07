@@ -1,8 +1,11 @@
 use vte::Parser;
 
-use crate::{MAX_OSC_BYTES, Model, kitty::MAX_APC_BODY, osc52};
+use crate::{MAX_COLUMNS, MAX_OSC_BYTES, Model, kitty::MAX_APC_BODY, osc52};
 
 const MAX_DCS_BYTES: usize = 64;
+pub(crate) const TAB_STOP_RESTORE_PREFIX: &[u8] = b"2$t";
+const MAX_TAB_STOP_DCS_BYTES: usize =
+    TAB_STOP_RESTORE_PREFIX.len() + MAX_COLUMNS as usize * b"1024/".len();
 
 #[derive(Clone, Copy)]
 enum StringKind {
@@ -13,9 +16,10 @@ enum StringKind {
 }
 
 impl StringKind {
-    fn limit(self) -> usize {
+    fn limit(self, body: &[u8]) -> usize {
         match self {
             Self::Osc => MAX_OSC_BYTES,
+            Self::Dcs if body.starts_with(TAB_STOP_RESTORE_PREFIX) => MAX_TAB_STOP_DCS_BYTES,
             Self::Dcs => MAX_DCS_BYTES,
             Self::Apc => MAX_APC_BODY,
             Self::Opaque => 0,
@@ -240,7 +244,7 @@ impl ControlStrings {
             let limit = if clipboard {
                 osc52::MAX_BODY_BYTES
             } else {
-                kind.limit()
+                kind.limit(&self.body)
             };
             let whitespace = clipboard && osc52::is_blank(byte);
             let title = osc && matches!(self.body.as_slice(), [b'0' | b'1' | b'2', b';', ..]);

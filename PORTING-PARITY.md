@@ -51464,3 +51464,97 @@ scenarios exited through their application windows with code zero.
 The test controllers stopped their capture processes and removed the
 private stages. Restoring session content remains a separate case.
 [Desktop and cleanup receipts](target/verification/arm64-main-227a5f0433/restore-settings-verified.json)
+
+Apple Silicon repeated the workflow from merged `main` at
+`73e89833c1c9`. The diff from the guest revision contains only the
+porting documents. The normal Settings capture measured 1,000 × 782.
+The compact Primer Light dialog measured 620 × 482 at 125% UI scaling.
+In both modes, the encrypted-output field displayed 1,400 lines after
+keyboard adoption, Cancel preserved the preference bytes and startup
+mode, and Save persisted the new values through an application restart.
+All four application processes exited with code zero. The same source
+passed all 160 Settings tests and the Java display-preference archive
+restore fixture.
+[Apple Silicon desktop and Rust test receipts](target/verification/macos-main-73e8983-restore-settings/verified.json)
+
+## December 7 VT520 default tab stops
+
+The VT520 profile now accepts `DECST8C` at native conformance. It replaces
+custom stops with the default eight-column pattern starting at column
+9. TAB, HTS and TBC continue to use the current grid and stops. A
+shrink-and-grow regression confirms that the reset also clears a
+custom stop at the first hidden column.
+
+The baseline replay stayed at column 26 after restoring an empty
+tab-stop table. Native Fedora ARM64 XTerm 411 at VT520 conformance
+reported columns 9, 17, 25 and 26. The captured streams also verify
+VT420 behavior, alternate-page handling and settings at VT100
+conformance. The separate VT520 check follows DEC's rule for selecting
+its native level with DECSCL parameters 62 through 65.
+[VT520 tab-stop command](https://vt100.net/dec/ek-vt520-rm.pdf#page=303) ·
+[VT520 conformance selection](https://vt100.net/dec/ek-vt520-rm.pdf#page=276)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 345
+terminal tests and strict terminal Clippy. The production PTY library
+forwarded 33 captured streams per host and the Rust terminal matched
+all 156 cursor replies at each of three input splits. The macOS and
+Fedora streams matched all 1,771 input bytes exactly. The Windows
+stream used the checksum-verified bundled ConPTY and included its
+expected announcements after RIS. The private stages were removed.
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/decst8c-tab-stops.tsv) ·
+[Verification record](target/verification/decst8c-tab-stops/verified.json)
+
+## December 7 ANSI tab stop state report and restore
+
+The terminal can save and restore the visible tab-stop table through
+DECRQPSR, DECTABSR and DECRSPS on Xterm and at DEC conformance level 3
+or higher. The report lists visible stops in column order. Restore
+replaces the preceding table and preserves the cursor position. The
+captures cover empty tables, duplicate columns, invalid fields,
+cancelled restores and state shared with the alternate page.
+[Tab stop report](https://vt100.net/dec/ek-vt520-rm.pdf#page=311) ·
+[Restore presentation state](https://vt100.net/dec/ek-vt520-rm.pdf#page=270)
+
+Fedora ARM64 XTerm 411 returned identical captures in VT320, VT420
+and VT520 mode. The VT220 configuration retained its earlier
+conformance behavior. The Rust baseline produced no report for
+the default VT320 tab stops. The corrected replay also round trips
+all stops across a 1,024-column grid in UTF-8 C1 mode. Strict escape
+filtering suppresses the report and restore. The test verifies an
+oversized restore leaves the table intact.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 347
+terminal tests, strict terminal Clippy and 120 production PTY
+replays. Each input split matched 138 reference replies. The Unix
+PTYs forwarded all 1,828 fixture bytes exactly. The Windows probe
+used the checksum-verified bundled ConPTY and matched the stream
+with its reset announcements. The private stages were removed.
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/dec-tab-state.tsv) ·
+[Verification record](target/verification/dec-tab-state/verified.json)
+
+## December 7 ANSI cursor presentation state
+
+DECCIR reports the cursor position, rendition, character protection,
+origin mode, pending wrap and the active character sets. The paired
+DECRSPS command restores these fields. The native reference captures
+cover single and locking shifts, pending wrap, the alternate page
+and cancelled or partial restores. The VT320, VT420 and VT520 XTerm 411
+captures matched byte for byte with the G0–G3 sets initialized to ASCII.
+The VT220 captures cover the earlier conformance behavior.
+[Cursor information report](https://vt100.net/mirror/mds-199909/cd3/term/vt510rmb.pdf#page=150) ·
+[Restore presentation state](https://vt100.net/dec/ek-vt520-rm.pdf#page=270)
+
+The separate DEC regression restores a 96-character Latin-1 set,
+renders its multiplication sign and verifies concealment and selective
+erase protection. It also checks the default supplemental sets and the
+UTF-8 C1 form. Strict filtering suppresses cursor state reporting and
+restoring.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 349
+terminal tests, strict terminal Clippy and 111 production PTY
+replays. Every input split matched 26 reference replies. The Unix
+PTYs preserved all 1,652 input bytes. Windows matched the same
+streams with the reset announcements from bundled ConPTY. The
+private stages were removed.
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/dec-cursor-state.tsv) ·
+[Verification record](target/verification/dec-cursor-state/verified.json)
