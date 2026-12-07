@@ -51639,8 +51639,18 @@ rectangles with mixed underline styles.
 
 The live terminal and native recording renderer draw two separated
 rules. Native recordings preserve the new style with a spare bit in
-the cell width byte. Existing recordings and recordings without double
-underlining keep their encoding. Java export uses its available
-single-underline attribute for both styles.
+the cell width byte. Replay accepts earlier recordings. Playing a frame
+with the new bit requires a decoder that recognizes it. Java export
+uses its single-underline attribute for both styles.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-double-underline.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 354 terminal
+tests, seven recording tests, and strict Clippy for both crates on
+`9dc9f25dcdb8`. The production PTY replays matched 33 reference replies
+per input split, using bundled ConPTY on Windows. The native application
+test confirmed one line for SGR 4 and two separated lines for SGR 21 in
+both the live terminal renderer and the recording PNG. The Java export
+round-trip regression passed on each host. The private stages and
+development outputs were removed after source verification.
+[Native verification record](target/verification/xterm-double-underline/verified.json)
