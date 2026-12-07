@@ -51589,3 +51589,13 @@ seven-byte blocks and byte by byte. The other Rust ANSI profiles keep
 their earlier handling of these Xterm extensions.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-stack.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 351
+terminal tests and strict terminal Clippy on `9a6e6ee7cc4b`. The production
+PTY replays matched 37 reference replies at each input split. Apple
+Silicon and Fedora forwarded all 1,268 fixture bytes exactly. Windows
+used the verified bundled ConPTY and matched those bytes plus the
+expected reset announcements. All three hosts verified the same 3,220
+source inputs before and after the checks and removed their development
+outputs and private stages.
+[Native verification record](target/verification/xterm-sgr-stack/verified.json)
