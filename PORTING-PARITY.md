@@ -51615,3 +51615,14 @@ request. Strict escape filtering and other Rust ANSI profiles keep it
 silent.
 [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
 [Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-report.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 353
+terminal tests and strict terminal Clippy on `37b24f59ae71`. The
+production PTY replays matched 41 reference replies at each of three
+input splits. The Unix PTYs preserved all 9,417 fixture bytes. The
+verified bundled Windows ConPTY forwarded those bytes with its expected
+reset announcements. Apple Silicon also passed all seven recording
+tests and checked the application with Cargo. All three native hosts
+verified the source manifest after testing and removed their private
+stages and development artifacts.
+[Native verification record](target/verification/xterm-sgr-report/verified.json)
