@@ -11562,6 +11562,17 @@ Silicon, each of Fedora X11, Wayland and Xwayland, and Windows ARM64 with
 bundled ConPTY. Carry the replay into signed-candidate acceptance.
 [Reference replay and native verification](PORTING-PARITY.md#december-7-ansi-display-alignment-and-column-mode)
 
+#### ANSI alternate pages and saved cursor
+
+The `cf293e56bbb7` packages matched SithTermFX v1.2.7 on all ten
+ANSI profiles. The native replay checks page entry, repeated selectors,
+primary history restoration and the empty alternate page on re-entry.
+The cursor cases cover pending wrap, mixed selectors and the shared
+saved cursor. Each desktop matched 120 grids, 120 active-page states,
+100 recent-output checkpoints and 230 cursor replies. Repeat the
+matrix on the signed candidate.
+[Packaged alternate-page and cursor checks](PORTING-PARITY.md#december-7-packaged-ansi-alternate-page-and-cursor-parity)
+
 #### ANSI window and device query replies
 
 The pinned SithTermFX core and Rust compared seven window-report streams and
