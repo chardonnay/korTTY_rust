@@ -51558,3 +51558,130 @@ streams with the reset announcements from bundled ConPTY. The
 private stages were removed.
 [Fixture](crates/terminal/tests/fixtures/sithtermfx/dec-cursor-state.tsv) ·
 [Verification record](target/verification/dec-cursor-state/verified.json)
+
+## December 7 packaged DEC presentation state on ARM64
+
+PR #56 merged at `a70b1f7038dc` with the same tree as the tested head
+`9aaec481fadd`. Apple Silicon, Windows ARM64 and Fedora ARM64 each passed
+349 terminal tests and strict terminal Clippy and built verified native
+portable packages. Windows used its bundled ARM64 ConPTY. The macOS ZIP
+and mounted DMG passed strict ad hoc signature checks.
+
+Each of macOS, Windows, Fedora X11 and Fedora Wayland passed 250 packaged
+desktop probes across Xterm, VT220, VT320, VT420 and VT520. The replays
+checked exact replies and silent cases at the requested grid sizes. They
+covered the new cursor and tab-stop controls and 15 earlier Xterm
+private-mode save and restore sequences.
+[Merged checkpoint](https://github.com/chardonnay/korTTY_rust/pull/56) ·
+[Package checksums and desktop receipts](target/verification/arm64-ansi-candidate-9aaec48/verified.json)
+
+## December 7 Xterm graphic rendition stack
+
+The Xterm profile now implements XTPUSHSGR and XTPOPSGR, including their
+older final-byte aliases, selected-field restores and nested pushes. New
+cells use the restored rendition. A full push retains the current flags
+and colors. XTerm 411 at VT220 and VT420 conformance returned identical
+results for the 22 captured cases, including empty pops, unmatched
+overflow, both resets and alternate-screen changes. The Rust baseline
+left the default rendition after popping a full saved style. The
+corrected Rust replay matches the reference replies in whole streams,
+seven-byte blocks and byte by byte. The other Rust ANSI profiles keep
+their earlier handling of these Xterm extensions.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-stack.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 351
+terminal tests and strict terminal Clippy on `9a6e6ee7cc4b`. The production
+PTY replays matched 37 reference replies at each input split. Apple
+Silicon and Fedora forwarded all 1,268 fixture bytes exactly. Windows
+used the verified bundled ConPTY and matched those bytes plus the
+expected reset announcements. All three hosts verified the same 3,220
+source inputs before and after the checks and removed their development
+outputs and private stages.
+[Native verification record](target/verification/xterm-sgr-stack/verified.json)
+
+## December 7 Xterm rectangular rendition reports
+
+`XTREPORTSGR` now returns the flags and colors common to the requested
+rectangle of the active Xterm screen. Its reply uses the attributes
+stored in the cells and leaves the cursor and live rendition untouched.
+The reference captures cover default and inverted rectangles, origin
+offsets and margin clipping, erased and unwritten cells, wide glyphs,
+alternate-screen changes, indexed and RGB colors, and color restoration
+from both the cursor and rendition stack. The VT420 setting of native
+Fedora ARM64 XTerm 411 exercises both pairs of margins, including the
+default top and left offsets. The Rust baseline did not answer the
+request. Strict escape filtering and other Rust ANSI profiles keep it
+silent.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-sgr-report.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 353
+terminal tests and strict terminal Clippy on `37b24f59ae71`. The
+production PTY replays matched 41 reference replies at each of three
+input splits. The Unix PTYs preserved all 9,417 fixture bytes. The
+verified bundled Windows ConPTY forwarded those bytes with its expected
+reset announcements. Apple Silicon also passed all seven recording
+tests and checked the application with Cargo. All three native hosts
+verified the source manifest after testing and removed their private
+stages and development artifacts.
+[Native verification record](target/verification/xterm-sgr-report/verified.json)
+
+## December 7 Xterm double underline
+
+Xterm now keeps SGR 4 and SGR 21 as independent attributes. DECRQSS
+and XTREPORTSGR report both, and selective pushes restore only the
+requested attribute. SGR 0, SGR 24 and a hard reset clear double
+underline. A DEC soft reset preserves it, and DECCIR continues to
+report the single-underline flag. The native Fedora ARM64 XTerm 411
+capture covers those cases, plus cursor saves, erased cells, and
+rectangles with mixed underline styles.
+
+The live terminal and native recording renderer draw two separated
+rules. Native recordings preserve the new style with a spare bit in
+the cell width byte. Replay accepts earlier recordings. Playing a frame
+with the new bit requires a decoder that recognizes it. Java export
+uses its single-underline attribute for both styles.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-double-underline.tsv)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 354 terminal
+tests, seven recording tests, and strict Clippy for both crates on
+`9dc9f25dcdb8`. The production PTY replays matched 33 reference replies
+per input split, using bundled ConPTY on Windows. The native application
+test confirmed one line for SGR 4 and two separated lines for SGR 21 in
+both the live terminal renderer and the recording PNG. The Java export
+round-trip regression passed on each host. The private stages and
+development outputs were removed after source verification.
+[Native verification record](target/verification/xterm-double-underline/verified.json)
+
+## December 7 native SSH Connection AI editor on macOS and Fedora
+
+Apple Silicon and Fedora ARM64 X11 ran the verified portable packages
+from `9aaec481fadd`. The current tree has the same Connection Editor,
+connection store, AI manager and workspace sources for this workflow.
+The normal editor followed tagged Java v2.26.0's order for the profile,
+execution switch, memory action, design and skill list. The assigned
+connection skill Zebra appeared before Atlas and Beacon.
+[Tagged Java Connection editor](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/ConnectionEditDialog.java) ·
+[Apple Silicon normal editor](target/verification/connection-ai-compact-native/native/macos/normal-ai.png) ·
+[Fedora normal editor](target/verification/connection-ai-compact-native/native/fedora-x11/normal-ai.png)
+
+On both desktops, keyboard navigation reached the ends of the skill
+list. Searching for Atlas by description admitted its assignment with
+Space. A different tag filter showed Beacon when Save retained Atlas,
+Zebra and the unavailable assignment. The normal editor measured
+980 × 752 pixels on macOS, including its title bar, and 980 × 720
+pixels on X11.
+
+Each profile reopened at 125 percent scale in a 680-pixel-wide editor.
+Disabling execution exposed the read-only Classic design. Tab reached
+the skill filter and then the list. Searching for `worksheet` and
+pressing Space checked Beacon in the draft. Discard returned to the
+manager with the saved settings byte-identical. The compact macOS
+application quit with code zero. The test stopped the remaining private
+application processes and removed the packages and profiles from its
+stages.
+[Apple Silicon compact draft](target/verification/connection-ai-compact-native/native/macos/compact-keyboard-draft-client.png) ·
+[Fedora compact draft](target/verification/connection-ai-compact-native/native/fedora-x11/compact-keyboard-draft.png) ·
+[Native desktop receipt](target/verification/connection-ai-compact-native/verified.json)

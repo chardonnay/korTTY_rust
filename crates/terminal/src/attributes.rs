@@ -18,9 +18,13 @@ pub enum Color {
 pub struct Style {
     pub foreground: Color,
     pub background: Color,
+    /// The foreground was selected with extended SGR 38, so Xterm reports its literal index.
+    pub sgr_38_foreground: bool,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// Xterm's independent SGR 21 rendition attribute.
+    pub double_underline: bool,
     pub inverse: bool,
     pub dim: bool,
     pub blink: bool,
@@ -29,6 +33,15 @@ pub struct Style {
 }
 
 impl Style {
+    /// Number of rules to draw beneath the glyph.
+    pub fn underline_lines(self) -> u8 {
+        if self.double_underline {
+            2
+        } else {
+            u8::from(self.underline)
+        }
+    }
+
     pub(crate) fn sgr_status(self) -> String {
         let mut status = String::from("0");
         // Use the XTerm order and include the reset so replay clears absent attributes.
@@ -41,6 +54,7 @@ impl Style {
             (self.dim, 2),
             (self.italic, 3),
             (self.strikethrough, 9),
+            (self.double_underline, 21),
         ] {
             if enabled {
                 write!(status, ";{parameter}").unwrap();
@@ -50,6 +64,35 @@ impl Style {
         append_sgr_color(&mut status, self.background, 40);
         status.push('m');
         status
+    }
+
+    pub(crate) fn for_xterm_rendition_report(mut self) -> Self {
+        if self.bold
+            && !self.sgr_38_foreground
+            && let Color::Indexed(index @ 0..=7) = self.foreground
+        {
+            self.foreground = Color::Indexed(index + 8);
+        }
+        self.sgr_38_foreground = false;
+        self
+    }
+
+    pub(crate) fn retain_common_rendition(&mut self, other: Self) {
+        if self.foreground != other.foreground {
+            self.foreground = Color::Default;
+        }
+        if self.background != other.background {
+            self.background = Color::Default;
+        }
+        self.bold &= other.bold;
+        self.italic &= other.italic;
+        self.underline &= other.underline;
+        self.double_underline &= other.double_underline;
+        self.inverse &= other.inverse;
+        self.dim &= other.dim;
+        self.blink &= other.blink;
+        self.hidden &= other.hidden;
+        self.strikethrough &= other.strikethrough;
     }
 
     pub(crate) fn erase(self) -> Self {
@@ -63,7 +106,13 @@ impl Style {
         }
     }
 
-    pub(crate) fn apply_sgr(&mut self, params: &vte::Params, numeric_fields: u32, colors: bool) {
+    pub(crate) fn apply_sgr(
+        &mut self,
+        params: &vte::Params,
+        numeric_fields: u32,
+        colors: bool,
+        xterm: bool,
+    ) {
         if params.is_empty() {
             *self = Self::default();
             return;
@@ -86,27 +135,42 @@ impl Style {
                 1 => self.bold = true,
                 2 => self.dim = true,
                 3 => self.italic = true,
-                4 => self.underline = param.get(1) != Some(&0),
+                4 => {
+                    self.underline = param.get(1) != Some(&0);
+                    if !self.underline {
+                        self.double_underline = false;
+                    }
+                }
                 5 | 6 => self.blink = true,
                 7 => self.inverse = true,
                 8 => self.hidden = true,
                 9 => self.strikethrough = true,
+                21 if xterm => self.double_underline = true,
                 21 => self.underline = true,
                 22 => {
                     self.bold = false;
                     self.dim = false;
                 }
                 23 => self.italic = false,
-                24 => self.underline = false,
+                24 => {
+                    self.underline = false;
+                    self.double_underline = false;
+                }
                 25 => self.blink = false,
                 27 => self.inverse = false,
                 28 => self.hidden = false,
                 29 => self.strikethrough = false,
-                30..=37 if colors => self.foreground = Color::Indexed((param[0] - 30) as u8),
+                30..=37 if colors => {
+                    self.foreground = Color::Indexed((param[0] - 30) as u8);
+                    self.sgr_38_foreground = false;
+                }
                 40..=47 if colors => self.background = Color::Indexed((param[0] - 40) as u8),
                 90..=97 if colors => self.foreground = Color::Indexed((param[0] - 82) as u8),
                 100..=107 if colors => self.background = Color::Indexed((param[0] - 92) as u8),
-                39 if colors => self.foreground = Color::Default,
+                39 if colors => {
+                    self.foreground = Color::Default;
+                    self.sgr_38_foreground = false;
+                }
                 49 if colors => self.background = Color::Default,
                 38 | 48 => {
                     // A rejected color leaves the following semicolon operands as SGR codes.
@@ -116,6 +180,7 @@ impl Style {
                         if colors {
                             if param[0] == 38 {
                                 self.foreground = color;
+                                self.sgr_38_foreground = true;
                             } else {
                                 self.background = color;
                             }
@@ -128,6 +193,72 @@ impl Style {
                 }
                 _ => {}
             }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SavedRenditions {
+    entries: Vec<(Style, u32)>,
+    overflow: usize,
+}
+
+impl SavedRenditions {
+    pub(crate) fn push(&mut self, style: Style, params: &vte::Params, numeric_fields: u32) {
+        const LIMIT: usize = 10;
+        if self.entries.len() == LIMIT {
+            // Xterm counts excess pushes without storing anything for them.
+            self.overflow = self.overflow.saturating_add(1);
+            return;
+        }
+
+        let selection = if numeric_fields == 0 && params.len() <= 1 {
+            u32::MAX
+        } else {
+            params.iter().fold(0, |mask, field| {
+                let attribute = match field[0] {
+                    // Retain Xterm's earlier color selectors.
+                    10 => 30,
+                    11 => 31,
+                    other => other,
+                };
+                mask | 1_u32.checked_shl(u32::from(attribute)).unwrap_or(0)
+            })
+        };
+        self.entries.push((style, selection));
+    }
+
+    pub(crate) fn pop(&mut self, style: &mut Style) {
+        if self.overflow > 0 {
+            self.overflow -= 1;
+            return;
+        }
+        let Some((saved, selection)) = self.entries.pop() else {
+            return;
+        };
+        let selected = |parameter: u32| selection & (1_u32 << parameter) != 0;
+        for (parameter, live, stored) in [
+            (1, &mut style.bold, saved.bold),
+            (2, &mut style.dim, saved.dim),
+            (3, &mut style.italic, saved.italic),
+            (4, &mut style.underline, saved.underline),
+            (5, &mut style.blink, saved.blink),
+            (7, &mut style.inverse, saved.inverse),
+            (8, &mut style.hidden, saved.hidden),
+            (9, &mut style.strikethrough, saved.strikethrough),
+            (21, &mut style.double_underline, saved.double_underline),
+        ] {
+            if selected(parameter) {
+                *live = stored;
+            }
+        }
+        if selected(30) {
+            style.foreground = saved.foreground;
+        }
+        if selected(31) {
+            style.background = saved.background;
+            // Xterm restores its SGR 38 flag with the background selector.
+            style.sgr_38_foreground = saved.sgr_38_foreground;
         }
     }
 }

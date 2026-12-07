@@ -18,7 +18,7 @@ fn nanos(value: u64) -> Duration {
 #[test]
 fn records_visible_wide_and_combining_cells_without_concealed_or_link_data() {
     let mut terminal = Terminal::new(24, 2);
-    terminal.advance(b"\x1b[31;1m\x1b]8;;https://private.example/hidden\x1b\\");
+    terminal.advance(b"\x1b[31;1;21m\x1b]8;;https://private.example/hidden\x1b\\");
     terminal.advance("界e\u{301}".as_bytes());
     terminal.advance(b"\x1b]8;;\x1b\\\x1b[8mSECRET\x1b[28m!");
     terminal.advance(b"\x1b[5 q\x1b[?5h");
@@ -67,6 +67,8 @@ fn records_visible_wide_and_combining_cells_without_concealed_or_link_data() {
         if include_style {
             assert_eq!(row[0].style.foreground, Color::Indexed(1));
             assert!(row[0].style.bold);
+            assert!(row[0].style.double_underline && row[1].style.double_underline);
+            assert!(!row[0].style.underline);
         } else {
             assert!(row.iter().all(|cell| cell.style == Style::default()));
         }

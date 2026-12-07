@@ -41,6 +41,7 @@ use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
+use attributes::SavedRenditions;
 use control_strings::ControlStrings;
 use dec::DecMode;
 use hp::Hp;
@@ -1265,6 +1266,7 @@ struct Model {
     rows: usize,
     alternate_screen: bool,
     style: Style,
+    saved_renditions: SavedRenditions,
     protected: bool,
     national_mode: bool,
     hyperlink: Option<Arc<str>>,
@@ -1349,6 +1351,7 @@ impl Model {
             rows,
             alternate_screen: false,
             style: Style::default(),
+            saved_renditions: SavedRenditions::default(),
             protected: false,
             national_mode: false,
             hyperlink: None,
@@ -2226,6 +2229,7 @@ impl Model {
         reset.dec_mode.utf8_c1 = self.dec_mode.utf8_c1;
         reset.alt_sends_escape = self.alt_sends_escape;
         reset.saved_xterm_modes = self.saved_xterm_modes.after_reset(retain_history);
+        reset.saved_renditions = std::mem::take(&mut self.saved_renditions);
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
@@ -2264,11 +2268,13 @@ impl Model {
         let saved = self.saved;
         let tabs = std::mem::take(&mut self.tabs);
         let dec_mode = self.dec_mode;
+        let double_underline = self.style.double_underline;
         self.reset(retain_history);
         self.saved = saved;
         self.tabs = tabs;
         if retain_history {
             self.dec_mode = dec_mode;
+            self.style.double_underline = double_underline;
         }
     }
 }
@@ -2613,9 +2619,23 @@ impl Perform for Model {
                     }
                 }
             }
+            ([b'#'], '{' | 'p') if self.profile == TerminalProfile::Xterm => {
+                self.saved_renditions
+                    .push(self.style, params, numeric_fields);
+            }
+            ([b'#'], '}' | 'q') if self.profile == TerminalProfile::Xterm => {
+                self.saved_renditions.pop(&mut self.style);
+            }
+            ([b'#'], '|') if self.profile == TerminalProfile::Xterm && !self.strict => {
+                self.report_rectangular_rendition(params);
+            }
             ([], 'm') => {
-                self.style
-                    .apply_sgr(params, numeric_fields, self.sgr_colors_enabled);
+                self.style.apply_sgr(
+                    params,
+                    numeric_fields,
+                    self.sgr_colors_enabled,
+                    self.profile == TerminalProfile::Xterm,
+                );
                 if self.dec_mode.level != 0
                     && !matches!(
                         self.profile,
@@ -2624,6 +2644,7 @@ impl Perform for Model {
                 {
                     self.style.foreground = Color::Default;
                     self.style.background = Color::Default;
+                    self.style.sgr_38_foreground = false;
                 }
             }
             ([], 'r') => {
@@ -2816,7 +2837,11 @@ impl Model {
     }
 
     fn reset_dec_modes(&mut self) {
-        self.style = Style::default();
+        self.style = Style {
+            // Xterm's DEC soft reset leaves SGR 21 active.
+            double_underline: self.style.double_underline,
+            ..Style::default()
+        };
         self.protected = false;
         self.national_mode = false;
         self.origin_mode = false;

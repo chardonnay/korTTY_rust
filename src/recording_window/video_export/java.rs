@@ -351,7 +351,7 @@ impl Snapshot {
         let options = [
             (style.bold, "BOLD"),
             (style.italic, "ITALIC"),
-            (style.underline, "UNDERLINED"),
+            (style.underline_lines() > 0, "UNDERLINED"),
             (style.inverse, "INVERSE"),
             (style.dim, "DIM"),
             (style.blink, "SLOW_BLINK"),

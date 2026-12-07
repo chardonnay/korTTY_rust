@@ -13,6 +13,8 @@ pub(crate) const MAX_EVENTS: usize = 1_000_000;
 const MAX_COLUMNS: u16 = 1024;
 const MAX_ROWS: u16 = 512;
 const MAX_GLYPH_BYTES: usize = 1024;
+// Cell widths use only 0 through 2. A plain or singly underlined cell keeps its old encoding.
+const RUN_DOUBLE_UNDERLINE: u8 = 0x80;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -214,7 +216,10 @@ impl<'a> VisualCell<'a> {
             width,
             text: if style.hidden || width == 0 { "" } else { text },
             style: if include_style {
-                style
+                Style {
+                    sgr_38_foreground: false,
+                    ..style
+                }
             } else {
                 Style::default()
             },
@@ -230,8 +235,8 @@ fn encode_run(bytes: &mut Vec<u8>, count: u32, cell: VisualCell<'_>) -> Result<(
         return Err(Error::Limit("screen size"));
     }
     bytes.extend_from_slice(&count.to_le_bytes());
-    bytes.push(cell.width);
     let style = cell.style;
+    bytes.push(cell.width | (u8::from(style.double_underline) * RUN_DOUBLE_UNDERLINE));
     let options = [
         style.bold,
         style.italic,
@@ -288,7 +293,8 @@ pub(crate) fn decode_screen(bytes: &[u8]) -> Result<(u64, RecordedScreen), Error
     let mut text_bytes = 0usize;
     while cells.len() < expected {
         let count = decoder.u32()? as usize;
-        let width = decoder.byte()?;
+        let run_width = decoder.byte()?;
+        let width = run_width & !RUN_DOUBLE_UNDERLINE;
         let options = decoder.byte()?;
         let foreground = decoder.color()?;
         let background = decoder.color()?;
@@ -313,11 +319,13 @@ pub(crate) fn decode_screen(bytes: &[u8]) -> Result<(u64, RecordedScreen), Error
             bold: options & 1 != 0,
             italic: options & 2 != 0,
             underline: options & 4 != 0,
+            double_underline: run_width & RUN_DOUBLE_UNDERLINE != 0,
             inverse: options & 8 != 0,
             dim: options & 16 != 0,
             blink: options & 32 != 0,
             hidden: options & 64 != 0,
             strikethrough: options & 128 != 0,
+            ..Style::default()
         };
         cells.resize(
             cells.len() + count,

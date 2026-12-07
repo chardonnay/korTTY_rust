@@ -838,6 +838,74 @@ fn dec_cursor_information_and_restore_match_native_replies() {
     );
 }
 
+#[test]
+fn xterm_rendition_stack_matches_native_replies() {
+    replay_xterm_rendition_fixture(include_str!("fixtures/sithtermfx/xterm-sgr-stack.tsv"));
+}
+
+#[test]
+fn xterm_rectangular_rendition_reports_match_native_replies() {
+    replay_xterm_rendition_fixture(include_str!("fixtures/sithtermfx/xterm-sgr-report.tsv"));
+}
+
+#[test]
+fn xterm_double_underline_matches_native_replies() {
+    replay_xterm_rendition_fixture(include_str!(
+        "fixtures/sithtermfx/xterm-double-underline.tsv"
+    ));
+}
+
+fn replay_xterm_rendition_fixture(fixture: &str) {
+    for line in fixture.lines() {
+        let [label, input, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let input = decode_fixture_hex(input);
+        let reply = decode_fixture_hex(reply);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            assert_eq!(
+                terminal.take_responses(),
+                reply,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn rectangular_rendition_reports_require_unfiltered_xterm() {
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 5, profile);
+        terminal.advance(b"\x1b[4mA\x1b[1;1;1;1#|");
+        let reply = terminal.take_responses();
+        if profile == TerminalProfile::Xterm {
+            assert_eq!(reply, b"\x1b[0;4m");
+        } else {
+            assert!(reply.is_empty(), "{profile:?}");
+        }
+        terminal.set_strict_escape_filter(true);
+        terminal.advance(b"\x1b[1;1;1;1#|\x1b[5n");
+        assert_eq!(terminal.take_responses(), b"\x1b[0n", "{profile:?}");
+    }
+}
+
+#[test]
+fn xterm_rendition_stack_changes_only_new_cells() {
+    let input = b"\x1b[4m\x1b[#{\x1b[mA\x1b[#}B";
+    for profile in ANSI_PROFILES {
+        let mut terminal = Terminal::with_profile(12, 5, profile);
+        terminal.advance(input);
+        let screen = terminal.snapshot();
+        let cells = screen.row(0).unwrap();
+        assert_eq!(cells[0].text, "A");
+        assert_eq!(cells[1].text, "B");
+        assert!(!cells[0].style.underline, "{profile:?}");
+        assert_eq!(cells[1].style.underline, profile == TerminalProfile::Xterm);
+    }
+}
+
 fn replay_presentation_state_fixture(fixture: &str, xterm_exclusions: &[&str]) {
     for line in fixture.lines() {
         let fields: Vec<_> = line.split('\t').collect();

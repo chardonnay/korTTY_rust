@@ -47,6 +47,12 @@ All three packages passed SHA-256, native executable and CLI startup checks.
 
 ### Current ARM64 package verification
 
+PR #56 merged the DEC tab-stop and cursor-state changes into `main` at
+`a70b1f7038dc`. The matched portable packages passed 250 ANSI streams
+on each of Apple Silicon, Windows ARM64, Fedora X11 and Fedora Wayland.
+Keep the five-profile batch in signed-candidate acceptance.
+[Native package and desktop evidence](PORTING-PARITY.md#december-7-packaged-dec-presentation-state-on-arm64)
+
 The December 7 Apple Silicon, Fedora ARM64 and Windows ARM64 release
 builds verified the same 3,065 source files before and after compilation.
 The portable archives passed checksum, native executable and CLI startup
@@ -5592,8 +5598,13 @@ tag and target. Windows ARM64 verified that saving from a filtered list
 keeps both the new selection and unrelated existing assignments. The
 [keyboard update](PORTING-PARITY.md#november-24-ssh-connection-ai-keyboard)
 adds focused profile and design pickers, skill navigation and keyboard
-access to the editor actions. Repeat the visual comparison and keyboard
-traversal on macOS and Linux.
+access to the editor actions. The December 7 portable packages verified
+the AI layout, keyboard skill navigation, filtering, Save and compact
+discard on Apple Silicon and Fedora X11. The compact case skipped the
+read-only design and revealed the skill filter and list. Exercise the
+same workflow on Fedora Wayland and verify alternate profile and design
+selections on the Unix desktops.
+[Native AI editor evidence](PORTING-PARITY.md#december-7-native-ssh-connection-ai-editor-on-macos-and-fedora)
 The [SSH connection form update](PORTING-PARITY.md#november-24-ssh-connection-form-alignment)
 aligns destination, terminal options, organization, startup, and
 authentication fields with the Java Connection page. Destination and
@@ -11570,6 +11581,33 @@ including the live grid, VT420 downgrade and active C1 encoding. Carry
 these cases into signed-candidate acceptance.
 [Status-string capture and verification](PORTING-PARITY.md#december-5-ansi-setting-status-strings)
 [Packaged status-string replies](target/verification/arm64-shell-status-candidate-20261205/pty-acceptance/verified.json)
+
+#### Xterm graphic rendition stack
+
+XTPUSHSGR saves the current text rendition, or the requested fields, for
+the corresponding XTPOPSGR. The stack holds ten saved renditions. Excess
+pushes are consumed by their matching pops without restoring a rendition.
+The saved state survives both resets and alternate-screen changes.
+Carry the native fixture into signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-graphic-rendition-stack)
+
+#### Xterm rectangular rendition reports
+
+XTREPORTSGR answers with the text attributes and colors common to the
+queried cells of the active screen. Reports account for Xterm's origin
+offset, margins and default coordinates. Strict escape filtering
+suppresses the reply. Carry the native replay into signed-candidate
+acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-rendition-reports)
+
+#### Xterm double underline
+
+SGR 21 is distinct from SGR 4. The live terminal, native recording replay,
+and native video and snapshot exports draw both rules. SGR 24 clears
+both underline attributes. Xterm saves and reports the two attributes
+independently, and DEC soft reset keeps SGR 21 active. Include the native
+rendition and replay cases in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-double-underline)
 
 #### ANSI mouse input reports
 

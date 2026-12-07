@@ -368,9 +368,12 @@ fn paint_text(
             });
         }
         let span = Size::new(metrics.width * f32::from(cell.width), 1.0);
-        if cell.style.underline {
+        for line in 0..cell.style.underline_lines() {
             frame.fill_rectangle(
-                Point::new(position.x, position.y + metrics.height - 3.0),
+                Point::new(
+                    position.x,
+                    position.y + metrics.height - 3.0 + f32::from(line) * 2.0,
+                ),
                 span,
                 foreground,
             );
@@ -406,6 +409,90 @@ mod tests {
     use crate::terminal_view::{State, TerminalView, selection_test_frame};
 
     use super::*;
+
+    #[test]
+    fn double_underline_is_visible_in_terminal_and_recording() {
+        use std::{io::Cursor, time::Duration};
+
+        use kortty_recording::{CaptureOptions, Recorder, Replay};
+
+        let mut terminal = Terminal::new(4, 2);
+        terminal.advance(b"\x1b[?25l\x1b[4m \x1b[24;21m \x1b[24m ");
+        let screen = terminal.snapshot();
+        let frame = selection_test_frame(screen.clone());
+        let viewport = Viewport::with_physical_size(Size::new(60, 50), 1.0);
+        let size = viewport.logical_size();
+        let mut renderer = Renderer::new(Font::MONOSPACE, Pixels(14.0));
+        renderer.reset(Rectangle::with_size(size));
+        let mut canvas = CanvasFrame::new(&renderer, size);
+        let metrics = Metrics {
+            width: 10.0,
+            height: 18.0,
+        };
+        let view = View {
+            frame: &frame,
+            metrics,
+            appearance: Appearance::default(),
+            selection: None,
+            projected_selection: None,
+            search: None,
+            font: None,
+            cursor: None,
+            preview: None,
+            backgrounds: false,
+            focus: None,
+        };
+        paint_text(
+            &mut canvas,
+            &view,
+            0,
+            screen.row(0).unwrap(),
+            None,
+            None,
+            (Font::MONOSPACE, 14),
+        );
+        renderer.draw_geometry(canvas.into_geometry());
+        let pixels = iced_tiny_skia::window::compositor::screenshot(
+            &mut renderer,
+            &viewport,
+            Color::TRANSPARENT,
+        );
+        let live =
+            tiny_skia::Pixmap::from_vec(pixels, tiny_skia::IntSize::from_wh(60, 50).unwrap())
+                .unwrap();
+
+        let mut recorder = Recorder::new(
+            Vec::new(),
+            CaptureOptions {
+                include_style: true,
+                idle_after: None,
+            },
+        )
+        .unwrap();
+        recorder.start(Duration::ZERO).unwrap();
+        recorder
+            .record_screen(Duration::ZERO, 1, &screen, (0, 0))
+            .unwrap();
+        let bytes = recorder.finish(Duration::from_millis(1)).unwrap();
+        let mut replay = Replay::from_reader(Cursor::new(bytes)).unwrap();
+        let recording = replay.frame(0).unwrap().unwrap().screen;
+        let png = crate::recording_window::render::png(&recording).unwrap();
+        let recorded = tiny_skia::Pixmap::decode_png(&png).unwrap();
+
+        for (live_x, recorded_x, strokes) in [
+            (9, 9, [true, false, false]),
+            (19, 17, [true, false, true]),
+            (29, 26, [false, false, false]),
+        ] {
+            for (row, expected) in (20..=22).zip(strokes) {
+                assert_eq!(live.pixel(live_x, row).unwrap().alpha() != 0, expected);
+                assert_eq!(
+                    recorded.pixel(recorded_x, row) != recorded.pixel(recorded_x, 21),
+                    expected
+                );
+            }
+        }
+    }
 
     #[test]
     fn terminal_row_damage_matches_full_render_after_text_and_cursor_move() {

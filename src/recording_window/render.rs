@@ -264,9 +264,12 @@ fn paint_cell<R: iced::advanced::graphics::geometry::Renderer>(
         ..canvas::Text::default()
     });
     let span = Size::new(CELL_WIDTH * f32::from(width), 1.0);
-    if style.underline {
+    for line in 0..style.underline_lines() {
         frame.fill_rectangle(
-            Point::new(position.x, position.y + CELL_HEIGHT - 3.0),
+            Point::new(
+                position.x,
+                position.y + CELL_HEIGHT - 3.0 + f32::from(line) * 2.0,
+            ),
             span,
             foreground,
         );

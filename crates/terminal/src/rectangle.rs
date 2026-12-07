@@ -92,6 +92,41 @@ impl Model {
         })
     }
 
+    pub(crate) fn report_rectangular_rendition(&mut self, params: &Params) {
+        let mut values = params.iter().map(|value| value[0]);
+        let [top, left, bottom, right] = std::array::from_fn(|_| values.next().unwrap_or(0));
+        let (first_row, last_row, first_column, last_column) = if self.origin_mode {
+            (
+                self.scroll_top,
+                self.scroll_bottom,
+                self.scroll_left,
+                self.scroll_right,
+            )
+        } else {
+            (0, self.rows - 1, 0, self.columns - 1)
+        };
+        let (top, bottom) = xterm_report_axis(top, bottom, first_row, last_row);
+        let (left, right) = xterm_report_axis(left, right, first_column, last_column);
+        let mut shared = Style::default();
+        if top <= bottom && left <= right {
+            let mut styles = self
+                .screen()
+                .lines
+                .range(top..=bottom)
+                .flat_map(|line| &line.cells[left..=right])
+                .map(|cell| cell.style.for_xterm_rendition_report());
+            shared = styles.next().unwrap_or_default();
+            for style in styles {
+                shared.retain_common_rendition(style);
+                if shared == Style::default() {
+                    break;
+                }
+            }
+        }
+        let reply = format!("\x1b[{}", shared.sgr_status());
+        self.reply(reply.as_bytes());
+    }
+
     pub(crate) fn edit_rectangle(&mut self, params: &Params, action: char) {
         let mut values = params.iter().map(|value| value[0]);
         let fill = if action == 'x' {
@@ -171,6 +206,19 @@ impl Model {
             _ => {}
         }
     }
+}
+
+fn xterm_report_axis(start: u16, end: u16, first: usize, last: usize) -> (usize, usize) {
+    // Xterm adds the origin offset to the default coordinates as well.
+    let coordinate = |value: u16, default| {
+        let position = if value == 0 {
+            default
+        } else {
+            usize::from(value) - 1
+        };
+        (first + position).min(last)
+    };
+    (coordinate(start, first), coordinate(end, last))
 }
 
 fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool) {
