@@ -139,7 +139,7 @@ impl Model {
         }
     }
 
-    pub(crate) fn edit_rectangle(&mut self, params: &Params, action: char) {
+    pub(crate) fn edit_rectangle(&mut self, params: &Params, action: char, numeric_fields: u32) {
         let mut values = params.iter().map(|value| value[0]);
         let fill = if action == 'x' {
             values.next().unwrap_or(0)
@@ -211,17 +211,24 @@ impl Model {
                         bottom: rectangle.bottom.min(rectangle.top + limits.bottom - row),
                         ..rectangle
                     };
-                    self.screen_mut().copy_rectangle(clipped, row, column);
+                    self.screen_mut().copy_rectangle(clipped, row, column, true);
                 } else if source_page <= 1 && target_page <= 1 {
                     let (row, column) = self.rectangular_position(row, column);
-                    self.screen_mut().copy_rectangle(rectangle, row, column);
+                    self.screen_mut()
+                        .copy_rectangle(rectangle, row, column, false);
                 }
             }
             'r' | 't' => {
                 let reverse = action == 't';
-                let rectangle_only = self.rectangle_attributes;
+                let rectangle_only = self.rectangle_extent == 2;
                 let columns = self.columns;
-                let attributes = values.collect::<Vec<_>>();
+                // In Xterm, omitted attributes leave the rendition unchanged.
+                let attributes = values
+                    .enumerate()
+                    .filter_map(|(index, value)| {
+                        (!xterm || numeric_fields & (1 << (index + 4)) != 0).then_some(value)
+                    })
+                    .collect::<Vec<_>>();
                 for row in rectangle.top..=rectangle.bottom {
                     let left = if rectangle_only || row == rectangle.top {
                         rectangle.left
@@ -234,8 +241,18 @@ impl Model {
                         columns - 1
                     };
                     let line = &mut self.screen_mut().lines[row];
-                    let (left, right) = line.glyph_bounds(left, right);
+                    let (left, right) = if xterm {
+                        (left, right)
+                    } else {
+                        line.glyph_bounds(left, right)
+                    };
                     for cell in &mut line.cells[left..=right] {
+                        if xterm && cell.width == 1 && cell.text.is_empty() {
+                            if !rectangle_only {
+                                continue;
+                            }
+                            cell.text.push(' ');
+                        }
                         apply_attributes(&mut cell.style, &attributes, reverse, xterm);
                     }
                 }
@@ -278,7 +295,7 @@ fn xterm_coordinate(value: u16, fallback: usize, first: usize, last: usize) -> u
 
 fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool, xterm: bool) {
     let before = style.bold;
-    let attributes = if attributes.is_empty() {
+    let attributes = if attributes.is_empty() && !xterm {
         &[0]
     } else {
         attributes

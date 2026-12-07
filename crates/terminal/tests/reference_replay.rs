@@ -863,6 +863,13 @@ fn xterm_rectangular_attribute_edits_match_native_replies() {
 }
 
 #[test]
+fn xterm_rectangle_extent_matches_native_replies() {
+    replay_xterm_rendition_fixture(include_str!(
+        "fixtures/sithtermfx/xterm-rectangle-extent.tsv"
+    ));
+}
+
+#[test]
 fn xterm_rectangle_edits_match_native_cells_and_replies() {
     let fixture = include_str!("fixtures/sithtermfx/xterm-rectangle-cells.tsv");
     for line in fixture.lines() {

@@ -187,6 +187,13 @@ to the default foreground in the initial SGR 0. Checks cover origin
 margins, fill defaults and graphic sets, overlapping and clipped copies,
 protection, rendition and wide characters across both rectangle edges.
 
+`xterm-rectangle-extent.tsv` records XTerm 411 at VT420 conformance in
+a 12-by-5 UTF-8 grid. The hex replies cover initialized and undrawn
+cells, origin margins, wide-glyph halves, omitted rendition parameters,
+and the DECSACE status value across resets and alternate screens.
+The general soft-reset tests retain the pinned Java screen and mouse
+contract. The extent itself follows the Xterm reply on both resets.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

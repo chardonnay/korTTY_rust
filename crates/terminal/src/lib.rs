@@ -1277,7 +1277,7 @@ struct Model {
     scroll_left: usize,
     scroll_right: usize,
     horizontal_margins: bool,
-    rectangle_attributes: bool,
+    rectangle_extent: u16,
     vt520_terminal_id: Option<u16>,
     origin_mode: bool,
     auto_wrap: bool,
@@ -1362,7 +1362,7 @@ impl Model {
             scroll_left: 0,
             scroll_right: columns - 1,
             horizontal_margins: false,
-            rectangle_attributes: false,
+            rectangle_extent: 0,
             vt520_terminal_id: None,
             origin_mode: false,
             auto_wrap: true,
@@ -2269,12 +2269,16 @@ impl Model {
         let tabs = std::mem::take(&mut self.tabs);
         let dec_mode = self.dec_mode;
         let double_underline = self.style.double_underline;
+        let rectangle_extent = self.rectangle_extent;
         self.reset(retain_history);
         self.saved = saved;
         self.tabs = tabs;
         if retain_history {
             self.dec_mode = dec_mode;
             self.style.double_underline = double_underline;
+            if self.profile == TerminalProfile::Xterm {
+                self.rectangle_extent = rectangle_extent;
+            }
         }
     }
 }
@@ -2692,10 +2696,13 @@ impl Perform for Model {
                 self.report_device_attributes();
             }
             ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.supports_rectangles() => {
-                self.edit_rectangle(params, action);
+                self.edit_rectangle(params, action, numeric_fields);
+            }
+            ([b'*'], 'x') if self.profile == TerminalProfile::Xterm => {
+                self.rectangle_extent = first;
             }
             ([b'*'], 'x') if self.supports_rectangles() && first <= 2 => {
-                self.rectangle_attributes = first == 2;
+                self.rectangle_extent = if first == 2 { 2 } else { 0 };
             }
             ([b','], 'q') if self.profile == TerminalProfile::Vt520 => {
                 if matches!(first, 0 | 1 | 2 | 5 | 7 | 9 | 10) {
@@ -2856,7 +2863,9 @@ impl Model {
         self.scroll_top = 0;
         self.scroll_bottom = self.rows - 1;
         self.set_horizontal_margins(false);
-        self.rectangle_attributes = false;
+        if self.profile != TerminalProfile::Xterm {
+            self.rectangle_extent = 0;
+        }
         self.charsets = default_character_sets(self.dec_mode.level);
         self.charset = 0;
         self.right_charset = 2;
@@ -2897,9 +2906,8 @@ impl Model {
             b"s" if self.supports_horizontal_margins() => {
                 format!("{};{}s", self.scroll_left + 1, self.scroll_right + 1)
             }
-            b"*x" if self.dec_mode.level >= 4 => {
-                let extent = if self.rectangle_attributes { 2 } else { 0 };
-                format!("{extent}*x")
+            b"*x" if self.supports_rectangles() => {
+                format!("{}*x", self.rectangle_extent)
             }
             b"\"q" => format!("{}\"q", u8::from(self.protected)),
             b" q" => {

@@ -755,21 +755,24 @@ impl Screen {
                 if selective && cell.protected {
                     continue;
                 }
-                let blank_style =
-                    if selective || !(rectangle.left..=rectangle.right).contains(&column) {
-                        cell.style
-                    } else if current_colors {
-                        erase
-                    } else {
-                        Style {
-                            foreground: cell.style.foreground,
-                            background: cell.style.background,
-                            sgr_38_foreground: cell.style.sgr_38_foreground,
-                            bold_foreground: cell.style.foreground_is_bold().then_some(true),
-                            ..erase
-                        }
-                    };
+                let in_rectangle = (rectangle.left..=rectangle.right).contains(&column);
+                let blank_style = if selective || !in_rectangle {
+                    cell.style
+                } else if current_colors {
+                    erase
+                } else {
+                    Style {
+                        foreground: cell.style.foreground,
+                        background: cell.style.background,
+                        sgr_38_foreground: cell.style.sgr_38_foreground,
+                        bold_foreground: cell.style.foreground_is_bold().then_some(true),
+                        ..erase
+                    }
+                };
                 *cell = Cell::blank(blank_style);
+                if in_rectangle {
+                    cell.text.push(' ');
+                }
             }
             if right == line.cells.len() - 1 && !line.cells[right].protected {
                 line.wrap_length = None;
@@ -777,7 +780,13 @@ impl Screen {
         }
     }
 
-    pub(crate) fn copy_rectangle(&mut self, rectangle: Rectangle, row: usize, column: usize) {
+    pub(crate) fn copy_rectangle(
+        &mut self,
+        rectangle: Rectangle,
+        row: usize,
+        column: usize,
+        initialize_blanks: bool,
+    ) {
         let width = (rectangle.right - rectangle.left + 1).min(self.lines[0].cells.len() - column);
         let height = (rectangle.bottom - rectangle.top + 1).min(self.lines.len() - row);
         let copied = (rectangle.top..rectangle.top + height)
@@ -790,6 +799,13 @@ impl Screen {
             line.clear_glyph(column + width - 1, &blank);
             line.cells[column..column + width].clone_from_slice(&cells);
             line.repair_wide_cells(&blank);
+            if initialize_blanks {
+                for cell in &mut line.cells[column..column + width] {
+                    if cell.width == 1 && cell.text.is_empty() {
+                        cell.text.push(' ');
+                    }
+                }
+            }
         }
     }
 

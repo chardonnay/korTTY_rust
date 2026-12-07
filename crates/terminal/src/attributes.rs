@@ -319,7 +319,7 @@ fn rgb(red: u16, green: u16, blue: u16) -> Option<Color> {
 /// One grid cell. A wide glyph owns two adjacent cells.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cell {
-    /// A glyph and its combining marks. Empty for an erased cell or a continuation.
+    /// A glyph and its combining marks. Empty for an undrawn cell or a continuation.
     pub text: String,
     /// The glyph width. Zero marks the continuation of the previous wide glyph.
     pub width: u8,
