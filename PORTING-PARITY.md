@@ -51854,3 +51854,29 @@ and desktop checks removed their private stages and owned processes.
 The signed installer gates remain open.
 [Release and desktop verification record](target/verification/arm64-portable-9a31026/verified.json) ·
 [Previous package negative controls](target/verification/arm64-portable-9a31026-desktop/previous-package-regression/verified-negative-controls.json)
+
+## December 7 Windows ARM64 SSH Connection AI editor
+
+The verified portable package from `9a31026185a6` ran in the native
+Windows desktop session at 120 DPI with a private SSH fixture. The
+normal editor used 100 percent UI font scale and measured 1,225 × 900
+client pixels. The operator opened both menus with the pointer and
+used Home, Down and Enter to select Office Atlas and Standard.
+Searching for Atlas by description reached its checkbox through the
+keyboard. Saving with the worksheet tag filter active retained the
+new Atlas assignment, Zebra and the unavailable skill.
+
+After a normal exit, the 850 × 650 compact editor at 125 percent UI
+font scale reopened with Office Atlas and Standard. The operator
+selected Review Beacon and Floating for the draft, disabled agent
+execution and used Tab to reach the skill filter and list. The captured
+client shows Beacon changing from unchecked to checked after Space.
+Escape discarded the draft and returned native focus to Connection
+Manager. The saved connection and AI catalog retained identical bytes.
+Both application processes exited with code zero, and the private
+package, profiles and scheduled task were removed. The fixture
+suppressed the separate terminal-close confirmation during application
+exit.
+[Normal profile menu](target/verification/connection-ai-windows-packaged/verified-workflow/normal-profile-menu.png) ·
+[Compact draft](target/verification/connection-ai-windows-packaged/verified-workflow/compact-list-after-toggle.png) ·
+[Native verification record](target/verification/connection-ai-windows-packaged/verified.json)

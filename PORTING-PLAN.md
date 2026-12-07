@@ -5622,6 +5622,15 @@ Apple Silicon and Fedora Wayland also verified that keyboard selections
 in the profile and design menus persisted after restart. Discarding
 alternate choices left the saved connection unchanged.
 [Native AI editor evidence](PORTING-PARITY.md#december-7-native-ssh-connection-ai-editor-on-macos-and-fedora)
+
+The current Windows ARM64 portable package also verified keyboard
+selection in both menus, filtered skill assignment, Save and restart.
+The compact editor at 125 percent UI scale exposed the skill filter
+and list on Tab after disabling execution. Escape discarded the draft
+and returned native focus to Connection Manager with both stores
+byte-identical. Carry this workflow into signed-candidate acceptance.
+[Windows ARM64 verification](PORTING-PARITY.md#december-7-windows-arm64-ssh-connection-ai-editor)
+
 The [SSH connection form update](PORTING-PARITY.md#november-24-ssh-connection-form-alignment)
 aligns destination, terminal options, organization, startup, and
 authentication fields with the Java Connection page. Destination and
