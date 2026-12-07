@@ -51942,3 +51942,29 @@ test stages and development outputs.
 [Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1745) ·
 [Tagged Java command runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L429-L475) ·
 [Java fixture output](target/verification/java-scheduler-dormant-pty/tagged-java.log)
+
+## December 7 Java Scheduler sudo-staging option
+
+The tagged Java form saves the sudo-staging checkbox independently of
+the action. The tagged JAXB harness retained it when switching to nine
+action types. The Java runner checks the option in SFTP upload and
+download, including sync through those two paths.
+
+Rust now evaluates staging on the same transfer paths. A privileged
+command, snippet or file operation still requires its own route and
+sudo review. An ordinary recursive delete still requires exact-path
+confirmation. Restored AI jobs with an explicit sudo request remain
+outside the supported import. The restore suite checks both the saved
+drafts and repeat restore.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 43 Scheduler
+and 18 virtual-terminal tests on `f2cee8d0ffb6`. Strict Clippy passed
+on all three. Apple Silicon and Fedora also ran the two opt-in tests
+against private pinned OpenSSH servers, verifying separate redacted
+output and PTY recordings with journal screenshots. The separate
+tagged encrypted archive test stayed opt-in. The hosts removed the
+private stages, development outputs and owned peers.
+[Native results and source digests](target/verification/java-scheduler-staging-option/verified.json) ·
+[Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1759) ·
+[Tagged Java SFTP runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L485-L526) ·
+[Tagged Java fixtures](target/verification/java-scheduler-staging-option/tagged-java.log)

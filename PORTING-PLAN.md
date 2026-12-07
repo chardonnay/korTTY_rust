@@ -9260,6 +9260,13 @@ settings inactive. Include the restored draft and
 the shell-action PTY cases in candidate acceptance.
 [Java Scheduler virtual-terminal import](PORTING-PARITY.md#december-7-dormant-java-scheduler-virtual-terminal-settings)
 
+Java also saves the sudo-staging checkbox on every Scheduler action.
+Rust applies the checkbox to SFTP upload, download and sync when the
+archived action requests sudo. The importer retains unrelated actions
+with their own review requirements, including privileged commands and
+exact-path confirmation for ordinary recursive deletes.
+[Java Scheduler sudo-staging import](PORTING-PARITY.md#december-7-java-scheduler-sudo-staging-option)
+
 The additive importer handles individual fields. The November 18 check
 compared the 346 top-level non-static fields in the tagged
 `GlobalSettings.java` with the 42 readers in the
