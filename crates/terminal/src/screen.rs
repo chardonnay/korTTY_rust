@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::{
-    Cell, KittyPlacement, ScrollbackAnchor, ScrollbackConfig, ScrollbackSnapshot, Style,
+    Cell, Color, KittyPlacement, ScrollbackAnchor, ScrollbackConfig, ScrollbackSnapshot, Style,
     ViewportImage,
     command_output::CommandMarks,
     kitty::MAX_PLACEMENTS_PER_LINE,
@@ -730,6 +730,51 @@ impl Screen {
             line.clear_glyph(rectangle.left, &blank);
             line.clear_glyph(rectangle.right, &blank);
             line.cells[rectangle.left..=rectangle.right].fill(cell.clone());
+        }
+    }
+
+    pub(crate) fn erase_xterm_rectangle(
+        &mut self,
+        rectangle: Rectangle,
+        style: Style,
+        selective: bool,
+    ) {
+        let current_colors =
+            style.foreground != Color::Default || style.background != Color::Default;
+        let erase = Style {
+            foreground: style.foreground,
+            background: style.background,
+            inverse: style.inverse,
+            sgr_38_foreground: style.sgr_38_foreground,
+            bold_foreground: style.foreground_is_bold().then_some(true),
+            ..Style::default()
+        };
+        for line in self.lines.range_mut(rectangle.top..=rectangle.bottom) {
+            let (left, right) = line.glyph_bounds(rectangle.left, rectangle.right);
+            for column in left..=right {
+                let cell = &mut line.cells[column];
+                if selective && cell.protected {
+                    continue;
+                }
+                let blank_style =
+                    if selective || !(rectangle.left..=rectangle.right).contains(&column) {
+                        cell.style
+                    } else if current_colors {
+                        erase
+                    } else {
+                        Style {
+                            foreground: cell.style.foreground,
+                            background: cell.style.background,
+                            sgr_38_foreground: cell.style.sgr_38_foreground,
+                            bold_foreground: cell.style.foreground_is_bold().then_some(true),
+                            ..erase
+                        }
+                    };
+                *cell = Cell::blank(blank_style);
+            }
+            if right == line.cells.len() - 1 && !line.cells[right].protected {
+                line.wrap_length = None;
+            }
         }
     }
 

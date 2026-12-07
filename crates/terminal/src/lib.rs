@@ -2691,13 +2691,10 @@ impl Perform for Model {
             ([] | [b'>'], 'c') if first_numeric().unwrap_or(first) == 0 => {
                 self.report_device_attributes();
             }
-            ([b'$'], 'x' | 'z' | '{' | 'v') if self.dec_mode.level >= 4 => {
+            ([b'$'], 'x' | 'z' | '{' | 'v' | 'r' | 't') if self.supports_rectangles() => {
                 self.edit_rectangle(params, action);
             }
-            ([b'$'], 'r' | 't') if self.supports_rectangular_attributes() => {
-                self.edit_rectangle(params, action);
-            }
-            ([b'*'], 'x') if self.supports_rectangular_attributes() && first <= 2 => {
+            ([b'*'], 'x') if self.supports_rectangles() && first <= 2 => {
                 self.rectangle_attributes = first == 2;
             }
             ([b','], 'q') if self.profile == TerminalProfile::Vt520 => {
@@ -2871,7 +2868,7 @@ impl Model {
         self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 4
     }
 
-    fn supports_rectangular_attributes(&self) -> bool {
+    fn supports_rectangles(&self) -> bool {
         self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 4
     }
 

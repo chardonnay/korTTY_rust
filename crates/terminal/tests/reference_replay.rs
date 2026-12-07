@@ -863,6 +863,41 @@ fn xterm_rectangular_attribute_edits_match_native_replies() {
 }
 
 #[test]
+fn xterm_rectangle_edits_match_native_cells_and_replies() {
+    let fixture = include_str!("fixtures/sithtermfx/xterm-rectangle-cells.tsv");
+    for line in fixture.lines() {
+        let [label, input, cells, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let input = decode_fixture_hex(input);
+        let cells = String::from_utf8(decode_fixture_hex(cells)).unwrap();
+        let reply = decode_fixture_hex(reply);
+        for chunk_size in [1, 7, input.len()] {
+            let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
+            for chunk in input.chunks(chunk_size) {
+                terminal.advance(chunk);
+            }
+            let rendered: String = terminal
+                .snapshot()
+                .cells
+                .iter()
+                .map(|cell| {
+                    if cell.text.is_empty() {
+                        " "
+                    } else {
+                        cell.text.as_str()
+                    }
+                })
+                .collect();
+            assert_eq!(rendered, cells, "{label}, chunk {chunk_size}");
+            assert_eq!(
+                terminal.take_responses(),
+                reply,
+                "{label}, chunk {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
 fn xterm_rectangular_bold_edits_preserve_the_foreground_palette_choice() {
     let mut terminal = Terminal::with_profile(12, 5, TerminalProfile::Xterm);
     terminal.advance(b"\x1b[31mA\x1b[1mB\x1b[1;1;1;1;1$r\x1b[1;2;1;2;22$r");

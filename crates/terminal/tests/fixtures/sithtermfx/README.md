@@ -177,6 +177,16 @@ and hex replies. These cases distinguish stream and rectangle extent,
 conceal and its reset, independent underline attributes, and palette
 indices retained when a cell's bold attribute changes.
 
+`xterm-rectangle-cells.tsv` records XTerm 411 on Fedora ARM64 in a
+12-by-5 UTF-8 grid at VT420 conformance. Its columns are the case,
+hex input, UTF-8 cell contents in hex and hex replies. The reference
+reads individual cell checksums, treating a blank or wide continuation
+as a space. One reply writes the default foreground as `3-1` alongside
+an explicit background. The fixture normalizes that invalid selector
+to the default foreground in the initial SGR 0. Checks cover origin
+margins, fill defaults and graphic sets, overlapping and clipped copies,
+protection, rendition and wide characters across both rectangle edges.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

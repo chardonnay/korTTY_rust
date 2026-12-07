@@ -1,6 +1,6 @@
 use vte::Params;
 
-use crate::{Cell, Model, Style, TerminalProfile};
+use crate::{Cell, CharacterSet, Model, Style, TerminalProfile};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Rectangle {
@@ -94,21 +94,15 @@ impl Model {
 
     pub(crate) fn report_rectangular_rendition(&mut self, params: &Params) {
         let mut values = params.iter().map(|value| value[0]);
-        let [top, left, bottom, right] = std::array::from_fn(|_| values.next().unwrap_or(0));
-        let (first_row, last_row, first_column, last_column) = if self.origin_mode {
-            (
-                self.scroll_top,
-                self.scroll_bottom,
-                self.scroll_left,
-                self.scroll_right,
-            )
-        } else {
-            (0, self.rows - 1, 0, self.columns - 1)
-        };
-        let (top, bottom) = xterm_report_axis(top, bottom, first_row, last_row);
-        let (left, right) = xterm_report_axis(left, right, first_column, last_column);
+        let coordinates = std::array::from_fn(|_| values.next().unwrap_or(0));
         let mut shared = Style::default();
-        if top <= bottom && left <= right {
+        if let Some(Rectangle {
+            top,
+            left,
+            bottom,
+            right,
+        }) = self.xterm_rectangle_limits().xterm_rectangle(coordinates)
+        {
             let mut styles = self
                 .screen()
                 .lines
@@ -127,6 +121,24 @@ impl Model {
         self.reply(reply.as_bytes());
     }
 
+    fn xterm_rectangle_limits(&self) -> Rectangle {
+        if self.origin_mode {
+            Rectangle {
+                top: self.scroll_top,
+                left: self.scroll_left,
+                bottom: self.scroll_bottom,
+                right: self.scroll_right,
+            }
+        } else {
+            Rectangle {
+                top: 0,
+                left: 0,
+                bottom: self.rows - 1,
+                right: self.columns - 1,
+            }
+        }
+    }
+
     pub(crate) fn edit_rectangle(&mut self, params: &Params, action: char) {
         let mut values = params.iter().map(|value| value[0]);
         let fill = if action == 'x' {
@@ -135,12 +147,19 @@ impl Model {
             0
         };
         let coordinates = std::array::from_fn(|_| values.next().unwrap_or(0));
-        let Some(rectangle) = self.rectangle(coordinates) else {
+        let xterm = self.profile == TerminalProfile::Xterm;
+        let limits = xterm.then(|| self.xterm_rectangle_limits());
+        let rectangle = match limits {
+            Some(limits) => limits.xterm_rectangle(coordinates),
+            None => self.rectangle(coordinates),
+        };
+        let Some(rectangle) = rectangle else {
             return;
         };
         match action {
             'x' => {
                 let byte = match fill {
+                    0 if xterm => b' ',
                     32..=126 | 160..=255 => fill as u8,
                     _ => return,
                 };
@@ -149,7 +168,12 @@ impl Model {
                 } else {
                     self.charset
                 };
-                let ch = self.charsets[slot].map(char::from(byte & 0x7f));
+                let charset = self.charsets[slot];
+                let ch = if xterm && matches!(charset, CharacterSet::Ascii) {
+                    char::from(byte)
+                } else {
+                    charset.map(char::from(byte & 0x7f))
+                };
                 let cell = Cell {
                     text: ch.to_string(),
                     width: 1,
@@ -158,6 +182,11 @@ impl Model {
                     protected: self.protected,
                 };
                 self.screen_mut().fill_rectangle(rectangle, &cell);
+            }
+            'z' | '{' if xterm => {
+                let style = self.style;
+                self.screen_mut()
+                    .erase_xterm_rectangle(rectangle, style, action == '{');
             }
             'z' | '{' => {
                 for row in rectangle.top..=rectangle.bottom {
@@ -175,14 +204,21 @@ impl Model {
                 let row = values.next().unwrap_or(0);
                 let column = values.next().unwrap_or(0);
                 let target_page = values.next().unwrap_or(0);
-                if source_page <= 1 && target_page <= 1 {
+                if let Some(limits) = limits {
+                    let (row, column) = limits.xterm_start(row, column);
+                    let clipped = Rectangle {
+                        right: rectangle.right.min(rectangle.left + limits.right - column),
+                        bottom: rectangle.bottom.min(rectangle.top + limits.bottom - row),
+                        ..rectangle
+                    };
+                    self.screen_mut().copy_rectangle(clipped, row, column);
+                } else if source_page <= 1 && target_page <= 1 {
                     let (row, column) = self.rectangular_position(row, column);
                     self.screen_mut().copy_rectangle(rectangle, row, column);
                 }
             }
             'r' | 't' => {
                 let reverse = action == 't';
-                let xterm = self.profile == TerminalProfile::Xterm;
                 let rectangle_only = self.rectangle_attributes;
                 let columns = self.columns;
                 let attributes = values.collect::<Vec<_>>();
@@ -209,17 +245,35 @@ impl Model {
     }
 }
 
-fn xterm_report_axis(start: u16, end: u16, first: usize, last: usize) -> (usize, usize) {
+impl Rectangle {
+    fn xterm_start(self, row: u16, column: u16) -> (usize, usize) {
+        (
+            xterm_coordinate(row, self.top, self.top, self.bottom),
+            xterm_coordinate(column, self.left, self.left, self.right),
+        )
+    }
+
+    fn xterm_rectangle(self, [top, left, bottom, right]: [u16; 4]) -> Option<Self> {
+        let (top, left) = self.xterm_start(top, left);
+        let bottom = xterm_coordinate(bottom, self.bottom, self.top, self.bottom);
+        let right = xterm_coordinate(right, self.right, self.left, self.right);
+        (top <= bottom && left <= right).then_some(Self {
+            top,
+            left,
+            bottom,
+            right,
+        })
+    }
+}
+
+fn xterm_coordinate(value: u16, fallback: usize, first: usize, last: usize) -> usize {
     // Xterm adds the origin offset to the default coordinates as well.
-    let coordinate = |value: u16, default| {
-        let position = if value == 0 {
-            default
-        } else {
-            usize::from(value) - 1
-        };
-        (first + position).min(last)
+    let position = if value == 0 {
+        fallback
+    } else {
+        usize::from(value) - 1
     };
-    (coordinate(start, first), coordinate(end, last))
+    (first + position).min(last)
 }
 
 fn apply_attributes(style: &mut Style, attributes: &[u16], reverse: bool, xterm: bool) {
