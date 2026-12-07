@@ -47,6 +47,14 @@ All three packages passed SHA-256, native executable and CLI startup checks.
 
 ### Current ARM64 package verification
 
+Apple Silicon, Fedora ARM64 and Windows ARM64 built matching portable
+packages from `98e775d96188`. The current Xterm regression batch passed
+193 cases on each of macOS, Fedora X11, Fedora Wayland and Windows
+with bundled ConPTY. Each desktop matched 340 replies and the 39
+visible rectangle screens. Carry the cases into signed-candidate
+acceptance.
+[Native package and desktop evidence](PORTING-PARITY.md#december-7-portable-arm64-packages-with-xterm-rectangle-regressions)
+
 PR #56 merged the DEC tab-stop and cursor-state changes into `main` at
 `a70b1f7038dc`. The matched portable packages passed 250 ANSI streams
 on each of Apple Silicon, Windows ARM64, Fedora X11 and Fedora Wayland.
@@ -5600,10 +5608,11 @@ keeps both the new selection and unrelated existing assignments. The
 adds focused profile and design pickers, skill navigation and keyboard
 access to the editor actions. The December 7 portable packages verified
 the AI layout, keyboard skill navigation, filtering, Save and compact
-discard on Apple Silicon and Fedora X11. The compact case skipped the
-read-only design and revealed the skill filter and list. Exercise the
-same workflow on Fedora Wayland and verify alternate profile and design
-selections on the Unix desktops.
+discard on Apple Silicon, Fedora X11 and Fedora Wayland. The compact case
+skipped the read-only design and revealed the skill filter and list.
+Apple Silicon and Fedora Wayland also verified that keyboard selections
+in the profile and design menus persisted after restart. Discarding
+alternate choices left the saved connection unchanged.
 [Native AI editor evidence](PORTING-PARITY.md#december-7-native-ssh-connection-ai-editor-on-macos-and-fedora)
 The [SSH connection form update](PORTING-PARITY.md#november-24-ssh-connection-form-alignment)
 aligns destination, terminal options, organization, startup, and
@@ -11609,6 +11618,31 @@ independently, and DEC soft reset keeps SGR 21 active. Include the native
 rendition and replay cases in signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-double-underline)
 
+#### Xterm rectangular attribute edits
+
+DECCARA and DECRARA change or reverse cell attributes in the area
+selected by DECSACE. The Xterm profile supports concealment and retains
+the existing foreground color when the edit changes bold. SGR 0 and
+SGR 24 in a rectangular edit preserve the independent double underline.
+The 17 cases passed on Apple Silicon, Fedora ARM64 and Windows ARM64.
+The DECSACE follow-up confirmed that stream edits skip undrawn cells
+and rectangle edits initialize spaces. The extent status survives
+DECSTR and alternate-screen changes and resets on RIS. The follow-up
+matched 27 native cases on all three platforms. Carry both fixtures
+into signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-attribute-edits)
+[Extent and status follow-up](PORTING-PARITY.md#december-7-xterm-attribute-extent-and-status)
+
+#### Xterm rectangle fill, copy and erase
+
+The Xterm profile handles DECFRA, DECCRA, DECERA and DECSERA. Fill
+applies the character set and defaults to a space. Copies can overlap
+and clip at the active origin margins. Ordinary erase clears protected
+cells. Selective erase preserves protected cells and keeps the rendition
+of cleared cells. The 39 screen and reply cases passed on Apple Silicon,
+Fedora ARM64 and Windows ARM64. Include them in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangle-fill-copy-and-erase)
+
 #### ANSI mouse input reports
 
 The pinned Java core recorded 408 mouse input cases per ANSI profile.
@@ -12062,6 +12096,29 @@ the proposed generation reaches `cmov` on ARM64. OpenPGP and Sunset's
 separate NIST ECDSA adapters both still need a backend that meets the agreed
 cryptography scope and native interoperability checks.
 [Read-only dependency report](target/verification/three-arm64-integration-20261203/december-3-read-only-cryptography-recheck.json) · [rPGP migration](https://github.com/rpgp/rpgp/pull/573)
+
+The December 7 refresh checked `402df502` and the tracked lockfile at
+SHA-256 `1ce7777e8d6b2fe7765c2919281b5061ee5f5e5c34a752f6467feedef29652b7`.
+PR #54 moved SSH and OpenPGP RSA to 0.10.0, and GitHub reports the RSA
+alert as fixed. For RUSTSEC-2026-0387, the affected registry copy is still
+`crypto-bigint 0.5.5`. The desktop OpenPGP graph reaches it through
+`cx448 0.1.1` and `elliptic-curve 0.13.8`. Sunset's enabled ECDSA
+adapters also use that elliptic-curve generation.
+
+Published rPGP 0.22.0 retains those dependencies and RSA 0.9.10.
+The open RustCrypto migration uses `crypto-bigint 0.7.11`,
+elliptic-curve 0.14 and the prerelease X448 provider. The current
+`cmov` approval covers SSH and OpenPGP RSA. Extending it to the
+affected curves requires a scope decision. Keep the existing RSA
+migration when evaluating an OpenPGP update, and qualify its legacy
+backup and the SSH ECDSA wire fixtures before release.
+[Advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) · [rPGP 0.22.0 manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) · [Current dependency evidence](target/verification/openpgp-rsa-baseline-402df50/dependency-assessment.json)
+
+Native ARM64 tests at that revision opened both archived Java/GnuPG RSA
+fixtures and round-tripped a new RSA backup on macOS, Fedora and Windows.
+The OpenPGP test filter passed 36 tests on macOS and 34 each on Fedora and
+Windows. Two opt-in GnuPG tests were ignored on macOS and Fedora.
+[Native RSA backup baseline](target/verification/openpgp-rsa-baseline-402df50/verified.json)
 
 The same lockfile resolves `curve25519-dalek 4.1.3` through `ed25519-dalek`,
 `x25519-dalek` and `pgp`. RUSTSEC-2026-0620 matches the version and requires

@@ -218,6 +218,7 @@ impl<'a> VisualCell<'a> {
             style: if include_style {
                 Style {
                     sgr_38_foreground: false,
+                    bold_foreground: None,
                     ..style
                 }
             } else {

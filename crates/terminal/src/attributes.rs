@@ -20,6 +20,8 @@ pub struct Style {
     pub background: Color,
     /// The foreground was selected with extended SGR 38, so Xterm reports its literal index.
     pub sgr_38_foreground: bool,
+    /// The bold state used to resolve the existing foreground after a rectangular edit.
+    pub bold_foreground: Option<bool>,
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
@@ -33,6 +35,11 @@ pub struct Style {
 }
 
 impl Style {
+    /// Whether a bold-color palette should brighten this cell's foreground.
+    pub fn foreground_is_bold(self) -> bool {
+        self.bold_foreground.unwrap_or(self.bold)
+    }
+
     /// Number of rules to draw beneath the glyph.
     pub fn underline_lines(self) -> u8 {
         if self.double_underline {
@@ -67,13 +74,14 @@ impl Style {
     }
 
     pub(crate) fn for_xterm_rendition_report(mut self) -> Self {
-        if self.bold
+        if self.foreground_is_bold()
             && !self.sgr_38_foreground
             && let Color::Indexed(index @ 0..=7) = self.foreground
         {
             self.foreground = Color::Indexed(index + 8);
         }
         self.sgr_38_foreground = false;
+        self.bold_foreground = None;
         self
     }
 
@@ -311,7 +319,7 @@ fn rgb(red: u16, green: u16, blue: u16) -> Option<Color> {
 /// One grid cell. A wide glyph owns two adjacent cells.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cell {
-    /// A glyph and its combining marks. Empty for an erased cell or a continuation.
+    /// A glyph and its combining marks. Empty for an undrawn cell or a continuation.
     pub text: String,
     /// The glyph width. Zero marks the continuation of the previous wide glyph.
     pub width: u8,

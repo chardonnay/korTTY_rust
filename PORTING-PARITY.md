@@ -51685,3 +51685,109 @@ stages.
 [Apple Silicon compact draft](target/verification/connection-ai-compact-native/native/macos/compact-keyboard-draft-client.png) ·
 [Fedora compact draft](target/verification/connection-ai-compact-native/native/fedora-x11/compact-keyboard-draft.png) ·
 [Native desktop receipt](target/verification/connection-ai-compact-native/verified.json)
+
+The same portable packages verified the editor on a private Fedora ARM64
+Mutter Wayland desktop and repeated the picker workflow on Apple Silicon.
+In both cases, a click opened each menu and keyboard navigation selected
+Office Atlas and the explicit Standard design. Searching by description
+added Atlas to the connection. Saving while the tag filter displayed
+Beacon kept Atlas, Zebra and the unavailable skill. The native editor
+reopened at 125 percent scale with Office Atlas and Standard selected.
+
+The compact editor accepted Review Beacon and Floating from the menus.
+After disabling execution, Tab passed the read-only Floating picker and
+reached the skill filter and list. Searching for `worksheet` and pressing
+Space checked Beacon. Discard returned to the Connection Manager and
+left the saved connection and AI configuration byte-identical. Both
+private profiles and extracted packages were removed after the checks.
+[Apple Silicon compact draft](target/verification/connection-ai-compact-native/pickers-macos/compact-keyboard-draft.png) ·
+[Fedora Wayland compact draft](target/verification/connection-ai-compact-native/wayland/desktop/compact-keyboard-draft.png) ·
+[Picker and restart receipt](target/verification/connection-ai-compact-native/verified-pickers.json)
+
+## December 7 Xterm rectangular attribute edits
+
+Fedora ARM64 XTerm 411 at VT420 conformance returned 25 rendition
+replies for 17 DECCARA and DECRARA cases. The fixture checks rectangular
+and stream extent, setting, reversing and clearing concealment, and
+retaining concealment and double underline during SGR 0. Changing bold
+preserves the foreground palette choice. The renderer still applies the
+configured bold-color preference to that choice.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 verified source
+`4cb3d726a98a`. Each passed 363 terminal and recording tests, strict
+Clippy for those crates, and all 17 native PTY cases with bytewise,
+seven-byte and whole-case parser input. Windows used the bundled ARM64
+ConPTY DLL and OpenConsole. The Apple Silicon application also passed
+`cargo check`. The test stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-attributes.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-attributes/verified.json)
+
+## December 7 Xterm rectangle fill, copy and erase
+
+The Fedora ARM64 XTerm 411 reference captured 39 cases on a 12-by-5
+UTF-8 grid. Per-cell checksums gave the final screen, including Latin-1,
+DEC line drawing and wide characters spanning rectangle boundaries.
+The fixture also contains 51 cursor and rendition replies. One native
+rendition reply encodes the default foreground with the invalid token
+`3-1`. The fixture uses SGR 0 for that default, followed by the captured
+background selector.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 364 terminal
+and recording tests and strict Clippy for those crates on `426bd0850a2d`.
+Native PTY replay compared every cell and reply at three input splits.
+Windows used the bundled ARM64 ConPTY DLL and OpenConsole. The Apple
+Silicon application passed `cargo check`. The private stages and
+development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-cells.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-cells/verified.json)
+
+## December 7 Xterm attribute extent and status
+
+Fedora ARM64 XTerm 411 distinguished drawn spaces from undrawn cells.
+Stream changes and reversals skip undrawn cells and wrap past the
+horizontal origin margins. Rectangle edits initialize spaces and apply
+the operation to the addressed cells, including individual halves of a
+wide glyph. DECRQSS reports the DECSACE value, including explicit 1
+and other values that use stream extent. DECSTR and alternate-screen
+changes preserve that value. RIS resets it to zero.
+
+The port uses the pinned Java soft-reset expectations for screen and
+mouse state. The native XTerm capture includes a separate screen
+retention observation. The fixture checks the Xterm extent reply
+through soft reset, and the existing Java tests check the screen and
+mouse reset contracts.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 365 terminal and
+recording tests and strict Clippy for both crates on `662338d6d960`.
+Native PTY replay covered 27 cases with 87 replies at each of three
+input splits. Windows used the bundled ARM64 ConPTY and OpenConsole.
+The Apple Silicon application passed `cargo check`. The native test
+stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-rectangle-extent.tsv) ·
+[Native verification record](target/verification/xterm-rectangle-extent/verified.json)
+
+## December 7 portable ARM64 packages with Xterm rectangle regressions
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 built the portable
+application and CLI from `98e775d96188`. Each builder checked the same
+source manifest before and after compilation. The retained archives
+passed checksum, native executable and CLI startup checks. The macOS
+ZIP and DMG passed strict ad hoc signature verification. Windows
+verified the pinned ARM64 ConPTY DLL and OpenConsole in the ZIP and
+observed both in the active desktop session. The builds used the
+bundled offline model catalog.
+
+The packaged Xterm pane on macOS, Fedora X11, Fedora Wayland and Windows
+matched all 193 cases and 340 expected replies per desktop. The batch
+includes the previous cursor and mode cases plus rendition stack,
+rectangular rendition reports, double underline, rectangle edits
+and edit extent. A PTY status reply synchronized each desktop read.
+The 39 screen comparisons checked the visible lines after each
+rectangle fill, copy or erase case, including wide and line-drawing
+characters. Native profiles, extracted packages and build outputs
+were removed after the checks. The signed installers retain their
+separate release acceptance gates.
+[Archive and desktop verification record](target/verification/arm64-portable-98e775d/verified.json)
