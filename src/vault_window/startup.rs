@@ -96,6 +96,15 @@ impl StartupPassword {
                     StartupResult::Focus
                 }
             }
+            Message::Unlock
+                if self.is_login()
+                    && !self.cancelled
+                    && !self.vault.busy()
+                    && !self.vault.can_open() =>
+            {
+                self.vault.status = Some("Enter your master password.".into());
+                StartupResult::Focus
+            }
             message @ (Message::Primary(_) | Message::Confirm(_) | Message::Unlock)
                 if !self.cancelled =>
             {
@@ -176,26 +185,27 @@ impl StartupPassword {
     fn login_view(&self, animation: &Animation) -> Element<'_, Message> {
         let vault = &self.vault;
         let editable = !self.cancelled && !vault.busy();
-        let submit = (editable && vault.can_open()).then_some(Message::Unlock);
+        let submit = editable.then_some(Message::Unlock);
         let mut password = text_input("Password", &vault.primary)
             .id(self.input.clone())
             .secure(true)
-            .padding([8, 12])
-            .width(250)
+            .padding([7, 12])
+            .size(14)
+            .width(278)
             .style(|theme, status| {
                 let mut style = text_input::default(theme, status);
                 let focused = matches!(status, text_input::Status::Focused { .. });
-                style.background = Color::from_rgb8(47, 156, 255).into();
+                style.background = Color::from_rgb8(16, 21, 28).into();
                 style.border = border::rounded(6)
                     .color(if focused {
-                        Color::WHITE
+                        Color::from_rgb8(47, 130, 255)
                     } else {
-                        Color::from_rgb8(121, 196, 255)
+                        Color::from_rgb8(56, 67, 82)
                     })
-                    .width(1.5);
-                style.placeholder = Color::from_rgba8(0, 0, 0, 0.65);
-                style.value = Color::BLACK;
-                style.selection = Color::from_rgb8(121, 196, 255);
+                    .width(1);
+                style.placeholder = Color::from_rgb8(151, 164, 180);
+                style.value = Color::from_rgb8(231, 238, 248);
+                style.selection = Color::from_rgb8(46, 83, 128);
                 style
             });
         if editable {
@@ -213,10 +223,13 @@ impl StartupPassword {
             vault.status.as_deref().unwrap_or("")
         };
         let mut form = iced::widget::column![
-            text("Enter Master Password").size(16).font(iced::Font {
-                weight: iced::font::Weight::Bold,
-                ..iced::Font::DEFAULT
-            }),
+            text("Enter Master Password")
+                .size(16)
+                .color(Color::from_rgb8(162, 175, 190))
+                .font(iced::Font {
+                    weight: iced::font::Weight::Bold,
+                    ..iced::Font::DEFAULT
+                }),
             password,
             text(status)
                 .size(13)
@@ -227,12 +240,14 @@ impl StartupPassword {
                     Color::WHITE
                 }),
             row![
-                button(text("Login").center())
+                button(text("Login").center().size(13))
                     .width(100)
+                    .padding([8, 12])
                     .style(|theme, status| login_button(theme, status, true))
                     .on_press_maybe(submit),
-                button(text("Cancel").center())
+                button(text("Cancel").center().size(13))
                     .width(100)
+                    .padding([8, 12])
                     .style(|theme, status| login_button(theme, status, false))
                     .on_press_maybe((!self.cancelled).then_some(Message::Close)),
             ]
@@ -290,9 +305,12 @@ impl StartupPassword {
 fn login_button(theme: &iced::Theme, status: button::Status, primary: bool) -> button::Style {
     let style = button::secondary(theme, status);
     let (background, outline) = if primary {
-        (Color::from_rgb8(22, 50, 74), Color::from_rgb8(47, 156, 255))
+        (
+            Color::from_rgb8(31, 108, 230),
+            Color::from_rgb8(31, 108, 230),
+        )
     } else {
-        (Color::from_rgb8(16, 16, 16), Color::from_rgb8(64, 72, 84))
+        (Color::from_rgb8(22, 28, 36), Color::from_rgb8(48, 57, 70))
     };
     button::Style {
         background: Some(
