@@ -5598,8 +5598,13 @@ tag and target. Windows ARM64 verified that saving from a filtered list
 keeps both the new selection and unrelated existing assignments. The
 [keyboard update](PORTING-PARITY.md#november-24-ssh-connection-ai-keyboard)
 adds focused profile and design pickers, skill navigation and keyboard
-access to the editor actions. Repeat the visual comparison and keyboard
-traversal on macOS and Linux.
+access to the editor actions. The December 7 portable packages verified
+the AI layout, keyboard skill navigation, filtering, Save and compact
+discard on Apple Silicon and Fedora X11. The compact case skipped the
+read-only design and revealed the skill filter and list. Exercise the
+same workflow on Fedora Wayland and verify alternate profile and design
+selections on the Unix desktops.
+[Native AI editor evidence](PORTING-PARITY.md#december-7-native-ssh-connection-ai-editor-on-macos-and-fedora)
 The [SSH connection form update](PORTING-PARITY.md#november-24-ssh-connection-form-alignment)
 aligns destination, terminal options, organization, startup, and
 authentication fields with the Java Connection page. Destination and

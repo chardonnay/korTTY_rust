@@ -51654,3 +51654,34 @@ both the live terminal renderer and the recording PNG. The Java export
 round-trip regression passed on each host. The private stages and
 development outputs were removed after source verification.
 [Native verification record](target/verification/xterm-double-underline/verified.json)
+
+## December 7 native SSH Connection AI editor on macOS and Fedora
+
+Apple Silicon and Fedora ARM64 X11 ran the verified portable packages
+from `9aaec481fadd`. The current tree has the same Connection Editor,
+connection store, AI manager and workspace sources for this workflow.
+The normal editor followed tagged Java v2.26.0's order for the profile,
+execution switch, memory action, design and skill list. The assigned
+connection skill Zebra appeared before Atlas and Beacon.
+[Tagged Java Connection editor](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/ConnectionEditDialog.java) ·
+[Apple Silicon normal editor](target/verification/connection-ai-compact-native/native/macos/normal-ai.png) ·
+[Fedora normal editor](target/verification/connection-ai-compact-native/native/fedora-x11/normal-ai.png)
+
+On both desktops, keyboard navigation reached the ends of the skill
+list. Searching for Atlas by description admitted its assignment with
+Space. A different tag filter showed Beacon when Save retained Atlas,
+Zebra and the unavailable assignment. The normal editor measured
+980 × 752 pixels on macOS, including its title bar, and 980 × 720
+pixels on X11.
+
+Each profile reopened at 125 percent scale in a 680-pixel-wide editor.
+Disabling execution exposed the read-only Classic design. Tab reached
+the skill filter and then the list. Searching for `worksheet` and
+pressing Space checked Beacon in the draft. Discard returned to the
+manager with the saved settings byte-identical. The compact macOS
+application quit with code zero. The test stopped the remaining private
+application processes and removed the packages and profiles from its
+stages.
+[Apple Silicon compact draft](target/verification/connection-ai-compact-native/native/macos/compact-keyboard-draft-client.png) ·
+[Fedora compact draft](target/verification/connection-ai-compact-native/native/fedora-x11/compact-keyboard-draft.png) ·
+[Native desktop receipt](target/verification/connection-ai-compact-native/verified.json)
