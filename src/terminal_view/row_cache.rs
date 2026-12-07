@@ -420,8 +420,8 @@ mod tests {
         terminal.advance(b"\x1b[?25l\x1b[4m \x1b[24;21m \x1b[24m ");
         let screen = terminal.snapshot();
         let frame = selection_test_frame(screen.clone());
-        let size = Size::new(60.0, 50.0);
-        let viewport = Viewport::with_physical_size(size, 1.0);
+        let viewport = Viewport::with_physical_size(Size::new(60, 50), 1.0);
+        let size = viewport.logical_size();
         let mut renderer = Renderer::new(Font::MONOSPACE, Pixels(14.0));
         renderer.reset(Rectangle::with_size(size));
         let mut canvas = CanvasFrame::new(&renderer, size);
