@@ -1897,26 +1897,24 @@ impl SchedulerView {
         if let Some(status) = &runtime.status {
             panel = panel.push(polite_status(JOB_STATUS, status));
         }
-        // Keep the job list usable when a narrow pane wraps its controls or
-        // status messages. Short control sections still use their natural height.
+        // Keep draft feedback visible and share the footer height with the action controls.
+        let footer_height = available.height * 0.45;
+        let draft_status = self.status.as_ref().map(|status| {
+            container(scrollable(polite_status(JOB_DRAFT_STATUS, status)).height(Length::Shrink))
+                .max_height(footer_height / 3.0)
+        });
         let controls = dialog_design::focus::reveal_native_focus(
-            container(
-                scrollable(panel)
-                    .id(self.layout.action_scroll.clone())
-                    .spacing(4)
-                    .height(Length::Shrink),
-            )
-            .max_height((available.height * 0.45).max(0.0))
-            .into(),
+            scrollable(panel)
+                .id(self.layout.action_scroll.clone())
+                .spacing(4)
+                .height(Length::Shrink)
+                .into(),
             self.layout.scope.clone(),
             self.layout.action_scroll.clone(),
         );
-        // Keep draft feedback in view when the action controls need to scroll.
-        let draft_status = self
-            .status
-            .as_ref()
-            .map(|status| polite_status(JOB_DRAFT_STATUS, status));
-        column![table, draft_status, controls]
+        let footer =
+            container(column![draft_status, controls].spacing(4)).max_height(footer_height);
+        column![table, footer]
             .spacing(10)
             .height(Length::Fill)
             .into()
