@@ -9254,6 +9254,12 @@ import and the run journals stayed empty. Include these cases in signed-candidat
 acceptance.
 [Scheduler notification import](PORTING-PARITY.md#december-6-java-scheduler-notifications-during-restore)
 
+Java saves its virtual-terminal controls even when the selected action
+uses a different execution path. Import now retains AI and file-action drafts with their previous PTY
+settings inactive. Include the restored draft and
+the shell-action PTY cases in candidate acceptance.
+[Java Scheduler virtual-terminal import](PORTING-PARITY.md#december-7-dormant-java-scheduler-virtual-terminal-settings)
+
 The additive importer handles individual fields. The November 18 check
 compared the 346 top-level non-static fields in the tagged
 `GlobalSettings.java` with the 42 readers in the

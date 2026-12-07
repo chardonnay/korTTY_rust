@@ -51917,3 +51917,28 @@ the background color, bold and underline. All three applications exited
 with code zero. The private stages and the Windows task were removed.
 [Native import, playback and export receipts](target/verification/java-recording-arm64/verified.json) ·
 [Tagged Java readback](target/verification/java-recording-arm64/java-roundtrip.log)
+
+## December 7 dormant Java Scheduler virtual-terminal settings
+
+The tagged Java Scheduler form writes its virtual-terminal checkbox and
+settings for every action. The runner consults the checkbox for shell
+commands and snippet scripts. The tagged JAXB harness switched an
+enabled PTY from Command to AI Agent, AI Swarm, SFTP directory creation
+and a staged SFTP upload. A round trip retained the 132 × 49 grid and
+92-second limit in every case.
+
+Rust now restores those jobs as disabled drafts and retains the grid and
+runtime limit as inactive preferences. The restore regression checks each
+action after binding its reviewed target. The shell-action fixtures
+continue to check the active PTY settings, malformed options and
+disabled terminal preferences.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed 43 Scheduler
+and 18 virtual-terminal tests on `dfb03ace2a5c`. Strict Clippy passed
+on all three. The two OpenSSH fixture tests and the separate tagged
+encrypted archive test remained opt-in. The hosts removed their private
+test stages and development outputs.
+[Native results and source digests](target/verification/java-scheduler-dormant-pty/verified.json) ·
+[Tagged Java action form](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1726-L1745) ·
+[Tagged Java command runner](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobSchedulerJobRunner.java#L429-L475) ·
+[Java fixture output](target/verification/java-scheduler-dormant-pty/tagged-java.log)
