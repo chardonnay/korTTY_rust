@@ -52029,3 +52029,26 @@ covers RSA.
 [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
 [Published rPGP manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) ·
 [Purecrypto security policy](https://github.com/KarpelesLab/purecrypto/blob/master/SECURITY.md)
+
+## December 7 packaged ANSI alternate-page and cursor parity
+
+An isolated source archive of SithTermFX v1.2.7 at `8b02de38b7c6` passed
+three reference tests for alternate-page contents, cursor movement,
+pending wrap and cursor save and restore. The packaged Rust desktop
+replay used the same sequences and expected results.
+
+The page lifecycle ran as one stream per profile. Modes 47 and 1047
+retained the active page on a repeated set. Leaving that page restored
+the primary grid and its history, while re-entry opened a fresh page.
+The two cursor streams also covered modes 1048 and 1049 and matched
+the reference replies at the virtual right column and after restoring
+the saved cursor.
+
+The `cf293e56bbb7` packages passed all ten ANSI profiles on Apple
+Silicon, Fedora ARM64 under X11 and native GNOME Wayland, and Windows
+ARM64 using bundled ConPTY. Each desktop matched 120 visible grids,
+120 active-page states, 100 recent-output checkpoints and 230 cursor
+replies. The desktop runners stopped their own processes and removed
+their private stages.
+[Native package and fixture digests](target/verification/ansi-alternate-page-desktop-arm64/verified.json) ·
+[Pinned Java results](target/verification/ansi-alternate-page-desktop-arm64/java-reference.log)
