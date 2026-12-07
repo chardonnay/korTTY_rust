@@ -25,9 +25,8 @@ Supports a minimal profile which works on heapless `no_std` targets. See
 "Supported algorithms" table below for which key formats work on heapless
 targets and which algorithms require `alloc`.
 
-When the `ed25519`, `p256`, and/or `rsa` features of this crate are enabled,
-provides key generation and certificate signing/verification support for that
-respective SSH key algorithm.
+The `ed25519` and `p256` features enable key generation and certificate
+signing and verification for their respective algorithms.
 
 ## Features
 
@@ -70,7 +69,7 @@ respective SSH key algorithm.
 | `ecdsa‑sha2‑nistp521`                | ✅     | ✅     | ✅   | ✅️️     | ✅️ ️  | ✅️️     | `p521`    | heapless |
 | `ssh‑dsa`                            | ✅     | ✅     | ✅   | ✅     | ✅️   | ✅️     | `dsa`     | `alloc` ️ |
 | `ssh‑ed25519`                        | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `ed25519` | heapless |
-| `ssh‑rsa`                            | ✅     | ✅     | ✅   | ✅️     | ✅️   | ✅     | `rsa`     | `alloc`  |
+| `ssh‑rsa`                            | ✅     | ✅     | ✅   | ⛔     | ⛔   | ⛔     | `alloc`   | `alloc`  |
 | `sk‑ecdsa‑sha2‑nistp256@openssh.com` | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️     | ⛔        | `alloc`  |
 | `sk‑ssh‑ed25519@openssh.com`         | ✅     | ✅     | ✅   | ⛔     | ⛔️   | ✅️️     | `ed25519` | `alloc`  |
 
@@ -78,7 +77,7 @@ By default *no SSH signature algorithms are enabled* and you will get an
 `Error::AlgorithmUnsupported` error if you try to use them.
 
 Enable the `crypto` feature or the "Feature" for specific algorithms in the
-chart above (e.g. `p256`, `rsa`) in order to use cryptographic functionality.
+chart above (e.g. `p256`) in order to use cryptographic functionality.
 
 The "Feature" column lists the name of `ssh-key` crate features which can
 be enabled to provide full support for the "Keygen", "Sign", and "Verify"

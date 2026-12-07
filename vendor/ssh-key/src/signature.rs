@@ -26,13 +26,7 @@ use crate::{
 #[cfg(any(feature = "dsa", feature = "p256", feature = "p384", feature = "p521"))]
 use core::iter;
 
-#[cfg(feature = "rsa")]
-use {
-    crate::{private::RsaKeypair, public::RsaPublicKey, HashAlg},
-    sha2::Sha512,
-};
-
-#[cfg(any(feature = "ed25519", feature = "rsa", feature = "p256"))]
+#[cfg(any(feature = "ed25519", feature = "p256"))]
 use sha2::Sha256;
 
 #[cfg(any(feature = "dsa", feature = "ed25519", feature = "p256"))]
@@ -288,8 +282,6 @@ impl Signer<Signature> for private::KeypairData {
             Self::Ecdsa(keypair) => keypair.try_sign(message),
             #[cfg(feature = "ed25519")]
             Self::Ed25519(keypair) => keypair.try_sign(message),
-            #[cfg(feature = "rsa")]
-            Self::Rsa(keypair) => keypair.try_sign(message),
             _ => Err(self.algorithm()?.unsupported_error().into()),
         }
     }
@@ -315,8 +307,6 @@ impl Verifier<Signature> for public::KeyData {
             Self::SkEd25519(pk) => pk.verify(message, signature),
             #[cfg(feature = "p256")]
             Self::SkEcdsaSha2NistP256(pk) => pk.verify(message, signature),
-            #[cfg(feature = "rsa")]
-            Self::Rsa(pk) => pk.verify(message, signature),
             #[allow(unreachable_patterns)]
             _ => Err(self.algorithm().unsupported_error().into()),
         }
@@ -657,43 +647,6 @@ impl Verifier<Signature> for EcdsaPublicKey {
                 #[cfg(not(all(feature = "p256", feature = "p384", feature = "p521")))]
                 _ => Err(signature.algorithm().unsupported_error().into()),
             },
-            _ => Err(signature.algorithm().unsupported_error().into()),
-        }
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl Signer<Signature> for RsaKeypair {
-    fn try_sign(&self, message: &[u8]) -> signature::Result<Signature> {
-        let data = rsa::pkcs1v15::SigningKey::<Sha512>::try_from(self)?
-            .try_sign(message)
-            .map_err(|_| signature::Error::new())?;
-
-        Ok(Signature {
-            algorithm: Algorithm::Rsa {
-                hash: Some(HashAlg::Sha512),
-            },
-            data: data.to_vec(),
-        })
-    }
-}
-
-#[cfg(feature = "rsa")]
-impl Verifier<Signature> for RsaPublicKey {
-    fn verify(&self, message: &[u8], signature: &Signature) -> signature::Result<()> {
-        match signature.algorithm {
-            Algorithm::Rsa { hash: Some(hash) } => {
-                let signature = rsa::pkcs1v15::Signature::try_from(signature.data.as_ref())?;
-
-                match hash {
-                    HashAlg::Sha256 => rsa::pkcs1v15::VerifyingKey::<Sha256>::try_from(self)?
-                        .verify(message, &signature)
-                        .map_err(|_| signature::Error::new()),
-                    HashAlg::Sha512 => rsa::pkcs1v15::VerifyingKey::<Sha512>::try_from(self)?
-                        .verify(message, &signature)
-                        .map_err(|_| signature::Error::new()),
-                }
-            }
             _ => Err(signature.algorithm().unsupported_error().into()),
         }
     }

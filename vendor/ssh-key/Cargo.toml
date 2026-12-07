@@ -116,12 +116,6 @@ version = "0.6.4"
 optional = true
 default-features = false
 
-[dependencies.rsa]
-version = "0.9"
-features = ["sha2"]
-optional = true
-default-features = false
-
 [dependencies.sec1]
 version = "0.7.3"
 features = ["point"]
@@ -170,7 +164,6 @@ crypto = [
     "p256",
     "p384",
     "p521",
-    "rsa",
 ]
 default = [
     "ecdsa",
@@ -211,19 +204,12 @@ p521 = [
     "dep:p521",
     "ecdsa",
 ]
-rsa = [
-    "dep:bigint",
-    "dep:rsa",
-    "alloc",
-    "rand_core",
-]
 std = [
     "alloc",
     "encoding/std",
     "p256?/std",
     "p384?/std",
     "p521?/std",
-    "rsa?/std",
     "sec1?/std",
     "signature/std",
 ]

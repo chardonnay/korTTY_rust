@@ -203,13 +203,6 @@ impl From<sec1::Error> for Error {
     }
 }
 
-#[cfg(feature = "rsa")]
-impl From<rsa::errors::Error> for Error {
-    fn from(_: rsa::errors::Error) -> Error {
-        Error::Crypto
-    }
-}
-
 #[cfg(feature = "std")]
 impl From<std::io::Error> for Error {
     fn from(err: std::io::Error) -> Error {

@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/control", "crates/diagram", "crates/files", "crates/ibm", "crates/jobs", "crates/macos", "crates/pty", "crates/recording", "crates/serial", "crates/server-archive", "crates/ssh", "crates/terminal", "crates/windowing", "crates/vault", "packaging"]
-exclude = ["vendor/accesskit-macos", "vendor/accesskit-windows", "vendor/fancy-regex", "vendor/iced-runtime", "vendor/iced-tiny-skia", "vendor/iced-widget", "vendor/iced-winit", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/softbuffer", "vendor/ssh-key", "vendor/sunset", "vendor/winit"]
+exclude = ["vendor/accesskit-macos", "vendor/accesskit-windows", "vendor/fancy-regex", "vendor/iced-runtime", "vendor/iced-tiny-skia", "vendor/iced-widget", "vendor/iced-winit", "vendor/pgp", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/softbuffer", "vendor/ssh-key", "vendor/sunset", "vendor/winit"]
 resolver = "3"
 
 [package]
@@ -47,7 +47,7 @@ lopdf = { version = "=0.47.0", default-features = false }
 num-bigint = { version = "0.4.8", default-features = false }
 percent-encoding = "2.3"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-pgp = { version = "0.21.0", default-features = false }
+pgp = { version = "=0.21.0", path = "vendor/pgp", default-features = false }
 rand = { version = "0.8.8", default-features = false, features = ["std_rng"] }
 regex = "1"
 resvg = { version = "0.49", default-features = false }

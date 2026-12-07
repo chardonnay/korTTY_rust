@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use pgp::composed::{MessageBuilder, SignedPublicKey};
+use pgp::composed::{
+    EncryptionCaps, KeyType, MessageBuilder, SecretKeyParamsBuilder, SignedPublicKey,
+};
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::ser::Serialize as _;
 use pgp::types::{CompressionAlgorithm, KeyDetails, KeyVersion};
@@ -66,6 +68,10 @@ pub(in crate::profile_backup) fn enroll(
     seed: u8,
 ) -> (String, SignedSecretKey) {
     let secret = test_openpgp_key(version, seed);
+    (enroll_secret(root, &secret), secret)
+}
+
+fn enroll_secret(root: &Path, secret: &SignedSecretKey) -> String {
     let public = SignedPublicKey::from(secret.clone());
     let fingerprint = format!("{:X}", public.fingerprint());
     let public_path = root.join("recipient.asc");
@@ -85,7 +91,7 @@ pub(in crate::profile_backup) fn enroll(
     )
     .run()
     .unwrap();
-    (fingerprint, secret)
+    fingerprint
 }
 
 fn snapshot() -> Snapshot {
@@ -232,6 +238,34 @@ fn compressed_and_non_profile_literal_zip_are_refused() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn openpgp_rsa_backup_round_trips_with_an_enrolled_key() {
+    let fixture = Fixture::new();
+    let mut key = SecretKeyParamsBuilder::default()
+        .version(KeyVersion::V4)
+        .key_type(KeyType::Rsa(3072))
+        .can_certify(true)
+        .can_encrypt(EncryptionCaps::All)
+        .primary_user_id("Local RSA backup fixture <test@example.invalid>".into())
+        .preferred_symmetric_algorithms(vec![SymmetricKeyAlgorithm::AES256].into())
+        .build()
+        .unwrap()
+        .generate(StdRng::from_seed([39; 32]))
+        .unwrap();
+    let recipient = enroll_secret(&fixture.0, &key);
+    let password = Secret::new("local RSA fixture passphrase".into());
+    key.primary_key
+        .set_password(
+            StdRng::from_seed([40; 32]),
+            &Password::from(password.as_str()),
+        )
+        .unwrap();
+    let key_path = fixture.key(&key);
+    let snapshot = snapshot();
+    let backup = fixture.backup(&snapshot, &recipient);
+    assert_eq!(read(&backup, &key_path, &password).unwrap(), snapshot);
 }
 
 #[test]
