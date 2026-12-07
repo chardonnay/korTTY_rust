@@ -166,6 +166,11 @@ rendition, Xterm's origin and clipping rules, blank and wide cells,
 alternate pages, and the difference between basic bold colors and
 the literal indices selected by extended SGR.
 
+`xterm-double-underline.tsv` records 25 streams from native Fedora ARM64
+XTerm 411 at the same grid size with VT420 conformance. The cases compare
+SGR 4 and SGR 21, selected-field restores, cursor save and presentation
+reports, both terminal resets and rectangular rendition replies.
+
 `decst8c-tab-stops.tsv` contains native Fedora ARM64 XTerm 411 cursor
 reports at 26 columns by 5 rows with the reference set to VT520 or
 VT420. Each row gives the reference profile, case, hex input and hex

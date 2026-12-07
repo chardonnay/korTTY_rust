@@ -51626,3 +51626,21 @@ tests and checked the application with Cargo. All three native hosts
 verified the source manifest after testing and removed their private
 stages and development artifacts.
 [Native verification record](target/verification/xterm-sgr-report/verified.json)
+
+## December 7 Xterm double underline
+
+Xterm now keeps SGR 4 and SGR 21 as independent attributes. DECRQSS
+and XTREPORTSGR report both, and selective pushes restore only the
+requested attribute. SGR 0, SGR 24 and a hard reset clear double
+underline. A DEC soft reset preserves it, and DECCIR continues to
+report the single-underline flag. The native Fedora ARM64 XTerm 411
+capture covers those cases, plus cursor saves, erased cells, and
+rectangles with mixed underline styles.
+
+The live terminal and native recording renderer draw two separated
+rules. Native recordings preserve the new style with a spare bit in
+the cell width byte. Existing recordings and recordings without double
+underlining keep their encoding. Java export uses its available
+single-underline attribute for both styles.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Replay fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-double-underline.tsv)

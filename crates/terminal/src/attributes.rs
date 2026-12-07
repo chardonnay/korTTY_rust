@@ -23,6 +23,8 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// Xterm's independent SGR 21 rendition attribute.
+    pub double_underline: bool,
     pub inverse: bool,
     pub dim: bool,
     pub blink: bool,
@@ -31,6 +33,15 @@ pub struct Style {
 }
 
 impl Style {
+    /// Number of rules to draw beneath the glyph.
+    pub fn underline_lines(self) -> u8 {
+        if self.double_underline {
+            2
+        } else {
+            u8::from(self.underline)
+        }
+    }
+
     pub(crate) fn sgr_status(self) -> String {
         let mut status = String::from("0");
         // Use the XTerm order and include the reset so replay clears absent attributes.
@@ -43,6 +54,7 @@ impl Style {
             (self.dim, 2),
             (self.italic, 3),
             (self.strikethrough, 9),
+            (self.double_underline, 21),
         ] {
             if enabled {
                 write!(status, ";{parameter}").unwrap();
@@ -75,6 +87,7 @@ impl Style {
         self.bold &= other.bold;
         self.italic &= other.italic;
         self.underline &= other.underline;
+        self.double_underline &= other.double_underline;
         self.inverse &= other.inverse;
         self.dim &= other.dim;
         self.blink &= other.blink;
@@ -93,7 +106,13 @@ impl Style {
         }
     }
 
-    pub(crate) fn apply_sgr(&mut self, params: &vte::Params, numeric_fields: u32, colors: bool) {
+    pub(crate) fn apply_sgr(
+        &mut self,
+        params: &vte::Params,
+        numeric_fields: u32,
+        colors: bool,
+        xterm: bool,
+    ) {
         if params.is_empty() {
             *self = Self::default();
             return;
@@ -116,18 +135,27 @@ impl Style {
                 1 => self.bold = true,
                 2 => self.dim = true,
                 3 => self.italic = true,
-                4 => self.underline = param.get(1) != Some(&0),
+                4 => {
+                    self.underline = param.get(1) != Some(&0);
+                    if !self.underline {
+                        self.double_underline = false;
+                    }
+                }
                 5 | 6 => self.blink = true,
                 7 => self.inverse = true,
                 8 => self.hidden = true,
                 9 => self.strikethrough = true,
+                21 if xterm => self.double_underline = true,
                 21 => self.underline = true,
                 22 => {
                     self.bold = false;
                     self.dim = false;
                 }
                 23 => self.italic = false,
-                24 => self.underline = false,
+                24 => {
+                    self.underline = false;
+                    self.double_underline = false;
+                }
                 25 => self.blink = false,
                 27 => self.inverse = false,
                 28 => self.hidden = false,
@@ -189,10 +217,9 @@ impl SavedRenditions {
         } else {
             params.iter().fold(0, |mask, field| {
                 let attribute = match field[0] {
-                    // Retain Xterm's earlier color selectors and the shared underline style.
+                    // Retain Xterm's earlier color selectors.
                     10 => 30,
                     11 => 31,
-                    21 => 4,
                     other => other,
                 };
                 mask | 1_u32.checked_shl(u32::from(attribute)).unwrap_or(0)
@@ -219,6 +246,7 @@ impl SavedRenditions {
             (7, &mut style.inverse, saved.inverse),
             (8, &mut style.hidden, saved.hidden),
             (9, &mut style.strikethrough, saved.strikethrough),
+            (21, &mut style.double_underline, saved.double_underline),
         ] {
             if selected(parameter) {
                 *live = stored;

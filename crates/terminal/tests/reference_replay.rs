@@ -848,6 +848,13 @@ fn xterm_rectangular_rendition_reports_match_native_replies() {
     replay_xterm_rendition_fixture(include_str!("fixtures/sithtermfx/xterm-sgr-report.tsv"));
 }
 
+#[test]
+fn xterm_double_underline_matches_native_replies() {
+    replay_xterm_rendition_fixture(include_str!(
+        "fixtures/sithtermfx/xterm-double-underline.tsv"
+    ));
+}
+
 fn replay_xterm_rendition_fixture(fixture: &str) {
     for line in fixture.lines() {
         let [label, input, reply] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();

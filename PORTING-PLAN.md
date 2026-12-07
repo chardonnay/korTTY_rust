@@ -11583,8 +11583,7 @@ XTPUSHSGR saves the current text rendition, or the requested fields, for
 the corresponding XTPOPSGR. The stack holds ten saved renditions. Excess
 pushes are consumed by their matching pops without restoring a rendition.
 The saved state survives both resets and alternate-screen changes.
-Carry the native fixture into signed-candidate acceptance. Distinct double
-underline presentation remains open.
+Carry the native fixture into signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-graphic-rendition-stack)
 
 #### Xterm rectangular rendition reports
@@ -11595,6 +11594,15 @@ offset, margins and default coordinates. Strict escape filtering
 suppresses the reply. Carry the native replay into signed-candidate
 acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangular-rendition-reports)
+
+#### Xterm double underline
+
+SGR 21 is distinct from SGR 4. The live terminal, native recording replay,
+and native video and snapshot exports draw both rules. SGR 24 clears
+both underline attributes. Xterm saves and reports the two attributes
+independently, and DEC soft reset keeps SGR 21 active. Include the native
+rendition and replay cases in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-double-underline)
 
 #### ANSI mouse input reports
 

@@ -2268,11 +2268,13 @@ impl Model {
         let saved = self.saved;
         let tabs = std::mem::take(&mut self.tabs);
         let dec_mode = self.dec_mode;
+        let double_underline = self.style.double_underline;
         self.reset(retain_history);
         self.saved = saved;
         self.tabs = tabs;
         if retain_history {
             self.dec_mode = dec_mode;
+            self.style.double_underline = double_underline;
         }
     }
 }
@@ -2628,8 +2630,12 @@ impl Perform for Model {
                 self.report_rectangular_rendition(params);
             }
             ([], 'm') => {
-                self.style
-                    .apply_sgr(params, numeric_fields, self.sgr_colors_enabled);
+                self.style.apply_sgr(
+                    params,
+                    numeric_fields,
+                    self.sgr_colors_enabled,
+                    self.profile == TerminalProfile::Xterm,
+                );
                 if self.dec_mode.level != 0
                     && !matches!(
                         self.profile,
@@ -2831,7 +2837,11 @@ impl Model {
     }
 
     fn reset_dec_modes(&mut self) {
-        self.style = Style::default();
+        self.style = Style {
+            // Xterm's DEC soft reset leaves SGR 21 active.
+            double_underline: self.style.double_underline,
+            ..Style::default()
+        };
         self.protected = false;
         self.national_mode = false;
         self.origin_mode = false;
