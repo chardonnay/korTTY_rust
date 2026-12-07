@@ -11643,6 +11643,16 @@ of cleared cells. The 39 screen and reply cases passed on Apple Silicon,
 Fedora ARM64 and Windows ARM64. Include them in signed-candidate acceptance.
 [Native reference and replay fixture](PORTING-PARITY.md#december-7-xterm-rectangle-fill-copy-and-erase)
 
+#### DEC column insertion and deletion
+
+DECIC and DECDC shift columns from the cursor through the right margin
+for every row in the scrolling region. The cursor stays in place. The
+commands are available on Xterm, VT420 and VT520. Older DEC conformance
+leaves the screen unchanged. The native reference checks margins, clipped
+counts, wide cells, erased colors and pending wrap. Include these cases
+in signed-candidate acceptance.
+[Native reference and replay fixture](PORTING-PARITY.md#december-7-dec-column-insertion-and-deletion)
+
 #### ANSI mouse input reports
 
 The pinned Java core recorded 408 mouse input cases per ANSI profile.

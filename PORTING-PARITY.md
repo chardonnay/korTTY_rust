@@ -51791,3 +51791,25 @@ characters. Native profiles, extracted packages and build outputs
 were removed after the checks. The signed installers retain their
 separate release acceptance gates.
 [Archive and desktop verification record](target/verification/arm64-portable-98e775d/verified.json)
+
+## December 7 DEC column insertion and deletion
+
+Fedora ARM64 XTerm 411 at VT420 conformance supplied 36 screen cases
+with 46 total cursor and rendition replies. The cases cover default and
+clipped counts, both margin axes, origin mode, wide-glyph boundaries,
+current blank colors and delayed wrap. Inserting a column initializes
+drawn spaces. Deleting a column supplies undrawn spaces at the right
+margin. Both use the current colors and clear inverse on the blanks.
+The profile checks also verify that older DEC conformance ignores the
+two commands.
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 367 terminal and
+recording tests each and strict Clippy for both crates on `7e03712b88ae`.
+Their native PTY runs matched every cell and reply at three input splits.
+Windows loaded the pinned bundled ConPTY DLL. Its output included a
+focus and input-mode pair after every reset. The verifier removed only
+those pairs before comparing the fixture bytes. The private test
+stages and development outputs were removed.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-column-edits.tsv) ·
+[Native verification record](target/verification/xterm-column-edit/verified.json)
