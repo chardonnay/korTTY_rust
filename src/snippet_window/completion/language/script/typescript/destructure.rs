@@ -1,32 +1,29 @@
 //! Binding paths for destructuring and indexed types.
 
-use std::{borrow::Cow, sync::LazyLock};
-
-use regex::Regex;
+use std::borrow::Cow;
 
 use super::{
     MAX_LOOKUPS, Resolved, Token, Type, after_group, comma_groups, generics, identifier,
-    instance_members, numeric_keys, resolve,
+    instance_members, numeric_keys, resolve, same_identifier, string_keys,
 };
+use string_keys::Key;
 
 pub(super) enum Selection<'a> {
-    Field(&'a str),
-    OwnedField(String),
+    Field(Key<'a>),
     Index(usize),
     NumericKey(String),
     Variable(&'a str, bool),
-    ObjectRest(Vec<&'a str>),
+    ObjectRest(Vec<Key<'a>>),
     ArrayRest(usize),
     Unsupported,
 }
 
 impl Selection<'_> {
-    pub(super) fn property_name(&self) -> Option<Cow<'_, str>> {
+    pub(super) fn property_name(&self) -> Option<Key<'_>> {
         match self {
-            Self::Field(key) => Some(Cow::Borrowed(key)),
-            Self::OwnedField(key) => Some(Cow::Borrowed(key)),
-            Self::Index(index) => Some(Cow::Owned(index.to_string())),
-            Self::NumericKey(key) => Some(Cow::Borrowed(key)),
+            Self::Field(key) => Some(key.reborrow()),
+            Self::Index(index) => Some(Key::Text(Cow::Owned(index.to_string()))),
+            Self::NumericKey(key) => Some(Key::Text(Cow::Borrowed(key))),
             _ => None,
         }
     }
@@ -68,8 +65,8 @@ fn find<'source>(
                     let Some(parsed) = object_entry(entry) else {
                         continue;
                     };
-                    match parsed.0 {
-                        Selection::Field(key) => used_keys.push(key),
+                    match &parsed.0 {
+                        Selection::Field(key) => used_keys.push(key.clone()),
                         _ => unresolved_key = true,
                     }
                     parsed
@@ -83,7 +80,7 @@ fn find<'source>(
             }
             None
         }
-        name if identifier(name) && name == receiver => Some(Vec::new()),
+        name if same_identifier(name, receiver) => Some(Vec::new()),
         _ => None,
     }
 }
@@ -107,7 +104,9 @@ fn object_entry<'tokens, 'source>(
         1
     };
     let key = if first == "[" {
-        (end == 3).then(|| quoted_key(entry[1].text)).flatten()
+        (end == 3)
+            .then(|| string_keys::literal(entry[1].text))
+            .flatten()
     } else {
         field_name(first)
     };
@@ -119,14 +118,9 @@ fn object_entry<'tokens, 'source>(
     }
 }
 
-pub(super) fn quoted_key(text: &str) -> Option<&str> {
-    let content = text.strip_prefix(['"', '\''])?.strip_suffix(['"', '\''])?;
-    (!content.contains('\\')).then_some(content)
-}
-
 pub(super) fn subscript<'source>(tokens: &[Token<'source>]) -> Selection<'source> {
     if let [key] = tokens {
-        if let Some(key) = quoted_key(key.text) {
+        if let Some(key) = string_keys::literal(key.text) {
             return Selection::Field(key);
         }
         if identifier(key.text) {
@@ -135,7 +129,7 @@ pub(super) fn subscript<'source>(tokens: &[Token<'source>]) -> Selection<'source
     }
     if let Some(receiver) = numeric_keys::string_conversion(tokens) {
         if let Some(key) = numeric_keys::bigint_name(receiver) {
-            return Selection::OwnedField(key);
+            return Selection::Field(Key::Text(Cow::Owned(key)));
         }
         if let [name] = receiver
             && identifier(name.text)
@@ -146,11 +140,13 @@ pub(super) fn subscript<'source>(tokens: &[Token<'source>]) -> Selection<'source
     numeric_keys::literal(tokens).map_or(Selection::Unsupported, numeric_keys::selection)
 }
 
-pub(super) fn field_name(text: &str) -> Option<&str> {
-    if identifier(text) || decimal_key(text) {
-        Some(text)
+pub(super) fn field_name(text: &str) -> Option<Key<'_>> {
+    if decimal_key(text) {
+        Some(Key::Text(Cow::Borrowed(text)))
     } else {
-        quoted_key(text)
+        string_keys::identifier(text)
+            .map(Key::Text)
+            .or_else(|| string_keys::quoted(text))
     }
 }
 
@@ -158,13 +154,6 @@ pub(super) fn decimal_key(text: &str) -> bool {
     !text.is_empty()
         && (text == "0" || !text.starts_with('0'))
         && text.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-pub(super) fn dot_name(text: &str) -> bool {
-    static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[\p{L}_$][\w$]*$").expect("static TypeScript member pattern")
-    });
-    NAME.is_match(text)
 }
 
 pub(super) struct Sequence<'tokens, 'source> {

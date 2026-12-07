@@ -99,6 +99,23 @@ fn matches_cross_soft_wraps_between_history_and_live_and_survive_packing() {
 }
 
 #[test]
+fn writing_after_vertical_motion_separates_search_and_reflow_rows() {
+    let mut terminal = Terminal::new(16, 5);
+    terminal.advance(b"0123456789ABCDEFxyz\x1b[1;2H\x1b[B");
+    assert_eq!(terminal.search("DEFx", false).matches.len(), 1);
+
+    terminal.advance(b"D");
+    assert!(terminal.search("DEFx", false).matches.is_empty());
+    assert_eq!(terminal.search("xDz", false).matches[0].start.row, 1);
+
+    terminal.resize(24, 5);
+    assert_eq!(
+        terminal.search("xDz", false).matches[0].spans.as_ref(),
+        [span(1, 0, 3)]
+    );
+}
+
+#[test]
 fn alternate_screen_search_does_not_include_hidden_primary_content() {
     let mut terminal = Terminal::new(10, 2);
     terminal.advance(b"primary\r\nline\r\n\x1b[?1049hsecondary");

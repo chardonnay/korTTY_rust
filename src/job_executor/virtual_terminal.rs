@@ -52,12 +52,18 @@ impl Default for Options {
 }
 
 impl Options {
+    pub(crate) const COLUMNS: std::ops::RangeInclusive<i64> = 40..=400;
+    pub(crate) const ROWS: std::ops::RangeInclusive<i64> = 10..=200;
+    pub(crate) const INTERVAL_SECONDS: std::ops::RangeInclusive<i64> = 0..=3600;
+    pub(crate) const FRAMES: std::ops::RangeInclusive<i64> = 1..=500;
+    pub(crate) const LIMIT_SECONDS: std::ops::RangeInclusive<i64> = 0..=86_400;
+
     pub fn validate(self) -> Result<Self, String> {
-        if (40..=400).contains(&self.columns)
-            && (10..=200).contains(&self.rows)
-            && self.interval_seconds <= 3600
-            && (1..=500).contains(&self.max_frames)
-            && self.limit_seconds <= 86_400
+        if Self::COLUMNS.contains(&i64::from(self.columns))
+            && Self::ROWS.contains(&i64::from(self.rows))
+            && Self::INTERVAL_SECONDS.contains(&i64::from(self.interval_seconds))
+            && Self::FRAMES.contains(&i64::from(self.max_frames))
+            && Self::LIMIT_SECONDS.contains(&i64::from(self.limit_seconds))
         {
             Ok(self)
         } else {

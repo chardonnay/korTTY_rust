@@ -411,6 +411,99 @@ mod tests {
     use super::*;
 
     #[test]
+    fn java_transfer_export_reveals_success_and_write_failure_in_compact_settings()
+    -> std::io::Result<()> {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::futures::{StreamExt, executor::block_on};
+        use iced::{Font, Rectangle, Renderer, Vector};
+        use iced_runtime::{Action, UserInterface, task, user_interface::Cache};
+
+        struct PagePosition {
+            id: widget::Id,
+            scroll: Option<(f32, f32)>,
+        }
+
+        impl Operation for PagePosition {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&widget::Id>,
+                viewport: Rectangle,
+                content: Rectangle,
+                translation: Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&self.id) {
+                    self.scroll = Some((translation.y, content.height - viewport.height));
+                }
+            }
+        }
+
+        let scratch = crate::snippets::tests::Profile::new();
+        let path = scratch.0.join("global-settings.xml");
+        let mut workspace = Workspace::default();
+        workspace.window_settings.appearance.ui_font_scale_percent = Some(160);
+        workspace.window_settings.appearance.ui_font_scale_auto = Some(false);
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_settings(Message::OpenAt(owner, Section::Sftp));
+        let dialog = workspace.settings.0.as_mut().unwrap();
+        dialog.draft.preferences.sftp_parallel_transfers = 7;
+        let id = dialog.id;
+
+        for expected_success in [true, false] {
+            let _ = workspace
+                .update_settings(Message::SftpXml(id, java::Action::Open(java::Mode::Export)));
+            let _ = workspace.update_settings(Message::SftpXml(
+                id,
+                java::Action::Path(path.to_str().unwrap().into()),
+            ));
+            let work = workspace.update_settings(Message::SftpXml(id, java::Action::Start));
+            assert!(workspace.settings.0.as_ref().unwrap().saving());
+            let mut messages = task::into_stream(work).unwrap();
+            let Some(Action::Output(Desktop::Settings(finished))) = block_on(messages.next())
+            else {
+                panic!("expected a Java transfer export result");
+            };
+            assert!(matches!(
+                &finished,
+                Message::SftpXml(_, java::Action::Finished(_, result))
+                    if result.is_ok() == expected_success
+            ));
+            let reveal = workspace.update_settings(finished);
+            let dialog = workspace.settings.0.as_ref().unwrap();
+            assert!(!dialog.saving());
+            assert_eq!(dialog.draft.preferences.sftp_parallel_transfers, 7);
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let mut ui = UserInterface::build(
+                workspace.settings_view(id).unwrap(),
+                Size::new(620.0, 450.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            crate::settings_search::test_input::apply(&mut ui, &renderer, reveal);
+            let mut position = PagePosition {
+                id: dialog.page_scroll.clone(),
+                scroll: None,
+            };
+            ui.operate(&renderer, &mut position);
+            let (offset, end) = position.scroll.unwrap();
+            assert!(
+                offset > 0.0 && (offset - end).abs() <= 1.0,
+                "{offset} of {end}"
+            );
+            let xml = std::fs::read_to_string(&path)?;
+            assert!(xml.contains("<sftpParallelTransfers>3</sftpParallelTransfers>"));
+        }
+
+        let _ = workspace.update_settings(Message::Cancel(id));
+        assert!(workspace.settings.0.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn sftp_executable_settings_search_cancel_save_reopen_and_picker_tickets() -> std::io::Result<()>
     {
         let scratch = crate::snippets::tests::Profile::new();

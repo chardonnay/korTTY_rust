@@ -2705,6 +2705,34 @@ impl SnippetWindow {
         } else {
             source
         };
+        let completion = self.draft.completion.as_ref().map(|popup| {
+            popup.view(
+                ai_completion_available,
+                ai_completion_running,
+                ai_completion_automatic,
+            )
+        });
+        let history = (self.draft.versions.len() > 1).then(|| {
+            let last = u32::try_from(self.draft.versions.len() - 1).unwrap_or(u32::MAX - 1);
+            let selected = self.draft.version_selected.unwrap_or(last).min(last);
+            row![
+                text(format!("Version {} of {}", selected + 1, last + 1)).size(13),
+                slider(0..=last, selected, Message::HistoryVersion),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(8)
+        });
+        // Either row can appear independently while the source editor has focus.
+        let source = widget::keyed::Column::new()
+            .push_maybe("completion", completion)
+            .push("source", source)
+            .spacing(8)
+            .width(Length::Fill);
+        let source = widget::keyed::Column::new()
+            .push_maybe("history", history)
+            .push("source", source)
+            .spacing(8)
+            .width(Length::Fill);
         let editor = column![
             self.recovery_banner(),
             tab_strip,
@@ -2745,21 +2773,6 @@ impl SnippetWindow {
                 .map(|view| view.map(Message::JsonSchema)))
                 .flatten(),
             self.tools.view().map(|panel| panel.map(Message::Tools)),
-            (self.draft.versions.len() > 1).then(|| {
-                let last = u32::try_from(self.draft.versions.len() - 1).unwrap_or(u32::MAX - 1);
-                let selected = self.draft.version_selected.unwrap_or(last).min(last);
-                row![
-                    text(format!("Version {} of {}", selected + 1, last + 1)).size(13),
-                    slider(0..=last, selected, Message::HistoryVersion),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(8)
-            }),
-            self.draft.completion.as_ref().map(|popup| popup.view(
-                ai_completion_available,
-                ai_completion_running,
-                ai_completion_automatic
-            )),
             source,
             row![
                 (!compact_actions).then(save),

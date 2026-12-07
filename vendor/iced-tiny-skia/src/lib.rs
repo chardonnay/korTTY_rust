@@ -40,6 +40,18 @@ use crate::engine::Engine;
 use crate::graphics::Viewport;
 use crate::graphics::compositor;
 
+fn physical_damage_bounds(bounds: Rectangle, scale_factor: f32) -> Rectangle {
+    let bounds = bounds * scale_factor;
+    let x = bounds.x.floor();
+    let y = bounds.y.floor();
+    Rectangle {
+        x,
+        y,
+        width: (bounds.x + bounds.width).ceil() - x,
+        height: (bounds.y + bounds.height).ceil() - y,
+    }
+}
+
 /// A [`tiny-skia`] graphics renderer for [`iced`].
 ///
 /// [`tiny-skia`]: https://github.com/RazrFalcon/tiny-skia
@@ -181,7 +193,8 @@ impl Renderer {
         self.layers.flush();
 
         for &damage_bounds in damage {
-            let damage_bounds = damage_bounds * scale_factor;
+            // Clear every pixel touched by antialiasing at fractional edges.
+            let damage_bounds = physical_damage_bounds(damage_bounds, scale_factor);
 
             rect_fill::clear(
                 pixels,

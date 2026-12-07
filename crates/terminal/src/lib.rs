@@ -34,6 +34,7 @@ mod title;
 mod tvi;
 mod typeahead;
 mod wyse;
+mod xterm_modes;
 
 use std::borrow::Cow;
 use std::collections::{HashSet, VecDeque};
@@ -52,6 +53,7 @@ use tvi::Tvi;
 use unicode_width::UnicodeWidthChar;
 use vte::{Params, Parser, Perform};
 use wyse::Wyse;
+use xterm_modes::SavedXtermModes;
 
 pub use attributes::{Cell, Color, Cursor, CursorShape, Style};
 
@@ -1262,7 +1264,10 @@ struct Model {
     vt520_terminal_id: Option<u16>,
     origin_mode: bool,
     auto_wrap: bool,
+    break_wrap_on_write: bool,
     reverse_wrap: bool,
+    extended_reverse_wrap: bool,
+    saved_xterm_modes: SavedXtermModes,
     reverse_video: bool,
     insert_mode: bool,
     newline_mode: bool,
@@ -1343,7 +1348,10 @@ impl Model {
             vt520_terminal_id: None,
             origin_mode: false,
             auto_wrap: true,
+            break_wrap_on_write: false,
             reverse_wrap: false,
+            extended_reverse_wrap: false,
+            saved_xterm_modes: SavedXtermModes::default(),
             reverse_video: false,
             insert_mode: false,
             newline_mode: false,
@@ -1358,7 +1366,10 @@ impl Model {
             backarrow_sends_bs: false,
             mouse: MouseState::default(),
             bracketed_paste: false,
-            tabs: (0..columns).map(is_default_tab).collect(),
+            tabs: (0..columns)
+                .map(is_default_tab)
+                .chain(std::iter::once(false))
+                .collect(),
             charsets: default_character_sets(dec_mode.level),
             charset: 0,
             right_charset: 2,
@@ -1452,9 +1463,11 @@ impl Model {
             .resize(columns, rows, preserve_content, keep_right_margin_cursor);
         self.alternate
             .resize(columns, rows, false, keep_right_margin_cursor);
-        self.tabs
-            .extend((self.columns..columns).map(is_default_tab));
-        self.tabs.truncate(columns);
+        // Keep the first column beyond the grid for HTS at the virtual right margin.
+        self.tabs.resize(columns + 1, false);
+        for column in self.columns..columns {
+            self.tabs[column] |= is_default_tab(column);
+        }
         self.columns = columns;
         self.rows = rows;
         self.pixel_metrics.area = (0, 0);
@@ -1488,6 +1501,35 @@ impl Model {
         screen.wrap_pending = false;
     }
 
+    fn adjust_ansi_supplementary_cursor(&mut self, forward: bool) {
+        if self.horizontal_margins
+            || (self.profile != TerminalProfile::Xterm && self.dec_mode.level == 0)
+        {
+            return;
+        }
+        let screen = self.screen();
+        let Position { row, column } = screen.cursor;
+        if column == 0 || (column + 1 == self.columns && screen.wrap_pending) {
+            return;
+        }
+        // The reference skips the low UTF-16 surrogate, while BMP wide cells remain addressable.
+        let cells = &screen.lines[row].cells;
+        if cells[column].width != 0
+            || !cells[column - 1]
+                .text
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.len_utf16() == 2)
+        {
+            return;
+        }
+        if forward && column + 1 == self.columns {
+            self.screen_mut().wrap_pending = true;
+        } else {
+            self.move_cursor(row, if forward { column + 1 } else { column - 1 });
+        }
+    }
+
     fn address_cursor(&mut self, row: usize, column: usize) {
         let (row, column) = if self.origin_mode {
             (
@@ -1498,6 +1540,7 @@ impl Model {
             (row, column)
         };
         self.move_cursor(row, column);
+        self.adjust_ansi_supplementary_cursor(false);
     }
 
     fn address_ansi_column(&mut self, row: usize, column: usize) {
@@ -1508,6 +1551,7 @@ impl Model {
             row
         };
         self.move_cursor(row, column);
+        self.adjust_ansi_supplementary_cursor(false);
     }
 
     fn move_rows(&mut self, delta: isize, column: usize) {
@@ -1538,6 +1582,7 @@ impl Model {
             cursor.row.saturating_sub(count).max(top)
         };
         self.keep_pending_wrap(|model| model.move_cursor(row, cursor.column));
+        self.adjust_ansi_supplementary_cursor(false);
     }
 
     fn move_columns(&mut self, delta: isize) {
@@ -1551,8 +1596,19 @@ impl Model {
     }
 
     fn move_ansi_cursor_left(&mut self, count: usize) {
-        // A pending wrap places the cursor one column beyond its stored position.
-        let mut count = count.saturating_sub(usize::from(self.screen().wrap_pending));
+        // SithTermFX counts from the virtual right column. With reverse wrap
+        // enabled, XTerm keeps the cursor on the last column for counts 1 and 2.
+        let wrapping_back = self.reverse_wrap || self.extended_reverse_wrap;
+        let pending_steps = match (self.screen().wrap_pending, wrapping_back, self.auto_wrap) {
+            (true, false, _) => 1,
+            (true, true, true) => 2,
+            _ => 0,
+        };
+        let mut count = count.saturating_sub(pending_steps);
+        if self.extended_reverse_wrap && self.auto_wrap {
+            self.move_xterm_extended_reverse_wrap(count);
+            return;
+        }
         let Position {
             mut row,
             mut column,
@@ -1569,6 +1625,31 @@ impl Model {
             }
         }
         self.move_cursor(row, column.saturating_sub(count).max(left));
+        self.adjust_ansi_supplementary_cursor(false);
+    }
+
+    fn move_xterm_extended_reverse_wrap(&mut self, count: usize) {
+        let Position { row, column } = self.cursor();
+        let left = if column < self.scroll_left {
+            0
+        } else {
+            self.scroll_left
+        };
+        let Some(steps) = count.checked_sub(column - left + 1) else {
+            self.move_cursor(row, column - count);
+            return;
+        };
+
+        let width = self.scroll_right - left + 1;
+        let rows_back = 1 + steps / width;
+        let target_row = if row >= self.scroll_top && rows_back > row - self.scroll_top {
+            let height = self.scroll_bottom - self.scroll_top + 1;
+            // A step past the top margin resumes at the bottom of the region.
+            self.scroll_bottom - (rows_back - (row - self.scroll_top) - 1) % height
+        } else {
+            row.saturating_sub(rows_back)
+        };
+        self.move_cursor(target_row, self.scroll_right - steps % width);
     }
 
     fn carriage_return(&mut self) {
@@ -1631,6 +1712,15 @@ impl Model {
         self.move_cursor(cursor.row, column);
     }
 
+    fn tab_stop_column(&self) -> usize {
+        let column = self.cursor().column;
+        if !self.horizontal_margins && self.screen().wrap_pending && column + 1 == self.columns {
+            self.columns
+        } else {
+            column
+        }
+    }
+
     fn horizontal_tab(&mut self) {
         if self.screen().wrap_pending {
             return;
@@ -1642,32 +1732,56 @@ impl Model {
             return;
         }
 
-        let mut space = Cell::blank(self.style);
-        space.hyperlink = self.hyperlink.clone();
-        space.protected = self.protected;
-        let cells = &mut self.screen_mut().lines[cursor.row].cells;
         // The reference only extends the line after its last materialized cell.
-        let text_end = cells
+        let text_end = self.screen().lines[cursor.row]
+            .cells
             .iter()
             .rposition(|cell| !cell.text.is_empty() || cell.width == 0)
             .map_or(0, |column| column + 1);
         let start = cursor.column.max(text_end);
         if start < stop {
+            self.break_previous_wrap();
+            self.apply_print_origin();
+            let row = self.cursor().row;
+            let mut space = Cell::blank(self.style);
+            space.hyperlink = self.hyperlink.clone();
+            space.protected = self.protected;
             space.text.push(' ');
-            cells[start..stop].fill(space);
+            let blank = Cell::blank(self.style.erase());
+            let line = &mut self.screen_mut().lines[row];
+            let (left, right) = line.glyph_bounds(start, stop - 1);
+            line.cells[left..start].fill(blank.clone());
+            line.cells[stop..right + 1].fill(blank);
+            line.cells[start..stop].fill(space);
+        }
+    }
+
+    fn break_previous_wrap(&mut self) {
+        if std::mem::take(&mut self.break_wrap_on_write)
+            && let Some(previous_row) = self.cursor().row.checked_sub(1)
+        {
+            // Explicit row motion ends the preceding logical line when new text arrives.
+            self.screen_mut().lines[previous_row].wrap_length = None;
+        }
+    }
+
+    fn apply_print_origin(&mut self) {
+        let cursor = self.cursor();
+        if self.origin_mode && !self.horizontal_margins && cursor.row < self.scroll_top {
+            self.move_cursor(self.scroll_top, cursor.column);
         }
     }
 
     fn put_char(&mut self, ch: char) {
-        let width = match character_cell_width(ch) {
-            Some(0) => {
-                self.screen_mut().append_combining(ch);
-                return;
-            }
-            Some(width) => width.min(self.columns),
-            None => return,
+        let Some(width) = character_cell_width(ch) else {
+            return;
         };
-        self.put_character(ch, width);
+        if width == 0 {
+            self.break_previous_wrap();
+            self.screen_mut().append_combining(ch);
+        } else {
+            self.put_character(ch, width.min(self.columns));
+        }
     }
 
     fn echo_serial_character(&mut self, character: char) {
@@ -1691,6 +1805,9 @@ impl Model {
         let width = width.min(right - left + 1);
         let no_room = cursor.column + width > right + 1;
         let wrap_pending = self.screen().wrap_pending;
+        if !wrap_pending {
+            self.break_previous_wrap();
+        }
         if self.auto_wrap && (wrap_pending || no_room) {
             let used = if wrap_pending {
                 right + 1
@@ -1714,6 +1831,12 @@ impl Model {
             self.carriage_return();
         } else if no_room {
             return;
+        }
+        // The ANSI reference applies the top margin after resolving a pending wrap.
+        self.apply_print_origin();
+        if wrap_pending {
+            // The parser resolves the virtual column with an empty write first.
+            self.break_previous_wrap();
         }
         let style = self.style;
         let hyperlink = self.hyperlink.clone();
@@ -1768,6 +1891,7 @@ impl Model {
         self.auto_wrap = saved.auto_wrap;
         self.move_cursor(saved.position.row, saved.position.column);
         self.screen_mut().wrap_pending = saved.wrap_pending;
+        self.adjust_ansi_supplementary_cursor(false);
     }
 
     fn scroll_up(&mut self, top: usize, bottom: usize, count: usize, record_history: bool) {
@@ -1931,12 +2055,34 @@ impl Model {
             67 if self.supports_backarrow_mode() => self.backarrow_sends_bs = enabled,
             69 if self.supports_horizontal_margins() => self.set_horizontal_margins(enabled),
             1039 => self.alt_sends_escape = enabled,
+            1045 if self.profile == TerminalProfile::Xterm => self.extended_reverse_wrap = enabled,
             1048 if enabled => self.save_cursor(),
             1048 => self.restore_cursor(),
             2004 => self.bracketed_paste = enabled,
             5522 if !self.strict => self.clipboard.set_paste_events(enabled),
             _ => self.mouse.set_mode(mode, enabled),
         }
+    }
+
+    fn private_mode_enabled(&self, mode: u16) -> Option<bool> {
+        Some(match mode {
+            1 => self.application_cursor_keys,
+            5 => self.reverse_video,
+            6 => self.origin_mode,
+            7 => self.auto_wrap,
+            12 => self.cursor_blinks(),
+            25 => self.cursor_visible,
+            42 if self.dec_mode.level >= 2 => self.national_mode,
+            45 if self.profile == TerminalProfile::Xterm => self.reverse_wrap,
+            47 | 1047 | 1049 => self.alternate_screen,
+            66 => self.keypad_mode == KeypadMode::Application,
+            67 if self.supports_backarrow_mode() => self.backarrow_sends_bs,
+            69 if self.supports_horizontal_margins() => self.horizontal_margins,
+            1039 => self.alt_sends_escape,
+            1045 if self.profile == TerminalProfile::Xterm => self.extended_reverse_wrap,
+            2004 => self.bracketed_paste,
+            _ => return None,
+        })
     }
 
     fn report_mode(&mut self, mode: u16, private: bool) {
@@ -1948,22 +2094,7 @@ impl Model {
                 let enabled = match (private, mode) {
                     (false, 4) => Some(self.insert_mode),
                     (false, 20) => Some(self.newline_mode),
-                    (true, 1) => Some(self.application_cursor_keys),
-                    (true, 5) => Some(self.reverse_video),
-                    (true, 6) => Some(self.origin_mode),
-                    (true, 7) => Some(self.auto_wrap),
-                    (true, 12) => Some(self.cursor_blinks()),
-                    (true, 25) => Some(self.cursor_visible),
-                    (true, 42) if self.dec_mode.level >= 2 => Some(self.national_mode),
-                    (true, 45) if self.profile == TerminalProfile::Xterm => Some(self.reverse_wrap),
-                    (true, 47 | 1047 | 1049) => Some(self.alternate_screen),
-                    (true, 66) => Some(self.keypad_mode == KeypadMode::Application),
-                    (true, 67) if self.supports_backarrow_mode() => Some(self.backarrow_sends_bs),
-                    (true, 69) if self.supports_horizontal_margins() => {
-                        Some(self.horizontal_margins)
-                    }
-                    (true, 1039) => Some(self.alt_sends_escape),
-                    (true, 2004) => Some(self.bracketed_paste),
+                    (true, mode) => self.private_mode_enabled(mode),
                     _ => None,
                 };
                 enabled.map_or(0, |enabled| if enabled { 1 } else { 2 })
@@ -2016,8 +2147,9 @@ impl Model {
 
     fn report_cursor(&mut self, private: bool) {
         let position = self.cursor();
-        let (row, column) = if !private && !self.horizontal_margins {
-            // The ANSI reference reports the physical row and the virtual column while wrap is pending.
+        let (row, column) = if !private && !self.horizontal_margins && !self.extended_reverse_wrap {
+            // The shared ANSI reference reports the virtual column while wrap is pending.
+            // XTerm's extended reverse wrap uses physical positions.
             let pending = position.column + 1 == self.columns && self.screen().wrap_pending;
             (position.row, position.column + usize::from(pending))
         } else if self.origin_mode {
@@ -2039,6 +2171,7 @@ impl Model {
         reset.text_encoding = self.text_encoding;
         reset.dec_mode.utf8_c1 = self.dec_mode.utf8_c1;
         reset.alt_sends_escape = self.alt_sends_escape;
+        reset.saved_xterm_modes = self.saved_xterm_modes.after_reset(retain_history);
         if retain_history {
             reset.primary.take_history_from(&mut self.primary);
             reset.kitty = std::mem::take(&mut self.kitty);
@@ -2098,8 +2231,12 @@ impl Perform for Model {
         match byte {
             b'\x07' => self.ring_bell(),
             b'\x08' => self.move_ansi_cursor_left(1),
-            b'\t' => self.horizontal_tab(),
+            b'\t' => {
+                self.horizontal_tab();
+                self.adjust_ansi_supplementary_cursor(true);
+            }
             b'\n' | b'\x0b' | b'\x0c' => {
+                self.break_wrap_on_write |= !self.horizontal_margins;
                 if self.newline_mode {
                     self.carriage_return();
                 }
@@ -2122,6 +2259,7 @@ impl Perform for Model {
             ([], b'D') => {
                 self.journal_event(JournalEvent::LineFeed);
                 self.keep_pending_wrap(Self::line_feed);
+                self.adjust_ansi_supplementary_cursor(false);
             }
             ([], b'E') => {
                 self.journal_event(JournalEvent::LineFeed);
@@ -2130,7 +2268,7 @@ impl Perform for Model {
             }
             ([], b'F') => self.address_cursor(self.rows - 1, 0),
             ([], b'H') => {
-                let column = self.cursor().column;
+                let column = self.tab_stop_column();
                 self.tabs[column] = true;
             }
             ([], b'M') => self.keep_pending_wrap(Self::reverse_index),
@@ -2179,15 +2317,20 @@ impl Perform for Model {
                 let slot = usize::from(*slot - b'(');
                 if slot < 2 || self.allows_four_sets() {
                     let charset = match selector {
-                        b'B' => CharacterSet::Ascii,
+                        b'B' | b'1' => CharacterSet::Ascii,
                         b'0' | b'2' => CharacterSet::DecGraphics,
                         b'<' | b'U' if self.allows_four_sets() => CharacterSet::Supplemental,
                         b'A' | b'4' | b'C' | b'5' | b'R' | b'Q' | b'9' | b'K' | b'Y' | b'E'
-                        | b'6' | b'Z' | b'H' | b'7' | b'=' => CharacterSet::National(selector),
+                        | b'6' | b'Z' | b'H' | b'7' | b'=' | b'`' => {
+                            CharacterSet::National(selector)
+                        }
                         _ => return,
                     };
                     self.charsets[slot] = charset;
                 }
+            }
+            ([slot @ (b'(' | b')' | b'*' | b'+'), b'%'], b'5') if self.dec_mode.level >= 3 => {
+                self.charsets[usize::from(*slot - b'(')] = CharacterSet::Supplemental;
             }
             ([slot @ (b'-' | b'.' | b'/')], b'A') if self.dec_mode.level >= 3 => {
                 self.charsets[usize::from(*slot - b'-' + 1)] = CharacterSet::Latin1;
@@ -2238,6 +2381,12 @@ impl Perform for Model {
         // VT100 and VT102 start at level one. Later DEC profiles can explicitly select it.
         let at_profile_level = self.dec_mode.level == DecMode::for_profile(self.profile).level;
         let selective_erase = self.profile == TerminalProfile::Xterm || self.dec_mode.level >= 2;
+        if !self.horizontal_margins
+            && intermediates.is_empty()
+            && matches!(action, 'A' | 'B' | 'E' | 'F')
+        {
+            self.break_wrap_on_write = true;
+        }
         match (intermediates, action) {
             ([], 'A' | 'B') if !self.horizontal_margins => {
                 let rows = usize::from(first_numeric().unwrap_or(first).max(1));
@@ -2253,6 +2402,7 @@ impl Perform for Model {
                 };
                 if action == 'C' {
                     self.move_columns(columns as isize);
+                    self.adjust_ansi_supplementary_cursor(true);
                 } else {
                     self.move_ansi_cursor_left(columns);
                 }
@@ -2369,9 +2519,13 @@ impl Perform for Model {
                 // VPA addresses a physical row and leaves the horizontal position alone.
                 let count = position_count(self.horizontal_margins);
                 self.keep_pending_wrap(|model| model.move_cursor(count - 1, cursor.column));
+                self.adjust_ansi_supplementary_cursor(false);
             }
             ([], 'g') => match first_numeric().unwrap_or(first) {
-                0 => self.tabs[cursor.column] = false,
+                0 => {
+                    let column = self.tab_stop_column();
+                    self.tabs[column] = false;
+                }
                 3 => self.tabs.fill(false),
                 _ => {}
             },
@@ -2394,6 +2548,13 @@ impl Perform for Model {
                         self.origin_mode = enabled;
                     } else {
                         self.set_private_mode(mode, enabled);
+                    }
+                }
+            }
+            ([b'?'], 's' | 'r') if self.profile == TerminalProfile::Xterm => {
+                for parameter in params.iter() {
+                    if let [mode] = parameter {
+                        self.save_or_restore_xterm_mode(*mode, action == 's');
                     }
                 }
             }
@@ -2601,6 +2762,7 @@ impl Model {
         self.origin_mode = false;
         self.auto_wrap = true;
         self.reverse_wrap = false;
+        self.extended_reverse_wrap = false;
         self.insert_mode = false;
         self.newline_mode = false;
         self.cursor_visible = true;
@@ -2783,6 +2945,7 @@ impl Model {
             row = self.scroll_bottom;
         }
         self.move_cursor(row, column);
+        self.break_wrap_on_write |= !self.horizontal_margins;
     }
 
     fn erase_kitty_images(&mut self, erase: KittyErase) {
@@ -2845,21 +3008,32 @@ impl Model {
             }
             return;
         }
+        let Some(separator) = body.iter().position(|&byte| byte == b';') else {
+            return;
+        };
+        let Ok(raw_command) = std::str::from_utf8(&body[..separator]) else {
+            return;
+        };
+        // SithTermFX reads title and hyperlink selectors as signed decimal integers.
+        let command = match raw_command.parse::<i32>() {
+            Ok(0..=2) => "2",
+            Ok(8) => "8",
+            _ => raw_command,
+        };
+        let payload = &body[separator + 1..];
         let decoded;
-        let text =
-            if self.text_encoding().is_single_byte() && matches!(body, [b'0'..=b'2', b';', ..]) {
-                decoded = self.text_encoding().decode(body);
-                &decoded
-            } else if let Ok(text) = std::str::from_utf8(body) {
-                text
-            } else {
-                return;
-            };
-        let Some((command, payload)) = text.split_once(';') else {
+        let payload = if command == "2" && self.text_encoding().is_single_byte() {
+            decoded = self.text_encoding().decode(payload);
+            &decoded
+        } else if let Ok(payload) = std::str::from_utf8(payload) {
+            payload
+        } else {
             return;
         };
         if self.strict
-            && (text.encode_utf16().count() > STRICT_OSC_CHARS || !strict_osc(command, payload))
+            && (raw_command.encode_utf16().count() + 1 + payload.encode_utf16().count()
+                > STRICT_OSC_CHARS
+                || !strict_osc(command, payload))
         {
             return;
         }
@@ -2872,7 +3046,7 @@ impl Model {
                     self.program_notification(title, body);
                 }
             }
-            "0" | "1" | "2" => {
+            "2" => {
                 // SithTermFX uses the first argument following the command.
                 self.title =
                     title::normalize(payload.split_once(';').map_or(payload, |(title, _)| title));
@@ -3006,7 +3180,7 @@ fn allowed_link(target: &str) -> bool {
 fn strict_osc(command: &str, payload: &str) -> bool {
     match command {
         "52" | "5522" => false,
-        "0" | "1" | "2" => {
+        "2" => {
             payload.encode_utf16().count() <= STRICT_TITLE_CHARS
                 && !payload.chars().any(char::is_control)
         }

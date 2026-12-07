@@ -68,6 +68,7 @@ pub(in crate::workspace) enum Kind {
     KnownHosts,
     JobScheduler,
     JobSchedulerTargets,
+    JobSchedulerDirectory,
     SessionProcesses,
     TerminalEffects,
     HighlightRules,
@@ -165,6 +166,7 @@ impl Kind {
             Self::KnownHosts => "known-hosts",
             Self::JobScheduler => "job-scheduler",
             Self::JobSchedulerTargets => "job-scheduler-targets",
+            Self::JobSchedulerDirectory => "job-scheduler-directory",
             Self::SessionProcesses => "session-processes",
             Self::TerminalEffects => "terminal-effects",
             Self::HighlightRules => "terminal-highlighting",
@@ -251,6 +253,15 @@ struct Live {
     native_above_owner: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     opening: Option<desktop::Opening>,
+    #[cfg(target_os = "linux")]
+    output_fit: Option<desktop::OutputFit>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Observation {
+    placement: Option<WindowPlacement>,
+    #[cfg(target_os = "linux")]
+    output: Option<Size>,
 }
 
 struct Writer {
@@ -348,6 +359,8 @@ impl State {
                 native_above_owner: Arc::new(AtomicBool::new(true)),
                 #[cfg(target_os = "linux")]
                 opening: None,
+                #[cfg(target_os = "linux")]
+                output_fit: None,
             },
         );
     }
@@ -365,6 +378,10 @@ impl State {
                     height: size.height,
                     position: position.and_then(|point| SavedPosition::new(point.x, point.y)),
                 });
+                #[cfg(target_os = "linux")]
+                if live.output_fit.is_some() && !self.disabled && self.writer.is_some() {
+                    return live.request_check(id);
+                }
                 return Task::none();
             }
             window::Event::Resized(_) | window::Event::Moved(_) | window::Event::Rescaled(_) => {}
@@ -380,7 +397,7 @@ impl State {
         &mut self,
         id: window::Id,
         revision: u64,
-        placement: Option<WindowPlacement>,
+        observation: Observation,
     ) -> Task<Message> {
         let Some(live) = self.open.get_mut(&id).filter(|live| !live.closing) else {
             return Task::none();
@@ -393,8 +410,72 @@ impl State {
             return observe_placement(id, live.revision);
         }
         live.checking = false;
-        self.capture(id, placement);
+        self.apply_observation(id, observation)
+    }
+
+    fn apply_observation(&mut self, id: window::Id, observation: Observation) -> Task<Message> {
+        #[cfg(target_os = "linux")]
+        {
+            use desktop::GeometryChange;
+
+            if let Some(live) = self.open.get_mut(&id)
+                && let Some(fit) = &mut live.output_fit
+            {
+                let preferred = self
+                    .remembered
+                    .get(&live.kind)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(live.preferred);
+                let size =
+                    |placement: WindowPlacement| Size::new(placement.width, placement.height);
+                let previous = live.current.map(size);
+                let current = observation.placement.map(size);
+                match fit.observe(observation.output, size(preferred), previous, current) {
+                    GeometryChange::Remember => {}
+                    change => {
+                        if let Some(placement) = observation.placement {
+                            live.current = Some(placement);
+                            if std::mem::take(&mut live.rebasing) {
+                                live.restored_position = None;
+                            }
+                        }
+                        if let GeometryChange::Restore(size) = change
+                            && !live.closing
+                        {
+                            return window::resize(id, size);
+                        }
+                        return Task::none();
+                    }
+                }
+            }
+        }
+        self.capture(id, observation.placement);
         Task::none()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn output_subscription(&self) -> iced::Subscription<Message> {
+        if self.disabled || !self.open.values().any(Live::watching_output) {
+            return iced::Subscription::none();
+        }
+        // A larger Wayland output can take over without a window resize event.
+        // Sample only while an open dialog has a temporary output fit.
+        super::scheduler_access::desktop_clock(Duration::from_millis(300))
+            .map(|()| Message::DialogOutputTick)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn output_tick(&mut self) -> Task<Message> {
+        if self.disabled {
+            return Task::none();
+        }
+        Task::batch(
+            self.open
+                .iter_mut()
+                .filter(|(_, live)| live.watching_output() && !live.checking)
+                .map(|(&id, live)| live.request_check(id)),
+        )
     }
 
     pub(super) fn capture(&mut self, id: window::Id, placement: Option<WindowPlacement>) {
@@ -524,6 +605,15 @@ impl State {
 }
 
 impl Live {
+    #[cfg(target_os = "linux")]
+    fn watching_output(&self) -> bool {
+        !self.closing
+            && self
+                .output_fit
+                .as_ref()
+                .is_some_and(desktop::OutputFit::watching)
+    }
+
     fn start_closing(&mut self) {
         self.closing = true;
         #[cfg(target_os = "macos")]
@@ -563,8 +653,18 @@ fn same_position(a: WindowPlacement, b: WindowPlacement) -> bool {
 }
 
 fn observe_placement(id: window::Id, revision: u64) -> Task<Message> {
-    inspect_normal(id)
-        .map(move |placement| Message::DialogPlacementChecked(id, revision, placement))
+    inspect_geometry(id)
+        .map(move |observation| Message::DialogPlacementChecked(id, revision, observation))
+}
+
+fn inspect_geometry(id: window::Id) -> Task<Observation> {
+    #[cfg(target_os = "linux")]
+    return desktop::wayland_monitor(id).then(move |output| {
+        inspect_normal(id).map(move |placement| Observation { placement, output })
+    });
+
+    #[cfg(not(target_os = "linux"))]
+    inspect_normal(id).map(|placement| Observation { placement })
 }
 
 fn inspect_normal(id: window::Id) -> Task<Option<WindowPlacement>> {
@@ -993,6 +1093,8 @@ impl Workspace {
             #[cfg(target_os = "linux")]
             let opening = desktop::Opening::new(remembered.is_some(), &settings);
             #[cfg(target_os = "linux")]
+            let resizable = settings.resizable;
+            #[cfg(target_os = "linux")]
             let fit_fresh_settings = kind == Kind::GlobalSettings && saved.is_none();
             let (id, opened) = desktop::open(
                 reference,
@@ -1009,6 +1111,7 @@ impl Workspace {
             #[cfg(target_os = "linux")]
             if let Some(live) = self.dialog_placement.open.get_mut(&id) {
                 live.opening = opening;
+                live.output_fit = resizable.then(desktop::OutputFit::default);
             }
             return (id, opened);
         }
@@ -1090,7 +1193,7 @@ impl Workspace {
         self.close_placed_dialog_with_focus(id, Some(owner))
     }
 
-    fn close_placed_dialog_with_focus(
+    pub(super) fn close_placed_dialog_with_focus(
         &mut self,
         id: window::Id,
         focus: Option<window::Id>,
@@ -1116,8 +1219,8 @@ impl Workspace {
             && live.current.is_some()
         {
             live.start_closing();
-            return inspect_normal(id)
-                .map(move |placement| Message::DialogPlacementClosing(id, placement, focus));
+            return inspect_geometry(id)
+                .map(move |observation| Message::DialogPlacementClosing(id, observation, focus));
         }
         self.queue_placed_dialog_close(id, focus)
     }
@@ -1125,13 +1228,13 @@ impl Workspace {
     pub(super) fn finish_dialog_close(
         &mut self,
         id: window::Id,
-        placement: Option<WindowPlacement>,
+        observation: Observation,
         focus: Option<window::Id>,
     ) -> Task<Message> {
         if !self.dialog_placement.open.contains_key(&id) {
             return Task::none();
         }
-        self.dialog_placement.capture(id, placement);
+        let _ = self.dialog_placement.apply_observation(id, observation);
         self.queue_placed_dialog_close(id, focus)
     }
 
@@ -1271,7 +1374,7 @@ mod tests {
         assert!(task::into_stream(capture).is_some());
         assert!(workspace.dialog_placement.open[&dialog].closing);
 
-        let close = workspace.finish_dialog_close(dialog, None, None);
+        let close = workspace.finish_dialog_close(dialog, Observation::default(), None);
         let mut actions = task::into_stream(close).unwrap();
         assert!(matches!(
             block_on(actions.next()),
@@ -1383,7 +1486,12 @@ mod tests {
             Some(RuntimeAction::Window(WindowAction::Close(id))) if id == owner
         ));
         assert!(
-            task::into_stream(workspace.finish_dialog_close(dialog, None, Some(owner))).is_none()
+            task::into_stream(workspace.finish_dialog_close(
+                dialog,
+                Observation::default(),
+                Some(owner)
+            ))
+            .is_none()
         );
 
         let late_open = workspace.finish_owned_dialog_open(dialog, owner, None);
@@ -1701,9 +1809,14 @@ mod tests {
         let _ = state.set_remembering(true);
         let fresh_revision = state.open[&id].revision;
         assert_ne!(old_revision, fresh_revision);
-        let _ = state.checked(id, old_revision, Some(changed_while_disabled));
+        let observation = Observation {
+            placement: Some(changed_while_disabled),
+            #[cfg(target_os = "linux")]
+            output: None,
+        };
+        let _ = state.checked(id, old_revision, observation);
         assert_eq!(state.open[&id].current, Some(saved));
-        let _ = state.checked(id, fresh_revision, Some(changed_while_disabled));
+        let _ = state.checked(id, fresh_revision, observation);
         assert_eq!(state.open[&id].current, Some(changed_while_disabled));
         assert_eq!(state.remembered(kind), Some(saved));
         assert!(writes.try_recv().is_err());

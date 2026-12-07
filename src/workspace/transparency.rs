@@ -179,7 +179,7 @@ impl Workspace {
             || self.connection_managers.contains_key(&id)
             || self.connection_editor_manager(id).is_some()
             || self.tunnel_editor_manager(id).is_some()
-            || self.scheduler_target_title(id).is_some()
+            || self.scheduler_picker_title(id).is_some()
         {
             super::dialog_design::normal_theme()
         } else {

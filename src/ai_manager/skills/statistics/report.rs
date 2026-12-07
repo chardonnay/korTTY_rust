@@ -118,7 +118,6 @@ pub(crate) enum SkillKey {
 #[derive(Clone, Debug)]
 pub(crate) struct Series {
     pub(crate) id: Option<SkillKey>,
-    pub(crate) name: String,
     pub(crate) automatic: Vec<u64>,
     pub(crate) pinned: Vec<u64>,
 }
@@ -160,12 +159,7 @@ impl Ledger {
         let dates = periods(self, range, today);
         let (first, last) = (*dates.first()?, *dates.last()?);
         let buckets = period_buckets(record, range.granularity, first, last);
-        Some(series_of(
-            Some(id.clone()),
-            record.name.clone(),
-            &buckets,
-            &dates,
-        ))
+        Some(series_of(Some(id.clone()), &buckets, &dates))
     }
 
     pub(super) fn report_at(&self, range: Range, current: &[Current], today: Date) -> Report {
@@ -384,7 +378,7 @@ fn series(entries: &[(Row, BTreeMap<Date, Bucket>)], periods: &[Date]) -> Vec<Se
     let mut result: Vec<_> = ranked
         .iter()
         .take(TOP_SERIES)
-        .map(|(row, buckets)| series_of(Some(row.id.clone()), row.name.clone(), buckets, periods))
+        .map(|(row, buckets)| series_of(Some(row.id.clone()), buckets, periods))
         .collect();
     if ranked.len() > TOP_SERIES {
         let mut others = BTreeMap::<Date, Bucket>::new();
@@ -393,17 +387,12 @@ fn series(entries: &[(Row, BTreeMap<Date, Bucket>)], periods: &[Date]) -> Vec<Se
                 others.entry(date).or_default().add(bucket);
             }
         }
-        result.push(series_of(None, "Others".into(), &others, periods));
+        result.push(series_of(None, &others, periods));
     }
     result
 }
 
-fn series_of(
-    id: Option<SkillKey>,
-    name: String,
-    buckets: &BTreeMap<Date, Bucket>,
-    periods: &[Date],
-) -> Series {
+fn series_of(id: Option<SkillKey>, buckets: &BTreeMap<Date, Bucket>, periods: &[Date]) -> Series {
     let counts = periods.iter().map(|date| {
         buckets
             .get(date)
@@ -412,7 +401,6 @@ fn series_of(
     let (automatic, pinned) = counts.unzip();
     Series {
         id,
-        name,
         automatic,
         pinned,
     }

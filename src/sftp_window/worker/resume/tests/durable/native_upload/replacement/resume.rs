@@ -73,7 +73,7 @@ fn live_sftp_reviewed_replacement_reuses_verified_stage_after_reconnect() {
     assert_eq!(prefix, payload[..offset]);
     assert!(matches!(
         storage::find_transfer(&mut client, &control(&context)).unwrap(),
-        Reply::InterruptedDownload { offer: None, note } if note.contains("fresh synchronization review")
+        Reply::InterruptedDownload { offer: None, note, .. } if note.contains("fresh synchronization review")
     ));
     assert_eq!(resumed.first_write.load(Ordering::Acquire), u64::MAX);
 

@@ -188,7 +188,7 @@ impl Offer {
             .unwrap_or_else(|error| error.into_inner())
             .clone()
             .ok_or_else(|| io::Error::other("The partial upload is no longer available"))?;
-        upload.discard(client, control)?;
+        let stage = upload.discard(client, control)?;
         drop(
             state
                 .lock()
@@ -198,6 +198,7 @@ impl Offer {
         Ok(Reply::InterruptedDownload {
             offer: None,
             note: "Partial upload discarded.".into(),
+            discarded_stages: vec![stage],
         })
     }
 }

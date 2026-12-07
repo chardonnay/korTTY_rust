@@ -23,6 +23,9 @@ pub(super) fn store_row_id() -> Id {
 pub(super) fn source_list_id() -> Id {
     Id::new("ai-manager-knowledge-sources")
 }
+pub(super) fn source_columns_id() -> Id {
+    Id::new("ai-manager-knowledge-source-columns")
+}
 pub(super) fn source_row_id() -> Id {
     Id::new("ai-manager-current-knowledge-source")
 }
@@ -69,6 +72,7 @@ pub(super) fn sources<'a>(
     rows: Vec<SourceKey>,
     lead: Option<SourceKey>,
     advanced: Option<Message>,
+    horizontal_scroll: bool,
     editable: bool,
 ) -> Element<'a, Message> {
     let Some(store) = store.filter(|_| editable) else {
@@ -94,6 +98,14 @@ pub(super) fn sources<'a>(
             return TableKey::Ignored;
         };
         match key {
+            Named::ArrowLeft | Named::ArrowRight if horizontal_scroll && modifiers.is_empty() => {
+                let offset = if *key == Named::ArrowLeft {
+                    -120.0
+                } else {
+                    120.0
+                };
+                TableKey::Handled(Some(Message::ScrollKnowledgeSourceColumns(offset)))
+            }
             Named::Enter if modifiers.is_empty() => {
                 TableKey::Handled((!repeat).then(|| advanced.clone()).flatten())
             }

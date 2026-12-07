@@ -1,5 +1,7 @@
 //! Local language suggestions for the native completion list.
 
+use std::borrow::Cow;
+
 use super::{Candidate, literal, template};
 use crate::snippets::json_schema::Schema;
 
@@ -38,7 +40,8 @@ pub(super) fn suggestions(
     schema: Option<&Schema>,
 ) -> Option<Suggestions> {
     Some(match language {
-        "javascript" | "typescript" => script::suggest(lead, language == "typescript"),
+        "javascript" => script::suggest(lead, None),
+        "typescript" => script::suggest(lead, Some(source)),
         "json" => json::suggest(source, lead, tail, schema),
         "css" => markup::css(source, lead),
         "html" => markup::html(lead, tail),
@@ -46,14 +49,24 @@ pub(super) fn suggestions(
     })
 }
 
-pub(super) fn quoted_token(
+pub(super) fn completion_token(
     language: &str,
     line: &str,
     column: usize,
 ) -> Option<std::ops::Range<usize>> {
-    (language == "json")
-        .then(|| json::quoted_token(line, column))
-        .flatten()
+    match language {
+        "json" => json::quoted_token(line, column),
+        "typescript" => script::member_token(line, column),
+        _ => None,
+    }
+}
+
+pub(super) fn cooked_prefix<'a>(language: &str, prefix: &'a str) -> Cow<'a, str> {
+    if language == "typescript" {
+        script::cooked_member(prefix)
+    } else {
+        Cow::Borrowed(prefix)
+    }
 }
 
 fn identifier(ch: char) -> bool {

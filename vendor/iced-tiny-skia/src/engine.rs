@@ -7,7 +7,7 @@ use crate::core::{
     Background, Color, Gradient, Rectangle, Size, Transformation, Vector,
 };
 use crate::graphics::{Image, Text};
-use crate::layer::OpacityGroup;
+use crate::layer::{OpacityGroup, quad_shadow_bounds};
 use crate::text;
 
 #[derive(Debug)]
@@ -168,12 +168,7 @@ impl Engine {
     ) {
         let physical_bounds = quad.bounds * transformation;
         let shadow = quad.shadow;
-        let shadow_bounds = Rectangle {
-            x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
-            y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
-            width: quad.bounds.width + shadow.blur_radius * 2.0,
-            height: quad.bounds.height + shadow.blur_radius * 2.0,
-        } * transformation;
+        let shadow_bounds = quad_shadow_bounds(quad) * transformation;
         let drawing_bounds = if shadow.color.a > 0.0 {
             physical_bounds.union(&shadow_bounds)
         } else {

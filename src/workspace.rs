@@ -172,10 +172,16 @@ const DEFAULT_WINDOW: Size = Size::new(1000.0, 640.0);
 pub enum Message {
     Window(window::Id, window::Event),
     WindowGeometryChecked(window::Id, u64, Option<f32>, kortty_windowing::WindowMode),
-    DialogPlacementChecked(window::Id, u64, Option<WindowPlacement>),
+    DialogPlacementChecked(window::Id, u64, dialog_placement::Observation),
     #[cfg(target_os = "linux")]
     DialogOpeningRedraw(window::Id),
-    DialogPlacementClosing(window::Id, Option<WindowPlacement>, Option<window::Id>),
+    #[cfg(target_os = "linux")]
+    DialogOutputTick,
+    DialogPlacementClosing(
+        window::Id,
+        dialog_placement::Observation,
+        Option<window::Id>,
+    ),
     OwnedDialogOpened(window::Id, window::Id, Option<Box<Message>>),
     #[cfg(target_os = "macos")]
     OwnedDialogShown(window::Id),
@@ -570,7 +576,7 @@ pub struct Workspace {
     scheduler: Option<SchedulerWindow>,
     scheduler_owners: HashMap<window::Id, window::Id>,
     scheduler_views: HashMap<window::Id, scheduler_window::SchedulerView>,
-    scheduler_target_windows: HashMap<window::Id, scheduler_access::target_picker::Window>,
+    scheduler_picker_windows: HashMap<window::Id, scheduler_access::target_picker::Window>,
     scheduler_journal_divider_save: Option<(std::time::Instant, Option<window::Id>)>,
     journal_live_log_height_save: Option<(std::time::Instant, window::Id)>,
     scheduler_workers: usize,
@@ -1152,7 +1158,7 @@ impl Workspace {
         }
         if let Some(title) = self
             .quick_connect_title(id)
-            .or_else(|| self.scheduler_target_title(id))
+            .or_else(|| self.scheduler_picker_title(id))
             .or_else(|| self.highlight_title(id))
             .or_else(|| self.known_hosts_title(id))
             .or_else(|| self.ssh_keys_title(id))
@@ -1240,6 +1246,12 @@ impl Workspace {
         if self.vault_id == Some(id) {
             return if self.vault_unlock_prompt_owner(id).is_some() {
                 "Unlock Vault".into()
+            } else if self
+                .vault
+                .as_ref()
+                .is_some_and(VaultWindow::shows_webhook_targets)
+            {
+                "Webhook targets".into()
             } else {
                 "kortty · Credential Vault".into()
             };
@@ -1332,6 +1344,8 @@ impl Workspace {
                 self.control.subscription(),
                 #[cfg(target_os = "linux")]
                 self.dialog_placement.opening_subscription(),
+                #[cfg(target_os = "linux")]
+                self.dialog_placement.output_subscription(),
             ]
             .into_iter()
             .chain(self.sessions.iter().map(|(id, pane)| {
@@ -1974,6 +1988,8 @@ impl Workspace {
             }
             #[cfg(target_os = "linux")]
             Message::DialogOpeningRedraw(id) => return self.dialog_placement.opening_redraw(id),
+            #[cfg(target_os = "linux")]
+            Message::DialogOutputTick => return self.dialog_placement.output_tick(),
             Message::DialogPlacementClosing(id, placement, focus) => {
                 return self.finish_dialog_close(id, placement, focus);
             }
@@ -2025,7 +2041,7 @@ impl Workspace {
                 self.journal_summary_progress_closed(id);
                 self.ai_manager_child_closed(id);
                 self.forget_snippet_assist_dialog(id);
-                let scheduler_targets = self.scheduler_target_closed(id);
+                let scheduler_targets = self.scheduler_picker_closed(id);
                 let placed = self.finish_placed_dialog_closed(id);
                 let manager = self.connection_window_closed(id).unwrap_or_else(Task::none);
                 let memory = self.connection_memory_closed(id);
@@ -2093,6 +2109,7 @@ impl Workspace {
             }
             Message::Window(id, window::Event::Unfocused) => {
                 self.scheduler_target_modifiers(id, Modifiers::empty());
+                self.scheduler_view_modifiers(id, Modifiers::empty());
                 self.cancel_unfocused_inline_completion(id);
                 if let Some(surface) = self.snippets.get_mut(&id) {
                     surface.window.dismiss_tab_context();
@@ -2218,6 +2235,7 @@ impl Workspace {
             Message::RemoteDock(id, message) => {
                 if let remote_dock::Message::Modifiers(modifiers) = &message {
                     self.scheduler_target_modifiers(id, *modifiers);
+                    self.scheduler_view_modifiers(id, *modifiers);
                     self.ascii_art_modifiers(id, *modifiers);
                     self.logfile_modifiers(id, *modifiers);
                     self.journal_modifiers(id, *modifiers);
@@ -5112,8 +5130,8 @@ impl Workspace {
         if let Some(close) = self.request_scheduler_close(id) {
             return close;
         }
-        if self.scheduler_target_title(id).is_some() {
-            return self.close_scheduler_targets(id);
+        if self.scheduler_picker_title(id).is_some() {
+            return self.close_scheduler_picker(id);
         }
         if let Some(editor) = self.editors.get_mut(&id)
             && !editor.may_close()
@@ -5607,7 +5625,7 @@ impl Workspace {
                 .map(|(_, owner)| owner.stop()),
         );
         for (_, mut state) in self.sftp.drain() {
-            for done in state.stop() {
+            for done in state.stop_for_quit() {
                 self.pending_shutdown.push(done);
             }
         }
@@ -6587,6 +6605,11 @@ impl Workspace {
     fn native_application_modal(&self, surface: window::Id) -> Option<(window::Id, Message)> {
         self.terminal_effect_modal(surface)
             .or_else(|| self.about_modal(surface))
+            .or_else(|| {
+                let id = self.vault_id?;
+                (self.placed_dialog_owner(id) == Some(surface))
+                    .then_some((id, Message::Vault(id, crate::vault_window::Message::Focus)))
+            })
     }
 
     fn owner_dialog(&self, owner: window::Id) -> Option<(window::Id, Message)> {
@@ -6608,7 +6631,7 @@ impl Workspace {
 
     fn window_owner_dialog(&self, owner: window::Id) -> Option<(window::Id, Message)> {
         if let Some((id, _)) = self
-            .scheduler_target_windows
+            .scheduler_picker_windows
             .iter()
             .find(|(_, child)| child.parent == owner && !child.closing)
         {
@@ -6797,7 +6820,7 @@ impl Workspace {
     }
 
     fn view_window_sized(&self, id: window::Id, compact_tool: bool) -> Element<'_, Message> {
-        if let Some(view) = self.scheduler_target_view(id) {
+        if let Some(view) = self.scheduler_picker_view(id) {
             return view;
         }
         if let Some(view) = self.terminal_effect_dialog_view(id) {

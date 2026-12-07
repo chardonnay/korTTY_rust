@@ -63,9 +63,16 @@ impl Dialog {
             .center_y(32);
             items = items.push(
                 button(
-                    row![symbol, text(badge.name())]
-                        .spacing(10)
-                        .align_y(Alignment::Center),
+                    row![
+                        symbol,
+                        text(badge.name()),
+                        badge
+                            .png()
+                            .is_empty()
+                            .then(|| text("Image unavailable").size(12)),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
                 )
                 .width(Length::Fill)
                 .style(if selected {
@@ -124,16 +131,19 @@ impl Dialog {
         if let Some(problem) = &self.java_problem {
             items = items.push(container(text(problem).size(13)).padding(4));
         }
-        let selected = ready && self.selected().is_some();
+        let selected = self.selected().filter(|_| ready);
         column![
             container(scrollable(items).height(Length::Fill))
                 .height(Length::Fill)
                 .style(container::bordered_box),
             row![
                 button(label(ToolIcon::Add, "Add…", ready)).on_press_maybe(ready.then_some(Event::Add)),
-                button(label(ToolIcon::Editor, "Rename…", selected))
-                    .on_press_maybe(selected.then_some(Event::Rename)),
-                button("Delete").on_press_maybe(selected.then_some(Event::Delete)),
+                selected
+                    .filter(|badge| badge.png().is_empty())
+                    .map(|_| button("Restore image…").on_press(Event::RestoreImage)),
+                button(label(ToolIcon::Editor, "Rename…", selected.is_some()))
+                    .on_press_maybe(selected.map(|_| Event::Rename)),
+                button("Delete").on_press_maybe(selected.map(|_| Event::Delete)),
             ]
             .spacing(8),
             text("PNG, JPG, GIF or SVG. Square images look best. Connections whose symbol was deleted show none.")

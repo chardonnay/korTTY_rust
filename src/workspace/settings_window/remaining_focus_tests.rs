@@ -21,12 +21,22 @@ fn activate(
     setting: Setting,
     keys: &[(Key, Option<&str>)],
 ) -> Vec<Desktop> {
+    activate_target(workspace, id, setting, setting, keys)
+}
+
+fn activate_target(
+    workspace: &mut Workspace,
+    id: window::Id,
+    setting: Setting,
+    revealed: Setting,
+    keys: &[(Key, Option<&str>)],
+) -> Vec<Desktop> {
     let before =
         serde_json::to_value(&workspace.settings.0.as_ref().unwrap().draft.preferences).unwrap();
     let _ = workspace.update_settings(Message::Search(id, setting.label().into()));
     let task = workspace.update_settings(Message::Reveal(id, SearchTarget::Setting(setting)));
     let dialog = workspace.settings.0.as_ref().unwrap();
-    assert_eq!(dialog.revealed, Some(setting));
+    assert_eq!(dialog.revealed, Some(revealed));
     assert_eq!(
         serde_json::to_value(&dialog.draft.preferences).unwrap(),
         before
@@ -221,6 +231,82 @@ fn export_search_focuses_the_enable_switch_or_enabled_text_without_duplicate_tar
                 "{setting:?}, {enabled}: {messages:?}"
             );
         }
+    }
+}
+
+#[test]
+fn export_field_search_targets_edit_the_exact_enabled_field_or_offer_its_switch() {
+    use export_settings::Edit;
+
+    assert_eq!(
+        search_matches("watermark colour").next(),
+        Some(Setting::ExportWatermarkColor)
+    );
+    for (field, group, enable) in [
+        (
+            Setting::ExportWatermarkText,
+            Setting::ExportWatermark,
+            Edit::Watermark as fn(bool) -> Edit,
+        ),
+        (
+            Setting::ExportWatermarkColor,
+            Setting::ExportWatermark,
+            Edit::Watermark,
+        ),
+        (
+            Setting::ExportFooterText,
+            Setting::ExportFooter,
+            Edit::Footer,
+        ),
+    ] {
+        assert_eq!(search_matches(field.label()).next(), Some(field));
+        let (mut workspace, id) = workspace();
+        let _ = workspace.update_settings(Message::Section(id, Section::Export));
+        let _ = workspace.update_settings(Message::Export(id, enable(false)));
+        let actions = activate_target(
+            &mut workspace,
+            id,
+            field,
+            group,
+            &[(Key::Named(Named::Space), Some(" "))],
+        );
+        assert!(matches!(
+            (group, actions.as_slice()),
+            (
+                Setting::ExportWatermark,
+                [Desktop::Settings(Message::Export(_, Edit::Watermark(true)))]
+            ) | (
+                Setting::ExportFooter,
+                [Desktop::Settings(Message::Export(_, Edit::Footer(true)))]
+            )
+        ));
+        let _ = workspace.update(actions.into_iter().next().unwrap());
+
+        let actions = activate(
+            &mut workspace,
+            id,
+            field,
+            &[(Key::Character("f".into()), Some("f"))],
+        );
+        assert!(matches!(
+            (field, actions.as_slice()),
+            (
+                Setting::ExportWatermarkText,
+                [Desktop::Settings(Message::Export(
+                    _,
+                    Edit::WatermarkText(_)
+                ))]
+            ) | (
+                Setting::ExportWatermarkColor,
+                [Desktop::Settings(Message::Export(
+                    _,
+                    Edit::WatermarkColor(_)
+                ))]
+            ) | (
+                Setting::ExportFooterText,
+                [Desktop::Settings(Message::Export(_, Edit::FooterText(_)))]
+            )
+        ));
     }
 }
 

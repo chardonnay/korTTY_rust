@@ -365,6 +365,13 @@ fn sftp_window_resumed_download_publishes_final_permissions_after_restart() {
             assert!(window.partial.as_ref().is_some_and(Offer::available));
             assert_eq!(window.partial.as_ref().unwrap().offset, 5);
             assert_eq!(store.list().unwrap().len(), 1);
+            let _ = window.stop_for_quit();
+            assert!(window.partial.is_none());
+            assert_eq!(
+                store.list().unwrap().len(),
+                1,
+                "quitting must retain the durable download"
+            );
         });
         assert!(!root.join(NAME).exists());
         let record = store.list().unwrap().remove(0);

@@ -715,6 +715,96 @@ fn java_scheduler_restore_rechecks_group_targets_in_the_pending_catalogue() {
 }
 
 #[test]
+fn java_scheduler_restore_preserves_desktop_notices_without_webhook_targets() {
+    let scheduler = std::str::from_utf8(SCHEDULER)
+        .unwrap()
+        .replace(
+            "<name>Inspect café &amp; 東京</name>",
+            concat!(
+                "<name>Inspect café &amp; 東京</name>",
+                "<notifications><triggers><trigger>RECOVERED</trigger><trigger>SUCCESS</trigger>",
+                "</triggers><desktop>false</desktop><webhookTargetIds>",
+                "<targetId>untrusted-target</targetId></webhookTargetIds></notifications>",
+            ),
+        )
+        .replace(
+            "<name>Follow up</name>",
+            "<name>Follow up</name><notifications><triggers/><desktop>true</desktop><webhookTargetIds/></notifications>",
+        )
+        .replace(
+            "<name>Depends on sudo</name>",
+            "<name>Depends on sudo</name><notifications><desktop>false</desktop></notifications>",
+        )
+        .replace(
+            "<name>Agent task</name>",
+            concat!(
+                "<name>Agent task</name><notifications><triggers><trigger>UNKNOWN</trigger>",
+                "<trigger>CANCELLED</trigger><trigger>FAILED</trigger></triggers></notifications>",
+            ),
+        )
+        .replace(
+            "</jobs>",
+            concat!(
+                "<job><id>85d89420-ed98-4985-9158-5699a3095642</id><name>Invalid notices</name>",
+                "<connectionId>b04d413f-9ee5-4b56-bc12-c72da52d4b3e</connectionId>",
+                "<notifications><desktop>invalid</desktop></notifications>",
+                "<action><type>COMMAND</type><command>true</command></action></job></jobs>",
+            ),
+        );
+    let fixture = Fixture::with_scheduler(&scheduler);
+    let (_, original_run) = fixture.seed_local("local");
+    let preview = super::super::inspect_java_password(&fixture.archive, &fixture.password).unwrap();
+    let (_, _, omissions) = preview.java_review().unwrap();
+    for expected in [
+        "Java Scheduler webhook assignments omitted. Select destinations on this device (1)",
+        "Invalid Java Scheduler desktop notification settings disabled (1)",
+    ] {
+        assert!(
+            omissions.iter().any(|entry| entry == expected),
+            "{omissions:?}"
+        );
+    }
+
+    fixture.queue();
+    fixture.apply();
+    let store = SchedulerStore::open(fixture.root.join(JOBS)).unwrap();
+    assert_eq!(store.journal(), [&original_run]);
+    let scheduler = store.restore_with_actions::<SshCommand>().unwrap();
+    let graph = scheduler.graph();
+    for (id, [desktop, failed, blocked, recovered, success]) in [
+        (COMMAND, [false, false, false, true, true]),
+        (SNIPPET, [true, false, false, false, false]),
+        (PRIVILEGED, [true, true, true, false, false]),
+        (PRIVILEGED_DEPENDENT, [false, true, true, false, false]),
+        (AGENT, [true, true, false, false, false]),
+        ("java-85d89420ed98498591585699a3095642", [false; 5]),
+        ("local", [true, true, true, false, false]),
+    ] {
+        let job = graph.job(&JobId::new(id).unwrap()).unwrap();
+        assert_eq!(job.enabled(), id == "local");
+        assert!(job.action().webhook_targets.is_empty());
+        assert_eq!(
+            serde_json::to_value(job.action().desktop_notices).unwrap(),
+            serde_json::json!({
+                "desktop": desktop,
+                "failed": failed,
+                "blocked": blocked,
+                "recovered": recovered,
+                "success": success,
+                "cancelled": false
+            }),
+            "{id}"
+        );
+    }
+    drop(store);
+
+    let installed = fs::read(fixture.root.join(JOBS)).unwrap();
+    fixture.queue();
+    fixture.apply();
+    assert_eq!(fs::read(fixture.root.join(JOBS)).unwrap(), installed);
+}
+
+#[test]
 fn java_scheduler_restore_keeps_disabled_command_and_snippet_virtual_terminals() {
     use crate::job_executor::virtual_terminal::Options;
 
@@ -741,7 +831,7 @@ fn java_scheduler_restore_keeps_disabled_command_and_snippet_virtual_terminals()
         )
         .replace(
             inactive,
-            "<ptyEnabled>false</ptyEnabled><runtimeLimitSeconds>0</runtimeLimitSeconds><runtimeLimitSuccess>false</runtimeLimitSuccess>",
+            "<ptyEnabled>false</ptyEnabled><ptyColumns>132</ptyColumns><runtimeLimitSeconds>0</runtimeLimitSeconds><runtimeLimitSuccess>false</runtimeLimitSuccess>",
         );
     let fixture = Fixture::with_scheduler(&scheduler);
     fixture.queue();
@@ -776,6 +866,13 @@ fn java_scheduler_restore_keeps_disabled_command_and_snippet_virtual_terminals()
     assert!(snippet.action().snippet.is_some());
     assert_eq!(snippet.dependencies(), [JobId::new(COMMAND).unwrap()]);
     assert!(agent.action().virtual_terminal.is_none());
+    assert_eq!(
+        agent.action().virtual_terminal_when_disabled,
+        Some(Options {
+            columns: 132,
+            ..Options::default()
+        }),
+    );
     drop(store);
     let installed = fs::read(fixture.root.join(JOBS)).unwrap();
     fixture.queue();

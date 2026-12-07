@@ -1,5 +1,6 @@
 //! Stable Rust desktop release discovery and verified archive downloads.
 
+use std::cell::Cell;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -64,7 +65,7 @@ pub(crate) enum Check {
     Available(Offer),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct Offer {
     version: String,
     name: String,
@@ -142,8 +143,14 @@ pub(crate) struct Pending<T> {
 }
 
 pub(crate) struct Download {
-    pub(crate) pending: Pending<Saved>,
+    pub(crate) pending: Pending<DownloadOutcome>,
     pub(crate) progress: async_channel::Receiver<Progress>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum DownloadOutcome {
+    Saved(Saved),
+    ReviewExpired(String),
 }
 
 pub(crate) struct Cancel {
@@ -247,17 +254,25 @@ pub(crate) fn download(
     }
     let (send, progress) = async_channel::bounded(2);
     let pending = start(Duration::from_secs(10 * 60), move |agent, cancelled| {
-        publish_archive(
+        let expired = Cell::new(None);
+        let authorize =
+            || authorize_offer(&offer).inspect_err(|reason| expired.set(Some(reason.clone())));
+        let result = publish_archive(
             &offer,
             &folder,
             cancelled,
-            || authorize_offer(&offer),
-            || asset_response(agent, &offer, cancelled),
+            authorize,
+            || asset_response(agent, &offer, cancelled, authorize),
             |value| {
                 let _ = send.try_send(value);
             },
             record_downloaded,
-        )
+        );
+        match (result, expired.into_inner()) {
+            (Ok(saved), _) => Ok(DownloadOutcome::Saved(saved)),
+            (Err(_), Some(reason)) => Ok(DownloadOutcome::ReviewExpired(reason)),
+            (Err(error), None) => Err(error),
+        }
     })?;
     Ok(Download { pending, progress })
 }
@@ -524,12 +539,13 @@ fn asset_response(
     agent: &Agent,
     offer: &Offer,
     cancelled: &AtomicBool,
+    authorize: impl Fn() -> Result<(), String>,
 ) -> Result<Response<Body>, String> {
     let start = &offer.url;
     let mirror = managed_destination(offer.feed.as_deref(), start);
     let mut current = start.clone();
     for hops in 0..=MAX_REDIRECTS {
-        authorize_offer(offer)?;
+        authorize()?;
         let response = request(agent, &current, false, cancelled)?;
         let code = response.status().as_u16();
         if code == 200 {

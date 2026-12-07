@@ -1052,6 +1052,14 @@ pub(super) fn convert(
                     review.unsupported_sections,
                     "Java Scheduler credential, host key, history or webhook sections omitted",
                 );
+                report.note_count(
+                    review.invalid_desktop_notices,
+                    "Invalid Java Scheduler desktop notification settings disabled",
+                );
+                report.note_count(
+                    review.jobs_with_webhook_targets,
+                    "Java Scheduler webhook assignments omitted. Select destinations on this device",
+                );
                 if connections.is_some() && !review.jobs.is_empty() {
                     if let Some(profiles) = &journal_profiles {
                         review.associate_ai_profiles(profiles.java_profile_sources());

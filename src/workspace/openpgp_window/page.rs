@@ -468,6 +468,7 @@ impl Page {
                 text(choice.name()),
                 text(choice.fingerprint())
                     .font(iced::Font::MONOSPACE)
+                    .wrapping(text::Wrapping::Glyph)
                     .size(13),
                 row![
                     button("Cancel").on_press(Message::CancelDelete),
@@ -487,6 +488,7 @@ impl Page {
                 text(imported.name()),
                 text(imported.fingerprint())
                     .font(iced::Font::MONOSPACE)
+                    .wrapping(text::Wrapping::Glyph)
                     .size(13),
                 row![
                     button("Cancel").on_press(Message::CancelDelete),
@@ -512,7 +514,9 @@ impl Page {
             let selected = self.selected.as_deref() == Some(choice.fingerprint());
             let label = column![
                 row![
-                    text(choice.name()).width(Length::Fill),
+                    text(choice.name())
+                        .width(Length::Fill)
+                        .wrapping(text::Wrapping::WordOrGlyph),
                     choice.revoked().then(|| text("Revoked").size(13)),
                 ]
                 .align_y(Alignment::Center),
@@ -522,6 +526,7 @@ impl Page {
                     choice.fingerprint()
                 ))
                 .font(iced::Font::MONOSPACE)
+                .wrapping(text::Wrapping::WordOrGlyph)
                 .size(12),
             ]
             .spacing(4);
@@ -548,9 +553,11 @@ impl Page {
             entries = entries.push(text("Imported Java references").size(16));
             for imported in &self.pending_java {
                 let label = column![
-                    text(imported.name()),
+                    text(imported.name()).wrapping(text::Wrapping::WordOrGlyph),
                     text(imported.fingerprint())
+                        .width(Length::Fill)
                         .font(iced::Font::MONOSPACE)
+                        .wrapping(text::Wrapping::Glyph)
                         .size(12),
                 ]
                 .width(Length::Fill)
@@ -636,7 +643,10 @@ impl Page {
             column![
                 text("Certificate Preview").size(16),
                 text(format!("Key ID {}", preview.key_id)).size(13),
-                text(&preview.fingerprint).font(iced::Font::MONOSPACE).size(13),
+                text(&preview.fingerprint)
+                    .font(iced::Font::MONOSPACE)
+                    .wrapping(text::Wrapping::Glyph)
+                    .size(13),
                 preview.user_id.as_ref().map(|user_id| {
                     text(format!("User ID (as stated by the certificate): {user_id}")).size(13)
                 }),
@@ -668,11 +678,13 @@ impl Page {
             form.previous.as_ref().map(|previous| {
                 text(format!("Enrolled fingerprint: {}", previous.fingerprint()))
                     .font(iced::Font::MONOSPACE)
+                    .wrapping(text::Wrapping::WordOrGlyph)
                     .size(13)
             }),
             form.imported.as_ref().map(|entry| {
                 text(format!("Imported fingerprint: {}", entry.fingerprint()))
                     .font(iced::Font::MONOSPACE)
+                    .wrapping(text::Wrapping::WordOrGlyph)
                     .size(13)
             }),
             (!can_browse).then(|| text("This revoked certificate cannot be replaced.").size(13)),

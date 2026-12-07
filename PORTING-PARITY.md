@@ -733,8 +733,9 @@ Native macOS ARM64 passed 33 MLX tests, with five ignored. The local Hub
 fixture verified a downloaded model's publication timestamp after the
 registry reloaded it. A separate mixed-inventory test passed and sorted
 the dated MLX model, older GGUF model and undated model in that order.
-The dated and undated rows still need a desktop comparison after restart.
-[Native test record](target/verification/20261123-mlx-publication-and-plan-macos.log)
+The December 6 native desktop follow-up verified those rows after restart.
+[Native test record](target/verification/20261123-mlx-publication-and-plan-macos.log) ·
+[Native desktop follow-up](#december-6-native-mlx-inventory-and-lifecycle)
 
 ## November 23 Agent Design naming
 
@@ -5734,7 +5735,9 @@ The Java backup preview lists masked `aiPromptHistory` entries for
 available slots. Startup restore preserves local ordering and adds
 distinct imported prompts, including multiline text. Encrypted native
 profile backups include the separate terminal prompt history file.
-Verify the chooser, clearing and restart on native desktops.
+Apple Silicon, Fedora ARM64 under native GNOME Wayland, and Windows
+ARM64 verified the chooser, clearing and restart on their native
+desktops.
 [Java Ask dialog](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/MainWindow.java)
 · [Rust prompt history](src/workspace/question_history.rs)
 
@@ -5746,6 +5749,61 @@ covers masked multiline prompt import into its own store. Clippy passed for
 the application and its tests with warnings denied.
 [Windows test log](target/verification/20261119-terminal-prompt-history-windows.log)
 · [Clippy log](target/verification/20261119-terminal-prompt-history-clippy-windows.log)
+
+## December 7 Windows ARM64 Terminal Chat prompt history
+
+The standard interactive account opened a regular local PowerShell pane
+and selected a synthetic terminal marker. Editing and reviewing a
+question left the history file absent. The send approval produced one
+loopback request and recorded the question in the terminal history.
+[Native request review](target/verification/terminal-prompt-history-native/history-windows-live/regular-terminal-history-request-review.png)
+
+The Java AES-256 backup review reported two eligible terminal questions
+and one omitted duplicate. After restart the approved native question
+retained first place. The two imported questions followed in order,
+including the exact newline in the first. The separate Manual history
+kept its original bytes.
+[Java history review](target/verification/terminal-prompt-history-native/history-windows-live/java-history-import-review.png)
+
+The native chooser recalled the imported multiline question into the
+editor. The loopback service still had one recorded request. Clear
+prompt history wrote the empty terminal history and preserved Manual
+history. After another restart the local terminal and Ask composer
+opened with the history controls hidden. The request count and
+the Manual history stayed unchanged through restart.
+[Native chooser](target/verification/terminal-prompt-history-native/history-windows-live/imported-terminal-history-picker.png) ·
+[Multiline recall](target/verification/terminal-prompt-history-native/history-windows-live/recalled-multiline-terminal-prompt.png) ·
+[Cleared history after restart](target/verification/terminal-prompt-history-native/history-windows-live/terminal-history-after-restart-composer.png) ·
+[Native verification record](target/verification/terminal-prompt-history-native/verified.json)
+
+This check reused the native ARM64 development build from the compact
+Terminal Chat run. Apple Silicon and Fedora ARM64 repeated the workflow.
+Repeat the native cases on the signed release candidate.
+
+## December 7 Terminal Chat prompt history on Apple Silicon and Fedora ARM64
+
+Apple Silicon and Fedora ARM64 under native GNOME Wayland opened a
+regular local shell and selected a synthetic terminal line. The staged
+question remained outside the terminal history until the send approval.
+Each app sent one request to its loopback fixture and recorded the
+approved question. The encrypted Java review reported two eligible
+terminal questions and one omitted duplicate.
+[Apple Silicon review](target/verification/terminal-prompt-history-linux-mac/macos-live/regular-terminal-history-request-review.png) ·
+[Fedora Java history review](target/verification/terminal-prompt-history-linux-mac/wayland-live/java-history-import-review.png)
+
+After restart each history kept the local question first and the Java
+multiline and single-line questions next. The chooser copied the
+multiline question into the editor. Each loopback service retained its
+single approved request. Clearing the terminal history preserved the
+separate Manual history and stayed cleared through a further restart.
+The app reopened the Ask composer without the history controls. Both
+desktop runs used the same application source as the Windows check.
+Repeat on the signed release candidate.
+[Apple Silicon chooser](target/verification/terminal-prompt-history-linux-mac/macos-live/imported-terminal-history-picker.png) ·
+[Fedora multiline recall](target/verification/terminal-prompt-history-linux-mac/wayland-live/recalled-multiline-terminal-prompt.png) ·
+[Apple Silicon restart](target/verification/terminal-prompt-history-linux-mac/macos-live/terminal-history-after-restart-composer.png) ·
+[Fedora restart](target/verification/terminal-prompt-history-linux-mac/wayland-live/terminal-history-after-restart-composer.png) ·
+[Native verification record](target/verification/terminal-prompt-history-linux-mac/verified.json)
 
 ## Java Open Recent project history
 
@@ -5760,8 +5818,7 @@ The menu labels these entries as imported and checks the filesystem when
 the user selects one. The usual project review controls opening the layout.
 An applied project becomes an ordinary recent entry. A path that is absent
 on this device can stay visible as an imported entry until the list is
-cleared. Native menu interaction and the restore preview still need desktop
-acceptance.
+cleared.
 [Java project history](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/core/RecentProjects.java)
 · [Rust recent projects](src/workspace/open_recent.rs)
 
@@ -5772,6 +5829,36 @@ entry after its path resolves to a different canonical spelling. Clippy
 passed for the application and its tests with warnings denied.
 [Windows test log](target/verification/20261119-java-open-recent-windows.log)
 · [Clippy log](target/verification/20261119-java-open-recent-clippy-windows.log)
+
+On Fedora ARM64 under X11, the AES-256 Java ZIP preview showed two
+project paths, the saved clear time and three omitted inputs. Merge on
+Restart preserved path order and marked both locations as imported.
+Selecting the missing project reported a file error and preserved the
+list. Selecting the available Java project opened the project review.
+Confirming the open moved it to the top as an ordinary entry. Clear
+List removed both entries and the empty list survived another restart.
+A second import preserved the saved native project and its clear time
+in a populated profile. All five application instances exited normally.
+[Backup review](target/verification/java-open-recent-native/fedora-x11/restore-review.png) ·
+[Imported menu](target/verification/java-open-recent-native/fedora-x11/after-restore-recent.png) ·
+[Tracked preferences](target/verification/java-open-recent-native/fedora-x11/result.json) ·
+[Populated profile](target/verification/java-open-recent-native/fedora-x11/populated-result.json)
+
+The December 7 Apple Silicon and Windows ARM64 runs repeated the restore
+in fresh and populated profiles on the same implementation. macOS used the AppKit
+File menu in a private application bundle. Windows used the window File
+menu at 125% display scaling and a 1,250 × 800 pixel client area. On each
+desktop the encrypted backup review showed the compatible recent paths,
+the imported clear time and the omitted inputs. Restart preserved the
+import order. Selecting a missing project showed a file error, while
+confirming the available Java project promoted it to an ordinary entry.
+Clear List survived restart and the menu displayed its empty state. A
+populated profile kept its existing project and clear time through the
+same import. All ten app instances exited normally.
+[macOS empty system menu](target/verification/java-open-recent-native/macos-system-fresh/cleared-recent.png) ·
+[Windows review](target/verification/java-open-recent-native/windows-menu/fresh-restore-review.png) ·
+[Windows empty menu](target/verification/java-open-recent-native/windows-menu/cleared-recent.png) ·
+[Combined verification](target/verification/java-open-recent-native/verified.json)
 
 ## Manual question history
 
@@ -7650,7 +7737,8 @@ and deduplication choices into the current draft. **Save journal defaults**
 persists that draft separately. The explicit profile picker can offer the
 matching native profile after review when the backup supplied an exact
 source match. The native journal policy and summary route checks still
-apply. Native desktop and live provider acceptance remain open.
+apply. Apple Silicon later verified the full native adoption and local
+provider flow. [Desktop and provider results](#december-6-native-swarm-journal-adoption-and-recording)
 
 Apple Silicon passed 117 focused tests covering preference import,
 Scheduler parsing and restore, Swarm, and the journal editor. Two
@@ -7668,8 +7756,9 @@ execution paths signal dispatch before a command can become a journal
 input record. Probe and unstarted command previews stay outside the
 published journal. Output remains available with the input option off.
 The writer applies journal redaction and the run's known secrets at
-publication. Live desktop acceptance with attached and saved SSH
-targets remains open.
+publication. Apple Silicon verified both input settings on attached and
+saved SSH targets. Fedora and Windows ARM64 still need the native repeat.
+[Desktop SSH results](#december-6-native-swarm-journal-adoption-and-recording)
 
 Apple Silicon passed 165 focused tests covering Swarm, Agent command
 review, the native shell runner, backup migration, and automation journals.
@@ -44075,6 +44164,140 @@ standard interactive token. All private stages and development outputs
 were removed. Native resize of the fixed release package remains in V4.
 [Native counts and source hash](target/verification/terminal-right-margin-height-20261205/verified.json) · [Height baseline](target/verification/terminal-right-margin-height-20261205/macos-baseline.log) · [Width baseline](target/verification/terminal-right-margin-height-20261205/macos-width-baseline.log) · [Java core tests](target/verification/terminal-right-margin-height-20261205/java-full.log)
 
+## December 7 native ANSI right-margin resize matrix
+
+Fedora ARM64 passed on private X11, native GNOME Wayland, and Mutter
+Xwayland. Windows ARM64 passed under a standard interactive account
+with the pinned bundled ConPTY library and OpenConsole host. Each
+backend exercised eleven right-margin cases on all ten ANSI profiles.
+The saved local pane selected each profile, and the fixture checked the
+shell's `TERM`. The matrix covers shrinking and growing the height on
+both pages with autowrap enabled or disabled, narrowing to an exact
+fit, widening to an exact fit, and widening with space left on the row.
+
+Each backend verified 230 size reports against the native PTY or
+console dimensions, including the initial grid for each profile. It
+compared 330 cursor reports and the exact visible rows in 110 cases.
+The controller also recorded the layout grid before launching the
+fixture. The first Control API write shows a window notice and changes
+the measured pane from 100 × 20 to 100 × 19 in this replay.
+
+In the first Wayland run, the compositor sent its 1,000 × 675 configure
+about 38 ms after the first host-resize case had returned the expected
+PTY size and cursor bytes. That run timed out on the visible grid. The
+replay waited for the initial desktop layout to settle before starting
+the host resize cases. Xterm, VT220, and the remaining eight profiles
+passed in fresh Wayland panes.
+
+The pinned Java core passed both right-margin reference tests again.
+All 333 Rust terminal tests passed on Apple Silicon. Fedora and Windows
+used the same 3,058-file source manifest and removed their development
+builds, private profiles and temporary sessions after the checks. The
+signed release replay remains open.
+[Native desktop matrix and cleanup](target/verification/ansi-right-margin-desktop-native/verified.json) ·
+[Wayland startup ordering](target/verification/ansi-right-margin-desktop-native/wayland-initial-ordering.log) ·
+[Pinned Java reference](target/verification/ansi-right-margin-desktop-native/java-reference.log) ·
+[Apple Silicon terminal tests](target/verification/ansi-right-margin-desktop-native/macos-terminal-tests.log)
+
+## December 7 ANSI numeric window title commands
+
+SithTermFX v1.2.7 reads OSC 0, 1 and 2 as signed decimal selectors.
+The paired replay checks ten requests per profile, including leading
+zeroes, explicit signs, invalid selectors, absent titles and a title
+with an additional argument. Rust had skipped the zero-padded command
+and a signed selector carrying Windows-1252 text. Both now follow the
+ordinary title path with the session's configured encoding. The strict
+filter also applies its control-character and length checks to the
+alternate spellings.
+[Shared fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-osc-title.tsv) ·
+[Pinned Java replay](target/verification/ansi-osc-title-native/java-reference.log) ·
+[Rust failures before the correction](target/verification/ansi-osc-title-native/macos-before.log)
+
+All 335 terminal tests and strict terminal Clippy passed natively on
+Apple Silicon, Fedora ARM64 and Windows ARM64. The guests verified
+the same source manifest before building. The development builds and
+both guest test directories were removed. The packaged desktop replay
+remains part of signed-candidate acceptance.
+[Verification record](target/verification/ansi-osc-title-native/verified.json) ·
+[Apple Silicon](target/verification/ansi-osc-title-native/macos-tests.log) ·
+[Fedora ARM64](target/verification/ansi-osc-title-native/fedora-tests.log) ·
+[Windows ARM64](target/verification/ansi-osc-title-native/windows-tests.log)
+
+The Apple Silicon desktop replay checked the title published by the
+terminal and the title selected for the tab after all ten requests in
+each ANSI profile. The native PTY confirmed the selected `TERM` and
+reported its grid before the replay. A second pane running the Xterm
+profile published a title while inactive. The tab kept the active
+pane's title, switched when focus moved, and restored the first title
+when focus returned.
+[Apple Silicon title and split-focus receipts](target/verification/ansi-title-desktop-arm64/macos-matrix/xterm-256color/focus-split.json)
+
+Fedora ARM64 passed the same 100 PTY and tab-title checks in each of
+native GNOME Wayland, Mutter Xwayland, and a private X11 server. The
+three runs exercised BEL and ST terminators and matched the reference
+after every visible marker, including requests that left the title
+unchanged. The private development build and desktop processes exited
+and the guest staging directory was removed.
+[Wayland receipts](target/verification/ansi-title-desktop-arm64/wayland-1796608761/controller.json) ·
+[Xwayland receipts](target/verification/ansi-title-desktop-arm64/xwayland-1796608308/controller.json) ·
+[X11 receipts](target/verification/ansi-title-desktop-arm64/x11-1796608308/controller.json)
+
+Windows ARM64 verified all 100 title cases under an interactive account
+with the pinned bundled ConPTY library and OpenConsole host. An isolated
+PTY capture checked all ten packets before they reached the terminal
+model. It found the original packet bytes and terminators in every output
+stream. In two early runs the startup probe sampled a 100 × 20 console
+grid and received a 100 × 19 terminal reply. The Xterm and VT100 retries
+recorded those startup measurements separately and completed the title
+checks. All three native development builds and test stages were removed.
+Carry these cases into signed-package acceptance.
+[Combined native verification](target/verification/ansi-title-desktop-arm64/verified.json) ·
+[Windows PTY byte capture](target/verification/ansi-title-desktop-arm64/conpty-title-stream.log) ·
+[Windows Xterm and VT100 retries](target/verification/ansi-title-desktop-arm64/windows-1796609170/controller.json)
+
+## December 7 ANSI numeric hyperlink commands
+
+SithTermFX v1.2.7 recognizes OSC 8 with signed decimal selectors such as
+`+8` or `0008`. Rust now applies the ordinary link handling to those
+selectors for both opening and closing a link. The paired replay checks
+twelve requests across ten ANSI profiles with BEL and ST terminators.
+It preserves semicolons in the target, keeps the current target after
+malformed requests, and clears the target on an empty URI. The Rust
+replay tests one-byte, seven-byte and whole-request input. The strict
+VT220 test also rejects a file URI, accepts HTTPS and clears the link
+using an alternate selector.
+[Pinned SithTermFX implementation](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/emulator/SithEmulator.java#L230-L259) ·
+[Shared fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-osc-hyperlink.tsv) ·
+[Pinned Java replay](target/verification/ansi-osc-hyperlink-native/java-reference.log) ·
+[Failing Rust baseline](target/verification/ansi-osc-hyperlink-native/macos-baseline.log)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 337
+terminal tests and strict terminal Clippy. Both guests built from the
+same checksummed source manifest.
+[Apple Silicon](target/verification/ansi-osc-hyperlink-native/macos-build.log) ·
+[Fedora ARM64](target/verification/ansi-osc-hyperlink-native/fedora-build.log) ·
+[Windows ARM64](target/verification/ansi-osc-hyperlink-native/windows-build.log)
+
+The Apple Silicon desktop and Fedora X11, native GNOME Wayland, and
+Mutter Xwayland passed all twelve context-menu checks after replay
+through a local Xterm PTY. With plain-text link detection disabled, the
+menu offered Open Link and Copy Link Address for all nine linked
+markers. The three markers after explicit closure offered neither
+action.
+[Apple Silicon desktop](target/verification/ansi-osc-hyperlink-native/macos-1796615433/cases.json) ·
+[Fedora X11](target/verification/ansi-osc-hyperlink-native/x11-1796615797/cases.json) ·
+[Fedora Wayland](target/verification/ansi-osc-hyperlink-native/wayland-1796615797/cases.json) ·
+[Fedora Xwayland](target/verification/ansi-osc-hyperlink-native/xwayland-1796615868/cases.json)
+
+Windows ARM64 passed the same twelve checks in the interactive desktop
+with the bundled native ConPTY library. An independent capture verified
+that ConPTY preserved all twelve OSC packets and their terminators byte
+for byte. The development builds, temporary test profiles and guest
+stages were removed. The signed-package replay remains open.
+[Windows desktop](target/verification/ansi-osc-hyperlink-native/windows-1796615985/cases.json) ·
+[ConPTY byte capture](target/verification/ansi-osc-hyperlink-native/conpty-hyperlink-stream.log) ·
+[Combined verification](target/verification/ansi-osc-hyperlink-native/verified.json)
+
 ## December 5 native import of retained Java analysis
 
 The signed Java v2.26.0 bundle produced an AES-256 password backup of a
@@ -46047,3 +46270,5143 @@ and layout comparisons.
 [Scheduler tests](target/verification/pr49-scheduler-job-action-20261205/mac-scheduler-final.log) · [Strict application Clippy](target/verification/pr49-scheduler-job-action-20261205/mac-clippy.log) · [Native GUI source manifest](target/verification/scheduler-job-action-arm64-20261205/manifest.json)
 [Native form evidence](target/verification/scheduler-job-action-arm64-20261205/verified.json) · [Compact Apple Silicon Action](target/verification/scheduler-job-action-arm64-20261205/mac/compact/action-columns-edited.png) · [Compact Windows Job](target/verification/scheduler-job-action-arm64-20261205/windows-layout-replay/results/job-output-pty.png)
 [Fedora X11 results](target/verification/scheduler-job-action-fedora-recheck-20261205/fedora/x11/result.json) · [Wayland and Windows follow-up](target/verification/scheduler-form-completion-20261205/verified.json) · [Wayland recording field](target/verification/scheduler-form-completion-20261205/wayland-confirmed/wayland/action-enabled-value.png) · [Reopened Windows draft](target/verification/scheduler-form-completion-20261205/windows-layout-replay/results/reopened-empty-name.png)
+
+## December 5 Scheduler snippet and file Action forms
+
+The Java v2.26.0 Scheduler places Snippet search, Snippet script and
+Snippet parameters in that order. Its search matches all terms by category,
+name, language and ID, supports asterisks and keeps the selected snippet
+in the filtered selector. Rust provides the same interaction for its
+supported script languages. It accepts both the compact native ID and the
+hyphenated Java ID in searches. Filter text is local to the edit session.
+Selecting the existing snippet leaves the draft clean.
+
+The normal and compact dialogs were compared on the Apple Silicon desktop
+at 1× scale. The reference used the checksum-verified Java v2.26.0 release
+jars with local JDK 25 after its packaged launcher stalled. The Java
+snippet form was captured at 1,360 × 828 and 783 × 490. The native Rust
+form was checked at 1,360 × 832 and 855 × 533. These captures establish
+the field arrangement and visibility. Exact-size and theme comparisons
+remain in V2.
+
+On the compact native form, typing `sYs back*update bash` kept the
+previously selected snippet and the sole matching replacement in the
+picker. Tab and Space opened it, Escape dismissed it, and End and Enter
+selected the replacement. Save retained the existing parameters. The
+follow-up saved the same choice by pointer and restarted the application.
+The replacement and parameters reopened in the compact window with an
+empty search. Both processes exited with code zero, with the job disabled
+and an empty journal.
+
+Archive sources and exclusions now precede the archive path. The ZIP
+AES-256 password chooser follows format and precedes compression. The
+private native draft accepted sources, exclusions and the archive path.
+Keyboard selection of ZIP AES-256 revealed the password chooser. Keep
+editing preserved the draft. Discard left the saved job file byte for
+byte intact. The compact SFTP upload and download forms place the local
+path first. Fedora X11, native Wayland and Windows ARM64 remain open
+for these revised forms.
+
+The Apple Silicon Scheduler suite passed 233 functional tests. Its
+compact regression types through the normal input path, checks the
+selected item remains in the filtered picker and verifies that only
+choosing a different item changes the draft.
+
+[Java Scheduler reference](https://github.com/chardonnay/korTTY/blob/1ebbe724ee84/src/main/java/de/kortty/ui/JobSchedulerDialog.java) ·
+[Java compact snippet form](target/verification/porting-scheduler-actions/java-snippet-compact.png) ·
+[Native filtered picker](target/verification/porting-scheduler-actions/rust-filtered-snippets.png) ·
+[Saved link after restart](target/verification/porting-scheduler-actions/rust-snippet-after-restart.png) ·
+[Native receipt](target/verification/porting-scheduler-actions/rust-desktop-result.json) ·
+[Native archive format and password](target/verification/porting-scheduler-actions/rust-archive-password.png) ·
+[Functional tests](target/verification/porting-scheduler-actions/tests-final.log) ·
+[Source digests](target/verification/porting-scheduler-actions/source.sha256) ·
+[App binary digest](target/verification/porting-scheduler-actions/binary.sha256)
+
+## December 5 release prerequisite refresh after PR #51
+
+The unmodified lockfile at `975886e27d32` has SHA-256
+`f577efa88e47602316489f69ee65d41b553434df48ae540621e3bd6f107cf0b8`.
+The registry graph still resolves `crypto-bigint 0.5.5` through
+`elliptic-curve 0.13.8` and `cx448 0.1.1`, and `rsa 0.9.10` through
+the application and rPGP. Sunset's separate RSA provider resolves
+`rsa 0.10.0`. The current stable rPGP release, 0.21.1, keeps the
+affected dependency generations. Its provider migration is still open.
+The findings require provider changes and native qualification.
+[Locked dependencies](Cargo.lock) · [Bigint advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
+[RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) ·
+[rPGP dependency registry entry](https://index.crates.io/3/p/pgp) ·
+[Upstream migration](https://github.com/rpgp/rpgp/pull/573)
+
+The publisher's current detached runtime index signature verified with
+the same Ed25519 public key embedded in Rust. The 30 indexed packages
+include six Windows entries, all x86-64. The Apple Silicon preflight
+found zero valid signing identities in its current keychain search list.
+The active 5,120 × 2,160 display lists 17 modes and lacks the required
+5,120 × 2,880 mode.
+[Runtime index verification](target/verification/porting-scheduler-actions/windows-runtime-index.log) ·
+[Signing preflight](target/verification/porting-scheduler-actions/mac-signing.log) ·
+[Display preflight](target/verification/porting-scheduler-actions/mac-display.log)
+
+## December 5 ANSI Back Tab
+
+The shared terminal encoder now produces CSI Z for Xterm Shift+Tab.
+Before this change the desktop application supplied the sequence through
+its input fallback. The other nine ANSI profiles already used the shared
+encoder. Seven of those profiles also produce eight-bit CSI Z when the
+host selects eight-bit controls.
+
+The encoder built from pinned SithTermFX v1.2.7 sources matched CSI Z
+for all 30 profile and platform-key-map combinations. Apple Silicon
+passed the new 17-case Rust replay and all 327 terminal tests. The
+comparison covers encoded bytes. The native cross-platform desktop
+matrix remains part of V4.
+[Java encoder capture](target/verification/porting-scheduler-actions/shift-tab-java.log) ·
+[Rust terminal suite](target/verification/porting-scheduler-actions/terminal-final.log) ·
+[Source digests](target/verification/porting-scheduler-actions/terminal-source.sha256)
+
+## December 5 native workspace follow-up after PR #51
+
+Apple Silicon passed 5,590 functional tests and one documentation test
+with zero failures. The full functional run used four test threads and
+the repository's accessibility exclusions. It left 261 opt-in tests
+ignored. An earlier run used an overly long scratch path and failed two
+Control API socket tests. Both passed on the same executable with the
+standard scratch path. The full follow-up used that path and passed both
+tests as well as the new ANSI Back Tab replay. Workspace formatting and
+strict all-target Clippy passed.
+
+The scratch runners removed the Java reference, GUI profiles, SSH peer
+and test directories. Development cleanup removed 5.3 GiB of build
+outputs. The checkout occupied 71 MiB, including 1.8 MiB of verification
+records under `target`.
+
+The Apple Silicon workspace executable passed the two live
+reconnect tests against a private loopback peer. The peer recorded two
+password attempts and three keyboard-interactive challenges, with
+accepted responses on the first and third interactive attempts. The
+test runner stopped that peer and removed its private profiles and
+disposable key.
+[Functional suite](target/verification/porting-scheduler-actions/workspace-final.log.gz) ·
+[Documentation tests](target/verification/porting-scheduler-actions/workspace-doc.log) ·
+[Strict workspace Clippy](target/verification/porting-scheduler-actions/workspace-clippy.log) ·
+[Workspace test executable digest](target/verification/porting-scheduler-actions/workspace-executable.sha256) ·
+[Live reconnect run](target/verification/porting-scheduler-actions/ssh-reconnect.log) ·
+[Peer event receipt](target/verification/porting-scheduler-actions/ssh-reconnect-peer.json)
+
+## December 6 Scheduler tabs and saved terminal preferences
+
+The Scheduler uses the shared underlined tabs and form-button styling.
+The Action form groups the terminal dimensions, screenshot interval,
+maximum frames and runtime limit in the Java order. The terminal
+numbers and archive compression use bounded arrow controls and accept
+Up and Down in the focused field. The terminal fields stay readable
+when virtual-terminal recording is turned off.
+
+Job saves keep the last valid recording settings, including the two
+checkbox choices, while the virtual terminal is off. Reopening and
+enabling the terminal restores these values. The saved preferences also
+survive a change to an action that hides the recording controls.
+Java backups carry over supported non-default inactive values, including
+on imported Agent actions. Existing job files use their prior defaults.
+Earlier Rust readers reject the optional field when a current job file
+contains saved inactive preferences.
+
+The tagged Java 2.26.0 Scheduler on Apple Silicon was checked at
+1,360 × 828 and 902 × 601. The terminal controls responded to a pointer
+increment in the normal layout and remained reachable by scrolling in
+the compact layout.
+[Tagged Java source](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java) ·
+[Java normal Action tab](target/verification/scheduler-frame/java-terminal-enabled.png) ·
+[Java compact Action tab](target/verification/scheduler-frame/java-terminal-compact-scrolled.png)
+
+The Apple Silicon Rust desktop was checked at 1,360 × 829 and 904 × 602.
+With recording off, the pointer left the columns at 120. After enabling,
+the pointer raised them to 121 and Up in the focused field raised them
+to 122. The compact Action tab scrolled to the bottom of the recording
+controls. Saving there with the terminal off retained 122 × 40. After a
+full restart, the compact Action tab displayed the saved size while the
+terminal was off. Re-enabling and saving reused the same options. The
+fixture's job stayed disabled and its journal remained empty. Pointer
+selection also opened the compact Job and Journal tabs.
+[Normal Action tab](target/verification/scheduler-frame/rust-terminal-key-step.png) ·
+[Compact scrolled controls](target/verification/scheduler-frame/rust-terminal-compact-scrolled.png) ·
+[Reopened recording preferences](target/verification/scheduler-frame/rust-terminal-reopened.png) ·
+[Save and restart receipt](target/verification/scheduler-frame/rust-desktop-result.json)
+
+In a separate native session, the ZIP compression control moved from 6
+to 7 with its increment button and reached 9 with the Up key. The
+increment button was disabled at 9. Keeping the draft through the close
+prompt retained 9. Discarding on the second prompt left the original job
+file byte-for-byte identical. The Primer Dark toolbar surfaces still
+differ. The Rust table scrolls horizontally at the tested width, where
+Java fits its five columns into the visible table. The modified forms
+also need a new Fedora X11, Fedora Wayland and Windows ARM64 desktop pass.
+[ZIP compression at its bound](target/verification/scheduler-frame/rust-archive-compression-bound.png) ·
+[Discard receipt](target/verification/scheduler-frame/archive-desktop-result.json)
+
+Apple Silicon passed 235 Scheduler tests, ten virtual-terminal executor
+tests and 41 Java Scheduler tests. A separate opt-in restore passed for
+an encrypted archive written by the tagged Java BackupManager. It
+verified directly selected and grouped targets, disabled jobs with active
+recording options, and byte-identical replay. The packaged Java ZIP
+matched the publisher digest. Recreating the 63 JVM legal symlinks from
+the signed manifest restored strict signature verification of the
+original executable and libraries. The backup builder ran those packaged
+classes with the local JDK 25. Strict application Clippy and workspace
+formatting passed. The scratch runners removed the private profiles,
+archive and extracted Java files. Development cleanup removed 3.8 GiB.
+The checkout occupied 74 MiB, with 4.0 MiB under `target`.
+[Scheduler tests](target/verification/scheduler-frame/scheduler-recheck.log) ·
+[Virtual-terminal executor tests](target/verification/scheduler-frame/terminal-executor-tests.log) ·
+[Java Scheduler tests](target/verification/scheduler-frame/java-restore-recheck.log) ·
+[Tagged Java archive restore](target/verification/scheduler-frame/tagged-java-backup.log) ·
+[Java archive digest](target/verification/scheduler-frame/tagged-java-archive.sha256) ·
+[Java app signature check](target/verification/scheduler-frame/tagged-java-signature.log) ·
+[Strict Clippy](target/verification/scheduler-frame/clippy-recheck.log) ·
+[Cleanup record](target/verification/scheduler-frame/cleanup.log) ·
+[Source digests](target/verification/scheduler-frame/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-frame/binary.sha256) ·
+[Test binary digest](target/verification/scheduler-frame/test-binary.sha256)
+
+## December 6 Scheduler job table and Primer Dark controls
+
+The job table now fits its five columns within the job pane. Its header
+stays in place while the body scrolls. A clipped heading or cell shows
+its full text in a tooltip, with ellipses placed at grapheme boundaries.
+The left pane reserves space for job rows when action buttons wrap.
+An empty job list has a centered message and the same column header.
+
+Apple Silicon compared tagged Java v2.26.0 and Rust with the same 24
+disabled job names, one long dependency, English labels and the Primer
+Dark theme. The reference used the released Java classes with JDK 25.
+The normal windows measured 1,360 × 828 in Java and
+1,360 × 829 in Rust. The compact windows measured 906 × 603 and
+908 × 604 respectively. Java's populated table expands the Job and
+Depends on columns and makes the three other headings very narrow. Its
+compact toolbar leaves almost no height for job rows. Rust gives the
+five columns equal shares and keeps rows available in the compact pane.
+
+The native Rust Action tab showed the full dependency on hover at normal
+size and the full Unicode job name at compact size. After focusing the
+table, End selected job 24 and scrolled to it, and Home returned to job
+one. The header stayed visible throughout. Both apps exited normally.
+All jobs stayed disabled, and the Rust job store was byte-identical with
+an empty journal. A separate empty Rust profile verified the empty list.
+[Java normal and tooltip](target/verification/scheduler-table/java-dependency-tooltip.png) ·
+[Java compact](target/verification/scheduler-table/java-compact.png) ·
+[Rust normal and tooltip](target/verification/scheduler-table/rust-dependency-tooltip.png) ·
+[Rust compact and Unicode tooltip](target/verification/scheduler-table/rust-compact-job-tooltip.png) ·
+[Last job after End](target/verification/scheduler-table/rust-compact-last-job-details.png) ·
+[First job after Home](target/verification/scheduler-table/rust-compact-keyboard-home.png) ·
+[Empty state](target/verification/scheduler-table/rust-empty.png) ·
+[Paired native desktop receipt](target/verification/scheduler-table/desktop-result.json) ·
+[Final Rust desktop receipt](target/verification/scheduler-table/desktop-final-result.json)
+
+The matched desktop samples used the same colors on the table header,
+normal toolbar buttons and the Action selector surface. The Java
+toolbar still wraps differently and includes a dedicated Webhook targets
+button. Rust provides webhook management through the credential vault
+from the Job form. The other V2 desktops still need a native pass for
+the updated table and controls.
+[Surface samples](target/verification/scheduler-table/surface-colors.txt) ·
+[Tagged Java table and toolbar](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L356-L427)
+
+Apple Silicon passed the 235 Scheduler tests. The full application suite
+passed 4,867 tests with zero failures, 230 ignored tests and 37 filtered
+tests. Strict application Clippy and workspace formatting passed. The
+scratch runners removed the private profiles and extracted Java files.
+Development cleanup removed 3.8 GiB. The checkout occupied 75 MiB, with
+5.5 MiB under `target`.
+[Scheduler tests](target/verification/scheduler-table/scheduler-tests.log) ·
+[Application tests](target/verification/scheduler-table/application-tests.log.gz) ·
+[Strict Clippy](target/verification/scheduler-table/clippy.log) ·
+[Final desktop build](target/verification/scheduler-table/desktop-build-final.log) ·
+[Source digests](target/verification/scheduler-table/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-table/binary.sha256) ·
+[Test binary digest](target/verification/scheduler-table/test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-table/cleanup.log)
+
+## December 6 Scheduler content sizing and Webhook targets
+
+Populated job tables size each column from its heading and values in the
+active UI font. The populated table gives longer values more room while
+keeping a minimum share for all five columns. Empty tables divide the
+pane evenly. The dependency column shows the gate or chain glyph along
+with the prerequisite names. The compact table retains its fixed header,
+vertical scrolling and tooltips.
+
+The Scheduler toolbar and Job notifications both open Webhook targets.
+The owned dialog uses the existing encrypted Credential Vault and shows
+only Scheduler webhook entries. New entries start as webhook targets.
+The view uses the existing master-password, draft confirmation, edit,
+delete and webhook policy handling. Opening the normal vault restores
+its full credential list once any current draft is closed. An existing
+visible vault keeps its current draft and window when focused from
+another entry point. The workspace input gate follows the dialog's
+actual owner, and an owned dialog keeps its scope until closed.
+
+The tagged Java 2.26.0 Scheduler opened its owned Webhook Targets dialog
+at 760 × 508 on the same Apple Silicon desktop. Its editor and list were
+visible on opening. Rust keeps the vault unlock step and opens a draft
+when the operator chooses New webhook target. The two apps use their
+existing webhook destinations and formats for job notifications.
+[Java reference dialog](target/verification/scheduler-webhook-targets/java-webhook-targets.png) ·
+[Tagged Java route](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L795-L799)
+
+The initial Apple Silicon pass saved a fixture webhook from the Scheduler
+dialog. The normal vault then showed the same target and a separate SSH
+credential. The 24 job definitions and their journal stayed intact. The pass
+also showed that clicking the Scheduler could still select a job behind
+the owned dialog. The input gate was added in response to that observation.
+Before that change the application suite passed 4,869 tests with zero
+failures, 230 ignored tests and 37 filtered tests.
+[Saved webhook](target/verification/scheduler-webhook-targets/rust-webhook-target-saved.png) ·
+[Normal vault showing both credentials](target/verification/scheduler-webhook-targets/rust-vault-both-credentials.png) ·
+[Owner click before the gate](target/verification/scheduler-webhook-targets/rust-parent-click-before-gate.png) ·
+[Initial application suite](target/verification/scheduler-webhook-targets/application-tests.log.gz) ·
+[Initial source digests](target/verification/scheduler-webhook-targets/source-before-input-gate.sha256)
+
+The final Apple Silicon run repeated the owner click with both a detached
+Scheduler and a Scheduler in a tool tab. The selected job stayed the same
+and the child retained focus. Closing the child returned focus to its
+owner. The Rust Webhook targets window measured 760 × 540 including its
+title bar. After restart and unlock, it displayed the stored webhook and
+hid the SSH credential. The detached run kept a new draft through the
+close prompt and discarded it on the next request. The stored target
+also appeared in the Job notification picker, and the button in the
+Job form reopened the same scoped dialog. Both runs left the encrypted
+vault and the 24-job store byte-identical with no journal entries.
+[Detached owner click](target/verification/scheduler-webhook-targets/rust-parent-click-blocked.png) ·
+[Hosted owner click](target/verification/scheduler-webhook-targets/rust-hosted-parent-click-blocked.png) ·
+[Scoped list after unlock](target/verification/scheduler-webhook-targets/rust-webhook-targets-filtered.png) ·
+[Draft retained](target/verification/scheduler-webhook-targets/rust-webhook-targets-keep-editing.png) ·
+[Job notification picker](target/verification/scheduler-webhook-targets/rust-job-notification-webhook-choice.png) ·
+[Detached receipt](target/verification/scheduler-webhook-targets/desktop-final-result.json) ·
+[Hosted receipt](target/verification/scheduler-webhook-targets/desktop-hosted-result.json)
+
+The detached job table measured 1,360 × 829 at normal size and 908 × 604
+at compact size. Its Job and Depends on columns grew with the long
+fixture values. In the compact view all five columns and multiple rows
+remained visible. The full gate dependency text was visible on hover.
+Fedora X11, Fedora Wayland and Windows ARM64 still need the V2 checks
+for this revision.
+[Normal job table](target/verification/scheduler-webhook-targets/rust-scheduler-final.png) ·
+[Compact job table](target/verification/scheduler-webhook-targets/rust-scheduler-compact.png)
+
+The final Apple Silicon source passed 236 Scheduler tests, 15 Vault
+tests and 38 workspace Scheduler tests. The workspace filter kept 12
+opt-in tests ignored. The new owner regression passed in both window
+modes. Strict application Clippy and workspace formatting passed.
+The scratch runners removed the private profiles and reference files.
+Development cleanup removed 3.8 GiB. Final disk usage was 79 MiB for
+the checkout and 9.2 MiB under `target`.
+[Scheduler tests](target/verification/scheduler-webhook-targets/scheduler-final-current.log) ·
+[Vault tests](target/verification/scheduler-webhook-targets/vault-final.log) ·
+[Workspace Scheduler tests](target/verification/scheduler-webhook-targets/workspace-final.log) ·
+[Strict Clippy](target/verification/scheduler-webhook-targets/clippy-final.log) ·
+[Final desktop build](target/verification/scheduler-webhook-targets/desktop-final-build.log) ·
+[Source digests](target/verification/scheduler-webhook-targets/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-webhook-targets/binary.sha256) ·
+[Test binary digest](target/verification/scheduler-webhook-targets/test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-webhook-targets/cleanup.log)
+
+## December 7 readable Scheduler job names
+
+The saved Scheduler fixtures from the native Java import check exposed
+shortened names in the Rust Job column at a normal window size. The
+tagged Java v2.26.0 Scheduler gives the Job column room for those names.
+Rust now reserves space for the measured Job labels before it distributes
+the available width among the five columns. Each column keeps its
+minimum width when there is room. At the smallest width, the five
+columns continue to share the pane evenly and shortened cells retain
+their tooltips.
+[Tagged Java table](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L350-L382) ·
+[Java reference capture](target/verification/scheduler-job-notifications-journal/java-notifications.png) ·
+[Earlier Fedora X11 capture](target/verification/java-scheduler-notifications-native/fedora-x11/first-amber-notices.png)
+
+Apple Silicon, Fedora ARM64 under private X11 and native GNOME Wayland,
+and Windows ARM64 displayed Amber, Slate and Cinder in full in the
+1,030 × 655 detached Scheduler. Clicking Job showed Amber, Cinder and
+Slate in ascending order. Each name was read from its own cropped table
+cell. The 700 × 440 Scheduler showed `Collect café and 東京 reports` in
+full on hover. Windows used 125% display scaling. The disabled job
+stores for both profiles stayed byte-identical and the apps exited normally.
+[Apple Silicon](target/verification/scheduler-readable-job-names/macos/standard-scheduler.png) ·
+[Fedora X11](target/verification/scheduler-readable-job-names/fedora-x11/standard-scheduler.png) ·
+[Fedora Wayland](target/verification/scheduler-readable-job-names/fedora-wayland/standard-scheduler.png) ·
+[Windows ARM64](target/verification/scheduler-readable-job-names/windows/standard-scheduler.png) ·
+[Windows compact tooltip](target/verification/scheduler-readable-job-names/windows/compact-name-tooltip.png)
+
+All nine Scheduler view tests passed on Apple Silicon, including the
+regression for a 252-pixel job pane. All three native builds used the
+same source manifest and a private screenshot hook. The current view
+source differs from the compiled snapshot by formatting one declaration.
+The private runs removed their development builds and profiles. Repeat
+these checks on the signed candidate.
+[Focused tests](target/verification/scheduler-readable-job-names/macos-focused-tests.log) ·
+[Verification and cleanup](target/verification/scheduler-readable-job-names/verified.json)
+
+## December 7 Scheduler Webhook targets on native desktops
+
+On Fedora ARM64 under native GNOME Wayland, an exposed Slate row in the
+Scheduler received a pointer click while its Webhook targets window was
+open. The Scheduler still showed Amber as selected. The compositor moved
+keyboard focus to the Scheduler, where the focused-surface capture
+confirmed the selection. The Wayland trace also recorded the Webhook
+window's native parent and the keyboard focus change after the click.
+[Baseline result](target/verification/scheduler-webhook-targets-native/wayland-baseline/detached-owner-focus-baseline.json) ·
+[Focused Scheduler after the blocked click](target/verification/scheduler-webhook-targets-native/wayland-baseline/detached-owner-click-keyboard.png) ·
+[Baseline Wayland trace](target/verification/scheduler-webhook-targets-native/wayland-baseline/detached-focus.log)
+
+The vault focus request now includes its owning window when the vault is
+associated with an owner. Wayland can use the owner's input serial to
+activate the Webhook window. The Scheduler owner regression checks that
+the focus action names both the child and the correct native owner in
+detached and hosted modes. That focused test passed on Apple Silicon.
+[Apple Silicon owner regression](target/verification/scheduler-webhook-targets-native/macos-tests.log)
+
+The detached Wayland replay used the same Slate-row click at the same
+coordinates. The compositor issued pointer serial `28701`. The application
+used that serial to activate the Webhook window, and the next keyboard
+enter event named that window's surface. The hosted Scheduler also
+reactivated its child from the input serial of an exposed job-row click.
+[Fixed owner click](target/verification/scheduler-webhook-targets-native/wayland-focus-proof/detached-owner-probe.json) ·
+[Focused Webhook window](target/verification/scheduler-webhook-targets-native/wayland-focus-proof/detached-owner-click-keyboard.png) ·
+[Activation trace](target/verification/scheduler-webhook-targets-native/wayland-focus-proof/detached-focus-live.log)
+
+Fedora ARM64 under private X11 and native GNOME Wayland and Windows
+ARM64 at 125% display scaling passed the detached and hosted Scheduler
+workflows. The toolbar opened the locked Webhook window. Unlocking
+showed the fixture webhook. The two Fedora runs clicked an exposed job
+row and confirmed that the selected job stayed Amber and the child
+regained focus. Windows verified the exact native owner handle and its
+disabled state. Keep editing preserved the draft. Discard left the
+encrypted vault unchanged and returned focus to the Scheduler.
+
+The Job form's Notifications button reopened the scoped window and
+saved a second target. The target survived a complete restart with the
+same encrypted vault hash. The general Credential Vault showed both
+webhooks and the separate SSH entry. All fixtures used disabled jobs,
+and the job store stayed byte-identical across the six cases. All test
+applications quit normally. Repeat the workflows on the signed
+candidate.
+[Fedora X11 hosted vault](target/verification/scheduler-webhook-targets-native/fedora-x11/hosted/general-scope.png) ·
+[Wayland hosted activation trace](target/verification/scheduler-webhook-targets-native/fedora-wayland/hosted/focus-trace.log) ·
+[Windows restart](target/verification/scheduler-webhook-targets-native/windows/detached/restart-unlocked.png) ·
+[Native verification and cleanup](target/verification/scheduler-webhook-targets-native/verified.json)
+
+## December 6 Scheduler job table sorting
+
+The Job, Enabled, Next run, Depends on and Journal AI headings sort
+the current table. Repeated activation cycles a single column through
+ascending, descending and cleared. Shift adds a column and the header
+shows each column's sort direction and priority. A focused heading also
+accepts Enter or Space. A selection stays attached to its job ID and
+the arrow keys, Home and End follow the displayed rows. Sorting leaves
+job definitions, dependency execution and open drafts intact.
+
+The Java 2.26.0 desktop confirmed ascending and descending Job sorting,
+secondary sort priorities and clearing the sort while keeping the last
+row order. Rust keeps that row order and uses its existing case-insensitive
+text comparison for the English table. JavaFX uses platform-locale
+collation for text. The Next run and Journal AI columns compare their
+displayed text.
+[Java initial order](target/verification/scheduler-job-sort/java-default.png) ·
+[Java ascending](target/verification/scheduler-job-sort/java-name-ascending.png) ·
+[Java descending](target/verification/scheduler-job-sort/java-name-descending.png) ·
+[Java sort cleared](target/verification/scheduler-job-sort/java-name-natural.png) ·
+[Java compound sort](target/verification/scheduler-job-sort/java-enabled-name.png) ·
+[Tagged Java table](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L356-L380) ·
+[OpenJFX sort order](https://github.com/openjdk/jfx/blob/jfx21/modules/javafx.controls/src/main/java/javafx/scene/control/skin/TableColumnHeader.java) ·
+[OpenJFX comparator](https://github.com/openjdk/jfx/blob/jfx21/modules/javafx.controls/src/main/java/javafx/scene/control/TableColumnBase.java)
+
+The Apple Silicon comparison used Primer Dark and 24 jobs, with one
+dependency, 12 enabled jobs and every schedule disabled. At 1,360 × 829,
+Rust matched the Job sort cycle and accepted clicks on all five headings.
+Next run and Journal AI showed their sort indicators with empty values.
+At 908 × 604, Home selected the Unicode job at the top and End selected
+Zulu prerequisite at the bottom of the ascending list. Sorting by
+Depends on kept the selected job and its edited name. Keep editing
+retained the draft, and Discard changes closed the Scheduler.
+[Rust initial order](target/verification/scheduler-job-sort/rust-default.png) ·
+[Ascending](target/verification/scheduler-job-sort/rust-name-ascending.png) ·
+[Descending](target/verification/scheduler-job-sort/rust-name-descending.png) ·
+[Sort cleared](target/verification/scheduler-job-sort/rust-name-natural.png) ·
+[Compound sort](target/verification/scheduler-job-sort/rust-enabled-name.png) ·
+[Compact Home](target/verification/scheduler-job-sort/rust-compact-home.png) ·
+[Compact End](target/verification/scheduler-job-sort/rust-compact-end.png) ·
+[Draft after sorting](target/verification/scheduler-job-sort/rust-compact-draft-sorted.png) ·
+[Keep editing](target/verification/scheduler-job-sort/rust-compact-keep-editing.png) ·
+[Paired native receipt](target/verification/scheduler-job-sort/desktop-result.json)
+
+In the 1,000 × 672 hosted window, Shift-click added Job after Enabled.
+Shift+Enter reversed the secondary sort and then removed it. Both Rust
+runs exited normally, kept the 24-job store byte-identical and left the
+journal empty.
+[Hosted compound sort](target/verification/scheduler-job-sort/rust-hosted-enabled-name.png) ·
+[Hosted secondary sort reversed](target/verification/scheduler-job-sort/rust-hosted-secondary-descending.png) ·
+[Hosted secondary sort removed](target/verification/scheduler-job-sort/rust-hosted-secondary-cleared.png) ·
+[Hosted receipt](target/verification/scheduler-job-sort/desktop-hosted-result.json)
+
+A separate Rust profile provided fixed run times a week in the future
+and three retained Session Journal token totals. The widened job pane
+showed the full Next run timestamps at 06:00, 12:30 and 20:34. Both
+directions sorted the times and the empty cell. Journal AI also sorted
+in both directions by its displayed labels, including `2.0k`, `350`
+and `75`. All stored jobs and retained journals were byte-identical
+on exit. The Scheduler recorded zero job runs.
+[Next run ascending](target/verification/scheduler-job-sort/rust-populated-next-run-ascending.png) ·
+[Next run descending](target/verification/scheduler-job-sort/rust-populated-next-run-descending.png) ·
+[Journal AI ascending](target/verification/scheduler-job-sort/rust-populated-journal-ai-ascending.png) ·
+[Journal AI descending](target/verification/scheduler-job-sort/rust-populated-journal-ai-descending.png) ·
+[Populated-column receipt](target/verification/scheduler-job-sort/desktop-populated-result.json)
+
+The Apple Silicon Scheduler-related application batch passed 329
+functional tests with zero failures and 16 ignored tests. The new
+keyboard regression checked selection, the unsaved draft, view-local
+sorting, dependency graph order and the stored job bytes. Strict
+application Clippy, workspace formatting and the diff check passed.
+The scratch runners removed the private profiles and extracted Java
+files. Development cleanup removed 3.8 GiB. Final disk usage was 83 MiB
+for the checkout and 13 MiB under `target`.
+[Functional tests](target/verification/scheduler-job-sort/scheduler-tests-final.log) ·
+[Strict Clippy](target/verification/scheduler-job-sort/clippy.log) ·
+[Desktop build](target/verification/scheduler-job-sort/desktop-build.log) ·
+[Source digests](target/verification/scheduler-job-sort/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-job-sort/binary.sha256) ·
+[Test binary digest](target/verification/scheduler-job-sort/test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-job-sort/cleanup.log)
+
+Native Fedora ARM64 on X11 with Openbox and native GNOME Wayland, and
+Windows ARM64 at 120 DPI, repeated the cycle through all five headings.
+Shift-click added Job after Enabled. Shift+Enter reversed and removed
+the secondary sort while the selected job stayed in the form. A private
+future schedule fixture supplied two distinguishable Next run values.
+Home and End selected Alpha and Zulu in the compact ascending list.
+Sorting with an edited name retained the draft. Keep editing returned
+to that draft, and Discard changes closed the Scheduler with every job
+definition and dependency intact. The journal stayed empty.
+[Normal compound sort](target/verification/scheduler-job-sort-native/windows/normal-header-compound.png) ·
+[Compact draft retained](target/verification/scheduler-job-sort-native/wayland-compact-receipt/compact-keep-editing.png) ·
+[Native job table receipts](target/verification/scheduler-job-sort-native/verified.json)
+
+In narrow Job headings, sort direction and priority now use a second
+line when the caption and indicator cannot fit together. The caption
+keeps its existing width and ellipsis tooltip. Fedora X11, native GNOME
+Wayland and Windows verified distinct heading captions and indicators
+in compact detached and hosted views. The same builds retained the
+selected job through Shift-click and Shift+Enter and followed the
+displayed order after clearing the secondary sort. Apple Silicon also
+verified the stacked indicator and full hover caption in a compact
+window. The focused sorting regression passed on the revised source.
+[Fedora Wayland compact headings](target/verification/scheduler-job-sort-native/wayland-header-receipt/compact-header-compound.png) ·
+[Windows hosted headings](target/verification/scheduler-job-sort-native/windows-header-receipt/hosted-header-compound.png) ·
+[Apple Silicon compact heading](target/verification/scheduler-job-sort-native/macos-header-compound.png) ·
+[Apple Silicon hover caption](target/verification/scheduler-job-sort-native/macos-header-tooltip.png)
+
+## December 6 Scheduler date calendars
+
+The tagged Java 2.26.0 Scheduler displays a calendar button at each
+active date field. The popup opens at the field and has independent
+month and year arrows, English weekday headings and six rows of days.
+The existing job opened on February 29 and April 15, 2028. The compact
+new job opened its blank field on the local date.
+[Java saved start date](target/verification/scheduler-calendars/java-start-popup.png) ·
+[Java saved end date](target/verification/scheduler-calendars/java-end-popup.png) ·
+[Java compact new job](target/verification/scheduler-calendars/java-compact-calendar.png) ·
+[Java desktop receipt](target/verification/scheduler-calendars/java-desktop-result.json) ·
+[Tagged Java date fields](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L493-L509)
+
+Both Rust fields open calendars on their current date. Blank and invalid
+inputs open on today's date in the scheduler time zone. Browsing preserves
+the current draft until a day is chosen. Arrows move by day or week.
+Page Up and Page Down move by month, and Control with those keys moves
+by year. Home moves to today, and Enter or Space selects the focused day.
+Escape, Tab and clicking outside dismiss the calendar. Manual entry
+uses the existing ISO date format, and the draft still uses the
+existing inclusive date-range validation and Save behavior.
+
+With seven disabled jobs on Fedora X11, Save rejected an end date
+before the start and preserved the job store byte for byte. The
+message became visible after scrolling the job controls. The draft
+status now has a fixed row between the job table and the scrollable
+controls.
+[Rejected draft before the layout fix](target/verification/scheduler-form-native/x11-oldstatus/calendar-reversed-validation.png) ·
+[Message after scrolling](target/verification/scheduler-form-native/x11-oldstatus/calendar-reversed-validation-after-scroll.png) ·
+[Scheduler Job pane](src/scheduler_window/view.rs)
+
+The corrected Fedora ARM64 build displayed the message immediately on
+X11 and native GNOME Wayland. In both sessions, the February 29 calendar
+opened on the saved date. Page Down browsed to March and Escape kept the
+date. A keyboard selection staged February 28. Save rejected February 27
+as the end date and the stored definitions stayed byte-identical.
+Selecting April 16 then saved both dates, preserving the overnight
+schedule, the dependency graph and the six other jobs. The fixture
+recorded zero runs.
+[Fedora X11 validation](target/verification/scheduler-form-native/x11-revisedcalendar/calendar-reversed-validation.png) ·
+[Fedora Wayland validation](target/verification/scheduler-form-native/wayland-revisedcalendar/calendar-reversed-validation.png) ·
+[X11 saved definitions](target/verification/scheduler-form-native/x11-revisedcalendar/calendar-saved-store.json) ·
+[Wayland saved definitions](target/verification/scheduler-form-native/wayland-revisedcalendar/calendar-saved-store.json)
+
+Both Fedora backends reopened the saved dates after restart at
+908 × 570. The February calendar remained visible. Keep editing
+retained a staged January 2029 date, and Discard changes closed
+the scheduler without changing the saved bytes. The hosted tab
+opened the April calendar and dismissed it on an outside click.
+The stored date, time and dependency values remained intact.
+[X11 compact calendar](target/verification/scheduler-form-native/x11/compact-restarted-calendar.png) ·
+[Wayland compact draft review](target/verification/scheduler-form-native/wayland/compact-keep-review.png) ·
+[X11 hosted calendar](target/verification/scheduler-form-native/x11/hosted-calendar-open.png) ·
+[Wayland hosted dismissal](target/verification/scheduler-form-native/wayland/hosted-calendar-outside-dismissed.png)
+
+The corrected Apple Silicon build showed the error without scrolling
+in both 1360 × 800 and 908 × 570 detached windows. In each window,
+the keyboard selected February 15 as the end date, Save preserved the
+store byte for byte, and discarding the draft left the same definitions.
+The focused command-and-calendar test passed.
+[Normal validation](target/verification/scheduler-form-native/macos-normal-immediate-error.png) ·
+[Compact validation](target/verification/scheduler-form-native/macos-compact-immediate-error.png) ·
+[Apple Silicon desktop receipt](target/verification/scheduler-form-native/macos-revised-desktop.json) ·
+[Apple Silicon test and build](target/verification/scheduler-form-native/macos-revised-test-build.log)
+
+On Windows ARM64, a compact 908 × 570 window at 125% desktop
+scaling staged February 15 using the calendar keyboard controls.
+Save immediately displayed the range error on two lines, and the
+stored definitions remained byte-identical. The Windows capture
+came from the application's renderer. The disposable Fedora
+and Windows builds used a screenshot hook to support the checks.
+The normal Windows test then used both calendar controls to choose
+February 28 and April 16. Save persisted the two dates. The other six
+jobs and all seven action definitions retained their values. The
+compact restart reopened the combined date, time and dependency
+changes. Keep editing retained a staged leap-day date. Discard
+preserved the saved job store byte for byte. The hosted tab reopened
+the same saved bytes. The native compositor showed May after Page
+Down and showed the closed popup after the outside click. The field
+retained April 16 and the job store kept the same checksum.
+[Windows compact validation](target/verification/scheduler-form-native/windows/compact-instant-validation.png) ·
+[Windows unchanged definitions](target/verification/scheduler-form-native/windows/compact-range-unchanged-store.json) ·
+[Windows saved dates](target/verification/scheduler-form-windows/standard/calendar-saved-store.json) ·
+[Windows saved date fields](target/verification/scheduler-form-windows/standard/calendar-saved.png) ·
+[Windows compact draft review](target/verification/scheduler-form-windows/physical/compact-close-review.png) ·
+[Windows compact discard](target/verification/scheduler-form-windows/physical/compact-discarded-store.json) ·
+[Windows hosted calendar](target/verification/scheduler-form-windows/hosted-native/hosted-may-popup.png) ·
+[Windows hosted dismissal](target/verification/scheduler-form-windows/hosted-native/hosted-native-outside-dismissed.png) ·
+[Windows follow-up verification](target/verification/scheduler-form-windows/verified.json) ·
+[ARM64 range validation record](target/verification/scheduler-form-native/verified.json)
+
+The Apple Silicon comparison used Primer Dark and an existing disabled
+job. In the 1,360 × 829 Rust window, Escape discarded calendar browsing.
+Keyboard selection changed the leap-day start to February 28. Saving an
+end date before the start showed the range error. Clicking April 16
+corrected the end date, and Save wrote both values. The test job recorded
+zero runs.
+[Rust start calendar](target/verification/scheduler-calendars/rust-start-calendar.png) ·
+[Escape preserves the dates](target/verification/scheduler-calendars/rust-calendar-escape.png) ·
+[Rust end calendar](target/verification/scheduler-calendars/rust-end-calendar.png) ·
+[Reversed range validation](target/verification/scheduler-calendars/rust-reversed-range.png) ·
+[Saved dates](target/verification/scheduler-calendars/rust-dates-saved.png)
+
+The restart reopened both saved dates in a 908 × 604 detached window.
+The calendar opened above the field and kept all six rows in view. The
+year and month arrows stepped the visible grid. A new job's calendar
+opened on the local date. Tab closed the calendar and focused the
+second date input, which accepted an ISO date. Keep editing retained both
+draft dates. Discard changes closed the Scheduler, and the saved job
+store remained byte-identical.
+[Compact restart](target/verification/scheduler-calendars/rust-compact-restarted.png) ·
+[Compact calendar](target/verification/scheduler-calendars/rust-compact-restarted-calendar.png) ·
+[Year arrow](target/verification/scheduler-calendars/rust-compact-year-step.png) ·
+[Month arrow](target/verification/scheduler-calendars/rust-compact-month-step.png) ·
+[New job calendar](target/verification/scheduler-calendars/rust-compact-new-calendar.png) ·
+[Tab and manual entry](target/verification/scheduler-calendars/rust-compact-tab-to-end-input.png) ·
+[Keep editing](target/verification/scheduler-calendars/rust-calendar-keep-editing.png) ·
+[Save, restart and discard receipt](target/verification/scheduler-calendars/rust-desktop-result.json)
+
+The 1,000 × 672 hosted window showed both full calendars at 160% UI
+text scale. An outside click dismissed the first calendar and Escape
+dismissed the second. The job store stayed byte-identical on exit.
+The Java comparison used its localized date display and a separate
+popup window. Rust displays ISO dates and fits its popovers inside the
+owning window. The signed candidate remains in V2 acceptance for this
+change.
+[Hosted start calendar at 160%](target/verification/scheduler-calendars/rust-hosted-scaled-calendar.png) ·
+[Hosted end calendar at 160%](target/verification/scheduler-calendars/rust-hosted-scaled-end-calendar.png) ·
+[Outside dismissal](target/verification/scheduler-calendars/rust-hosted-outside-dismiss.png) ·
+[Hosted receipt](target/verification/scheduler-calendars/rust-hosted-result.json)
+
+The Apple Silicon Scheduler-related application batch passed 330
+functional tests with zero failures and 16 ignored tests. The
+calendar regression covered a leap year, keyboard movement, dismissal,
+unchanged selections and the supported date boundaries. The recurring
+SFTP test kept a folder review active during browsing and cancelled it
+when the chosen date changed the draft. Calendar selection and manual
+typing use the same schedule edit path.
+Strict application Clippy, workspace formatting and the diff check
+passed. The scratch runners removed the private profiles and extracted
+Java files. Development cleanup removed 3.8 GiB. Final disk usage
+was 86 MiB for the checkout and 16 MiB under `target`.
+[Functional tests](target/verification/scheduler-calendars/scheduler-tests-final.log) ·
+[Strict Clippy](target/verification/scheduler-calendars/clippy.log) ·
+[Desktop build](target/verification/scheduler-calendars/desktop-build.log) ·
+[Source digests](target/verification/scheduler-calendars/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-calendars/binary.sha256) ·
+[Test binary digest](target/verification/scheduler-calendars/test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-calendars/cleanup.log)
+
+## December 6 Scheduler SFTP metadata and path forms
+
+The Java 2.26.0 Scheduler places Remote source before Remote destination
+for Rename and server-side Copy, with a Browse button at each field.
+Change owner puts Select beside Owner and Group. Change permissions
+opens a 425 × 289 information window from the Permissions question
+mark. The compact Java run kept that window open during a click on
+the Scheduler's New button.
+[Java Rename](target/verification/scheduler-sftp-forms/java-rename.png) ·
+[Java Copy](target/verification/scheduler-sftp-forms/java-copy.png) ·
+[Java Change owner](target/verification/scheduler-sftp-forms/java-ownership.png) ·
+[Java Change permissions](target/verification/scheduler-sftp-forms/java-permissions.png) ·
+[Java permission syntax](target/verification/scheduler-sftp-forms/java-permission-help.png) ·
+[Compact Java after the owner click](target/verification/scheduler-sftp-forms/java-help-compact-owner-click.png) ·
+[Java desktop receipt](target/verification/scheduler-sftp-forms/java-desktop-result.json) ·
+[Tagged Java path and help buttons](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1132-L1153)
+
+Rust uses those source and destination labels and puts the owner and
+group selectors beside their numeric inputs. The Browse, Select and
+permission-help buttons participate in Tab traversal. The modal help
+describes octal and symbolic permission input, explicit classes and
+comma-separated clauses. Its examples and requirements reflect the
+selected execution mode. Symbolic SFTP changes require the server's
+`lsetstat` extension. Protected chmod accepts ordinary permission bits
+through its separately reviewed helper.
+
+The Apple Silicon runs used four disabled jobs with the same action
+inputs. At 1,360 × 829, Tab reached the source and destination Browse
+buttons and both ownership selectors. Enter opened the Permissions
+help from its button. A click on a different job and a Backspace press
+left the chosen action and draft mode intact. Escape returned to the
+question-mark button, and Enter reopened the help. OK also dismissed it.
+[Rust Rename](target/verification/scheduler-sftp-forms/rust-rename.png) ·
+[Rust Copy](target/verification/scheduler-sftp-forms/rust-copy.png) ·
+[Rust Change owner](target/verification/scheduler-sftp-forms/rust-ownership.png) ·
+[Source Browse focus](target/verification/scheduler-sftp-forms/rust-source-browse-focus.png) ·
+[Destination Browse focus](target/verification/scheduler-sftp-forms/rust-destination-browse-focus.png) ·
+[Owner Select focus](target/verification/scheduler-sftp-forms/rust-owner-selector-focus.png) ·
+[Group Select focus](target/verification/scheduler-sftp-forms/rust-group-selector-focus.png) ·
+[Permission help after the owner click](target/verification/scheduler-sftp-forms/rust-permission-help-parent-blocked.png)
+
+At 908 × 604, selecting Passwordless sudo updated the help examples
+and exposed the existing action review button. Keep editing retained
+the draft, and Discard changes closed the Scheduler. In a 1,000 × 672
+tool tab at 160% UI text scale, the entire help panel was readable and
+the underlying job list was blocked while it was open. Rust places the
+information panel inside the Scheduler surface. Java opens a separate
+information window. Both Rust runs kept the job and connection stores
+byte-identical and left the journal empty.
+[Compact protected permission help](target/verification/scheduler-sftp-forms/rust-compact-privileged-help.png) ·
+[Compact draft retained](target/verification/scheduler-sftp-forms/rust-compact-draft-kept.png) ·
+[Hosted help at 160%](target/verification/scheduler-sftp-forms/rust-hosted-permission-help.png) ·
+[Hosted owner click](target/verification/scheduler-sftp-forms/rust-hosted-permission-help-owner-blocked.png) ·
+[Native desktop receipt](target/verification/scheduler-sftp-forms/rust-desktop-result.json)
+
+The initial hosted dismissal exposed a retained shadow around the
+dialog. The software renderer now includes the painted shadow bounds
+when calculating which pixels to redraw. The eight renderer tests
+passed, including a comparison of incremental and full repaint at 1×
+and 2×. The corrected Apple Silicon build repeated the owner click
+and keyboard dismissal. Four of twelve sampled pixels retained old
+shadow colors in the initial build. All twelve restored the original
+RGB values in the corrected build. The final process exited normally
+and kept both stores byte-identical.
+[Initial dismissal](target/verification/scheduler-sftp-forms/rust-hosted-permission-help-closed.png) ·
+[Corrected dialog](target/verification/scheduler-sftp-forms/rust-shadow-final-open.png) ·
+[Corrected dismissal](target/verification/scheduler-sftp-forms/rust-shadow-final-closed.png) ·
+[Pixel comparison](target/verification/scheduler-sftp-forms/shadow-repaint-verification.json) ·
+[Renderer tests](target/verification/scheduler-sftp-forms/renderer-tests.log) ·
+[Final native receipt](target/verification/scheduler-sftp-forms/rust-paint-final-result.json)
+
+The detached Windows ARM64 Scheduler verified Rename, server-side
+Copy, Change ownership and Change permissions with four disabled
+jobs at 125% desktop scaling. Tab reached both Browse controls in
+the path forms and both Select controls in the owner form. The
+native compositor showed the octal and symbolic examples and the
+`lsetstat` requirement. The panel stayed open during an outside click
+on the job list. Escape returned focus to the help button, and
+Enter reopened the panel. The job and connection stores remained
+byte-identical and the journal stayed empty.
+[Windows Rename source Browse](target/verification/scheduler-form-windows/sftp-native/sftp-rename-source-browse-focus.png) ·
+[Windows Copy destination Browse](target/verification/scheduler-form-windows/sftp-native/sftp-copy-destination-browse-focus.png) ·
+[Windows Group Select](target/verification/scheduler-form-windows/sftp-native/sftp-group-select-focus.png) ·
+[Windows permission help after an owner click](target/verification/scheduler-form-windows/sftp-native/permission-help-owner-click-blocked.png) ·
+[Windows desktop receipt](target/verification/scheduler-form-windows/sftp-native/result.json)
+
+A compact Windows window selected Passwordless sudo in the draft and
+showed the reviewed-helper requirement. The hosted tab used 160% UI
+text scale and showed the ordinary SFTP examples. In both layouts the
+native compositor showed the help after a click on the Scheduler
+controls and its dismissal after Escape. The compact draft was
+discarded. Both job and connection stores kept their original bytes.
+[Windows compact permission help](target/verification/scheduler-form-windows/sftp-layouts/compact-sftp-permissions-help.png) ·
+[Windows compact discarded draft](target/verification/scheduler-form-windows/sftp-layouts/compact-sftp-unchanged-store.json) ·
+[Windows hosted help at 160%](target/verification/scheduler-form-windows/sftp-hosted/hosted-sftp-permissions-help.png) ·
+[Windows hosted help dismissal](target/verification/scheduler-form-windows/sftp-hosted/hosted-sftp-help-dismissed.png) ·
+[Windows verification record](target/verification/scheduler-form-windows/verified.json)
+
+Fedora ARM64 verified the same four forms on native X11 and GNOME
+Wayland. In each 1360 × 800 detached window, the compositor pixels
+confirmed that Tab moved focus to both Browse buttons in Rename and
+Copy and both Select buttons in Change ownership. Enter opened the
+octal and symbolic help. An owner click left it open. Escape returned
+focus to the question mark, Enter reopened it, and OK dismissed it.
+[X11 Rename Browse focus](target/verification/scheduler-sftp-forms-fedora/x11-controls/normal-rename-remote-source-focus.png) ·
+[Wayland Copy Browse focus](target/verification/scheduler-sftp-forms-fedora/wayland-controls/normal-copy-remote-destination-focus.png) ·
+[Wayland Group Select focus](target/verification/scheduler-sftp-forms-fedora/wayland-controls/normal-owner-group-focus.png) ·
+[X11 help after an owner click](target/verification/scheduler-sftp-forms-fedora/x11-controls/normal-help-owner-input-blocked.png)
+
+Both 908 × 604 windows showed the reviewed-helper requirement after
+choosing Passwordless sudo. Keep editing retained that draft and
+Discard changes preserved the stored jobs. The 1000 × 640 hosted
+tabs showed and dismissed the help at 160% UI text scale. After
+dismissal, all 5,270 sampled detached pixels and all 9,529 sampled
+compact pixels returned to the baseline within two RGB levels per
+channel on both backends. In each hosted tab, 7,980 of 7,982 pixels
+met the same bound and two differed by three RGB levels. All jobs
+stayed disabled, both stores remained byte-identical, and the test
+harness stopped its private applications after the dialog checks.
+[X11 compact protected help](target/verification/scheduler-sftp-forms-fedora/x11-controls/compact-help-open.png) ·
+[Wayland retained draft](target/verification/scheduler-sftp-forms-fedora/wayland-controls/compact-draft-retained.png) ·
+[X11 hosted help at 160%](target/verification/scheduler-sftp-forms-fedora/x11-controls/hosted-help-open.png) ·
+[Wayland hosted dismissal](target/verification/scheduler-sftp-forms-fedora/wayland-controls/hosted-help-dismissed.png) ·
+[Fedora ARM64 verification](target/verification/scheduler-sftp-forms-fedora/verified.json)
+
+The Scheduler application batch passed 331 functional tests with zero
+failures and 16 ignored tests before the renderer correction. It
+covered keyboard entry and dismissal, blocking outside input, focus
+return and preservation of the action draft. The renderer-specific
+tests and final Apple Silicon desktop run covered the subsequent
+rendering change. The signed candidate remains in V2 acceptance for
+the forms and dismissal behavior.
+
+Strict application Clippy, workspace formatting and the diff check
+passed. The scratch wrappers removed the private profiles and extracted
+Java files. Development cleanup removed 3.8 GiB. Final disk usage
+was 89 MiB for the checkout and 20 MiB under `target`.
+[Scheduler functional tests](target/verification/scheduler-sftp-forms/scheduler-tests.log) ·
+[Strict Clippy](target/verification/scheduler-sftp-forms/clippy.log) ·
+[Final desktop build](target/verification/scheduler-sftp-forms/desktop-final-build.log) ·
+[Final source digests](target/verification/scheduler-sftp-forms/source.sha256) ·
+[Final desktop binary digest](target/verification/scheduler-sftp-forms/binary-final.sha256) ·
+[Scheduler test binary digest](target/verification/scheduler-sftp-forms/scheduler-test-binary.sha256) ·
+[Renderer test binary digest](target/verification/scheduler-sftp-forms/renderer-test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-sftp-forms/cleanup.log)
+
+## December 7 Scheduler remote directory picker
+
+The shipped Java v2.26.0 dialog opened as a window-modal child in the
+Apple Silicon reference capture. A synthetic listing exercised its
+Path, directory list, Up, Open, Refresh, status, and Cancel and Select
+footer in Primer Dark. The Rust picker follows that order and retains
+the editable Path field for direct navigation. Selection and opening
+are separate actions. Select assigns the verified current directory
+to the draft, with the usual Save action to persist the job.
+[Java release archive](https://github.com/chardonnay/korTTY/releases/expanded_assets/v2.26.0) ·
+[Java reference capture](target/verification/scheduler-remote-directory-picker/java-reference-primer-dark.png) ·
+[Reference details](target/verification/scheduler-remote-directory-picker/java-reference.json)
+
+The native Apple Silicon desktop used a pinned OpenSSH SFTP fixture in
+the detached Scheduler at 100% text scale and in the hosted Scheduler
+with the minimum 500 × 340 picker content size at 125% text scale. Both
+cases verified row selection, Open, Refresh after the remote listing
+changed, Up, direct path input, Escape, and keyboard focus return to
+Browse. Cancel preserved the saved job. Select updated the draft, and
+the next process reopened the working directory after Save. The job
+stayed disabled throughout and recorded zero runs.
+[Detached picker capture](target/verification/scheduler-remote-directory-picker/macos-detached/picker-row-selected.png) ·
+[Compact hosted picker capture](target/verification/scheduler-remote-directory-picker/macos-hosted/picker-row-selected.png) ·
+[Detached workflow](target/verification/scheduler-remote-directory-picker/macos-detached/result.json) ·
+[Hosted workflow](target/verification/scheduler-remote-directory-picker/macos-hosted/result.json)
+
+Fedora ARM64 under X11, native Wayland, and Xwayland, and Windows ARM64
+each completed the detached and compact hosted workflow against a
+pinned loopback OpenSSH peer. The child window belonged to the correct
+Scheduler window in all eight runs. The tests verified that selecting
+a row leaves the listing open, Open enters the selected folder, Refresh
+shows a new remote entry, and Up navigates to the parent. Escape
+restored the Browse button. Select changed the draft, explicit Save
+persisted it, and restart reopened the saved working directory. Direct
+path entry returned to the parent listing. The Windows hosted case used
+125% display scaling and 125% application text scaling. All jobs stayed
+disabled and recorded zero runs.
+[Fedora X11 hosted](target/verification/scheduler-directory-desktop-arm64/x11-1796612277/hosted-result.json) ·
+[Fedora Wayland hosted](target/verification/scheduler-directory-desktop-arm64/wayland-1796612338/hosted-result.json) ·
+[Fedora Xwayland hosted](target/verification/scheduler-directory-desktop-arm64/xwayland-1796612452/hosted-result.json) ·
+[Windows hosted](target/verification/scheduler-directory-desktop-arm64/windows-1796612407/hosted-result.json) ·
+[Windows compact picker capture](target/verification/scheduler-directory-desktop-arm64/windows-1796612407/windows-hosted-picker-row-selected.png)
+
+The compact hosted Rename form also passed on all four desktop
+backends. The source picker assigned AlphaFolder, the destination
+picker assigned ZuluFolder, and each restored keyboard focus to its
+own Browse button. Both values persisted together after Save. These
+checks used POSIX remote paths from a pinned Fedora OpenSSH peer,
+including the Windows desktop run. The job remained disabled.
+[Fedora X11 rename form](target/verification/scheduler-directory-desktop-arm64/x11-1796612726/rename-paths-result.json) ·
+[Fedora Wayland rename form](target/verification/scheduler-directory-desktop-arm64/wayland-1796612726/rename-paths-result.json) ·
+[Fedora Xwayland rename form](target/verification/scheduler-directory-desktop-arm64/xwayland-1796612787/rename-paths-result.json) ·
+[Windows rename form](target/verification/scheduler-directory-desktop-arm64/windows-1796612787/rename-paths-result.json)
+
+Apple Silicon, Fedora ARM64, and Windows ARM64 each passed three
+directory browser tests and two picker lifecycle tests. They cover
+verified directory selection, Windows drive-root navigation, routing
+to the action draft, confirmation invalidation, modal dismissal and
+focus return. The Windows suite skipped its opt-in live OpenSSH test.
+Apple Silicon application Clippy, workspace formatting, and the diff
+check passed. Development outputs and private fixtures from that test
+series were removed on all three hosts. Repeat the desktop workflow on
+the signed candidate.
+[Native verification](target/verification/scheduler-remote-directory-picker/verified.json) ·
+[Apple Silicon tests](target/verification/scheduler-remote-directory-picker/macos-tests.log) ·
+[Fedora ARM64 tests](target/verification/scheduler-remote-directory-picker/fedora-build.log) ·
+[Windows ARM64 tests](target/verification/scheduler-remote-directory-picker/windows-build.log) ·
+[Cleanup record](target/verification/scheduler-remote-directory-picker/cleanup.log)
+
+The follow-up Windows ARM64 run used a disposable native Win32 OpenSSH
+server. Both opt-in tests passed. The directory browser rejected a
+changed host key and accepted the pinned key for working directory,
+remote source, and remote destination selection. The Scheduler
+execution test verified drive-qualified directory creation and
+regular-file download, policy denial, and preservation of an existing
+destination file. Both guests removed their development builds and
+private test fixtures after verification.
+[Native desktop and SFTP verification](target/verification/scheduler-directory-desktop-arm64/verified.json) ·
+[Windows OpenSSH picker test](target/verification/scheduler-directory-desktop-arm64/windows-live-test.log) ·
+[Windows OpenSSH execution test](target/verification/scheduler-directory-desktop-arm64/windows-live-execution.log) ·
+[Guest cleanup](target/verification/scheduler-directory-desktop-arm64/cleanup.log)
+
+## December 6 Scheduler dependency editor
+
+The Java v2.26.0 application on Apple Silicon opened the Dependencies
+section collapsed. The fixture attached one prerequisite to the edited
+job and included two independent jobs plus a direct and an indirect
+successor. Add dependencies offered the two independent jobs. Shift
+selected both, and Cancel returned to the original one-item list.
+All six jobs stayed disabled.
+[Java collapsed section](target/verification/scheduler-dependencies/java-default.png) ·
+[Java attached list](target/verification/scheduler-dependencies/java-expanded.png) ·
+[Java multi-selection](target/verification/scheduler-dependencies/java-multi-selection.png) ·
+[Java cancellation](target/verification/scheduler-dependencies/java-after-cancel.png) ·
+[Fixture graph](target/verification/scheduler-dependencies/fixture-summary.json) ·
+[Java reference source](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L548-L642)
+
+The native Job page now shows the dependency count, an attached list
+and Add and Remove actions. The modal picker filters the current
+graph, supports range selection and leaves the draft unchanged on
+cancellation. Confirming rechecks the full selection so a graph edit
+in another view cannot add a stale prerequisite. Save validates the
+resulting graph and persists the mode and age. The stepper changes the
+age by 15 minutes, zero means unlimited, and existing Rust minute values
+remain in range.
+[Dependency editor](src/scheduler_window/dependencies.rs) ·
+[Job form](src/scheduler_window/form.rs)
+
+The detached Apple Silicon window passed the default, expanded and
+selection states at 1360 × 832. Down and Shift+Down selected both
+independent jobs. Tab and Return activated Cancel and restored the
+one-item list. Pointer range selection then added both jobs to the
+draft. Remove dropped the café entry, and Save kept the root and Tokyo
+prerequisites, Chain mode and a 15-minute success age. At 910 × 605,
+the picker offered the one remaining independent job. A click on the
+parent job table left the selection and modal in place. Escape returned
+to the draft. The 1000 × 672 hosted tab reopened the saved graph at
+160% UI text scale. Both runs exited normally and created no job runs.
+[Native collapsed section](target/verification/scheduler-dependencies/rust-default.png) ·
+[Native attached list](target/verification/scheduler-dependencies/rust-expanded.png) ·
+[Keyboard range selection](target/verification/scheduler-dependencies/rust-keyboard-range.png) ·
+[Keyboard cancellation](target/verification/scheduler-dependencies/rust-after-cancel.png) ·
+[Added draft](target/verification/scheduler-dependencies/rust-added-draft.png) ·
+[Saved mode and age](target/verification/scheduler-dependencies/rust-saved.png) ·
+[Compact modal input](target/verification/scheduler-dependencies/rust-compact-outside-blocked.png) ·
+[Hosted mode and age after restart](target/verification/scheduler-dependencies/rust-hosted-saved-mode.png) ·
+[Native run receipt](target/verification/scheduler-dependencies/rust-result.log)
+
+At 160% UI text scale the initial Remove label extended beyond its
+button. The final buttons size to their labels. The hosted check
+verified Remove in both states and the message shown after adding the
+last eligible job. Discarding the draft kept the stored graph
+byte-identical and the run journal empty.
+[Initial button](target/verification/scheduler-dependencies/rust-hosted-reopened.png) ·
+[Final attached list](target/verification/scheduler-dependencies/rust-hosted-final-list.png) ·
+[Final Remove button](target/verification/scheduler-dependencies/rust-hosted-final-remove-enabled.png) ·
+[Final picker](target/verification/scheduler-dependencies/rust-hosted-final-picker.png) ·
+[No additional candidates](target/verification/scheduler-dependencies/rust-hosted-final-no-candidates.png) ·
+[Final hosted receipt](target/verification/scheduler-dependencies/rust-final-result.log)
+
+Fedora ARM64 on X11 and native GNOME Wayland offered the two independent
+predecessors. Escape after a keyboard range selection preserved the
+original job store. The pointer range added both eligible jobs, and
+Remove dropped Alpha. Save wrote the root and Bravo prerequisites,
+Chain mode and a 15-minute success age. The dates, overnight schedule
+and other definitions kept their values.
+[X11 dependency picker](target/verification/scheduler-form-native/x11-reviseddependency/dependency-picker.png) ·
+[Wayland dependency picker](target/verification/scheduler-form-native/wayland-reviseddependency/dependency-picker.png) ·
+[X11 saved graph](target/verification/scheduler-form-native/x11-reviseddependency/dependency-saved-store.json) ·
+[Wayland saved graph](target/verification/scheduler-form-native/wayland-reviseddependency/dependency-saved-store.json)
+
+Windows ARM64 verified the dependency keyboard workflow at 125%
+desktop scaling, starting with the saved calendar and time values.
+Home and Shift+End selected both independent jobs. Escape canceled
+the selection and preserved the original bytes. Confirming the same
+range staged both jobs. Removing Alpha and saving kept Root and
+Bravo with Chain mode and a 15-minute success age. The dates, times
+and other definitions remained intact.
+[Windows canceled selection](target/verification/scheduler-form-windows/physical/dependencies-canceled.png) ·
+[Windows range added to draft](target/verification/scheduler-form-windows/physical/dependencies-applied-to-draft.png) ·
+[Windows saved dependency graph](target/verification/scheduler-form-windows/physical/dependencies-saved-store.json)
+
+The Scheduler batch passed 332 functional tests with zero failures
+and 16 ignored tests before the button adjustment. The regression
+covers rejection of a batch if a second view makes one selection
+ineligible, applying the remaining eligible job on retry, removing
+multiple attached jobs and saving ages of zero and 45 minutes.
+Strict application Clippy and the final Apple Silicon desktop check
+covered the adjusted source. Formatting and the diff check passed.
+The signed candidate remains in V2 acceptance.
+The scratch wrappers removed the test profiles and extracted Java
+files. Development cleanup removed 3.8 GiB. Final disk usage was
+93 MiB for the checkout and 24 MiB under `target`.
+[Scheduler functional tests](target/verification/scheduler-dependencies/scheduler-tests.log) ·
+[Strict Clippy](target/verification/scheduler-dependencies/clippy.log) ·
+[Final desktop build](target/verification/scheduler-dependencies/desktop-final-build.log) ·
+[Final source digests](target/verification/scheduler-dependencies/source.sha256) ·
+[Initial desktop binary digest](target/verification/scheduler-dependencies/binary-initial.sha256) ·
+[Final desktop binary digest](target/verification/scheduler-dependencies/binary-final.sha256) ·
+[Scheduler test binary digest](target/verification/scheduler-dependencies/scheduler-test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-dependencies/cleanup.log)
+
+## December 6 Scheduler notifications and session journal sections
+
+The tagged Java Job page has a collapsed Notifications section and a
+Session journal per run section whose initial state follows the selected
+job. The two-job fixture showed the empty webhook list and warning
+states, an expanded active journal, and the settings retained after
+disabling capture. Both jobs and automatic schedules stayed disabled.
+[Java collapsed sections](target/verification/scheduler-job-notifications-journal/java-default.png) ·
+[Java notifications](target/verification/scheduler-job-notifications-journal/java-notifications.png) ·
+[Java missing channel](target/verification/scheduler-job-notifications-journal/java-no-channel.png) ·
+[Java missing trigger](target/verification/scheduler-job-notifications-journal/java-no-trigger.png) ·
+[Java active journal](target/verification/scheduler-job-notifications-journal/java-active-journal.png) ·
+[Java disabled journal options](target/verification/scheduler-job-notifications-journal/java-disabled-options.png) ·
+[Tagged Java implementation](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L731-L844)
+
+The native Job page now groups the outcome triggers, desktop channel and
+webhook targets under Notifications. Trigger edits work independently of
+channel selection. The destination checklist reflects the current vault
+entries and assigned targets. Disabled vault entries remain visible.
+Existing assignments can be removed when the vault is locked or the
+entry is missing. Per-job format selection remains available for
+destinations configured to use it.
+
+Session journal per run shows the draft capture state and opens for an
+active journal when a saved job is loaded. Disabled capture shows its
+stored preferences as read-only. The active Job form aligns summary,
+retention and limit controls and adds keyboard-operable radio buttons
+and numeric stepping. Retained-run statistics appear inside the Job
+section. The fixed-date mode still accepts an ISO text date.
+[Job form](src/scheduler_window/form.rs) ·
+[Notification edits](src/scheduler_window/notifications.rs) ·
+[Journal controls](src/scheduler_window/automation_journal.rs)
+
+The initial detached Apple Silicon run showed both warning states and
+saved a fixture target in the encrypted vault. The target appeared in
+the current draft. Clicking its checkbox assigned it and cleared the
+missing-channel warning. Space cleared the assignment with focus still
+on the same row. The job saved the success trigger with the desktop
+channel off, 15 retention days and one maximum run. The other job kept
+its 30-day setting. At 910 × 605 the other job reopened with its active
+journal. A restart in a hosted tool tab at 160% UI text scale showed the
+saved settings. The job store stayed byte-identical in the hosted
+pass and both run journals stayed empty.
+[Rust collapsed sections](target/verification/scheduler-job-notifications-journal/rust-default.png) ·
+[Missing channel](target/verification/scheduler-job-notifications-journal/rust-no-channel.png) ·
+[Missing trigger](target/verification/scheduler-job-notifications-journal/rust-no-trigger.png) ·
+[Vault destination](target/verification/scheduler-job-notifications-journal/rust-webhook-target-saved.png) ·
+[Assignment draft](target/verification/scheduler-job-notifications-journal/rust-webhook-assigned-draft.png) ·
+[Keyboard unassignment](target/verification/scheduler-job-notifications-journal/rust-webhook-unassigned-draft.png) ·
+[Disabled journal](target/verification/scheduler-job-notifications-journal/rust-disabled-journal.png) ·
+[Compact selected job](target/verification/scheduler-job-notifications-journal/rust-original-compact-other-job.png) ·
+[Initial native receipt](target/verification/scheduler-job-notifications-journal/rust-result.log)
+
+The detached build with the new controls showed the retention modes
+together. Selecting On enabled the date field, and switching back
+restored the day value.
+The day and storage limits stepped with their arrow buttons. Up in the
+maximum-run field stepped that limit. Save kept 16 days, two runs and
+one MiB. The hosted restart at 160% showed those saved limits and
+discarded a draft change to Never. Both passes exited normally with
+empty run journals. The hosted draft left the job store byte-identical.
+The Scheduler application batch passed 333 functional tests
+with zero failures and 16 ignored tests. The batch includes keyboard
+selection and stepping, vault target editing and disclosure state on
+job selection. Strict application Clippy passed.
+[Active journal form](target/verification/scheduler-job-notifications-journal/rust-final-active.png) ·
+[Fixed-date field](target/verification/scheduler-job-notifications-journal/rust-final-fixed-date.png) ·
+[Saved limit values](target/verification/scheduler-job-notifications-journal/rust-final-saved.png) ·
+[Compact saved form](target/verification/scheduler-job-notifications-journal/rust-final-compact-saved.png) ·
+[Hosted limits after restart](target/verification/scheduler-job-notifications-journal/rust-final-hosted-limits.png) ·
+[Hosted draft confirmation](target/verification/scheduler-job-notifications-journal/rust-final-hosted-discard-prompt.png) ·
+[Native run receipt](target/verification/scheduler-job-notifications-journal/rust-final-result.log) ·
+[Functional tests](target/verification/scheduler-job-notifications-journal/scheduler-tests.log) ·
+[Strict Clippy](target/verification/scheduler-job-notifications-journal/clippy.log)
+
+The first hosted layout at 160% clipped the ISO date placeholder. The
+final width showed the complete placeholder and the typed ISO date at
+1000 × 672. The hosted discard kept the saved journal preferences and
+the job store byte-identical.
+[Initial hosted width](target/verification/scheduler-job-notifications-journal/rust-final-hosted-retention.png) ·
+[Corrected placeholder](target/verification/scheduler-job-notifications-journal/rust-width-hosted-placeholder.png) ·
+[Typed date](target/verification/scheduler-job-notifications-journal/rust-width-hosted-date.png) ·
+[Final hosted receipt](target/verification/scheduler-job-notifications-journal/rust-width-result.log) ·
+[Final desktop build](target/verification/scheduler-job-notifications-journal/desktop-width-build.log) ·
+[Final Clippy](target/verification/scheduler-job-notifications-journal/clippy-width.log) ·
+[Final source digests](target/verification/scheduler-job-notifications-journal/source.sha256) ·
+[Final desktop binary digest](target/verification/scheduler-job-notifications-journal/binary-final.sha256) ·
+[Scheduler test binary digest](target/verification/scheduler-job-notifications-journal/scheduler-test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-job-notifications-journal/cleanup.log)
+
+The detached Windows ARM64 form showed the missing-trigger warning.
+Choosing Succeeds switched to the missing-channel warning. Enabling
+the desktop channel cleared it and disabling the channel restored it.
+The draft edits kept the original store intact. Turning off journal
+capture showed the retained 14-day preference as read-only. After
+turning capture back on, Up stepped the day, run and storage limits.
+Save changed the selected job to 15 days, four runs and 1025 MiB and
+kept its success trigger. The peer job and schedule definitions kept
+their original values. All jobs stayed disabled and the journal stayed
+empty.
+[Windows missing trigger](target/verification/scheduler-journal-windows/notifications-limits/notifications-no-trigger.png) ·
+[Windows missing channel](target/verification/scheduler-journal-windows/notifications-limits/notifications-no-channel.png) ·
+[Windows read-only journal preferences](target/verification/scheduler-journal-windows/notifications-limits/journal-disabled-options.png) ·
+[Windows saved limits](target/verification/scheduler-journal-windows/notifications-limits/notifications-limits-saved-store.json) ·
+[Windows verification](target/verification/scheduler-journal-windows/verified.json)
+
+Fedora ARM64 repeated the detached warning and journal preference
+checks in an isolated Xvfb session and on native GNOME Wayland. The X11
+stepper buttons and the Wayland Up key saved the same 15-day, four-run
+and 1025 MiB limits.
+The saved job stores matched the Windows run byte for byte, and both
+Fedora connection stores retained their fixture bytes. The Fedora
+development build used the same private screenshot hook. The retained
+screenshots came from each desktop's compositor.
+[X11 missing-channel warning](target/verification/scheduler-journal-fedora/x11-steppers/notifications-no-channel.png) ·
+[Wayland missing-trigger warning](target/verification/scheduler-journal-fedora/wayland-controls/notifications-no-trigger.png) ·
+[X11 saved limits](target/verification/scheduler-journal-fedora/x11-steppers/notifications-limits-saved-store.json) ·
+[Wayland saved limits](target/verification/scheduler-journal-fedora/wayland-controls/notifications-limits-saved-store.json) ·
+[Fedora verification](target/verification/scheduler-journal-fedora/verified.json)
+
+Windows ARM64, Fedora X11 and Fedora native Wayland each saved a fixture
+destination in a new encrypted vault. Assigning the destination cleared
+the warning, Space unassigned and reassigned it, and Save persisted the
+single assignment. Locking the vault left the assignment visible with
+its removal control. Removing it and saving restored the verified job
+and connection bytes on all three backends. The jobs stayed disabled
+and the journal stayed empty throughout.
+[Windows assignment](target/verification/scheduler-journal-windows/webhook-with-scroll/notifications-target-assigned.png) ·
+[Windows locked-vault removal](target/verification/scheduler-journal-windows/webhook-with-scroll/notifications-locked-target-removed.png) ·
+[X11 keyboard unassignment](target/verification/scheduler-journal-fedora/x11-vault-final/notifications-target-unassigned.png) ·
+[Wayland locked-vault removal](target/verification/scheduler-journal-fedora/wayland-vault-final/notifications-locked-target-removed.png)
+
+The 908 × 604 detached Windows ARM64 and Fedora X11 and Wayland
+windows reopened the same saved job. Enabling desktop delivery cleared
+the missing-channel warning. The compact form saved the desktop channel,
+16 retention days and five maximum runs. The 1025 MiB limit, peer job,
+schedules and remaining settings retained their values. All three
+backends wrote byte-identical job stores. The fixture jobs remained
+disabled and their journals stayed empty.
+[Windows compact missing-channel warning](target/verification/scheduler-journal-layouts/windows-layouts-recheck/compact-missing-channel.png) ·
+[X11 compact updated day limit](target/verification/scheduler-journal-layouts/x11-layouts/compact-days-stepped.png) ·
+[Wayland compact saved preferences](target/verification/scheduler-journal-layouts/wayland-layouts-recheck/compact-saved-store.json)
+
+The 1000 × 640 hosted tabs at 160% UI text scale reopened the saved
+channel and all three limits. Turning off the desktop channel brought
+back the warning. Choosing Never staged a different retention mode.
+The close review discarded both edits and kept the saved job store
+byte-identical. Fedora reopened the compact profile before repeating
+the discard check from an exact copy of its saved job store. The X11
+run used a private Xvfb display. The Wayland protocol shows a Scheduler
+toplevel in the detached run and the main application toplevel in the
+hosted run. Windows used its interactive session at 125% desktop
+scaling. The compact Windows verification process required a forced
+stop after Save. The hosted process exited normally after discard.
+[Windows reopened delivery channel](target/verification/scheduler-journal-layouts/windows-layouts-recheck/hosted-saved-channel.png) ·
+[Windows hosted discard](target/verification/scheduler-journal-layouts/windows-layouts-recheck/hosted-discard-review.png) ·
+[X11 hosted limits](target/verification/scheduler-journal-layouts/x11-hosted-layout/hosted-storage.png) ·
+[Wayland hosted discard](target/verification/scheduler-journal-layouts/wayland-hosted-layout/hosted-discard-review.png) ·
+[ARM64 layout verification](target/verification/scheduler-journal-layouts/verified.json)
+
+## December 6 Scheduler journal expiry calendar
+
+The Java v2.26.0 Job form opens a calendar beside the fixed expiry date
+when per-run capture and fixed-date retention are active. The tagged
+native fixture opened on 29 February 2028. Escape kept the date, month
+navigation left the field intact, and selecting 15 April filled the
+draft. Both jobs and automatic schedules stayed disabled.
+[Java fixed expiry](target/verification/scheduler-journal-expiry-calendar/java-fixed-expiry.png) ·
+[Java leap-day calendar](target/verification/scheduler-journal-expiry-calendar/java-expiry-calendar.png) ·
+[Java Escape](target/verification/scheduler-journal-expiry-calendar/java-expiry-escape.png) ·
+[Java April navigation](target/verification/scheduler-journal-expiry-calendar/java-expiry-april.png) ·
+[Java draft choice](target/verification/scheduler-journal-expiry-calendar/java-expiry-draft.png) ·
+[Tagged Java journal form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/AutomationJournalConfigPane.java)
+
+The native Job form shares the anchored schedule calendar for journal
+expiry. It opens on the selected date, or today in the scheduler time
+zone for an empty field. Choosing a day stages a journal edit through
+the normal Save path. Navigation and dismissal keep the draft, and
+selecting the current day leaves the draft clean. Switching retention
+mode, collapsing the section or losing capture permission closes the
+expiry calendar. Dates must meet the existing expiry rules.
+[Calendar controls](src/scheduler_window/calendar.rs) ·
+[Journal form](src/scheduler_window/automation_journal.rs) ·
+[Scheduler draft routing](src/scheduler_window.rs)
+
+The detached Apple Silicon window opened on leap day at 1360 × 832.
+Page Down browsed to April, Escape preserved 29 February, and Space
+reopened the picker from the focused button. Page Down and arrow
+navigation selected 15 April with Return. Save kept that date and the
+fixture's job definitions, including schedule dates. The 910 × 605
+window reopened the picker and accepted its current date without
+making another draft. After restarting in a 1000 × 672 hosted tab at
+160% UI text scale, the saved date reopened in the calendar. Never
+disabled the calendar button. Returning to On let 16 April be selected
+and discarded. The hosted check left the job store byte-identical.
+[Native leap-day calendar](target/verification/scheduler-journal-expiry-calendar/rust-expiry-calendar.png) ·
+[Keyboard month browsing](target/verification/scheduler-journal-expiry-calendar/rust-expiry-april.png) ·
+[Native Escape](target/verification/scheduler-journal-expiry-calendar/rust-expiry-escape.png) ·
+[Saved expiry](target/verification/scheduler-journal-expiry-calendar/rust-expiry-saved.png) ·
+[Compact calendar](target/verification/scheduler-journal-expiry-calendar/rust-expiry-compact-calendar.png) ·
+[Compact same-date choice](target/verification/scheduler-journal-expiry-calendar/rust-expiry-compact-same-date.png) ·
+[Inactive date trigger](target/verification/scheduler-journal-expiry-calendar/rust-expiry-hosted-disabled-trigger.png) ·
+[Hosted calendar after restart](target/verification/scheduler-journal-expiry-calendar/rust-expiry-hosted-calendar.png) ·
+[Hosted draft date](target/verification/scheduler-journal-expiry-calendar/rust-expiry-hosted-draft.png) ·
+[Hosted discard prompt](target/verification/scheduler-journal-expiry-calendar/rust-expiry-hosted-discard-prompt.png) ·
+[Native receipt](target/verification/scheduler-journal-expiry-calendar/rust-result.log)
+
+Fedora ARM64 on X11 and native GNOME Wayland displayed the February
+calendar above the lower-edge field after the compositor finished
+painting. Page Down browsed to April. Escape kept February 29 and
+the original bytes. Space reopened the calendar, keyboard selection
+staged April 15, and Save changed only the journal expiry. The stored
+schedule dates, other jobs and journal remained the same.
+[X11 calendar above the lower field](target/verification/scheduler-sftp-forms-fedora/x11-expiry-render/normal-expiry-lower-anchor.png) ·
+[Wayland calendar above the lower field](target/verification/scheduler-sftp-forms-fedora/wayland-expiry-render/normal-expiry-lower-anchor.png) ·
+[X11 saved expiry](target/verification/scheduler-sftp-forms-fedora/x11-expiry-render/normal-jobs-after.json) ·
+[Wayland saved expiry](target/verification/scheduler-sftp-forms-fedora/wayland-expiry-render/normal-jobs-after.json)
+
+Both 908 × 604 Fedora windows reopened from the exact saved bytes.
+Selecting April 15 again closed the calendar and left the draft
+clean. At 160% UI text scale in the hosted tabs, Never disabled the
+trigger and On re-enabled it. The calendar staged April 16. The
+close review discarded that draft and preserved the April 15 store
+byte for byte. All fixture jobs stayed disabled and no runs appeared.
+[X11 compact calendar](target/verification/scheduler-sftp-forms-fedora/x11-expiry-layouts/compact-expiry-opened.png) ·
+[Wayland compact same-date result](target/verification/scheduler-sftp-forms-fedora/wayland-expiry-layouts/compact-expiry-same-date.png) ·
+[Wayland hosted calendar](target/verification/scheduler-sftp-forms-fedora/wayland-expiry-hosted/hosted-expiry-opened.png) ·
+[X11 hosted discard review](target/verification/scheduler-sftp-forms-fedora/x11-expiry-hosted/hosted-expiry-discard-review.png) ·
+[Fedora ARM64 verification](target/verification/scheduler-sftp-forms-fedora/verified.json)
+
+Windows ARM64 at 125% desktop scaling showed the leap-day picker in
+the 1180 × 700 detached window. Page Down browsed to April. Escape
+kept February 29 and Space reopened the picker. Keyboard selection
+staged April 15 and Save changed only the journal expiry. The 908 × 604
+restart reopened the same saved bytes. Selecting April 15 again closed
+the calendar and left the draft clean. In the 1000 × 640 hosted tab at
+160% UI text scale, Never disabled the button and On re-enabled it.
+Rejecting the staged April 16 change kept the saved job and connection
+stores byte-identical. All jobs stayed disabled and the journal stayed
+empty. The native development build included a private screenshot hook.
+The recorded calendar frames came from the Windows compositor. The
+normal verification process required a forced stop after Save. The
+compact and hosted processes exited normally.
+[Windows leap-day calendar](target/verification/scheduler-journal-windows/expiry-bitmap/normal-february-popup.png) ·
+[Windows saved expiry](target/verification/scheduler-journal-windows/expiry-bitmap/normal-saved-store.json) ·
+[Windows compact same-date result](target/verification/scheduler-journal-windows/expiry-bitmap/compact-same-date.png) ·
+[Windows inactive hosted trigger](target/verification/scheduler-journal-windows/expiry-bitmap/hosted-inactive-trigger.png) ·
+[Windows hosted discard review](target/verification/scheduler-journal-windows/expiry-bitmap/hosted-discard-prompt.png) ·
+[Windows ARM64 verification](target/verification/scheduler-journal-windows/verified.json)
+
+The Scheduler batch passed 334 functional tests with zero failures
+and 16 ignored tests. The new regression checks inactive modes, the
+date range, no-op selection, stale input after collapse or policy
+revocation, Save and reopening. The 13 session journal engine tests,
+strict application Clippy, formatting and the diff check passed.
+Repeat the desktop cases on the signed candidate.
+[Scheduler functional tests](target/verification/scheduler-journal-expiry-calendar/scheduler-tests.log) ·
+[Journal engine tests](target/verification/scheduler-journal-expiry-calendar/journal-engine-tests.log) ·
+[Strict Clippy](target/verification/scheduler-journal-expiry-calendar/clippy.log) ·
+[Desktop build](target/verification/scheduler-journal-expiry-calendar/desktop-build.log) ·
+[Source digests](target/verification/scheduler-journal-expiry-calendar/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-journal-expiry-calendar/binary.sha256) ·
+[Scheduler test binary digest](target/verification/scheduler-journal-expiry-calendar/scheduler-test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-journal-expiry-calendar/cleanup.log)
+
+## December 6 Scheduler schedule time fields
+
+The tagged Java v2.26.0 Scheduler displays compact time controls,
+an editable interval spinner and a fixed-time list with a bounded
+viewport. The dormant fixture reopened its overnight window at 22:03
+to 03:17 and showed a fixed time at 08:07 alongside preset minutes.
+The interval arrow stepped from 30 to 35. The empty job showed zero
+and an empty fixed-time list.
+[Java overnight schedule](target/verification/scheduler-schedule-time-fields/java-schedule-fields.png) ·
+[Java interval step](target/verification/scheduler-schedule-time-fields/java-interval-stepped.png) ·
+[Java time menu](target/verification/scheduler-schedule-time-fields/java-off-grid-presets.png) ·
+[Java empty schedule](target/verification/scheduler-schedule-time-fields/java-empty-fixed-times.png) ·
+[Tagged Java schedule form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L455-L510)
+
+The Rust form now places the preset menu beside the time input and
+includes the current minute in the menu even when it falls off the
+five-minute grid. The interval steps by five, uses zero for no
+interval and retains the range already supported by saved Rust jobs.
+Fixed times use a 96-pixel list. Arrow keys, Home and End select
+sorted entries and reveal them when needed. The existing text input
+accepts custom minutes and comma-separated additions. Save continues
+to validate the actual schedule.
+[Time controls](src/scheduler_window/time_controls.rs) ·
+[Schedule form and validation](src/scheduler_window/form.rs)
+
+The 1360 × 832 Apple Silicon window opened the start menu on the
+stored 22:03 minute. Arrow Down selected 22:05, and Up in the interval
+field stepped from 30 to 35. End revealed 22:15 in the fixed-time
+list, and Remove cleared that entry. A comma-separated addition
+added 22:20 and retained the existing 08:07 and 00:15 entries once.
+The last preset added 23:59. Save kept the overnight window, the 35
+minute interval and six sorted entries. The empty job retained
+its schedule, and a 910 × 605 window exposed the final saved list
+entry with End. The 1000 × 672 hosted tab reopened at 160% UI text
+scale. Its arrow button stepped the interval to 40 and direct typing
+staged 02:42 as the end time. Discard left the saved job store
+byte-identical. Both runs kept empty journals.
+[Native overnight schedule](target/verification/scheduler-schedule-time-fields/rust-schedule-fields.png) ·
+[Native off-grid selection](target/verification/scheduler-schedule-time-fields/rust-off-grid-presets.png) ·
+[Bulk fixed times](target/verification/scheduler-schedule-time-fields/rust-bulk-fixed-times.png) ·
+[Last preset](target/verification/scheduler-schedule-time-fields/rust-fixed-time-final-preset.png) ·
+[Saved schedule](target/verification/scheduler-schedule-time-fields/rust-schedule-saved.png) ·
+[Native empty schedule](target/verification/scheduler-schedule-time-fields/rust-empty-fixed-times.png) ·
+[Compact last item](target/verification/scheduler-schedule-time-fields/rust-schedule-compact-last.png) ·
+[Hosted saved interval](target/verification/scheduler-schedule-time-fields/rust-schedule-hosted-reopened.png) ·
+[Hosted end-time menu](target/verification/scheduler-schedule-time-fields/rust-schedule-hosted-presets.png) ·
+[Hosted draft and discard](target/verification/scheduler-schedule-time-fields/rust-schedule-hosted-discard-prompt.png) ·
+[Native run receipt](target/verification/scheduler-schedule-time-fields/rust-result.log)
+
+Fedora ARM64 on X11 and native GNOME Wayland saved the window from
+22:05 to 03:17 with a 35-minute interval. End selected 22:15 for
+removal. Bulk entry added 22:20 and retained the existing custom
+08:07 minute once. The last preset added 23:59. Both stores contained
+the same six sorted times and retained the saved dates and dependencies.
+[X11 last fixed-time selection](target/verification/scheduler-form-native/x11-revisedtime/time-list-end.png) ·
+[Wayland last fixed-time selection](target/verification/scheduler-form-native/wayland-revisedtime/time-list-end.png) ·
+[X11 saved schedule](target/verification/scheduler-form-native/x11-revisedtime/time-saved-store.json) ·
+[Wayland saved schedule](target/verification/scheduler-form-native/wayland-revisedtime/time-saved-store.json)
+
+Windows ARM64 verified the same changes at 125% desktop scaling.
+The fixture reopened from the saved calendar store. The start preset
+advanced from 22:03 to 22:05, the interval advanced from 30 to 35, and
+the end of the overnight window stayed at 03:17. The last-list
+selection, removal, bulk entry and final preset yielded six sorted
+times. Save preserved the dates, dependencies and other jobs.
+[Windows interval](target/verification/scheduler-form-windows/keyboard/time-interval-35.png) ·
+[Windows final preset](target/verification/scheduler-form-windows/keyboard/time-preset-2359.png) ·
+[Windows saved schedule](target/verification/scheduler-form-windows/keyboard/schedule-saved-store.json)
+
+The Scheduler batch passed 335 functional tests with zero failures
+and 16 ignored tests. The new keyboard regression covers sorted
+list navigation, selection-specific removal and off-grid preset
+placement. The batch also covers saving custom minutes and
+comma-separated times through the existing job editor. Strict
+application Clippy, formatting and the diff check passed. The signed
+candidate remains in V2 acceptance.
+[Scheduler functional tests](target/verification/scheduler-schedule-time-fields/scheduler-tests.log) ·
+[Strict Clippy](target/verification/scheduler-schedule-time-fields/clippy.log) ·
+[Desktop build](target/verification/scheduler-schedule-time-fields/desktop-build.log) ·
+[Source digests](target/verification/scheduler-schedule-time-fields/source.sha256) ·
+[Desktop binary digest](target/verification/scheduler-schedule-time-fields/binary.sha256) ·
+[Scheduler test binary digest](target/verification/scheduler-schedule-time-fields/scheduler-test-binary.sha256) ·
+[Cleanup record](target/verification/scheduler-schedule-time-fields/cleanup.log)
+
+## December 6 Java SFTP transfer settings exchange on Apple Silicon
+
+The macOS ARM64 Java v2.26.0 release bundle supplied the application and
+settings loader. Java Settings saved seven parallel transfers, resume off,
+keep on cancel on, the UTF-8 ZIP directory `/tmp/Prüfung&Berichte`, and
+compression zero. The Rust Settings review displayed the five values from
+that `global-settings.xml`. Applying the review staged them in the draft.
+[Tagged Java SFTP form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java) ·
+[Java Settings capture](target/verification/sftp-java-transfer-settings/java-source-settings.png) ·
+[Rust import review](target/verification/sftp-java-transfer-settings/rust-java-import-review.png) ·
+[Rust import draft](target/verification/sftp-java-transfer-settings/rust-java-import-draft.png)
+
+The first native export wrote the saved profile values to disk. The dialog
+discarded the write completion while it was busy, leaving the footer
+unavailable and showing the toolbar-save status. Settings now accepts the
+completion in that state and shows the Java transfer export status while
+the write runs. The regression exercises the Settings event path through
+a successful write and an attempt to write to the same path again.
+[Original export stall](target/verification/sftp-java-transfer-settings/rust-export-stuck-before-fix.png) ·
+[Settings dispatch](src/workspace/settings_window.rs) ·
+[SFTP regression](src/workspace/settings_window/sftp_settings.rs)
+
+After the correction, export used the saved Rust values while the imported
+values remained in the draft. Cancel preserved the profile byte for byte.
+Save applied the five reviewed preferences and kept the existing native
+17-minute idle timeout. A fresh Rust process showed the saved preferences.
+After editing parallel transfers to five, enabling resume, and setting
+compression to nine, export to an occupied file reported an error and
+preserved that file byte for byte. Export to a new file succeeded, and the
+Java v2.26.0 settings loader read all five exported values. The native Java
+SFTP Manager Settings page also displayed them after loading the export
+as its isolated profile's `global-settings.xml`.
+[Saved-settings export](target/verification/sftp-java-transfer-settings/rust-java-export-saved.png) ·
+[Rust after restart](target/verification/sftp-java-transfer-settings/rust-java-reopened.png) ·
+[Occupied-path error](target/verification/sftp-java-transfer-settings/rust-java-existing-path.png) ·
+[Successful retry](target/verification/sftp-java-transfer-settings/rust-java-retry-export.png) ·
+[Export opened in Java](target/verification/sftp-java-transfer-settings/java-export-reopened.png) ·
+[Rust profile and export assertions](target/verification/sftp-java-transfer-settings/rust-result.log) ·
+[Java loader results and checksum](target/verification/sftp-java-transfer-settings/java-reference.log)
+
+At 160% UI text scale in a 620 × 450 client, the scroll area exposed the
+export path and write action while the Settings footer stayed visible.
+The export contained all five saved values. The content returned to its
+top after completion, and scrolling exposed the success notice again.
+[Compact export form](target/verification/sftp-java-transfer-settings/rust-java-compact-160-entry.png) ·
+[Compact completion notice](target/verification/sftp-java-transfer-settings/rust-java-compact-160-exported.png)
+
+The final build passed 158 Settings tests on Apple Silicon. The new
+regression receives the real asynchronous Settings completion for both
+write outcomes, checks the dialog is available after each, and confirms
+only saved values reached the export. Strict application Clippy,
+workspace formatting and the diff check passed. Development cleanup
+removed 3.8 GiB. All owned GUI and OpenSSH fixtures exited and their
+scratch directories were removed.
+[Settings tests](target/verification/sftp-java-transfer-settings/settings-tests.log) ·
+[Strict Clippy](target/verification/sftp-java-transfer-settings/clippy.log) ·
+[Native desktop build](target/verification/sftp-java-transfer-settings/desktop-build.log) ·
+[Source digests](target/verification/sftp-java-transfer-settings/source.sha256) ·
+[Desktop binary digest](target/verification/sftp-java-transfer-settings/binary.sha256) ·
+[Settings test binary digest](target/verification/sftp-java-transfer-settings/settings-test-binary.sha256) ·
+[Cleanup](target/verification/sftp-java-transfer-settings/cleanup.log)
+
+## December 6 native Apple Silicon OpenSSH transfer recovery
+
+Four opt-in application tests passed on macOS ARM64 against a pinned
+loopback OpenSSH server with a disposable login key. They interrupted an
+acknowledged upload write and a download data reply, resumed a reviewed
+replacement from its verified server stage, and retried only the
+interrupted child of a folder transfer. The tests finished with no
+remaining fixture receiver directories. The OpenSSH process exited with
+status zero and was reaped. The focused run passed 12 tests in all.
+[Native functional results](target/verification/sftp-java-transfer-settings/openssh-test.log)
+
+Two additional tests used the installed OpenSSH `sftp-server`. The remote
+cleanup review removed the unchanged leftover, kept an active stage and a
+file changed after review, and preserved the backup and recovery directory.
+The folder round trip retained a colliding destination and cleared the
+unfinished local copy when the download was cancelled.
+[Native cleanup tests](target/verification/sftp-java-transfer-settings/openssh-cleanup-tests.log) ·
+[OpenSSH test binary digest](target/verification/sftp-java-transfer-settings/openssh-test-binary.sha256)
+
+## December 6 SFTP export completion in compact Settings
+
+On Apple Silicon, the 620 × 450 Settings client at 160% UI text scale
+returned to the SFTP tab with the exchange visible when the write finished.
+The success notice and the occupied-path error each appeared immediately.
+Both left the footer available. The file from the first export matched its
+SHA-256 digest after the second attempt.
+[Successful write](target/verification/sftp-completion-and-server-copy/compact-export-success.png) ·
+[Occupied-path error](target/verification/sftp-completion-and-server-copy/compact-export-existing-path.png) ·
+[Native run receipt](target/verification/sftp-completion-and-server-copy/compact-result.log)
+
+## December 6 native SFTP transfer-part review
+
+The detached Apple Silicon SFTP browser opened the pinned loopback OpenSSH
+route using a disposable login key. The Server pane listed two regular
+transfer parts for review. Cancel kept both. After a second review,
+confirmation removed the unchanged part and preserved a part changed
+since review. The Local pane removed its two reviewed regular parts.
+The backup, ordinary file and part-named directory were preserved on
+both sides.
+[Server review](target/verification/sftp-completion-and-server-copy/sftp-remote-cleanup-review.png) ·
+[Server result](target/verification/sftp-completion-and-server-copy/sftp-remote-cleanup-result.png) ·
+[Local review](target/verification/sftp-completion-and-server-copy/sftp-local-cleanup-review.png) ·
+[Local result](target/verification/sftp-completion-and-server-copy/sftp-local-cleanup-result.png) ·
+[Filesystem assertions](target/verification/sftp-completion-and-server-copy/cleanup-browser.log)
+
+## December 6 native parallel SFTP retry on Apple Silicon
+
+The detached SFTP browser queued 96 and 128 MiB uploads on the same
+authenticated loopback OpenSSH route. Both lanes showed nonzero progress
+at the same time. Cancelling the 128 MiB lane kept its 95,092,736-byte
+private stage while the other lane completed. Queue Retry and Continue
+Queue appended to that same stage. The workbench reported both the copy
+and the resumed upload. The two published files matched the SHA-256
+digests of their sources, and the server directory contained no private
+upload stage after publication. The fixture deadline reaped the GUI
+process after those assertions.
+[Overlapping lanes](target/verification/sftp-completion-and-server-copy/parallel-overlap.png) ·
+[Cancelled lane](target/verification/sftp-completion-and-server-copy/parallel-lane-cancelled.png) ·
+[Queued retry](target/verification/sftp-completion-and-server-copy/parallel-lane-queued-retry.png) ·
+[Resumed progress](target/verification/sftp-completion-and-server-copy/parallel-active-retry.png) ·
+[Completed lanes](target/verification/sftp-completion-and-server-copy/parallel-uploads-completed.png) ·
+[Verification receipt](target/verification/sftp-completion-and-server-copy/parallel-uploads.log) ·
+[SHA-256 assertions](target/verification/sftp-completion-and-server-copy/parallel-stage.log)
+
+## December 6 native same-server copy and reviewed synchronization
+
+The Apple Silicon test used the installed OpenSSH `sftp-server` with
+request filtering. It withheld `copy-data` and `hardlink` in separate
+runs. Each run confirmed the advertised extensions, opened the browser's
+server-copy review and observed its rejection. The recording rejected
+SFTP file-data reads and writes. The destination stayed empty, the source
+bytes were preserved, and approval could not queue a copy.
+[OpenSSH request filtering](https://man.openbsd.org/sftp-server) ·
+[Server-copy regression](src/sftp_window/worker/resume/tests/durable/ui/server_copy_native.rs) ·
+[Functional test results](target/verification/sftp-completion-and-server-copy/functional-tests.log)
+
+The same batch passed native `sftp-server` cases for file and folder
+collisions, cancellation, stale input and reviewed draft publication.
+Two additional tests passed over the pinned loopback OpenSSH connection.
+They covered reviewed replacements in both directions, a destination
+created during publication, and a combined copy/replacement with explicitly
+reviewed removals. The receiver fixtures cleaned up their owned files and
+directories. The OpenSSH process exited with status zero and was reaped.
+[Authenticated replacement and combined sync](target/verification/sftp-completion-and-server-copy/openssh-replacement-tests.log)
+
+The application batch passed 163 tests, including the compact export
+completion and both missing-extension cases. The separate pinned
+replacement batch passed two tests. Strict application Clippy, workspace
+formatting and the diff check passed. Development cleanup removed
+3.8 GiB. The GUI and OpenSSH fixtures exited and their scratch
+directories were removed.
+[Strict Clippy](target/verification/sftp-completion-and-server-copy/clippy.log) ·
+[Desktop build](target/verification/sftp-completion-and-server-copy/desktop-build.log) ·
+[Source digests](target/verification/sftp-completion-and-server-copy/source.sha256) ·
+[Desktop binary digest](target/verification/sftp-completion-and-server-copy/binary.sha256) ·
+[Test binary digest](target/verification/sftp-completion-and-server-copy/test-binary.sha256) ·
+[Cleanup record](target/verification/sftp-completion-and-server-copy/cleanup.log)
+
+## December 6 durable SFTP across application quit on Apple Silicon
+
+The original build negotiated a pinned loopback OpenSSH route. Closing
+the fixture transport during a 48 MiB download left a verified
+6,389,760-byte checkpoint. The Command-Q shortcut exited with status zero
+and kept that checkpoint. After reopening and finding the offer, the
+application's File > Quit action exited with status zero and erased the
+receipt and its private stage.
+[Original failure receipt](target/verification/sftp-process-restart/baseline-result.log) ·
+[Interrupted download](target/verification/sftp-process-restart/download-before-quit-baseline.png) ·
+[Recovered offer before File Quit](target/verification/sftp-process-restart/download-recovered-baseline.png) ·
+[File menu](target/verification/sftp-process-restart/file-quit-baseline.png) ·
+[Original binary digest](target/verification/sftp-process-restart/baseline-binary.sha256)
+
+The workspace now releases the live offer using the detached browser's
+close rules before it stops its workers. The saved receipt and private
+payload can be checked in the next process. The restart regression now
+exercises this shutdown entry point before reopening the download.
+[Workspace quit](src/workspace.rs) ·
+[Browser shutdown](src/sftp_window.rs) ·
+[Download regression](src/sftp_window/worker/resume/tests/durable/ui/download.rs)
+
+In the corrected build, cutting the authenticated transport during a
+48 MiB download left a 9,568,256-byte stage. File > Quit preserved its
+receipt and inode. A fresh process found the offer, and a second File >
+Quit preserved it again. A third process found and resumed it. The
+published file had the original staging inode and the source SHA-256
+digest. The receipt and staging directory were removed.
+[Interrupted download](target/verification/sftp-process-restart/download-interrupted.png) ·
+[Recovered offer](target/verification/sftp-process-restart/download-recovered-after-quit.png) ·
+[Completed download](target/verification/sftp-process-restart/download-completed.png)
+
+A transport cut during a 48 MiB upload left a 7,536,640-byte server
+stage. File > Quit preserved the receipt, inode and bytes. A new process
+authenticated to the same pinned route, found the verified upload and
+resumed it. Publication used the original staging inode and matched the
+source SHA-256 digest. The receipt and server stage were removed.
+[Interrupted upload](target/verification/sftp-process-restart/upload-interrupted.png) ·
+[Recovered upload](target/verification/sftp-process-restart/upload-recovered.png) ·
+[Completed upload](target/verification/sftp-process-restart/upload-completed.png) ·
+[Native file assertions](target/verification/sftp-process-restart/native-results.log) ·
+[Application and OpenSSH process records](target/verification/sftp-process-restart/processes.log)
+
+The functional batch passed 79 resume tests. The restart test invokes
+the production shutdown entry point before reopening the saved download.
+Eight additional application quit tests passed, including modal deferral
+and terminal confirmation. Strict application Clippy, workspace formatting
+and the diff check passed. Development cleanup removed 3.8 GiB. All 14
+recorded application and OpenSSH fixture processes exited, and all
+scratch paths created for these checks were removed.
+[Resume tests](target/verification/sftp-process-restart/resume-tests.log) ·
+[Application quit tests](target/verification/sftp-process-restart/quit-tests.log) ·
+[Strict Clippy](target/verification/sftp-process-restart/clippy.log) ·
+[Desktop build](target/verification/sftp-process-restart/desktop-build.log) ·
+[Source digests](target/verification/sftp-process-restart/source.sha256) ·
+[Desktop binary digest](target/verification/sftp-process-restart/binary.sha256) ·
+[Test binary digest](target/verification/sftp-process-restart/test-binary.sha256) ·
+[Cleanup record](target/verification/sftp-process-restart/cleanup.log)
+
+## December 6 native SFTP conflict choice for a batch
+
+The same Apple Silicon browser queued two uploads with matching existing
+file conflicts. The first review applied Keep both to matching conflicts
+in the batch. Both originals kept their bytes and the two numbered
+copies matched their respective local sources. The workbench reported
+both transfers complete, and no private transfer stage remained.
+[Conflict review](target/verification/sftp-process-restart/collision-review.png) ·
+[Completed batch](target/verification/sftp-process-restart/collision-completed.png) ·
+[File assertions](target/verification/sftp-process-restart/collision-results.log)
+
+## December 6 cancelled SFTP upload cleanup after reconnect
+
+The detached Apple Silicon browser started a 96 MiB upload over a pinned
+loopback OpenSSH route with resume enabled and retention on cancellation
+disabled. The fixture invoked **Cancel transfer** after approximately 24 MiB
+reached the remote stage and closed its own SSH socket. The workbench marked
+the upload cancelled. The server kept the private stage, with a byte-verified
+prefix, and the profile kept its discard receipt through **File > Quit**.
+In a fresh process, **Find interrupted transfer** on the same authenticated
+route removed the saved stage and receipt without creating a destination
+file. An unrelated 96 MiB file preserved its SHA-256.
+
+The initial run confirmed deletion on disk while the Server pane still
+showed the cached row until **Refresh**. The worker now returns the exact
+remote paths confirmed absent during cleanup. The browser removes those
+rows from the current listing and preserves the other selections.
+[Initial file assertions](target/verification/sftp-cancel-reconnect/result.log) ·
+[Initial cached row](target/verification/sftp-cancel-reconnect/baseline-stale-server-list.png)
+
+The corrected desktop repeated the same interruption and restart with a
+30,343,168-byte private stage. The Server pane removed the row immediately
+after **Find interrupted transfer** and reported one discard. The other
+server file remained visible. The test did not use **Refresh**.
+[Stage on reconnect](target/verification/sftp-cancel-reconnect/upload-before-cleanup-fixed.png) ·
+[Immediate Server pane update](target/verification/sftp-cancel-reconnect/upload-cleanup-confirmed.png) ·
+[Corrected file assertions](target/verification/sftp-cancel-reconnect/result-fixed.log)
+
+A pinned OpenSSH regression checks that a mismatched route, a mismatched
+host key, and a stage with changed permissions leave the discard receipt
+and data intact. Restoring the verified context and private mode lets the
+worker remove the stage and its receipt. The upload is never offered for
+resume after the user cancels with retention disabled. The corrected
+tree passed 80 focused tests and three opt-in tests against the native
+OpenSSH peer. Application test-target Clippy and workspace formatting
+passed.
+[Focused tests](target/verification/sftp-cancel-reconnect/resume-tests-fixed.log) ·
+[Live worker regressions](target/verification/sftp-cancel-reconnect/openssh-regression-fixed.log) ·
+[Application Clippy](target/verification/sftp-cancel-reconnect/clippy.log)
+
+## December 6 native SFTP image preview
+
+The detached Apple Silicon browser opened a 144 × 88 local PNG and a
+168 × 96 server PNG over the pinned loopback OpenSSH route. Both names
+contained spaces, and the server filename used an uppercase extension.
+Both previews showed the selected fixture at 100% and reacted to the
+125% zoom control. **Back to files** restored the Local and Server
+listings with both selections intact. Both fixture hashes matched
+afterward. The desktop exited normally.
+
+The initial preview retained thin fragments of the file-list controls.
+Resizing the window cleared all 866 colored pixels measured in the
+empty part of the preview. The raster regression reproduced the same
+class of error when removing an antialiased layer at a fractional
+boundary. The renderer now rounds damage outward in physical pixels
+before clearing and redraws with the same bounds used for presentation.
+
+The corrected desktop repeated both previews and both zoom actions at
+the original window size. The same background sample contained zero
+residual colored pixels in all four captures. The raster regression
+passed at 1× and 2× along with the other eight renderer tests. Strict
+renderer Clippy passed.
+[Local preview](target/verification/sftp-native-image/local-preview.png) ·
+[Local zoom](target/verification/sftp-native-image/local-zoom-125.png) ·
+[Server preview](target/verification/sftp-native-image/server-preview.png) ·
+[Server zoom](target/verification/sftp-native-image/server-zoom-125.png) ·
+[Returned file listing](target/verification/sftp-native-image/back-to-files.png) ·
+[Source digests](target/verification/sftp-native-image/sources-after.sha256) ·
+[Baseline repaint measurements](target/verification/sftp-native-image/repaint-pixels.log) ·
+[Corrected local preview](target/verification/sftp-preview-repaint/local-preview.png) ·
+[Corrected server preview at 125%](target/verification/sftp-preview-repaint/server-zoom-125.png) ·
+[Corrected measurements](target/verification/sftp-preview-repaint/result.log) ·
+[Failing baseline regression](target/verification/sftp-preview-repaint/raster-before.log) ·
+[Renderer tests](target/verification/sftp-preview-repaint/raster-tests.log)
+
+## December 6 native external SFTP editor on Apple Silicon
+
+The detached browser reviewed the SHA-256 of a native ARM64 editor and
+opened a private copy of a server file through a pinned loopback OpenSSH
+route. The approved editor received the 0600 local file. Its first stable
+save left the server bytes and inode unchanged until **Upload observed
+save**. The resulting server file matched the edited bytes and retained
+the original owner, group and mode. The server stage was cleared.
+
+The owned OpenSSH transport then closed. A second save stayed in the
+private local file and the browser kept upload unavailable.
+**Save local copy** recovered that second save at a new path.
+**Stop watching** and **Remove private copy** then removed only the
+reviewed temporary stage. The first save was still the server version.
+The application and editor exited and the private test fixture was removed.
+[Executable review](target/verification/sftp-native-editor/executable-fingerprint.png) ·
+[File review](target/verification/sftp-native-editor/file-review.png) ·
+[Writeback confirmation](target/verification/sftp-native-editor/writeback-confirmed.png) ·
+[Retained edit after disconnect](target/verification/sftp-native-editor/retained-local-save.png) ·
+[Recovered local file](target/verification/sftp-native-editor/recovered-local-copy.png) ·
+[File and process assertions](target/verification/sftp-native-editor/result.log)
+
+## December 6 native AppKit file copy from SFTP
+
+The Apple Silicon SFTP Manager initially produced no native drop from
+either scrolled action row. The Server row consumed and released its
+private stage. The action scrollbar translates the child widget pointer,
+while AppKit compares the requested origin with the window-relative
+mouse-down. The SFTP drag grip now uses the original window pointer
+captured by the enclosing drag area.
+
+After that correction, the native trace showed that the AppKit drag
+session started with matching mouse-down coordinates, but AppKit
+rejected the file URL on its pasteboard. An independent native sender
+reproduced the difference using the lazy provider. The receiving
+application read a promised file URL after the provider supplied a
+string representation. The corrected Rust provider continues to
+check the live permission and writes the native file URL as a string.
+[Native trace](target/verification/sftp-appkit-copy/appkit-copy-diagnostic.log) ·
+[Property-list sender](target/verification/sftp-appkit-copy/lazy-url-calibration.log) ·
+[String sender](target/verification/sftp-appkit-copy/string-url-calibration.log) ·
+[AppKit pasteboard item API](https://developer.apple.com/documentation/appkit/nspasteboarditem/setstring%28_%3Afortype%3A%29)
+
+The URL-only build copied exact local and staged server bytes to a
+separate AppKit receiver. The receiver waited two seconds to read each
+file. Escape cancelled the next server drag and removed its stage.
+The successful server stage expired after 60.4 seconds. The managed
+revocation test showed that an earlier pasteboard request could leave a
+cached URL available after policy changed. The receiver accepted the
+drop 1.38 seconds after transfer denial was installed and copied the
+staged bytes. Server drag-out now uses a file promise and checks the
+original connection and live policy again at publication. The staged
+publication requires an unused destination name. The provider can fulfill
+its promises only after AppKit reports the completed Copy gesture.
+[URL-only copy and Escape](target/verification/sftp-appkit-copy/result.log) ·
+[Stage lifetime](target/verification/sftp-appkit-copy/manager-stage-lifetime.log) ·
+[Revocation baseline](target/verification/sftp-appkit-copy/revocation-baseline.log) ·
+[AppKit file promises](https://developer.apple.com/documentation/appkit/supporting-drag-and-drop-through-file-promises)
+
+The first Rust file-promise build delivered the original Local file and
+the receiver accepted the Server promise. Its write stalled. A stack
+sample showed `NSFilePromiseProvider` already held a coordinated write
+claim on the destination when it invoked the delegate. The nested
+coordinator in the delegate waited for that claim. The delegate now
+writes directly within AppKit's callback and completes it after the
+checked publication.
+[Native write stack](target/verification/sftp-appkit-promises/coordination-baseline.log)
+
+The rebuilt binary and its isolated native installation matched by
+SHA-256. From the detached SFTP Manager, a separate AppKit application
+accepted one Server promise with the Copy operation. The pasteboard
+exposed no file URL. The receiver matched the original bytes after a
+2.10-second delay. Escape cancelled the next drag and removed its
+private stage without delivering a promise.
+The approved stage expired after 60.7 seconds. A new drag reached the
+receiver before managed policy changed to deny file transfer. AppKit
+accepted the drop 1.37 seconds after the policy change. The delegate
+returned a write error, left the destination empty and released the
+private stage.
+[Native SFTP Manager results](target/verification/sftp-appkit-promises/result.log) ·
+[Stage lifetime](target/verification/sftp-appkit-promises/direct-stage-lifetime.log) ·
+[Built binary digest](target/verification/sftp-appkit-promises/direct-write-binary.sha256) ·
+[Installed binary digest](target/verification/sftp-appkit-promises/direct-write-installed.sha256) ·
+[Source digests](target/verification/sftp-appkit-promises/direct-write-sources.sha256)
+
+Finder received exact Server bytes through both the detached SFTP Manager
+and the terminal's Remote files sidebar. The sidebar also supplied an
+AppKit promise to the independent receiver with a 2.10-second delayed
+read and no pasteboard file URL.
+[Finder from the SFTP Manager](target/verification/sftp-appkit-promises/finder-manager-copy.log) ·
+[Finder from the terminal sidebar](target/verification/sftp-appkit-promises/finder-copy.log) ·
+[Receiver results](target/verification/sftp-appkit-promises/result.log)
+
+A sidebar drag entered the separate native receiver with the Copy mask.
+The fixture then cut the exact pinned loopback SSH transport and verified
+that the application's socket had closed before the pointer was released.
+AppKit accepted the drop and the promise returned a write error. The
+receiver got no file and the private stage was removed.
+[Transport loss](target/verification/sftp-appkit-promises/native-route-loss.log) ·
+[Native receiver events](target/verification/sftp-appkit-promises/native-receiver-events.jsonl)
+
+Forty focused tests passed on Apple Silicon. The separate OpenSSH staging
+test and strict macOS crate Clippy also passed.
+[Drag tests](target/verification/sftp-appkit-promises/drag-tests-direct-write.log) ·
+[OpenSSH staging](target/verification/sftp-appkit-promises/openssh-staging-test-direct-write.log) ·
+[Mac crate Clippy](target/verification/sftp-appkit-promises/clippy-direct-write.log)
+
+## December 6 ANSI graphic-set selection
+
+The paired replay activates DEC Special Graphics before designating each
+of 20 sets in G0. This verifies that the alternate standard-character ROM
+(`1`) actually restores ASCII on all ten ANSI profiles. DEC's
+Norwegian/Danish grave-accent selector now uses the same mapping as `E`
+and `6`. The pinned Java core renders ASCII for that selector. The
+fixture preserves the Java output and the Rust replay checks DEC's table.
+[VT100/132 character-set selections](https://vt100.net/dec/ek-vt1ac-ug-002.pdf#page=63) ·
+[VT520 character-set designators](https://vt100.net/dec/ek-vt520-rm.pdf#page=352)
+
+DEC Supplemental Graphic (`%5`) now designates G0 through G3 at
+conformance level three and higher. The replay verifies left and right
+locking shifts, both single shifts, and downgrade to VT100 followed by
+return to the native profile.
+It also verifies that a terminal below level three consumes the sequence
+without changing its previous designation.
+[VT330/340 graphic-set selection](https://vt100.net/dec/ek-vt3xx-hr-002.pdf#page=32) ·
+[Replayed controls](crates/terminal/tests/reference_replay.rs)
+
+The pre-fix Rust executable failed both focused designation regressions.
+The corrected Apple Silicon build passed all 328 terminal tests and
+strict terminal Clippy. An isolated copy of SithTermFX v1.2.7 passed 67
+reference tests with JDK 21, including the revised 200-combination
+designation replay.
+[Failing baseline](target/verification/ansi-character-set-selection/baseline-replay.log) ·
+[Rust tests](target/verification/ansi-character-set-selection/terminal-tests.log) ·
+[Clippy](target/verification/ansi-character-set-selection/terminal-clippy.log) ·
+[Pinned Java replay](target/verification/ansi-character-set-selection/java-replay.log) ·
+[Source digests](target/verification/ansi-character-set-selection/sources.sha256)
+
+The rebuilt Apple Silicon desktop restored ten private terminals through
+the saved-profile flow. Each ran a separate native PTY helper with its
+expected `TERM` and received the exact cursor reply `CSI 7;1 R`. The
+visible grids matched all six lines per profile. VT320, VT420, VT520 and
+CTERM rendered `%5` in all four graphic slots. The other six profiles
+retained their previous designations. All ten rendered the alternate
+ASCII ROM and Norwegian/Danish alias. The application quit with status
+zero and all PTY helpers exited.
+[Native glyphs and PTY replies](target/verification/ansi-character-set-selection/native-pty.json) ·
+[VT420 desktop](target/verification/ansi-character-set-selection/native-vt420.png) ·
+[Native binary digest](target/verification/ansi-character-set-selection/desktop-binary.sha256)
+
+## December 6 native SSH encoding after Settings Save and transport loss
+
+Apple Silicon opened two saved SSH profiles through the native application.
+Each used a host-key-pinned loopback OpenSSH route and an independent
+remote PTY. The first profile inherited ISO-8859-15 from Terminal
+Settings. The second explicitly selected Windows-1252. Both showed the
+remote text and its echoed `€Œ` correctly. The peer captured the bytes
+after the application sent the same Unicode text followed by Return.
+
+| State | Inherited profile | Windows-1252 profile |
+| --- | --- | --- |
+| Original connections | `a4 bc 0d` | `80 8c 0d` |
+| Existing connections after saving UTF-8 | `a4 bc 0d` | `80 8c 0d` |
+| Automatic reconnect after cutting both established TCP streams | `e2 82 ac c5 92 0d` | `80 8c 0d` |
+
+The Settings search selected **SSH encoding**. Save persisted the new
+default. Both reconnects used fresh sessions in their original tabs.
+Remote output decoded to the same glyphs in both. The app and all four
+native SSH sessions exited. The fixture used the repository's existing
+macOS AuthorizedKeysCommand approach after OpenSSH rejected an
+AuthorizedKeysFile beneath the shared temporary directory.
+[Native exchange receipt](target/verification/ssh-native-encoding/native-encoding.json) ·
+[Process and transport results](target/verification/ssh-native-encoding/processes.log) ·
+[UTF-8 Settings draft](target/verification/ssh-native-encoding/encoding-draft-utf8.png) ·
+[Binary digest](target/verification/ssh-native-encoding/desktop-binary.sha256)
+
+The rebuilt desktop repeated both routes alongside a loaded Teamwork
+connection with an explicit Windows-1252 override. The Command Palette
+opened the shared connection and the login form confirmed its registered
+key. A preliminary Control API launch exercised both initial Teamwork
+exchanges. That route leaves automatic reconnect unarmed, so the final
+run used the interactive launch path.
+
+All nine exchanges passed. Each existing connection kept its codec after
+Save. After the three TCP cuts, the inherited session sent UTF-8 bytes
+`e2 82 ac c5 92 0d`. The saved and shared overrides each sent Windows-1252
+bytes `80 8c 0d`. All three replacements used their original tabs and
+decoded the peer's `€Œ` output. The app and its six OpenSSH sessions exited.
+[Teamwork connection review](target/verification/terminal-settings-tooltips/teamwork-auth-review.png) ·
+[Nine native exchanges](target/verification/terminal-settings-tooltips/native-encoding.json) ·
+[Transport and process results](target/verification/terminal-settings-tooltips/processes.log) ·
+[Preliminary Control API route](target/verification/terminal-settings-tooltips/control-teamwork-processes.log)
+
+Apple Silicon passed all 14 encoding-filtered application tests, including
+the SSH and serial Settings, saved and Teamwork precedence, and legacy
+Java confirmation cases.
+[Rust encoding tests](target/verification/terminal-settings-tooltips/encoding-tests.log)
+
+## December 6 Terminal Settings menu visibility
+
+In the original Apple Silicon Settings window, the SSH encoding help
+covered the first open menu entry. Terminal control help now uses a filled
+background and hides while its control displays a menu. The rebuilt desktop
+showed all five SSH encoding choices, all four serial encoding choices and
+all three bold text choices. The closed SSH selector still showed its help
+on hover. Selecting UTF-8 in the corrected menu and pressing Save updated
+the private profile.
+[Original SSH menu](target/verification/ssh-native-encoding/encoding-menu-before.png) ·
+[Corrected SSH menu](target/verification/terminal-settings-tooltips/encoding-menu-after.png) ·
+[Closed SSH selector](target/verification/terminal-settings-tooltips/ssh-help-closed.png) ·
+[Serial menu](target/verification/terminal-settings-tooltips/serial-menu.png) ·
+[Bold text menu](target/verification/terminal-settings-tooltips/bold-menu.png) ·
+[Binary digest](target/verification/terminal-settings-tooltips/desktop-binary.sha256)
+
+## December 6 native Journal AI settings and provider routing
+
+Apple Silicon detected an AES-256 Java-compatible backup with two Journal
+AI preferences. The native review counted both fields. Merge on Restart
+applied summaries on and screenshot analysis off to a private profile
+with an already configured local model. Logging search reached and
+focused both controls. Space edited each flag independently. Cancel kept
+the imported values.
+[Import review](target/verification/journal-ai-settings/import-review.png) ·
+[Applied preferences](target/verification/journal-ai-settings/after-import.json) ·
+[Native Logging settings](target/verification/journal-ai-settings/imported-summary-on.png) ·
+[Opposite draft](target/verification/journal-ai-settings/unsaved-opposite-draft.png) ·
+[Cancel result](target/verification/journal-ai-settings/after-cancel.json)
+
+Save then applied summaries off and screenshot analysis on. A second
+review of the same Java archive and a clean restart preserved both
+explicit native choices. The configured model and image input remained
+available after both imports.
+[Save result](target/verification/journal-ai-settings/after-save.json) ·
+[Second import review](target/verification/journal-ai-settings/repeat-import-review.png) ·
+[Restart result](target/verification/journal-ai-settings/after-repeat-import.json)
+
+The provider was the native llama.cpp b8833 ARM64 runtime on loopback
+with SmolVLM-256M-Instruct and its matching Q8 projector. All three
+downloaded inputs matched their publisher SHA-256 digests. The first
+vision preflight hit the upstream embedded-template tokenization error.
+The built-in SmolVLM template with Jinja disabled processed a synthetic
+red image and returned its color before the desktop runs.
+[Runtime release](https://github.com/ggml-org/llama.cpp/releases/tag/b8833) ·
+[Pinned model revision](https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/tree/b9e4379657e1450d04d02eec8e345667265b0a00) ·
+[Upstream template issue](https://github.com/ggml-org/llama.cpp/issues/21634) ·
+[Input digests](target/verification/journal-ai-settings/provider-inputs.json) ·
+[Real inference preflight](target/verification/journal-ai-settings/provider-smoke.json)
+
+With the imported settings, the first recording saved a PNG without
+submitting it to the provider. The one-minute summary and closing pass
+sent text requests. SmolVLM returned insufficient summary content and
+the journal recorded the raw excerpts. With the opposite settings, the
+next recording exceeded the same interval and kept the summary queue
+empty. Turning off that recording's screenshot consent allowed PNG
+capture with zero provider calls. Turning consent back on sent one
+1001 × 370 PNG. SmolVLM reached its output limit on that request.
+[Provider request audit](target/verification/journal-ai-settings/provider-requests.json) ·
+[Recording consent off](target/verification/journal-ai-settings/vision-consent-off.png) ·
+[Recording consent on](target/verification/journal-ai-settings/vision-consent-on.png) ·
+[Disabled summary receipt](target/verification/journal-ai-settings/vision-only-receipt.json)
+
+Gemma 3 4B, configured in the native Logging settings, received a fresh
+terminal screenshot and returned its description and tags. The journal
+saved the analysis on the matching PNG entry. This run also had
+summaries disabled.
+[Pinned vision model](https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/tree/d0976223747697cb51e056d85c532013931fe52e) ·
+[Vision model digests](target/verification/journal-ai-settings/gemma-inputs.json) ·
+[Native capture](target/verification/journal-ai-settings/gemma-capture-native.png) ·
+[Vision provider log](target/verification/journal-ai-settings/gemma-provider.log) ·
+[Vision and migration receipt](target/verification/journal-ai-settings/vision-and-migration.json)
+
+With the original text instructions, Qwen2.5 3B returned the window
+keywords as a string and the closing summary as an array. The decoder
+expects the opposite types for those two fields. Both prompts now request
+a summary string and a keyword array explicitly. The closing prompt
+specifies how to include bullet lines inside the string. Replaying the
+same two inputs with those instructions produced the required types.
+[Pinned text model](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/tree/7dabda4d13d513e3e842b20f0d435c732f172cbe) ·
+[Original provider replies](target/verification/journal-ai-settings/original-summary-provider-replies.json) ·
+[Corrected prompt replay](target/verification/journal-ai-settings/corrected-prompt-provider-precheck.json) ·
+[Prompt and decoder](src/session_journal/summary_ai.rs)
+
+The rebuilt Apple Silicon desktop recorded a fresh shell and sent the
+revised prompts to the configured Qwen model. After one minute it stored
+the live inventory result as `SUMMARIZED`. Stopping the recording added
+a `SESSION_SUMMARY`. Both passed the journal format checks without a raw
+fallback. Qwen interpreted the trailing bare shell prompt as a failed
+command in one window and carried that error into the closing summary.
+Another capture with the private shell prompt hidden stored both entries
+and reported no evidence of failure.
+[Live summary receipt](target/verification/journal-ai-settings/corrected-live-summary.json) ·
+[Closing summary receipt](target/verification/journal-ai-settings/corrected-closing-summary.json) ·
+[Prompt-free closing capture](target/verification/journal-ai-settings/clean-fixture-closing.json) ·
+[Rebuilt desktop](target/verification/journal-ai-settings/desktop-corrected-binary.sha256)
+
+## December 6 native Swarm journal adoption and recording
+
+Apple Silicon reviewed an AES-256 Java-compatible backup with an inactive
+Swarm journal suggestion and one local AI profile. Restart restored both.
+The original disabled native defaults remained byte-for-byte identical.
+**Use Java journal settings** enabled recording and command capture in
+the draft, with closing summaries, 23-day retention, a 12-run cap,
+128 MiB of storage and deduplication disabled. Closing and reopening
+the Swarm window restored the previous defaults and showed the suggestion
+again.
+[Import review](target/verification/swarm-journal-adoption/import-review.png) ·
+[Restored suggestion](target/verification/swarm-journal-adoption/restored-inactive.json) ·
+[Unresolved draft](target/verification/swarm-journal-adoption/adopted-unresolved.png) ·
+[Adopted retention](target/verification/swarm-journal-adoption/adopted-retention.png) ·
+[Unchanged defaults after closing](target/verification/swarm-journal-adoption/reopened-discard.png)
+
+AI Manager reviewed and saved trust for the fixture's loopback endpoint.
+The profile and the suggestion shared the same Java source ID and
+fingerprint. Swarm offered that exact profile while leaving its summary
+selector unassigned. **Use imported profile** selected it in the draft.
+Only **Save journal defaults** wrote the resolved profile and the journal
+options, which survived a full restart.
+[Endpoint review](target/verification/swarm-journal-adoption/imported-profile-needs-review.png) ·
+[Matching profile offer](target/verification/swarm-journal-adoption/exact-profile-offered.png) ·
+[Selected in the draft](target/verification/swarm-journal-adoption/exact-profile-selected-draft.png) ·
+[Saved defaults](target/verification/swarm-journal-adoption/saved-swarm-defaults.json) ·
+[Restart receipt](target/verification/swarm-journal-adoption/restarted-native-defaults.json)
+
+The restarted app ran a fixed script in a private local shell after the
+target's explicit approval. The journal recorded one command, its output,
+the 23-day expiry and a completed summary. The selected loopback Qwen2.5
+3B model ran in the checksum-verified llama.cpp ARM64 runtime. Its window
+and closing results were stored as model summaries.
+[Local command review](target/verification/swarm-journal-adoption/script-review-local.png) ·
+[Local journal receipt](target/verification/swarm-journal-adoption/native-local-result.json) ·
+[Provider digests](target/verification/swarm-journal-adoption/provider-inputs.json) ·
+[Provider log](target/verification/swarm-journal-adoption/provider.log)
+
+Two separately pinned OpenSSH listeners then verified the attached and
+saved routes. Both targets waited for individual approvals. The first
+approval used the existing SSH transport and left the saved target in
+review. The saved target opened a distinct transport after its own
+approval. With input capture enabled, each journal stored exactly one
+approved script as input. A second run disabled input in the draft and
+kept the same output in each journal. All four journals had completed
+closing summaries. The saved defaults still had input capture enabled.
+A final saved target was cancelled from its review and produced neither
+a new SSH connection nor a command. Its journal recorded only the
+cancellation status and a zero command count.
+[Both target reviews](target/verification/swarm-journal-adoption/ssh-before-any-approval.png) ·
+[Saved target awaiting its approval](target/verification/swarm-journal-adoption/saved-route-review.png) ·
+[Capture disabled in the draft](target/verification/swarm-journal-adoption/capture-disabled-draft.png) ·
+[Cancelled before dispatch](target/verification/swarm-journal-adoption/saved-cancelled-before-dispatch.png) ·
+[Four SSH journals and cancellation receipt](target/verification/swarm-journal-adoption/native-ssh-result.json) ·
+[SSH transport log](target/verification/swarm-journal-adoption/ssh-server.log)
+
+## December 6 Java global settings inventory and restore notices
+
+The field inventory covers all 346 top-level instance fields from
+Java v2.26.0. It records exact production Rust literals for 328
+declarations. The JAXB wrapper `favoriteConnections/connection` maps
+favorite IDs through the connection catalogue. Repeated
+`sftpSudoEditStoredPasswordConnection` elements count toward the
+fresh-review notice. These two aliases account for two more declarations.
+The inventory identifies source sites. The individual workflow receipts
+provide runtime and desktop evidence.
+[Pinned Java model](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/model/GlobalSettings.java) ·
+[Field inventory](target/verification/java-global-settings-inventory/fields.json)
+
+| Fields without an exact Rust literal or JAXB alias | Disposition |
+| --- | --- |
+| `lastSuccessfulUpdateCheckMillis`, `ignoredUpdateVersion`, `snoozedUpdateVersion`, `updateSnoozedUntilLocalDate`, `lastAutomaticUpdatePromptVersion`, `lastAutomaticUpdatePromptLocalDate` | Leave Java release-channel check and prompt history in the archive. The native updater manages its own history. |
+| `lastBackupTime`, `lastAutoBackupAt` | Leave the archived execution timestamps in the archive. Native backup timing starts from the destination's history and reviewed defaults. |
+| `jvmResourceProfile` | Leave the Java heap and garbage collector selection in the archive. |
+| `showMenuBar`, `defaultPromptHookEnabled`, `lastQuickConnectTimeout`, `lastQuickConnectRetries`, `editorForegroundColor`, `editorBackgroundColor`, `snippetManagerPreviewDividerPosition` | The menu choice is session-only. The current shell integration switch replaces the old prompt hook. Quick Connect uses the active connection defaults. The old editor colors and snippet divider have no active global consumer. |
+
+The separate legacy `dashboardDividerPosition` has a Rust reference in
+the project reader's omission path. Native Dashboard layout uses its own
+settings. Java's top-level `language` now triggers the existing
+localization omission notice even without translation profiles. A saved
+telemetry opt-in, a positive consent version or a nonempty consent date
+produces one generic omission notice. The Java default disabled and
+never-asked values stay quiet. The notice contains no archived choice,
+version or date. No native telemetry setting is created by the restore.
+The broader telemetry product decision remains open.
+[Java consent defaults](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/model/GlobalSettings.java#L82-L89) ·
+[Restore preview](src/workspace/backup_data.rs)
+
+The Apple Silicon Java functional filter passed 507 tests with 14 ignored.
+The settings-reader fixture covers language without any provider settings,
+Java's default telemetry values, an enabled value, a recorded opt-out and
+a consent date alone. The AES-256 restore fixture verifies one telemetry
+notice and checks that the preview, pending restore and installed profile
+exclude the archived telemetry fields and values.
+[Apple Silicon functional results](target/verification/java-global-settings-inventory/mac-java-tests.log)
+
+The Apple Silicon desktop reviewed two synthetic AES-256 Java archives.
+The mixed archive showed both notices. Cancel left no pending restore.
+After a second review, Merge on Restart added the unset command
+timestamps preference, kept the existing link-detection setting and
+left the archived language and telemetry fields out of the profile.
+The archive with only language and the Java default telemetry values
+showed the localization notice and offered no merge. Cancel left the
+settings file byte-identical. Both previews retain the existing generic
+notice about other Java global settings. Fedora and Windows ARM64 desktop
+acceptance remains open.
+[Mixed archive preview](target/verification/java-global-settings-inventory/mac-restore-preview.png) ·
+[Language-only preview](target/verification/java-global-settings-inventory/mac-language-only-preview.png) ·
+[Restart and cancellation receipt](target/verification/java-global-settings-inventory/mac-desktop-result.json)
+
+## December 6 native snippet dialog font scale and review
+
+The Apple Silicon desktop imported a synthetic AES-256 Java v2.26.0
+settings archive through the backup review and restarted. Its six
+dialog bounds had a shared 125 percent stamp. At the destination's
+100 percent setting, all six windows used their normal client size
+at the archived position. After saving 125 percent in Appearance and
+restarting, all six used the matching archived client size. The
+detached Editor opened from the saved tab's **Move to new window**
+command.
+[Pinned Java geometry behavior](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/DialogGeometrySupport.java#L76-L132) ·
+[Import review](target/verification/snippet-dialog-font-scale/java-restore-review.png) ·
+[Appearance settings](target/verification/snippet-dialog-font-scale/font-settings-125.png)
+
+| Window | Native position | Client at 100% | Client at 125% |
+| --- | --- | --- | --- |
+| Snippet Manager | 1790, 270 | 1280 × 820 | 1120 × 730 |
+| Detached Snippet Editor | 1930, 310 | 1280 × 820 | 1050 × 690 |
+| Alternative Snippet Solutions | 1910, 360 | 940 × 680 | 870 × 640 |
+| Improve Snippet | 2260, 470 | 690 × 490 | 760 × 555 |
+| Migrate Snippet Language | 2150, 440 | 690 × 470 | 800 × 540 |
+| Snippet AI Review | 1830, 295 | 1040 × 700 | 970 × 660 |
+
+Moving the Manager to (1863, 322) saved a native placement that took
+precedence after the next restart. The detached Editor still opened
+at its own archived bounds. The measurement record contains the
+AppKit frames, including the 32-pixel title bars.
+[Measurements and restart receipt](target/verification/snippet-dialog-font-scale/verified.json) ·
+[Manager after restart](target/verification/snippet-dialog-font-scale/manager-native-after-restart.png) ·
+[Editor after restart](target/verification/snippet-dialog-font-scale/editor-native-after-restart.png)
+
+An approved request to the deterministic loopback provider moved from
+Improve Snippet to a separate diff. Escape returned to the originating
+editor. The alternatives flow opened its selected proposal for review
+and returned to the same candidate with **Other alternatives**. The
+migration applied the archived Python default to a Bash snippet containing
+an embedded Python line. Approving the diff updated the draft. Escape
+returned focus to the editor, and Command-S saved the migration. The
+saved snippet reopened after restart. A subsequent edit with an
+improvement diff open closed the stale diff and required fresh review.
+Fedora and Windows ARM64 and compact design verification remain open.
+[Improvement request](target/verification/snippet-dialog-font-scale/improve-request-100.png) ·
+[Alternative review](target/verification/snippet-dialog-font-scale/diff-125.png) ·
+[Migration review](target/verification/snippet-dialog-font-scale/migration-diff-125.png) ·
+[Stale proposal result](target/verification/snippet-dialog-font-scale/stale-proposal-after-edit.png) ·
+[Provider events](target/verification/snippet-dialog-font-scale/provider-events.jsonl)
+
+## December 6 Java toolbar Security shortcut and destination review
+
+Java's Security section generates `toolbar.settings.security` for the
+toolbar catalogue. Rust now restores that action in its original slot
+with the Security icon and opens the native Security page. The loader
+uses the same action mapping for older saved unavailable actions. Known
+actions become usable in place, and unsupported actions retain their
+original IDs. The Apple Silicon toolbar filter passed all 28 tests,
+including encrypted Java restore, existing layouts and dispatch to the
+native Security settings page.
+[Pinned Java settings action ID](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/SettingsSection.java#L5-L15) ·
+[Toolbar results](target/verification/java-toolbar-desktop/mac-toolbar-tests.log)
+
+The Apple Silicon desktop imported a synthetic AES-256 Java toolbar
+archive into a populated profile. A unique existing connection, its
+exact group and a newly imported connection bound on restart. The
+missing connection and the group with an extra native member appeared
+disabled. The Security shortcut opened its intended page both after
+import and from a fixture using its older unavailable action record.
+Opening the older layout preserved its saved bytes.
+[Imported toolbar](target/verification/java-toolbar-desktop/imported-toolbar.png) ·
+[Security after import](target/verification/java-toolbar-desktop/restored-security-page.png) ·
+[Security from the older layout](target/verification/java-toolbar-desktop/legacy-security-page.png)
+
+The toolbar editor showed the two same-name candidates with their
+individual group paths and IDs. Cancel preserved the imported layout.
+Finish bound the selected profile and the differently named group in
+the original slots while retaining the separator and other entries.
+After restart, clicking the recovered buttons started exactly the
+selected local profile and the two direct group members. The other
+same-name profile and the nested group member did not start. Repeating
+the archive restore preserved the saved toolbar byte for byte. Repeat
+the desktop cases on Fedora and Windows ARM64 and cover reviewed SSH
+and serial destinations.
+[Profile choices](target/verification/java-toolbar-desktop/same-name-destinations.png) ·
+[Group choices](target/verification/java-toolbar-desktop/group-destinations.png) ·
+[Native launches](target/verification/java-toolbar-desktop/native-launches.png) ·
+[Restore and launch receipt](target/verification/java-toolbar-desktop/verified.json)
+
+## December 6 native Java Memory restore and live serial scope
+
+The Apple Silicon desktop reviewed a synthetic AES-256 Java v2.26.0
+archive in a populated Rust profile. The preview reported two
+files omitted because their legacy filename stems collided. Two
+native serial profiles shared a name. The picker showed both device
+paths and IDs. Cancel left the profile with no queued restore and no
+new scoped document.
+[Java backup reference](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/core/BackupManager.java) ·
+[Collision notice](target/verification/java-memory-desktop/java-memory-restore-review.png) ·
+[Serial picks](target/verification/java-memory-desktop/serial-destinations.png)
+
+A new review assigned the serial scope to existing profile 2 and
+the exact legacy archive marker to existing local profile 3. The first
+startup rejected the seeded global Memory file because the test
+fixture had left it readable by other users. Correcting the fixture's
+permissions and reopening applied the pending restore. The selected
+serial profile received its document and history. Both exact archive
+markers followed their selected IDs, and the existing global and
+other serial profile's notes were retained. The colliding document
+and history were absent. A repeated restore preserved the locally
+edited serial note, history and archive byte for byte.
+[Reviewed destinations](target/verification/java-memory-desktop/reviewed-destinations.png) ·
+[Private file refusal](target/verification/java-memory-desktop/private-file-rejection.png) ·
+[Restored files](target/verification/java-memory-desktop/restored-memory.json) ·
+[Restore and replay receipt](target/verification/java-memory-desktop/verified.json)
+
+The saved serial profile connected to its owned macOS PTY at 9,600 baud.
+The terminal showed the peer's marker and returned the exact reply bytes
+including the carriage return. The unselected PTY received no bytes.
+**Ask About Selection** then opened the live terminal text for review.
+The first approved request carried the selected serial scope, the
+global Memory and the selected terminal text. The deterministic
+loopback recipient recorded no note from the other serial profile or
+the archive's omitted fields. A fresh request with **Include saved AI
+memory** cleared carried the selected terminal text alone. The fixture
+received each request only after the send approval.
+[Serial terminal](target/verification/java-memory-desktop/serial-connected.png) ·
+[Request with Memory](target/verification/java-memory-desktop/serial-memory-request-review.png) ·
+[Request with Memory cleared](target/verification/java-memory-desktop/serial-without-memory-review.png) ·
+[Loopback payload checks](target/verification/java-memory-desktop/provider-events.jsonl)
+
+Fedora ARM64 repeated the native restore and live serial scope checks
+with a private PTY. The Windows ARM64 live check awaits a registered
+COM port. Physical serial acceptance remains deferred.
+
+## December 6 native Java Memory restore and live serial scope on Fedora ARM64
+
+The native GNOME Wayland desktop reviewed a synthetic Java AES-256 ZIP
+against a populated private Rust profile. The preview reported two
+omitted files with colliding Java filename stems. The Memory destination
+picker showed both same-name serial profiles with their device paths
+and IDs. Cancel preserved the profile bytes. A new review assigned the
+serial note and history to profile 2 and the exact local archive marker
+to profile 3. After restart the existing global and unselected serial
+notes were intact. The saved archive held both reviewed IDs and excluded
+the colliding document and history.
+[Fedora restore review](target/verification/java-memory-native-followup/fedora-serial-memory/java-memory-first-review-import-review.png) ·
+[Fedora serial destination picker](target/verification/java-memory-native-followup/fedora-serial-memory/memory-cancel-serial-options.png) ·
+[Fedora reviewed destinations](target/verification/java-memory-native-followup/fedora-serial-memory/java-memory-adopt-destinations-saved.png)
+
+The selected saved connection opened its own Fedora PTY at 9,600 baud.
+The live terminal displayed the peer marker and returned the exact reply
+bytes including the carriage return. The unselected PTY received no
+bytes. **Ask About Selection** took the selected live text into two
+individually reviewed requests. The first request included the selected
+serial and global Memory. The second request had **Include saved AI
+memory** cleared and carried the selected text alone. The local fixture
+received each request after its separate send approval. Neither
+included the other serial scope, the history, archive entries or the
+omitted source notes. Repeating the Java import after a local edit
+preserved the profile, document, history and archive byte for byte
+through restart.
+[Connected serial pane](target/verification/java-memory-native-followup/fedora-serial-memory/serial-pty-ready.png) ·
+[Reviewed request with Memory](target/verification/java-memory-native-followup/fedora-serial-memory/serial-request-with-memory-preview.png) ·
+[Reviewed request without Memory](target/verification/java-memory-native-followup/fedora-serial-memory/serial-request-without-memory-preview.png) ·
+[Fedora verification](target/verification/java-memory-native-followup/verified.json)
+
+Fedora ARM64 passed 11 focused tests covering Java Memory migration,
+scope resolution, and serial operation through a PTY. Windows ARM64
+passed nine focused migration and scope tests. The Windows desktop
+reported zero registered COM ports, so its live serial scope check
+remains open. The Fedora desktop used the same native development build
+as the GGUF follow-up with temporary screenshot instrumentation.
+Repeat the Fedora workflow on the signed release candidate.
+[Fedora native tests](target/verification/java-memory-native-followup/fedora-memory-tests.log) ·
+[Windows native tests](target/verification/java-memory-native-followup/windows-memory-tests.log) ·
+[Windows serial enumeration](target/verification/java-memory-native-followup/windows-serial-ports.json)
+
+## December 6 native Java OS symbol adoption and image recovery
+
+The Apple Silicon desktop opened a disposable Java AES-256 ZIP and
+reported two pending custom assignments, two symbol definitions and
+three connection profiles. The original orange Rust symbol kept its
+image even though its ID matched the Java router symbol. The Debian
+symbol transferred directly. The assignment with an unsupported
+image path showed its Java ID, and selecting **No symbol** dismissed it.
+The unreferenced Java definition was available for independent review.
+[Java symbol metadata](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/model/CustomOsBadge.java) ·
+[Backup review](target/verification/java-os-badge-desktop/encrypted-import-review.png) ·
+[Pending definitions](target/verification/java-os-badge-desktop/pending-definitions.png)
+
+**Choose image…** opened an empty local path field. Entering the absent
+original image path produced a file error and left the catalog
+unchanged. Choosing the supplied blue PNG opened the name confirmation
+and saved the symbol under a fresh native ID with its Java provenance.
+An explicit choice in Connection Manager saved the assignment.
+Reimporting the same archive and restarting kept the catalog and
+connection documents byte for byte.
+[Missing local image](target/verification/java-os-badge-desktop/missing-source-rejected.png) ·
+[Saved assignment](target/verification/java-os-badge-desktop/router-saved-assignment.png)
+
+After removal of the adopted test PNG and restart, the symbol manager
+showed **Image unavailable** and offered **Restore image…** for that
+entry. Cancel left the image absent. Choosing the supplied green PNG
+restored the symbol under its existing ID and refreshed the existing
+connection immediately. The name, Java provenance, catalog and
+connection document were identical after a further restart. Ten
+targeted tests also passed, including recovery of a corrupt PNG and
+refusing replacement of a valid image.
+[Restore image action](target/verification/java-os-badge-desktop/restore-image-action.png) ·
+[Restored assignment after restart](target/verification/java-os-badge-desktop/assignment-after-restart.png) ·
+[Verification record](target/verification/java-os-badge-desktop/verified.json) ·
+[Symbol tests](target/verification/java-os-badge-desktop/mac-os-badge-tests.log) ·
+[Java definition tests](target/verification/java-os-badge-desktop/mac-java-os-symbol-tests.log)
+
+## December 6 native Java OS symbols on Fedora and Windows ARM64
+
+Both desktops reviewed the same Java AES-256 ZIP with three connections,
+two symbol definitions and two assignments requiring a local decision.
+The built-in Debian symbol applied immediately. The existing orange
+symbol retained its ID and original image despite the Java ID collision.
+The unsupported path stayed pending until the operator chose **No
+symbol**. The unreferenced Java definition was visible in the symbol
+manager. Trying to adopt the absent image raised a file error and
+preserved the saved files byte for byte.
+[Fedora import review](target/verification/java-os-badge-native-arm64/x11-recovery/initial-import-review.png) ·
+[Windows import review](target/verification/java-os-badge-native-arm64/windows-acl/initial-import-review.png) ·
+[Windows pending symbols](target/verification/java-os-badge-native-arm64/windows-symbols/pending-definitions.png)
+
+Choosing a supplied blue PNG and confirming its name created a fresh
+native ID with the complete Java provenance. An explicit Connection
+Manager selection saved the assignment. Reimporting the original ZIP
+and restarting preserved the catalog, definitions, connections and
+both stored images byte for byte.
+[Fedora saved assignment](target/verification/java-os-badge-native-arm64/x11-recovery/blue-symbol-in-connection.png) ·
+[Windows saved assignment](target/verification/java-os-badge-native-arm64/windows-symbols/blue-symbol-in-connection.png)
+
+After removal of the adopted PNG and another restart, both desktops
+offered **Restore image…** for the existing catalog entry. Cancel kept
+the file absent. Choosing the supplied green PNG refreshed the saved
+connection and retained the native ID, provenance and connection
+document. A further restart displayed the same green symbol. Fedora
+used a private X11 session. Windows used its interactive ARM64 desktop
+at 125 percent display scaling with a private catalog ACL.
+[Fedora unavailable image](target/verification/java-os-badge-native-arm64/x11-repair/image-unavailable.png) ·
+[Fedora restored image after restart](target/verification/java-os-badge-native-arm64/x11-repair/green-symbol-after-restart.png) ·
+[Windows restored image after restart](target/verification/java-os-badge-native-arm64/windows-symbols/green-symbol-after-restart.png) ·
+[Verification record](target/verification/java-os-badge-native-arm64/verified.json)
+
+## December 7 native Wayland Java OS symbol recovery
+
+The Fedora ARM64 GNOME Wayland desktop used the normal Import Backup and
+Connection Manager controls with a private Java-compatible AES-256 ZIP.
+The existing orange symbol kept its image and ID after a Java ID
+collision. An unsupported reference was dismissed. A missing image was
+rejected without changing the saved files. Choosing a local blue image
+created a fresh native ID with the Java provenance. An explicit selection
+saved it on the connection. Reimport and restart preserved the complete
+saved state byte for byte.
+
+With the test app stopped, removing the adopted PNG left its catalog
+entry and connection assignment intact. A restarted app offered image
+recovery. Cancel kept the file absent. Choosing the green replacement
+updated the PNG under the same ID and refreshed the existing connection.
+The next restart showed the same image and preserved the catalog,
+unrelated image and connection files. The repair resumed from a
+hash-verified private snapshot after the driver missed the unavailable
+label in the screenshot.
+[Missing image](target/verification/java-os-symbol-wayland/wayland-1796624494/image-unavailable.png) ·
+[Recovered image after restart](target/verification/java-os-symbol-wayland/wayland-1796624494/green-symbol-after-restart.png) ·
+[Recovery receipt](target/verification/java-os-symbol-wayland/wayland-1796624494/verified.json)
+
+## December 7 sparse Java window preferences on native Wayland
+
+The native Fedora ARM64 GNOME Wayland application imported a synthetic
+Java-compatible settings-only AES-256 ZIP through Import Backup. The
+fresh profile adopted Primer Light, animations, a 131% manual UI font
+scale, a left Journal panel with a 511-pixel width and disabled terminal
+effects.
+
+In the populated profile, the missing automatic-scale flag, panel
+placement and terminal-effects master switch were filled. The local
+Primer Dark design, disabled animations, 115% manual scale, 410-pixel
+panel width and disabled Digital Rain choice remained in place. Both
+profiles kept their native startup geometry, tool-window preference
+and shell-integration setting. Appearance showed the expected design
+and scale. Reapplying the ZIP through a second restart preserved each
+profile's settings file byte for byte.
+[Fresh Appearance](target/verification/java-os-symbol-wayland/wayland-1796624576/fresh-appearance.png) ·
+[Populated Appearance](target/verification/java-os-symbol-wayland/wayland-1796624576/populated-appearance.png) ·
+[Combined verification](target/verification/java-os-symbol-wayland/verified.json)
+
+## December 6 native Java favorite and folder color review
+
+The Apple Silicon desktop restored an AES-256 Java fixture into a
+private profile with an existing favorite and two colored folders.
+The Favorites scope showed the existing favorite alongside the newly
+inserted SSH, local shell and serial favorites. The existing SSH,
+shell and serial profiles offered an explicit decision after an exact
+match. The inspector accepted one match of each type and dismissed a
+second SSH match. The existing VT100 profile kept its settings when
+the archive proposed VT220. Duplicate Java IDs and the unknown ID
+produced no favorite assignments. The user could remove an
+automatically imported favorite through the regular inspector action.
+[Java settings schema](https://raw.githubusercontent.com/chardonnay/korTTY/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/model/GlobalSettings.java) ·
+[Automatically imported favorites](target/verification/java-presentation-desktop/automatic-favorites.png) ·
+[Exact SSH review](target/verification/java-presentation-desktop/exact-ssh-favorite-review.png) ·
+[Exact shell review](target/verification/java-presentation-desktop/exact-shell-favorite-review.png) ·
+[Exact serial review](target/verification/java-presentation-desktop/exact-serial-favorite-review.png)
+
+The newly created `Work/Imported` folder received its exact color,
+and `Work` kept its previous color. Two different colors for the
+normalized `Work/Conflict` path remained available for review. A
+settings-only AES-256 backup also added its unmatched color as a
+suggestion. Both unmatched paths remained absent from the folder
+tree. In **Folder Tab Color**, choosing `Old/Operations` previewed
+the imported color for `Renamed`. **Cancel** preserved the connection
+document byte for byte. **OK** assigned the color to the selected
+folder. Choosing one of the two conflicting colors applied that value
+to `Work/Conflict` and left the other available.
+[Settings-only review](target/verification/java-presentation-desktop/settings-only-review.png) ·
+[Imported color suggestions](target/verification/java-presentation-desktop/folder-conflicts-and-orphan-suggestions.png) ·
+[Renamed folder's saved color](target/verification/java-presentation-desktop/renamed-folder-color-adopted.png) ·
+[Conflict resolution](target/verification/java-presentation-desktop/conflict-color-adopted.png)
+
+Both archives were imported again and the application restarted
+after each merge. The connection document matched the reviewed copy
+byte for byte. The displayed Favorites scope and color suggestions
+confirmed that accepted, dismissed and manually removed favorites
+and reviewed colors survived replay. Both focused Rust restore tests
+passed on Apple Silicon.
+[Favorites after replay](target/verification/java-presentation-desktop/replayed-favorites.png) ·
+[Color suggestions after replay](target/verification/java-presentation-desktop/replayed-color-suggestions.png) ·
+[Verification record](target/verification/java-presentation-desktop/verified.json) ·
+[Library restore test](target/verification/java-presentation-desktop/mac-library-tests.log) ·
+[Settings-only restore test](target/verification/java-presentation-desktop/mac-settings-only-tests.log)
+
+## December 7 Java favorites and folder colors on Fedora and Windows ARM64
+
+Native development builds used the regular Import Backup and Connection
+Manager controls on Fedora X11, native GNOME Wayland and Windows at
+125% display scaling. Each private profile first received six profiles
+and two folder colors. The second synthetic Java AES-256 ZIP added new
+SSH, shell and serial favorites and presented decisions for four exact
+saved matches. The three accepted matches, the dismissed SSH match and
+a manually removed imported favorite persisted. The existing VT100
+profile survived an imported VT220 suggestion, and the duplicate and
+unknown Java identifiers produced no favorite.
+
+An exact color applied to the newly imported folder and the saved Work
+color remained in place. The settings-only ZIP offered a missing path as
+a suggestion. Cancel preserved the reviewed connection file byte for
+byte. Confirmation assigned the unmatched color to Renamed and applied
+the selected color to Work/Conflict. The other conflicting color stayed
+available for review. Checks resumed from hash-matched snapshots of the
+private profiles after test-driver input and OCR errors.
+
+Reapplying the migration and settings-only ZIPs through the normal
+restart workflow preserved the final connection document byte for byte
+on all three desktops. The final document also had the same SHA-256 on
+all three. The signed-candidate replay is still open.
+[Combined verification](target/verification/java-presentation-native-arm64/verified.json)
+
+## December 6 TypeScript mapped key templates and editor focus
+
+The local TypeScript completion resolves repeated interpolations of a
+finite mapped key. It supports `Uppercase`, `Lowercase`, `Capitalize`
+and `Uncapitalize` directly and inside templates. Nested transformations
+apply from the innermost expression outward. String and number
+intersections distinguish numeric property keys from quoted strings
+containing digits.
+The remapped names preserve value types through lookup, destructuring
+and `keyof`. When several source keys produce the same name, the picker
+offers the members shared by their values.
+[Mapped types](https://www.typescriptlang.org/docs/handbook/2/mapped-types.html#key-remapping-via-as) ·
+[Compiler implementation](https://github.com/microsoft/typescript-go/blob/main/internal/checker/checker.go#L28049) ·
+[TypeScript 7.0.2 reference results](target/verification/typescript-mapped-key-templates/typescript-reference.log)
+
+The first native run showed that inserting the completion row rebuilt
+the editor widget and dropped its focus. A second check exposed the same
+problem when the debounced history row appeared. The editor now keeps
+its widget state through both layout changes. The final Apple Silicon
+desktop closed a suggestion with Escape, reopened it with Cmd+I and
+accepted the generated key with Enter. While the nested suggestion was
+open, the first history slider became visible and Tab inserted
+`description` without another click. Save and restart preserved
+`settings.getDetails_details.description`. A 720 × 561 native window
+also passed reopening, dismissal and acceptance with the keyboard.
+The Rust Snippet Window suite passed all 143 tests on Apple Silicon,
+including all 25 focused TypeScript completion cases. Fedora ARM64 and
+Windows ARM64 desktop verification remains open.
+[Escape before the focus correction](target/verification/typescript-mapped-key-templates/escape-before-focus-fix.png) ·
+[Generated key](target/verification/typescript-mapped-key-templates/generated-key-suggestion.png) ·
+[History and focused completion](target/verification/typescript-mapped-key-templates/history-appeared-with-completion-focused.png) ·
+[Saved expression after restart](target/verification/typescript-mapped-key-templates/completed-expression-after-restart.png) ·
+[Compact acceptance](target/verification/typescript-mapped-key-templates/compact-completion-applied.png) ·
+[Focused TypeScript tests](target/verification/typescript-mapped-key-templates/mac-completion-tests.log) ·
+[Snippet Window tests](target/verification/typescript-mapped-key-templates/mac-snippet-window-tests.log) ·
+[Verification record](target/verification/typescript-mapped-key-templates/verified.json)
+
+## December 6 TypeScript escaped literal keys
+
+The local resolver cooks quoted strings and no-substitution templates
+when they serve as property names, bracket keys or finite literal types.
+It uses the same values for public class members, object destructuring,
+rest exclusion, constant aliases and mapped property names. Hexadecimal
+and Unicode escapes, surrogate pairs, control escapes and line
+continuations follow the lexical grammar. An escaped interpolation
+marker in a mapped-key template contributes literal text to the name.
+The checked TypeScript 7.0.2 fixture covers 19 property expressions and
+three expected errors.
+[ECMAScript string and template grammar](https://tc39.es/ecma262/multipage/ecmascript-language-lexical-grammar.html#sec-literals-string-literals) ·
+[TypeScript compiler results](target/verification/typescript-escaped-keys/typescript-reference.log)
+
+The Apple Silicon Snippet Manager offered `description` when a declared
+key used a Unicode escape and its constant alias used a hexadecimal
+escape. Escape, reopen and Enter worked in the editor. A second snippet
+matched a surrogate pair in a declaration to its code-point spelling
+in a bracket access, through a mapped template with a literal interpolation
+marker. Tab accepted `tentacles`. Save and restart preserved both
+completions and the original escape spellings. The Apple Silicon
+Snippet Window suite passed all 145 tests, including the 26-expression
+completion regression and the lexical checks for control escapes and
+line endings. Fedora ARM64 and Windows ARM64 desktop verification
+remains open. The
+[identifier escape follow-up](#december-6-typescript-identifier-escapes)
+covers unquoted names. The
+[UTF-16 key follow-up](#december-6-typescript-utf-16-property-keys)
+covers individual surrogate code units.
+[Alias completion](target/verification/typescript-escaped-keys/escaped-alias-suggestion.png) ·
+[Alias after restart](target/verification/typescript-escaped-keys/escaped-source-after-restart.png) ·
+[Template completion](target/verification/typescript-escaped-keys/escaped-template-suggestion.png) ·
+[Template after restart](target/verification/typescript-escaped-keys/escaped-template-after-restart.png) ·
+[Snippet Window tests](target/verification/typescript-escaped-keys/mac-snippet-window-tests.log) ·
+[Verification record](target/verification/typescript-escaped-keys/verified.json)
+
+## December 6 TypeScript identifier escapes
+
+The local resolver uses the decoded spelling of ECMAScript identifiers
+in declarations, nested property access, destructuring, local constant
+aliases, generic type arguments and class inheritance. It retains the
+raw spelling when interpreting grammatical keywords. Escaped property
+names can use reserved words such as `default`. Identifier start and
+continuation characters use the Unicode rules, including supplementary
+code points and join controls. Canonically equivalent spellings with
+different code-point sequences remain separate names.
+[ECMAScript identifier rules](https://tc39.es/ecma262/multipage/ecmascript-language-lexical-grammar.html#sec-identifier-names) ·
+[TypeScript 7.0.2 reference results](target/verification/typescript-identifier-keys/typescript-reference.log)
+
+The Apple Silicon Snippet Manager offered `access` for `\u0061c`.
+Escape closed the list and Enter applied the reopened suggestion.
+The editor refiltered after typing in the middle of
+`\u0061ce` and replaced the whole identifier on acceptance, including
+the suffix after the caret. For optional access through
+`row?.\u0061ccess`, Tab accepted `description` and preserved the
+existing escaped property. Save and restart retained both results and
+the original spelling outside the replaced tokens.
+The Snippet Window suite passed all 146 tests on Apple Silicon. The
+focused regression exercises 30 identifier expressions and refiltering
+inside a token. The reference compiler accepted 20 property expressions
+and confirmed three expected errors. Fedora ARM64 and Windows ARM64
+desktop acceptance remains open.
+[Escaped prefix](target/verification/typescript-identifier-keys/identifier-prefix-suggestion.png) ·
+[Refilter with a suffix](target/verification/typescript-identifier-keys/identifier-prefix-refiltered.png) ·
+[Optional property after restart](target/verification/typescript-identifier-keys/identifier-completions-after-restart.png) ·
+[Snippet Window tests](target/verification/typescript-identifier-keys/mac-snippet-window-tests.log) ·
+[Verification record](target/verification/typescript-identifier-keys/verified.json)
+
+## December 6 TypeScript UTF-16 property keys
+
+The local resolver preserves isolated UTF-16 surrogate units in
+quoted keys. The high unit, low unit, replacement character and
+paired character remain distinct names. Exact key values carry through
+constant aliases, bracket access, structural destructuring and rest,
+`Pick`, `Record`, public class members and mapped types. Case
+transformations preserve isolated units and transform the surrounding
+text. Mapped templates concatenate the UTF-16 units before resolving
+the name, so a pair formed across adjacent fragments also matches
+the corresponding code-point spelling.
+[ECMAScript String type](https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-string-type) ·
+[TypeScript 7.0.2 reference results](target/verification/typescript-utf16-keys/typescript-reference.log)
+
+The Apple Silicon Snippet Manager offered `high` for an isolated
+surrogate accessed through a constant. Escape dismissed the suggestion
+and Enter accepted it after reopening. A second snippet combined a
+template prefix and a literal-key interpolation into a surrogate pair.
+Lookup using the equivalent code-point escape offered `exact`, and Tab
+accepted it. Save and restart preserved both completions and all escape
+spellings.
+All 147 Snippet Window tests passed on Apple Silicon. The focused
+regression exercises 26 property expressions. TypeScript 7.0.2
+accepted 21 property expressions and confirmed three expected errors.
+Fedora ARM64 and Windows ARM64 desktop acceptance remains open.
+[Isolated unit completion](target/verification/typescript-utf16-keys/isolated-unit-suggestion.png) ·
+[Pair assembled in a template](target/verification/typescript-utf16-keys/joined-unit-suggestion.png) ·
+[Saved result after restart](target/verification/typescript-utf16-keys/utf16-keys-after-restart.png) ·
+[Snippet Window tests](target/verification/typescript-utf16-keys/mac-snippet-window-tests.log) ·
+[Verification record](target/verification/typescript-utf16-keys/verified.json)
+
+## December 6 native Java OpenPGP recipient reattachment
+
+The Apple Silicon Import Backup window reviewed a synthetic Java-format
+AES-256 backup containing `gpg-keys.xml`. It reported two pending
+recipients, two invalid references and one duplicate. The v4 record used
+a corroborating long key ID and a lowercase, grouped fingerprint. The
+v6 record used a full fingerprint in the key ID field. The first restart
+created two inactive references. The stored Java path pointed to an
+existing public certificate and remained outside the restored catalogue.
+[Java key registry](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/core/GPGKeyManager.java#L160) ·
+[Java backup manifest](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/core/BackupManager.java#L65) ·
+[Import review](target/verification/java-openpgp-desktop/import-preview.png)
+
+The native recipient window rejected a different public certificate for
+the v4 reference. Inspecting the matching file left the independent
+fingerprint field empty. A save attempt with the long key ID left the
+catalogue byte-identical. Entering the complete fingerprint enrolled the
+v4 recipient. The Snippet Manager offered that recipient for export and
+excluded the pending v6 reference. The v4 key decrypted the original
+Bash snippet and the v6 key could not decrypt it. Applying the same Java
+backup again preserved the mixed catalogue byte for byte.
+[Certificate mismatch](target/verification/java-openpgp-desktop/mismatched-certificate.png) ·
+[Independent confirmation](target/verification/java-openpgp-desktop/independent-confirmation-empty.png) ·
+[Saved recipient chooser](target/verification/java-openpgp-desktop/export-picker-excludes-pending.png) ·
+[v4 decryption](target/verification/java-openpgp-desktop/v4-export.log) ·
+[Mixed catalogue replay](target/verification/java-openpgp-desktop/replayed-partial.json)
+
+The original v6 fingerprint overlapped the adjacent actions. The
+recipient window now wraps fingerprints within the available width.
+The corrected desktop build showed every digit of the v6 fingerprint
+in the pending list at 730 and 510 points and in the certificate
+confirmation at 510 points. Entering the complete fingerprint in
+lowercase groups enrolled the v6 certificate. A second replay and
+restart preserved the two verified records, including the exact
+certificates and their catalogue revisions. The corrected build then
+exported the same snippet separately to each verified recipient. Each
+selected key decrypted the exact snippet. The other key failed to
+decrypt the archive.
+The corrected OpenPGP suite passed 34 tests on Apple Silicon. Two
+interop tests require a separate GnuPG installation and were skipped.
+The [Fedora X11 and Windows ARM64 follow-up](#december-6-native-java-openpgp-reattachment-on-fedora-and-windows-arm64)
+verified reattachment, replay and the encrypted exports on both platforms.
+[Pending list before the fix](target/verification/java-openpgp-desktop/before-fix-minimum-width.png) ·
+[Corrected pending list](target/verification/java-openpgp-desktop/minimum-width-v6-row-fixed.png) ·
+[Certificate confirmation](target/verification/java-openpgp-desktop/minimum-width-v6-confirmation.png) ·
+[Verified recipients after replay](target/verification/java-openpgp-desktop/confirmed-after-replay.png) ·
+[Catalogue replay](target/verification/java-openpgp-desktop/replayed.json) ·
+[v4 decryption after replay](target/verification/java-openpgp-desktop/v4-fixed-export.log) ·
+[v6 decryption](target/verification/java-openpgp-desktop/v6-export.log) ·
+[OpenPGP tests](target/verification/java-openpgp-desktop/mac-fixed-openpgp-tests.log) ·
+[Verification record](target/verification/java-openpgp-desktop/verified.json)
+
+## December 6 native application update prompts on Apple Silicon
+
+A private native profile made no background requests with automatic
+updates off or while an unsaved Settings draft enabled them. The
+explicit About action read the managed loopback feed with automatic
+updates off.
+About refused an offer with no SHA-256 and one with an unapproved
+archive origin. The review for the valid fixture showed the exact
+ARM64 archive name, size, digest and source.
+[Update opt-in draft](target/verification/application-update-desktop/background-opt-in-draft.png) ·
+[Missing digest](target/verification/application-update-desktop/manual-missing-digest.png) ·
+[Unapproved origin](target/verification/application-update-desktop/manual-unapproved-origin.png) ·
+[Native archive review](target/verification/application-update-desktop/manual-archive-offer.png)
+
+Remind me tomorrow stored the selected version and the next local
+date. Saving a 30-day cadence enabled the worker and the reminder
+suppressed the first pending notice. Skip this version cleared the
+reminder and survived restart. Manual review still offered the skipped
+version. A forced due check respected that skip and a newer version
+appeared in the main window notice and prefilled the About review. A
+second successful check on the same local day kept the original notice
+timestamp. An explicit reminder reopened the notice before the next
+30-day check. The fixture adjusted timestamps in the closed private
+profile to reach due checks and left the system clock unchanged.
+[Saved reminder](target/verification/application-update-desktop/manual-remind-confirmed.png) ·
+[Saved skip](target/verification/application-update-desktop/manual-skip-confirmed.png) ·
+[New version notice](target/verification/application-update-desktop/new-version-background-notice.png) ·
+[Same-day suppression record](target/verification/application-update-desktop/same-day.json) ·
+[Due reminder record](target/verification/application-update-desktop/reminder-due.json)
+
+Managed denial blocked the manual check and a due background check,
+preserving the private cadence bytes. Saving Settings with automatic
+updates off again stopped requests. On December 6 the default
+GitHub channel returned no stable Rust release, and About displayed
+that result on the native desktop.
+[Managed denial](target/verification/application-update-desktop/managed-policy-denial.png) ·
+[Live default-channel result](target/verification/application-update-desktop/public-channel-no-release.png) ·
+[Public Rust releases](https://github.com/chardonnay/korTTY_rust/releases)
+
+The original About window refused the download after the installed
+feed changed and continued to show the old archive and its actions.
+The first correction invalidated the reviewed offer when the worker
+rejected its authority. About then displayed the reason and offered
+a fresh check. The next check reached the newly installed feed. A
+checksum mismatch left the directory empty and kept a current offer
+available for retry. A separate verified HTTPS fixture saved the
+exact 296-byte ZIP and recorded its version after publication.
+[Original stale review](target/verification/application-update-desktop/stale-offer-refused.png) ·
+[Expired review cleared](target/verification/application-update-desktop/fixed-stale-offer-cleared.png) ·
+[Review from the replacement feed](target/verification/application-update-desktop/fixed-reviewed-replacement-feed.png) ·
+[Checksum failure](target/verification/application-update-desktop/fixed-checksum-failure-retains-review.png) ·
+[Download receipt](target/verification/application-update-desktop/fixed-verified-download.json) ·
+[HTTPS test service](https://httpbingo.org/)
+
+The final build additionally discarded the matching cached background
+offer and its existing main-window notice. Reopening About with the
+replacement feed and then with the original feed restored left the
+expired offer absent. A fresh explicit check reached the replacement
+feed and presented a new review. The cached offer expiry left the
+private cadence bytes and the download directory unchanged. Queued
+notices recheck the saved permission and installed feed before display.
+The final build also downloaded and published a second verified HTTPS
+fixture and recorded its version.
+All 16 focused application update tests and five About tests passed
+on the final Apple Silicon build. The new cases cover removal of the
+matching cached offer and a queued notice after permission changes.
+[Cached background offer](target/verification/application-update-desktop/final-original-background-offer.png) ·
+[Offer and notice cleared](target/verification/application-update-desktop/final-stale-clears-offer-and-notice.png) ·
+[Reopened after restoring the old feed](target/verification/application-update-desktop/final-reopen-with-original-feed.png) ·
+[Fresh review](target/verification/application-update-desktop/final-rechecked-after-expiration.png) ·
+[Final download receipt](target/verification/application-update-desktop/final-verified-download.json) ·
+[Application update tests](target/verification/application-update-desktop/mac-final-application-update-tests.log) ·
+[About tests](target/verification/application-update-desktop/mac-final-about-tests.log) ·
+[Verification record](target/verification/application-update-desktop/verified.json)
+
+## December 6 native update prompts on Fedora and Windows ARM64
+
+Fedora ARM64 on X11 with Openbox and native GNOME Wayland, and Windows
+ARM64 in an interactive session, checked private loopback feeds through
+About. An unchecked automatic-update preference made no background
+requests. Manual checks showed the missing digest and rejected the
+unapproved archive origin. The valid reviews showed the native TAR.GZ
+on Fedora and the native ZIP on Windows.
+[Fedora X11 digest check](target/verification/application-update-native/x11/manual-missing.png) ·
+[Fedora Wayland native archive](target/verification/application-update-native/wayland/background-prefilled-about.png) ·
+[Windows native archive](target/verification/application-update-native/windows/background-prefilled-about.png)
+
+Remind me tomorrow stored the version and next local date. Skip this
+version cleared that reminder and persisted through restart. The staged
+Settings update preference left the worker off, and saving its 30-day
+cadence enabled the worker. The due check suppressed the skipped
+version. A newer release appeared in the owner window and prefilled
+About after another launch.
+[Fedora X11 notice](target/verification/application-update-native/x11/new-version-notice.png) ·
+[Fedora Wayland notice](target/verification/application-update-native/wayland/new-version-notice.png) ·
+[Windows notice](target/verification/application-update-native/windows/new-version-notice.png)
+
+Changing the installed feed expired the reviewed offer, preserved the
+cadence record and left the private download folder empty. The next
+explicit check used the replacement feed. Managed denial blocked the
+review and the due background check. Private development builds
+captured the active window through the renderer. The fixture changed
+cadence values only with the private application closed and used
+controlled stops when the Quit shortcut timed out. Both guest build
+stages and the temporary desktop processes were removed.
+[Fedora Wayland replacement feed](target/verification/application-update-native/wayland/replacement-feed-review.png) ·
+[Windows stale offer](target/verification/application-update-native/windows/stale-review-cleared.png) ·
+[Native desktop receipts](target/verification/application-update-native/verified.json)
+
+The public Rust release page listed no releases and the latest-release
+endpoint returned HTTP 404. Verification of a signed candidate and an
+owner-published stable archive remains open.
+[Public Rust releases](https://github.com/chardonnay/korTTY_rust/releases) ·
+[Public endpoint receipt](target/verification/application-update-native/public-channel.json)
+
+## December 6 expired application update offers on Fedora and Windows ARM64
+
+Fedora ARM64 on private X11 with Openbox and native GNOME Wayland, and
+the interactive Windows ARM64 desktop at 125 percent display scaling,
+received a private background update offer for version 90.5.1. Opening
+About prefilled the native archive review. Replacing the installed feed
+while About was open made that review expire when Download was pressed.
+About reported the changed feed and cleared the download and reminder
+actions. The main window removed its update notice.
+[Fedora X11 expired review](target/verification/application-update-expiration-arm64/x11-replay/expired-review-cleared.png) ·
+[Fedora Wayland expired review](target/verification/application-update-expiration-arm64/wayland-replay/expired-review-cleared.png) ·
+[Windows cleared main-window notice](target/verification/application-update-expiration-arm64/windows-replay/owner-notice-cleared.png)
+
+About reopened without the old offer under both the replacement feed
+and the restored original feed. Each fixture recorded one background
+request to the original feed and one explicit request to the replacement
+feed. The explicit check displayed the native archive for version
+90.5.2. The private download folders remained empty, and the saved
+cadence retained its original bytes throughout the expiry and recheck.
+[Windows with the original feed restored](target/verification/application-update-expiration-arm64/windows-replay/original-restored-footer.png) ·
+[Fedora Wayland replacement archive](target/verification/application-update-expiration-arm64/wayland-replay/replacement-ready-archive-scroll-0.png) ·
+[Windows replacement archive](target/verification/application-update-expiration-arm64/windows-replay/replacement-ready-archive-scroll-0.png)
+
+The two native development builds verified the same 3,058-file source
+manifest and used private renderer instrumentation. Windows closed the
+private application normally. The Fedora harness stopped its private
+processes after capture and closed the Wayland test session. Both guests
+removed the private profiles and development stages. Recheck the flow
+on the signed release candidate.
+[Verification record](target/verification/application-update-expiration-arm64/verified.json)
+
+## December 6 native Java skill statistics recovery on Apple Silicon
+
+A synthetic Java-format AES-256 backup contained the tagged
+`stats/skill-usage.json` schema and a small Java skill catalogue.
+The import review reported one matching built-in, four read-only histories
+and two invalid records. The live Bash skill retained its own imported
+usage and size history. Two Java histories also named Bash remained
+independent. One used the same numeric spelling as the live Rust ID.
+A missing skill with a 128-byte source ID and a Python history with
+an ambiguous built-in declaration also stayed read-only.
+[Tagged Java backup directories](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/core/BackupManager.java#L99) ·
+[Tagged Java statistics schema](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/stats/SkillStatsData.java) ·
+[Java import review](target/verification/java-skill-history-desktop/initial-java-import-review.png) ·
+[Restored ledger](target/verification/java-skill-history-desktop/initial.json)
+
+The native report showed 63 automatic uses, 9 pinned uses and 780
+tokens in the last 30 days. All years showed 123 automatic uses,
+24 pinned uses and 2,130 tokens. The archived skill contributed its
+2009 history without becoming an editable skill. Reading the report
+with local recording off left the ledger identical. Reimporting the
+same Java archive and restarting retained every byte.
+[Daily report](target/verification/java-skill-history-desktop/initial-day-totals.png) ·
+[Yearly report](target/verification/java-skill-history-desktop/initial-all-years.png) ·
+[Editable catalogue excludes the deleted skill](target/verification/java-skill-history-desktop/deleted-history-excluded-from-editable-skills.png) ·
+[Java replay receipt](target/verification/java-skill-history-desktop/java-replay.json)
+
+Create Backup produced a Rust password-encrypted ZIP with three profile
+files. A separate fresh native profile authenticated the ZIP, reviewed
+`stats/skill-usage.json` in the file list and restored it through the
+restart flow. The resulting ledger matched the first profile byte for
+byte, including all source IDs and tokenizer-specific size snapshots.
+[Native backup outcome](target/verification/java-skill-history-desktop/native-backup-created.png) ·
+[Native backup review](target/verification/java-skill-history-desktop/native-import-review.png) ·
+[Independent profile receipt](target/verification/java-skill-history-desktop/native-restored.json)
+
+The original statistics view clipped the right axis label and the
+long source ID at minimum width. Its selected chart displayed a
+shared skill name beside totals for the whole report. The corrected
+view reserves space for the scrollbar, wraps source IDs, and shows
+the selected identity and its own totals. On the restored profile
+the 760-point window showed the full deleted ID, the 2009–2026
+axis and the separate Bash histories. The custom Bash reported
+28 automatic uses, 7 pinned uses and 472 tokens, with separate
+CL100K Base and O200K Base size histories. The numeric source
+reported 15 automatic uses, 4 pinned uses and 248 tokens. The
+deleted skill reported 41 automatic uses, 8 pinned uses and 777
+tokens in All years and zero in the last 30 days.
+
+At the minimum height the report scrolled and Close returned to
+the editable catalogue. One more Java import on the independent
+profile preserved all ledger bytes and the report reopened with
+the same totals. The Fedora and Windows follow-up verified native
+reports and cross-host restores in both directions.
+All 88 targeted skill tests passed on the corrected Apple Silicon
+build, including exact Java source identity and existing-ledger replay.
+[Original clipping](target/verification/java-skill-history-desktop/initial-minimum-width-history.png) ·
+[Corrected long history](target/verification/java-skill-history-desktop/fixed-minimum-long-history.png) ·
+[Custom Bash identity](target/verification/java-skill-history-desktop/fixed-selected-custom-history.png) ·
+[Numeric Bash identity](target/verification/java-skill-history-desktop/fixed-selected-numeric-history.png) ·
+[Separate tokenizers](target/verification/java-skill-history-desktop/fixed-custom-two-tokenizers.png) ·
+[Compact report](target/verification/java-skill-history-desktop/fixed-minimum-window-scrolled.png) ·
+[Replay of the portable restore](target/verification/java-skill-history-desktop/native-replay-after-fixed.json) ·
+[Skill tests](target/verification/java-skill-history-desktop/mac-fixed-skill-tests.log) ·
+[Verification record](target/verification/java-skill-history-desktop/verified.json)
+
+## December 6 native Java skill statistics on Fedora and Windows ARM64
+
+Fedora ARM64 under private X11 and the interactive Windows ARM64 desktop
+imported the same synthetic Java AES-256 ZIP. Both reviews found one matching built-in, four
+read-only histories and two invalid records. The private profiles
+used 760 logical pixels for AI Manager. Windows verified the 950 × 775
+client at 125% scaling.
+
+The last 30 days showed 63 automatic uses, 9 pinned uses and 780 tokens.
+All years showed 123 automatic uses, 24 pinned uses and 2,130 tokens.
+The deleted skill's full 128-byte ID wrapped within the report. The
+custom Bash row showed 28 automatic uses, 5 pinned uses and 472 tokens
+when selected, with separate CL100K Base and O200K Base charts. Reading
+the reports with recording off preserved the statistics file. Importing
+the Java ZIP again and restarting also preserved every byte.
+[Fedora all years](target/verification/java-skill-history-native-arm64/x11-producer/producer-all-years.png) ·
+[Windows all years](target/verification/java-skill-history-native-arm64/windows-producer/producer-all-years.png)
+
+Create Backup produced a password-encrypted AES-256 ZIP on each desktop.
+A fresh Fedora profile authenticated and restored the Windows ZIP, and
+a fresh Windows profile restored the Fedora ZIP. Each restored ledger
+matched its source byte for byte. Both reports retained the same daily
+and all-years totals after native restore and another Java import through
+restart. The receiver profiles retained the source recording preference.
+[Fedora restored Windows backup](target/verification/java-skill-history-native-arm64/x11-receiver/peer-native-import-review.png) ·
+[Windows restored Fedora backup](target/verification/java-skill-history-native-arm64/windows-receiver/peer-native-import-review.png)
+
+Both development builds verified the same 3,058-file source manifest and
+used temporary renderer instrumentation. The test removed the private
+builds, profiles, transfer archives and Windows desktop task. Repeat
+the scenario on the signed release candidate.
+[Verification record](target/verification/java-skill-history-native-arm64/verified.json)
+
+## December 6 native Java knowledge-store adoption on Apple Silicon
+
+The native AES-256 Java import reported two stores and two sources.
+The Java configuration carried a portable Local HNSW definition and a
+Qdrant reference. The restore created two inactive suggestions and
+omitted Java credentials, full source paths and index state. The
+Qdrant destination and collection remained inactive throughout the
+check. Creating the reviewed native Local HNSW store added no source,
+embedding model or AI role. The native settings then saved the
+explicitly selected synthetic embedding service on a numeric loopback
+endpoint.
+[Tagged Java configuration](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/rag/RagConfigurationManager.java) ·
+[Tagged Java source schema](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/rag/RagSource.java) ·
+[Java backup review](target/verification/java-knowledge-desktop/java-knowledge-review.png) ·
+[Inactive restore receipt](target/verification/java-knowledge-desktop/inactive.json) ·
+[Native embedding model review](target/verification/java-knowledge-desktop/explicit-native-embedding-model.png)
+
+The initial macOS folder picker replaced the staged Java include and
+exclude patterns and the 16,384-byte limit with the native default
+50 MiB limit. It also dropped the explicit PDF selection. The
+corrected picker uses the pending source review for the selected
+adopted store once. The same folder produced three ready files and
+five skipped entries. The approved files were `main.md`,
+`nested/section.md` and `review.pdf`. The review applied the include
+and exclude patterns, the size limit and the root's `.gitignore`.
+PDF inclusion was enabled separately and synchronization stayed
+manual. Saving the reviewed manifest produced zero embedding requests.
+[Original native picker](target/verification/java-knowledge-desktop/original-native-picker-reset-options.png) ·
+[Corrected folder review](target/verification/java-knowledge-desktop/fixed-native-folder-review.png) ·
+[Approved manifest receipt](target/verification/java-knowledge-desktop/approved.json)
+
+The user-facing consent control enabled the native rebuild. The local
+service received one batch with excerpts from the three approved
+files. The native HNSW search ranked `review.pdf` first and displayed
+a citation for page 1. Importing the same Java ZIP again and restarting
+preserved the native configuration and HNSW snapshot byte for byte.
+The search sent a second query only after renewed consent and returned
+the same PDF citation using the persisted index. The endpoint received
+no additional indexing batch.
+[Index rebuild](target/verification/java-knowledge-desktop/fixed-local-index-built.png) ·
+[PDF search](target/verification/java-knowledge-desktop/pdf-search-before-replay.png) ·
+[Replay receipt](target/verification/java-knowledge-desktop/replayed.json) ·
+[PDF search after restart](target/verification/java-knowledge-desktop/pdf-search-after-restart.png) ·
+[Restarted search receipt](target/verification/java-knowledge-desktop/restarted-search.json)
+
+All four focused Java Knowledge Store tests passed. The wider
+Knowledge Store filter passed 149 tests with ten ignored. The Fedora
+and Windows follow-up repeated the native Local HNSW desktop flow.
+[Focused import and chooser tests](target/verification/java-knowledge-desktop/mac-fixed-java-knowledge-tests.log) ·
+[Knowledge Store tests](target/verification/java-knowledge-desktop/mac-knowledge-tests.log) ·
+[Verification record](target/verification/java-knowledge-desktop/verified.json)
+
+## December 6 native Java Local HNSW on Fedora and Windows ARM64
+
+The native Fedora GNOME Wayland and Windows desktops imported the same
+synthetic Java AES-256 ZIP. Both reviews found two stores and two sources.
+The Java credentials, full source paths and index state were omitted.
+The local store started with no approved files, selected embedding model
+or assigned AI role. The Qdrant suggestion remained inactive.
+[Fedora import review](target/verification/java-local-hnsw-native-arm64/wayland-live/java-initial-import-review.png) ·
+[Windows import review](target/verification/java-local-hnsw-native-arm64/windows-live/java-initial-import-review.png)
+
+Each desktop selected the replacement through its native folder picker.
+The reviewed folder retained the Java include and exclude patterns and
+the 16,384-byte limit, respected its `.gitignore` and used manual sync.
+The explicit PDF selection produced three approved files and five skipped
+entries. The approved files were `main.md`, `nested/section.md` and
+`review.pdf`. Saving the reviewed manifest produced zero embedding requests.
+[Fedora folder review](target/verification/java-local-hnsw-native-arm64/wayland-live/reviewed-native-folder.png) ·
+[Windows folder review](target/verification/java-local-hnsw-native-arm64/windows-live/reviewed-native-folder-confirmed.png)
+
+After explicit consent, Rebuild index sent one batch to a synthetic
+loopback embedding service on each host. Each native test search ranked
+`review.pdf` first and cited page 1. Reimporting the Java ZIP and restarting
+preserved the configuration and index byte for byte. Renewed consent
+enabled one more query using the persisted index. The test recorded no
+additional indexing batch.
+[Fedora after restart](target/verification/java-local-hnsw-native-arm64/wayland-live/native-restarted-search-pdf-citation.png) ·
+[Windows after restart](target/verification/java-local-hnsw-native-arm64/windows-live/native-restarted-search-pdf-citation.png)
+
+Each platform passed all four targeted Java Knowledge Store tests. The
+Windows test profile supplied standard shell folders in its private home.
+The disposable native development builds used the same 3,058-file source
+manifest and temporary renderer instrumentation. The test removed the
+private profiles, embedding services, archives and build stages.
+Repeat on the signed release candidate.
+[Fedora Rust tests](target/verification/java-local-hnsw-native-arm64/fedora-knowledge-tests.log) ·
+[Windows Rust tests](target/verification/java-local-hnsw-native-arm64/windows-knowledge-tests.log) ·
+[Verification record](target/verification/java-local-hnsw-native-arm64/verified.json)
+
+## December 6 native Java Qdrant adoption on Apple Silicon
+
+The native AES-256 Java restore retained a Qdrant reference, including
+its original collection and embedding metadata. The imported credential
+and service path were omitted. The restored suggestion performed no
+network work. An isolated ARM64 Qdrant 1.20.2 service on IPv4 loopback
+served an existing legacy fixture collection and a fresh three-dimensional
+cosine collection with strict payload filtering. The service returned
+HTTP 401 to an independent client without the test API key.
+[Qdrant release](https://github.com/qdrant/qdrant/releases/tag/v1.20.2) ·
+[Inactive Java reference](target/verification/java-qdrant-desktop/inactive-java-qdrant-reference.png) ·
+[Initial Qdrant state](target/verification/java-qdrant-desktop/service-initial.json)
+
+The native store kept its Java provenance. The approved Rust settings
+selected the new destination and collection, an explicitly named credential
+environment variable and a synthetic loopback embedding service. The
+imported AI role suggestions stayed inactive. The native file review
+added one Markdown file. After explicit consent, Rebuild index wrote one
+point to the reviewed collection. The point stored a vector, generation
+and opaque source and position identifiers. The first native search
+returned `reviewed.md` at line 1.
+[Native settings](target/verification/java-qdrant-desktop/explicit-native-qdrant-settings.png) ·
+[Native file review](target/verification/java-qdrant-desktop/reviewed-local-qdrant-source.png) ·
+[New destination before consent](target/verification/java-qdrant-desktop/qdrant-destination-before-consent.png) ·
+[Rebuild](target/verification/java-qdrant-desktop/native-qdrant-rebuild.png) ·
+[Search citation](target/verification/java-qdrant-desktop/native-qdrant-search.png)
+
+Reimporting the Java ZIP and restarting preserved the exact local
+configuration and remote-index snapshot bytes, the native point and the
+legacy point. Renewed consent enabled a second search against the same
+generation. The service recorded one native upsert across the entire run
+and all app requests went to the reviewed collection. All three native app
+processes and Qdrant exited successfully. The private server database,
+profile and test credential were removed. The Fedora and Windows
+follow-up repeated the authenticated native adoption flow.
+[Replay receipt](target/verification/java-qdrant-desktop/replayed.json) ·
+[Search after replay](target/verification/java-qdrant-desktop/qdrant-search-after-replay.png) ·
+[Complete verification](target/verification/java-qdrant-desktop/verified.json)
+
+## December 6 native Java Qdrant adoption on Fedora and Windows ARM64
+
+The native Fedora GNOME Wayland and Windows ARM64 desktops imported the
+same synthetic Java AES-256 ZIP. The restored suggestion retained the
+Java collection name and embedding metadata. The archive credential,
+full source path and original endpoint path were omitted. Neither
+loopback fixture received application requests before explicit consent.
+[Fedora import review](target/verification/java-qdrant-native-arm64/wayland-live/java-initial-import-review.png) ·
+[Windows import review](target/verification/java-qdrant-native-arm64/windows-live/java-initial-import-review.png)
+
+Each desktop reviewed a new Qdrant collection, a named credential
+environment variable and one local Markdown file. The native application
+retained the original store provenance and left the imported role
+suggestions inactive. The test services independently returned HTTP 401
+without a key and enforced indexed strict filters on the reviewed
+collections. Fedora used the upstream ARM64 Qdrant release. The Windows
+application was ARM64 and used the upstream x86-64 Qdrant server through
+Windows emulation. Both used Qdrant 1.20.2.
+[Fedora native configuration](target/verification/java-qdrant-native-arm64/wayland-live/explicit-native-qdrant-settings.png) ·
+[Windows native configuration](target/verification/java-qdrant-native-arm64/windows-live/explicit-native-qdrant-settings.png) ·
+[Qdrant release](https://github.com/qdrant/qdrant/releases/tag/v1.20.2)
+
+After consent, each application sent one embedding batch and wrote a
+single point to the reviewed collection. The point stored a vector,
+generation and opaque source and position identifiers. Both searches
+cited `reviewed.md` at line 1. Reimporting the Java ZIP and restarting
+preserved the application configuration and index snapshot byte for
+byte. The reviewed point and the legacy point were identical before
+and after restart. Renewed consent enabled a second authenticated query
+against the existing generation. The app traffic on each host contained
+one upsert and two queries, all scoped to the reviewed collection.
+[Fedora after restart](target/verification/java-qdrant-native-arm64/wayland-live/native-restarted-search-qdrant-citation.png) ·
+[Windows after restart](target/verification/java-qdrant-native-arm64/windows-live/native-restarted-search-qdrant-citation.png)
+
+The native Qdrant suites and dedicated strict-mode live contracts passed
+on both hosts. On Windows, the first live run failed while Qdrant opened
+its payload index storage. A repeat with a temporary short storage path
+passed and deleted its owned collection. The Linux and Windows development
+builds verified the same 3,058-file source manifest and used temporary renderer
+instrumentation. The test removed the private profiles, service
+databases, credentials, archives and build stages. Repeat on the signed
+release candidate.
+[Fedora Rust tests](target/verification/java-qdrant-native-arm64/fedora-qdrant-tests.log) ·
+[Windows Rust tests](target/verification/java-qdrant-native-arm64/windows-qdrant-tests.log) ·
+[Fedora live contract](target/verification/java-qdrant-native-arm64/fedora-qdrant-live-tests.log) ·
+[Windows live contract](target/verification/java-qdrant-native-arm64/windows-qdrant-live-tests.log) ·
+[Windows initial storage error](target/verification/java-qdrant-native-arm64/windows-strict-first-server.log) ·
+[Verification record](target/verification/java-qdrant-native-arm64/verified.json)
+
+## December 6 native Java AI profile roles and file editor on Apple Silicon
+
+The native AES-256 Java restore reported three HTTP profiles, six role
+suggestions, two derived Session Journal suggestions and one local-shell
+profile with an inactive AI assignment. It omitted three archived API
+keys. Before endpoint review the local fixture received zero requests.
+Role adoption stayed disabled while the endpoint review was unsaved.
+After saving the first reviewed profile, only its exact suggestions
+became eligible. The native profile form retained the Manual identifier,
+resolved the imported Automatic preference against a synthetic loopback
+LM Studio inventory and displayed Server default without an identifier.
+[Tagged Java role fields](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/GlobalSettings.java#L693-L713) ·
+[Tagged Java model selection](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/AiProfile.java#L302-L312) ·
+[Import review](target/verification/java-ai-roles-desktop/java-role-import-review.png) ·
+[Unsaved review](target/verification/java-ai-roles-desktop/draft-profile-cannot-adopt-role.png) ·
+[Saved endpoint eligibility](target/verification/java-ai-roles-desktop/only-saved-profile-roles-eligible.png) ·
+[Resolved Automatic preference](target/verification/java-ai-roles-desktop/native-automatic-resolved-preference.png)
+
+The six native role actions staged the Terminal Chat default, Text,
+Coding, Agent, Snippet Security and Snippet Analysis fallback. Saving
+committed the six assignments. The ordinary default and the Session
+Journal role stayed unassigned. Replaying the Java archive kept the AI
+configuration byte for byte. The selected profile in a new Terminal Chat
+was the reviewed Server default profile. Its request review identified
+the loopback completion route before dispatch. The service received one
+approved completion request with the synthetic terminal text and no
+`model` field. The native conversation displayed the fixture's response.
+[Staged roles](target/verification/java-ai-roles-desktop/native-roles-staged-before-save.png) ·
+[Replay receipt](target/verification/java-ai-roles-desktop/replayed.json) ·
+[Terminal request review](target/verification/java-ai-roles-desktop/native-delegated-terminal-request-review.png) ·
+[Terminal response](target/verification/java-ai-roles-desktop/native-delegated-terminal-response.png)
+
+Connection Manager separately saved the reviewed Automatic profile for
+the imported local shell. A file opened from that shell selected the
+connection profile for Complete code. With no manual selection, Review
+security selected the saved Snippet Security profile. A manual selection
+of the Server default profile stayed selected when switching to Review
+security and Write technical description. The file request preview
+retained that profile and the exact masked synthetic file. The editor
+check stopped at the request preview. A second Java import and restart
+preserved the saved AI and connection bytes. Reopening the connection
+and the file reproduced the Automatic selection and changed only the
+connection's usage metadata. The test file remained byte-identical.
+[Connection adoption](target/verification/java-ai-roles-desktop/java-connection-ai-draft-assignment.png) ·
+[Connection profile in the editor](target/verification/java-ai-roles-desktop/file-assistance-saved-connection-profile.png) ·
+[Security role precedence](target/verification/java-ai-roles-desktop/file-security-default-role-precedence.png) ·
+[Explicit selection across actions](target/verification/java-ai-roles-desktop/file-description-keeps-explicit-profile.png) ·
+[Reopened file after replay](target/verification/java-ai-roles-desktop/file-profile-after-java-replay.png) ·
+[Exact connection replay](target/verification/java-ai-roles-desktop/editor-connection-replayed.json)
+
+The focused application runs passed seven Java role tests, nine Server
+default tests and five Java LM Studio model-mode tests. One test was
+ignored in the Server default filter. The Fedora and Windows follow-up
+repeated the HTTP profile and file editor checks. All four owned app
+processes exited normally.
+The private profiles and temporary fixtures were removed.
+[Role tests](target/verification/java-ai-roles-desktop/mac-java-role-tests.log) ·
+[Server default tests](target/verification/java-ai-roles-desktop/mac-server-default-tests.log) ·
+[Model-mode tests](target/verification/java-ai-roles-desktop/mac-java-model-mode-tests.log) ·
+[Verification record](target/verification/java-ai-roles-desktop/verified.json)
+
+## December 6 native Java AI profile roles and file editor on Fedora and Windows ARM64
+
+The native Fedora GNOME Wayland and Windows ARM64 development builds
+restored the same synthetic Java AES-256 ZIP. The import review reported
+three loopback profiles, six profile role suggestions, two derived
+Session Journal suggestions and one local shell with an inactive AI
+assignment. The saved drafts omitted all three archived API keys. The
+loopback fixture recorded zero requests before endpoint review.
+[Fedora import review](target/verification/java-ai-roles-native-arm64/wayland-live/java-initial-import-review.png) ·
+[Windows import review](target/verification/java-ai-roles-native-arm64/windows-live/java-initial-import-review.png)
+
+The native forms retained the Manual model identifier and resolved the
+Automatic preference against an LM Studio inventory with two loaded
+models. The Server default form offered the server-selected mode without
+a model identifier. The saved roles were Terminal Chat default, Text,
+Coding, Agent, Snippet Security and Snippet Analysis fallback. The general
+default and Session Journal role stayed unassigned. From a new local
+shell, each desktop reviewed the terminal request and displayed the
+loopback response. The service received exactly one completion per
+desktop with the reviewed terminal text and no model field. The first
+Windows request timed out in the test fixture while reading a UTF-8 body.
+The repeat used byte-counted UTF-8 input and passed. The service's raw
+UTF-8 audit matched the decoded desktop receipt.
+[Fedora saved roles](target/verification/java-ai-roles-native-arm64/wayland-live/native-roles-saved.png) ·
+[Windows saved roles](target/verification/java-ai-roles-native-arm64/windows-live/native-roles-saved.png) ·
+[Fedora terminal response](target/verification/java-ai-roles-native-arm64/wayland-live/native-terminal-response.png) ·
+[Windows terminal response](target/verification/java-ai-roles-native-arm64/windows-live/native-terminal-response.png)
+
+Connection Manager saved the Automatic override for the exact restored
+local shell. Opening the private file from that shell used the connection
+profile for Complete code and the saved Snippet Security profile for
+Review security. An explicit Server default choice stayed selected across
+actions and appeared in the masked file request preview. The editor check
+ended at the preview. Importing the identical Java ZIP through restart
+preserved the application and connection configuration bytes. Reopening
+the shell and file selected the same Automatic profile. The file stayed
+byte-identical through the checks.
+[Fedora file profile after restart](target/verification/java-ai-roles-native-arm64/wayland-live/file-profile-after-java-replay.png) ·
+[Windows file profile after restart](target/verification/java-ai-roles-native-arm64/windows-live/file-profile-after-java-replay.png)
+
+Each platform passed 22 focused native Rust tests. The optional HTTPS
+Session Journal fixture test remained ignored. Both applications were
+built from the same 3,058-file source manifest with temporary screenshot
+instrumentation. The run removed the owned processes, private fixtures
+and development builds. Repeat on the signed release candidate.
+[Fedora Rust tests](target/verification/java-ai-roles-native-arm64/fedora-policy-tests.log) ·
+[Windows Rust tests](target/verification/java-ai-roles-native-arm64/windows-policy-tests.log) ·
+[Complete verification](target/verification/java-ai-roles-native-arm64/verified.json)
+
+## December 6 native Java GGUF and MLX adoption on Apple Silicon
+
+The native AES-256 Java restore reported two embedded profiles, three
+model settings suggestions and separate default and embedding references.
+The chat GGUF and MLX entries shared the same Java ID. The embedding GGUF
+had its own ID and purpose. The initial Rust profile had zero native
+registrations or bindings. Java file paths, executable paths and the
+fixture credential were absent from the saved profile.
+[Tagged Java GGUF registry](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ai/llama/LlamaModelRegistry.java) ·
+[Tagged Java MLX registry](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ai/mlx/MlxModelRegistry.java) ·
+[Native Java review](target/verification/java-embedded-models-desktop/java-model-archive-review.png) ·
+[Inactive restore receipt](target/verification/java-embedded-models-desktop/inactive.json)
+
+The user-facing import registered three private local asset sets. The MLX
+review included the configuration, tokenizer and safetensors data. The
+source directory's Python file stayed outside the registration. Cancel
+left the native registry bytes intact. The saved GGUF chat settings used
+a 2,048-token context, six CPU threads, zero GPU layers and Never unload.
+The available Auto backend remained selected while the imported Vulkan
+setting remained visible in the Java hint. The embedding GGUF saved CPU,
+a 1,024-token context, four threads and six minutes of idle time. The
+MLX entry saved the reviewed name and 17-minute idle time. Its Java
+context and quantization stayed visible as metadata.
+[Registered inventory](target/verification/java-embedded-models-desktop/three-native-model-registrations.png) ·
+[MLX asset review](target/verification/java-embedded-models-desktop/mlx-data-only-import-review.png) ·
+[Staged GGUF settings](target/verification/java-embedded-models-desktop/staged-java-gguf-settings.png) ·
+[Staged MLX settings](target/verification/java-embedded-models-desktop/staged-java-mlx-settings.png) ·
+[Saved settings receipt](target/verification/java-embedded-models-desktop/configured.json)
+
+The GGUF chat picker offered only the eligible chat registration. The
+MLX picker offered its separate MLX registration. Confirming a model
+kept the saved profile inactive until Save. Separate native selections
+assigned the MLX model as the machine's default and the embedding GGUF
+as the default embedding model. Reimporting the Java ZIP and restarting
+preserved the configuration, typed default, manifests and asset bytes.
+[GGUF picker](target/verification/java-embedded-models-desktop/gguf-profile-picker-filters-purpose.png) ·
+[MLX picker](target/verification/java-embedded-models-desktop/mlx-profile-picker-filters-runtime.png) ·
+[Typed default model review](target/verification/java-embedded-models-desktop/typed-mlx-default-selection.png) ·
+[Embedding review](target/verification/java-embedded-models-desktop/typed-gguf-embedding-selection.png) ·
+[Exact Java replay](target/verification/java-embedded-models-desktop/replayed.json)
+
+Create Backup produced a native encrypted ZIP with five profile entries,
+including the three model manifests. The independent restored profile
+recovered the original model IDs, settings and embedding selection. The
+files required reattachment and the embedded profiles required renewed
+mapping. The device-local default marker stayed in the original profile.
+A mismatched GGUF was rejected for its size or shard layout. Both correct
+GGUF files reattached as external registrations and MLX copied the
+reviewed data under its original ID. Reviewing and saving each profile's
+mapping again recovered both profile bindings. The restored settings,
+file identities and asset digests survived a separate restart.
+[Native encrypted backup review](target/verification/java-embedded-models-desktop/native-model-backup-reviewed.png) ·
+[Detached restore receipt](target/verification/java-embedded-models-desktop/native-restore-detached.json) ·
+[Mismatched GGUF rejection](target/verification/java-embedded-models-desktop/native-restore-rejects-wrong-gguf.png) ·
+[Native MLX reattachment review](target/verification/java-embedded-models-desktop/native-restore-mlx-reattach-review.png) ·
+[Reattached inventory](target/verification/java-embedded-models-desktop/native-restore-three-reattached-models.png) ·
+[Native restore and remapping after restart](target/verification/java-embedded-models-desktop/native-restore-restarted.json)
+
+Ten distinct focused tests passed across the Java model settings, Java
+embedded profiles and imported model binding runs. Two tests marked
+ignored stayed skipped. The native check used small synthetic model
+assets and covered registration, settings, mapping and restore. Apple
+Silicon follow-ups cover live managed GGUF embeddings and Terminal Chat
+with MLX and GGUF. The Fedora and Windows ARM64 follow-up covers GGUF
+registration, exact Java replay and encrypted backup exchange. All six
+Apple Silicon test app processes exited normally and both temporary
+profiles were removed.
+[Model settings tests](target/verification/java-embedded-models-desktop/mac-java-model-tests.log) ·
+[Embedded profile tests](target/verification/java-embedded-models-desktop/mac-java-embedded-tests.log) ·
+[Profile binding tests](target/verification/java-embedded-models-desktop/mac-model-binding-tests.log) ·
+[Verification record](target/verification/java-embedded-models-desktop/verified.json)
+
+## December 6 native Java GGUF adoption and encrypted restores on Fedora and Windows ARM64
+
+Fedora ARM64 under native GNOME Wayland and Windows ARM64 reviewed the
+same synthetic Java AES-256 ZIP. One embedded chat profile and two GGUF
+registry entries appeared as inactive suggestions. The saved
+configuration excluded the Java model path, executable path, endpoint
+and fixture credential. The desktop registered a private copy for each
+purpose and verified the files byte for byte. Cancel left the registry
+unchanged. The reviewed chat entry saved Auto, a 2,048-token context,
+six CPU threads, zero GPU layers and Never unload. The Java Vulkan
+suggestion remained visible. The embedding entry saved CPU, a
+1,024-token context, four threads, zero GPU layers and six minutes of
+idle time.
+[Fedora Java import review](target/verification/java-gguf-native-arm64/wayland-live/java-initial-import-review.png) ·
+[Windows Java import review](target/verification/java-gguf-native-arm64/windows-live/java-initial-import-review.png)
+
+The profile picker offered the chat registration. Confirming it left the
+binding staged until Save. Separate selections assigned the typed
+device-local default and the embedding preference. Importing the
+identical Java archive and restarting preserved the configuration,
+default marker, model manifests and file bytes.
+[Fedora saved chat profile](target/verification/java-gguf-native-arm64/wayland-live/native-chat-profile-saved.png) ·
+[Windows saved chat profile](target/verification/java-gguf-native-arm64/windows-live/native-chat-profile-saved.png)
+
+Each app created an AES-256 native backup. Each desktop authenticated
+and restored the other desktop's backup into a fresh profile. Both
+original model IDs, the reviewed settings and the saved embedding
+preference survived the cross-platform restore. The files were
+detached, the machine-local default remained in the producer profile,
+and the chat profile required renewed mapping. Both desktops rejected
+the mismatched file by size or shard layout without
+changing the detached registrations. The correct files reattached as
+external GGUFs under the original IDs. Saving the reviewed chat mapping
+and restarting preserved the restored settings, model and profile
+identities, and the original asset digests.
+[Fedora restore review](target/verification/java-gguf-native-arm64/wayland-live/native-peer-restore-import-review.png) ·
+[Windows restore review](target/verification/java-gguf-native-arm64/windows-live/native-peer-restore-import-review.png) ·
+[Fedora mismatched file rejection](target/verification/java-gguf-native-arm64/wayland-live/wrong-chat-asset-rejected.png) ·
+[Windows mismatched file rejection](target/verification/java-gguf-native-arm64/windows-live/wrong-chat-asset-rejected.png) ·
+[Fedora restarted inventory](target/verification/java-gguf-native-arm64/wayland-live/native-profile-inventory-after-restart.png) ·
+[Windows restarted inventory](target/verification/java-gguf-native-arm64/windows-live/native-profile-inventory-after-restart.png)
+
+Each host passed 11 distinct focused model tests. Both development
+applications used the same 3,058-file source manifest and temporary
+screenshot instrumentation. The small synthetic GGUF files tested
+registration and restore metadata. Both desktop runs removed their owned app processes and private
+profiles. Repeat the workflow on the signed release candidate.
+[Fedora Rust tests](target/verification/java-gguf-native-arm64/fedora-model-tests.log) ·
+[Windows Rust tests](target/verification/java-gguf-native-arm64/windows-model-tests.log) ·
+[Cross-platform verification](target/verification/java-gguf-native-arm64/verified.json)
+
+## December 6 live Java managed embedding adoption on Apple Silicon
+
+The native AES-256 Java restore retained one typed GGUF model hint,
+one embedding preference and a Local HNSW store with one folder
+suggestion. The store displayed the exact Java model ID and its
+768-dimensional reference. Before review the profile had zero native
+registrations, stores, snapshots or embedding processes. The Java
+model path, runtime path and store path were absent from the profile.
+[Import review](target/verification/java-managed-embedding-desktop/java-managed-embedding-import-review.png) ·
+[Inactive restore receipt](target/verification/java-managed-embedding-desktop/inactive.json) ·
+[Typed store reference](target/verification/java-managed-embedding-desktop/knowledge-hint-linked-to-java-model.png)
+
+The native offline installer accepted the detached Ed25519 signature
+and the Apple Silicon Metal package for llama-b11727-kortty2. OpenSSL
+independently verified the catalog with the same publisher public key.
+The native private registration used the official Nomic Embed Text v1.5
+Q8_0 file at revision `0188c9bf409793f810680a5a431e7b899c46104c`.
+The original and installed model weights matched the published SHA-256.
+After reviewing the Java settings, the user-facing selection explicitly
+adopted the native embedding model, then separately bound it to the
+restored Knowledge Store with 768 dimensions and Local index storage.
+[Signed runtime release](https://github.com/chardonnay/kortty-llama-runtimes/releases/tag/llama-b11727-kortty2) ·
+[Pinned Nomic weights](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/blob/0188c9bf409793f810680a5a431e7b899c46104c/nomic-embed-text-v1.5.Q8_0.gguf) ·
+[Runtime install and ready state](target/verification/java-managed-embedding-desktop/signed-metal-runtime-ready.png) ·
+[Explicit binding](target/verification/java-managed-embedding-desktop/store-explicit-real-embedding-binding.png)
+
+The native folder review applied the imported patterns and 4,096-byte
+limit, approved three documents and excluded the draft. Synchronization
+remained manual. Saving the source and granting consent started no
+embedding process. Rebuild index started a local managed llama-server
+using the reviewed GGUF, loopback and mean pooling. The saved snapshot
+contained three distinct normalized 768-dimensional vectors and the
+three approved passages. This corpus uses exact ranking within the
+Local HNSW backend. The test documents and search used the task prefixes
+recommended by the model author. The native search ranked `orchids.md`
+first at 0.891 and displayed line 1.
+[Official Nomic model card](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF) ·
+[Folder review](target/verification/java-managed-embedding-desktop/real-corpus-folder-review.png) ·
+[Native index result](target/verification/java-managed-embedding-desktop/real-model-native-index-result.png) ·
+[Parsed vectors and citations](target/verification/java-managed-embedding-desktop/indexed.json) ·
+[First search](target/verification/java-managed-embedding-desktop/real-managed-search-before-replay.png)
+
+Reimporting the Java ZIP and restarting preserved the configuration, model
+manifest, executable and index hashes. The first sidecar exited with its
+app. After restart the search stayed disabled until consent was renewed.
+The explicit search started a fresh local sidecar and returned the same
+top citation and score from the saved index. The final native quit
+reaped the second sidecar. The live migrated GGUF checks on Fedora ARM64
+and Windows ARM64 remain open.
+[Replay receipt](target/verification/java-managed-embedding-desktop/replayed.json) ·
+[Renewed consent](target/verification/java-managed-embedding-desktop/replayed-search-consent-required.png) ·
+[Search after restart](target/verification/java-managed-embedding-desktop/real-managed-search-after-replay.png) ·
+[Runtime package checksum](target/dist/kortty-runtime-llama-b11727-kortty2-macos-aarch64-metal.zip.sha256)
+
+The separate signed-channel integration test passed with the same
+verified runtime and Nomic GGUF, along with four Java Knowledge Store
+tests. The native app and both live sidecars exited before the private
+profile, downloaded weights and extracted runtime were removed. The
+verified package, signed catalog and checksum remain in `target/dist`.
+[Signed-channel integration test](target/verification/java-managed-embedding-desktop/mac-signed-managed-embedding-test.log) ·
+[Java Knowledge Store tests](target/verification/java-managed-embedding-desktop/mac-java-knowledge-tests.log) ·
+[Verification record](target/verification/java-managed-embedding-desktop/verified.json)
+
+## December 6 live Java MLX Terminal Chat on Apple Silicon
+
+The native AES-256 Java restore retained the managed MLX profile as an
+inactive draft, its exact Java model ID and its suggested Default and
+Text roles. The imported profile had no registered model or saved role.
+The first fixture used 64 output tokens, below the Java AI Manager's
+minimum of 256. The native preview classified that fixture's profile as
+invalid. A fresh private profile imported the corrected fixture with an
+explicit 256-token limit.
+[Java AI Manager limit](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/AiManagerDialog.java) ·
+[Java model constants](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/model/AiProfile.java) ·
+[Import review](target/verification/java-mlx-chat-desktop/java-mlx-chat-import-review.png) ·
+[Inactive restore receipt](target/verification/java-mlx-chat-desktop/inactive.json)
+
+The native installer reviewed the detached signature, catalog digest and
+package digest before installing `mlx-0.31.3-kortty2-macos-aarch64`.
+OpenSSL independently verified the catalog with the pinned publisher key.
+The private registration's eight SmolLM2-135M-Instruct-8bit files matched
+the upstream revision `0f0d9b8218915bc34d401e1a340b8c049d300d5e`. The
+installed launcher matched the signed archive byte for byte. The user
+interface required distinct saved reviews for the Java model name and
+four-minute idle setting, the profile mapping, and the two role choices.
+The runtime still showed its first launch as pending.
+[Signed MLX release](https://github.com/chardonnay/kortty-llama-runtimes/releases/tag/mlx-0.31.3-kortty2) ·
+[Pinned SmolLM2 weights and tokenizer](https://huggingface.co/mlx-community/SmolLM2-135M-Instruct-8bit/tree/0f0d9b8218915bc34d401e1a340b8c049d300d5e) ·
+[Signed runtime review](target/verification/java-mlx-chat-desktop/signed-mlx-runtime-review.png) ·
+[Model file review](target/verification/java-mlx-chat-desktop/real-mlx-model-review.png) ·
+[Profile model review](target/verification/java-mlx-chat-desktop/real-mlx-profile-mapping.png) ·
+[Saved role receipt](target/verification/java-mlx-chat-desktop/adopted.json)
+
+Terminal Chat selected the migrated profile and displayed the exact
+request and its managed local destination. The first review started no
+runtime process. Sending started the signed launcher on loopback with
+its private API key file. The model returned `Paris` from the reviewed
+terminal line and the native UI saved the conversation. Reimporting
+the same Java ZIP and restarting preserved the native AI configuration,
+model manifest, launcher and saved conversation byte for byte. The first
+runtime exited with its app. The second review started no new runtime
+process. Sending the fresh request started a different runtime process,
+returned `Rome` from the new terminal line and saved a second
+conversation. Native quit reaped the second runtime.
+[First request review](target/verification/java-mlx-chat-desktop/real-mlx-first-request-review.png) ·
+[First saved conversation](target/verification/java-mlx-chat-desktop/real-mlx-first-chat-saved.png) ·
+[Exact replay receipt](target/verification/java-mlx-chat-desktop/replayed.json) ·
+[Second request review](target/verification/java-mlx-chat-desktop/real-mlx-second-request-review.png) ·
+[Second saved conversation](target/verification/java-mlx-chat-desktop/real-mlx-second-chat-saved.png)
+
+The Apple Silicon test binary passed 36 MLX and seven Java role tests.
+Five opt-in MLX tests stayed skipped. All five owned app processes
+exited with status zero. Both model processes exited, and the private
+profile, weights and extracted runtime were removed. The verified
+runtime archive, signed catalog and checksum remain in `target/dist`.
+[MLX tests](target/verification/java-mlx-chat-desktop/mac-mlx-tests.log) ·
+[Java role tests](target/verification/java-mlx-chat-desktop/mac-java-role-tests.log) ·
+[Runtime package checksum](target/dist/kortty-runtime-mlx-0.31.3-kortty2-macos-aarch64.zip.sha256) ·
+[Verification record](target/verification/java-mlx-chat-desktop/verified.json)
+
+## December 6 live Java GGUF Terminal Chat on Apple Silicon
+
+A separate native AES-256 Java restore retained a typed GGUF model hint,
+the exact embedded model ID, an inactive Chat profile and unassigned
+Default and Text suggestions. The native installer accepted the same
+signed llama-b11727-kortty2 Metal package used for the live embedding
+check. The GGUF was registered as a private Chat model. The registered
+144,811,360-byte Q8_0 file matched the SHA-256 for the publisher's
+SmolLM2-135M-Instruct revision `09816acd5d99df7be770d85ea30822623dab342c`.
+The separate settings review applied the imported name and 2,048-token
+context. Profile mapping and role adoption each required a separate Save.
+[Pinned GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/blob/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q8_0.gguf) ·
+[Import review](target/verification/java-gguf-chat-desktop/java-gguf-chat-import-review.png) ·
+[Native runtime](target/verification/java-gguf-chat-desktop/signed-gguf-runtime-ready.png) ·
+[Model settings](target/verification/java-gguf-chat-desktop/real-gguf-java-settings.png) ·
+[Saved role receipt](target/verification/java-gguf-chat-desktop/adopted.json)
+
+Terminal Chat selected the migrated profile and displayed the managed
+llama.cpp destination and exact terminal payload. Both requests waited
+for explicit Send before starting their respective model processes.
+The signed server ran on loopback with the private API key file and the
+reviewed context size. The first reply identified Berlin and the second
+identified Tokyo. Both replies used full sentences even though the
+prompt requested only the city name. The native UI saved both replies.
+Reimport and restart preserved the native AI settings, model manifest,
+weights, executable and original saved chat byte for byte. Both server
+processes and all three private app processes exited before scratch
+cleanup. The native Chat checks on Fedora ARM64 and Windows ARM64 remain
+open.
+[First request review](target/verification/java-gguf-chat-desktop/real-gguf-first-request-review.png) ·
+[First saved conversation](target/verification/java-gguf-chat-desktop/real-gguf-first-chat-saved.png) ·
+[Exact replay receipt](target/verification/java-gguf-chat-desktop/replayed.json) ·
+[Second request review](target/verification/java-gguf-chat-desktop/real-gguf-second-request-review.png) ·
+[Second saved conversation](target/verification/java-gguf-chat-desktop/real-gguf-second-chat-saved.png)
+
+The Apple Silicon test binary passed three Java embedded profile tests
+and 41 managed model tests. Two opt-in model tests stayed skipped.
+[Java embedded profile tests](target/verification/java-gguf-chat-desktop/mac-java-embedded-tests.log) ·
+[Managed model tests](target/verification/java-gguf-chat-desktop/mac-managed-model-tests.log) ·
+[Verification record](target/verification/java-gguf-chat-desktop/verified.json)
+
+## December 6 Knowledge source column widths on Apple Silicon
+
+The same three manual file sources were shown in the English Normal dialogs
+at 980 × 672 and 760 × 672 pixels. A private JavaFX fixture displayed the
+original AI Manager and Knowledge Stores pane from the checksum-verified
+Java v2.26.0 release JARs. The packaged launcher did not reach a window
+during this run, and the fixture used the installed ARM64 JDK. All 67
+extracted application and library JARs matched the published ZIP. Rust
+opened its AI Manager from the application menu.
+[Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.26.0) ·
+[Java table construction](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/RagKnowledgeStorePane.java) ·
+[Java standard window](target/verification/knowledge-source-table-parity/01-java-wide.png) ·
+[Java compact window](target/verification/knowledge-source-table-parity/02-java-compact.png)
+
+The baseline Rust Path divider sat at 298 pixels in the standard table
+and 228 pixels in the compact one. Java measured 333 and 280 pixels.
+The revised source columns adapt to the viewport and put the two Path
+dividers at 333 and 278 pixels. Across all six dividers, the total
+absolute deviation fell from 209 to 23 pixels at the standard size and
+from 268 to 28 pixels at the compact size. Inventory headings now use the
+shared native UI font. All seven headings fit at the standard size, and
+the compact table displays full paths and headings on hover.
+[Baseline Rust standard window](target/verification/knowledge-source-table-parity/03-rust-baseline-wide.png) ·
+[Revised Rust standard window](target/verification/knowledge-source-table-parity/05-rust-revised-wide.png) ·
+[Revised Rust compact window](target/verification/knowledge-source-table-parity/06-rust-revised-compact.png) ·
+[Measured dividers](target/verification/knowledge-source-table-parity/column-measurements.json)
+
+In the compact window, clicking the first source and pressing Down selected
+the second. The enable action staged a change. Keep editing retained that
+draft and Discard left the saved profile byte identical. Save subsequently
+enabled just the second source. A new process opened the same private
+profile at 760 × 672 with the saved source state. At 160% text scale,
+scrolling reached the rows and all wrapped source actions. Long headings
+still needed their tooltip at that size. The enlarged-heading follow-up
+adds horizontal scrolling and records the native desktop checks below.
+[Full path tooltip](target/verification/knowledge-source-table-parity/07-rust-full-path-tooltip.png) ·
+[Keyboard selection](target/verification/knowledge-source-table-parity/08-rust-compact-keyboard-selection.png) ·
+[Discard confirmation](target/verification/knowledge-source-table-parity/10-rust-close-confirmation.png) ·
+[Saved source after restart](target/verification/knowledge-source-table-parity/14-rust-compact-after-restart.png) ·
+[Wrapped actions and heading tooltip at 160%](target/verification/knowledge-source-table-parity/16-rust-wrapped-source-actions-160-percent.png)
+
+Ten knowledge-navigation tests and twelve inventory tests passed on
+Apple Silicon. Workspace formatting and the diff check passed. The
+reference fixture, Rust processes and private run directory were removed.
+[Navigation tests](target/verification/knowledge-source-table-parity/mac-knowledge-navigation-tests.log) ·
+[Inventory tests](target/verification/knowledge-source-table-parity/mac-inventory-focus-tests.log) ·
+[Verification record](target/verification/knowledge-source-table-parity/verified.json)
+
+## December 6 enlarged Knowledge source headings
+
+The source table now measures its headings at the active application font
+scale. When the enlarged labels need more room, it reserves their full
+width while keeping the original Path width. The horizontal scrollbar
+moves both the headings and their rows. Left and Right scroll the focused
+table horizontally. The vertical row viewport and selection commands
+operate independently. At 100%, both sets of dividers matched the
+preceding Rust measurements exactly.
+[Source table implementation](src/ai_manager/local/knowledge_inventory.rs) ·
+[Normal-width divider measurements](target/verification/knowledge-source-table-scale/normal-column-dividers.json)
+
+On Apple Silicon, the 760 × 672 detached window displayed all seven
+headings across its two horizontal positions at 160%. The keyboard
+and scrollbar each reached Last indexed. End selected the ninth source
+while the table was scrolled to the right. Returning to the left exposed
+its full path on hover. At 1,842 pixels all seven columns fit in one view.
+A source change survived widening and narrowing. Save enabled
+only source 09 and preserved the order and paths of all nine sources.
+The same profile reopened in its compact window and showed the saved
+source state and horizontal movement. Long source paths and wider body
+values can still use their tooltips.
+[Compact left](target/verification/knowledge-source-table-scale/03-large-compact-left.png) ·
+[Keyboard scroll and last row](target/verification/knowledge-source-table-scale/05-large-compact-last-row-right.png) ·
+[Scrollbar drag](target/verification/knowledge-source-table-scale/08-large-scrollbar-right.png) ·
+[Wide window](target/verification/knowledge-source-table-scale/09-large-wide-draft.png) ·
+[Saved source after restart](target/verification/knowledge-source-table-scale/12-large-restart-last-source.png)
+
+The 800 × 952 hosted window also scrolled horizontally, kept End in the
+source list, and exposed the source actions below it. A staged change
+opened the discard review. Discard left the saved profile byte identical
+and returned to the existing terminal tab.
+[Hosted right edge and last row](target/verification/knowledge-source-table-scale/15-large-hosted-last-row-right.png) ·
+[Hosted discard review](target/verification/knowledge-source-table-scale/16-large-hosted-discard.png)
+
+Ten knowledge-navigation tests and the enlarged-column regression passed.
+Workspace formatting and the diff check passed. All four native app
+processes exited normally and the private run directory was removed.
+[Navigation tests](target/verification/knowledge-source-table-scale/mac-knowledge-navigation-tests.log) ·
+[Enlarged-column test](target/verification/knowledge-source-table-scale/mac-enlarged-column-test.log) ·
+[Verification record](target/verification/knowledge-source-table-scale/verified.json)
+
+## December 7 Knowledge source table on Fedora and Windows ARM64
+
+Fedora X11, native GNOME Wayland, and Windows ARM64 ran the source
+inventory at 980 and 760 logical pixels with Normal styling and 100%
+application text scale. All seven headings were visible at the standard
+width. The center positions of the recognized headings varied by at most
+0.3 logical pixels across the three results. The compact checks retained
+the heading order and preserved the profile byte for byte. Windows ran
+in the interactive ARM64 desktop at 125% display scaling.
+[Fedora X11 standard window](target/verification/knowledge-source-table-arm64/x11-1796613720/x11-normal-wide-source-headings.png) ·
+[Fedora Wayland standard window](target/verification/knowledge-source-table-arm64/wayland-1796613720/wayland-normal-wide-source-headings.png) ·
+[Windows standard window](target/verification/knowledge-source-table-arm64/windows-1796614099/windows-normal-wide-source-headings.png)
+
+At 160% text scale, Left and Right scrolled the source table and End
+selected the ninth of nine fixture files. Dragging the horizontal
+scrollbar reached both edges in each detached desktop. The wrapped
+source actions remained reachable. Widening and narrowing retained the
+draft. Explicit Save enabled only source 09 and kept the source order
+and paths. The source stayed enabled after restart. In the hosted views,
+Discard returned to the existing terminal tab and left the saved profile
+byte identical. Repeat the checks on the signed candidate.
+[Fedora X11 scrollbar](target/verification/knowledge-source-table-arm64/x11-1796614209/x11-detached-scrollbar-right.png) ·
+[Fedora Wayland scrollbar](target/verification/knowledge-source-table-arm64/wayland-1796614652/wayland-detached-scrollbar-right.png) ·
+[Windows scrollbar](target/verification/knowledge-source-table-arm64/windows-1796614664/windows-detached-scrollbar-right.png) ·
+[Fedora X11 hosted discard](target/verification/knowledge-source-table-arm64/x11-1796614568/hosted-result.json) ·
+[Fedora Wayland hosted discard](target/verification/knowledge-source-table-arm64/wayland-1796614568/hosted-result.json) ·
+[Windows hosted discard](target/verification/knowledge-source-table-arm64/windows-1796614576/hosted-result.json) ·
+[Native desktop results](target/verification/knowledge-source-table-arm64/verified.json) ·
+[Guest cleanup](target/verification/knowledge-source-table-arm64/cleanup.log)
+
+## December 6 native MLX inventory and lifecycle
+
+Apple Silicon downloaded and registered `mlx-community/SmolLM2-135M-Instruct-8bit`
+and `mlx-community/LFM2-350M-4bit` through the native Hugging Face review.
+Each review pinned the revision and verified all eight installed files.
+The registrations retained the upstream publication times of
+2024-11-01T17:03:37Z and 2025-07-11T23:18:39Z, respectively. A private copy
+of SmolLM2 Q8_0 provided an undated GGUF row in the same inventory.
+[SmolLM2 upstream revision](https://huggingface.co/mlx-community/SmolLM2-135M-Instruct-8bit/tree/0f0d9b8218915bc34d401e1a340b8c049d300d5e) ·
+[LFM2 upstream revision](https://huggingface.co/mlx-community/LFM2-350M-4bit/tree/18dc72abf3b2337f9123cfd6eeeb58dfa7947066) ·
+[Undated GGUF fixture](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/blob/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q8_0.gguf) ·
+[Verified file identities](target/verification/mlx-inventory-desktop/verified-model-origins.json)
+
+Before and after a desktop restart, ascending Age showed LFM2 at `17 mo`,
+SmolLM2 at `2 yr`, then the undated GGUF row with an em dash. Descending
+Age reversed all three rows. SmolLM2's Configure window preserved the
+11-minute draft while Never was checked and allowed saving 11 minutes
+after it was unchecked. The app restored the saved value and preselected
+the starred SmolLM2 default. All three manifests and the typed MLX default
+record stayed byte-identical across the restart.
+[Timed Configure draft](target/verification/mlx-inventory-desktop/08-configure-timed-draft.png) ·
+[Default and timeout after restart](target/verification/mlx-inventory-desktop/10-restarted-default.png) ·
+[Ascending Age after restart](target/verification/mlx-inventory-desktop/11-restarted-age-ascending.png) ·
+[Descending Age after restart](target/verification/mlx-inventory-desktop/12-restarted-age-descending.png)
+
+Start selected reached Ready for the preselected default and then for
+LFM2 after an explicit selection. The first start confirmed the signed
+`mlx-0.31.3-kortty2` installation. Each start spawned one loopback MLX
+process with the selected registration directory. Stop selected ended
+each process and returned its row to Stopped.
+[Signed MLX release](https://github.com/chardonnay/kortty-llama-runtimes/releases/tag/mlx-0.31.3-kortty2) ·
+[Default model ready](target/verification/mlx-inventory-desktop/13-default-model-ready.png) ·
+[Second model ready](target/verification/mlx-inventory-desktop/15-second-model-ready.png)
+
+Both models generated text and reached the 32-token cap in the built-in
+Test model command. The command previously treated that stop reason as a
+failure. The connectivity probe now uses the existing completion path
+that accepts a nonblank text reply at the cap. The response regression
+covers capped replies for both a connectivity probe and a request that
+requires complete text.
+[Original SmolLM2 test result](target/verification/mlx-inventory-desktop/14-default-model-test-output-limit.png) ·
+[Original LFM2 test result](target/verification/mlx-inventory-desktop/16-second-model-test-baseline.png)
+
+The rebuilt desktop reopened the same profile and both models passed
+Test model with the signed runtime. Both processes exited after Stop
+selected. Clear default removed the star and saved an explicit empty
+preference. All three native app processes exited normally and the
+private run directory was removed.
+[SmolLM2 test after the fix](target/verification/mlx-inventory-desktop/17-fixed-smollm2-test.png) ·
+[LFM2 test after the fix](target/verification/mlx-inventory-desktop/18-fixed-lfm2-test.png) ·
+[Cleared default](target/verification/mlx-inventory-desktop/19-cleared-default.png)
+
+The rebuilt source passed 36 MLX tests with five ignored, the installed
+inventory header test, and the capped-response regression. Workspace
+formatting and the diff check passed.
+[MLX tests](target/verification/mlx-inventory-desktop/mac-fixed-mlx-tests.log) ·
+[Inventory header test](target/verification/mlx-inventory-desktop/mac-fixed-sort-header-test.log) ·
+[Capped-response regression](target/verification/mlx-inventory-desktop/mac-text-limit-test.log) ·
+[Verification record](target/verification/mlx-inventory-desktop/verified.json)
+
+## December 6 native SFTP draft comparison and replacement
+
+The Apple Silicon SFTP window compared a private local file to a server
+file over an independently pinned OpenSSH connection. The AI request
+review showed both files and their unified diff with the fixture secrets
+masked. The loopback OpenAI-compatible test endpoint received exactly one
+streaming request, after **Send reviewed request**. The generated draft
+inherited the CRLF line endings of the right file. The native picker
+showed the masked originals, right file against draft, and left file
+against draft. Changing the picker sent no additional model requests.
+[Java SFTP comparison source](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SftpFileDiffDialog.java) ·
+[Masked request review](target/verification/sftp-comparison-native/02-masked-request-review.png) ·
+[Right and draft](target/verification/sftp-comparison-native/03-right-draft.png) ·
+[Masked originals](target/verification/sftp-comparison-native/04-masked-originals.png) ·
+[Left and draft](target/verification/sftp-comparison-native/05-left-draft.png)
+
+The native browser reviewed the new path and published the exact draft
+with mode 0600. It then selected `alternate.conf` using the server
+browser. A same-length edit after review caused the native macOS helper
+to refuse replacement without writing a backup. A new review published
+the draft and backed up the concurrently edited bytes. The browser
+also reviewed and replaced the right server file, preserved its owner,
+group and 0640 mode, and kept the exact original bytes in the `.bak`
+file. It reloaded the comparison source after publication. The local source
+remained byte-identical across the run, and the server directory retained
+only the reviewed files and backups.
+[New server file review](target/verification/sftp-comparison-native/06-new-file-review.png) ·
+[Concurrent edit refused](target/verification/sftp-comparison-native/09-conflict-refused.png) ·
+[Replacement after a fresh review](target/verification/sftp-comparison-native/11-alternate-published.png) ·
+[Right server file review](target/verification/sftp-comparison-native/12-compared-right-review.png) ·
+[Compared server file refreshed](target/verification/sftp-comparison-native/13-compared-right-published.png) ·
+[Exact file states](target/verification/sftp-comparison-native/replaced.json)
+
+At 729 × 434 points the result actions extended below the window and hid
+**Back to file comparison**. The result now scrolls independently of that
+action and gives the paged diff a bounded area inside the scrollable result.
+At the 700 × 380 point content minimum, the rebuilt desktop switched all
+three pairs, scrolled to the server actions, reviewed and created a new
+0600 file, and reviewed and replaced the right server file with a backup.
+The return action stayed visible at both ends of the result scroll range
+and opened the file comparison.
+[Compact baseline](target/verification/sftp-comparison-native/14-compact-baseline.png) ·
+[Minimum window picker and preview](target/verification/sftp-comparison-native/16-minimum-draft-preview.png) ·
+[Scrolled server actions](target/verification/sftp-comparison-native/19-minimum-scrolled-actions.png) ·
+[Minimum window replacement review](target/verification/sftp-comparison-native/21-minimum-replacement-review.png)
+
+Returning after replacement exposed a separate refresh problem. The
+comparison model held the verified updated bytes and the line view retained
+its initial snapshot. Successful refresh now replaces the displayed line
+view using the same snapshot used for subsequent request review. The
+refresh tests inspect the displayed comparison as well as the checked
+source.
+[Stale displayed comparison after a successful reload](target/verification/sftp-comparison-native/24-stale-rendered-diff-baseline.png)
+
+The final desktop run confirmed the replacement at the minimum height.
+Returning displayed the replacement lines and a new masked request review
+listed the same lines. The test stopped at that review and the endpoint
+recorded one approved request for the run.
+[Final compact confirmation](target/verification/sftp-comparison-native/25-final-minimum-replacement-review.png) ·
+[Updated comparison lines](target/verification/sftp-comparison-native/26-refreshed-actual-lines.png) ·
+[Updated masked request](target/verification/sftp-comparison-native/27-refreshed-request-review.png)
+
+The original file browser hid its rows at the 700 × 380 point content
+minimum. This run selected the files in the regular layout and resized
+the AI comparison for the compact checks.
+[Minimum file browser baseline](target/verification/sftp-comparison-native/28-minimum-browser-listing.png) ·
+[Compact browser follow-up](#december-6-native-compact-sftp-browser)
+
+Sixteen SFTP AI tests, three shared diff tests, and the native server
+helper protocol test passed. The three desktop processes exited normally.
+The OpenSSH fixture was stopped and its private run directories were
+removed.
+[SFTP AI tests](target/verification/sftp-comparison-native/mac-final-comparison-tests.log) ·
+[Shared diff tests](target/verification/sftp-comparison-native/mac-shared-diff-tests.log) ·
+[Native helper test](target/verification/sftp-comparison-native/mac-helper-tests.log) ·
+[Verification record](target/verification/sftp-comparison-native/verified.json)
+
+## December 6 native compact SFTP browser
+
+The browser gives both file lists a minimum viewport and grows them with
+the window height. The browser body scrolls when the lists, controls and
+transfer details exceed the available height. The connection toolbar and
+Close stay visible. Each list keeps its own vertical scroll and its shared
+horizontal scroll for headers and rows. Drag handling receives the window
+pointer before either browser scroll offset is applied.
+
+At the 700 × 380 point content minimum on Apple Silicon, both file lists
+showed rows. Scrolling the server and local lists kept the other list in
+place. The server metadata and local action strip remained reachable by
+horizontal scrolling. Name sorting and both filters applied without
+leaving the compact window. The regular view retained the selection and
+filters after enlarging the window.
+[Both minimum lists](target/verification/sftp-browser-compact/01-minimum-both-lists.png) ·
+[Server list scroll](target/verification/sftp-browser-compact/03-independent-server-scroll.png) ·
+[Server metadata](target/verification/sftp-browser-compact/04-server-metadata-horizontal.png) ·
+[Local list scroll](target/verification/sftp-browser-compact/05-independent-local-scroll.png) ·
+[Name sorting](target/verification/sftp-browser-compact/06-minimum-name-sort.png) ·
+[Regular window after resize](target/verification/sftp-browser-compact/13-regular-window.png)
+
+Dragging a 43-byte server file to the local pane after scrolling the
+browser body downloaded the exact bytes over pinned OpenSSH. The local
+source and other server files were preserved. The transfer list, interrupted
+transfer lookup and conflict default remained reachable below the lists.
+The file comparison opened from the scrolled action strip and reported
+byte-identical inputs.
+[Transfer result and footer](target/verification/sftp-browser-compact/08-transfer-and-footer.png) ·
+[Interrupted transfer lookup](target/verification/sftp-browser-compact/09-find-interrupted-transfer.png) ·
+[Scrolled action strip](target/verification/sftp-browser-compact/11-compact-actions-horizontal.png) ·
+[Byte-identical comparison](target/verification/sftp-browser-compact/12-compact-byte-identical.png) ·
+[Exact downloaded bytes](target/verification/sftp-browser-compact/after-drag.json)
+
+The detached window restored the minimum size on restart. At 160% UI
+font scale, browser scrolling reached both lists and the saved **Skip
+existing entries** option. Both path inputs opened their nested folders.
+In an 811 × 565 point hosted main window, both filtered lists and their
+action strips remained reachable. The hosted comparison also reported
+the same byte-identical result.
+[Enlarged lists](target/verification/sftp-browser-compact/16-enlarged-independent-scroll.png) ·
+[Restored conflict preference](target/verification/sftp-browser-compact/17-enlarged-footer-persisted.png) ·
+[Folder navigation](target/verification/sftp-browser-compact/18-enlarged-folder-navigation.png) ·
+[Compact hosted lists](target/verification/sftp-browser-compact/20-compact-hosted-pair.png) ·
+[Hosted comparison](target/verification/sftp-browser-compact/21-compact-hosted-comparison.png)
+
+The focused SFTP suite passed 285 tests with 26 ignored. Its layout
+regression exercises both lists at the minimum and at the regular size
+with transfer details present. Formatting and the diff check passed.
+All three app processes exited normally, the owned OpenSSH fixture
+stopped, and the private run directory was removed. Fedora and Windows
+ARM64 desktop checks remain pending.
+[SFTP test log](target/verification/sftp-browser-compact/mac-sftp-tests.log) ·
+[Verification record](target/verification/sftp-browser-compact/verified.json)
+
+## December 6 native compact SFTP conflict review
+
+The detached Apple Silicon browser reproduced a clipped transfer
+confirmation at its 700 × 380 point minimum with UI font scale set to
+160 percent. A download over pinned loopback OpenSSH encountered a
+pre-existing file in a 748-byte local directory path. The path filled
+the window and pushed the existing file size and all five decisions
+below its lower edge.
+[Initial confirmation](target/verification/sftp-conflict-compact/01-baseline-conflict.png)
+
+The corrected dialog keeps the heading, batch checkbox and decision
+buttons visible while the destination details scroll. The native test
+read the full path and both sizes and toggled the batch checkbox. The
+next conflict opened with the checkbox clear. Skip preserved the local
+file. Keep both retained the original and copied the exact server bytes
+to a numbered filename. Replace updated only its reviewed destination.
+[Top of the compact review](target/verification/sftp-conflict-compact/02-fixed-conflict-top.png) ·
+[End of the path and checked scope](target/verification/sftp-conflict-compact/03-fixed-conflict-bottom.png) ·
+[Skip checksums](target/verification/sftp-conflict-compact/skip.json) ·
+[Keep both checksums](target/verification/sftp-conflict-compact/keep-both.json) ·
+[Replace checksums](target/verification/sftp-conflict-compact/replace.json)
+
+With two parallel transfers awaiting decisions, the workbench appeared
+below the destination details. Resizing the active review from 1111 ×
+688 points back to the minimum left both conflict rows reachable through
+scrolling and all decision buttons visible. Cancel batch marked both
+rows cancelled and preserved their destinations. In a separate conflict,
+Pause queue cancelled the current row and displayed Continue queue. The
+server fixtures retained their exact bytes through every choice.
+[Regular batch review](target/verification/sftp-conflict-compact/05-regular-batch-conflict.png) ·
+[Both pending rows at minimum size](target/verification/sftp-conflict-compact/07-minimum-queued-conflicts.png) ·
+[Cancelled rows](target/verification/sftp-conflict-compact/08-cancelled-batch-workbench.png) ·
+[Paused queue](target/verification/sftp-conflict-compact/09-paused-queue.png)
+
+The focused SFTP suite passed 286 tests with 26 ignored. Its layout
+regression exercises long unbroken path components, the batch checkbox
+and the decision row at both window sizes. Both native app processes
+exited normally. The OpenSSH processes exited, the private directories
+were removed, and the development profile was cleaned. Fedora and
+Windows ARM64 desktop checks remain pending.
+[SFTP test log](target/verification/sftp-conflict-compact/mac-sftp-tests.log) ·
+[Verification record](target/verification/sftp-conflict-compact/verified.json)
+
+## December 6 TypeScript class rest completion
+
+The snippet editor resolves object rest from annotated local
+class instances, local constructor calls and simple references to
+earlier typed bindings. The result exposes the remaining public
+spreadable fields and constructor parameter properties. It preserves
+inherited generic types and decoded keys through nested access and
+subsequent destructuring. A reference to an earlier binding uses the
+type defined in that binding's scope.
+
+The TypeScript 7.0.2 compiler checked the exact rest key set,
+including an inherited field, a declared field, a function-valued
+field and a parameter property. It also checked the nested types,
+the direct constructor and annotated parameter cases, and rejected
+access through a method, a getter, an auto-accessor and a field
+already selected by the pattern.
+[TypeScript rest rules](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-6.html#object-rests-drop-unspreadable-members-from-generic-objects) ·
+[Reference compiler log](target/verification/typescript-class-rest/typescript-reference.log)
+
+In the Apple Silicon Snippet Manager, the usual completion shortcut
+offered `label` through an inherited generic constructor parameter
+property. Escape dismissed the list and Enter accepted the reopened
+suggestion. Through a quoted property on a directly constructed
+instance, Tab accepted the same nested member. Both snippets saved
+their exact completed expressions, and the Snippet Manager restored
+both editor tabs and the saved library bytes through a full restart.
+[Inherited property suggestion](target/verification/typescript-class-rest/01-local-instance-suggestion.png) ·
+[Saved inherited property](target/verification/typescript-class-rest/02-local-instance-saved.png) ·
+[Quoted property suggestion](target/verification/typescript-class-rest/03-direct-constructor-suggestion.png) ·
+[Saved quoted property](target/verification/typescript-class-rest/04-direct-constructor-saved.png) ·
+[Both saved expressions and library digest](target/verification/typescript-class-rest/restart.json)
+
+The focused Apple Silicon suite passed all 149 tests, including two
+new regressions for spreadable class fields, initializer boundaries
+and lexical shadowing. Formatting and source hashes passed. Both app
+processes and the private test directories were closed and removed.
+Native desktop checks on Fedora and Windows ARM64 remain open.
+[Snippet tests](target/verification/typescript-class-rest/mac-snippet-tests.log) ·
+[Verification record](target/verification/typescript-class-rest/verified.json)
+
+## December 6 TypeScript class receiver completion
+
+Object rest from instance `this` now uses the containing class and
+its inherited public fields. The completion scan can read the remaining
+bounded editor text, so a method can suggest fields declared below the
+cursor. Constructors, accessors, instance field initializers and arrows
+share the class receiver where TypeScript permits it. Nested ordinary
+functions and object methods establish their own receiver. Explicit
+`this` annotations supply the type for a method or ordinary function.
+Inside its declaring class, a generic field uses its explicit
+constraint as the known type.
+
+TypeScript 7.0.2 verified nested member access from ordinary methods,
+an accessor, an arrow-valued field, an explicit receiver and an
+anonymous nested class. The same fixture checked the expected errors for
+a prototype method, a private field, a property selected by the
+destructuring pattern and an instance field on a static receiver.
+Seventeen isolated resolver cases additionally exercised receiver
+boundaries, incomplete class text and a constrained generic field.
+[TypeScript rest rules](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-6.html#object-rests-drop-unspreadable-members-from-generic-objects) ·
+[Reference compiler log](target/verification/typescript-class-this/typescript-reference.log) ·
+[Resolver smoke log](target/verification/typescript-class-this/resolver-smoke.log)
+
+The TypeScript 5.9.3 language service offered the same `label`
+member for the two desktop fixtures and the expected members for the
+explicit function receiver and generic constraint. Its static case
+offered the constructor's `prototype`. The native change covers
+instance receivers and explicit receiver annotations.
+[Reference language service](target/verification/typescript-class-this/typescript-language-service.log)
+
+The first application test exposed a line-level comment rule that
+caught declarations starting with `#`, including private methods.
+JavaScript and TypeScript completion now check their own comment
+and hashbang openers.
+
+In the Apple Silicon Snippet Manager, the one-line private method completed
+`rest.later.label` through a field declared below the edit. The
+instance arrow completed `rest.holder.label` through a generic base
+class after assigning `this` to a local binding. Escape dismissed the
+first completion list and Enter accepted the reopened proposal. Tab
+accepted the arrow's proposal. Both saved snippets and editor tabs
+were present after restart, and the library's digest was identical.
+[Field below the cursor](target/verification/typescript-class-this/01-later-declared-field-suggestion.png) ·
+[Inherited field in the arrow](target/verification/typescript-class-this/03-arrow-field-suggestion.png) ·
+[Method after restart](target/verification/typescript-class-this/06-method-after-restart.png) ·
+[Arrow after restart](target/verification/typescript-class-this/05-arrow-after-restart.png) ·
+[Exact saved expressions](target/verification/typescript-class-this/restart.json)
+
+The final Apple Silicon suite passed all 151 tests. The two
+regressions cover later-declared fields, incomplete class text, private
+methods, receiver boundaries and generic constraints. Formatting and
+source hashes passed. All four app processes closed normally, private
+test directories were removed, and the development profile was cleaned.
+Native desktop checks on Fedora and Windows ARM64 remain open.
+[Snippet tests](target/verification/typescript-class-this/mac-snippet-tests.log) ·
+[Verification record](target/verification/typescript-class-this/verified.json)
+
+## December 6 ANSI origin mode printing at the upper margin
+
+On a 16 × 5 grid with a scrolling region from rows three through four,
+setting DECOM keeps the physical cursor position in the report. The
+pinned core applies the upper margin when printing, after resolving any
+pending wrap. A write below the region stays on its physical row.
+The fixture includes active and disabled autowrap, a line feed before
+printing, eleven cursor reports, and inverse and underlined text.
+[Pinned write operation](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L168-L187) ·
+[Pinned upper-bound check](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L238-L249) ·
+[Input bytes](crates/terminal/tests/fixtures/sithtermfx/dec-origin-mode-write.bin) ·
+[Captured screen and replies](crates/terminal/tests/fixtures/sithtermfx/dec-origin-mode-write.expected.txt)
+
+The original Rust run misplaced the four writes above the scrolling
+region. The corrected core matches the Java capture in all ten ANSI
+profiles with single-byte, seven-byte and whole-stream input. The
+isolated SithTermFX v1.2.7 suite passed all 48 replay methods.
+[Rust failure before the correction](target/verification/terminal-protocol-followup/mac-rust-before.log) ·
+[Java replay suite](target/verification/terminal-protocol-followup/java-reference-suite.log)
+
+The Apple Silicon Xterm window replayed the same byte stream over
+its local PTY. The host resize returned 16 × 5 in both the terminal
+reply and the kernel grid. The PTY received all eleven expected
+cursor reports in order. The displayed rows and inverse cell matched
+the capture. The probe restored the PTY settings, and both the probe
+and application exited before the private run directory was removed.
+All 329 Rust terminal tests, terminal Clippy and workspace formatting
+passed. The development profile was cleaned.
+[Native final screen](target/verification/terminal-protocol-followup/native-origin-mode-final-screen.png) ·
+[Native PTY replies](target/verification/terminal-protocol-followup/native-pty.json) ·
+[Rust terminal suites](target/verification/terminal-protocol-followup/mac-rust-tests.log) ·
+[Verification record](target/verification/terminal-protocol-followup/verified.json)
+
+The Fedora ARM64 desktop replayed the same capture on GNOME Wayland,
+Xwayland and a private X11 server. Each local PTY resized to 16 × 5 and
+received the eleven exact cursor replies in order. All five visible
+rows matched the Java capture. The application, shell and probe exited
+after each run, and the private X11 server and window manager stopped.
+The native Windows ARM64 desktop matched the same grid, cursor replies
+and visible rows with the pinned bundled ConPTY library and
+`OpenConsole.exe`. The app closed normally and its console processes
+exited. The focused Rust replay passed on all three ARM64 hosts.
+[Wayland](target/verification/ansi-origin-mode-native/fedora-wayland/result.json) ·
+[Xwayland](target/verification/ansi-origin-mode-native/fedora-xwayland/result.json) ·
+[X11](target/verification/ansi-origin-mode-native/fedora-x11/result.json) ·
+[Windows ConPTY](target/verification/ansi-origin-mode-native/windows/result.json) ·
+[Combined verification](target/verification/ansi-origin-mode-native/verified.json)
+
+## December 6 ANSI soft wraps after explicit row motion
+
+Explicit ANSI line steps and newline controls preserve the preceding
+soft wrap until the next write. A subsequent write clears the boundary
+above its physical row. The terminal resolves a pending right-margin
+wrap first. Horizontal Tab counts as a write when it adds padding.
+Index, Next Line, Reverse Index and direct row addressing preserve the
+soft wrap. Cursor-moving Kitty placement schedules the same boundary
+change on Xterm. The pinned capture checks 24 input streams, final cursor
+and reports, screen text, rendition and each row's wrap flag.
+[Pinned write and wrap logic](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L145-L187) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-explicit-line-wrap.tsv)
+
+The original Rust run kept the wrap after a write following Cursor Down.
+The corrected capture also checks that tab padding above the origin
+region writes at the upper margin. A Rust regression covers padding that
+overlaps the edges of two wide characters at that margin. Search joins the
+soft-wrapped lines before a write, and a width increase preserves the two
+rows after a write. The pinned Java replay independently checks both
+width-growth outcomes on all ten ANSI profiles.
+[Rust failure before the correction](target/verification/terminal-wrap-followup/mac-rust-before.log) ·
+[Java replay suite](target/verification/terminal-wrap-followup/java-reference-suite.log)
+
+The native terminal suite passed all 332 functional tests and strict
+Clippy on Apple Silicon, Fedora 44 ARM64 and Windows 11 Pro ARM64. The
+Fedora and Windows guests verified the same 3,057-file input manifest
+before and after testing, using `aarch64-unknown-linux-gnu` and
+`aarch64-pc-windows-msvc` respectively. The tagged Java suite passed
+all 50 replay tests. Both guests' private run directories were removed
+after verification.
+[Apple Silicon tests](target/verification/terminal-wrap-followup/mac-rust-tests.log) ·
+[Fedora ARM64 tests and Clippy](target/verification/terminal-wrap-followup/fedora-native.log) ·
+[Windows ARM64 tests and Clippy](target/verification/terminal-wrap-followup/windows-native.log) ·
+[Input manifest](target/verification/terminal-wrap-followup/sources.sha256)
+
+The Apple Silicon Xterm desktop replayed both cases over its local PTY.
+The kernel grid and terminal reports agreed at 16 × 5 and 24 × 5.
+After widening, the case with motion alone displayed one logical line and
+reported row 1, column 18. The case with a write displayed two lines and
+reported row 2, column 3. Both outcomes matched the pinned Java run.
+The probe restored the PTY settings, and the application exited normally.
+[Screen after motion](target/verification/terminal-wrap-followup/mac-native-reflow-no-write.png) ·
+[Screen after the write](target/verification/terminal-wrap-followup/mac-native-reflow-after-write.png) ·
+[Verification record](target/verification/terminal-wrap-followup/verified.json)
+
+The Fedora 44 ARM64 desktop reused a single native development build
+for GNOME Wayland and Xwayland. In each session, a local Xterm PTY
+reported 16 × 5 before the change and 24 × 5 afterward. The motion-only
+case joined the text on one line and reported row 1, column 18. The case
+with a write preserved two visible lines and reported row 2, column 3.
+The PTY fixtures, shells and applications exited, and the development
+outputs and private run directory were removed.
+[Wayland resize and visible rows](target/verification/terminal-wrap-desktop/fedora-wayland/down-write.json) ·
+[Wayland protocol evidence](target/verification/terminal-wrap-desktop/fedora-wayland/wayland-protocol.txt) ·
+[Xwayland resize and visible rows](target/verification/terminal-wrap-desktop/fedora-xwayland/down-write.json) ·
+[Xwayland window evidence](target/verification/terminal-wrap-desktop/fedora-xwayland/xwayland-window.json)
+
+The Windows 11 Pro ARM64 desktop reproduced both results in the
+interactive console session. The native probe independently checked
+the Win32 console grid, the cursor replies and the two visible rows.
+The application loaded the pinned ARM64 `conpty.dll` and spawned the
+matching `OpenConsole.exe` from its private build directory. The
+application, console host, shell and probe exited, and the temporary
+scheduled task, development outputs and private run directory were removed.
+[Windows motion-only case](target/verification/terminal-wrap-desktop/windows-conpty/down-query.verified.json) ·
+[Windows write case](target/verification/terminal-wrap-desktop/windows-conpty/down-write.verified.json) ·
+[Bundled ConPTY process evidence](target/verification/terminal-wrap-desktop/windows-conpty/conpty-used.json) ·
+[Cross-platform desktop record](target/verification/terminal-wrap-desktop/verified.json)
+
+## December 6 Java Scheduler notifications during restore
+
+The tagged JAXB model defaults to desktop notifications for Failed and
+Blocked when the trigger list is absent. An empty list selects no
+triggers. Explicit recovery and success triggers survive with the
+desktop channel disabled. Java ignores unrecognized trigger names and
+has no cancellation trigger.
+[Tagged notification model](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/jobscheduler/JobNotificationConfig.java) ·
+[Tagged JAXB replay](target/verification/java-scheduler-notifications/tagged-java-notifications.log)
+
+The Java Scheduler restore preserves those local choices when it stages
+and reopens disabled jobs. For malformed notification settings, the
+preview reports that it disabled the affected job's desktop notices.
+The preview reports webhook assignments separately for explicit local
+selection. Imported jobs carry no webhook target IDs. The pending
+restore validator continues to reject destination assignments and
+unsupported cancellation notifications.
+[Notification import](src/profile_backup/java_scheduler.rs) ·
+[Backup preview](src/profile_backup/java_migration.rs) ·
+[Encrypted archive restore regression](src/profile_backup/restore/java_scheduler_tests.rs)
+
+The Apple Silicon desktop opened a private AES-256 Java-style ZIP in
+Import Backup. The preview reported one webhook assignment that needs
+local selection. After Merge on Restart, the Job page showed Recovered
+and Success with the desktop channel off for one job. The second job
+showed an enabled desktop channel and an empty trigger list. Both jobs
+stayed disabled, the run journal stayed empty and the job store was
+byte-identical through opening and closing JobScheduler. Both application
+processes exited with code zero.
+[Backup preview](target/verification/java-scheduler-notifications/macos-desktop-preview.png) ·
+[Recovery and success](target/verification/java-scheduler-notifications/macos-desktop-recovery-notices.png) ·
+[Explicitly empty triggers](target/verification/java-scheduler-notifications/macos-desktop-empty-notices.png) ·
+[Desktop store verification](target/verification/java-scheduler-notifications/macos-desktop-verified.json)
+
+On December 7, Windows ARM64 and Fedora ARM64 under X11 and GNOME
+Wayland imported the same two encrypted archives. The first preview
+listed one omitted webhook assignment and one invalid notification
+configuration. The Scheduler showed recovery and success with the
+desktop channel off, an explicitly empty trigger list with the channel
+on, and the disabled fallback for the invalid configuration.
+
+The second archive supplied conflicting values for all three saved job
+IDs and one new job. Existing job definitions and actions were
+preserved. The new job retained the Java default of Failed and Blocked
+with desktop notifications enabled. All four jobs remained disabled
+with their schedules saved, and the run journal stayed empty. The
+three desktops produced byte-identical job stores after each import.
+Each Scheduler review preserved those bytes. The captured controls
+matched the saved notice settings for all four jobs on each desktop.
+[Windows preview](target/verification/java-scheduler-notifications-native/windows/first-restore-review.png) ·
+[Wayland recovery settings](target/verification/java-scheduler-notifications-native/fedora-wayland/first-amber-notices.png) ·
+[X11 default settings](target/verification/java-scheduler-notifications-native/fedora-x11/repeat-default-notices.png) ·
+[Native desktop verification](target/verification/java-scheduler-notifications-native/verified.json)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed 42 targeted
+Scheduler restore tests each. The regression checks malformed and unknown
+trigger values, default and empty trigger lists, an existing local run,
+and byte-identical restore replay. The pending-backup validator also
+rejects a fabricated cancellation trigger. Clippy passed for the Apple
+Silicon application and its tests after a behavior-preserving early
+return in the TypeScript completion parser. The tagged Java
+virtual-terminal archive case stayed opt-in on all three platforms.
+[Apple Silicon tests](target/verification/java-scheduler-notifications/macos-restore.log) ·
+[Fedora ARM64 tests](target/verification/java-scheduler-notifications/fedora-lld-restore.log) ·
+[Windows ARM64 tests](target/verification/java-scheduler-notifications/windows-restore.log) ·
+[Apple Silicon Clippy](target/verification/java-scheduler-notifications/macos-clippy.log) ·
+[Cross-platform verification record](target/verification/java-scheduler-notifications/verified.json)
+
+The Fedora GNU linker ran for 26 min 18 s, exhausted the guest's swap,
+and reported `R_AARCH64_CALL26` relocation overflows. The recovery used
+Fedora's signed LLD 22.1.8 packages and the same emitted objects. With
+two threads and the compact development profile's line tables, LLD linked
+the native test binary in 17.12 s with a peak resident size of 5.76 GiB.
+The source manifest matched before and after the tests. The original
+Cargo runner removed 6.3 GiB of development outputs, and the private
+Fedora test and linker directories were removed.
+[GNU linker and development cleanup](target/verification/java-scheduler-notifications/fedora-restore.log) ·
+[LLD timing and test results](target/verification/java-scheduler-notifications/fedora-lld-restore.log) ·
+[Fedora guest cleanup](target/verification/java-scheduler-notifications/fedora-cleanup.log)
+
+## December 6 Terminal Settings file-path search and draft
+
+The Apple Silicon comparison opened Terminal from Global Settings in
+Java v2.26.0 and in the native application. Both ran in English and the
+default dark design in 1,400 × 1,378 windows on the same display. The
+read-only DMG's Java application passed signature verification. The
+matched upper captures show the shared ordering of dimensions,
+scrollback, text controls, keyword highlighting and links. The Java
+lower capture records the shell integration and keepalive groups.
+[Java upper page](target/verification/terminal-settings-native-layout/01-java-terminal.png) ·
+[Java lower page](target/verification/terminal-settings-native-layout/02-java-terminal-lower.png) ·
+[Rust upper page](target/verification/terminal-settings-native-layout/03-rust-terminal.png)
+
+The Java switch lists web addresses, e-mail addresses and file paths.
+The old Rust label omitted printed file paths and the file-path search
+yielded no result. The corrected label names all three detected link
+types, and file-path search leads to the switch.
+On Apple Silicon, selecting the result by pointer and by Enter revealed
+the Links section and focused the switch. Space changed the draft,
+Cancel preserved the saved preference file, and Save persisted the
+off state. After a clean exit and restart, a 622 × 450 client showed the
+full search result, the saved unchecked switch and both footer actions.
+[Original search](target/verification/terminal-settings-native-layout/05-rust-search-before.png) ·
+[Compact result](target/verification/terminal-settings-native-layout/08-rust-compact-search.png) ·
+[Compact state after restart](target/verification/terminal-settings-native-layout/09-rust-compact-after-restart.png) ·
+[Draft verification](target/verification/terminal-settings-native-layout/macos-draft.log)
+
+Apple Silicon passed 158 Settings tests and seven terminal-link tests.
+On Fedora ARM64 in native GNOME Wayland, the corrected build found
+the result, revealed the Links group with Enter and edited the draft
+with Space. Cancel preserved the saved preference file. Save persisted
+the off state and the second process reopened it. Both applications
+exited with code zero. The initial centered Settings window partially
+clipped the footer at the bottom of the 1,624 × 1,250 output. Maximizing
+the window exposed both full actions for this walkthrough. Track the
+first-opening placement at this output size under V2.
+[Apple Silicon Settings tests](target/verification/terminal-settings-native-layout/macos-settings-suite.log) ·
+[Terminal-link tests](target/verification/terminal-settings-native-layout/macos-file-link-tests.log) ·
+[Fedora after restart](target/verification/terminal-settings-native-layout/fedora-after-restart.png) ·
+[Fedora initial footer](target/verification/terminal-settings-native-layout/fedora-initial-footer.png) ·
+[Fedora draft and exits](target/verification/terminal-settings-native-layout/fedora-draft.log)
+
+The Windows ARM64 interactive session used a 795 × 625 outer window.
+The full search result and the revealed switch fit with both footer
+actions visible. Enter selected the result and Space edited the draft.
+Cancel kept link detection enabled, and Save in a new draft persisted
+the off state. The second application process opened the same private
+profile. One Space edit followed by Save persisted on again, confirming
+that the reopened draft began off. The attempted post-restart screen
+captures returned black frames. The restart evidence is the first
+process's clean exit and the setting saved through the second process.
+The cleanup check confirmed both processes and the temporary task had
+exited.
+[Windows compact search](target/verification/terminal-settings-native-layout/windows-compact-search.png) ·
+[Windows compact draft](target/verification/terminal-settings-native-layout/windows-compact-draft.png) ·
+[Windows saved values](target/verification/terminal-settings-native-layout/windows-draft.log) ·
+[Native verification record](target/verification/terminal-settings-native-layout/verified.json)
+
+## December 6 Fedora Wayland Settings first opening with a smaller owner
+
+Fedora 44 ARM64 reproduced the clipped Settings footer with Mutter 50.6
+on a 1,624 × 1,250 display at scale 1. The Wayland trace shows a
+1,000 × 675 owner frame, a 1,120 × 1,115 Settings frame and compositor
+bounds of 1,624 × 1,218. The observed top of the Settings frame agrees
+with Mutter's transient placement relative to the parent. The full
+display bounds alone allow a frame too tall for that position.
+[Baseline trace](target/verification/fedora-wayland-settings-placement/baseline-wayland.trace) ·
+[Clipped footer](target/verification/fedora-wayland-settings-placement/baseline-footer.png) ·
+[Mutter transient placement](https://github.com/GNOME/mutter/blob/50.6/src/core/place.c#L914-L943)
+
+Fresh Settings uses the opening owner's logical client size to fit the
+floating window on Wayland. The preferred size applies when it fits.
+When the preferred size exceeds the available output or the minimum
+exceeds the owner, the compositor receives a maximize request.
+The corrected regular run opened a 1,000 × 640 client with both footer
+actions visible. Dragging a separate owner to the bottom-right produced
+the same result. A 1,250 × 1,100 owner opened the full 1,120 × 1,080
+client. With a 580 × 400 owner, Mutter configured the maximized
+1,624 × 1,218 frame. The trace verifies the native parent in each case.
+[First opening](target/verification/fedora-wayland-settings-placement/patched-first-footer.png) ·
+[Bottom-right owner](target/verification/fedora-wayland-settings-placement/patched-edge-owner.png) ·
+[Roomy owner](target/verification/fedora-wayland-settings-placement/patched-roomy-owner.png) ·
+[Small owner](target/verification/fedora-wayland-settings-placement/patched-small-owner-wayland.trace)
+
+Cancel preserved the saved preference and left the adaptive opening
+size out of the profile. A native corner resize reached a 620 × 450
+client. Save persisted that user-selected size and the link switch's
+off state. The next process reopened at 620 × 450 with both footer
+actions visible and showed the saved switch after search. The same
+native binary on Xwayland opened the 1,120 × 1,080 Settings client
+with its matching transient owner and modal state. The baseline and
+all six patched desktop processes exited with code zero. All 13 native
+dialog placement tests passed.
+[Compact draft](target/verification/fedora-wayland-settings-placement/patched-compact-draft.png) ·
+[Compact restart](target/verification/fedora-wayland-settings-placement/patched-compact-restart.png) ·
+[Saved settings and exits](target/verification/fedora-wayland-settings-placement/normal-draft.log) ·
+[Xwayland window state](target/verification/fedora-wayland-settings-placement/patched-xwayland-windows.json) ·
+[Native tests](target/verification/fedora-wayland-settings-placement/fedora-focused-tests.log) ·
+[Verification record](target/verification/fedora-wayland-settings-placement/verified.json)
+
+## December 6 native terminal file links
+
+The Fedora ARM64 desktop build opened printed paths and explicit OSC 8
+links from a local shell and from a pinned OpenSSH shell. The same binary
+ran on GNOME Wayland and under a private native AArch64 Xvfb server with
+Openbox. Each printed path opened the expected content at line 2, column 3.
+Each explicit link decoded a space in the path. On both backends, Open File
+from the terminal context menu reopened the remote file through SFTP.
+[Wayland local editor](target/verification/native-terminal-file-links/wayland-local-printed.png) ·
+[Wayland remote editor](target/verification/native-terminal-file-links/wayland-remote-context.png) ·
+[X11 local editor](target/verification/native-terminal-file-links/x11-local-printed.png) ·
+[X11 remote editor](target/verification/native-terminal-file-links/x11-remote-context.png) ·
+[X11 server and window identity](target/verification/native-terminal-file-links/fedora-x11-identity.log)
+
+With printed-path detection disabled in a separate X11 profile, Ctrl-click
+on the printed path left the terminal open. Ctrl-click on the explicit
+link still opened the expected file, and Copy Path put its decoded full
+path on the private X11 clipboard.
+[Disabled printed link](target/verification/native-terminal-file-links/x11-disabled-printed.png) ·
+[Explicit link](target/verification/native-terminal-file-links/x11-disabled-osc.png) ·
+[Copy Path result](target/verification/native-terminal-file-links/fedora-x11-copy-path.log)
+
+On the Windows ARM64 desktop, Ctrl-click opened the printed drive-letter
+path from a local PowerShell pane using the system ConPTY. The Editor
+reported line 2, column 3 and CRLF. Ctrl-click also opened the local OSC 8
+link and decoded the space in the path. On a pinned SSH connection to the
+private Fedora fixture, Ctrl-click opened the printed path at line 2,
+column 3 and the OSC 8 link with a space in its name. Open File from the
+context menu worked for both the local drive path and the remote path.
+The local Editor saved a one-character change at line 2, column 3 and
+preserved the surrounding bytes and CRLF endings. The remote Editor saved
+a one-character change to the explicit link's file over SFTP and preserved
+the original fixture text.
+[Local path](target/verification/native-terminal-file-links/windows-local-drive-editor.png) ·
+[Local OSC 8](target/verification/native-terminal-file-links/windows-local-osc-editor.png) ·
+[Remote path](target/verification/native-terminal-file-links/windows-remote-printed-editor.png) ·
+[Remote OSC 8](target/verification/native-terminal-file-links/windows-remote-osc-editor.png) ·
+[Local save](target/verification/native-terminal-file-links/windows-local-editor-content.log) ·
+[Remote save](target/verification/native-terminal-file-links/windows-remote-editor-content.log)
+
+The Windows screen capture returned black frames. A build compiled from
+the same snapshot added a temporary key binding to read back the active
+window from the renderer. These captures record the Editor's native open,
+path and caret location at 120 DPI. The document body was blank in the
+readback. This leaves its visible Windows rendering open. The capture
+binding stayed in the disposable test source.
+[Capture patch](target/verification/native-terminal-file-links/windows-frame-readback.patch) ·
+[Verification record](target/verification/native-terminal-file-links/verified.json)
+
+## December 6 Editor capture after a layout rebuild
+
+An Editor layout rebuild replaces the text backing the previous draw's
+weak references. A synchronous screenshot task could read that draw
+before the next redraw. The capture action now draws the current
+interface and composition text before reading its pixels.
+[Capture action](vendor/iced-winit/src/lib.rs)
+
+A native Windows ARM64 fixture at 120 DPI moved the Editor caret and
+immediately requested a screenshot. The old capture was blank while the
+normal presentation buffer already contained both lines. The corrected
+capture contained both lines. Fedora ARM64 reproduced the blank capture
+and verified the fix under native GNOME Wayland. The Apple Silicon
+fixture also reproduced and passed the same synchronous capture.
+[Windows before](target/verification/windows-editor-present/resumed/windows-baseline.png) ·
+[Windows presented frame before](target/verification/windows-editor-present/resumed/windows-baseline-present.png) ·
+[Windows after](target/verification/windows-editor-present/resumed/windows-fixed.png) ·
+[Fedora after](target/verification/windows-editor-present/resumed/fedora-fixed.png) ·
+[Renderer matrix](target/verification/windows-editor-present/resumed/renderer-matrix.json)
+
+The full Windows ARM64 application at 120 DPI then opened a local
+drive-letter path with Ctrl-click on a printed path that wrapped across
+two terminal rows. The native Editor capture showed the three expected
+document lines, CRLF and line 2, column 3. The normal presentation
+buffer contained the same glyph rows. The test used a temporary capture
+binding and recorded the application build digest.
+[Wrapped path](target/verification/windows-editor-present/resumed/app-terminal.png) ·
+[Editor capture](target/verification/windows-editor-present/resumed/app-editor.png) ·
+[Editor presented frame](target/verification/windows-editor-present/resumed/app-editor-present.png) ·
+[Glyph comparison](target/verification/windows-editor-present/resumed/app-glyphs.json) ·
+[Native window and DPI](target/verification/windows-editor-present/resumed/app-result.json)
+
+The same Windows build also reopened the compact Terminal Settings
+dialog after saving file-path detection off. Searching for file paths
+revealed the unchecked switch in the new process. The checkbox pixels
+matched the disabled draft and differed from the enabled state. Both
+footer actions were visible in the 777 × 578 client at 120 DPI. The
+private Windows test processes that remained after the scripted close
+were stopped during cleanup.
+[After restart](target/verification/windows-editor-present/resumed/settings-disabled-reopened.png) ·
+[Saved preference and dimensions](target/verification/windows-editor-present/resumed/settings-result.json) ·
+[Checkbox comparison](target/verification/windows-editor-present/resumed/settings-switch-pixels.json)
+
+## December 6 native Quick Connect local shell profiles
+
+Fedora ARM64 exercised the native GNOME Wayland dialog at 750 × 730 and
+750 × 466. The saved custom shell loaded `/bin/cat` and its original
+argument. The normal dialog added and removed an extra argument, replaced
+the filename, and launched in a different directory. The compact dialog
+canceled a dirty draft and then saved a separate named profile. A fresh
+process launched the new profile from Recently used connections and read
+the expected file. Both native processes closed normally.
+[One-use output](target/verification/quick-connect-native-arm64/fedora-once-output.png) ·
+[Compact cancel draft](target/verification/quick-connect-native-arm64/fedora-cancel-draft.png) ·
+[Restarted profile output](target/verification/quick-connect-native-arm64/fedora-reopened-output.png)
+
+Windows ARM64 tested the 938 × 913 and 878 × 553 native clients at 120
+DPI. The saved custom command used the native `cmd.exe` executable with
+four separate arguments. The normal dialog added and removed an extra
+argument before launching with an edited filename and starting directory.
+The compact dialog preserved the store after Cancel and created a distinct
+profile on Save. After a normal exit, a fresh process opened the new
+profile from Recently used connections and read the expected file.
+[One-use output](target/verification/quick-connect-native-arm64/windows-once-output.png) ·
+[Compact cancel draft](target/verification/quick-connect-native-arm64/windows-cancel-draft.png) ·
+[Restarted profile output](target/verification/quick-connect-native-arm64/windows-reopened-output.png)
+
+The two private stores matched their original bytes after a one-use launch
+and Cancel. Saving kept each original profile intact and stored the exact
+new argument and directory under a separate ID. Both stores matched their
+saved bytes immediately after restarting. The Apple Silicon focused suite
+passed 31 tests with one ignored. The native desktop builds used a temporary
+renderer capture key in disposable source copies.
+[Verification record](target/verification/quick-connect-native-arm64/verified.json) ·
+[Apple Silicon focused tests](target/verification/quick-connect-native-arm64/macos-focused.log)
+
+## December 6 native Connection Manager folder moves
+
+Fedora ARM64 under GNOME Wayland passed the Normal 1240 × 760 client.
+Pointer drags moved an SSH profile in the list, a serial profile in the
+sidebar and the SSH profile again in the map. Undo in map, list and map
+restored the original memberships. Read-only Teamwork and local-shell
+drag attempts preserved the local store and shared source bytes. A new
+saved move survived a normal exit and restart with an empty Undo history.
+[List move](target/verification/connection-folders-arm64/fedora-ssh-alpha.png) ·
+[Sidebar move](target/verification/connection-folders-arm64/fedora-serial-beta.png) ·
+[Map move](target/verification/connection-folders-arm64/fedora-ssh-beta.png) ·
+[Restart](target/verification/connection-folders-arm64/fedora-restart-undo-empty.png) ·
+[Store comparisons](target/verification/connection-folders-arm64/fedora-folder-verification.json)
+
+The Fedora run also rejected a stale list move and a stale map Undo after
+separate atomic peer writes to the private store. Each refusal preserved
+the peer's bytes. Reload and retry preserved the peer's tag. Reload after
+the stale Undo skipped the invalid SSH entry and restored the earlier
+serial move. The peer tag and resulting memberships survived another
+normal exit and restart.
+[Stale move refusal](target/verification/connection-folders-arm64/fedora-conflict-stale-forward.png) ·
+[Stale Undo refusal](target/verification/connection-folders-arm64/fedora-conflict-stale-undo.png) ·
+[Earlier valid Undo](target/verification/connection-folders-arm64/fedora-conflict-valid-undo.png) ·
+[Conflict store comparisons](target/verification/connection-folders-arm64/fedora-conflict-verification.json)
+
+Windows ARM64 passed the same Normal workflow in a 1550 × 950 Win32
+client at 120 DPI. Pointer drags and successive Undo crossed the same
+list, sidebar and map routes. Six attempts to drag protected sources
+or drop onto Teamwork preserved the exact local store bytes. The shared
+XML was byte-identical. The saved move survived a normal exit and restart
+with an empty Undo history. The test driver verified physical pointer
+positions against the private native window before sending each gesture.
+[List move](target/verification/connection-folders-arm64/windows-ssh-alpha.png) ·
+[Sidebar move](target/verification/connection-folders-arm64/windows-serial-beta.png) ·
+[Map move](target/verification/connection-folders-arm64/windows-ssh-beta.png) ·
+[Restart](target/verification/connection-folders-arm64/windows-restart-undo-empty.png) ·
+[Store comparisons](target/verification/connection-folders-arm64/windows-folder-verification.json)
+
+Windows also reproduced both stale-action refusals with separate completed
+peer writes to the private store. Each refusal preserved the peer's exact
+bytes. Reload and retry preserved the peer's tag. Reload after the stale
+Undo restored the earlier serial move and preserved the peer's SSH
+membership. The resulting store was byte-identical after a normal restart.
+[Stale move refusal](target/verification/connection-folders-arm64/windows-conflict-stale-forward.png) ·
+[Stale Undo refusal](target/verification/connection-folders-arm64/windows-conflict-stale-undo.png) ·
+[Earlier valid Undo](target/verification/connection-folders-arm64/windows-conflict-valid-undo.png) ·
+[Conflict restart](target/verification/connection-folders-arm64/windows-conflict-restart.png) ·
+[Conflict store comparisons](target/verification/connection-folders-arm64/windows-conflict-verification.json)
+
+The Apple Silicon Connection Manager suite passed 72 tests. The desktop
+fixtures used synthetic offline profiles and a local Teamwork XML file.
+The native disposable builds added a temporary renderer capture key.
+[Verification record](target/verification/connection-folders-arm64/verified.json) ·
+[Focused tests](target/verification/connection-folders-arm64/macos-focused.log)
+
+## December 6 native X11 folder moves and interrupted writes
+
+Fedora ARM64 used a private native Xvfb server and Openbox. Normal at
+1240 × 760 and AtlantaFX Primer Light at its 940 × 520 minimum each
+passed list, sidebar and map folder moves, three successive Undo steps,
+protected local-shell and Teamwork drag attempts, and saved membership
+after a normal exit and restart. The minimum-size map used Fit at 40%.
+[Normal store comparisons](target/verification/connection-folders-fedora-x11/normal-folder-verification.json) ·
+[Primer Light minimum map](target/verification/connection-folders-fedora-x11/light-ssh-beta.png) ·
+[Primer Light store comparisons](target/verification/connection-folders-fedora-x11/light-folder-verification.json)
+
+Both X11 designs rejected stale moves and stale Undo following completed
+external store changes. Reload and retry preserved the peer's tag.
+Reload after the stale Undo skipped the invalid SSH entry and restored
+the earlier serial move. Each design reopened the resulting store
+byte-for-byte in a fresh process.
+[Normal stale Undo refusal](target/verification/connection-folders-fedora-x11/normal-conflict-stale-undo.png) ·
+[Primer Light stale Undo refusal](target/verification/connection-folders-fedora-x11/light-conflict-stale-undo.png) ·
+[Normal conflict comparisons](target/verification/connection-folders-fedora-x11/normal-conflict-verification.json) ·
+[Primer Light conflict comparisons](target/verification/connection-folders-fedora-x11/light-conflict-verification.json)
+
+Two process-interruption fixtures exercised the production connection-store
+lock and atomic replacement. An AArch64 test interposer paused the writer
+immediately before or after its real file rename. A separate native app on
+the same profile received the busy-store error in each case and preserved
+the file bytes. Both suspended writers were killed, and the OS released
+both locks. The run before rename reopened the previous document. The run
+after rename reopened the committed document. Both fresh processes started
+with empty Undo history and successfully saved and undid a new serial
+folder move.
+[Refusal before rename](target/verification/connection-folders-fedora-x11/pause-before-collision.png) ·
+[Refusal after rename](target/verification/connection-folders-fedora-x11/pause-after-collision.png) ·
+[Before-rename recovery](target/verification/connection-folders-fedora-x11/pause-before-verification.json) ·
+[After-rename recovery](target/verification/connection-folders-fedora-x11/pause-after-verification.json) ·
+[Native X11 verification record](target/verification/connection-folders-fedora-x11/verified.json)
+
+## December 6 interrupted connection-store writes on Apple Silicon and Windows ARM64
+
+On Apple Silicon, the native Connection Manager reached the file replacement
+with the real connection-store lock held. A second native app attempted
+a serial folder move in the same private profile and showed the busy-store
+error. Stopping the writer with `SIGKILL` released the lock. A new process
+reopened the exact previous store when the writer stopped before rename.
+When it stopped after rename, the new process reopened the exact committed
+store. Both fresh processes started with empty Undo history and could
+save and undo a new serial folder move.
+[Before-rename refusal](target/verification/connection-folders-win-mac-interruption/macos-before-collision.png) ·
+[After-rename refusal](target/verification/connection-folders-win-mac-interruption/macos-after-collision.png) ·
+[Apple Silicon before-rename verification](target/verification/connection-folders-win-mac-interruption/macos-before-verification.json) ·
+[Apple Silicon after-rename verification](target/verification/connection-folders-win-mac-interruption/macos-after-verification.json)
+
+Windows ARM64 verified both timings through the native 1550 × 950 Connection
+Manager at 120 DPI. Each concurrent serial move was rejected and preserved
+the exact bytes published at the gate. The fresh Win32 process reopened
+the previous store after interruption before rename and the committed
+store after interruption after rename. Each fresh process saved a serial
+folder move and undid it. The fixture retained native process handles to
+record the writer's termination and both subsequent normal exits.
+[Before-rename refusal](target/verification/connection-folders-win-mac-interruption/windows-before-collision.png) ·
+[After-rename refusal](target/verification/connection-folders-win-mac-interruption/windows-after-collision.png) ·
+[Windows before-rename verification](target/verification/connection-folders-win-mac-interruption/windows-before-verification.json) ·
+[Windows after-rename verification](target/verification/connection-folders-win-mac-interruption/windows-after-verification.json)
+
+The before and after cases used independent synthetic profiles on both
+desktops. The disposable Rust builds held the production store lock at
+the real file rename boundary using a fixture-only gate.
+[Joint native verification](target/verification/connection-folders-win-mac-interruption/verified.json)
+
+## December 6 Scheduler Journal table sorting
+
+The Java v2.26.0 Journal configures a sortable five-column table with
+Started descending by default. Rust now shares the Job table's sort
+controls, including Shift for adding, reversing and removing a secondary
+column. Clearing the Journal sort resumes newest-first order. The selected
+run and marked records follow their run IDs across all order changes.
+[Tagged Java Journal](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/JobSchedulerDialog.java#L1209-L1237)
+
+Apple Silicon passed 243 Scheduler tests and strict application Clippy.
+The desktop exercised ascending, descending and cleared Job sorting,
+Shift+Enter for all three secondary sort states, and Home and End
+navigation in the sorted list. Two marked records and the visible run
+details survived the sort. Shift-click remains unverified with the macOS
+synthetic pointer driver. The desktop fixture used an isolated profile
+override, and its journal file stayed byte-identical.
+[Compound sort](target/verification/scheduler-journal-sort/macos-compound-keyboard-desc.png) ·
+[Cleared sort](target/verification/scheduler-journal-sort/macos-job-cleared.png) ·
+[Scheduler tests](target/verification/scheduler-journal-sort/macos-tests.log) ·
+[Clippy](target/verification/scheduler-journal-sort/macos-clippy.log)
+
+Fedora ARM64 passed the same 243 tests. The first compilation hit the
+guest's memory limit. The successful retry used two Cargo jobs and
+Fedora's signed LLD with the repository's compact development profile.
+GNOME Wayland and native X11 both exercised the three sort states,
+Shift-click, Shift+Enter, and Home and End with four retained runs.
+The two marked runs and the detail selection followed the sort, and
+the journal store stayed byte-identical. The 700 × 440 X11 window
+also showed the sort controls and switched the sort while compact.
+[Fedora Scheduler tests](target/verification/scheduler-journal-sort/fedora-lld-tests-and-build.log)
+[Wayland compound sort](target/verification/scheduler-journal-sort/fedora-compound-pointer.png) ·
+[X11 compound sort](target/verification/scheduler-journal-sort/fedora-x11-compound-pointer.png) ·
+[Compact X11 sort](target/verification/scheduler-journal-sort/fedora-x11-compact-descending.png)
+
+Windows ARM64 passed 244 Scheduler tests, with one opt-in case ignored.
+The bundled LLD linked the original native object files in 131 seconds
+with PDB output disabled. The MSVC linker was stopped after this run
+passed. The test binary ran with the repository's functional exclusions
+in a private Windows profile.
+[Windows Scheduler tests](target/verification/scheduler-journal-sort/windows-lld-native.log)
+
+The Windows ARM64 desktop confirmed the sort cycle, Shift-click,
+Shift+Enter, and Home and End at 120 DPI with a 1,700 × 1,000 client
+area. The visible details stayed on Bravo while the two marked runs
+moved. The journal store stayed byte-identical. The disposable build
+captured the active window through the renderer after the screen
+capture returned a black client area.
+[Windows compound sort](target/verification/scheduler-journal-sort/windows-compound-pointer.png) ·
+[Windows cleared sort](target/verification/scheduler-journal-sort/windows-job-cleared.png) ·
+[Joint verification record](target/verification/scheduler-journal-sort/verified.json)
+
+## December 6 Colors settings keyboard controls
+
+The tagged Java Colors form puts Color Profile first, Cursor blinks
+after the cursor color and Enable terminal colors before the ANSI
+swatches. The Rust form keeps that order and now lets Settings search
+focus each of those controls. Space opens the focused profile picker
+and toggles each checkbox. The selected profile retains the independent
+cursor blink preference. Disabling terminal colors leaves all 16 ANSI
+overrides in the draft and in the saved preferences.
+[Tagged Java Colors form](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L626-L689)
+
+Apple Silicon passed 159 Settings tests and strict application Clippy.
+The native Normal window matched the 1,120 × 1,080 reference client.
+Settings search focused all three controls, and keyboard input selected
+Default and switched off cursor blinking and terminal colors. Save and a
+fresh launch at 620 × 450 kept all three values and the exact Bright Red
+override `#65AC32`. The compact window re-enabled the switches and changed
+the profile in the draft through the keyboard. Cancel preserved the saved
+values. Both private launches exited normally.
+[Profile focus](target/verification/settings-colors-keyboard/macos-normal-profile-focus.png) ·
+[Normal draft](target/verification/settings-colors-keyboard/macos-normal-draft.png) ·
+[Compact restart](target/verification/settings-colors-keyboard/macos-compact-after-restart.png) ·
+[Compact draft before Cancel](target/verification/settings-colors-keyboard/macos-compact-edited-draft.png) ·
+[Settings tests](target/verification/settings-colors-keyboard/macos-tests.log)
+
+Fedora ARM64 and Windows ARM64 each passed the same 159 Settings
+tests on the matching source snapshot. Fedora used the compact
+development profile and the signed Fedora LLD build. Windows used
+the toolchain's bundled LLD with PDB output disabled for the private
+test run. All three native build stages and test profiles were removed.
+[Fedora tests](target/verification/settings-colors-keyboard/fedora-tests.log) ·
+[Windows tests](target/verification/settings-colors-keyboard/windows-tests.log) ·
+[Native verification record](target/verification/settings-colors-keyboard/verified.json)
+
+Native Fedora ARM64 passed the Colors keyboard flow in private X11 with
+Openbox and in an active GNOME Wayland session. Both backends showed the
+search focus in the 1,120 × 1,080 window and preserved Default, both
+disabled switches and `#65AC32` in a fresh 620 × 450 window. Keyboard
+changes in the compact draft were discarded with Cancel. Native Windows
+ARM64 passed the same scenario in its interactive desktop at 120 DPI.
+The rendered clients measured 1,400 × 1,350 and 775 × 563 pixels.
+[Fedora X11 draft](target/verification/settings-colors-native/io-x11/normal-draft.png) ·
+[Fedora Wayland restart](target/verification/settings-colors-native/io-wayland/compact-restart.png) ·
+[Windows compact draft](target/verification/settings-colors-native/io-windows/compact-edited-draft.png)
+
+The private development builds captured each active window through the
+renderer. The first launch on each backend needed a controlled stop after
+Save. Each subsequent compact launch used the same saved profile and exited
+normally after Cancel. Both guest build stages, the X11 display and the
+temporary Windows task were removed. Signed-candidate acceptance remains
+open.
+[Desktop receipts and build hashes](target/verification/settings-colors-native/verified.json)
+
+## December 6 Export settings field search
+
+Java v2.26.0 presents separate fields for watermark text, watermark
+color and footer text. Rust now offers a search result for each field.
+Activating a result focuses the editable field and reveals its row.
+When the matching feature is off, the result focuses its enable switch.
+An invalid watermark color on Save uses the same color-field focus path.
+[Tagged Java export fields](https://github.com/chardonnay/korTTY/blob/v2.26.0/src/main/java/de/kortty/ui/SettingsDialog.java#L1653-L1718) ·
+[Native Export form](src/workspace/settings_window/export_settings.rs)
+
+Apple Silicon passed all 160 Settings tests and strict application
+Clippy. On Fedora ARM64 in a 1000 × 700 Settings client, both X11 and
+native GNOME Wayland enabled the disabled features with Space and
+edited all three fields through search. Save blocked a five-digit
+color. Typing its final digit in the focused field let the same draft
+save. A second process reopened each saved profile at 620 × 450.
+Editing all three fields and cancelling left the saved file byte-identical.
+[Apple Silicon tests](target/verification/settings-export-field-search/macos-settings-tests.log) ·
+[Strict Clippy](target/verification/settings-export-field-search/macos-clippy.log) ·
+[X11 invalid color focus](target/verification/settings-export-field-search/x11-settings/normal-invalid-save-focus.png) ·
+[Wayland compact footer draft](target/verification/settings-export-field-search/wayland-menu/compact-footer-draft.png) ·
+[Native verification](target/verification/settings-export-field-search/verified.json)
+
+Windows ARM64 verified the same field values at 125% desktop scaling.
+The keyboard opened and searched Settings, enabled both disabled
+features, corrected the rejected color, and saved all three fields.
+The same profile reopened in the compact client. A follow-up copied
+those exact saved bytes into a private profile and completed the
+keyboard Cancel check. The compact draft showed all three edits before
+Cancel and its settings file kept the saved checksum. Windows captures
+came from the native application's renderer. The verification harness
+force-stopped both Windows test processes after the Settings dialog closed.
+[Windows invalid color focus](target/verification/settings-export-field-search/windows-keyboard/normal-invalid-save-focus.png) ·
+[Windows compact footer draft](target/verification/settings-export-field-search/windows-compact/compact-footer-draft.png) ·
+[Windows preserved settings](target/verification/settings-export-field-search/windows-compact/compact-cancelled-store.json)
+
+## December 6 ANSI tab stops across width changes
+
+The ANSI terminal preserves one tab stop immediately beyond the visible
+grid, matching the pinned Java tabulator. A width reduction keeps a
+custom stop at the first hidden column and discards stops farther out.
+With wrap pending, Set Tab Stop and Clear Tab Stop address the virtual
+column after the last visible cell. Clear All removes that stop too.
+Horizontal Tab stays within the visible grid. Widening reveals a retained
+stop and adds defaults in newly visible columns.
+[Pinned tabulator](https://github.com/chardonnay/SithTermFX/blob/8b02de38b7c6396f1af2558b0b00477cfb9a2871/sithtermfx-core/src/main/java/com/sithtermfx/core/model/SithTerminal.java#L1381-L1479) ·
+[Seven-case fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-tab-stop-resize.tsv)
+
+The baseline reported column 14 after shrinking from 14 to 10 columns
+and growing back to 14. The fixed terminal and pinned Java report the
+custom stop in column 11. The new replay checks all ten ANSI profiles
+with complete streams, seven-byte chunks and single bytes. It compares
+420 cursor reports per Rust host. The Java reference suite passed 51 tests.
+[Baseline](target/verification/ansi-tab-stop-resize/rust-baseline.log) ·
+[Pinned Java replay](target/verification/ansi-tab-stop-resize/java.log)
+
+Apple Silicon, Fedora 44 ARM64 and Windows ARM64 each passed all 333
+terminal tests and strict Clippy. The private guests verified the same
+3,058-file source manifest and removed their test stages. Apple Silicon
+removed its development outputs and private run directory. The desktop
+replay on the signed candidate remains open.
+[Apple Silicon](target/verification/ansi-tab-stop-resize/macos.log) ·
+[Fedora ARM64](target/verification/ansi-tab-stop-resize/fedora.log) ·
+[Windows ARM64](target/verification/ansi-tab-stop-resize/windows.log) ·
+[Verification record](target/verification/ansi-tab-stop-resize/verified.json)
+
+The Xterm desktop replay passed all seven cases on Apple Silicon, Fedora
+ARM64 under native GNOME Wayland, Xwayland and private X11 with Xvfb and
+Openbox, and Windows ARM64 through the pinned bundled ConPTY host. On
+each backend, the child verified 21 grid sizes against the kernel or
+console and the terminal replies. It checked 14 cursor reports and the
+live pane showed the expected marker after each of the seven width
+changes. The 14-to-10-to-14 case reported column 10 on the narrower
+grid and column 11 when the saved stop became visible again.
+[Apple Silicon desktop](target/verification/ansi-tab-stop-desktop/macos/result.json) ·
+[Fedora Wayland](target/verification/ansi-tab-stop-desktop/fedora-wayland/result.json) ·
+[Fedora Xwayland](target/verification/ansi-tab-stop-desktop/fedora-xwayland/result.json) ·
+[Fedora X11](target/verification/ansi-tab-stop-desktop/fedora-x11/result.json) ·
+[Windows ConPTY](target/verification/ansi-tab-stop-desktop/windows/result.json)
+
+The test ran from matched native development builds. On Windows the
+native window close exited cleanly along with the shell, bundled console
+host and probe. The macOS and Fedora harnesses stopped the application
+after recording the results and verified that their shell and probe
+exited. The private X11 server, Windows task, profiles, test binaries and
+development outputs were removed.
+[Desktop verification record](target/verification/ansi-tab-stop-desktop/verified.json)
+
+## Compact Terminal Chat transcript on ARM64
+
+The Fedora serial Memory run exposed a transcript reduced to a few
+pixels after a reply at a logical client size of 1,000 × 640. The
+request options and composer occupied most of the available vertical
+space. Terminal Chat now places the profile and language controls side
+by side in short, wide views, wraps the two Memory choices, and reduces
+the composer's height. The transcript keeps its own scroll area and
+the request review still shows the exact payload.
+[Terminal Chat layout](src/workspace/terminal_ai.rs)
+
+Apple Silicon, Fedora ARM64 under native GNOME Wayland and Windows
+ARM64 at 125 percent display scaling each opened a local terminal in a
+1,000 × 640 logical client area. Each reviewed a summary of the
+synthetic terminal marker. Its loopback fixture received one request
+after the explicit send, with the terminal marker and global Memory.
+Each reply and its controls were visible at the same window size.
+[Apple Silicon reply](target/verification/terminal-chat-compact-native/macos-live/compact-chat-visible-reply.png) ·
+[Fedora Wayland reply](target/verification/terminal-chat-compact-native/wayland-live/compact-chat-visible-reply.png) ·
+[Windows ARM64 reply](target/verification/terminal-chat-compact-native/windows-live/compact-chat-visible-reply.png)
+
+Each host passed eight focused Rust tests for Terminal Chat request
+review and Memory handling. The development builds used the same
+3,058-file source manifest and temporary screenshot instrumentation.
+The Windows workflow used the native renderer after a blank compositor
+copy. Its first preview refused the fixture’s inherited Memory ACL.
+Applying the app’s owner-only permission requirements to those fixture
+files let the approved request include Memory. Repeat the layout check
+on the signed release candidate.
+[Native build and test receipts](target/verification/terminal-chat-compact-native/verified.json)
+
+## December 6 native Java OpenPGP reattachment on Fedora and Windows ARM64
+
+A synthetic Java AES-256 ZIP contained one v4 reference with a grouped
+fingerprint and corroborating key ID, one v6 reference with the full
+fingerprint in the key ID field, two invalid references and one duplicate.
+Fedora ARM64 in a private X11 session and the Windows ARM64 desktop
+reviewed those counts and restored both valid references as inactive.
+Both rejected the wrong public certificate and a short confirmation.
+Each catalogue gained its v4 entry only after the full fingerprint was
+entered. A replay that added the test snippet preserved that mixed
+catalogue byte for byte.
+[Fedora import review](target/verification/java-openpgp-native-followup/x11-recipient/initial-import-review.png) ·
+[Windows import review](target/verification/java-openpgp-native-followup/windows-workflow/initial-import-review.png) ·
+[Fedora v4-only export selector](target/verification/java-openpgp-native-followup/x11-final-native/v4-export-recipients.png)
+
+The compact recipient window displayed the v6 fingerprint at 510
+logical pixels on Fedora and at 125 percent display scaling on Windows.
+Fedora accepted the grouped lowercase confirmation. Windows accepted
+the complete uppercase fingerprint through native text input. After
+another Java import and restart, each system's catalogue was byte
+identical to its own fully attached catalogue. Each desktop exported the
+same Bash snippet twice, once per saved recipient. The selected key
+decrypted the exact source. The other test key failed, and the export
+directory had no plaintext ZIP alongside either encrypted archive.
+[Fedora v6 confirmation](target/verification/java-openpgp-native-followup/x11-v6/v6-ready-for-confirmation.png) ·
+[Windows v6 confirmation](target/verification/java-openpgp-native-followup/windows-both/v6-ready-for-confirmation.png) ·
+[Windows v6 export](target/verification/java-openpgp-native-followup/windows-both/v6-export-recipient-selected.png)
+
+The native development builds used the same 3,058-file source manifest
+and included private screenshot instrumentation. Each guest passed 32
+focused OpenPGP tests. Fedora's two opt-in GnuPG interoperability tests
+were skipped. The private key fixtures, exported archives, desktop
+profiles, development outputs and Windows task were removed.
+[Fedora tests](target/verification/java-openpgp-native-followup/fedora-openpgp-tests.log) ·
+[Windows tests](target/verification/java-openpgp-native-followup/windows-openpgp-tests.log) ·
+[Verification record](target/verification/java-openpgp-native-followup/verified.json)
+
+## December 6 native OpenPGP profile armor interoperability
+
+GnuPG 2.4.9 on Fedora ARM64 recognized the recipient of the native
+profile backup and returned an error for its checksumless ASCII armor.
+A standalone test reproduced the error after successful authentication
+and decryption of 840,179- and 840,182-byte plaintexts. With the same
+AES-256 v1 SEIPD packets, both CRC24 armor and binary output returned
+success and reproduced the exact plaintext. The diagnostic covered
+standard output and file destinations.
+[Native baseline](target/verification/openpgp-gnupg-interop/without-crc-fedora.log) ·
+[Packet size comparison](target/verification/openpgp-gnupg-interop/fedora-profile-size-diagnostic.log)
+
+Native profile backups now include the CRC24 armor footer for v1 SEIPD
+messages. The v2 SEIPD envelope uses checksumless armor as specified
+in RFC 9580. The regular regression checks both envelope versions. In
+the independent profile backup test, GnuPG generates and holds the v4
+secret key. The application enrolls the exported public certificate,
+writes the native ZIP backup, and the test checks the exact snapshot
+after GnuPG decrypts it. The separate snippet test checks the ZIP
+contents, revocation, stale catalogue selections and expiry.
+[RFC 9580 section 6.1](https://www.rfc-editor.org/rfc/rfc9580.html#section-6.1) ·
+[Profile checks](src/profile_backup/openpgp/tests.rs) ·
+[Snippet checks](src/snippets/archive/tests.rs)
+
+Both independent tests passed with GnuPG 2.5.24 on Apple Silicon and
+2.4.9 on Fedora ARM64. The native application passed 34 regular
+OpenPGP tests on Apple Silicon and 32 each on Fedora ARM64 and Windows
+ARM64, including the v1 and v2 armor regression. The same builds
+passed 16 application update tests on each Unix host and 15 on Windows.
+Temporary key homes, owned agents and native development binaries were
+removed. All three builds verified the same 3,058-file source manifest.
+[Apple Silicon results](target/verification/openpgp-gnupg-interop/apple-silicon.log) ·
+[Fedora ARM64 results](target/verification/openpgp-gnupg-interop/fedora.log) ·
+[Windows ARM64 results](target/verification/openpgp-gnupg-interop/windows.log) ·
+[Verification record](target/verification/openpgp-gnupg-interop/verified.json)
+
+## December 7 Editor cursor-label scaling
+
+The published Java v2.26.0 Linux ARM64 application and the Rust
+development build opened the Editor page on Fedora X11 at 1,000 × 750
+with Normal and a 100% application font scale. In Java, both cursor
+labels fit on single lines. The Rust form wrapped both labels and made
+each control row taller. The Windows ARM64 Rust baseline showed the
+same wrapping at 125% display scaling. The corrected label column grows
+with the application font scale and aligns both controls. The color
+row retains wrapping for its palette, hex input and Reset action in
+narrow clients.
+[Published Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.26.0) ·
+[Java Normal on X11](target/verification/editor-caret-native-arm64/java-fedora-1796616778/normal-java-editor.png) ·
+[Rust Normal before correction](target/verification/editor-caret-native-arm64/x11-1796616858/normal-editor-settings.png) ·
+[Windows before correction](target/verification/editor-caret-native-arm64/windows-1796616874/normal-editor-settings.png)
+
+On Fedora X11 and Wayland, an invalid hex color rejected Save from
+Messaging and highlighted the Editor row. The hex field still required
+a click before keyboard correction. The Editor now uses the same
+focus-and-scroll action as other Settings validation errors.
+[X11 invalid input before the focus correction](target/verification/editor-caret-native-arm64/x11-1796617941/normal-color-draft.png) ·
+[Wayland invalid input before the focus correction](target/verification/editor-caret-native-arm64/wayland-1796617941/normal-color-draft.png)
+
+Apple Silicon passed the focused tests for invalid-color Save handling,
+custom color draft ownership and rendering a caret with the underlying
+glyph and selection intact. The development test binaries were removed
+after the checks.
+[Apple Silicon tests](target/verification/editor-caret-native-arm64/macos-tests.log)
+
+The corrected native builds passed both workflows on Fedora ARM64
+under X11 and GNOME Wayland and on Windows ARM64 at 120 DPI. In Normal,
+Save from Messaging returned to the invalid hex field and immediate
+keyboard correction persisted a line cursor. The compact Primer Light
+layout kept both labels on one line at 125% application font scale. The
+owned custom color dialog staged an underscore cursor's color until
+Settings Save. Both cursor shapes and their colors were measured in
+File Editor screenshots after saving and again after restarting.
+Cancel after a shape change and color reset kept the saved preference
+file byte for byte.
+[Fedora X11 Normal](target/verification/editor-caret-native-arm64/x11-1796619079/normal-result.json) ·
+[Fedora X11 compact](target/verification/editor-caret-native-arm64/x11-1796619079/compact-result.json) ·
+[Fedora Wayland Normal](target/verification/editor-caret-native-arm64/wayland-1796619079/normal-result.json) ·
+[Fedora Wayland compact](target/verification/editor-caret-native-arm64/wayland-1796619079/compact-result.json) ·
+[Windows ARM64 Normal](target/verification/editor-caret-native-arm64/windows-1796619088/normal-result.json) ·
+[Windows ARM64 compact](target/verification/editor-caret-native-arm64/windows-1796619088/compact-result.json)
+
+The paired Windows comparison used the published Java v2.26.0 x86-64
+package under Windows ARM64 emulation and the corrected native Rust
+development build in the same interactive desktop. The release archive
+matched its published SHA-256. Java's launcher spawned a child from the
+same executable that owned the visible window. The desktop driver
+followed that child after confirming its executable path and session.
+[Published Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.26.0) ·
+[Windows comparison record](target/verification/editor-caret-java-windows-reference/verified.json)
+
+At 120 DPI the paired clients measured 1,250 × 938 in Normal with a
+100% application font scale and 775 × 563 in Primer Light at 125%.
+Both applications kept the labels on one line and showed the default
+block shape and red swatch in both sizes. Java shows the named color
+and Rust also exposes direct hex entry and Reset color. In the compact
+capture Java clipped the right end of the Settings navigation and the
+content below the cursor controls. Rust kept both cursor controls and
+the Save and Cancel buttons visible. The compact Rust search result
+scrolled the top edge of the Editor heading into the tab strip.
+[Java Normal](target/verification/editor-caret-java-windows-reference/windows-1796619958/normal-java-editor.png) ·
+[Rust Normal](target/verification/editor-caret-native-arm64/windows-1796619088/normal-editor-settings.png) ·
+[Java compact](target/verification/editor-caret-java-windows-reference/windows-1796620102/compact-java-editor.png) ·
+[Rust compact](target/verification/editor-caret-native-arm64/windows-1796619088/compact-editor-settings.png)
+
+The Fedora X11 Java comparison and all twelve zero exits from the native
+Rust runs remain recorded. The test profiles, guest archives and
+development build outputs were removed. The signed-package replay remains
+open.
+[Fedora X11 Java comparison](target/verification/editor-caret-native-arm64/java-fedora-1796616778/comparison.json) ·
+[Combined native verification](target/verification/editor-caret-native-arm64/verified.json)
+
+## December 7 Settings search preserves the compact Editor heading
+
+The older search operation moved an already visible Editor cursor style
+row by 27 logical pixels at 620 × 450 and a 125% application font scale.
+Settings search now uses the same visibility check as other dialog
+navigation. It preserves the viewport for a result that is already in
+view and scrolls to reach a hidden result. On Apple Silicon the regression
+failed on the previous operation and passed after the change. It covers
+both Editor cursor rows and an off-screen Fixed geometry result. All 160
+Settings tests passed.
+[Before the correction](target/verification/settings-search-viewport-arm64/macos-baseline-retry.log) ·
+[Apple Silicon Settings tests](target/verification/settings-search-viewport-arm64/macos-settings.log)
+
+On Fedora ARM64, both X11 in an isolated Xvfb session and native GNOME
+Wayland showed the complete Editor heading after search in compact
+Primer Light at 125% application font scale. Both cursor controls and
+the footer actions stayed visible. The custom color and underscore cursor
+survived Save and restart. Cancel preserved the saved preference file.
+[Fedora X11 capture](target/verification/settings-search-viewport-arm64/x11-1796620451/compact-editor-settings.png) ·
+[Fedora Wayland capture](target/verification/settings-search-viewport-arm64/wayland-1796620451/compact-editor-settings.png)
+
+At 120 DPI, the native Windows ARM64 build kept the Editor heading fully
+visible in the 775 × 563 compact Settings client. The scrollbar still
+provides access to the rest of the cursor description below the controls.
+Windows also passed the custom-color Save, restart and Cancel workflow.
+All six app processes in the three desktop runs exited with code zero.
+The private profiles and native development builds were removed. Replay
+from the signed candidate is still open.
+[Windows before](target/verification/editor-caret-native-arm64/windows-1796619088/compact-editor-settings.png) ·
+[Windows after](target/verification/settings-search-viewport-arm64/windows-1796620451/compact-editor-settings.png) ·
+[Combined verification](target/verification/settings-search-viewport-arm64/verified.json)
+
+## December 7 ANSI display alignment and column mode
+
+The eight reference streams exercise `CSI ? 3 h`, `CSI ? 3 l` and
+`ESC # 8` at 16, 80 and 132 columns with five rows. SithTermFX v1.2.7
+at `8b02de38b7c6396f1af2558b0b00477cfb9a2871` produced and verified the
+same captures on all ten ANSI profiles. DECCOLM clears the visible page,
+homes the cursor, resets the vertical margins and preserves the current
+grid size, rendition and scrollback. DECALN fills the visible page with
+`E` and preserves the pending wrap, cursor, existing wrap flags and
+history in the captured cases. Alignment on the alternate page preserves
+the primary page when returning to it.
+[Shared fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-display-alignment.tsv) ·
+[Pinned Java verification](target/verification/ansi-display-alignment/java-verify.log) ·
+[Java replay class, 54 tests](target/verification/ansi-display-alignment/java-verify-class.log)
+
+The existing Rust implementation matched the captures at one-byte,
+seven-byte and whole-stream boundaries across all ten profiles. All
+338 terminal tests and strict terminal Clippy passed on Apple Silicon,
+Fedora ARM64 and Windows ARM64.
+[Apple Silicon](target/verification/ansi-display-alignment/macos-terminal.log) ·
+[Fedora ARM64](target/verification/ansi-display-alignment/fedora-build.log) ·
+[Windows ARM64](target/verification/ansi-display-alignment/windows-build.log)
+
+The native desktop replay checks the exact cursor and grid replies and
+the five visible terminal rows against the same Java capture. It opens
+the test window wide enough to accommodate the 132-column case.
+On Apple Silicon, eight cases each passed on ten profiles through local
+PTYs in AppKit windows. Fedora ARM64 passed the same 80 cases on native
+GNOME Wayland, Xwayland and X11 in an isolated Xvfb session.
+[Apple Silicon Xterm](target/verification/ansi-display-alignment/macos-1796625810/xterm-256color/result.json) ·
+[Other Apple Silicon profiles](target/verification/ansi-display-alignment/macos-1796625875) ·
+[Fedora Wayland](target/verification/ansi-display-alignment/wayland-1796626035) ·
+[Fedora Xwayland](target/verification/ansi-display-alignment/xwayland-1796626035) ·
+[Fedora X11](target/verification/ansi-display-alignment/x11-1796626035)
+
+Windows ARM64 passed all 80 cases through pinned bundled ConPTY under
+the standard interactive desktop account. In the first launch, the
+ConPTY viewport was 170 × 20 while the application reported 170 × 19.
+The probe recorded the initial geometry from both interfaces and
+required exact agreement on every explicit fixture grid. The terminal
+replies and five visible rows matched the pinned capture on each of
+these grids. The private development builds, test profiles and Windows
+scheduled task were removed. Signed-candidate acceptance remains open.
+[Windows first launch](target/verification/ansi-display-alignment/windows-1796625299/xterm-256color/probe-error.log) ·
+[Windows Xterm](target/verification/ansi-display-alignment/windows-1796626253/xterm-256color/result.json) ·
+[Other Windows profiles](target/verification/ansi-display-alignment/windows-1796626269) ·
+[Combined verification](target/verification/ansi-display-alignment/verified.json)
+
+## December 7 ANSI graphic rendition after malformed colors
+
+The paired stream reproduces lost rendition after malformed semicolon
+colors. The previous Rust parser consumed operands during an unsuccessful
+color parse. A rejected foreground or background color now leaves those
+operands available to the SGR parser. A valid color still consumes its
+operands as a unit, including when display colors are disabled. An
+omitted indexed-color operand selects palette index zero.
+
+SithTermFX v1.2.7 at `8b02de38b7c6396f1af2558b0b00477cfb9a2871`
+captured all ten ANSI profiles. Rust matches text, inverse and underline
+attributes, cursor position and its reply at one-byte, seven-byte and
+whole-stream boundaries. The companion color test verifies the retained
+foreground and background, the ordinary attributes after rejection, and
+color operands that would otherwise introduce blink or inverse.
+[Shared stream](crates/terminal/tests/fixtures/sithtermfx/ansi-sgr-malformed-colors.bin) ·
+[Java replay](target/verification/ansi-sgr-malformed-colors/java-verify-class.log) ·
+[Failing Rust baseline](target/verification/ansi-sgr-malformed-colors/macos-baseline.log)
+
+The Apple Silicon, Fedora ARM64 and Windows ARM64 toolchains each
+passed all 340 terminal tests and strict terminal Clippy. An independent
+native PTY probe on each machine received the same 139 fixture bytes and
+verified all 30 profile and chunk-size combinations. Windows loaded the
+pinned bundled ConPTY DLL and started its packaged OpenConsole host.
+[Apple Silicon PTY](target/verification/ansi-sgr-malformed-colors/macos-pty.log) ·
+[Fedora ARM64 PTY](target/verification/ansi-sgr-malformed-colors/fedora-pty.log) ·
+[Windows ARM64 PTY](target/verification/ansi-sgr-malformed-colors/windows-pty.log) ·
+[Combined verification](target/verification/ansi-sgr-malformed-colors/verified.json)
+
+## December 7 Quick Connect on smaller Wayland outputs
+
+The Fedora ARM64 build ran in an isolated Mutter 50.6 Wayland session
+with two virtual outputs and a private profile. Temporary monitor
+configuration changes selected one output at a time. The Normal 100%
+and Primer Light 125% runs each used one application process and a
+preferred Quick Connect content size of 1180 × 820. Native compositor
+frames and the Wayland protocol show the following content sizes.
+
+| Quick Connect opening | Active output | Content |
+| --- | --- | --- |
+| First opening | 1600 × 1000 | 1180 × 820 |
+| Opening after the switch | 800 × 600 | 784 × 552 |
+| Opening after the return | 1600 × 1000 | 1180 × 820 |
+| Reopening from the owner | 1600 × 1000 | 1180 × 820 |
+
+Both designs showed the footer on the small output. The keyboard entered
+a synthetic host name and Escape discarded the draft. The protocol
+recorded the same native parent across all four openings. The saved
+geometry stayed byte-identical and the connection store stayed
+unchanged. Both application processes exited through the native window
+close with status zero.
+[Normal compact capture](target/verification/wayland-quick-connect-output/normal/small-draft.png) ·
+[Primer Light compact capture](target/verification/wayland-quick-connect-output/primer/small-draft.png) ·
+[Reopen verification](target/verification/wayland-quick-connect-output/verified.json)
+
+A separate Normal run retained the same open dialog and draft while
+switching outputs. The compositor reduced the content to 800 × 565 on
+the 800 × 600 output. That content size remained after the return to
+1600 × 1000. The stored geometry changed to 800 × 565 before closing.
+The test runner stopped the diagnostic app after collecting the
+geometry and compositor frames. The native source snapshot verified
+before and after the checks, and the private build and test outputs
+were removed.
+[Live small output](target/verification/wayland-quick-connect-output/live/live-small.png) ·
+[Live output return](target/verification/wayland-quick-connect-output/live/live-return.png) ·
+[Live geometry and saved preference](target/verification/wayland-quick-connect-output/live/live-result.json)
+
+## December 7 live Quick Connect resize on Wayland
+
+The final Fedora ARM64 build preserved Quick Connect's preferred size
+while the active output constrained its open window. Mutter 50.6 moved
+the same native window from a 1600 × 1000 output to 800 × 600 and back.
+Its content measured 1180 × 820, 800 × 565 and 1180 × 820 in both
+Normal at 100% and Primer Light at 125%. The footer and draft host
+remained visible. The geometry file stayed byte-identical and the
+private connection store stayed unchanged. After the test reattached its
+virtual keyboard and observed the Wayland focus event, Escape closed the
+dialog and the application exited through its owner window with code zero.
+[Normal on the small output](target/verification/wayland-live-output-fit/fedora-live-refocus/live-refocus/live-small.png) ·
+[Normal after the return](target/verification/wayland-live-output-fit/fedora-live-refocus/live-refocus/live-return.png) ·
+[Primer Light on the small output](target/verification/wayland-live-output-fit/fedora-live-refocus-primer/live-refocus-primer/live-small.png) ·
+[Primer Light after the return](target/verification/wayland-live-output-fit/fedora-live-refocus-primer/live-refocus-primer/live-return.png)
+
+The same build passed the separate reopen workflow in both designs. It
+kept the native parent, discarded the draft with Escape and fitted the
+reopened dialog to 784 × 552 on the small output. A keyboard resize on
+that output saved 754 × 522 and reopened at that exact size. Three
+native tests also covered the ordering of output and geometry events,
+the recovery of the preferred size and the distinction between an
+automatic constraint and a subsequent user resize.
+[Reopen in Normal](target/verification/wayland-live-output-fit/fedora-final-reopen-normal/final-reopen-normal/result.json) ·
+[Reopen in Primer Light](target/verification/wayland-live-output-fit/fedora-final-reopen-primer/final-reopen-primer/result.json) ·
+[Deliberate resize](target/verification/wayland-live-output-fit/fedora-verified-manual/verified-manual/manual-result.json) ·
+[Native regression tests](target/verification/wayland-live-output-fit/fedora-output-fit-final-tests.log)
+
+Apple Silicon passed the final application and test-target compilation
+check. Eleven macOS dialog placement tests and Windows ARM64 application
+and test-target compilation passed on the pilot source. The Fedora
+manifest and executable hashes identify the final native desktop build.
+[Final macOS compile check](target/verification/wayland-live-output-fit/macos-final-check.log) ·
+[Windows ARM64 pilot compile check](target/verification/wayland-live-output-fit/windows-build.log) ·
+[Combined verification](target/verification/wayland-live-output-fit/verified.json)
+
+## December 7 ANSI cursor motion around supplementary characters
+
+The pinned SithTermFX v1.2.7 core captured 25 cursor replies in eight
+UTF-8 streams on all ten ANSI profiles. When a movement would land in
+the second cell of a wide supplementary character, addressing and
+backward motion select the leading cell. Cursor Forward and tab stops
+advance past it. At the right margin, a forward step preserves the
+virtual column and the next write wraps. The capture also covers Index,
+vertical movement, restoring a saved column after the glyph changes,
+and the addressable second cell of a wide BMP character.
+
+The Rust baseline reported column three after directly addressing the
+second cell of the emoji. The pinned references reported column two.
+The corrected Rust tests match every captured reply with one-byte,
+seven-byte and whole-stream input. The pinned Java replay class passed
+all 56 tests.
+[Shared fixture](crates/terminal/tests/fixtures/sithtermfx/ansi-supplementary-cursor.tsv) ·
+[Java reference replay](target/verification/ansi-supplementary-cursor/java-verify-class.log) ·
+[Rust baseline](target/verification/ansi-supplementary-cursor/macos-baseline.log)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 341
+terminal tests and strict terminal Clippy. The native PTY on every host
+preserved all 448 fixture bytes, and replaying the captured bytes passed
+all 240 stream, profile and chunk-size combinations per host. Windows
+loaded the pinned bundled ConPTY DLL and started its packaged
+OpenConsole host. The private test processes exited and the development
+artifacts were cleaned up.
+[Apple Silicon results](target/verification/ansi-supplementary-cursor/macos-terminal.log) ·
+[Fedora ARM64 PTY](target/verification/ansi-supplementary-cursor/fedora-pty.log) ·
+[Windows ARM64 PTY](target/verification/ansi-supplementary-cursor/windows-pty.log) ·
+[Combined verification](target/verification/ansi-supplementary-cursor/verified.json)
+
+## December 7 Xterm extended reverse wraparound
+
+The Xterm profile now implements private mode 1045. With autowrap
+enabled, Backspace and Cursor Left cross hard line boundaries and
+cycle from the top scrolling margin to the bottom. They respect
+horizontal margins and keep the cursor within the visible grid.
+Mode 1045 is independently reported, saved and restored. Soft and
+hard reset clear the live flag and retain its saved value. The
+comparison also verifies that a two-column Cursor Left keeps the
+cursor at the last column when reverse wrap is enabled and a wrap is
+pending.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-extended-reverse-wrap.tsv)
+
+Native Fedora ARM64 XTerm 411 produced 41 cursor and mode replies
+from 20 input streams on a 12 × 5 grid. The Rust baseline reported
+mode 1045 as unknown. The corrected Xterm profile matched every
+reference reply at one-byte, seven-byte and whole-stream boundaries.
+The reference executable came from a signed Fedora RPM and ran in
+an isolated X11 server. A Rust-only regression checks that movement
+above the scrolling region keeps the cursor on the visible page.
+[Native XTerm capture](target/verification/xterm-extended-reverse-wrap/xterm-native-reference-final.log) ·
+[Rust baseline](target/verification/xterm-extended-reverse-wrap/macos-baseline.log)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 each passed all 342
+terminal tests and strict terminal Clippy. The macOS and Fedora PTYs
+forwarded 820 fixture bytes exactly. Windows bundled ConPTY forwarded
+all fixture bytes and reannounced modes 1004 and 9001 after each of 22
+hard resets. Replaying the actual Windows stream, including those
+announcements, produced the same reference replies. Each native PTY
+replay passed all 60 stream and chunk-size combinations. Test processes
+exited and the private build directories were removed.
+[Apple Silicon results](target/verification/xterm-extended-reverse-wrap/macos-terminal.log) ·
+[Fedora ARM64 PTY](target/verification/xterm-extended-reverse-wrap/fedora-pty.log) ·
+[Windows ARM64 PTY](target/verification/xterm-extended-reverse-wrap/windows-pty.log) ·
+[Combined verification](target/verification/xterm-extended-reverse-wrap/verified.json)
+
+## December 7 native ARM64 packages with the current ANSI fixes
+
+The designated Apple Silicon, Fedora ARM64 and Windows ARM64 hosts built
+the release application natively from the same 3,065-file snapshot. Each
+host checked the inputs before and after compilation. The source manifest
+SHA-256 was `dbbcb60595ab140185c59678eb4853e2ffe14d4d41b9118bcb23f12fe9dbd933`.
+All three portable archives passed checksum, architecture and CLI startup
+verification.
+[Build and artifact receipts](target/verification/arm64-current-local-release/verified.json)
+
+| Platform | Verified archive | SHA-256 |
+|---|---|---|
+| Apple Silicon | [ZIP](target/dist/kortty-0.1.0-aarch64-apple-darwin/kortty-0.1.0-aarch64-apple-darwin.zip) | `ad187f503193bacf712281923f0c33af19183da4d9a8ee1aae59b8e0df8e2acf` |
+| Apple Silicon | [DMG](target/dist/kortty-0.1.0-aarch64-apple-darwin-dmg/kortty-0.1.0-aarch64-apple-darwin.dmg) | `6eb1b553c1e16ce3139ca709db82cd06989db11196a3ada469d141ec46812951` |
+| Fedora ARM64 | [TAR.GZ](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) | `b28243f51f675a4ce3a26fe8c8ef9e49778c6cfd960b8212858bef32f0f73531` |
+| Fedora ARM64 | [RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-1.aarch64.rpm) | `9044eff234631fa7d617363c935127d67816bb6f915ea596037bf3e74fbe2a71` |
+| Windows ARM64 | [ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc/kortty-0.1.0-aarch64-pc-windows-msvc.zip) | `e8d58fb7fb4e78138987434a019e583b295b9de4693d0c2147f9092f43df6dd7` |
+
+The app and its bundled SSH helper passed strict ad hoc signature
+verification in the ZIP and mounted DMG. Fedora extracted the RPM,
+matched both ARM64 executables byte for byte with the portable archive
+and started the extracted CLI. The guest denied the private RPM database
+transaction lock. Windows verified five ARM64 PE images and the hashes
+of the pinned ConPTY library and OpenConsole host.
+[Apple Silicon app and helper](target/verification/arm64-current-local-release/macos-desktop.log) ·
+[Fedora RPM extraction](target/verification/arm64-current-local-release/fedora-rpm.log) ·
+[RPM database lock trace](target/verification/arm64-current-local-release/fedora-rpm-lock-id.log) ·
+[Windows package log](target/verification/arm64-current-local-release/windows-release.log)
+
+The packaged app matched 66 expected cursor and mode replies in all 28
+cases on each of macOS, Fedora GNOME Wayland, Fedora X11 and Windows. The
+fixtures use 12 × 5 and 16 × 5 PTY grids and cover Xterm extended reverse
+wraparound and cursor motion around supplementary characters. Each test
+explicitly initializes the saved state of mode 1045, which survives a
+terminal reset. Windows ran under the standard interactive account and
+loaded the bundled DLL and its companion host from the verified ZIP.
+The test-owned processes stopped, the private stages and release profile
+outputs were cleaned, and the five archives were retained with checksums.
+[Apple Silicon desktop](target/verification/arm64-current-local-release/macos-desktop/result.json) ·
+[Fedora Wayland](target/verification/arm64-current-local-release/fedora-wayland/result.json) ·
+[Fedora X11](target/verification/arm64-current-local-release/fedora-x11/result.json) ·
+[Windows desktop](target/verification/arm64-current-local-release/windows-desktop/result.json) ·
+[Windows bundled ConPTY](target/verification/arm64-current-local-release/windows-desktop/conpty.json)
+
+Carry the fixtures into final signed-candidate acceptance. Developer ID
+signing, notarization, a Fedora installation transaction and a signed
+Windows installer remain release gates.
+
+## December 7 Xterm private mode save and restore
+
+The Xterm profile now saves and restores the requested private settings
+for cursor keys, origin, autowrap, cursor visibility and blinking,
+reverse video, reverse wrap, extended reverse wrap, horizontal margins,
+alternate screen and Alt escape. Origin restore moves the cursor to
+the home position for the restored state. Screen modes 47, 1047 and
+1049 share an alternate-screen value, and mode 1048 uses the existing
+cursor save and restore. X10 and ordinary mouse modes store tracking
+separately. Restoring a mouse coordinate format returns to the classic
+format on XTerm 411. Bracketed paste uses nested saves, which survive
+a soft reset and are cleared by a hard reset.
+[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) ·
+[Fixture](crates/terminal/tests/fixtures/sithtermfx/xterm-private-mode-save.tsv)
+
+The signed Fedora RPM provided the native XTerm 411 reference. The
+90-case fixture covers 227 cursor and mode replies at 12 × 5 cells,
+including selective restore, aliasing, repeated saves, both resets,
+cursor positioning and unknown parameters. The original Rust
+implementation failed the first application-cursor restore. The
+corrected Rust replay matched the reference at one-byte, seven-byte
+and whole-stream boundaries.
+[Native capture](target/verification/xterm-private-mode-save/fedora-reference.log) ·
+[Reset and cursor capture](target/verification/xterm-private-mode-save/fedora-reference-details.log) ·
+[Rust baseline](target/verification/xterm-private-mode-save/macos-baseline.log)
+
+Apple Silicon, Fedora ARM64 and Windows ARM64 passed all 343 terminal
+tests and strict terminal Clippy on the same source snapshot. Each
+native PTY forwarded the fixture's 5,087 bytes. Windows loaded bundled
+ConPTY and reannounced modes 1004 and 9001 after each hard reset.
+Replaying the captured Windows stream produced the same replies. Each
+host passed all 270 stream and chunk-size combinations. Private test
+processes and development outputs were removed.
+[Apple Silicon PTY](target/verification/xterm-private-mode-save/macos-pty.log) ·
+[Fedora ARM64 PTY](target/verification/xterm-private-mode-save/fedora-pty.log) ·
+[Windows ARM64 PTY](target/verification/xterm-private-mode-save/windows-pty.log) ·
+[Combined verification](target/verification/xterm-private-mode-save/verified.json)

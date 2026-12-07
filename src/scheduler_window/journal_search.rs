@@ -1,7 +1,19 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-const MAX_QUERY_BYTES: usize = 1024;
+pub(super) const MAX_QUERY_BYTES: usize = 1024;
+
+pub(super) fn terms(query: &str) -> impl Iterator<Item = String> + '_ {
+    query.split_whitespace().map(str::to_lowercase)
+}
+
+pub(super) fn matches_term(value: &str, term: &str) -> bool {
+    term.split('*')
+        .try_fold(value, |tail, part| {
+            tail.find(part).map(|index| &tail[index + part.len()..])
+        })
+        .is_some()
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum JournalSearchMode {
@@ -105,7 +117,7 @@ impl Search {
 
     pub(super) fn set_text(&mut self, text: String) {
         if text.len() <= MAX_QUERY_BYTES {
-            self.terms = text.split_whitespace().map(str::to_lowercase).collect();
+            self.terms = terms(&text).collect();
             self.text = text;
         }
     }
@@ -174,13 +186,7 @@ impl Search {
                 continue;
             }
             let value = value.to_lowercase();
-            unmatched.retain(|term| {
-                term.split('*')
-                    .try_fold(value.as_str(), |tail, part| {
-                        tail.find(part).map(|index| &tail[index + part.len()..])
-                    })
-                    .is_none()
-            });
+            unmatched.retain(|term| !matches_term(&value, term));
             if unmatched.is_empty() {
                 return true;
             }

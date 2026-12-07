@@ -1762,7 +1762,19 @@ fn run_action<'a, P, C>(
             window::Action::Screenshot(id, channel) => {
                 if let Some(window) = window_manager.get_mut(id)
                     && let Some(compositor) = compositor
+                    && let Some(interface) = interfaces.get_mut(&id)
                 {
+                    // A UI rebuild can invalidate the weak text references in the last draw.
+                    interface.draw(
+                        &mut window.renderer,
+                        window.state.theme(),
+                        &renderer::Style {
+                            text_color: window.state.text_color(),
+                        },
+                        window.state.cursor(),
+                    );
+                    window.draw_preedit();
+
                     let bytes = compositor.screenshot(
                         &mut window.renderer,
                         window.state.viewport(),

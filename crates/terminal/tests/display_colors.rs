@@ -146,6 +146,23 @@ fn sparse_sgr_keeps_numeric_colors_and_colon_subparameters() {
 }
 
 #[test]
+fn malformed_sgr_colors_preserve_previous_colors_and_replay_attributes() {
+    use kortty_terminal::Color;
+
+    let mut terminal = Terminal::new(12, 2);
+    terminal.advance(b"\x1b[31;44m\x1b[38;2;4;256;7mA\x1b[0;48;5;7mB\x1b[38;5mC");
+    let screen = terminal.snapshot();
+    let row = screen.row(0).unwrap();
+    assert_eq!(row[0].style.foreground, Color::Indexed(1));
+    assert_eq!(row[0].style.background, Color::Indexed(4));
+    assert!(row[0].style.dim && row[0].style.underline && row[0].style.inverse);
+    assert_eq!(row[1].style.background, Color::Indexed(7));
+    assert!(!row[1].style.blink && !row[1].style.inverse);
+    assert_eq!(row[2].style.foreground, Color::Indexed(0));
+    assert!(!row[2].style.blink);
+}
+
+#[test]
 fn cursor_blink_preference_gates_host_requests_without_changing_shape() {
     use kortty_terminal::CursorShape;
 

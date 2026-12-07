@@ -4242,6 +4242,7 @@ impl Dialog {
                     event,
                     local::Message::NavigateKnowledgeStore(_)
                         | local::Message::NavigateKnowledgeSource(..)
+                        | local::Message::ScrollKnowledgeSourceColumns(_)
                 ) && (self.page != Page::Knowledge
                     || !self.search.trim().is_empty()
                     || self.close_token.is_some()

@@ -68,18 +68,18 @@ impl Style {
             *self = Self::default();
             return;
         }
-        let mut fields = params.iter().enumerate().peekable();
-        let mut params = std::iter::from_fn(|| {
-            while let Some((index, param)) = fields.next() {
-                // Keep subparameter groups and the implicit zero at the end of SGR.
-                // The reference skips empty semicolon fields before later numbers.
-                if param.len() > 1 || numeric_fields & (1 << index) != 0 || fields.peek().is_none()
-                {
-                    return Some(param);
-                }
+        let mut fields = [&[][..]; u32::BITS as usize];
+        let mut field_count = 0;
+        let mut parsed = params.iter().enumerate().peekable();
+        while let Some((index, param)) = parsed.next() {
+            // Keep subparameter groups and the implicit zero at the end of SGR.
+            // The reference skips empty semicolon fields before later numbers.
+            if param.len() > 1 || numeric_fields & (1 << index) != 0 || parsed.peek().is_none() {
+                fields[field_count] = param;
+                field_count += 1;
             }
-            None
-        });
+        }
+        let mut params = fields[..field_count].iter().copied();
         while let Some(param) = params.next() {
             match param[0] {
                 0 => *self = Self::default(),
@@ -108,16 +108,23 @@ impl Style {
                 100..=107 if colors => self.background = Color::Indexed((param[0] - 92) as u8),
                 39 if colors => self.foreground = Color::Default,
                 49 if colors => self.background = Color::Default,
-                38 | 48 | 58 => {
-                    if let Some(color) = extended_color(param, &mut params)
-                        && colors
-                    {
-                        match param[0] {
-                            38 => self.foreground = color,
-                            48 => self.background = color,
-                            _ => {}
+                38 | 48 => {
+                    // A rejected color leaves the following semicolon operands as SGR codes.
+                    let mut operands = params.clone();
+                    if let Some(color) = extended_color(param, &mut operands) {
+                        params = operands;
+                        if colors {
+                            if param[0] == 38 {
+                                self.foreground = color;
+                            } else {
+                                self.background = color;
+                            }
                         }
                     }
+                }
+                58 => {
+                    // Consume the underline color operands even though we do not render them.
+                    let _ = extended_color(param, &mut params);
                 }
                 _ => {}
             }
@@ -145,9 +152,12 @@ fn extended_color<'a>(
         [_, 5, index] => Some(Color::Indexed(u8::try_from(*index).ok()?)),
         [_, 2, red, green, blue] | [_, 2, _, red, green, blue] => rgb(*red, *green, *blue),
         [_] => match remaining.next()?.first()? {
-            5 => Some(Color::Indexed(
-                u8::try_from(*remaining.next()?.first()?).ok()?,
-            )),
+            5 => {
+                let index = remaining.next().and_then(|value| value.first());
+                Some(Color::Indexed(
+                    u8::try_from(index.copied().unwrap_or(0)).ok()?,
+                ))
+            }
             2 => rgb(
                 *remaining.next()?.first()?,
                 *remaining.next()?.first()?,

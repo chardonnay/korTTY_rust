@@ -11,6 +11,11 @@ thread_local! {
     static SCALE: Cell<f32> = const { Cell::new(1.0) };
 }
 
+/// Returns the application font scale in the current layout scope.
+pub fn current() -> f32 {
+    SCALE.get()
+}
+
 /// Runs a widget or overlay operation at the given application font scale.
 pub fn with<T>(scale: f32, run: impl FnOnce() -> T) -> T {
     struct Restore(f32);

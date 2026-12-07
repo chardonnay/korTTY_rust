@@ -30,6 +30,18 @@ class VtReferenceReplayTest {
             EmulationType.SCOANSI, EmulationType.CTERM);
 
     @Test
+    void ansiBackTabUsesCsiZ() {
+        for (var profile : ANSI_PROFILES) {
+            for (var platform : List.of(Platform.macOS, Platform.Linux, Platform.Windows)) {
+                var encoder = TerminalKeyEncoderFactory.create(profile, platform);
+                assertArrayEquals(new byte[] {0x1b, '[', 'Z'},
+                        encoder.getCode(KeyEvent.VK_TAB, InputEvent.SHIFT_MASK),
+                        profile + " / " + platform);
+            }
+        }
+    }
+
+    @Test
     void windowTitleStackSkipsEmptyFields() throws IOException {
         var steps = List.of(
                 Map.entry("\033]2;outer\007\033[;22;;2t", "outer"),

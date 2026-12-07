@@ -1021,6 +1021,7 @@ pub enum Reply {
     InterruptedDownload {
         offer: Option<ResumeOffer>,
         note: String,
+        discarded_stages: Vec<Location>,
     },
 }
 

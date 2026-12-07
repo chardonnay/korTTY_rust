@@ -352,7 +352,7 @@ impl Local {
         }
         let (context, prefix) = context(&language, before);
         let range =
-            language::quoted_token(&language, &line, position.column).unwrap_or_else(|| {
+            language::completion_token(&language, &line, position.column).unwrap_or_else(|| {
                 position.column - prefix.len()
                     ..position.column
                         + after
@@ -367,9 +367,19 @@ impl Local {
                 && full.len() <= MAX_SOURCE_BYTES
                 && content.line_count() <= MAX_LINES
         });
-        let language_items = language::suggestions(&language, &source, lead, &line[end..], schema);
+        let scope = if language == "typescript" && line_start.is_none() {
+            lead
+        } else {
+            &source
+        };
+        let language_items = language::suggestions(&language, scope, lead, &line[end..], schema);
         let (items, symbols) = candidates(&language, &source, context, language_items);
-        let visible = matching(&items, &line[start..position.column], &line[range.clone()]);
+        let visible = matching(
+            &items,
+            &language,
+            &line[start..position.column],
+            &line[range.clone()],
+        );
         Some(Self {
             identity: Arc::new(()),
             position,
@@ -474,6 +484,7 @@ impl Local {
     fn refilter_items(&mut self) {
         self.visible = matching(
             &self.items,
+            &self.language,
             &self.line[self.range.start..self.position.column],
             &self.line[self.range.clone()],
         );
@@ -503,7 +514,7 @@ impl Local {
             return false;
         };
         let (_, prefix) = context(&self.language, before);
-        let start = language::quoted_token(&self.language, &line.text, cursor.position.column)
+        let start = language::completion_token(&self.language, &line.text, cursor.position.column)
             .map_or(before.len() - prefix.len(), |range| range.start);
         let end = self.range.start + body.len();
         if comment_in(&self.language, before)
@@ -515,7 +526,7 @@ impl Local {
         }
         let selected = self.selected();
         self.items.retain(|item| item.ai.is_none());
-        self.visible = matching(&self.items, &before[start..], body);
+        self.visible = matching(&self.items, &self.language, &before[start..], body);
         self.selected = selected
             .and_then(|index| self.visible.iter().position(|&item| item == index))
             .unwrap_or_default();
@@ -586,8 +597,9 @@ impl Local {
     }
 }
 
-fn matching(items: &[Candidate], prefix: &str, current: &str) -> Vec<usize> {
-    let filter = normalized_prefix(prefix);
+fn matching(items: &[Candidate], language: &str, prefix: &str, current: &str) -> Vec<usize> {
+    let filter = normalized_prefix(&language::cooked_prefix(language, prefix));
+    let current = language::cooked_prefix(language, current);
     let mut local = 0;
     items
         .iter()
@@ -596,7 +608,7 @@ fn matching(items: &[Candidate], prefix: &str, current: &str) -> Vec<usize> {
             if candidate.ai.is_none() && local == MAX_ITEMS {
                 return None;
             }
-            (candidate.text.as_ref() != current
+            (candidate.text.as_ref() != current.as_ref()
                 && (candidate.search_name.starts_with(&filter)
                     || candidate.search_text.starts_with(&filter)))
             .then(|| {
@@ -684,6 +696,9 @@ fn candidates(
 fn comment_in(language: &str, line: &str) -> bool {
     match language {
         "html" => line.trim_start().starts_with("<!--"),
+        "javascript" | "typescript" => ["//", "/*", "#!"]
+            .iter()
+            .any(|prefix| line.trim_start().starts_with(prefix)),
         "css" | "json" => false,
         _ => is_comment(line),
     }
@@ -1268,6 +1283,210 @@ mod tests {
     }
 
     #[test]
+    fn typescript_completion_uses_public_spreadable_class_fields_in_object_rest() {
+        let source = r#"
+            type Info = { label: string };
+            class Base<T> {
+                protected local = 1;
+                inherited!: { stored: true };
+                constructor(public readonly holder: T, private owned: number) {}
+                refresh() {}
+                get state(): { active: boolean } { return { active: true }; }
+                set sink(n: number) {}
+            }
+            class Row<T> extends Base<T> {
+                removed = 0;
+                declare declared: { visible: true };
+                readonly ['tag-key']: T;
+                accessor auto: T;
+                callback: () => void = () => {};
+                private secret = 0;
+                #privateName = 1;
+                static made = 0;
+                constructor(config: T) {
+                    super(config, 0);
+                    this.auto = this['tag-key'] = config;
+                }
+            }
+            const item = new Row<Info>({ label: "ready" });
+            const {removed, ['tag\x2dkey']: tag, ...remaining} = item
+        "#;
+        for (body, expected) in [
+            (
+                "remaining.",
+                &["declared", "callback", "inherited", "holder"][..],
+            ),
+            ("remaining.holder.la", &["label"]),
+            ("remaining.declared.vi", &["visible"]),
+            ("remaining.inherited.st", &["stored"]),
+            ("remaining['tag-key'].", &[]),
+            ("remaining.state.", &[]),
+            ("remaining.auto.", &[]),
+            ("tag.la", &["label"]),
+            ("item.state.ac", &["active"]),
+            ("item.refr", &["refresh"]),
+            (
+                "const {holder, ...again} = remaining; again.",
+                &["declared", "callback", "inherited"],
+            ),
+            (
+                "const {removed: direct, ...fromNew} = new Row<Info>({label: 'x'}); fromNew['tag-key'].la",
+                &["label"],
+            ),
+            (
+                "function read({removed, ...rest}: Row<Info>) { rest['tag-key'].la",
+                &["label"],
+            ),
+        ] {
+            let mut content = at_end(&format!("{source}\n{body}"));
+            let local = Local::open(&content, "typescript").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{body}");
+            if expected == ["label"] {
+                let edit = local.replace(&mut content, local.visible[0]).unwrap();
+                content.perform(edit.action);
+                assert!(content.text().ends_with(".label"));
+            }
+        }
+    }
+
+    #[test]
+    fn typescript_destructuring_respects_source_scope_and_initializer_boundaries() {
+        let source = "class Row { outer = 1; }\nconst selected = new Row();\n";
+        for (body, expected) in [
+            (
+                "{ class Row { shadow = 1; } const {...copy} = selected; copy.",
+                &["outer"][..],
+            ),
+            (
+                "function read(selected: { inner: string }) { const {...copy} = selected; copy.",
+                &["inner"],
+            ),
+            ("const {...copy} = selected\n  .outer; copy.", &[]),
+            ("const {...copy} = new Row().outer; copy.", &[]),
+            ("const {...copy} = selected(); copy.", &[]),
+            ("const {...copy} = selected as any; copy.", &[]),
+        ] {
+            let local = Local::open(&at_end(&format!("{source}{body}")), "ts").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn typescript_class_rest_from_this_reads_members_after_the_cursor() {
+        let header = "type Info = { label: string };\n\
+                      class Base<T> { constructor(public inherited: T) {} }\n\
+                      class Row extends Base<Info> {\n";
+        for (code, expected) in [
+            (
+                "read() { const {ignored, ...rest} = this; rest.@; }",
+                &["late", "inherited"][..],
+            ),
+            (
+                "read() { const {...rest} = this; rest.late.la@; }",
+                &["label"],
+            ),
+            (
+                "constructor() { super({label: 'item'}); const {...rest} = this; rest.inherited.la@; }",
+                &["label"],
+            ),
+            (
+                "get title(): string { const {...rest} = this; return rest.late.la@; }",
+                &["label"],
+            ),
+            (
+                "#read() { const {...rest} = this; rest.late.la@; }",
+                &["label"],
+            ),
+            (
+                "read() { if (true) { const {...rest} = this; rest.late.la@; } }",
+                &["label"],
+            ),
+            (
+                "read() { return () => { const self = this; const {...rest} = self; rest.late.la@; }; }",
+                &["label"],
+            ),
+            (
+                "field = () => { const {...rest} = this; rest.late.la@; };",
+                &["label"],
+            ),
+            (
+                "read() { return class { read() { const {...rest} = this; rest.inner.la@; } inner!: Info; }; }",
+                &["label"],
+            ),
+        ] {
+            let source = format!(
+                "{header}{code}\n\
+                late!: Info; private hidden!: Info; protected ignored!: Info; method() {{}}\n}}"
+            );
+            let local = Local::open(&at_typescript_cursor(&source), "typescript")
+                .unwrap_or_else(|| panic!("completion unavailable for {code}"));
+            assert_eq!(visible_candidates(&local), expected, "{code}");
+        }
+        let open =
+            format!("{header}late!: Info;\nread() {{const {{...rest}} = this; rest.late.la@");
+        let local = Local::open(&at_typescript_cursor(&open), "typescript").unwrap();
+        assert_eq!(visible_candidates(&local), ["label"]);
+    }
+
+    #[test]
+    fn typescript_class_this_stops_at_other_receivers() {
+        let header = "type Info = { label: string };\nclass Row {\nlate!: Info;\n";
+        for (code, expected) in [
+            (
+                "static read() { const {...rest} = this; rest.late.la@; }",
+                &[][..],
+            ),
+            (
+                "read() { return function () { const {...rest} = this; rest.late.la@; }; }",
+                &[],
+            ),
+            (
+                "read() { return {nested() { const {...rest} = this; rest.late.la@; }}; }",
+                &[],
+            ),
+            (
+                "read() { return {if() { const {...rest} = this; rest.late.la@; }}; }",
+                &[],
+            ),
+            (
+                "read(this: {extra: Info}) { const {...rest} = this; rest.extra.la@; }",
+                &["label"],
+            ),
+            (
+                "read() { return function (this: {extra: Info}) { const {...rest} = this; rest.extra.la@; }; }",
+                &["label"],
+            ),
+        ] {
+            let source = format!("{header}{code}\n}}");
+            let local = Local::open(&at_typescript_cursor(&source), "typescript").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{code}");
+        }
+        let source = "type T = { external: string };\n\
+                      class Row<T = {defaulted: string}> {\n\
+                      field!: T;\n\
+                      read() { const {...rest} = this; rest.field.@; }\n}";
+        let local = Local::open(&at_typescript_cursor(source), "typescript").unwrap();
+        assert!(visible_candidates(&local).is_empty());
+        let constrained = "class Row<T extends { known: string } = { known: string; defaultOnly: boolean }> {\n\
+                           field!: T;\n\
+                           read() { const {...rest} = this; rest.field.@; }\n}";
+        let local = Local::open(&at_typescript_cursor(constrained), "typescript").unwrap();
+        assert_eq!(visible_candidates(&local), ["known"]);
+    }
+
+    fn at_typescript_cursor(source: &str) -> text_editor::Content {
+        let (before, after) = source.split_once('@').unwrap();
+        let mut content = text_editor::Content::with_text(&format!("{before}{after}"));
+        let line = before.bytes().filter(|&byte| byte == b'\n').count();
+        let column = before.rsplit('\n').next().unwrap().len();
+        content.move_to(text_editor::Cursor {
+            position: text_editor::Position { line, column },
+            selection: None,
+        });
+        content
+    }
+
+    #[test]
     fn typescript_completion_projects_array_rest_as_a_fresh_mutable_sequence() {
         let source = "interface Info { label: string }\n";
         for (body, candidate) in [
@@ -1583,7 +1802,7 @@ mod tests {
             type Empty<T> = { [K in keyof T as never]: T[K] };
             type Collapse<T> = { [K in keyof T as 'merged']: T[K] };
             type Fixed = { [K in 'first' | 'second' as `slot_${K}`]: { ready: boolean } };
-            type Dynamic<T> = {
+            type Repeated<T> = {
                 [K in keyof T as `${K & (string | number)}_${K & (string | number)}`]: T[K];
             };
             declare const renamed: Rename<Row>;
@@ -1593,7 +1812,7 @@ mod tests {
             declare const empty: Empty<Row>;
             declare const collapse: Collapse<Row>;
             declare const fixed: Fixed;
-            declare const dynamic: Dynamic<Row>;
+            declare const repeated: Repeated<Row>;
             const { get_details_value, ...remaining }: Rename<Row> = renamed;
         "#;
         for (expression, expected) in [
@@ -1609,7 +1828,8 @@ mod tests {
             ("empty.", &[][..]),
             ("collapse.merged.", &["common"][..]),
             ("fixed.slot_second.re", &["ready"][..]),
-            ("dynamic.", &[][..]),
+            ("repeated.det", &["details_details"][..]),
+            ("repeated['with-dash_with-dash'].sp", &["special"][..]),
             ("get_details_value.des", &["description"][..]),
             ("remaining.get_", &["get_count_value"][..]),
         ] {
@@ -1620,6 +1840,340 @@ mod tests {
                 let edit = local.replace(&mut content, local.visible[0]).unwrap();
                 content.perform(edit.action);
                 assert!(content.text().ends_with(&format!(".{name}")));
+            }
+        }
+    }
+
+    #[test]
+    fn typescript_completion_transforms_finite_mapped_string_keys() {
+        let source = r#"
+            type Row = {
+                details: { description: string };
+                TITLE: { text: string };
+                mIxEd: { measured: boolean };
+                '42': { quoted: boolean };
+                7: { numeric: boolean };
+                'straße': { unicode: boolean };
+                'ΟΣ': { finalSigma: boolean };
+                '𐐨': { supplementary: boolean };
+            };
+            type Getters<T> = {
+                [K in keyof T as `get${Capitalize<string & K>}_${Lowercase<K & string>}`]: T[K];
+            };
+            type Capitals<T> = { [K in keyof T as Uppercase<K & string>]: T[K] };
+            type Nested<T> = { [K in keyof T as Uncapitalize<Capitalize<K & string>>]: T[K] };
+            type Greek<T> = { [K in keyof T as Lowercase<K & string>]: T[K] };
+            type Slots = {
+                [K in 'left' | 'RIGHT' as `slot${Capitalize<Lowercase<K>>}_${Uppercase<K>}`]:
+                    { ready: boolean };
+            };
+            type Numeric<T> = { [K in keyof T as `slot_${number & K}`]: T[K] };
+            type Collision = Capitals<{ value: { shared: string; first: string };
+                                        VALUE: { shared: string; second: string } }>;
+            type Copied = Getters<Pick<Row, 'details' | '42'>>;
+            declare const getters: Getters<Row>;
+            declare const capitals: Capitals<Row>;
+            declare const nested: Nested<Row>;
+            declare const greek: Greek<Row>;
+            declare const slots: Slots;
+            declare const numeric: Numeric<Row>;
+            declare const collision: Collision;
+            declare const copied: Copied;
+            declare const indexed: Record<keyof Numeric<Row>, { ready: boolean }>;
+            const { getDetails_details }: Getters<Row> = getters;
+        "#;
+        for (expression, expected) in [
+            ("getters.getDet", &["getDetails_details"][..]),
+            ("getters.getDetails_details.des", &["description"][..]),
+            ("getters.getTITLE_title.te", &["text"][..]),
+            ("getters.get42_42.qu", &["quoted"][..]),
+            ("getters.get7_", &[][..]),
+            ("getters['get𐐀_𐐨'].sup", &["supplementary"][..]),
+            ("capitals.STRASSE.un", &["unicode"][..]),
+            ("capitals['𐐀'].sup", &["supplementary"][..]),
+            ("nested.mIxEd.me", &["measured"][..]),
+            ("greek['ος'].final", &["finalSigma"][..]),
+            ("slots.slotRight_RIGHT.re", &["ready"][..]),
+            ("numeric.slot_", &["slot_7"][..]),
+            ("numeric.slot_7.nu", &["numeric"][..]),
+            ("indexed.slot_7.re", &["ready"][..]),
+            ("collision.VALUE.", &["shared"][..]),
+            ("copied.get42_42.qu", &["quoted"][..]),
+            ("getDetails_details.des", &["description"][..]),
+        ] {
+            let mut content = at_end(&format!("{source}{expression}"));
+            let local = Local::open(&content, "ts").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{expression}");
+            if let [name] = expected {
+                let edit = local.replace(&mut content, local.visible[0]).unwrap();
+                content.perform(edit.action);
+                assert!(content.text().ends_with(name), "{expression}");
+            }
+        }
+
+        for source in [
+            r#"type Uppercase<T> = "local";
+               type Changed = { [K in "one" as `${Uppercase<K>}_${K}`]: number };
+               declare const value: Changed;
+               value."#,
+            r#"type Changed = { [K in "one" as `${Capitalize<K>}_${Other<K>}`]: number };
+               declare const value: Changed;
+               value."#,
+        ] {
+            let local = Local::open(&at_end(source), "ts").unwrap();
+            assert!(visible_candidates(&local).is_empty());
+        }
+    }
+
+    #[test]
+    fn typescript_completion_cooks_literal_property_keys() {
+        let source = r#"
+            interface Row {
+                'release\u002dtag': { description: string };
+                ['\x65scaped']?: { nested: boolean };
+                'caf\u00e9': { label: string };
+                'emoji\uD83D\uDC19': { tentacles: number };
+                'quote\'\\key': { verified: boolean };
+                'line\
+break': { continued: boolean };
+                plain: { kept: string };
+            }
+            declare const row: Row;
+            const key = 'release\x2dtag' as const;
+            const alias = key;
+            const templateKey = `emoji\u{1F419}` as const;
+            const { ['release\x2dtag']: selected, 'caf\u00e9': accent, ...rest }: Row = row;
+
+            type Picked = Pick<Row, 'release\u002dtag'>;
+            type Fixed = { [K in 'one' as 'only\x2dresult']: { direct: boolean } };
+            type Mapped<T> = {
+                [K in keyof T as `pre\u002d${K & string}\${literal}`]: T[K];
+            };
+            type Keys = `fixed\x2dname` | 'second\u0061';
+            declare const picked: Picked;
+            declare const fixed: Fixed;
+            declare const mapped: Mapped<Row>;
+            declare const dictionary: Record<Keys, { ready: boolean }>;
+
+            class Entry {
+                public ["cl\x61ss-key"]!: { method: boolean };
+                private ['hidden\u002dkey']!: { secret: boolean };
+                get ['computed\u002dget'](): { getter: boolean } { return { getter: true }; }
+                'join\u0065d'!: { joined: boolean }
+            }
+            declare const entry: Entry;
+        "#;
+        for (expression, expected) in [
+            ("row['release-tag'].des", &["description"][..]),
+            (r"row?.['release\x2dtag'].des", &["description"][..]),
+            ("row[alias].des", &["description"][..]),
+            ("row[templateKey].ten", &["tentacles"][..]),
+            ("row.escaped?.nes", &["nested"][..]),
+            (r"row['caf\u{E9}'].la", &["label"][..]),
+            (r"row['quote\x27\u005ckey'].ver", &["verified"][..]),
+            ("row.linebreak.con", &["continued"][..]),
+            ("selected.des", &["description"][..]),
+            ("accent.la", &["label"][..]),
+            ("rest['release-tag'].des", &[][..]),
+            ("rest.plain.ke", &["kept"][..]),
+            ("picked['release-tag'].des", &["description"][..]),
+            ("fixed['only-result'].di", &["direct"][..]),
+            (
+                "mapped['pre-release-tag${literal}'].des",
+                &["description"][..],
+            ),
+            ("dictionary['fixed-name'].re", &["ready"][..]),
+            ("dictionary.seconda.re", &["ready"][..]),
+            ("entry['class-key'].me", &["method"][..]),
+            ("entry['hidden-key'].sec", &[][..]),
+            ("entry['computed-get'].get", &["getter"][..]),
+            ("entry.joi", &["joined"][..]),
+            (r"row['\u{110000}'].", &[][..]),
+            (r"row['\xFG'].", &[][..]),
+            (r"row['\7'].", &[][..]),
+            (r"row['\uD800'].", &[][..]),
+            ("row[`release-${runtime}`].", &[][..]),
+        ] {
+            let mut content = at_end(&format!("{source}{expression}"));
+            let local = Local::open(&content, "ts").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{expression}");
+            if let [name] = expected {
+                let edit = local.replace(&mut content, local.visible[0]).unwrap();
+                content.perform(edit.action);
+                assert!(content.text().ends_with(name), "{expression}");
+            }
+        }
+    }
+
+    #[test]
+    fn typescript_completion_cooks_identifier_escapes_in_names_and_prefixes() {
+        let source = r#"
+            interface R\u006fw {
+                \u0061ccess: { description: string };
+                \u0064efault: { value: string };
+                item\u0032: { numberName: boolean };
+                \u{1D49C}: { astral: boolean };
+                \u2118lot: { idStart: boolean };
+                area\u200D: { joiner: boolean };
+                cafe\u0301: { decomposed: boolean };
+                café: { composed: boolean };
+            }
+            declare const r\u006fw: Row;
+            const \u006bey = "access" as const;
+            const alias = k\u0065y;
+            const { \u0061ccess, \u0064efault: fallback, ...rest }: R\u006fw = row;
+
+            type M\u0061pped<\u0054> = {
+                [\u004b in keyof T as `get_${Capitalize<K & string>}`]: \u0054[K];
+            };
+            declare const mapped: Mapped<Row>;
+
+            class B\u0061se {
+                get \u006Eested(): { inherited: boolean } { return { inherited: true }; }
+                constructor(public \u0069tem: { parameterProperty: boolean }) {}
+            }
+            class Child extends Base {
+                \u0064irect!: { child: boolean };
+                private \u0068idden!: { secret: boolean };
+            }
+            declare const child: Child;
+        "#;
+        for (expression, expected) in [
+            ("row.ac", &["access"][..]),
+            (r"r\u006fw.ac", &["access"][..]),
+            (r"row. \u0061c", &["access"][..]),
+            (r"row?.\u0061ccess.des", &["description"][..]),
+            (r"row.\u0061ccess", &[][..]),
+            (r"row.d\u0065f", &["default"][..]),
+            ("row.default.va", &["value"][..]),
+            ("row[alias].des", &["description"][..]),
+            (r"row[k\u0065y].des", &["description"][..]),
+            ("row.item2.num", &["numberName"][..]),
+            (r"row.\u{1D49C}.as", &["astral"][..]),
+            ("row.\u{2118}lot.id", &["idStart"][..]),
+            ("row.area\u{200D}.jo", &["joiner"][..]),
+            ("row.cafe\u{0301}.de", &["decomposed"][..]),
+            ("row.café.co", &["composed"][..]),
+            ("access.des", &["description"][..]),
+            (r"\u0061ccess.des", &["description"][..]),
+            ("fallback.va", &["value"][..]),
+            ("rest.acc", &[][..]),
+            ("rest.def", &[][..]),
+            ("rest.item2.num", &["numberName"][..]),
+            ("mapped.get_Access.des", &["description"][..]),
+            (r"child.\u006Eested.in", &["inherited"][..]),
+            ("child.item.par", &["parameterProperty"][..]),
+            ("child.direct.ch", &["child"][..]),
+            ("child.hid", &[][..]),
+            (r"row.\u0032name.", &[][..]),
+            (r"row.\uD835\uDC9C.", &[][..]),
+            (r"row.\u{110000}.", &[][..]),
+            (r"row.\u{61", &[][..]),
+        ] {
+            let mut content = at_end(&format!("{source}{expression}"));
+            let local = Local::open(&content, "ts").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{expression}");
+            if let [name] = expected {
+                let edit = local.replace(&mut content, local.visible[0]).unwrap();
+                content.perform(edit.action);
+                assert!(content.text().ends_with(name), "{expression}");
+            }
+        }
+
+        let mut content = at_end(&format!("{source}row.\\u0061ce"));
+        let mut position = content.cursor().position;
+        position.column -= 1;
+        content.move_to(text_editor::Cursor {
+            position,
+            selection: None,
+        });
+        let mut local = Local::open(&content, "ts").unwrap();
+        assert_eq!(visible_candidates(&local), ["access"]);
+        content.perform(text_editor::Action::Edit(text_editor::Edit::Insert('c')));
+        assert!(local.refilter(&content));
+        assert_eq!(visible_candidates(&local), ["access"]);
+        let edit = local.replace(&mut content, local.visible[0]).unwrap();
+        content.perform(edit.action);
+        assert!(content.text().ends_with("row.access"));
+    }
+
+    #[test]
+    fn typescript_completion_preserves_isolated_utf16_property_keys() {
+        let source = r#"
+            type Row = {
+                ['\uD800']: { high: boolean };
+                '\uDC00': { low: boolean };
+                '\uFFFD': { replacement: boolean };
+                '\uD800\uDC00': { pair: boolean };
+                '\uD800x': { first: boolean };
+                'x\uDC00': { last: boolean };
+                'ΟΣ\uD800ΟΣ': { sigma: boolean };
+                plain: { kept: string };
+            };
+            declare const row: Row;
+            const key = '\u{D800}' as const;
+            const alias = key;
+            const { ['\u{D800}']: selected, ...rest }: Row = row;
+
+            type Picked = Pick<Row, '\uD800' | '\uFFFD'>;
+            type Upper<T> = { [K in keyof T as Uppercase<K & string>]: T[K] };
+            type Lower<T> = { [K in keyof T as Lowercase<K & string>]: T[K] };
+            type Head<T> = { [K in keyof T as Capitalize<K & string>]: T[K] };
+            type Prefix<T> = { [K in keyof T as `pre_${K & string}\uDC01`]: T[K] };
+            type Join = { [K in '\uDC00' as `\uD800${K}`]: { combined: boolean } };
+            type Fixed = { [K in 'one' as '\uD801']: { fixed: boolean } };
+            type Closed = Record<keyof Prefix<Row>, { ready: boolean }>;
+            declare const picked: Picked;
+            declare const upper: Upper<Row>;
+            declare const lower: Lower<Row>;
+            declare const head: Head<Row>;
+            declare const prefix: Prefix<Row>;
+            declare const joined: Join;
+            declare const fixed: Fixed;
+            declare const closed: Closed;
+            declare const indexed: Record<string, { indexed: boolean }>;
+
+            class Entry {
+                get ['\uD800'](): { getter: boolean } { return { getter: true }; }
+                private ['\uDC00']!: { hidden: boolean };
+            }
+            declare const entry: Entry;
+        "#;
+        for (expression, expected) in [
+            (r"row['\uD800'].hi", &["high"][..]),
+            (r"row?.['\uDC00'].lo", &["low"][..]),
+            ("row[alias].hi", &["high"][..]),
+            (r"row['\uFFFD'].re", &["replacement"][..]),
+            (r"row['\u{10000}'].pa", &["pair"][..]),
+            ("selected.hi", &["high"][..]),
+            (r"rest['\uD800'].hi", &[][..]),
+            (r"rest['\uDC00'].lo", &["low"][..]),
+            ("rest.plain.ke", &["kept"][..]),
+            (r"picked['\uD800'].hi", &["high"][..]),
+            (r"picked['\uFFFD'].re", &["replacement"][..]),
+            (r"picked['\uDC00'].lo", &[][..]),
+            (r"upper['\uD800X'].fi", &["first"][..]),
+            (r"upper['X\uDC00'].la", &["last"][..]),
+            (r"lower['ος\uD800ος'].si", &["sigma"][..]),
+            (r"head['\uD800x'].fi", &["first"][..]),
+            (r"head['X\uDC00'].la", &["last"][..]),
+            (r"prefix['pre_\uD800\uDC01'].hi", &["high"][..]),
+            (r"prefix['pre_\uDC00\uDC01'].lo", &["low"][..]),
+            (r"joined['\u{10000}'].co", &["combined"][..]),
+            (r"fixed['\uD801'].fi", &["fixed"][..]),
+            (r"closed['pre_\uDC00\uDC01'].re", &["ready"][..]),
+            (r"indexed['\uD800'].in", &["indexed"][..]),
+            (r"entry['\uD800'].get", &["getter"][..]),
+            (r"entry['\uDC00'].hi", &[][..]),
+            ("row.", &["𐀀", "plain"][..]),
+        ] {
+            let mut content = at_end(&format!("{source}{expression}"));
+            let local = Local::open(&content, "ts").unwrap();
+            assert_eq!(visible_candidates(&local), expected, "{expression}");
+            if let [name] = expected {
+                let edit = local.replace(&mut content, local.visible[0]).unwrap();
+                content.perform(edit.action);
+                assert!(content.text().ends_with(name), "{expression}");
             }
         }
     }

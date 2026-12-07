@@ -199,7 +199,7 @@ impl Panel {
             ]
             .spacing(4)),
             self.notice.as_deref().map(|message| text(message).size(13)),
-            scrollable(body).height(Length::Fill),
+            scrollable(body).spacing(4).height(Length::Fill),
         ]
         .spacing(10)
         .height(Length::Fill)
@@ -207,15 +207,22 @@ impl Panel {
     }
 
     fn report_view<'a>(&'a self, report: &'a Report) -> iced::widget::Column<'a, Message> {
+        let selected = self
+            .selected
+            .as_ref()
+            .and_then(|id| report.rows.iter().find(|row| &row.id == id));
+        let usage = selected.map_or(&report.total, |skill| &skill.usage);
         let mut body = column![
             text(format!(
                 "{} automatic · {} pinned · {} tokens",
-                report.total.automatic, report.total.pinned, report.total.tokens
+                usage.automatic, usage.pinned, usage.tokens
             ))
             .size(15)
         ]
         .spacing(10);
-        if let Some(id) = &self.selected {
+        if let Some(skill) = selected {
+            let id = &skill.id;
+            body = body.push(skill_label(&skill.name, id).size(16));
             let series = report
                 .series
                 .iter()
@@ -233,7 +240,7 @@ impl Panel {
                 })
                 .flatten();
             if let Some(series) = series.or(fallback.as_ref()) {
-                body = body.push(text(series.name.clone()).size(16)).push(chart(
+                body = body.push(chart(
                     &series.automatic,
                     self.include_pinned.then_some(series.pinned.as_slice()),
                     &report.periods,
@@ -256,7 +263,7 @@ impl Panel {
                 &report.periods,
             ));
         }
-        if report.total.automatic == 0 && report.total.pinned == 0 {
+        if usage.automatic == 0 && usage.pinned == 0 {
             body = body.push(
                 text(if report.has_usage {
                     "No successful skill requests have been recorded in this period."
@@ -278,9 +285,7 @@ impl Panel {
             ))
             .size(13),
         );
-        if let Some(selected) = &self.selected
-            && let Some(skill) = report.rows.iter().find(|skill| &skill.id == selected)
-        {
+        if let Some(skill) = selected {
             let surfaces = skill
                 .usage
                 .surfaces
@@ -356,13 +361,9 @@ impl Panel {
                 .on_press_maybe(self.selected.is_some().then_some(Message::Select(None))),
         );
         for skill in &report.rows {
-            let label = match &skill.id {
-                SkillKey::Native(_) => text(&skill.name),
-                SkillKey::Java(id) => text(format!("{} · Java history ({id})", skill.name)),
-            };
             body = body.push(
                 row![
-                    button(label.size(13))
+                    button(skill_label(&skill.name, &skill.id).size(13))
                         .style(if self.selected.as_ref() == Some(&skill.id) {
                             button::primary
                         } else {
@@ -382,6 +383,14 @@ impl Panel {
         }
         body
     }
+}
+
+fn skill_label<'a>(name: &'a str, id: &SkillKey) -> iced::widget::Text<'a> {
+    match id {
+        SkillKey::Native(_) => text(name),
+        SkillKey::Java(id) => text(format!("{name} · Java history ({id})")),
+    }
+    .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 fn snapshot(root: &Path, reset: bool) -> Result<Snapshot, String> {

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Id, checkbox, column, row};
+use iced::widget::{Id, checkbox, column, row, text};
 use iced::{Element, Task};
 use kortty_jobs::{JobId, RunOutcome, RunRecord, RunTrigger};
 use serde::{Deserialize, Serialize};
@@ -42,12 +42,12 @@ pub(crate) enum Field {
 impl Field {
     fn label(self) -> &'static str {
         match self {
-            Self::Desktop => "Show desktop notifications",
-            Self::Failed => "Failed",
-            Self::Blocked => "Blocked",
-            Self::Recovered => "Recovered",
-            Self::Success => "Successful",
-            Self::Cancelled => "Cancelled",
+            Self::Desktop => "Show a desktop notification",
+            Self::Failed => "Fails",
+            Self::Blocked => "Is blocked",
+            Self::Recovered => "Recovers after a failure",
+            Self::Success => "Succeeds",
+            Self::Cancelled => "Is cancelled",
         }
     }
 
@@ -74,7 +74,7 @@ pub(crate) enum Edit {
 #[derive(Clone, Copy)]
 pub(super) enum Control<'a> {
     Setting(Field),
-    Add,
+    Target(&'a str),
     Format(&'a str),
     Remove(&'a str),
     Vault,
@@ -84,7 +84,7 @@ impl Control<'_> {
     pub(super) fn focus(self, scope: &Id) -> Id {
         let (control, detail) = match self {
             Self::Setting(field) => ("outcome", field.label()),
-            Self::Add => ("add", ""),
+            Self::Target(id) => ("target", id),
             Self::Format(id) => ("format", id),
             Self::Remove(id) => ("remove", id),
             Self::Vault => ("vault", ""),
@@ -109,6 +109,28 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(crate) fn from_enabled_fields(
+        desktop: bool,
+        triggers: impl IntoIterator<Item = Field>,
+    ) -> Self {
+        let mut settings = Self {
+            desktop,
+            failed: false,
+            blocked: false,
+            recovered: false,
+            success: false,
+            cancelled: false,
+        };
+        for field in triggers {
+            *field.value(&mut settings) = true;
+        }
+        settings
+    }
+
+    pub(crate) fn notifies_on_cancellation(&self) -> bool {
+        self.cancelled
+    }
+
     pub(super) fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -126,14 +148,17 @@ impl Settings {
         }
     }
 
-    fn field_enabled(self, field: Field, has_webhooks: bool) -> bool {
-        field == Field::Desktop || self.desktop || has_webhooks
+    pub(super) fn warning(self, has_webhooks: bool) -> Option<&'static str> {
+        if !(self.failed || self.blocked || self.recovered || self.success || self.cancelled) {
+            Some("No trigger is selected, so this job never notifies.")
+        } else if !self.desktop && !has_webhooks {
+            Some("Select desktop notifications or a webhook target to receive notifications.")
+        } else {
+            None
+        }
     }
 
-    fn edit(&mut self, field: Field, value: bool, has_webhooks: bool) -> bool {
-        if !self.field_enabled(field, has_webhooks) {
-            return false;
-        }
+    fn edit(&mut self, field: Field, value: bool) -> bool {
         let current = field.value(self);
         std::mem::replace(current, value) != value
     }
@@ -141,26 +166,22 @@ impl Settings {
     pub(super) fn view<'a>(
         mut self,
         scope: &Id,
-        has_webhooks: bool,
         on_edit: impl Fn(Edit) -> Message + Copy + 'a,
     ) -> Element<'a, Message> {
         let mut option = |field: Field| {
             let checked = *field.value(&mut self);
-            let enabled = self.field_enabled(field, has_webhooks);
             keyboard_table::action_with_id(
                 checkbox(checked)
                     .label(field.label())
-                    .on_toggle_maybe(
-                        enabled.then_some(move |value| on_edit(Edit::Setting(field, value))),
-                    )
+                    .on_toggle(move |value| on_edit(Edit::Setting(field, value)))
                     .into(),
-                enabled.then(|| on_edit(Edit::Setting(field, !checked))),
+                Some(on_edit(Edit::Setting(field, !checked))),
                 true,
                 Some(Control::Setting(field).focus(scope)),
             )
         };
         column![
-            option(Field::Desktop),
+            text("Notify when a run").size(13),
             row![
                 option(Field::Failed),
                 option(Field::Blocked),
@@ -170,6 +191,7 @@ impl Settings {
             ]
             .spacing(12)
             .wrap(),
+            option(Field::Desktop),
         ]
         .spacing(6)
         .into()
@@ -197,7 +219,7 @@ impl SchedulerWindow {
         if !matches!(edit, Edit::Setting(..)) && view.draft.has_unresolved_imported_ai() {
             return Task::none();
         }
-        let focus = match edit {
+        match edit {
             Edit::Add(id) => {
                 if !self
                     .webhook_choices
@@ -211,16 +233,7 @@ impl SchedulerWindow {
                     format: webhooks::Format::default(),
                 });
                 view.dirty = true;
-                let focus = if self
-                    .webhook_choices
-                    .iter()
-                    .any(|choice| view.draft.can_add_webhook(choice))
-                {
-                    Control::Add
-                } else {
-                    Control::Remove(&id)
-                };
-                return view.focus_notification_control(focus);
+                view.focus_notification_control(Control::Target(&id))
             }
             Edit::Remove(id) => {
                 let Some(index) = view
@@ -233,18 +246,16 @@ impl SchedulerWindow {
                 };
                 view.draft.webhook_targets.remove(index);
                 view.dirty = true;
-                let targets = &view.draft.webhook_targets;
-                if let Some(target) = targets.get(index).or_else(|| targets.last()) {
-                    Control::Remove(&target.credential)
-                } else if self
+                let focus = if self
                     .webhook_choices
                     .iter()
-                    .any(|choice| view.draft.can_add_webhook(choice))
+                    .any(|choice| choice.id == id && choice.settings.enabled)
                 {
-                    Control::Add
+                    Control::Target(&id)
                 } else {
                     Control::Vault
-                }
+                };
+                view.focus_notification_control(focus)
             }
             Edit::Format(id, format) => {
                 if self
@@ -259,18 +270,13 @@ impl SchedulerWindow {
                 {
                     view.dirty |= std::mem::replace(&mut target.format, format) != format;
                 }
-                return Task::none();
+                Task::none()
             }
             Edit::Setting(field, value) => {
-                view.dirty |= view.draft.desktop_notices.edit(
-                    field,
-                    value,
-                    !view.draft.webhook_targets.is_empty(),
-                );
-                return Task::none();
+                view.dirty |= view.draft.desktop_notices.edit(field, value);
+                Task::none()
             }
-        };
-        view.focus_notification_control(focus)
+        }
     }
 }
 

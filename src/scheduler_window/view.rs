@@ -8,13 +8,14 @@ use std::time::SystemTime;
 
 use iced::widget::{
     Id, button, checkbox, column, container, pane_grid, pick_list, responsive, row, rule,
-    scrollable, svg, text, text_input,
+    scrollable, stack, svg, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length};
 use iced_runtime::accessibility::{self as native, Action, Live, NodeId, Role};
 use kortty_diagram::{Direction, Scene, Theme};
 use kortty_jobs::{
-    BlockReason, Blocker, DiagramScope, JobId, RunId, RunOutcome, RunRecord, RunTrigger, Scheduler,
+    BlockReason, Blocker, DependencyMode, DiagramScope, Job, JobId, RunId, RunOutcome, RunRecord,
+    RunTrigger, Scheduler,
 };
 
 use super::journal_search::{JournalColumn, JournalSearchMode};
@@ -30,6 +31,58 @@ use crate::workspace::dialog_design::{
 };
 
 pub(super) mod action_controls;
+
+pub(super) fn job_disclosure<'a>(
+    scope: &Id,
+    node_id: u64,
+    title: String,
+    expanded: bool,
+    badge: Option<(&'static str, bool)>,
+    message: Message,
+) -> Element<'a, Message> {
+    let name = match badge {
+        Some((label, _)) => format!("{title}, {label}"),
+        None => title.clone(),
+    };
+    let mut node = accessibility::named(Role::Button, &name);
+    node.set_expanded(expanded);
+    let arrow = if expanded { "⌄" } else { "›" };
+    let content = row![
+        text(arrow),
+        text(title),
+        badge.map(|(label, active)| {
+            container(text(label).size(12))
+                .padding([2, 6])
+                .style(move |theme: &iced::Theme| {
+                    let palette = theme.extended_palette();
+                    let colors = if active {
+                        palette.success.strong
+                    } else {
+                        palette.danger.strong
+                    };
+                    container::Style::default()
+                        .background(colors.color)
+                        .color(colors.text)
+                        .border(iced::border::rounded(4))
+                })
+        }),
+    ]
+    .align_y(Alignment::Center)
+    .spacing(7)
+    .wrap();
+    accessibility::keyboard_press(
+        button(content)
+            .width(Length::Fill)
+            .style(dialog_design::form_button)
+            .on_press(message.clone())
+            .into(),
+        node_id,
+        node,
+        Id::from(format!("{scope:?}/job-section/{node_id}")),
+        Some(message),
+        true,
+    )
+}
 pub(super) mod journal_details;
 mod journal_links;
 mod knowledge_review;
@@ -122,66 +175,65 @@ impl JournalSortColumn {
             Self::Summary => "Summary",
         }
     }
+
+    fn control(self) -> Control {
+        match self {
+            Self::Started => Control::JournalStarted,
+            Self::Status => Control::JournalStatus,
+            Self::Job => Control::JournalJob,
+            Self::SessionJournal => Control::JournalLinked,
+            Self::Summary => Control::JournalSummary,
+        }
+    }
 }
 
 pub(super) struct JournalSort {
-    column: JournalSortColumn,
-    descending: bool,
+    columns: SortColumns<JournalSortColumn>,
 }
 
 impl Default for JournalSort {
     fn default() -> Self {
         Self {
-            column: JournalSortColumn::Started,
-            descending: true,
+            columns: SortColumns(vec![(JournalSortColumn::Started, true)]),
         }
     }
 }
 
 impl JournalSort {
-    pub(super) fn select(&mut self, column: JournalSortColumn) {
-        self.descending = self.column == column && !self.descending;
-        self.column = column;
+    pub(super) fn select(&mut self, column: JournalSortColumn, additive: bool) {
+        self.columns.select(column, additive);
     }
 
-    fn header(&self, layout: &Layout, column: JournalSortColumn) -> Element<'static, Message> {
-        let (arrow, direction) = if self.column != column {
-            ("", None)
-        } else if self.descending {
-            (" ↓", Some("Descending"))
-        } else {
-            (" ↑", Some("Ascending"))
-        };
-        let control = match column {
-            JournalSortColumn::Started => Control::JournalStarted,
-            JournalSortColumn::Status => Control::JournalStatus,
-            JournalSortColumn::Job => Control::JournalJob,
-            JournalSortColumn::SessionJournal => Control::JournalLinked,
-            JournalSortColumn::Summary => Control::JournalSummary,
-        };
-        let message = Message::JournalSort(column);
-        let content = button(text(format!("{}{arrow}", column.label())).size(12))
-            .style(button::subtle)
-            .padding([2, 0])
-            .on_press(message.clone())
-            .into();
-        let mut node = accessibility::named(Role::Button, &format!("Sort by {}", column.label()));
-        if let Some(direction) = direction {
-            node.set_description(direction);
-        }
-        accessibility::keyboard_press(
-            content,
-            control as u64,
+    fn header(
+        &self,
+        layout: &Layout,
+        column: JournalSortColumn,
+        shift: bool,
+    ) -> Element<'static, Message> {
+        let label = column.label();
+        let mut node = accessibility::named(Role::Button, &format!("Sort by {label}"));
+        let content = row![
+            text(label).size(12),
+            self.columns
+                .indicator(column, &mut node)
+                .map(|indicator| text(indicator).size(12)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let button = button(content).style(button::subtle).padding([2, 0]);
+        sort_header(
+            layout,
+            column.control(),
             node,
-            control.focus(layout),
-            Some(message),
-            true,
+            button,
+            shift,
+            move |shift| Message::JournalSort(column, shift),
         )
     }
 
     fn order(&self, rows: &mut [JournalRow<'_>]) {
         rows.sort_by(|left, right| {
-            let primary = match self.column {
+            let compare = |column| match column {
                 JournalSortColumn::Started => left.started_at.cmp(&right.started_at),
                 JournalSortColumn::Status => compare_label(left.status, right.status),
                 JournalSortColumn::Job => compare_label(left.name, right.name),
@@ -190,12 +242,9 @@ impl JournalSort {
                 }
                 JournalSortColumn::Summary => compare_label(&left.summary, &right.summary),
             };
-            let primary = if self.descending {
-                primary.reverse()
-            } else {
-                primary
-            };
-            primary.then_with(|| right.started_at.cmp(&left.started_at))
+            self.columns
+                .compare(compare)
+                .then_with(|| right.started_at.cmp(&left.started_at))
         });
     }
 }
@@ -679,6 +728,12 @@ enum Control {
     JournalColumns = 746,
     JournalRetention,
     ApplyRetention,
+    WebhookTargets,
+    JobNameSort = 770,
+    JobEnabledSort,
+    JobNextRunSort,
+    JobDependenciesSort,
+    JobJournalUsageSort,
 }
 
 pub(crate) struct ConfirmationFocus {
@@ -902,7 +957,11 @@ impl DiagramView {
         ] {
             controls = controls.push(
                 button(label)
-                    .style(tab_style(self.scope == scope))
+                    .style(if self.scope == scope {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
                     .on_press(Message::DiagramScope(scope)),
             );
         }
@@ -1151,6 +1210,16 @@ impl SchedulerView {
         ))
     }
 
+    pub(crate) fn focus_directory_picker_opener<Message: Send + 'static>(
+        &self,
+        field: super::DirectoryField,
+    ) -> iced::Task<Message> {
+        self.focus_form(
+            field.page(),
+            field.browse_control().0.focus(&self.layout.scope),
+        )
+    }
+
     pub(crate) fn traverse<Message: Send + 'static>(&self, backwards: bool) -> iced::Task<Message> {
         self.traverse_with_scope(backwards, &self.layout.scope)
     }
@@ -1344,9 +1413,6 @@ impl SchedulerView {
         if let Some(confirm) = &self.confirm {
             return self.confirm_view(runtime, confirm);
         }
-        if let Some(browser) = &self.directory_browser {
-            return browser.view();
-        }
         if let Some(review) = &self.ownership_review {
             return review.view();
         }
@@ -1367,7 +1433,10 @@ impl SchedulerView {
         .min_size(168)
         .on_resize(6, Message::ResizeJobs);
         let body = column![
-            text("Scheduled background automation").size(20),
+            container(text("Scheduled background automation").size(14))
+                .padding([11, 12])
+                .width(Length::Fill)
+                .style(dialog_design::sidebar),
             contents,
             rule::horizontal(1),
             row![
@@ -1376,7 +1445,8 @@ impl SchedulerView {
                     &self.layout,
                     "Close",
                     button("Close")
-                        .style(button::secondary)
+                        .style(dialog_design::form_button)
+                        .padding([8, 12])
                         .on_press(Message::Close)
                         .into(),
                     Some(Message::Close),
@@ -1387,7 +1457,7 @@ impl SchedulerView {
         .padding(12)
         .height(Length::Fill);
         let transfer_review = self.transfer_review_id();
-        dialog_design::on_key_press(
+        let editor = dialog_design::on_key_press(
             container(body).id(self.layout.scope.clone()).into(),
             move |key, modifiers| {
                 use iced::keyboard::{Key, key::Named};
@@ -1403,6 +1473,111 @@ impl SchedulerView {
                     _ => None,
                 }
             },
+        );
+        self.dependencies.modal(
+            editor,
+            &self.layout.scope,
+            runtime.scheduler.graph(),
+            &self.draft,
+            self.modifiers,
+            self.permissions_help.then(|| self.permissions_help_view()),
+        )
+    }
+
+    pub(super) fn form_scope(&self) -> &Id {
+        &self.layout.scope
+    }
+
+    pub(crate) fn reveal_dependency(
+        &self,
+        list: super::dependencies::List,
+    ) -> iced::Task<crate::workspace::Message> {
+        self.dependencies.reveal(&self.layout.scope, list)
+    }
+
+    pub(crate) fn reveal_fixed_time(&self) -> iced::Task<crate::workspace::Message> {
+        super::time_controls::reveal_fixed_time(
+            &self.layout.scope,
+            self.draft.selected_fixed_time(),
+        )
+    }
+
+    fn permissions_help_view(&self) -> Element<'static, Message> {
+        let close = Message::PermissionsHelp(false);
+        let ordinary = self.draft.sudo == super::SudoMode::Disabled;
+        let examples = if ordinary {
+            "u+rw,o-w, g=rx, a+rX, u+s"
+        } else {
+            "u+rw,o-w, g=rx, a+rX"
+        };
+        let requirement = if ordinary {
+            "Symbolic changes require lsetstat support on the SSH server."
+        } else {
+            "Privileged chmod accepts ordinary read, write and execute bits through the reviewed helper."
+        };
+        let details = column![
+            text("Octal values").size(14),
+            text("644, 755, 0640").size(14),
+            text("Symbolic chmod clauses").size(14),
+            text(examples).size(14),
+            text("Include u, g, o or a in each clause. Separate clauses with commas.")
+                .size(14)
+                .width(Length::Fill),
+            text(requirement).size(13).width(Length::Fill),
+        ]
+        .spacing(7);
+        let button = accessibility::press_in(
+            button("OK").on_press(close.clone()).into(),
+            893,
+            accessibility::named(Role::Button, "OK"),
+            None,
+            Some(close),
+            Some(NodeId(892)),
+        );
+        let mut node = accessibility::named(Role::Dialog, "Permissions");
+        node.set_modal();
+        native::control(
+            container(
+                column![
+                    text("Permissions").size(18),
+                    row![
+                        text("ⓘ").size(34).style(|theme: &iced::Theme| text::Style {
+                            color: Some(theme.palette().primary),
+                        }),
+                        scrollable(details)
+                            .height(Length::Shrink)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(12),
+                    row![
+                        iced::widget::space::horizontal().width(Length::Fill),
+                        button
+                    ],
+                ]
+                .spacing(13),
+            )
+            .padding(16)
+            .width(425)
+            .style(|theme| {
+                container::Style::default()
+                    .background(theme.palette().background)
+                    .border(
+                        iced::Border::default()
+                            .rounded(6)
+                            .width(1)
+                            .color(dialog_design::form_outline(theme)),
+                    )
+                    .shadow(iced::Shadow {
+                        color: iced::Color::BLACK.scale_alpha(0.55),
+                        offset: iced::Vector::new(0.0, 4.0),
+                        blur_radius: 18.0,
+                    })
+            })
+            .into(),
+            NodeId(892),
+            node,
+            None,
+            |_| None,
         )
     }
 
@@ -1433,40 +1608,64 @@ impl SchedulerView {
         job_nodes.retain(|id, _| graph.job(id).is_some());
         let journal_stats =
             session_journal_root.and_then(|root| runtime.journal_stats.result(root));
+        let mut rows = graph
+            .jobs()
+            .iter()
+            .map(|job| {
+                let next = if runtime.scheduler.is_running(job.id()) {
+                    "Running".to_owned()
+                } else {
+                    runtime
+                        .scheduler
+                        .scheduled_at(job.id())
+                        .map_or_else(String::new, |time| runtime.local_time(time))
+                };
+                let mut dependencies = job
+                    .dependencies()
+                    .iter()
+                    .map(|id| graph.job(id).map_or(id.as_str(), |job| job.name()))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if !dependencies.is_empty() {
+                    dependencies.insert_str(
+                        0,
+                        match job.mode() {
+                            DependencyMode::Gate => "🔒 ",
+                            DependencyMode::Chain => "⛓ ",
+                        },
+                    );
+                }
+                let journal_tokens = journal_stats
+                    .and_then(|result| result.as_ref().ok())
+                    .map_or_else(String::new, |report| {
+                        report.cell(
+                            job.id(),
+                            job.action()
+                                .automation_journal
+                                .as_ref()
+                                .is_some_and(|options| options.enabled),
+                        )
+                    });
+                (
+                    job,
+                    [
+                        Cow::Borrowed(job.name()),
+                        Cow::Borrowed(if job.enabled() { "true" } else { "false" }),
+                        Cow::Owned(next),
+                        Cow::Owned(dependencies),
+                        Cow::Owned(journal_tokens),
+                    ],
+                )
+            })
+            .collect::<Vec<_>>();
+        self.job_sort.order(&mut rows);
+        let job_ids = rows.iter().map(|(job, _)| job.id()).collect::<Vec<_>>();
+        let widths = job_column_widths(available.width, rows.iter().map(|(_, cells)| cells));
         let mut entries = column![].spacing(1);
-        for job in graph.jobs() {
+        for (job, cells) in rows {
             let selected = self.draft.id.as_ref() == Some(job.id());
-            let next = if runtime.scheduler.is_running(job.id()) {
-                "Running".to_owned()
-            } else {
-                runtime
-                    .scheduler
-                    .scheduled_at(job.id())
-                    .map_or_else(String::new, |time| runtime.local_time(time))
-            };
-            let dependencies = job
-                .dependencies()
-                .iter()
-                .map(|id| graph.job(id).map_or(id.as_str(), |job| job.name()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let journal_tokens = journal_stats
-                .and_then(|result| result.as_ref().ok())
-                .map_or_else(String::new, |report| {
-                    report.cell(
-                        job.id(),
-                        job.action()
-                            .automation_journal
-                            .as_ref()
-                            .is_some_and(|options| options.enabled),
-                    )
-                });
             let mut description = if job.enabled() { "Enabled" } else { "Disabled" }.to_owned();
-            for (label, value) in [
-                ("Next run", &next),
-                ("Depends on", &dependencies),
-                ("Journal AI", &journal_tokens),
-            ] {
+            for (label, value) in JOB_COLUMN_HEADINGS[2..].iter().zip(&cells[2..]) {
                 if !value.is_empty() {
                     description.push_str(&format!(". {label}: {value}"));
                 }
@@ -1481,18 +1680,12 @@ impl SchedulerView {
             let select = Message::Select(job.id().clone());
             entries = entries.push(accessibility::press_in(
                 container(
-                    button(job_row([
-                        table_text(job.name()),
-                        table_text(job.enabled().to_string()),
-                        table_text(next),
-                        table_text(dependencies),
-                        table_text(journal_tokens),
-                    ]))
-                    .style(table_row_style(selected))
-                    .width(Length::Fill)
-                    .padding([5, 7])
-                    .clip(true)
-                    .on_press(select.clone()),
+                    button(job_row(cells, widths))
+                        .style(table_row_style(selected))
+                        .width(Length::Fill)
+                        .padding(0)
+                        .clip(true)
+                        .on_press(select.clone()),
                 )
                 .id(self.job_row_id(job.id()))
                 .into(),
@@ -1503,20 +1696,43 @@ impl SchedulerView {
                 Some(JOB_LIST),
             ));
         }
-        let table = keyboard_table::view_with_id(
-            scrollable(
-                container(table_with_scroll(
-                    job_row(
-                        ["Job", "Enabled", "Next run", "Depends on", "Journal AI"].map(table_text),
-                    ),
-                    entries.into(),
-                    Some(self.layout.job_scroll.clone()),
-                ))
-                .width(available.width.max(640.0)),
-            )
-            .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::new().spacing(2),
+        let body = scrollable(entries)
+            .id(self.layout.job_scroll.clone())
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(8).scroller_width(8),
             ))
+            .height(Length::Fill)
+            .width(Length::Fill);
+        let body: Element<'_, Message> = if graph.jobs().is_empty() {
+            stack![
+                body,
+                container(text("No scheduled jobs").size(14)).center(Length::Fill),
+            ]
+            .into()
+        } else {
+            body.into()
+        };
+        let header = job_cells(
+            JobSortColumn::ALL.map(|column| {
+                self.job_sort
+                    .header(&self.layout, column, self.modifiers.shift())
+            }),
+            widths,
+            true,
+        );
+        let table = keyboard_table::view_with_id(
+            container(column![
+                container(header).style(dialog_design::header),
+                rule::horizontal(1).style(job_table_rule),
+                body,
+            ])
+            .style(|theme| {
+                iced::widget::container::Style::default().border(
+                    iced::Border::default()
+                        .width(1)
+                        .color(dialog_design::form_outline(theme)),
+                )
+            })
             .height(Length::Fill)
             .width(Length::Fill)
             .into(),
@@ -1532,17 +1748,18 @@ impl SchedulerView {
                 else {
                     return TableKey::Ignored;
                 };
-                let jobs = graph.jobs();
-                let current = jobs
+                let current = job_ids
                     .iter()
-                    .position(|job| self.draft.id.as_ref() == Some(job.id()));
+                    .position(|id| self.draft.id.as_ref() == Some(*id));
                 let index = match key {
                     Named::Home => 0,
-                    Named::End => jobs.len().saturating_sub(1),
+                    Named::End => job_ids.len().saturating_sub(1),
                     Named::ArrowUp => current.unwrap_or(1).saturating_sub(1),
-                    _ => current.map_or(0, |index| (index + 1).min(jobs.len().saturating_sub(1))),
+                    _ => {
+                        current.map_or(0, |index| (index + 1).min(job_ids.len().saturating_sub(1)))
+                    }
                 };
-                TableKey::Handled(jobs.get(index).map(|job| Message::Select(job.id().clone())))
+                TableKey::Handled(job_ids.get(index).map(|&id| Message::Select(id.clone())))
             },
         );
         let mut job_list = accessibility::named(Role::ListBox, "Scheduled jobs");
@@ -1562,9 +1779,17 @@ impl SchedulerView {
                     &self.layout,
                     label,
                     container(
-                        button(text(format!("{symbol}  {label}")).wrapping(text::Wrapping::Word))
-                            .style(button::secondary)
-                            .on_press_maybe(message.clone()),
+                        button(
+                            row![
+                                text(symbol.to_owned()).size(16),
+                                text(label).wrapping(text::Wrapping::WordOrGlyph),
+                            ]
+                            .align_y(Alignment::Center)
+                            .spacing(6),
+                        )
+                        .style(dialog_design::form_button)
+                        .padding([9, 12])
+                        .on_press_maybe(message.clone()),
                     )
                     .max_width(available.width)
                     .into(),
@@ -1613,6 +1838,12 @@ impl SchedulerView {
                 "Dependency diagram",
                 Some(Message::Page(Page::Diagram))
             ),
+            action(
+                Control::WebhookTargets,
+                "🔔",
+                "Webhook targets…",
+                Some(Message::OpenWebhookTargets),
+            ),
         ]
         .spacing(8)
         .wrap();
@@ -1621,6 +1852,7 @@ impl SchedulerView {
             accessibility::keyboard_press(
                 checkbox(menu_status_visible)
                     .label("Show Jobs status in menu bar")
+                    .style(dialog_design::form_checkbox)
                     .width(Length::Fill)
                     .text_wrapping(text::Wrapping::Word)
                     .on_toggle(Message::MenuStatusVisible)
@@ -1665,24 +1897,24 @@ impl SchedulerView {
         if let Some(status) = &runtime.status {
             panel = panel.push(polite_status(JOB_STATUS, status));
         }
-        if let Some(status) = &self.status {
-            panel = panel.push(polite_status(JOB_DRAFT_STATUS, status));
-        }
-        // Keep the job list usable when a narrow pane wraps its controls or
-        // status messages. Short control sections still use their natural height.
+        // Keep draft feedback visible and share the footer height with the action controls.
+        let footer_height = available.height * 0.45;
+        let draft_status = self.status.as_ref().map(|status| {
+            container(scrollable(polite_status(JOB_DRAFT_STATUS, status)).height(Length::Shrink))
+                .max_height(footer_height / 3.0)
+        });
         let controls = dialog_design::focus::reveal_native_focus(
-            container(
-                scrollable(panel)
-                    .id(self.layout.action_scroll.clone())
-                    .spacing(4)
-                    .height(Length::Shrink),
-            )
-            .max_height((available.height * 0.45).max(0.0))
-            .into(),
+            scrollable(panel)
+                .id(self.layout.action_scroll.clone())
+                .spacing(4)
+                .height(Length::Shrink)
+                .into(),
             self.layout.scope.clone(),
             self.layout.action_scroll.clone(),
         );
-        column![table, controls]
+        let footer =
+            container(column![draft_status, controls].spacing(4)).max_height(footer_height);
+        column![table, footer]
             .spacing(10)
             .height(Length::Fill)
             .into()
@@ -1696,7 +1928,7 @@ impl SchedulerView {
         swarm_chat_allowed: bool,
         summary_profiles: Vec<super::AutomationSummaryProvider>,
     ) -> Element<'a, Message> {
-        let mut tabs = row![].spacing(4).align_y(Alignment::Center);
+        let mut tabs = row![].align_y(Alignment::Center);
         for (control, page, label) in [
             (Control::JobTab, Page::Job, "Job"),
             (Control::ActionTab, Page::Action, "Action"),
@@ -1708,10 +1940,7 @@ impl SchedulerView {
             let focus = control.focus(&self.layout);
             let message = Some(Message::Page(page));
             let content = keyboard_table::action_with_id(
-                button(label)
-                    .style(tab_style(selected))
-                    .on_press(Message::Page(page))
-                    .into(),
+                dialog_design::primary_tab(label, selected, Message::Page(page)),
                 message.clone(),
                 true,
                 Some(focus.clone()),
@@ -1732,14 +1961,28 @@ impl SchedulerView {
             None,
             |_| None,
         );
+        let journal_activity = || {
+            let job = runtime.selected_job(self)?;
+            runtime
+                .journal_stats
+                .result(session_journal_root?)?
+                .as_ref()
+                .ok()?
+                .details(job.id(), self.draft.automation_journal.enabled())
+        };
         let content: Element<'_, Message> = match self.page {
             Page::Job => dialog_design::focus::reveal_native_focus(
-                scrollable(self.draft.job_view(
-                    runtime,
-                    &self.layout.scope,
-                    summary_profiles,
-                    !self.automation_journal_denied,
-                ))
+                scrollable(
+                    self.draft.job_view(
+                        runtime,
+                        self,
+                        summary_profiles,
+                        !self.automation_journal_denied,
+                        self.session_journal_expanded
+                            .then(journal_activity)
+                            .flatten(),
+                    ),
+                )
                 .id(self.layout.form_scroll.clone())
                 .spacing(6)
                 .width(Length::Fill)
@@ -1751,20 +1994,6 @@ impl SchedulerView {
             Page::Action => {
                 let fresh_web = self.saved_fresh_web_requirement();
                 let unattended = self.saved_unattended_web_lookup();
-                let journal_activity = runtime.selected_job(self).and_then(|job| {
-                    runtime
-                        .journal_stats
-                        .result(session_journal_root?)?
-                        .as_ref()
-                        .ok()?
-                        .details(
-                            job.id(),
-                            job.action()
-                                .automation_journal
-                                .as_ref()
-                                .is_some_and(|options| options.enabled),
-                        )
-                });
                 let review = self.agent_review.as_ref().map(|review| {
                     container(agent_review(&self.layout, review))
                         .width(Length::Fill)
@@ -1772,7 +2001,10 @@ impl SchedulerView {
                 });
                 let action = column![
                     review,
-                    journal_activity.map(|activity| container(text(activity).size(13)).padding(8)),
+                    (!self.draft.shows_session_journal())
+                        .then(journal_activity)
+                        .flatten()
+                        .map(|activity| container(text(activity).size(13)).padding(8)),
                     fresh_web.then(|| {
                         container(polite_status(
                             JOB_WEB_STATUS,
@@ -1836,7 +2068,8 @@ impl SchedulerView {
                 .height(Length::Fill)
                 .into(),
         };
-        let mut body = column![tabs, rule::horizontal(1)].spacing(8);
+        let tab_bar = column![tabs, rule::horizontal(1)];
+        let mut body = column![tab_bar].spacing(8);
         if self.page == Page::Action
             && self.agent_review.is_none()
             && let Some(review) = privileged_allowed
@@ -2555,10 +2788,10 @@ impl SchedulerView {
         let table = table_with_scroll(
             journal_row(
                 text("").into(),
-                journal_cells(
-                    JournalSortColumn::ALL
-                        .map(|column| self.journal_sort.header(&self.layout, column)),
-                ),
+                journal_cells(JournalSortColumn::ALL.map(|column| {
+                    self.journal_sort
+                        .header(&self.layout, column, self.modifiers.shift())
+                })),
             ),
             entries.into(),
             Some(self.layout.journal_rows.clone()),
@@ -3033,8 +3266,325 @@ fn journal_press<'a>(
     accessibility::press_in(content, id.0, node, Some(focus), message, Some(parent))
 }
 
-fn job_row(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
-    columns(cells, [4, 2, 4, 3, 3].map(Length::FillPortion))
+fn job_table_rule(theme: &iced::Theme) -> rule::Style {
+    rule::Style {
+        color: dialog_design::form_outline(theme),
+        ..rule::default(theme)
+    }
+}
+
+const JOB_COLUMN_HEADINGS: [&str; 5] = ["Job", "Enabled", "Next run", "Depends on", "Journal AI"];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JobSortColumn {
+    Name,
+    Enabled,
+    NextRun,
+    Dependencies,
+    JournalUsage,
+}
+
+impl JobSortColumn {
+    const ALL: [Self; 5] = [
+        Self::Name,
+        Self::Enabled,
+        Self::NextRun,
+        Self::Dependencies,
+        Self::JournalUsage,
+    ];
+
+    fn control(self) -> Control {
+        match self {
+            Self::Name => Control::JobNameSort,
+            Self::Enabled => Control::JobEnabledSort,
+            Self::NextRun => Control::JobNextRunSort,
+            Self::Dependencies => Control::JobDependenciesSort,
+            Self::JournalUsage => Control::JobJournalUsageSort,
+        }
+    }
+}
+
+type JobRow<'a> = (&'a Job<SshCommand>, [Cow<'a, str>; 5]);
+
+struct SortColumns<Column>(Vec<(Column, bool)>);
+
+impl<Column: Copy + Eq> SortColumns<Column> {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn select(&mut self, column: Column, additive: bool) {
+        let current = self.0.iter().position(|&(key, _)| key == column);
+        match (current, additive) {
+            (Some(index), true) if self.0[index].1 => {
+                self.0.remove(index);
+            }
+            (Some(index), true) => self.0[index].1 = true,
+            (None, true) => self.0.push((column, false)),
+            (Some(index), false) => {
+                let descending = self.0[index].1;
+                let only_column = self.0.len() == 1;
+                self.0.clear();
+                if !descending || !only_column {
+                    self.0.push((column, !descending));
+                }
+            }
+            (None, false) => {
+                self.0.clear();
+                self.0.push((column, false));
+            }
+        }
+    }
+
+    fn compare(&self, compare_column: impl Fn(Column) -> std::cmp::Ordering) -> std::cmp::Ordering {
+        for &(column, descending) in &self.0 {
+            let order = compare_column(column);
+            if !order.is_eq() {
+                return if descending { order.reverse() } else { order };
+            }
+        }
+        std::cmp::Ordering::Equal
+    }
+
+    fn indicator(&self, column: Column, node: &mut native::Node) -> Option<String> {
+        let index = self.0.iter().position(|&(key, _)| key == column)?;
+        let descending = self.0[index].1;
+        let direction = if descending {
+            "Descending"
+        } else {
+            "Ascending"
+        };
+        let arrow = if descending { '▾' } else { '▴' };
+        Some(if self.0.len() == 1 {
+            node.set_description(direction);
+            arrow.to_string()
+        } else {
+            node.set_description(format!("{direction}, priority {}", index + 1));
+            format!("{arrow}{}", index + 1)
+        })
+    }
+}
+
+pub(super) struct JobSort {
+    columns: SortColumns<JobSortColumn>,
+    previous_order: RefCell<BTreeMap<JobId, usize>>,
+}
+
+impl Default for JobSort {
+    fn default() -> Self {
+        Self {
+            columns: SortColumns(Vec::new()),
+            previous_order: RefCell::default(),
+        }
+    }
+}
+
+impl JobSort {
+    pub(super) fn select(&mut self, column: JobSortColumn, additive: bool) {
+        self.columns.select(column, additive);
+    }
+
+    fn order(&self, rows: &mut [JobRow<'_>]) {
+        let mut previous = self.previous_order.borrow_mut();
+        if self.columns.is_empty() && previous.is_empty() {
+            return;
+        }
+        rows.sort_by(|(left, left_cells), (right, right_cells)| {
+            let position = |id| previous.get(id).copied().unwrap_or(usize::MAX);
+            self.columns
+                .compare(|column| {
+                    compare_label(&left_cells[column as usize], &right_cells[column as usize])
+                })
+                .then_with(|| position(left.id()).cmp(&position(right.id())))
+        });
+        // Clearing the Java table's sort retains its last row order.
+        previous.clear();
+        previous.extend(
+            rows.iter()
+                .enumerate()
+                .map(|(index, (job, _))| (job.id().clone(), index)),
+        );
+    }
+
+    fn header(
+        &self,
+        layout: &Layout,
+        column: JobSortColumn,
+        shift: bool,
+    ) -> Element<'static, Message> {
+        use iced::font::Weight;
+
+        let label = JOB_COLUMN_HEADINGS[column as usize];
+        let mut node = accessibility::named(Role::Button, &format!("Sort by {label}"));
+        let font = dialog_design::ui_font(Weight::Bold);
+        let content = match self.columns.indicator(column, &mut node) {
+            None => job_caption(Cow::Borrowed(label), font),
+            Some(indicator) => {
+                let inline_width = dialog_design::label_width(label, font)
+                    + dialog_design::label_width(&indicator, font)
+                    + 4.0;
+                responsive(move |size| {
+                    let caption = job_caption(Cow::Borrowed(label), font);
+                    let direction = text(indicator.clone()).font(font).size(12);
+                    if size.width >= inline_width {
+                        row![caption, direction]
+                            .align_y(Alignment::Center)
+                            .spacing(4)
+                            .height(Length::Fill)
+                            .into()
+                    } else {
+                        column![caption, direction].height(Length::Fill).into()
+                    }
+                })
+                .into()
+            }
+        };
+        let button = button(content)
+            .style(button::subtle)
+            .padding(0)
+            .height(Length::Fill)
+            .width(Length::Fill);
+        sort_header(
+            layout,
+            column.control(),
+            node,
+            button,
+            shift,
+            move |shift| Message::JobSort(column, shift),
+        )
+    }
+}
+
+fn sort_header(
+    layout: &Layout,
+    control: Control,
+    node: native::Node,
+    button: button::Button<'static, Message>,
+    shift: bool,
+    message: impl Fn(bool) -> Message + 'static,
+) -> Element<'static, Message> {
+    use iced::keyboard::{Key, Modifiers, key::Named};
+
+    let focus = control.focus(layout);
+    let activate = message(false);
+    let button = keyboard_table::view_with_id(
+        button.on_press(message(shift)).into(),
+        focus.clone(),
+        move |key, modifiers, repeat| {
+            if matches!(key, Key::Named(Named::Space | Named::Enter))
+                && (modifiers == Modifiers::SHIFT || modifiers.is_empty())
+            {
+                return TableKey::Handled((!repeat).then(|| message(modifiers.shift())));
+            }
+            TableKey::Ignored
+        },
+    );
+    accessibility::press(button, control as u64, node, Some(focus), Some(activate))
+}
+
+fn job_column_widths<'a, 'b: 'a>(
+    width: f32,
+    rows: impl ExactSizeIterator<Item = &'a [Cow<'b, str>; 5]>,
+) -> [f32; 5] {
+    use iced::font::Weight;
+
+    let available = (width - 4.0).max(0.0);
+    let even = available / 5.0;
+    let minimum = even.min(32.0);
+    if rows.len() == 0 || even <= minimum {
+        return [even; 5];
+    }
+    let bold = dialog_design::ui_font(Weight::Bold);
+    let font = dialog_design::ui_font(Weight::Normal);
+    let mut desired = JOB_COLUMN_HEADINGS.map(|heading| dialog_design::label_width(heading, bold));
+    for row in rows {
+        for (desired, value) in desired.iter_mut().zip(row) {
+            if !value.is_empty() {
+                *desired = desired.max(dialog_design::label_width(value, font));
+            }
+        }
+    }
+    let desired = desired.map(|width| width.min(320.0) + 16.0);
+    let mut minimums = [minimum; 5];
+    // Keep room for the label used to identify a row, with some room left
+    // for the other columns' values and headings in a narrow pane.
+    let flexible = available - 5.0 * minimum;
+    let name_budget = minimum + flexible * (2.0 / 3.0);
+    minimums[0] = desired[0].min(name_budget).max(minimum);
+
+    let demand: [f32; 5] = std::array::from_fn(|index| (desired[index] - minimums[index]).max(0.0));
+    let total_demand = demand.iter().sum::<f32>();
+    let remaining = (available - minimums.iter().sum::<f32>()).max(0.0);
+    let share = if total_demand > remaining {
+        remaining / total_demand
+    } else {
+        1.0
+    };
+    let spare = (remaining - total_demand).max(0.0) / 5.0;
+    std::array::from_fn(|index| minimums[index] + share * demand[index] + spare)
+}
+
+fn job_row(cells: [Cow<'_, str>; 5], widths: [f32; 5]) -> Element<'_, Message> {
+    let font = dialog_design::ui_font(iced::font::Weight::Normal);
+    job_cells(cells.map(|label| job_caption(label, font)), widths, false)
+}
+
+fn job_cells(
+    cells: [Element<'_, Message>; 5],
+    widths: [f32; 5],
+    header: bool,
+) -> Element<'_, Message> {
+    let mut row = row![];
+    for (index, (cell, width)) in cells.into_iter().zip(widths).enumerate() {
+        if index != 0 {
+            row = if header {
+                row.push(rule::vertical(1).style(job_table_rule))
+            } else {
+                row.push(iced::widget::space::horizontal().width(1))
+            };
+        }
+        row = row.push(
+            container(cell)
+                .padding(iced::Padding {
+                    left: 8.0,
+                    right: if index == 4 { 10.0 } else { 6.0 },
+                    ..iced::Padding::ZERO
+                })
+                .width(width)
+                .height(Length::Fill)
+                .clip(true),
+        );
+    }
+    row.height(if header { 38 } else { 32 })
+        .width(Length::Fill)
+        .into()
+}
+
+fn job_caption(label: Cow<'_, str>, font: iced::Font) -> Element<'_, Message> {
+    responsive(move |size| {
+        let caption = dialog_design::label_with_ellipsis(&label, size.width, |text| {
+            dialog_design::label_width(text, font)
+        });
+        let content = text(caption.to_string())
+            .size(dialog_design::TAB_LABEL_SIZE)
+            .font(font)
+            .shaping(text::Shaping::Advanced)
+            .wrapping(text::Wrapping::None)
+            .width(Length::Fill);
+        if caption == label {
+            container(content).center_y(Length::Fill).into()
+        } else {
+            tooltip(
+                container(content).center_y(Length::Fill),
+                container(text(label.to_string()).size(13)).max_width(320),
+                tooltip::Position::Bottom,
+            )
+            .style(container::bordered_box)
+            .delay(std::time::Duration::from_millis(450))
+            .into()
+        }
+    })
+    .into()
 }
 
 fn journal_cells(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
@@ -3138,16 +3688,51 @@ fn trigger(trigger: RunTrigger) -> &'static str {
     }
 }
 
-fn tab_style(active: bool) -> fn(&iced::Theme, button::Status) -> button::Style {
-    if active {
-        button::primary
-    } else {
-        button::secondary
-    }
-}
-
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn populated_job_columns_give_longer_values_space_without_overflowing() {
+        use super::{Cow, job_column_widths};
+
+        let row = [
+            "Collect café and 東京 reports",
+            "false",
+            "",
+            "Check backup transfer access and ownership",
+            "",
+        ]
+        .map(Cow::Borrowed);
+        assert_eq!(job_column_widths(324.0, std::iter::empty()), [64.0; 5]);
+        for width in [164.0, 218.0, 342.0, 640.0] {
+            let columns = job_column_widths(width, [&row].into_iter());
+            assert!((columns.iter().sum::<f32>() + 4.0 - width).abs() < 0.01);
+            assert!(columns.iter().all(|value| *value >= 32.0));
+            if width > 164.0 {
+                assert!(columns[0] > columns[1]);
+                assert!(columns[3] > columns[4]);
+            }
+        }
+    }
+
+    #[test]
+    fn scheduler_sidebar_keeps_short_job_names_readable() {
+        use super::{Cow, dialog_design, job_column_widths};
+
+        let rows = [
+            ["Amber", "false", "", "", ""],
+            ["Slate", "false", "", "", ""],
+            ["Cinder", "false", "", "", ""],
+        ]
+        .map(|row| row.map(Cow::Borrowed));
+        let columns = job_column_widths(252.0, rows.iter());
+        let font = dialog_design::ui_font(iced::font::Weight::Normal);
+        for row in &rows {
+            assert!(dialog_design::label_width(&row[0], font) <= columns[0] - 14.0);
+        }
+        assert!(columns[1..].iter().all(|width| *width >= 32.0));
+        assert!((columns.iter().sum::<f32>() + 4.0 - 252.0).abs() < 0.01);
+    }
 
     #[test]
     fn scheduler_diagram_resolves_auto_without_overwriting_the_saved_mode() {

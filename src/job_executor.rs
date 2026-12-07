@@ -1165,6 +1165,7 @@ mod tests {
             imported_privileged: None,
             sudo: SudoMode::Disabled,
             virtual_terminal: None,
+            virtual_terminal_when_disabled: None,
             automation_journal: None,
             journal_detail: Default::default(),
             desktop_notices: Default::default(),

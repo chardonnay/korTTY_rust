@@ -201,6 +201,9 @@ pub enum Setting {
     FontFamily,
     FontSize,
     Colors,
+    TerminalColorProfile,
+    TerminalCursorBlink,
+    TerminalSgrColors,
     Themes,
     AppDesign,
     PreviousAppDesign,
@@ -274,7 +277,10 @@ pub enum Setting {
     JournalVision,
     JournalAutomaticVision,
     ExportWatermark,
+    ExportWatermarkText,
+    ExportWatermarkColor,
     ExportFooter,
+    ExportFooterText,
     ExportSnippetCode,
     ToolbarIconSize,
     StartupMasterPassword,
@@ -328,6 +334,9 @@ impl Setting {
         Self::FontFamily,
         Self::FontSize,
         Self::Colors,
+        Self::TerminalColorProfile,
+        Self::TerminalCursorBlink,
+        Self::TerminalSgrColors,
         Self::Themes,
         Self::AppDesign,
         Self::PreviousAppDesign,
@@ -401,7 +410,10 @@ impl Setting {
         Self::JournalVision,
         Self::JournalAutomaticVision,
         Self::ExportWatermark,
+        Self::ExportWatermarkText,
+        Self::ExportWatermarkColor,
         Self::ExportFooter,
+        Self::ExportFooterText,
         Self::ExportSnippetCode,
         Self::ToolbarIconSize,
         Self::StartupMasterPassword,
@@ -455,6 +467,9 @@ impl Setting {
             Self::FontFamily => "Terminal font family",
             Self::FontSize => "Terminal font size",
             Self::Colors => "Terminal colors",
+            Self::TerminalColorProfile => "Color Profile",
+            Self::TerminalCursorBlink => "Cursor blinks",
+            Self::TerminalSgrColors => "Enable terminal colors",
             Self::Themes => "Terminal themes",
             Self::AppDesign => "App Design",
             Self::PreviousAppDesign => "Previous design",
@@ -496,7 +511,9 @@ impl Setting {
             Self::SkipTerminalGroupCloseConfirmation => {
                 "Skip terminal confirmation when closing windows or groups of tabs"
             }
-            Self::TerminalLinkDetection => "Detect web and e-mail addresses in terminal text",
+            Self::TerminalLinkDetection => {
+                "Detect web addresses, e-mail addresses and file paths in terminal text"
+            }
             Self::TerminalDragDrop => "Allow drag and drop onto terminals",
             Self::TerminalCopyOnSelect => "Copy selection to clipboard automatically",
             Self::QuickSelectAlphabet => "Quick select label letters",
@@ -540,7 +557,10 @@ impl Setting {
             Self::JournalVision => "Allow image input for this local model",
             Self::JournalAutomaticVision => "Automatically analyze screenshots with AI",
             Self::ExportWatermark => "Add a watermark to exported documents",
+            Self::ExportWatermarkText => "Watermark text",
+            Self::ExportWatermarkColor => "Watermark color",
             Self::ExportFooter => "Show a footer in exported documents",
+            Self::ExportFooterText => "Footer text",
             Self::ExportSnippetCode => "Include full script in analysis reports by default",
             Self::ToolbarIconSize => "Toolbar icon size",
             Self::StartupMasterPassword => "Require master password at startup",
@@ -593,7 +613,10 @@ impl Setting {
     fn section(self) -> Section {
         match self {
             Self::FontFamily | Self::FontSize => Section::Font,
-            Self::Colors => Section::Colors,
+            Self::Colors
+            | Self::TerminalColorProfile
+            | Self::TerminalCursorBlink
+            | Self::TerminalSgrColors => Section::Colors,
             Self::Themes => Section::Themes,
             Self::AppDesign
             | Self::PreviousAppDesign
@@ -667,7 +690,12 @@ impl Setting {
             | Self::JournalScreenshotAnalysis
             | Self::JournalVision
             | Self::JournalAutomaticVision => Section::Logging,
-            Self::ExportWatermark | Self::ExportFooter | Self::ExportSnippetCode => Section::Export,
+            Self::ExportWatermark
+            | Self::ExportWatermarkText
+            | Self::ExportWatermarkColor
+            | Self::ExportFooter
+            | Self::ExportFooterText
+            | Self::ExportSnippetCode => Section::Export,
             Self::StartupMasterPassword
             | Self::ChangeMasterPassword
             | Self::AutomaticVaultUnlock
@@ -719,6 +747,9 @@ impl Setting {
             Self::Colors => {
                 "color profile palette foreground background cursor blink selection ANSI SGR TrueColor"
             }
+            Self::TerminalColorProfile => "terminal colour scheme theme preset custom",
+            Self::TerminalCursorBlink => "terminal cursor caret blink blinking animation",
+            Self::TerminalSgrColors => "ansi sgr escape sequences normal bright palette",
             Self::Themes => "palette background foreground cursor colors appearance light dark",
             Self::AppDesign => "application design windows dialogs menus toolbar theme light dark",
             Self::PreviousAppDesign => "previous app design",
@@ -768,7 +799,7 @@ impl Setting {
                 "close tab window pane confirmation terminal shell running"
             }
             Self::SkipTerminalGroupCloseConfirmation => "close all other right tabs quit window",
-            Self::TerminalLinkDetection => "links clickable open URL email hyperlink OSC 8",
+            Self::TerminalLinkDetection => "links clickable open URL email hyperlink path OSC 8",
             Self::TerminalDragDrop => "paste external text files drag drop",
             Self::TerminalCopyOnSelect => {
                 "copy on select automatic mouse drag terminal text clipboard PRIMARY"
@@ -846,7 +877,10 @@ impl Setting {
             Self::ExportWatermark => {
                 "pdf html snippet analysis branding text color mark document page"
             }
+            Self::ExportWatermarkText => "pdf html export branding text",
+            Self::ExportWatermarkColor => "pdf html export watermark colour rgb hex",
             Self::ExportFooter => "pdf markdown html branding text document page",
+            Self::ExportFooterText => "pdf markdown html export branding text",
             Self::ExportSnippetCode => {
                 "snippet analysis source script code report appendix pdf html markdown"
             }
@@ -1494,11 +1528,21 @@ impl Dialog {
             _ => Task::none(),
         };
         let scroll =
-            search_input::scroll_to_row(self.page_scroll.clone(), self.revealed_row.clone());
+            dialog_design::scroll::reveal_row(self.page_scroll.clone(), self.revealed_row.clone());
         Task::batch([self.reveal_tab(), scroll.chain(focus)])
     }
 
     fn reveal_result(&mut self, setting: Setting) -> Task<Desktop> {
+        let branding = &self.draft.preferences.export_branding;
+        let setting = match setting {
+            Setting::ExportWatermarkText | Setting::ExportWatermarkColor
+                if !branding.watermark_enabled =>
+            {
+                Setting::ExportWatermark
+            }
+            Setting::ExportFooterText if !branding.footer_enabled => Setting::ExportFooter,
+            _ => setting,
+        };
         self.reveal(setting)
             .chain(crate::settings_search::focus_if_present(
                 self.revealed_input.clone(),
@@ -1616,7 +1660,7 @@ impl Dialog {
         }
         if self.editor_cursor_color_input.is_some() {
             self.problem = None;
-            return Some(self.reveal(Setting::EditorCursorColor));
+            return Some(self.reveal_result(Setting::EditorCursorColor));
         }
         if let Some(setting) = self.snippet_appearance.first_problem() {
             self.problem = None;
@@ -1826,6 +1870,7 @@ impl Workspace {
                 | Message::LoggingPrepared(..)
                 | Message::VideoSaved(..)
                 | Message::SftpProgramPicked(..)
+                | Message::SftpXml(_, sftp_settings::java::Action::Finished(..))
                 | Message::Theme(
                     _,
                     theme_settings::Edit::Java(theme_settings::exchange::Action::Finished(..))
@@ -2489,6 +2534,7 @@ impl Workspace {
                 let policy = dialog
                     .installed_sftp_conflict_policy
                     .restrict(&self.clipboard.policy);
+                let exporting = dialog.sftp_xml.busy();
                 let (imported, task) = dialog.sftp_xml.update(
                     action,
                     (&self.window_settings).into(),
@@ -2513,7 +2559,18 @@ impl Workspace {
                             .clear(sftp_settings::Number::Compression);
                     }
                 }
-                return task.map(move |action| Desktop::Settings(Message::SftpXml(id, action)));
+                let task = task.map(move |action| Desktop::Settings(Message::SftpXml(id, action)));
+                if exporting && !dialog.sftp_xml.busy() {
+                    return Task::batch([
+                        task,
+                        dialog.reveal_tab(),
+                        widget::operation::snap_to(
+                            dialog.page_scroll.clone(),
+                            widget::operation::RelativeOffset::END,
+                        ),
+                    ]);
+                }
+                return task;
             }
             Message::SftpConflictDefault(_, preference) if dialog.section == Section::Sftp => {
                 dialog.installed_sftp_conflict_policy = SftpConflictPolicy::load();
@@ -3370,16 +3427,9 @@ impl Workspace {
             .export
             .valid(&dialog.draft.preferences.export_branding)
         {
-            let reveal = dialog.reveal(Setting::ExportWatermark);
+            let reveal = dialog.reveal_result(Setting::ExportWatermarkColor);
             dialog.problem = Some("Enter a watermark color as #RRGGBB.".into());
-            return reveal
-                .chain(widget::operation::focus(
-                    export_settings::watermark_color_id(),
-                ))
-                .chain(dialog_design::scroll::reveal_row(
-                    dialog.page_scroll.clone(),
-                    export_settings::watermark_color_id(),
-                ));
+            return reveal;
         }
         if dialog.font_size_input.is_some() {
             dialog.select_section(Section::Font);
@@ -3911,6 +3961,8 @@ impl Workspace {
                     "Preparing application logging…"
                 } else if dialog.saving_video {
                     "Saving recording settings…"
+                } else if dialog.sftp_xml.busy() {
+                    "Exporting Java transfer settings…"
                 } else {
                     dialog
                         .themes
@@ -4028,7 +4080,7 @@ impl Workspace {
             Section::Window => self.window_settings_page(dialog, transparency),
             Section::Security => self.security_settings_page(dialog),
             Section::Keyboard => unreachable!("Keyboard uses its viewport size"),
-            Section::Editor => editor_settings::view(dialog),
+            Section::Editor => editor_settings::view(dialog, ui_scale),
             Section::SnippetEditor => snippet_editor_settings::view(
                 dialog,
                 self.clipboard
@@ -4843,7 +4895,10 @@ fn terminal_control_row<'a>(
 }
 
 fn terminal_help<'a>(control: Element<'a, Desktop>, help: &'static str) -> Element<'a, Desktop> {
-    tooltip(control, text(help).size(13), tooltip::Position::Bottom).into()
+    tooltip(control, text(help).size(13), tooltip::Position::Bottom)
+        .hide_on_content_overlay(true)
+        .style(container::rounded_box)
+        .into()
 }
 
 fn font_settings_page(dialog: &Dialog, ui_scale: f32, primer_light: bool) -> Element<'_, Desktop> {
@@ -5605,6 +5660,10 @@ mod tests {
         assert_eq!(
             search_matches("osc 133").collect::<Vec<_>>(),
             [Setting::CommandMarks]
+        );
+        assert_eq!(
+            search_matches("file paths in terminal text").collect::<Vec<_>>(),
+            [Setting::TerminalLinkDetection]
         );
         assert_eq!(
             search_matches("sftp dock").collect::<Vec<_>>(),
@@ -6598,16 +6657,16 @@ mod tests {
 
     #[test]
     fn settings_search_scrolls_the_chosen_row_into_the_page_viewport() {
-        use iced::advanced::widget::{Operation, Tree, operation};
-        use iced::advanced::{Layout, layout};
-        use iced::futures::{StreamExt, executor::block_on};
+        use crate::settings_search::test_input;
+        use iced::advanced::widget::{Operation, operation};
         use iced::{Font, Rectangle, Renderer, Vector};
+        use iced_runtime::{UserInterface, user_interface::Cache};
 
         struct Measure {
             page: widget::Id,
             row: widget::Id,
             viewport: Rectangle,
-            row_y: f32,
+            row_bounds: Rectangle,
             scroll: f32,
         }
 
@@ -6618,7 +6677,7 @@ mod tests {
 
             fn container(&mut self, id: Option<&widget::Id>, bounds: Rectangle) {
                 if id == Some(&self.row) {
-                    self.row_y = bounds.y;
+                    self.row_bounds = bounds;
                 }
             }
 
@@ -6637,51 +6696,78 @@ mod tests {
             }
         }
 
-        let mut workspace = Workspace::default();
-        let (owner, _) = workspace.open_window(false);
-        let _ = workspace.open_settings(owner, Some(Section::Font));
-        let id = workspace.settings.for_owner(owner).unwrap();
-        let _ = workspace.update_settings(Message::Search(id, "fixed geometry".into()));
-        let reveal = workspace.update_settings(Message::SearchChoose(id));
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert_eq!(dialog.revealed, Some(Setting::FixedGeometry));
-        let mut measure = Measure {
-            page: dialog.page_scroll.clone(),
-            row: dialog.revealed_row.clone(),
-            viewport: Rectangle::default(),
-            row_y: 0.0,
-            scroll: 0.0,
-        };
-        let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
-        let mut view = workspace.settings_view(id).unwrap();
-        let mut tree = Tree::new(view.as_widget());
-        let node = view.as_widget_mut().layout(
-            &mut tree,
-            &renderer,
-            &layout::Limits::new(Size::ZERO, Size::new(620.0, 300.0)),
-        );
-        let mut apply = |op: &mut dyn Operation| {
-            view.as_widget_mut()
-                .operate(&mut tree, Layout::new(&node), &renderer, op);
-        };
-        apply(&mut measure);
-        assert!(measure.row_y >= measure.viewport.y + measure.viewport.height);
-
-        let mut actions = iced_runtime::task::into_stream(reveal).unwrap();
-        while let Some(iced_runtime::Action::Widget(mut operation)) = block_on(actions.next()) {
-            loop {
-                apply(operation.as_mut());
-                let operation::Outcome::Chain(next) = operation.finish() else {
-                    break;
-                };
-                operation = next;
+        for (query, setting, height, font_percent, starts_visible) in [
+            ("fixed geometry", Setting::FixedGeometry, 300.0, 100, false),
+            (
+                "editor cursor style",
+                Setting::EditorCursorStyle,
+                450.0,
+                125,
+                true,
+            ),
+            (
+                "editor cursor color",
+                Setting::EditorCursorColor,
+                450.0,
+                125,
+                true,
+            ),
+        ] {
+            let mut workspace = Workspace::default();
+            workspace.window_settings.appearance.ui_font_scale_percent = Some(font_percent);
+            if starts_visible {
+                workspace.window_settings.appearance.design = Some(Design::AtlantaFxPrimerLight);
             }
+            let (owner, _) = workspace.open_window(false);
+            let _ = workspace.open_settings(owner, Some(Section::Font));
+            let id = workspace.settings.for_owner(owner).unwrap();
+            let _ = workspace.update_settings(Message::Search(id, query.into()));
+            let reveal = workspace.update_settings(Message::SearchChoose(id));
+            let dialog = workspace.settings.0.as_ref().unwrap();
+            assert_eq!(dialog.revealed, Some(setting));
+            let mut measure = Measure {
+                page: dialog.page_scroll.clone(),
+                row: dialog.revealed_row.clone(),
+                viewport: Rectangle::default(),
+                row_bounds: Rectangle::default(),
+                scroll: 0.0,
+            };
+            let mut renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+            let view = super::super::ui_font_scale::scope(
+                workspace.settings_view(id).unwrap(),
+                f32::from(font_percent) / 100.0,
+            );
+            let mut interface = UserInterface::build(
+                view,
+                Size::new(620.0, height),
+                Cache::default(),
+                &mut renderer,
+            );
+            interface.operate(&renderer, &mut measure);
+            let viewport_bottom = measure.viewport.y + measure.viewport.height;
+            if starts_visible {
+                assert!(measure.row_bounds.y >= measure.viewport.y, "{query}");
+                assert!(
+                    measure.row_bounds.y + measure.row_bounds.height <= viewport_bottom,
+                    "{query}"
+                );
+            } else {
+                assert!(measure.row_bounds.y >= viewport_bottom, "{query}");
+            }
+
+            test_input::apply(&mut interface, &renderer, reveal);
+            interface.operate(&renderer, &mut measure);
+            if starts_visible {
+                assert_eq!(measure.scroll, 0.0, "{query}");
+            } else {
+                assert!(measure.scroll > 0.0, "{query}");
+            }
+            let visible_y = measure.row_bounds.y - measure.scroll;
+            assert!(
+                visible_y >= measure.viewport.y && visible_y < viewport_bottom,
+                "{query}"
+            );
         }
-        apply(&mut measure);
-        assert!(measure.scroll > 0.0);
-        let visible_y = measure.row_y - measure.scroll;
-        assert!(visible_y >= measure.viewport.y);
-        assert!(visible_y < measure.viewport.y + measure.viewport.height);
     }
 
     #[test]

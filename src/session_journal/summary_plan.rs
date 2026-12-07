@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use regex::Regex;
-use rsa::signature::digest::DynDigest;
 use serde::{Deserialize, Serialize, Serializer};
+use sha2::digest::DynDigest;
 use zeroize::Zeroizing;
 
 use crate::local_ai::Tokenizer;

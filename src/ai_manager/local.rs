@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 use iced::widget::{
     button, checkbox, column, container, pick_list, responsive, row, scrollable, text, text_input,
 };
-use iced::{Alignment, Element, Length, Task};
+use iced::{Alignment, Element, Length, Size, Task};
 use serde::{Deserialize, Serialize};
 
 use crate::clipboard_policy::{ClipboardPolicy, PolicyModelRuntime, valid_policy_model_id};
@@ -623,6 +623,7 @@ pub(super) struct Dialog {
     manual_source: bool,
     store_name: String,
     java_store_origin: Option<java_knowledge::Origin>,
+    java_folder_origin: Option<java_knowledge::Origin>,
     source: String,
     knowledge_backend: knowledge_backend::Editor,
     folder_options: knowledge_options::Draft,
@@ -819,6 +820,7 @@ pub(crate) enum Message {
         Option<(SourceKind, PathBuf)>,
         iced::keyboard::Modifiers,
     ),
+    ScrollKnowledgeSourceColumns(f32),
     RefreshKnowledgeInventory,
     RefreshEmbeddingModels,
     SelectKnowledgeSource(usize, SourceKind, PathBuf),
@@ -1566,11 +1568,14 @@ impl Dialog {
         if self.busy() || !super::backup::java_ai_hints_allowed(&ClipboardPolicy::load()) {
             return;
         }
-        let active = self
+        let Some(active) = self
             .selected
             .and_then(|index| state.stores.get(index))
-            .and_then(|native| native.java_origin.as_ref());
-        if store.origin().ok().as_ref() != active || active.is_none() {
+            .and_then(|native| native.java_origin.as_ref())
+        else {
+            return;
+        };
+        if store.origin().ok().as_ref() != Some(active) {
             return;
         }
         let Some(source) = store.sources.iter().find(|source| source.id == source_id) else {
@@ -1614,6 +1619,8 @@ impl Dialog {
         self.source.clear();
         self.folder_review = None;
         self.folder_options = options;
+        self.java_folder_origin =
+            (source.kind == java_knowledge::Kind::Directory).then(|| active.clone());
         self.status = Some(notice.into());
     }
 
@@ -2150,6 +2157,12 @@ impl Dialog {
                 if self.selected == Some(index) && self.knowledge_navigation_open() =>
             {
                 self.select_knowledge_source(state, index, row, modifiers);
+            }
+            Message::ScrollKnowledgeSourceColumns(x) if self.knowledge_navigation_open() => {
+                return iced::widget::operation::scroll_by(
+                    knowledge_navigation::source_columns_id(),
+                    iced::widget::operation::AbsoluteOffset { x, y: 0.0 },
+                );
             }
             Message::SelectStore(index) if index < state.stores.len() => {
                 self.select_store(Some(index));
@@ -3498,6 +3511,7 @@ impl Dialog {
     }
 
     fn review_folder(&mut self, store: &Store, root: PathBuf) -> Task<Message> {
+        self.java_folder_origin = None;
         let pending = knowledge_backend::validate(store)
             .and_then(|()| self.folder_options.options())
             .and_then(|options| store.folder_review_options(root, options));
@@ -4004,6 +4018,7 @@ impl Dialog {
         if self.java_store_origin.take().is_some() {
             self.store_name.clear();
         }
+        self.java_folder_origin = None;
         self.confirm_remove = false;
         self.clear_consent();
         self.status = None;
@@ -4051,6 +4066,7 @@ impl Dialog {
         self.file_size = None;
         self.folder_advanced = None;
         self.folder_review = None;
+        self.java_folder_origin = None;
         self.folder_options = knowledge_options::Draft::default();
         self.invalidate_index();
         self.discard_stale_drafts(state);
@@ -4150,7 +4166,13 @@ impl Dialog {
         self.source_picker = None;
         self.source = file_chooser::display_path(&folder).into_owned();
         self.manual_source = true;
-        self.folder_options = knowledge_options::Draft::default();
+        if self
+            .java_folder_origin
+            .as_ref()
+            .is_none_or(|origin| store.java_origin.as_ref() != Some(origin))
+        {
+            self.folder_options = knowledge_options::Draft::default();
+        }
         self.review_folder(store, folder)
     }
 
@@ -4332,12 +4354,17 @@ impl Dialog {
                         (can_edit, can_request),
                         (hints, models),
                         reveal,
-                        size.height,
+                        size,
                     ))
                     .padding([2, 0]),
                 )
                 .id(reveal.viewport.clone())
-                .spacing(6)
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(knowledge_inventory::PAGE_SCROLLBAR_WIDTH)
+                        .scroller_width(knowledge_inventory::PAGE_SCROLLBAR_WIDTH),
+                ))
+                .spacing(knowledge_inventory::PAGE_SCROLLBAR_SPACING)
                 .height(Length::Fill)
                 .into()
             }))
@@ -4800,7 +4827,7 @@ impl Dialog {
         (can_review, can_request): (bool, bool),
         (hints, models): (&'a java_knowledge::Hints, &'a Hints),
         reveal: &Reveal,
-        viewport_height: f32,
+        viewport: Size,
     ) -> Element<'a, Message> {
         use super::search::{InventoryAction, KnowledgeSetting, Setting};
         use KnowledgeSetting::*;
@@ -5055,7 +5082,7 @@ impl Dialog {
                 details = details.push(text(hit.as_str()).wrapping(text::Wrapping::WordOrGlyph));
             }
         }
-        let (stores_height, sources_height) = knowledge_inventory::body_heights(viewport_height);
+        let (stores_height, sources_height) = knowledge_inventory::body_heights(viewport.height);
         column![
             text("Build and search knowledge stores from reviewed files and folders.").size(13),
             text("Knowledge stores").size(15),
@@ -5063,7 +5090,7 @@ impl Dialog {
             create,
             removal,
             text("Sources").size(15),
-            self.source_inventory(state, selected, sources_height, can_review),
+            self.source_inventory(state, selected, sources_height, viewport.width, can_review),
             source_actions.wrap(),
             maintenance.wrap(),
             enter_path.then_some(source_path),
@@ -6840,6 +6867,71 @@ mod tests {
             reloaded.local.stores[1].java_origin,
             Some(hint.origin().unwrap())
         );
+    }
+
+    #[test]
+    fn java_knowledge_native_folder_picker_applies_the_staged_options_once() {
+        use iced::futures::{StreamExt, executor::block_on};
+
+        let scratch = crate::snippets::tests::Profile::new();
+        let root = scratch.0.canonicalize().unwrap();
+        let chosen = root.join("chosen");
+        std::fs::create_dir(&chosen).unwrap();
+        std::fs::write(chosen.join("notes.md"), "Approved file").unwrap();
+        std::fs::write(chosen.join("other.txt"), "Other file").unwrap();
+        let imported = java_knowledge::import(java_knowledge::FIXTURE).unwrap();
+        let hint = imported.hints.get("local-store").unwrap();
+        let mut native = Store::new("Reviewed store").unwrap();
+        native.java_origin = Some(hint.origin().unwrap());
+        let saved = State {
+            stores: vec![native],
+            ..State::default()
+        };
+        let mut state = saved.clone();
+        let mut dialog = Dialog::new(root);
+        dialog.select_store(Some(0));
+        dialog.stage_java_knowledge_source(&state, hint, "tree");
+        let _ = dialog.update(
+            Message::FolderOptions(knowledge_options::Edit::IncludePdf(true)),
+            &mut state,
+            &saved,
+            true,
+        );
+        let staged = dialog.folder_options.options().unwrap();
+
+        for expected in [Some(staged), None] {
+            let _ = dialog.update(
+                Message::PickNativeKnowledgeSources(SourceKind::Folder),
+                &mut state,
+                &saved,
+                true,
+            );
+            let Some(KnowledgeSourcePicker::Native { ticket, .. }) = dialog.source_picker else {
+                panic!("Missing native folder selection");
+            };
+            let scan = dialog.update(
+                Message::NativeKnowledgeSourcesPicked(ticket, Some(vec![chosen.clone()])),
+                &mut state,
+                &saved,
+                true,
+            );
+            let mut actions = iced_runtime::task::into_stream(scan).expect("Folder scan started");
+            let Some(iced_runtime::Action::Output(result @ Message::Finished(_, Ok(_)))) =
+                block_on(actions.next())
+            else {
+                panic!("Missing successful folder review");
+            };
+            let _ = dialog.update(result, &mut state, &saved, true);
+            let review = dialog.folder_review.as_ref().unwrap();
+            if let Some(expected) = expected {
+                assert_eq!(review.folder.options, expected);
+                assert_eq!(review.folder.len(), 1);
+            } else {
+                assert!(review.folder.options.includes.is_empty());
+                assert!(!review.folder.options.include_pdf);
+                assert_eq!(review.folder.len(), 2);
+            }
+        }
     }
 
     pub(super) fn profile_catalog(ids: &[u64]) -> Catalog {

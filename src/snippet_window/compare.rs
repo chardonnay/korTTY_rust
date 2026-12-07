@@ -495,6 +495,18 @@ impl Default for View {
 }
 
 impl View {
+    pub(crate) fn from_comparison(comparison: Arc<Comparison>) -> Self {
+        Self {
+            comparison: Some(Ok(comparison)),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn displayed_comparison(&self) -> Option<&Comparison> {
+        self.comparison.as_ref()?.as_ref().ok().map(Arc::as_ref)
+    }
+
     pub(crate) fn reveal_change(&mut self, location: ChangeLocation) -> Task<Message> {
         self.focused = Some(location);
         self.page = location.start / PAGE_ROWS;

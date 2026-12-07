@@ -89,6 +89,59 @@ impl Prepared {
                 .iter()
                 .all(|name| stage.directory.open_private_file(name).is_ok())
     }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn write_promised_file(
+        &self,
+        source: &Path,
+        destination: &Path,
+        permitted: impl Fn() -> bool,
+    ) -> io::Result<()> {
+        let check_permission = || {
+            if permitted() {
+                Ok(())
+            } else {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            }
+        };
+        check_permission()?;
+        let name = self
+            .paths
+            .iter()
+            .find(|path| path.as_path() == source)
+            .and_then(|path| path.file_name())
+            .and_then(OsStr::to_str)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let file = self._staging.directory.open_private_file(name)?;
+        let stamp = crate::private_files::FileStamp::read(&file)?;
+        let parent = destination
+            .parent()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let target_name = destination
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let target = Directory::open(&parent.canonicalize()?, false)?;
+        target.publish_checked(
+            target_name,
+            |output| {
+                let count = io::copy(&mut (&file).take(MAX_BYTES + 1), output)?;
+                if count > MAX_BYTES {
+                    return Err(io::Error::other(
+                        "The promised file exceeds the desktop copy limit.",
+                    ));
+                }
+                Ok(())
+            },
+            || {
+                stamp.require_unchanged(&file)?;
+                if !target.same_as(&Directory::open(&parent.canonicalize()?, false)?)? {
+                    return Err(io::Error::other("The desktop copy destination changed."));
+                }
+                check_permission()
+            },
+        )
+    }
 }
 
 pub(crate) struct Preparation(Arc<AtomicBool>);
@@ -469,6 +522,47 @@ mod tests {
         #[cfg(windows)]
         let parent = Directory::open(root, false)?;
         Staging::in_directory(parent, root)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sftp_drag_promise_checks_permission_at_publication_and_preserves_a_collision()
+    -> io::Result<()> {
+        let scratch = crate::snippets::tests::Profile::new();
+        let root = scratch.0.canonicalize()?;
+        let mut stage = test_stage(&root)?;
+        stage.names.push("server.txt".into());
+        stage
+            .directory
+            .publish_copy("server.txt", b"server bytes")?;
+        let source = stage.path.join("server.txt");
+        let prepared = Prepared {
+            paths: vec![source.clone()],
+            _staging: stage,
+            connection: Weak::new(),
+        };
+        let destination = root.join("received.txt");
+        let first = std::cell::Cell::new(true);
+        assert_eq!(
+            prepared
+                .write_promised_file(&source, &destination, || first.replace(false))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(!destination.exists());
+        std::fs::write(&destination, b"existing bytes")?;
+        assert!(
+            prepared
+                .write_promised_file(&source, &destination, || true)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&destination)?, b"existing bytes");
+        std::fs::remove_file(&destination)?;
+        prepared.write_promised_file(&source, &destination, || true)?;
+        assert_eq!(std::fs::read(&destination)?, b"server bytes");
+        assert_eq!(std::fs::read(&source)?, b"server bytes");
+        Ok(())
     }
 
     #[test]

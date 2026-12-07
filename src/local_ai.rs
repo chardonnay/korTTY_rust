@@ -3194,6 +3194,8 @@ fn agent_completion_observes_openai_length_without_changing_ordinary_completion(
         empty.clone(),
         empty,
         response(full.clone(), "length"),
+        response(full.clone(), "length"),
+        response(full.clone(), "length"),
         response(full, "stop"),
     ]);
     let client = Client::new(profile.with_output_limit(512));
@@ -3217,13 +3219,23 @@ fn agent_completion_observes_openai_length_without_changing_ordinary_completion(
         client.complete_text_before("system", "request", true, deadline()),
         Err(Error::Invalid("model output reached its token limit"))
     ));
+    assert_eq!(
+        client
+            .complete_before("system", "request", false, deadline())
+            .unwrap(),
+        r#"{"valid":true}"#
+    );
+    assert!(matches!(
+        client.complete_text_before("system", "request", false, deadline()),
+        Err(Error::Invalid("model output reached its token limit"))
+    ));
     for expected in [Some(CompletionLimit::Output), None] {
         let (answer, stop) = client.complete_agent_before("system", "request", true, deadline());
         assert_eq!(answer.unwrap(), r#"{"valid":true}"#);
         assert_eq!(stop, expected);
     }
     let requests = endpoint.join().unwrap();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 7);
     assert!(requests.iter().all(|request| request["max_tokens"] == 512));
 }
 

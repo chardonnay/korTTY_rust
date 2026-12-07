@@ -19,6 +19,15 @@ fn row(snapshot: &ScreenSnapshot, index: u16) -> String {
 }
 
 #[test]
+fn xterm_extended_reverse_wrap_at_the_physical_top_stays_in_the_visible_grid() {
+    let mut terminal = Terminal::new(12, 5);
+    terminal.advance(b"\x1b[2;4r\x1b[?1045h\x1b[1;1H\x08X");
+    let screen = terminal.snapshot();
+    assert_eq!(screen.cursor.row, 0);
+    assert_eq!(row(&screen, 0), "           X");
+}
+
+#[test]
 fn xterm_reverse_wrap_edits_the_previous_soft_wrapped_row() {
     let mut terminal = Terminal::with_profile(5, 3, TerminalProfile::Xterm);
     terminal.advance(b"\x1b[?45hABCDEF\x08\x08X");
@@ -1079,6 +1088,36 @@ fn ansi_tab_clear_uses_the_first_numeric_mode() {
 }
 
 #[test]
+fn ansi_tab_stops_track_the_first_hidden_column_across_resize() {
+    let fixture = include_str!("fixtures/sithtermfx/ansi-tab-stop-resize.tsv");
+    for line in fixture.lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, initial, narrowed, grown, setup, before, after] = fields.as_slice() else {
+            panic!("invalid tab stop case: {line}");
+        };
+        let width = initial.parse().unwrap();
+        let setup = decode_hex(setup);
+        for profile in ANSI_CURSOR_PROFILES {
+            for chunk_size in [1, 7, setup.len()] {
+                let mut terminal = Terminal::with_profile(width, 5, profile);
+                for chunk in setup.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                for (width, height, column) in [(narrowed, 6, before), (grown, 5, after)] {
+                    terminal.resize(width.parse().unwrap(), height);
+                    terminal.advance(b"\x1b[H\t\x1b[6n");
+                    assert_eq!(
+                        terminal.take_responses(),
+                        format!("\x1b[1;{column}R").as_bytes(),
+                        "{name}, {profile:?}, width {width}, chunk size {chunk_size}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ansi_csi_tab_movement_preserves_position_and_pending_wrap() {
     check_ansi_cursor_capture(
         include_bytes!("fixtures/sithtermfx/dec-csi-tab-movement.bin"),
@@ -1157,6 +1196,14 @@ fn ansi_origin_mode_changes_preserve_position_and_pending_wrap() {
     check_ansi_cursor_capture(
         include_bytes!("fixtures/sithtermfx/dec-origin-mode-cursor.bin"),
         include_str!("fixtures/sithtermfx/dec-origin-mode-cursor.expected.txt"),
+    );
+}
+
+#[test]
+fn ansi_origin_mode_uses_the_top_margin_when_writing_above_the_region() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/dec-origin-mode-write.bin"),
+        include_str!("fixtures/sithtermfx/dec-origin-mode-write.expected.txt"),
     );
 }
 
@@ -1390,6 +1437,14 @@ fn ansi_graphic_rendition_skips_interior_empty_fields() {
 }
 
 #[test]
+fn ansi_graphic_rendition_recovers_after_malformed_color() {
+    check_ansi_cursor_capture(
+        include_bytes!("fixtures/sithtermfx/ansi-sgr-malformed-colors.bin"),
+        include_str!("fixtures/sithtermfx/ansi-sgr-malformed-colors.expected.txt"),
+    );
+}
+
+#[test]
 fn ansi_column_address_clears_wrap_and_line_steps_use_origin_bounds() {
     for profile in ANSI_CURSOR_PROFILES {
         let mut terminal = Terminal::with_profile(16, 5, profile);
@@ -1460,6 +1515,145 @@ const ANSI_CURSOR_PROFILES: [TerminalProfile; 10] = [
     TerminalProfile::ScoAnsi,
     TerminalProfile::Cterm,
 ];
+
+fn decode_hex(hex: &str) -> Vec<u8> {
+    let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+    assert!(remainder.is_empty(), "invalid hex fixture: {hex}");
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn ansi_cursor_motion_around_supplementary_characters_matches_the_pinned_core() {
+    use kortty_terminal::TextEncoding;
+
+    for line in include_str!("fixtures/sithtermfx/ansi-supplementary-cursor.tsv").lines() {
+        let mut fields = line.split('\t');
+        let name = fields.next().unwrap();
+        let input = decode_hex(fields.next().unwrap());
+        let expected = decode_hex(fields.next().unwrap());
+        assert!(fields.next().is_none(), "{line}");
+        for profile in ANSI_CURSOR_PROFILES {
+            for chunk_size in [1, 7, input.len()] {
+                let mut terminal =
+                    Terminal::with_profile_and_encoding(16, 5, profile, TextEncoding::Utf8);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(
+                    terminal.take_responses(),
+                    expected,
+                    "{name}, {profile:?}, chunk {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_display_alignment_and_column_mode_match_the_pinned_core() {
+    use std::fmt::Write as _;
+
+    for line in include_str!("fixtures/sithtermfx/ansi-display-alignment.tsv").lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, columns, stream, expected] = fields.as_slice() else {
+            panic!("invalid display alignment fixture row: {line}");
+        };
+        let columns = columns.parse().unwrap();
+        let stream = decode_hex(stream);
+        let expected = String::from_utf8(decode_hex(expected)).unwrap();
+        for profile in ANSI_CURSOR_PROFILES {
+            for chunk_size in [1, 7, stream.len()] {
+                let mut terminal = Terminal::with_profile(columns, 5, profile);
+                for chunk in stream.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let mut actual = capture_ansi_cursor(&mut terminal);
+                let screen = terminal.snapshot();
+                actual.push_str("wraps=");
+                for row in 0..screen.rows {
+                    actual.push(if screen.wrapped_columns(row).is_some() {
+                        '1'
+                    } else {
+                        '0'
+                    });
+                }
+                actual.push_str("\nhistory:\n");
+                for index in 0..screen.scrollback_lines {
+                    let line = terminal.history_line(index).unwrap();
+                    let text: String = line
+                        .iter()
+                        .map(|cell| {
+                            if cell.text.is_empty() {
+                                " "
+                            } else {
+                                cell.text.as_str()
+                            }
+                        })
+                        .collect();
+                    writeln!(actual, "{}", text.trim_end()).unwrap();
+                }
+                assert_eq!(actual, expected, "{name}, {profile:?}, chunk {chunk_size}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_writes_after_explicit_motion_retire_soft_wraps() {
+    for line in include_str!("fixtures/sithtermfx/ansi-explicit-line-wrap.tsv").lines() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [name, input, expected_wraps, expected_capture] = fields.as_slice() else {
+            panic!("invalid line-wrap fixture row: {line}");
+        };
+        let input = decode_hex(input);
+        let expected_capture = String::from_utf8(decode_hex(expected_capture)).unwrap();
+        for profile in ANSI_CURSOR_PROFILES {
+            if name.starts_with("kitty-") && profile != TerminalProfile::Xterm {
+                continue;
+            }
+            for chunk_size in [1, 7, input.len()] {
+                let mut terminal = Terminal::with_profile(16, 5, profile);
+                for chunk in input.chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                let screen = terminal.snapshot();
+                let wraps: String = (0..screen.rows)
+                    .map(|row| {
+                        if screen.wrapped_columns(row).is_some() {
+                            '1'
+                        } else {
+                            '0'
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    (wraps.as_str(), capture_ansi_cursor(&mut terminal).as_str()),
+                    (*expected_wraps, expected_capture.as_str()),
+                    "{name}, {profile:?}, chunk size {chunk_size}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ansi_tab_padding_clears_wide_glyphs_at_the_origin_margin() {
+    let mut terminal = Terminal::new(16, 5);
+    terminal.advance("top\x1b[3;3H界ABC界Q\x1b[3;4r\x1b[1;2H\x1b[?6h\t".as_bytes());
+    let screen = terminal.snapshot();
+    assert_eq!((screen.cursor.row, screen.cursor.column), (2, 8));
+    let line = screen.row(2).unwrap();
+    assert!(line[2].text.is_empty());
+    assert!(line[8].text.is_empty());
+    for cell in &line[3..8] {
+        assert_eq!(cell.text, " ");
+    }
+    assert_eq!(line[9].text, "Q");
+    assert!(line.iter().all(|cell| cell.width == 1));
+}
 
 #[test]
 fn ansi_resize_preserves_the_vertical_scrolling_region() {

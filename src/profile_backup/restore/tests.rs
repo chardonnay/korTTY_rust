@@ -1977,6 +1977,9 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         <encryptedTranslationApiKey>fixture-localization-ciphertext</encryptedTranslationApiKey>
         <translationApiRegion>fixture-region</translationApiRegion>
         <translationApiUrl>https://localization.example.invalid/fixture</translationApiUrl>
+        <telemetryEnabled>true</telemetryEnabled>
+        <telemetryConsentVersion>2</telemetryConsentVersion>
+        <telemetryConsentDate>2026-12-01T10:11:12Z</telemetryConsentDate>
         <snippetEditorPrewarmEnabled>false</snippetEditorPrewarmEnabled>
         <accessReasonHistory><reason>fixture-access-reason</reason></accessReasonHistory>
         <aiBrightDataMcpServerLabel>fixture-bright-label</aiBrightDataMcpServerLabel>
@@ -2190,6 +2193,7 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "Java host key verification settings were omitted. Native SSH verifies host keys.",
         "Java Control API and MCP permissions require configuration on this device.",
         "Java terminal clipboard permissions require review in Terminal settings on this device.",
+        "The saved Java telemetry choice was omitted.",
     ] {
         assert_eq!(
             omissions.iter().filter(|line| *line == note).count(),
@@ -2214,6 +2218,9 @@ fn java_display_preferences_add_only_unset_fields_and_keep_theme_replay_safe() {
         "java-localization-profile",
         "fixture-localization-ciphertext",
         "localization.example.invalid",
+        "2026-12-01T10:11:12Z",
+        "telemetryEnabled",
+        "telemetryConsentVersion",
         "fixture-access-reason",
         "fixture-bright-label",
         "fixture-tavily-label",

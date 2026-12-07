@@ -55,7 +55,7 @@ pub(crate) fn tab_label_width(label: &str) -> f32 {
     label_width(label, Font::DEFAULT)
 }
 
-pub(in crate::workspace) fn label_with_ellipsis(
+pub(crate) fn label_with_ellipsis(
     label: &str,
     width: f32,
     measure: impl Fn(&str) -> f32,
@@ -85,7 +85,7 @@ pub(in crate::workspace) fn label_with_ellipsis(
     Cow::Owned(shortened)
 }
 
-pub(in crate::workspace) fn label_width(label: &str, font: Font) -> f32 {
+pub(crate) fn label_width(label: &str, font: Font) -> f32 {
     // Measure labels inside the same font-scale scope as their actual widgets.
     Paragraph::with_text(layout_text::Text {
         content: label,
@@ -148,9 +148,18 @@ pub(crate) fn sidebar(theme: &Theme) -> container::Style {
 pub(crate) fn header(theme: &Theme) -> container::Style {
     if theme.name() == NAME {
         container::Style::default().background(Color::from_rgb8(60, 60, 60))
+    } else if is_primer_dark(theme) {
+        container::Style::default().background(PRIMER_DARK_CONTROL)
     } else {
         container::secondary(theme)
     }
+}
+
+pub(crate) fn form_outline(theme: &Theme) -> Color {
+    FormControlColors::for_theme(theme).map_or_else(
+        || theme.extended_palette().background.weak.color,
+        |colors| colors.outline,
+    )
 }
 
 pub(crate) fn table_row(theme: &Theme, selected: bool, alternate: bool) -> container::Style {
@@ -174,6 +183,14 @@ pub(crate) fn form_input(theme: &Theme, status: text_input::Status) -> text_inpu
         style.background = PAGE.into();
         if !matches!(status, text_input::Status::Focused { .. }) {
             style.border.color = Color::from_rgb8(72, 72, 72);
+        }
+    } else if is_primer_dark(theme) {
+        style.background = theme.palette().background.into();
+        if matches!(
+            status,
+            text_input::Status::Active | text_input::Status::Disabled
+        ) {
+            style.border.color = form_outline(theme);
         }
     }
     style
@@ -244,6 +261,8 @@ struct FormControlColors {
     step: Color,
 }
 
+const PRIMER_DARK_CONTROL: Color = Color::from_rgb8(22, 27, 34);
+
 impl FormControlColors {
     fn for_theme(theme: &Theme) -> Option<Self> {
         if theme.name() == NAME {
@@ -262,6 +281,14 @@ impl FormControlColors {
                 outline: Color::from_rgb8(208, 215, 222),
                 step: Color::from_rgb8(246, 248, 250),
             })
+        } else if is_primer_dark(theme) {
+            Some(Self {
+                surface: theme.palette().background,
+                hover: Color::from_rgb8(33, 38, 45),
+                inactive: Color::from_rgb8(16, 20, 27),
+                outline: Color::from_rgb8(48, 54, 61),
+                step: PRIMER_DARK_CONTROL,
+            })
         } else {
             None
         }
@@ -271,6 +298,11 @@ impl FormControlColors {
 pub(in crate::workspace) fn is_primer_light(theme: &Theme) -> bool {
     theme.palette().background == Color::WHITE
         && theme.palette().primary == Color::from_rgb8(9, 105, 218)
+}
+
+fn is_primer_dark(theme: &Theme) -> bool {
+    theme.palette().background == Color::from_rgb8(13, 17, 23)
+        && theme.palette().primary == Color::from_rgb8(88, 166, 255)
 }
 
 pub(crate) fn tab(theme: &Theme, status: button::Status, selected: bool) -> button::Style {

@@ -1,4 +1,53 @@
-use kortty_terminal::{Terminal, TerminalProfile};
+use kortty_terminal::{Terminal, TerminalProfile, TextEncoding};
+
+const ANSI_PROFILES: [TerminalProfile; 10] = [
+    TerminalProfile::Xterm,
+    TerminalProfile::Vt100,
+    TerminalProfile::Vt102,
+    TerminalProfile::Vt220,
+    TerminalProfile::Vt320,
+    TerminalProfile::Vt420,
+    TerminalProfile::Vt520,
+    TerminalProfile::SunCde,
+    TerminalProfile::ScoAnsi,
+    TerminalProfile::Cterm,
+];
+
+#[test]
+fn osc_title_uses_the_numeric_command_like_the_reference() {
+    for profile in ANSI_PROFILES {
+        for chunk_size in [1, 7, 64] {
+            let mut terminal = Terminal::with_profile(40, 5, profile);
+            for entry in include_str!("fixtures/sithtermfx/ansi-osc-title.tsv").lines() {
+                let (body, expected) = entry.split_once('\t').unwrap();
+                let input = format!("\x1b]{body}\x07");
+                for chunk in input.as_bytes().chunks(chunk_size) {
+                    terminal.advance(chunk);
+                }
+                assert_eq!(terminal.snapshot().title, expected, "{profile:?}, {body}");
+                assert!(terminal.take_responses().is_empty());
+                assert_eq!(terminal.take_bell_events(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn osc_title_aliases_use_the_session_encoding_and_strict_title_filter() {
+    let mut terminal = Terminal::with_profile_and_encoding(
+        40,
+        5,
+        TerminalProfile::Xterm,
+        TextEncoding::Windows1252,
+    );
+    terminal.set_strict_escape_filter(true);
+    terminal.advance(b"\x1b]+02;caf\xe9\x07");
+    assert_eq!(terminal.snapshot().title, "café");
+
+    terminal.advance(b"\x1b]02;raw\ncontrol\x07");
+    terminal.advance(format!("\x1b]02;{}\x07", "A".repeat(257)).as_bytes());
+    assert_eq!(terminal.snapshot().title, "café");
+}
 
 #[test]
 fn title_stack_matches_the_reference_across_resets_and_alternate_screen() {
@@ -47,19 +96,7 @@ fn window_title_stack_ignores_icon_only_and_omitted_selectors() {
 
 #[test]
 fn window_title_stack_skips_empty_fields() {
-    let profiles = [
-        TerminalProfile::Xterm,
-        TerminalProfile::Vt100,
-        TerminalProfile::Vt102,
-        TerminalProfile::Vt220,
-        TerminalProfile::Vt320,
-        TerminalProfile::Vt420,
-        TerminalProfile::Vt520,
-        TerminalProfile::SunCde,
-        TerminalProfile::ScoAnsi,
-        TerminalProfile::Cterm,
-    ];
-    for profile in profiles {
+    for profile in ANSI_PROFILES {
         for chunk_size in [1, 7, 64] {
             let mut terminal = Terminal::with_profile(40, 5, profile);
             for (input, expected) in [

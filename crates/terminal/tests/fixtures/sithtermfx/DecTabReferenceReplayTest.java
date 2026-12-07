@@ -2,25 +2,32 @@ package com.sithtermfx.core.emulator;
 
 import com.sithtermfx.core.ArrayTerminalDataStream;
 import com.sithtermfx.core.CursorShape;
+import com.sithtermfx.core.HyperlinkStyle;
 import com.sithtermfx.core.RequestOrigin;
 import com.sithtermfx.core.Terminal;
+import com.sithtermfx.core.TerminalOutputStream;
 import com.sithtermfx.core.TextStyle;
 import com.sithtermfx.core.input.InputEvent;
 import com.sithtermfx.core.input.KeyEvent;
+import com.sithtermfx.core.model.SithTerminal;
 import com.sithtermfx.core.model.StyleState;
 import com.sithtermfx.core.model.TerminalTextBuffer;
+import com.sithtermfx.core.model.hyperlinks.LinkInfo;
+import com.sithtermfx.core.util.BackBufferDisplay;
 import com.sithtermfx.core.util.BackBufferTerminal;
 import com.sithtermfx.core.util.PixelSize;
 import com.sithtermfx.core.util.TestSession;
 import com.sithtermfx.core.util.TermSize;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +38,103 @@ class DecTabReferenceReplayTest {
             EmulationType.XTERM, EmulationType.VT100, EmulationType.VT102,
             EmulationType.VT220, EmulationType.VT320, EmulationType.VT420, EmulationType.VT520,
             EmulationType.SUN_CDE, EmulationType.SCOANSI, EmulationType.CTERM);
+
+    @Test
+    void screenAlignmentAndColumnModeMatchTheReference() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-display-alignment.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var captured = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(fixture)) {
+            var fields = line.split("\t", -1);
+            int columns = Integer.parseInt(fields[1]);
+            var stream = new String(hex.parseHex(fields[2]), StandardCharsets.US_ASCII);
+            for (var profile : PROFILES) {
+                var session = new TestSession(columns, 5);
+                replay(profile, session, stream);
+                var buffer = session.getTerminalTextBuffer();
+                var snapshot = new StringBuilder(capture(session)).append("wraps=");
+                for (int row = 0; row < buffer.getHeight(); row++) {
+                    snapshot.append(buffer.getLine(row).isWrapped() ? '1' : '0');
+                }
+                snapshot.append("\nhistory:\n");
+                for (int row = -buffer.getHistoryLinesCount(); row < 0; row++) {
+                    snapshot.append(buffer.getLine(row).getText().stripTrailing()).append('\n');
+                }
+                var actual = hex.formatHex(snapshot.toString().getBytes(StandardCharsets.UTF_8));
+                if (record && profile == EmulationType.XTERM) {
+                    fields[3] = actual;
+                }
+                assertEquals(fields[3], actual, profile + " " + fields[0]);
+            }
+            captured.add(String.join("\t", fields));
+        }
+        if (record) {
+            Files.write(fixture, captured);
+        }
+    }
+
+    @Test
+    void oscTitleUsesItsNumericCommand() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-osc-title.tsv");
+        var cases = Files.readAllLines(fixture);
+        for (var profile : PROFILES) {
+            var session = new TestSession(40, 5);
+            for (var entry : cases) {
+                var fields = entry.split("\t", 2);
+                replay(profile, session, "\033]" + fields[0] + "\007");
+                assertEquals(fields[1], session.getDisplay().getWindowTitle(), profile + " " + fields[0]);
+            }
+        }
+    }
+
+    @Test
+    void oscHyperlinksUseTheirNumericCommand() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-osc-hyperlink.tsv");
+        var cases = Files.readAllLines(fixture);
+        for (var profile : PROFILES) {
+            var session = new TestSession(40, 5);
+            var targets = new IdentityHashMap<LinkInfo, String>();
+            session.getTextProcessing().setLinkInfoProvider(uri -> {
+                var link = new LinkInfo(() -> {});
+                targets.put(link, uri);
+                return link;
+            });
+            for (int i = 0; i < cases.size(); i++) {
+                var fields = cases.get(i).split("\t", 3);
+                var marker = (char) ('A' + i);
+                var terminator = fields[0].equals("BEL") ? "\007" : "\033\\";
+                replay(profile, session, "\033]" + fields[1] + terminator + marker);
+                var buffer = session.getTerminalTextBuffer();
+                var style = buffer.getStyleAt(i, 0);
+                var target = style instanceof HyperlinkStyle link ? targets.get(link.getLinkInfo()) : null;
+                assertEquals(marker, buffer.getCharAt(i, 0), profile + " " + fields[1]);
+                assertEquals(fields[2].equals("-") ? null : fields[2], target,
+                        profile + " " + fields[1]);
+            }
+        }
+    }
+
+    @Test
+    void tabStopsTrackTheFirstHiddenColumnAcrossResize() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-tab-stop-resize.tsv");
+        for (var line : Files.readAllLines(fixture)) {
+            var fields = line.split("\\t");
+            var setup = new String(HexFormat.of().parseHex(fields[4]), StandardCharsets.US_ASCII);
+            for (var profile : PROFILES) {
+                var session = new TestSession(Integer.parseInt(fields[1]), 5);
+                var terminal = session.getTerminal();
+                replay(profile, session, setup);
+                for (int step = 0; step < 2; step++) {
+                    int width = Integer.parseInt(fields[2 + step]);
+                    terminal.resize(new TermSize(width, 6 - step), RequestOrigin.User);
+                    replay(profile, session, "\033[H\t\033[6n");
+                    assertEquals("\033[1;" + fields[5 + step] + "R",
+                            terminal.getOutputAndClear().toString(), profile + " " + fields[0] + " at " + width);
+                }
+            }
+        }
+    }
 
     @Test
     void cursorStyleUsesTheFirstNumericParameter() throws IOException {
@@ -275,8 +379,8 @@ class DecTabReferenceReplayTest {
             printable.append(ch);
         }
         var record = new ArrayList<String>();
-        for (char selector : "BA4C5RQ9KYE6ZH7=02".toCharArray()) {
-            var input = "\033(" + selector + printable;
+        for (char selector : "BA4C5RQ9KYE6ZH7=021`".toCharArray()) {
+            var input = "\033(0\033(" + selector + printable;
             var baseline = graphicText(EmulationType.VT220, input);
             record.add(selector + "\t" + baseline);
             for (var profile : PROFILES) {
@@ -454,6 +558,103 @@ class DecTabReferenceReplayTest {
     }
 
     @Test
+    void originModeUsesTheTopMarginWhenWritingAboveTheRegion() throws IOException {
+        check("dec-origin-mode-write");
+    }
+
+    @Test
+    void cursorMotionAroundSupplementaryCharacters() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-supplementary-cursor.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var captures = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(fixture)) {
+            var fields = line.split("\t", -1);
+            var input = new String(hex.parseHex(fields[1]), StandardCharsets.UTF_8);
+            for (var profile : PROFILES) {
+                var session = new TestSession(16, 5);
+                replay(profile, session, input);
+                var actual = hex.formatHex(session.getTerminal().getOutputAndClear().getBytes(StandardCharsets.US_ASCII));
+                if (record && profile == EmulationType.XTERM) fields[2] = actual;
+                assertEquals(fields[2], actual, profile + " " + fields[0]);
+            }
+            captures.add(String.join("\t", fields));
+        }
+        if (record) Files.write(fixture, captures);
+    }
+
+    @Test
+    void writesAfterExplicitMotionRetirePreviousSoftWraps() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-explicit-line-wrap.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var results = new ArrayList<String>();
+        var hex = HexFormat.of();
+        for (var line : Files.readAllLines(fixture)) {
+            var fields = line.split("\t", -1);
+            var input = new String(hex.parseHex(fields[1]), StandardCharsets.US_ASCII);
+            var expected = record ? captureLineWraps(EmulationType.VT220, input) : fields[2] + "\t" + fields[3];
+            for (var profile : PROFILES) {
+                assertEquals(expected, captureLineWraps(profile, input), profile + " " + fields[0]);
+            }
+            results.add(fields[0] + "\t" + fields[1] + "\t" + expected);
+        }
+        if (record) {
+            Files.write(fixture, results);
+        }
+    }
+
+    @Test
+    void explicitMotionFollowedByTextKeepsRowsSeparateDuringWidthGrowth() throws IOException {
+        for (var profile : PROFILES) {
+            for (boolean written : List.of(false, true)) {
+                var session = new TestSession(16, 5);
+                var input = "0123456789ABCDEFxyz\033[1;2H\033[B" + (written ? "D" : "");
+                replay(profile, session, input);
+                var terminal = session.getTerminal();
+                terminal.resize(new TermSize(24, 5), RequestOrigin.User);
+                replay(profile, session, "\033[6n");
+                var buffer = session.getTerminalTextBuffer();
+                var rows = buffer.getScreenLines().lines().map(String::stripTrailing).toList();
+                var context = profile + " writing after motion: " + written;
+                assertEquals(written ? "0123456789ABCDEF" : "0123456789ABCDEFxyz", rows.get(0), context);
+                assertEquals(written ? "xDz" : "", rows.get(1), context);
+                assertEquals(written ? "\033[2;3R" : "\033[1;18R", terminal.getOutputAndClear().toString(), context);
+            }
+        }
+    }
+
+    private static String captureLineWraps(EmulationType profile, String input) throws IOException {
+        var styles = new StyleState();
+        var buffer = new TerminalTextBuffer(16, 5, styles);
+        var display = new BackBufferDisplay(buffer) {
+            @Override
+            public boolean isKittyGraphicsEnabled() {
+                return true;
+            }
+        };
+        var terminal = new SithTerminal(display, buffer, styles);
+        var replies = new ByteArrayOutputStream();
+        terminal.setTerminalOutput(new TerminalOutputStream() {
+            @Override
+            public void sendBytes(byte[] response, boolean userInput) {
+                replies.writeBytes(response);
+            }
+
+            @Override
+            public void sendString(String response, boolean userInput) {
+                replies.writeBytes(response.getBytes(StandardCharsets.US_ASCII));
+            }
+        });
+        replay(profile, terminal, input);
+        var wrapped = new StringBuilder();
+        for (int row = 0; row < buffer.getHeight(); row++) {
+            wrapped.append(buffer.getLine(row).isWrapped() ? '1' : '0');
+        }
+        var snapshot = capture(terminal, buffer, replies.toByteArray());
+        return wrapped + "\t" + HexFormat.of().formatHex(snapshot.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void alternatePagesCarryPositionAndPendingWrap() throws IOException {
         check("dec-alternate-cursor");
     }
@@ -544,6 +745,11 @@ class DecTabReferenceReplayTest {
     }
 
     @Test
+    void graphicRenditionRecoversAfterMalformedColor() throws IOException {
+        check("ansi-sgr-malformed-colors");
+    }
+
+    @Test
     void lineEditPreservesTheCursorColumn() throws IOException {
         check("dec-line-edit-columns");
     }
@@ -622,10 +828,13 @@ class DecTabReferenceReplayTest {
     private static String capture(TestSession session) {
         var terminal = session.getTerminal();
         var replies = terminal.getOutputAndClear().getBytes(StandardCharsets.US_ASCII);
+        return capture(terminal, session.getTerminalTextBuffer(), replies);
+    }
+
+    private static String capture(Terminal terminal, TerminalTextBuffer buffer, byte[] replies) {
         var snapshot = new StringBuilder("cursor=").append(terminal.getCursorX() - 1)
                 .append(',').append(terminal.getCursorY() - 1).append("\nreply=")
                 .append(HexFormat.of().formatHex(replies)).append("\nscreen:\n");
-        var buffer = session.getTerminalTextBuffer();
         for (int row = 0; row < buffer.getHeight(); row++) {
             var line = new StringBuilder();
             for (int column = 0; column < buffer.getWidth(); column++) {
