@@ -114,7 +114,9 @@ fixed-revision acceptance.
 Quick Connect on Apple Silicon and Fedora X11 browsed a local OpenSSH
 fixture and transferred one file in each direction with matching bytes.
 Windows ARM64 verified a saved, pinned SSH route and exact PTY output
-through the packaged own-process worker. Windows desktop SFTP remains
+through the packaged own-process worker. SFTP attached to that route
+listed the fixture and transferred one file in each direction with
+matching bytes. Windows standalone SFTP through Quick Connect remains
 open.
 [Fixed desktop SSH and SFTP evidence](PORTING-PARITY.md#december-8-fixed-arm64-desktop-sftp)
 

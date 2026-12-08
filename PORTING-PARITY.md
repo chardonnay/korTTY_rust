@@ -303,10 +303,22 @@ mode. The CLI read the expected remote PTY readiness marker and the
 exact reply to a synthetic line. Earlier checker attempts used the
 wrong saved terminal profile name, protocol label, and worker executable
 name. Correcting those fixture expectations did not change the package.
-Windows desktop SFTP browsing and transfers remain separate acceptance
-work.
 [Windows saved SSH route and cleanup](target/verification/porting-v2270-package-sftp/windows.log) ·
 [Windows OpenSSH peer](target/verification/porting-v2270-package-sftp/windows-peer.log)
+
+The same Windows ARM64 ZIP opened SFTP from the active SSH pane with
+Ctrl+Shift+U. The native window showed both directories. Dragging from
+the server pane downloaded the 3,840-byte fixture. Filtering the local
+listing to the first upload row and dragging it to the server pane
+uploaded the 3,612-byte fixture. Both copies matched the sources byte
+for byte and by SHA-256. Two earlier upload gestures missed the file
+while using row coordinates from the Fedora desktop. A Windows client
+capture established its own row and Close button coordinates. The final
+run closed SFTP and exited the app normally. Standalone SFTP through
+Quick Connect remains open on Windows.
+[Windows attached SFTP and cleanup](target/verification/porting-v2270-package-sftp/windows-attached-sftp.log) ·
+[Windows uploaded files](target/verification/porting-v2270-package-sftp/windows-uploaded.png) ·
+[Windows byte comparison](target/verification/porting-v2270-package-sftp/windows-sftp-byte-comparison.log)
 
 ## December 8 fixed ARM64 workspace reopening
 
