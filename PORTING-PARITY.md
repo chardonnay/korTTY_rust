@@ -50,6 +50,39 @@ follow-up lint fixes at `615d696`.
 [Documentation results](target/verification/porting-v2270-final-macos-doc-tests.log) ·
 [Strict Clippy](target/verification/porting-v2270-clippy-macos-retry.log)
 
+## December 8 Apple Silicon comparison at 5,120 × 2,160
+
+The approved native display ran at 5,120 × 2,160. The Java v2.27.0
+ARM64 disk image matched its recorded SHA-256 digest and the bundle
+passed strict signature verification. Rust used the optimized
+standalone executable from `67fa422`. No release signing was performed.
+
+Startup used six alternating measured pairs after a warm-up pair. Each
+launch used a private profile and reached a 1,000 × 672 main window.
+The measurement collected five process-tree physical-footprint samples
+after seven seconds of idle time. Java started with a locked synthetic
+vault and declined telemetry in the test profile.
+
+For latency, both apps restored a maximized terminal with the same
+local PTY marker. The first large Rust frames appeared at 5,074 × 2,030
+and 5,059 × 2,026 while the window was expanding. Java's first large
+window in both runs measured 5,120 × 2,047. The harness waited before
+starting capture and retained 120 key-down events per app after warm-up.
+ScreenCaptureKit supplied the display timestamp of the first matching
+marker frame. The receipt also records frame delivery time.
+
+| Measurement | Java v2.27.0 | Rust `67fa422` |
+| --- | ---: | ---: |
+| Median startup | 3,383.2 ms | 816.6 ms |
+| Median idle physical footprint | 285.1 MiB | 36.2 MiB |
+| Local terminal latency, p95 | 308.4 ms | 225.4 ms |
+
+[Summary and ranges](target/verification/porting-v2270-macos-5120x2160/comparison-summary.json) ·
+[Startup samples](target/verification/porting-v2270-macos-5120x2160/startup.json) ·
+[Terminal samples](target/verification/porting-v2270-macos-5120x2160/latency.json) ·
+[Measurement fixture](target/verification/porting-v2270-macos-5120x2160/fixture/startup.swift) ·
+[Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.27.0)
+
 ## December 8 live Agent sudo PTY on Apple Silicon
 
 The direct SSH case passed against a disposable loopback OpenSSH peer.

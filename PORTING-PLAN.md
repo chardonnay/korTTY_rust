@@ -6826,6 +6826,14 @@ showing the terminal marker. Repeat the comparison on the signed
 candidate and include the maximized 5,120 × 2,160 case.
 [Local terminal latency results](PORTING-PARITY.md#december-4-apple-silicon-packaged-local-terminal-input-latency)
 
+On December 8, the approved 5,120 × 2,160 comparison used Java v2.27.0
+and the optimized Rust executable at `67fa422`. Rust reached the
+matched 1,000 × 672 window in 816.6 ms versus 3,383.2 ms for Java and
+used 36.2 MiB of idle physical footprint versus 285.1 MiB. In the
+maximized terminal runs, the p95 key-down-to-marker latency was
+225.4 ms for Rust and 308.4 ms for Java.
+[Current same-host comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160)
+
 The December 3 display preflight confirmed the active 5,120 × 2,160
 raster. The December 4 keychain recheck found zero Developer ID Application
 identities in the current search list. Publisher signing is deferred.
