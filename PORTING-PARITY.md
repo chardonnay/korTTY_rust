@@ -125,6 +125,31 @@ repeat allowed more time for input and verified the peer reply as well.
 [Packaged Control API receipt](target/verification/porting-v2270-telnet-control/macos-package-control.json) ·
 [Release cleanup](target/verification/porting-v2270-telnet-control/macos-release-cleanup.log)
 
+### Native packages rebuilt with the Control API correction
+
+Each portable package below was built on its designated ARM64 host from
+`560a552f04633c8f091455fb989d9dc431c0c913`. The local copies passed their
+SHA-256 checks. The complete workspace, Clippy and live SSH results in the
+workspace verification section refer to `615d696`.
+
+| Host | Verified artifact | SHA-256 |
+| --- | --- | --- |
+| Apple Silicon | [Standalone TAR.GZ](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned-560a552/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz) | `17ffbc446f9cf09c47b2820de49434751cfee9db207db9f5a7b205af20a3bfcb` |
+| Fedora ARM64 | [Portable TAR.GZ](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-560a552/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) | `a86902e23d78f2622267d7e3818e7750666901f48f3af52b449f66067c4167ca` |
+| Windows ARM64 | [Portable ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.zip) | `7a04769f68400f3a80834d94aaff85da177a4a4e1d9e9476e001b17705cd04ad` |
+| Windows ARM64 | [Unsigned MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.msi) | `a3b1e111c80a58da420a138175a0d043844c279e717717945bea643b3df51387` |
+
+Fedora verified the AArch64 application, matching archive and release
+executables, and the bundled CLI. The original host lacked `rpmbuild`.
+The next attempt built the portable package and then failed the RPM
+packager's Rust host detection in a rootless Fedora container. Its container
+storage was removed in the owning user namespace. Windows verified the MSI
+by administrative extraction and matched its application, CLI, worker and
+ConPTY payloads with the portable ZIP. Publisher signing is deferred.
+[Apple Silicon build](target/verification/porting-v2270-telnet-control/macos-release-build.log) ·
+[Fedora build and portable archive](target/verification/porting-v2270-telnet-control/fedora-release-build.log) ·
+[Windows ZIP and MSI extraction](target/verification/porting-v2270-telnet-control/windows-release-build.log)
+
 ## December 8 Apple Silicon native quit and Close All Tabs
 
 Launch Services opened the `560a552` archive executable from a temporary
