@@ -97,13 +97,18 @@ The host RPM build lacked its system buildroot checker, so the ARM64
 RPM was generated from the same binaries with the corresponding
 verified Fedora tools in a private directory. The RPM checksum,
 architecture, shared-library dependencies, extracted binaries and
-native CLI startup verified. The private RPM database denied creation
-of its transaction lock. Install, replacement and removal of this
-revision remain open.
+native CLI startup verified. The host's private RPM database denied
+creation of its transaction lock. A disposable rootless Fedora 44
+container on the same ARM64 guest passed a clean DNF installation with
+repository dependencies, CLI startup, a regular RPM upgrade from a
+synthetic `0.1.0~preflight` predecessor and removal with a test profile
+sentinel preserved. The signed system transaction on the desktop
+remains open.
 [Fedora tarball](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) ·
 [Fedora RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-1.aarch64.rpm) ·
 [RPM extraction and checksum](target/verification/porting-v2270-fedora-rpm-extraction.log) ·
-[Private transaction diagnosis](target/verification/porting-v2270-fedora-rpm-lock.log)
+[Private transaction diagnosis](target/verification/porting-v2270-fedora-rpm-lock.log) ·
+[Rootless Fedora 44 RPM transactions](target/verification/porting-v2270-fedora-rpm-rootless.log)
 
 The Apple Silicon test executable at `615d696` also passed the
 password and keyboard-interactive reconnect cases against a private

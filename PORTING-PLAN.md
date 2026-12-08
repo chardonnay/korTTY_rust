@@ -85,6 +85,14 @@ for sandbox worker execution.
 [v2.26.2](https://github.com/chardonnay/korTTY/releases/tag/v2.26.2) ·
 [v2.26.3](https://github.com/chardonnay/korTTY/releases/tag/v2.26.3)
 
+The fixed ARM64 test revision is `615d696`. The current parity record
+links its native workspace and SSH checks, checksum-verified archives,
+Windows MSI installation and upgrade, and Fedora RPM transactions in
+a rootless container on the Fedora guest. The current Apple Silicon
+comparison used the approved 5,120 × 2,160 display, and the Fedora
+comparison used a private X11 display.
+[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270)
+
 ### Changes for the first ARM64 release
 
 | Workflow | Rust work and acceptance |
