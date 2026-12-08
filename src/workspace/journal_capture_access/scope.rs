@@ -999,7 +999,8 @@ mod tests {
         let (owner, _) = workspace.open_window(false);
         let first = local(&mut workspace, true);
         workspace.add_tab(owner, first);
-        let id = workspace.windows[&owner].active_tab_id().unwrap();
+        let tab = workspace.windows[&owner].tab().unwrap();
+        let (id, first_slot) = (tab.id, tab.primary);
         let _ = workspace.toggle_journal_for(owner, id);
         let entry = &workspace.journal_captures[&id];
         let run = entry.run;
@@ -1025,6 +1026,27 @@ mod tests {
         assert!(!prior_authority());
         echo(&workspace, first, "original-after-expanding-scope");
         echo(&workspace, second, "new-pane-after-expanding-scope");
+
+        workspace.choose_journal_scope(owner, id);
+        let ticket = workspace.journal_scopes.drafts[&id].ticket;
+        let _ = workspace.journal_scope_action(owner, id, ticket, Action::Pane(first_slot, false));
+        let _ = workspace.journal_scope_action(owner, id, ticket, Action::Start);
+        wait(|| {
+            workspace.journal_captures[&id]
+                .shared
+                .as_ref()
+                .unwrap()
+                .members[&first_slot]
+                .retiring
+                .as_ref()
+                .is_none_or(Receiver::is_closed)
+        });
+        workspace.choose_journal_scope(owner, id);
+        let ticket = workspace.journal_scopes.drafts[&id].ticket;
+        let _ = workspace.journal_scope_action(owner, id, ticket, Action::Pane(first_slot, true));
+        let attached = workspace.journal_scope_action(owner, id, ticket, Action::Start);
+        receive(&mut workspace, attached, 1);
+        echo(&workspace, first, "original-after-rejoining-scope");
         assert_eq!(workspace.journal_captures[&id].run, run);
         workspace.stop_journal(id);
         wait(|| capture.done().is_closed());
@@ -1034,6 +1056,7 @@ mod tests {
         for (marker, source_prefix) in [
             ("original-before-expanding-scope", FIRST_PANE_SOURCE),
             ("original-after-expanding-scope", FIRST_PANE_SOURCE),
+            ("original-after-rejoining-scope", FIRST_PANE_SOURCE),
             ("new-pane-after-expanding-scope", "Pane 2"),
         ] {
             let record = records
