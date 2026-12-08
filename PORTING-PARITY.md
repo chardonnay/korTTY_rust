@@ -79,6 +79,19 @@ executed cases. The Fedora runs retain both intermittent results.
 [Serial repeats](target/verification/porting-v2270-fedora-serial-repeat.log) ·
 [Fedora strict Clippy](target/verification/porting-v2270-clippy-fedora.log)
 
+The Fedora release build produced a checksum-verified native tarball.
+The host RPM build lacked its system buildroot checker, so the ARM64
+RPM was generated from the same binaries with the corresponding
+verified Fedora tools in a private directory. The RPM checksum,
+architecture, shared-library dependencies, extracted binaries and
+native CLI startup verified. The private RPM database denied creation
+of its transaction lock. Install, replacement and removal of this
+revision remain open.
+[Fedora tarball](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) ·
+[Fedora RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-1.aarch64.rpm) ·
+[RPM extraction and checksum](target/verification/porting-v2270-fedora-rpm-extraction.log) ·
+[Private transaction diagnosis](target/verification/porting-v2270-fedora-rpm-lock.log)
+
 The Apple Silicon test executable at `615d696` also passed the
 password and keyboard-interactive reconnect cases against a private
 peer. The peer recorded two password attempts and three
@@ -144,6 +157,27 @@ keypresses per app gave a p95 of 249.0 ms for Rust and 296.2 ms for Java.
 [Candidate summary](target/verification/porting-v2270-macos-5120x2160/candidate-summary.json) ·
 [Startup samples](target/verification/porting-v2270-macos-5120x2160/candidate-startup.json) ·
 [Terminal samples](target/verification/porting-v2270-macos-5120x2160/candidate-latency.json)
+
+## December 8 Fedora ARM64 comparison with Java v2.27.0
+
+The verified Rust `615d696` tarball and the published Java v2.27.0
+ARM64 tarball ran on the same host in a private X11 display. Both
+painted a 1,000 × 640 window. After one warm-up pair, the harness
+recorded six alternating launch pairs and idle proportional-set-size
+samples for each process tree. It also recorded 120 local PTY input
+events per app, from posting the key to observing the expected color
+in the X11 window.
+
+| Measurement | Java v2.27.0 | Rust `615d696` |
+| --- | ---: | ---: |
+| Median startup | 2,679.5 ms | 84.9 ms |
+| Median idle process-tree PSS | 441.3 MiB | 106.9 MiB |
+| Local terminal latency, p95 | 44.4 ms | 32.5 ms |
+
+[Candidate summary](target/verification/porting-v2270-fedora-java/candidate-summary.json) ·
+[Startup samples](target/verification/porting-v2270-fedora-java/current.startup.json) ·
+[Terminal samples](target/verification/porting-v2270-fedora-java/current.latency.json) ·
+[Java release assets](https://github.com/chardonnay/korTTY/releases/expanded_assets/v2.27.0)
 
 ## December 8 live Agent sudo PTY on Apple Silicon
 
