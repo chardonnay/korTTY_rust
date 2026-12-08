@@ -42,7 +42,7 @@ impl Workspace {
         let toolbar = &self.chrome.toolbar;
         let layout = toolbar.layout(id);
         let draft = toolbar.draft(id);
-        let mut body = column![].spacing(4);
+        let mut body = column![].spacing(3);
         let mut has_action_row = false;
         if layout.actions_visible() || draft.is_some() {
             let mut actions = row![].spacing(8);
@@ -87,6 +87,7 @@ impl Workspace {
             })
             .width(Length::Fill)
             .style(move |_| container::Style::default().background(colors.toolbar));
+        let content = column![content, divider(colors.toolbar_hover)];
         if draft.is_some() {
             toolbar_drag::surface(content.into(), edit(id, Edit::CancelDrag))
         } else {
@@ -120,16 +121,21 @@ impl Workspace {
         colors: ChromeColors,
     ) -> Element<'a, WorkspaceMessage> {
         let group = Group::Connections;
-        let heading = text(group.label()).size(11).color(colors.foreground);
+        let heading = text(group.label())
+            .size(11)
+            .color(colors.foreground.scale_alpha(0.8));
         let mut items = self.toolbar_items(id, layout, group, draft);
         let contents = row![heading].spacing(12).align_y(Alignment::Center);
         if let Some(draft) = draft {
             items.push(drop_end(id, group, draft, colors));
-            return items
-                .into_iter()
-                .fold(contents, |row, item| row.push(item))
-                .wrap()
-                .into();
+            return container(
+                items
+                    .into_iter()
+                    .fold(contents, |row, item| row.push(item))
+                    .wrap(),
+            )
+            .padding(iced::padding::top(4))
+            .into();
         }
         let buttons = if items.is_empty() {
             button(
@@ -151,7 +157,9 @@ impl Workspace {
         } else {
             self.toolbar_strip(id, layout, group, items, colors)
         };
-        contents.push(buttons).into()
+        container(contents.push(buttons))
+            .padding(iced::padding::top(4))
+            .into()
     }
 
     fn toolbar_group<'a>(
@@ -174,14 +182,17 @@ impl Workspace {
             self.toolbar_strip(id, layout, group, items, colors)
         };
         let heading_color = if layout.visible(group) {
-            colors.foreground
+            colors.foreground.scale_alpha(0.8)
         } else {
             colors.muted
         };
         row![
-            column![text(group.label()).size(11).color(heading_color), buttons]
-                .spacing(2)
-                .padding(iced::padding::left(8)),
+            column![
+                container(text(group.label()).size(11).color(heading_color))
+                    .padding(iced::padding::left(8)),
+                buttons
+            ]
+            .spacing(2),
             vertical_separator(f32::from(layout.icon_size()) + 27.0, colors),
         ]
         .spacing(8)

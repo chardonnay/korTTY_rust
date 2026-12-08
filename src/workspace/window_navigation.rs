@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::keyboard::{
+    Key, Modifiers,
+    key::{Code, Named, Physical},
+};
 use iced::widget::container;
 use iced::{Element, Length, Rectangle, Size, Task, window};
 use kortty_windowing::WindowMode;
@@ -79,6 +82,60 @@ pub(super) fn next_index(index: usize, length: usize, backwards: bool) -> usize 
 
 pub(super) fn tab_step(key: &Key, modifiers: Modifiers) -> Option<bool> {
     (key == &Key::Named(Named::Tab) && modifiers.control()).then_some(modifiers.shift())
+}
+
+pub(super) fn tab_jump_key(
+    key: &Key,
+    physical: Physical,
+    modifiers: Modifiers,
+    text: Option<&str>,
+) -> Option<char> {
+    let mac = cfg!(target_os = "macos");
+    if !(if mac {
+        modifiers - Modifiers::SHIFT == Modifiers::LOGO
+    } else {
+        modifiers == Modifiers::CTRL
+    }) || matches!(text, Some("+" | "-"))
+        || matches!(key, Key::Character(value) if matches!(value.as_str(), "+" | "-"))
+    {
+        return None;
+    }
+    if let Key::Character(digit) = key
+        && let [digit @ b'1'..=b'9'] = digit.as_bytes()
+    {
+        return Some(char::from(*digit));
+    }
+    Some(match physical {
+        Physical::Code(Code::Digit1) => '1',
+        Physical::Code(Code::Digit2) => '2',
+        Physical::Code(Code::Digit3) => '3',
+        Physical::Code(Code::Digit4) => '4',
+        Physical::Code(Code::Digit5) => '5',
+        Physical::Code(Code::Digit6) => '6',
+        Physical::Code(Code::Digit7) => '7',
+        Physical::Code(Code::Digit8) => '8',
+        Physical::Code(Code::Digit9) => '9',
+        _ => return None,
+    })
+}
+
+pub(super) fn tab_number(key: &Key, modifiers: Modifiers) -> Option<usize> {
+    tab_jump_key(
+        key,
+        Physical::Unidentified(iced::keyboard::key::NativeCode::Unidentified),
+        modifiers,
+        None,
+    )
+    .and_then(|digit| digit.to_digit(10))
+    .map(|digit| digit as usize)
+}
+
+pub(super) fn tab_index(number: usize, count: usize) -> Option<usize> {
+    if number == 9 {
+        count.checked_sub(1)
+    } else {
+        number.checked_sub(1).filter(|index| *index < count)
+    }
 }
 
 pub(super) fn ends_tab_cycle(key: &Key, modifiers: Modifiers) -> bool {

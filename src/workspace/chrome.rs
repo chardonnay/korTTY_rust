@@ -693,11 +693,9 @@ impl Category {
                 Item(Dashboard),
                 Item(ShowCommandTimestamps),
                 Item(ShowMenuBar),
-                Separator,
                 Item(ToggleActionToolbar),
                 Item(ToggleConnectionToolbar),
                 Item(CustomizeToolbar),
-                Separator,
                 Submenu(Branch::FileBrowser),
                 Submenu(Branch::AgentPanel),
                 Submenu(Branch::LiveJournal),
@@ -1037,6 +1035,8 @@ impl Action {
     fn label(self, category: Category) -> &'static str {
         match (self, category) {
             (QuickConnect, Category::Connections) => "Quick Connect…",
+            (ExportConnections, Category::Connections) => "Export…",
+            (Dashboard, Category::View) => "Show Dashboard",
             (ShowMenuBar, Category::Toolbar) => "Show/hide menu bar",
             _ => self.title(),
         }
@@ -3007,27 +3007,35 @@ fn menu_popup(
     rows: iced::widget::Column<'_, WorkspaceMessage>,
     colors: ChromeColors,
 ) -> Element<'_, WorkspaceMessage> {
-    container(scrollable(rows).height(Length::Shrink))
-        .padding(4)
-        .width(306)
-        .style(move |_| container::Style {
-            background: Some(colors.menu.into()),
-            text_color: Some(colors.foreground),
-            border: iced::Border {
-                color: colors.menu_hover,
-                width: 1.0,
-                radius: 3.0.into(),
-            },
-            // Tiny Skia paints shadows beyond the popup bounds used to compute damage.
-            #[cfg(not(target_os = "macos"))]
-            shadow: iced::Shadow {
-                color: Color::from_rgba8(0, 0, 0, 0.45),
-                offset: iced::Vector::new(0.0, 4.0),
-                blur_radius: 8.0,
-            },
-            ..container::Style::default()
-        })
-        .into()
+    let scrollbar = scrollable::Scrollbar::new()
+        .width(6)
+        .scroller_width(6)
+        .spacing(4);
+    container(
+        scrollable(rows)
+            .direction(scrollable::Direction::Vertical(scrollbar))
+            .height(Length::Shrink),
+    )
+    .padding(4)
+    .width(306)
+    .style(move |_| container::Style {
+        background: Some(colors.menu.into()),
+        text_color: Some(colors.foreground),
+        border: iced::Border {
+            color: colors.menu_hover,
+            width: 1.0,
+            radius: 3.0.into(),
+        },
+        // Tiny Skia paints shadows beyond the popup bounds used to compute damage.
+        #[cfg(not(target_os = "macos"))]
+        shadow: iced::Shadow {
+            color: Color::from_rgba8(0, 0, 0, 0.45),
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 8.0,
+        },
+        ..container::Style::default()
+    })
+    .into()
 }
 
 fn divider<'a>(color: Color) -> Element<'a, WorkspaceMessage> {
