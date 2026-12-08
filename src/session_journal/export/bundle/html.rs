@@ -408,6 +408,13 @@ impl Page<'_> {
         if !label.is_empty() {
             write!(html, "<span class=\"badge\">{label}</span>")?;
         }
+        if !strip(&entry.terminal_source).is_empty() {
+            write!(
+                html,
+                "<span class=\"badge\" data-search>{}</span>",
+                Escaped(&entry.terminal_source)
+            )?;
+        }
         if entry.run_as_root {
             html.write_str("<span class=\"badge\" title=\"Root shell observed\">ROOT</span>")?;
         }

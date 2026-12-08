@@ -78,6 +78,21 @@ fn journal_viewer_sorts_dates_and_keeps_their_capture_ranges() {
 }
 
 #[test]
+fn journal_viewer_displays_terminal_sources_from_shared_and_merged_journals() {
+    let fixture = Fixture::new(
+        "<entry><kind>USER_NOTE</kind><terminalSource>Terminal 2 · Build &amp; Review</terminalSource></entry>\
+         <entry><kind>USER_NOTE</kind><terminalSource>   </terminalSource></entry>",
+        "",
+    );
+    let journal = fixture.read();
+    assert_eq!(
+        journal.timeline[0].extra_details,
+        ["Terminal · Terminal 2 · Build & Review"]
+    );
+    assert!(journal.timeline[1].extra_details.is_empty());
+}
+
+#[test]
 fn journal_viewer_resolves_legacy_snapshot_orphan_and_unmarked_labels_and_colors() {
     let fixture = Fixture::new(
         "<entry><marker>ERROR</marker></entry>\

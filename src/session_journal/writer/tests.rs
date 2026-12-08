@@ -168,6 +168,13 @@ fn shared_journal_keeps_each_terminal_source_when_reopened_and_exported() {
             .unwrap()
             .send(())
             .unwrap();
+        second
+            .try_write(
+                RecordKind::SystemNote,
+                Zeroizing::new("terminal note".into()),
+                false,
+            )
+            .unwrap();
         capture
             .sink()
             .try_write(RecordKind::Note, Zeroizing::new("tab note".into()), false)
@@ -190,7 +197,15 @@ fn shared_journal_keeps_each_terminal_source_when_reopened_and_exported() {
                 (CaptureKind::Note, None, "tab note"),
             ]
         );
-        let summary = read(capture.directory()).unwrap().summary;
+        let journal = read(capture.directory()).unwrap();
+        assert!(journal.timeline.iter().any(|entry| {
+            entry.text == "terminal note"
+                && entry
+                    .extra_details
+                    .iter()
+                    .any(|detail| detail == "Terminal · Pane 2 & build")
+        }));
+        let summary = journal.summary;
         let snapshot = load_for_bundle(
             &fixture.journals(),
             capture.directory(),
@@ -199,6 +214,13 @@ fn shared_journal_keeps_each_terminal_source_when_reopened_and_exported() {
         )
         .unwrap();
         let mut html = Vec::new();
+        assert!(
+            snapshot
+                .render(&Options::default(), "assets")
+                .unwrap()
+                .text
+                .contains("**Terminal** · Pane 2 &amp; build")
+        );
         snapshot
             .write_html_bundle(
                 &Options::default(),
@@ -212,11 +234,9 @@ fn shared_journal_keeps_each_terminal_source_when_reopened_and_exported() {
                 &|| false,
             )
             .unwrap();
-        assert!(
-            String::from_utf8(html)
-                .unwrap()
-                .contains("[Pane 2 &amp; build] second history")
-        );
+        let html = String::from_utf8(html).unwrap();
+        assert!(html.contains("[Pane 2 &amp; build] second history"));
+        assert!(html.contains("data-search>Pane 2 &amp; build</span>"));
     }
 }
 

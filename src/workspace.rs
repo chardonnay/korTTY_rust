@@ -4717,6 +4717,7 @@ impl Workspace {
     fn detach_tab(&mut self, id: window::Id, tab_id: u64) -> Option<TabEntry> {
         self.dismiss_tab_context(id);
         self.dismiss_journal_context_for_window(id);
+        self.journal_scopes.discard_draft(tab_id);
         self.cancel_split_for_tab(id, tab_id);
         self.defer_interrupted_project_reconnects(id, Some(tab_id));
         self.cancel_reconnect_for_tab(id, tab_id);

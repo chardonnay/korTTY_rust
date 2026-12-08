@@ -381,6 +381,7 @@ impl Writer {
                         }
                         let mut entry = Entry::new(entry_kind, time)?;
                         entry.raw = kind == RecordKind::SystemNote;
+                        entry.terminal_source = source.clone();
                         Some(entry)
                     } else {
                         None
@@ -503,16 +504,14 @@ impl Writer {
         if automation.is_some_and(|frame| !(frame.permit)()) {
             return Ok(ScreenshotWrite::Revoked);
         }
-        let caption = automation
-            .map(AutomationScreenshot::caption)
-            .or(source)
-            .unwrap_or("");
+        let caption = automation.map_or("", AutomationScreenshot::caption);
         if self.document.entries.len() >= MAX_TIMELINE
             || self.timeline_text_bytes + caption.len() > MAX_TIMELINE_TEXT_BYTES
         {
             return Ok(ScreenshotWrite::Limit(TIMELINE_LIMIT));
         }
         let mut entry = Entry::new("SCREENSHOT", time)?;
+        entry.terminal_source = source.map(Arc::from);
         if automation.is_some() {
             entry.automation_screenshot_digest =
                 Some(super::super::automation::identity_digest(png)?);
@@ -1105,6 +1104,7 @@ struct Entry {
     time: Timestamp,
     raw: bool,
     fields: EntryFields,
+    terminal_source: Option<Arc<str>>,
     marker: Option<Assignment>,
     edited_at: Option<Timestamp>,
     screenshot: Option<String>,
@@ -1124,6 +1124,7 @@ impl Entry {
             time,
             raw: false,
             fields: EntryFields::default(),
+            terminal_source: None,
             marker: None,
             edited_at: None,
             screenshot: None,
@@ -1175,6 +1176,9 @@ impl Entry {
             element(xml, "markerSource", marker.source.xml());
         }
         element(xml, "createdAt", &self.time.to_string());
+        if let Some(source) = &self.terminal_source {
+            element(xml, "terminalSource", source);
+        }
         if let Some(digest) = self.automation_screenshot_digest.as_deref() {
             element(xml, "nativeAutomationScreenshotDigest", digest);
         }

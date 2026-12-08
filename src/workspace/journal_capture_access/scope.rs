@@ -95,6 +95,10 @@ impl Scopes {
         self.requests.remove(&tab);
     }
 
+    pub(in crate::workspace) fn discard_draft(&mut self, tab: u64) {
+        self.drafts.remove(&tab);
+    }
+
     pub(super) fn clear(&mut self) {
         self.drafts.clear();
         self.requests.clear();
@@ -413,6 +417,25 @@ impl Workspace {
         };
         let present: BTreeSet<_> = tab.grid.iter().map(|(&slot, _)| slot).collect();
         let eligible = self.eligible_scope_targets(tab);
+        let reconnecting: Vec<_> = tab
+            .grid
+            .iter()
+            .filter_map(|(&slot, &session)| {
+                let pane = self.sessions.get(&session)?;
+                (self.journal_capture_allowed_at(tab, slot)
+                    && (pane.ssh.is_some()
+                        || pane.frame.serial.is_some()
+                        || pane.saved_serial.is_some())
+                    && !eligible.contains_key(&slot))
+                .then_some((
+                    slot,
+                    ProbeTarget {
+                        session,
+                        generation: pane.stream_generation,
+                    },
+                ))
+            })
+            .collect();
         let Some(entry) = self.journal_captures.get_mut(&id) else {
             return Task::none();
         };
@@ -560,13 +583,14 @@ impl Workspace {
         if changed {
             shared.authority = Arc::new(());
         }
-        if !shared.members.values().any(|member| {
+        if !shared.members.iter().any(|(slot, member)| {
             member.binding.is_some()
                 || !member.attempted
                 || member
                     .retiring
                     .as_ref()
                     .is_some_and(|done| !done.is_closed())
+                || reconnecting.contains(&(*slot, member.target))
         }) && (!shared.all || present.len() == shared.members.len())
         {
             self.stop_journal(id);
