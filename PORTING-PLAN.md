@@ -32,11 +32,12 @@ release candidate packages. Signing is a separate public-release gate.
 
 At `615d696`, the Apple Silicon archive, Fedora ARM64 archive under
 X11, and Windows ARM64 ZIP passed managed Vault creation, wrong-password
-rejection, correct retry, and Escape during locked startup. Apple
-Silicon, Fedora X11, Fedora native Wayland and Windows ARM64 recorded
-distinct animation frames over more than 20 seconds. Fedora Wayland still
-needs its own interactive login and cancel sequence. The paired Java and
-Rust visual comparisons remain on the checklist below.
+rejection, correct retry, and Escape during locked startup. The same
+Fedora archive reopened the disposable Vault on native Wayland and
+passed password rejection, retry, and Escape there. Apple Silicon,
+Fedora X11, Fedora native Wayland and Windows ARM64 recorded distinct
+animation frames over more than 20 seconds. The paired Java and Rust
+visual comparisons remain on the checklist below.
 [Fixed ARM64 startup verification](PORTING-PARITY.md#december-8-fixed-arm64-startup-vault-verification)
 
 - Check that the animation from `kortty_logo_ai_pingpong.mp4` starts
@@ -99,9 +100,10 @@ links its native workspace and SSH checks, checksum-verified archives,
 Windows MSI installation and upgrade, and Fedora RPM transactions in
 a rootless container on the Fedora guest. The current Apple Silicon
 comparison used the approved 5,120 × 2,160 display, and the Fedora
-comparison used a private X11 display. The Windows comparison remains
-open after the x64 Java reference repeatedly failed to paint in the
-measured foreground client.
+comparison used a private X11 display. A Windows preflight verified that
+the x64 Java reference and ARM64 Rust candidate both painted the terminal
+marker in a matched foreground client. The full paired measurements
+remain open.
 [Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows comparison attempts](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
 
 The same fixed binaries reopened a nested local workspace with the
@@ -153,11 +155,12 @@ the applicable rows. Exercise migration with a fresh v2.27.0 fixture and an
 existing Rust profile. Follow the [release gates](#native-acceptance-and-release-gates)
 for the candidate and keep receipts in the [parity record](PORTING-PARITY.md).
 
-The fixed candidate's Control API still classifies Telnet panes as
-`LOCAL_SHELL`. Give Telnet its own protocol identifier in pane and tab
-results and verify that `pane list --local-shell-only` excludes it. The
-same check should cover a disconnected pane restored from its layout.
-[Control API protocol selection](src/workspace/control_access.rs) · [Telnet pane creation and restore](src/workspace/telnet.rs)
+At `560a552` the Control API reports `TELNET` for connected and restored
+Telnet panes and their tabs. The local-shell filter excludes those panes.
+The Apple Silicon standalone archive verified the live case through Quick
+Connect and its bundled CLI. The focused native tests also check a
+disconnected Telnet pane restored from its layout.
+[Control API protocol selection](src/workspace/control_access.rs) · [Telnet pane creation and restore](src/workspace/telnet.rs) · [Telnet Control API verification](PORTING-PARITY.md#december-8-telnet-control-api-verification)
 
 ## Verification history and full-port backlog
 

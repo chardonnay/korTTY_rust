@@ -98,6 +98,31 @@ its desktop task and removed its private scratch directory.
 [Windows peer receipt](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-peer.log) ·
 [Windows desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck.log)
 
+## December 8 Telnet Control API verification
+
+The `560a552` correction uses `TELNET` for connected and restored panes
+and reports the Telnet host in its tab. The local-shell filter returns
+the actual local shell and excludes both Telnet states. Apple Silicon
+passed all six focused Telnet cases and all six tests in the Control API
+workspace module. The filters share the new Telnet regression.
+[Apple Silicon Telnet cases](target/verification/porting-v2270-telnet-control/macos-focused.log) ·
+[Apple Silicon Control API cases](target/verification/porting-v2270-telnet-control/macos-control-regressions.log)
+
+Fedora ARM64 passed the same six focused Telnet cases from a private
+source copy of `560a552` and removed the development artifacts.
+[Fedora ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/fedora.log)
+
+The new Apple Silicon standalone archive was checksum-verified and its
+three executables matched the native release build. Opening a loopback
+Telnet connection in Quick Connect displayed the login prompt and peer
+reply. The bundled CLI returned `TELNET` with the host for the tab, and
+the local-shell query returned only `LOCAL_SHELL`. The first manual test
+recorded the API result before the disposable peer's login deadline. A
+repeat allowed more time for input and verified the peer reply as well.
+[Apple Silicon archive verification](target/verification/porting-v2270-telnet-control/macos-package.log) ·
+[Packaged Control API receipt](target/verification/porting-v2270-telnet-control/macos-package-control.json) ·
+[Release cleanup](target/verification/porting-v2270-telnet-control/macos-release-cleanup.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `615d696` passed 5,687
@@ -277,6 +302,16 @@ idle-memory or input-latency series was recorded for this revision.
 [Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
 [Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
 
+A later smoke check captured both workspace windows with PrintWindow.
+During session restore, Java changed its client size after the first
+resize. Keeping both foreground clients at 1,250 × 800 physical pixels
+allowed the runner to see the initial color marker and four subsequent
+terminal input markers from each application. This preflight ran while
+the Windows native tests were building. The full paired measurements
+remain open.
+[PrintWindow startup captures and log](target/verification/porting-v2270-windows-java/printwindow-preflight.log) ·
+[Matched terminal marker run](target/verification/porting-v2270-windows-java/printwindow-geometry.log)
+
 ## December 8 fixed ARM64 desktop SFTP
 
 The verified `615d696` Apple Silicon and Fedora ARM64 archives opened
@@ -414,10 +449,18 @@ stayed visible while the private PipeWire stream recorded four distinct
 frames spanning 23.863 seconds. The managed policy held back the
 workspace endpoint throughout. The capture initially failed to negotiate
 with GStreamer. Explicit BGRx captures established the timed sequence.
-The runner stopped its owned app and private desktop processes. Enter,
-password retry and Escape have separate X11 coverage above.
+The runner stopped its owned app and private desktop processes.
 [Fedora native Wayland login frame](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland/wayland-018.png) ·
 [Fedora Wayland frame hashes and cleanup](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland.log)
+
+A separate private Wayland run also sent keyboard events through the
+fixture's Mutter session. Enter submitted the wrong password and kept
+the workspace gated. The correct retry published its endpoint and the
+packaged CLI authenticated. Escape exited a fresh locked launch before
+the endpoint was published. The first Escape input was too early in
+window startup. The repeat waited for the window and succeeded.
+[Fedora Wayland wrong password](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland/wayland-wrong.png) ·
+[Fedora Wayland login, Escape and cleanup](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland-keyboard.log)
 
 The checksum-verified Windows ARM64 ZIP used an interactive limited
 token and a private managed profile. Creating the Vault opened the
