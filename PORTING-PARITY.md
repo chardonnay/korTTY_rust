@@ -114,6 +114,16 @@ marker frame. The receipt also records frame delivery time.
 [Measurement fixture](target/verification/porting-v2270-macos-5120x2160/fixture/startup.swift) ·
 [Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.27.0)
 
+The repeat used Rust `615d696` from the checked standalone archive.
+Both apps reached the same 1,000 × 672 startup window and the same
+5,120 × 2,045 capture surface when maximized. Across six launch pairs,
+median startup was 897.4 ms for Rust and 3,491.3 ms for Java. The median
+idle footprint was 36.2 MiB for Rust and 287.6 MiB for Java. The 120
+keypresses per app gave a p95 of 249.0 ms for Rust and 296.2 ms for Java.
+[Candidate summary](target/verification/porting-v2270-macos-5120x2160/candidate-summary.json) ·
+[Startup samples](target/verification/porting-v2270-macos-5120x2160/candidate-startup.json) ·
+[Terminal samples](target/verification/porting-v2270-macos-5120x2160/candidate-latency.json)
+
 ## December 8 live Agent sudo PTY on Apple Silicon
 
 The direct SSH case passed against a disposable loopback OpenSSH peer.
