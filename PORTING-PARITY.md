@@ -48,6 +48,15 @@ its reply. The app and peer ran in a private scratch directory.
 [Terminal reply](target/verification/porting-v2270-telnet-desktop/terminal-marker.png) ·
 [Peer record](target/verification/porting-v2270-telnet-desktop/peer.log)
 
+The Apple Silicon standalone archive at `615d696` repeated the
+desktop workflow after checksum and native Mach-O verification. Quick
+Connect offered port 23 and the plaintext notice. The disposable peer
+received the username and its reply was visible in the terminal.
+[Fixed-revision Quick Connect](target/verification/porting-v2270-telnet-desktop/macos-frozen-quick-connect.png) ·
+[Fixed-revision terminal reply](target/verification/porting-v2270-telnet-desktop/macos-frozen-terminal.png) ·
+[Fixed-revision peer record](target/verification/porting-v2270-telnet-desktop/macos-frozen-peer.log) ·
+[Archive desktop log](target/verification/porting-v2270-telnet-desktop/macos-frozen-desktop.log)
+
 The checksum-verified Fedora ARM64 tarball at `615d696` passed
 the same Quick Connect workflow on a private X11 desktop. The form
 showed TCP port 23 and the plaintext warning. The peer received the
