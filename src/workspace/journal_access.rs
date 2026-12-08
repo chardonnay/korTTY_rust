@@ -2346,17 +2346,15 @@ impl Viewer {
                 .port
                 .map_or_else(String::new, |port| format!(":{port}")),
         );
+        let connection = label(&summary.connection_name, 80);
+        let started = timestamp(summary.started_at);
+        let source_details = if endpoint.is_empty() {
+            format!("{connection} · {started}")
+        } else {
+            format!("{connection} · {endpoint} · {started}")
+        };
         let mut body = column![
-            page_text(
-                content,
-                format!(
-                    "{} · {} · {}",
-                    label(&summary.connection_name, 80),
-                    endpoint,
-                    timestamp(summary.started_at)
-                ),
-                13.0
-            ),
+            page_text(content, source_details, 13.0),
             page_text(
                 content,
                 format!(
@@ -2490,13 +2488,15 @@ impl Viewer {
                         .size(content.size(13.0))
                         .into()
                 };
-                body = if compact {
-                    body.push(detail)
-                } else {
-                    body.push(journal_scrollable(detail).height(Length::Fixed(
-                        content.size(96.0).min(viewport.height * 0.33),
-                    )))
-                };
+                let detail = container(detail).width(Length::Fill);
+                body =
+                    if compact {
+                        body.push(detail)
+                    } else {
+                        body.push(journal_scrollable(detail).width(Length::Fill).height(
+                            Length::Fixed(content.size(96.0).min(viewport.height * 0.33)),
+                        ))
+                    };
             }
             if self.selected_range().is_some() {
                 let title = entry.log_part.map_or_else(
