@@ -1097,6 +1097,15 @@ impl Store {
             .filter(move |entry| self.is_in_group(entry.id, group))
     }
 
+    pub(crate) fn telnet_in_group<'a>(
+        &'a self,
+        group: &'a str,
+    ) -> impl Iterator<Item = &'a TelnetProfile> {
+        self.telnet_profiles()
+            .iter()
+            .filter(move |entry| self.is_in_group(entry.id, group))
+    }
+
     pub(crate) fn serial_in_group<'a>(
         &'a self,
         group: &'a str,

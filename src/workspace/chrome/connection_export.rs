@@ -761,7 +761,10 @@ impl Dialog {
                 }
             }
             Event::Folder(folder, selected) if self.manager.is_none() => {
-                let members = self.store.direct_group_ids(&folder);
+                let members = self
+                    .store
+                    .direct_group_ids(&folder)
+                    .filter(|id| self.store.local(*id).is_none());
                 for id in members {
                     if selected {
                         self.selected.insert(id);

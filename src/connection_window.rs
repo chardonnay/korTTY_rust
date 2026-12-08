@@ -1000,6 +1000,7 @@ impl ConnectionWindow {
                     .in_group(path)
                     .map(|entry| entry.id)
                     .chain(self.store.serial_in_group(path).map(|entry| entry.id))
+                    .chain(self.store.telnet_in_group(path).map(|entry| entry.id))
                     .collect()
             })
             .unwrap_or_default()
@@ -1009,6 +1010,7 @@ impl ConnectionWindow {
         self.store.in_group(path).count()
             + self.store.serial_in_group(path).count()
             + self.store.local_in_group(path).count()
+            + self.store.telnet_in_group(path).count()
     }
 
     fn visible_connections(&self) -> Vec<&Connection> {
