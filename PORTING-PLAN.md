@@ -33,9 +33,9 @@ release candidate packages. Signing is a separate public-release gate.
 At `615d696`, the Apple Silicon archive, Fedora ARM64 archive under
 X11, and Windows ARM64 ZIP passed managed Vault creation, wrong-password
 rejection, correct retry, and Escape during locked startup. Apple
-Silicon and Fedora X11 recorded distinct animation frames over more than
-20 seconds. Fedora Wayland and the Windows visual comparison still need
-candidate evidence.
+Silicon, Fedora X11 and Windows ARM64 recorded distinct animation frames
+over more than 20 seconds. Fedora Wayland still needs candidate evidence.
+The paired Java and Rust visual comparisons remain on the checklist below.
 [Fixed ARM64 startup verification](PORTING-PARITY.md#december-8-fixed-arm64-startup-vault-verification)
 
 - Check that the animation from `kortty_logo_ai_pingpong.mp4` starts

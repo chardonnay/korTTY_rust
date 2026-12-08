@@ -416,9 +416,23 @@ workspace endpoint unpublished, and authenticated the CLI after the
 correct retry. A native window-close request ended that workspace. A
 separate locked launch exited successfully on Escape before publishing
 its endpoint. The locked client measured 1,350 × 700 physical pixels at
-125 percent scaling. The visual Windows animation comparison remains open.
+125 percent scaling.
 [Windows Vault creation](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault-creation.log) ·
 [Windows login, cancel and cleanup](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault.log)
+
+A later check on the same Windows ARM64 ZIP captured Vault creation, the
+inline error for an incorrect password, and the workspace after a correct
+retry. A separate locked launch produced four distinct frames over
+23.108 seconds at the same client size and scaling. Escape stopped it
+before it published the workspace endpoint. The first visual run had to
+restart after the window count changed during the transition out of
+creation. The retry reused the private Vault and waited for one workspace
+window before closing it. The side-by-side Java comparison stays open.
+[Windows Vault creation capture](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-create.png) ·
+[Windows wrong-password capture](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-wrong.png) ·
+[Windows unlocked workspace](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-unlocked.png) ·
+[Windows timed frames and hashes](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-timed.json) ·
+[Windows visual test and cleanup](target/verification/porting-v2270-telnet-desktop/windows-vault-visual.log)
 
 ## December 8 live Agent sudo PTY on Apple Silicon
 
