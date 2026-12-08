@@ -287,6 +287,7 @@ pub enum Action {
     NewSnippetManagerWindow,
     SessionJournals,
     ToggleSessionJournal,
+    JournalCaptureScope,
     SessionJournalScreenshot,
     TerminalEffectsManager,
     EffectNone,
@@ -465,6 +466,7 @@ impl Branch {
                 Item(AgentPanelRight),
                 Separator,
                 Item(AgentPanelDesign),
+                Item(AgentDesign),
                 Item(AgentSpotlight),
                 Item(ToggleAgentStatus),
                 Item(ToggleAgentHistory),
@@ -677,6 +679,7 @@ impl Category {
                 Separator,
                 Item(SessionJournals),
                 Item(ToggleSessionJournal),
+                Item(JournalCaptureScope),
                 Item(SessionJournalScreenshot),
                 Separator,
                 Item(SessionProcesses),
@@ -752,7 +755,7 @@ impl Category {
                 Item(AgentSwarm),
             ],
             Self::Teamwork => &[Item(TeamworkSettings)],
-            Self::Plugins => &[Item(TerminalEffectsManager), Item(AgentDesign)],
+            Self::Plugins => &[Item(TerminalEffectsManager)],
         }
     }
 
@@ -936,7 +939,7 @@ impl Action {
             TerminalAgentAsk => "Ask Terminal Agent…",
             TerminalAgentPlan => "AI Planning…",
             AgentSwarm => "AI Swarm…",
-            AgentDesign => "AI Agent Design…",
+            AgentDesign => "Design…",
             AgentPanelDesign => "Design Default",
             AgentPanelBottom => "Dock Bottom",
             AgentPanelLeft => "Dock Left",
@@ -950,6 +953,7 @@ impl Action {
             AsciiArt => "ASCII Art…",
             SessionJournals => "Session Journals…",
             ToggleSessionJournal => "Start/Stop Session Journal",
+            JournalCaptureScope => "Choose Journal Panes…",
             SessionJournalScreenshot => "Add Journal Screenshot",
             TerminalEffectsManager => "Terminal Effects…",
             HighlightToggle => "Highlighting On",
@@ -1679,6 +1683,12 @@ impl Workspace {
                 self.windows.contains_key(&id) && self.sleep_prevention_available()
             }
             UnlockVault => self.windows.contains_key(&id) && self.vault_unlock_available(),
+            AgentDesign => {
+                self.windows.contains_key(&id)
+                    && self.clipboard.policy.problem.is_none()
+                    && self.clipboard.policy.plugins_allowed
+            }
+
             CustomizeToolbar | ToggleActionToolbar | ToggleConnectionToolbar => {
                 self.windows.contains_key(&id) && self.chrome.toolbar.can_edit(id)
             }
@@ -1702,6 +1712,7 @@ impl Workspace {
             | NextBlockedCodingAgent
             | HideTerminalScrollbarsFullscreen => self.windows.contains_key(&id),
             ToggleSessionJournal => self.journal_toggle_enabled(id),
+            JournalCaptureScope => self.journal_scope_enabled(id),
             ToggleAgentStatus => self.agent_status_available(id),
             ToggleAgentHistory => self.agent_history_available(id),
             AgentSpotlight => self.agent_spotlight_available(id),
@@ -1906,10 +1917,7 @@ impl Workspace {
                 id,
                 settings_window::Section::Appearance,
             )),
-            AgentDesign => W::Settings(settings_window::Message::OpenAt(
-                id,
-                settings_window::Section::AgentDesign,
-            )),
+            AgentDesign => W::AiManager(super::ai_access::Message::OpenDesign(id)),
             LoggingSettings => W::Settings(settings_window::Message::OpenAt(
                 id,
                 settings_window::Section::Logging,
@@ -1927,6 +1935,9 @@ impl Workspace {
             ToggleSessionJournal if self.journal_toggle_enabled(id) => {
                 W::JournalCapture(super::journal_capture_access::Message::Toggle(id, tab?.id))
             }
+            JournalCaptureScope if self.journal_scope_enabled(id) => W::JournalCapture(
+                super::journal_capture_access::Message::ChooseScope(id, tab?.id),
+            ),
             SessionJournalScreenshot if self.journal_screenshot_enabled(id) => W::JournalCapture(
                 super::journal_capture_access::Message::Screenshot(id, tab?.id),
             ),
@@ -2873,6 +2884,7 @@ fn native_can_open_window(action: Action) -> bool {
                 | RemoteSidebarRight
                 | RemoteSidebarToggle
                 | ToggleSessionJournal
+                | JournalCaptureScope
                 | SessionJournalScreenshot
                 | JournalDockLeft
                 | JournalDockRight

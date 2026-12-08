@@ -66,6 +66,7 @@ pub enum Protocol {
     Ssh,
     Local,
     Serial,
+    Telnet,
     Sftp,
     Tn3270,
     Tn5250,
@@ -77,6 +78,7 @@ impl fmt::Display for Protocol {
             Self::Ssh => "SSH over TCP/IP",
             Self::Local => "Local Shell",
             Self::Serial => "Serial",
+            Self::Telnet => "Telnet (plaintext)",
             Self::Sftp => "SFTP",
             Self::Tn3270 => "TN3270E",
             Self::Tn5250 => "TN5250E",
@@ -101,6 +103,8 @@ impl Protocol {
 #[derive(Clone, Debug)]
 pub enum Message {
     Navigate(bool),
+    TelnetHost(String),
+    TelnetPort(String),
     FocusWidget(iced::widget::Id),
     Loaded(Result<Store, String>),
     Saved(Result<(Store, u64), String>),
@@ -185,6 +189,7 @@ pub(super) struct Dialog {
     saved_search_selection: Option<usize>,
     selected_ssh: Option<(u64, bool)>,
     selected_serial: Option<u64>,
+    selected_telnet: Option<u64>,
     selected_local: Option<u64>,
     group_tab: bool,
     group: Option<String>,
@@ -210,6 +215,8 @@ pub(super) struct Dialog {
     ai_skill_focus: Option<u64>,
     minimum_isolation: IsolationLevel,
     default_isolation: IsolationLevel,
+    telnet: crate::connection_store::telnet::Draft,
+    telnet_emulation: TerminalProfile,
     local_shell: LocalShell,
     local_emulation: TerminalProfile,
     local: local::Draft,
@@ -251,6 +258,7 @@ impl Dialog {
             saved_search_selection: None,
             selected_ssh: None,
             selected_serial: None,
+            selected_telnet: None,
             selected_local: None,
             group_tab: false,
             group: None,
@@ -276,6 +284,8 @@ impl Dialog {
             ai_skill_focus: None,
             minimum_isolation,
             default_isolation: IsolationLevel::None,
+            telnet: crate::connection_store::telnet::Draft::new(),
+            telnet_emulation: profile,
             local_shell: LocalShell::default(),
             local_emulation: profile,
             local: local::Draft::default(),
@@ -318,6 +328,13 @@ impl Dialog {
             );
             self.selected_serial = Some(id);
             self.protocol = Protocol::Serial;
+        } else if let Some(saved) = store.telnet(id)
+            && let Some(profile) = saved.profile()
+        {
+            self.selected_telnet = Some(id);
+            self.telnet = crate::connection_store::telnet::Draft::from_profile(saved);
+            self.telnet_emulation = profile;
+            self.protocol = Protocol::Telnet;
         } else if let Some(saved) = store.local(id)
             && let Some(profile) = saved.profile()
         {
@@ -412,6 +429,7 @@ impl Dialog {
         match self.protocol {
             Protocol::Ssh | Protocol::Sftp => self.selected_ssh.map(|(id, _)| id),
             Protocol::Serial => self.selected_serial,
+            Protocol::Telnet => self.selected_telnet,
             Protocol::Local => self.selected_local,
             _ => None,
         }
@@ -452,6 +470,7 @@ impl Dialog {
                 .local_profile()
                 .is_some_and(|profile| profile.validate().is_ok()),
             Protocol::Serial => self.serial.validated().is_ok(),
+            Protocol::Telnet => self.telnet.endpoint().is_ok(),
             Protocol::Tn3270 | Protocol::Tn5250 => self.ibm.connection().is_some(),
         }
     }
@@ -689,6 +708,9 @@ impl Workspace {
         if self.serial_profiles_allowed() {
             protocols.push(Protocol::Serial);
         }
+        if self.telnet_profiles_allowed() {
+            protocols.push(Protocol::Telnet);
+        }
         if !split {
             protocols.push(Protocol::Sftp);
             if !self.isolation_required() {
@@ -785,6 +807,8 @@ impl Workspace {
                     dialog.selected_ssh = Some((id, connection.incognito));
                 } else if store.serial(id).is_some() {
                     dialog.selected_serial = Some(id);
+                } else if store.telnet(id).is_some() {
+                    dialog.selected_telnet = Some(id);
                 } else if store.local(id).is_some() {
                     dialog.selected_local = Some(id);
                 }
@@ -836,6 +860,7 @@ impl Workspace {
                     store.get(connection).is_some()
                         || store.serial(connection).is_some()
                         || store.local(connection).is_some()
+                        || store.telnet(connection).is_some()
                 }) {
                     let close = self.close_quick_connect(id).unwrap_or_else(Task::none);
                     return Task::batch([close, self.open_recent_connection(owner, connection)]);
@@ -866,8 +891,13 @@ impl Workspace {
             Message::Protocol(protocol) if allowed.contains(&protocol) => {
                 let changed = protocol != dialog.protocol;
                 if protocol != dialog.protocol
-                    && (matches!(protocol, Protocol::Serial | Protocol::Local)
-                        || matches!(dialog.protocol, Protocol::Serial | Protocol::Local))
+                    && (matches!(
+                        protocol,
+                        Protocol::Serial | Protocol::Local | Protocol::Telnet
+                    ) || matches!(
+                        dialog.protocol,
+                        Protocol::Serial | Protocol::Local | Protocol::Telnet
+                    ))
                 {
                     dialog.save = false;
                     dialog.name.clear();
@@ -891,6 +921,20 @@ impl Workspace {
                         .refresh()
                         .map(move |message| wrap(id, Message::Serial(message)));
                 }
+            }
+            Message::TelnetHost(host)
+                if dialog.protocol == Protocol::Telnet && host.len() <= 255 =>
+            {
+                dialog.telnet.host = host;
+                dialog.selected_telnet = None;
+            }
+            Message::TelnetPort(port) if dialog.protocol == Protocol::Telnet && port.len() <= 5 => {
+                dialog.telnet.port = port;
+                dialog.selected_telnet = None;
+            }
+            Message::Profile(profile) if dialog.protocol == Protocol::Telnet => {
+                dialog.telnet_emulation = profile;
+                dialog.selected_telnet = None;
             }
             Message::Profile(profile) if dialog.protocol == Protocol::Local => {
                 dialog.local_emulation = profile;
@@ -1211,7 +1255,9 @@ impl Workspace {
                 dialog.ibm.plaintext = false;
             }
             Message::IbmPlaintext(allow) => dialog.ibm.plaintext = allow,
-            Message::SaveConnection(save) if !dialog.ssh.temporary_key_selected() => {
+            Message::SaveConnection(save)
+                if dialog.protocol == Protocol::Telnet || !dialog.ssh.temporary_key_selected() =>
+            {
                 dialog.save = save;
             }
             Message::ConnectionName(name) if name.len() <= 160 => dialog.name = name,
@@ -1281,17 +1327,22 @@ impl Workspace {
             self.quick_connect = None;
             return self.close_placed_dialog(id);
         }
+        if !dialog.group_tab && dialog.protocol == Protocol::Telnet {
+            let (host, port) = dialog.telnet.endpoint().expect("validated Telnet endpoint");
+            if let Some(reason) = self.telnet_block_reason(&host, port) {
+                self.quick_connect
+                    .as_mut()
+                    .expect("open Quick Connect")
+                    .status = Some(reason);
+                return Task::none();
+            }
+        }
         let incognito = match dialog.protocol {
             Protocol::Ssh => dialog.selected_ssh_incognito(),
-            Protocol::Local | Protocol::Serial => {
-                let id = if dialog.protocol == Protocol::Local {
-                    dialog.selected_local
-                } else {
-                    dialog.selected_serial
-                };
-                id.and_then(|id| dialog.store.as_ref()?.editor_settings(id))
-                    .is_some_and(|settings| settings.incognito)
-            }
+            Protocol::Local | Protocol::Serial | Protocol::Telnet => dialog
+                .selected_profile_id()
+                .and_then(|id| dialog.store.as_ref()?.editor_settings(id))
+                .is_some_and(|settings| settings.incognito),
             _ => false,
         };
         let incognito = if let Some(target) = dialog.split {
@@ -1423,6 +1474,48 @@ impl Workspace {
                         let id = store.save_protocol(
                             None,
                             crate::connection_store::protocol::Profile::Serial(Box::new(draft)),
+                            Vec::new(),
+                            None,
+                            Some(common),
+                        )?;
+                        Ok((store, id))
+                    })
+                    .map_err(|error| format!("Could not save the connection ({error})"));
+                wrap(id, Message::Saved(result))
+            });
+        }
+        if dialog.protocol == Protocol::Telnet && dialog.save {
+            if incognito {
+                dialog.status = Some("A private terminal cannot save a Telnet profile.".into());
+                return Task::none();
+            }
+            let draft = match dialog
+                .telnet
+                .profile(0, &dialog.name, dialog.telnet_emulation)
+            {
+                Ok(profile) => profile,
+                Err(error) => {
+                    dialog.status = Some(error.to_string());
+                    return Task::none();
+                }
+            };
+            let mut common = crate::connection_store::protocol::EditorSettings {
+                terminal_effect: selected_effect,
+                ..Default::default()
+            };
+            style.write_terminal(&mut common.terminal);
+            if ai_enabled {
+                dialog.ai.write_terminal(&mut common.terminal);
+            }
+            dialog.saving = true;
+            dialog.status = None;
+            return Task::future(async move {
+                let result = profile::connections_path()
+                    .and_then(Store::open)
+                    .and_then(|mut store| {
+                        let id = store.save_protocol(
+                            None,
+                            crate::connection_store::protocol::Profile::Telnet(Box::new(draft)),
                             Vec::new(),
                             None,
                             Some(common),
@@ -1627,6 +1720,33 @@ impl Workspace {
                     launch_style,
                 )
             }
+            Protocol::Telnet => {
+                let saved = dialog
+                    .selected_telnet
+                    .and_then(|id| dialog.store.as_ref().and_then(|store| store.telnet(id)));
+                let telnet = saved.cloned().unwrap_or_else(|| {
+                    dialog
+                        .telnet
+                        .profile(0, "", dialog.telnet_emulation)
+                        .expect("validated Telnet endpoint")
+                });
+                let runtime = saved.zip(dialog.store.as_ref()).map(|(profile, store)| {
+                    super::profile_tools::RuntimePreferences::telnet(profile, store)
+                });
+                self.open_telnet(
+                    owner,
+                    telnet,
+                    super::telnet::Options {
+                        runtime,
+                        split: dialog.split,
+                        font,
+                        incognito,
+                        appearance: launch_style,
+                        effect: effect_override,
+                        ai,
+                    },
+                )
+            }
             Protocol::Tn3270 | Protocol::Tn5250 => {
                 if let Some(window) = self.windows.get_mut(&owner) {
                     window.pending_ibm = Some(PendingIbm { font, ..dialog.ibm });
@@ -1639,6 +1759,11 @@ impl Workspace {
 
     pub(super) fn open_recent_connection(&mut self, owner: window::Id, id: u64) -> Task<Desktop> {
         let store = profile::connections_path().and_then(Store::open).ok();
+        if let Some(store) = &store
+            && let Some(profile) = store.telnet(id)
+        {
+            return self.open_saved_telnet(owner, store.path(), profile, false);
+        }
         if let Some(serial) = store.as_ref().and_then(|store| store.serial(id)).cloned() {
             return self.open_saved_serial(owner, serial);
         }
@@ -1690,6 +1815,14 @@ impl Workspace {
             }
         }
         let mut launches = vec![self.advance_quick_group(owner, members)];
+        for profile in store
+            .telnet_profiles()
+            .iter()
+            .filter(|profile| store.group_of(profile.id) == Some(group))
+        {
+            launches.push(self.open_saved_telnet(owner, store.path(), profile, false));
+        }
+
         for profile in store
             .local_profiles()
             .iter()
@@ -1806,6 +1939,133 @@ fn wrap(id: window::Id, message: Message) -> Desktop {
 mod tests {
     use super::*;
     use crate::ssh_dialog::{LoginMessage, Password};
+
+    #[test]
+    fn quick_connect_telnet_opens_the_terminal_and_applies_policy_before_dialing() {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            thread,
+            time::{Duration, Instant},
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Telnet));
+        let _ = workspace.update_quick_connect(id, Message::TelnetHost("invalid host".into()));
+        let _ = workspace.update_quick_connect(id, Message::TelnetPort("65536".into()));
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(dialog.protocol, Protocol::Telnet);
+        assert!(dialog.telnet.endpoint().is_err());
+
+        let _ = workspace.update_quick_connect(id, Message::TelnetPort("23".into()));
+        let _ = workspace.update_quick_connect(id, Message::TelnetHost("127.0.0.1".into()));
+        assert_eq!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .telnet
+                .endpoint()
+                .unwrap(),
+            ("127.0.0.1".into(), 23)
+        );
+        let _ = workspace.update_quick_connect(id, Message::TelnetPort(address.port().to_string()));
+        workspace.clipboard.policy.telnet_allowed = false;
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        assert!(workspace.quick_connect.as_ref().unwrap().status.is_some());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(
+            workspace
+                .sessions
+                .values()
+                .all(|pane| pane.telnet.is_none())
+        );
+
+        workspace.clipboard.policy = crate::clipboard_policy::parse(
+            "[meta]\nschema-version = 1\n[[rule]]\n[rule.servers]\nmode = 'deny'\nhosts = ['127.0.0.1']",
+        ).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        assert!(workspace.quick_connect.as_ref().unwrap().status.is_some());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        workspace.clipboard.policy = Default::default();
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut peer = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("Telnet did not connect: {error}"),
+            }
+        };
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut negotiation = [0; 12];
+        peer.read_exact(&mut negotiation).unwrap();
+        assert_eq!(
+            &negotiation,
+            b"\xff\xfd\x01\xff\xfd\x03\xff\xfb\x03\xff\xfb\x1f"
+        );
+        peer.write_all(b"Login: ").unwrap();
+        let pane = workspace
+            .sessions
+            .values()
+            .find(|pane| pane.telnet.is_some())
+            .unwrap();
+        assert_eq!(
+            pane.telnet.as_ref().unwrap().terminal_label(),
+            format!("Telnet (plaintext) {address}")
+        );
+        assert!(pane.ssh.is_none());
+        assert!(pane.session.sftp_opener().is_none());
+        assert!(pane.session.exec_opener().is_none());
+        pane.session
+            .send_user_input(b"operator\r".to_vec(), true)
+            .unwrap();
+        let mut login = [0; 10];
+        peer.read_exact(&mut login).unwrap();
+        assert_eq!(&login, b"operator\r\n");
+        let layout = workspace.capture_layout_with_panes(None, |_| {}).unwrap();
+        let serialized = serde_json::to_vec(&layout).unwrap();
+        let recovered = serde_json::from_slice(&serialized).unwrap();
+        let mut restored = Workspace::default();
+        let _ = restored.restore_layout(recovered).unwrap();
+        let pane = restored
+            .sessions
+            .values()
+            .find(|pane| pane.telnet.is_some())
+            .unwrap();
+        assert_eq!(
+            pane.telnet.as_ref().unwrap().terminal_label(),
+            format!("Telnet (plaintext) {address}")
+        );
+        assert_eq!(
+            pane.session.frame().status,
+            crate::session::Status::Disconnected
+        );
+        assert!(pane.session.sftp_opener().is_none());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
 
     #[test]
     fn quick_connect_applies_the_default_to_new_ssh_and_sftp_logins() {

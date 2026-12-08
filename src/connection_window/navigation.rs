@@ -186,6 +186,7 @@ impl ConnectionWindow {
             .map(|row| match row {
                 VisualRow::Connection(_, indent)
                 | VisualRow::Serial(_, indent)
+                | VisualRow::Telnet(_, indent)
                 | VisualRow::Local(_, indent)
                 | VisualRow::Shared(_, indent)
                 | VisualRow::Group { indent, .. }

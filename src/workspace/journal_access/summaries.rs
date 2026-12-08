@@ -1260,6 +1260,11 @@ impl Workspace {
         Task::none()
     }
 
+    pub(super) fn merge_overview_profile(&self) -> Option<Profile> {
+        let profile = self.journal_summary_profile(None, false)?;
+        (!profile.is_remote() && !profile.is_cli()).then_some(profile)
+    }
+
     fn journal_summary_profile(
         &self,
         choice: Option<&ProfileChoice>,

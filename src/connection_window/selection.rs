@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use iced::keyboard::Modifiers;
 
 use crate::connection_store::teamwork;
-use crate::connection_store::{Connection, LocalProfile, RECENT_LIMIT, Search, SerialProfile};
+use crate::connection_store::{
+    Connection, LocalProfile, RECENT_LIMIT, Search, SerialProfile, TelnetProfile,
+};
 
 use super::{ConnectionWindow, Scope};
 
@@ -12,6 +14,7 @@ pub enum RowKey {
     Connection(u64),
     Shared(teamwork::Identity),
     Serial(u64),
+    Telnet(u64),
     Local(u64),
     Group(String),
     SharedGroup(String),
@@ -86,6 +89,15 @@ impl Selection {
         None
     }
 
+    pub(super) fn single_telnet(&self) -> Option<u64> {
+        if self.rows.len() == 1
+            && let Some(RowKey::Telnet(id)) = self.rows.first()
+        {
+            return Some(*id);
+        }
+        None
+    }
+
     pub(super) fn single_local(&self) -> Option<u64> {
         if self.rows.len() == 1
             && let Some(RowKey::Local(id)) = self.rows.first()
@@ -118,6 +130,7 @@ pub(super) enum VisualRow<'a> {
     Connection(&'a Connection, usize),
     Shared(&'a teamwork::Entry, usize),
     Serial(&'a SerialProfile, usize),
+    Telnet(&'a TelnetProfile, usize),
     Local(&'a LocalProfile, usize),
     Group {
         path: &'a str,
@@ -139,6 +152,7 @@ impl VisualRow<'_> {
             Self::Connection(connection, _) => RowKey::Connection(connection.id),
             Self::Shared(entry, _) => RowKey::Shared(entry.identity.clone()),
             Self::Serial(profile, _) => RowKey::Serial(profile.id),
+            Self::Telnet(profile, _) => RowKey::Telnet(profile.id),
             Self::Local(profile, _) => RowKey::Local(profile.id),
             Self::Group { path, .. } => RowKey::Group((*path).to_owned()),
             Self::SharedGroup { path, .. } => RowKey::SharedGroup(path.to_lowercase()),
@@ -158,6 +172,7 @@ impl ConnectionWindow {
             let id = match entry {
                 VisualRow::Connection(profile, _) => profile.id,
                 VisualRow::Serial(profile, _) => profile.id,
+                VisualRow::Telnet(profile, _) => profile.id,
                 VisualRow::Local(profile, _) => profile.id,
                 _ => unreachable!("the folder tree contains local profiles"),
             };
@@ -201,6 +216,8 @@ impl ConnectionWindow {
                 VisualRow::Connection(connection, 0)
             } else if let Some(profile) = self.store.serial(id) {
                 VisualRow::Serial(profile, 0)
+            } else if let Some(profile) = self.store.telnet(id) {
+                VisualRow::Telnet(profile, 0)
             } else {
                 VisualRow::Local(self.store.local(id)?, 0)
             };
@@ -233,6 +250,7 @@ impl ConnectionWindow {
                 .filter(|row| match row {
                     VisualRow::Connection(connection, _) => search.manager(connection),
                     VisualRow::Serial(profile, _) => search.serial(profile),
+                    VisualRow::Telnet(profile, _) => search.telnet(profile),
                     VisualRow::Local(profile, _) => search.local(profile),
                     VisualRow::Shared(entry, _) => search.manager(&entry.connection),
                     VisualRow::Group { .. } | VisualRow::SharedGroup { .. } => false,
@@ -253,6 +271,11 @@ impl ConnectionWindow {
                     .map(|profile| VisualRow::Serial(profile, 0)),
             )
             .chain(
+                self.visible_telnet()
+                    .into_iter()
+                    .map(|profile| VisualRow::Telnet(profile, 0)),
+            )
+            .chain(
                 self.visible_local()
                     .into_iter()
                     .map(|profile| VisualRow::Local(profile, 0)),
@@ -265,9 +288,10 @@ impl ConnectionWindow {
         let mut shared = Vec::new();
         for row in entries {
             match row {
-                VisualRow::Connection(..) | VisualRow::Serial(..) | VisualRow::Local(..) => {
-                    profiles.push(row)
-                }
+                VisualRow::Connection(..)
+                | VisualRow::Serial(..)
+                | VisualRow::Telnet(..)
+                | VisualRow::Local(..) => profiles.push(row),
                 VisualRow::Shared(entry, _) => shared.push(entry),
                 VisualRow::Group { .. } | VisualRow::SharedGroup { .. } => {
                     unreachable!("visible entries contain connections only")
@@ -376,6 +400,7 @@ impl<'a> Tree<'a> {
             rows.extend(entries.iter().map(|entry| match *entry {
                 VisualRow::Connection(profile, _) => VisualRow::Connection(profile, indent),
                 VisualRow::Serial(profile, _) => VisualRow::Serial(profile, indent),
+                VisualRow::Telnet(profile, _) => VisualRow::Telnet(profile, indent),
                 VisualRow::Local(profile, _) => VisualRow::Local(profile, indent),
                 _ => unreachable!("the folder tree contains local profiles"),
             }));

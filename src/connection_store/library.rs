@@ -437,6 +437,12 @@ impl Search {
             || self.matches(&profile.tag)
     }
 
+    pub(crate) fn telnet(&self, profile: &super::TelnetProfile) -> bool {
+        self.matches(&profile.display_name())
+            || self.matches(&profile.host)
+            || self.matches("Telnet")
+    }
+
     pub(crate) fn local(&self, profile: &super::LocalProfile) -> bool {
         self.matches(&profile.name)
             || self.matches("Local Shell")

@@ -523,12 +523,14 @@ fn stage_import(
         &imports.entries,
         &imports.local_entries,
         &imports.serial_entries,
+        &imports.telnet_entries,
         &imports.java_library,
         |inserted| {
             if let Some(id) = inserted.java_favorite_id() {
                 profile_ids.insert(id.to_owned(), inserted.ids().1);
             }
             match inserted {
+                options::Inserted::Telnet(..) => {}
                 options::Inserted::Ssh(entry, connection) => {
                     if let Some((target, jump)) = &entry.java_route
                         && connection.matches_route(target, jump.as_ref())

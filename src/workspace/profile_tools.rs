@@ -75,6 +75,11 @@ enum ConnectionLaunch {
     SshInNewWindow(Box<Connection>),
     Teamwork(TeamworkSelection, bool),
     Serial(SerialProfile),
+    Telnet(
+        crate::connection_store::TelnetProfile,
+        std::path::PathBuf,
+        bool,
+    ),
     Local(Box<LocalProfile>),
     LocalInNewWindow(Box<LocalProfile>),
     SerialInNewWindow(SerialProfile),
@@ -222,6 +227,9 @@ impl Workspace {
                 self.show_teamwork_ssh(owner, selection, sftp)
             }
             Some(ConnectionLaunch::Serial(profile)) => self.open_saved_serial(owner, profile),
+            Some(ConnectionLaunch::Telnet(profile, path, new_window)) => {
+                self.open_saved_telnet(owner, &path, &profile, new_window)
+            }
             Some(ConnectionLaunch::Local(profile)) => self.open_saved_local(owner, *profile),
             Some(ConnectionLaunch::LocalInNewWindow(profile)) => {
                 self.open_saved_local_in_new_window(owner, *profile)
@@ -332,6 +340,12 @@ impl Workspace {
                     .and_then(SshTarget::saved_id)
                     .or_else(|| pane.saved_serial.as_ref().map(|profile| profile.id))
                     .or_else(|| pane.saved_local.as_ref().map(|profile| profile.id))
+                    .or_else(|| {
+                        pane.telnet
+                            .as_ref()
+                            .map(|profile| profile.id)
+                            .filter(|id| *id != 0)
+                    })
                 {
                     saved.insert(id);
                 }
@@ -635,6 +649,7 @@ impl Workspace {
                 java_ai_profiles: &java_ai_profiles,
                 incognito_allowed: self.clipboard.policy.incognito_allowed,
                 serial_allowed: self.serial_profiles_allowed(),
+                telnet_allowed: self.telnet_profiles_allowed(),
                 terminal_effects: effects.as_deref(),
                 default_paste_warning: self.window_settings.paste_warning,
                 default_paste_line_delay_ms: self.window_settings.paste_line_delay_ms,
@@ -821,6 +836,12 @@ impl Workspace {
             return Task::none();
         };
         self.queue_connection_use(id, UsedConnection::Ssh(target))
+    }
+
+    pub(super) fn telnet_profiles_allowed(&self) -> bool {
+        self.clipboard.policy.problem.is_none()
+            && self.clipboard.policy.telnet_allowed
+            && !self.isolation_required()
     }
 
     pub(super) fn serial_profiles_allowed(&self) -> bool {
@@ -1206,6 +1227,11 @@ impl Workspace {
             {
                 Task::none()
             }
+            Profile::Protocol(crate::connection_store::protocol::Kind::Telnet)
+                if !self.telnet_profiles_allowed() =>
+            {
+                Task::none()
+            }
             Profile::ManageOsBadges if manager.window.can_import_connections() => {
                 self.show_os_badge_manager(id)
             }
@@ -1238,6 +1264,11 @@ impl Workspace {
                         Some(ConnectionLaunch::SerialInNewWindow(profile)),
                     );
                 }
+                if let Some(profile) = manager.window.selected_telnet().cloned() {
+                    let path = manager.window.store_path().to_owned();
+                    let launch = ConnectionLaunch::Telnet(profile, path, true);
+                    return self.close_connection_manager(id, false, Some(launch));
+                }
                 let Some(connection) = manager.window.selected() else {
                     return Task::none();
                 };
@@ -1269,6 +1300,17 @@ impl Workspace {
                     .flatten()
                     .cloned()
                     .map(|profile| ConnectionLaunch::Local(Box::new(profile)));
+                let telnet = (!sftp)
+                    .then(|| manager.window.selected_telnet())
+                    .flatten()
+                    .cloned()
+                    .map(|profile| {
+                        ConnectionLaunch::Telnet(
+                            profile,
+                            manager.window.store_path().to_owned(),
+                            false,
+                        )
+                    });
                 let ssh = if sftp {
                     manager.window.selected()
                 } else {
@@ -1280,11 +1322,12 @@ impl Workspace {
                     let path = manager.window.store_path().to_owned();
                     ConnectionLaunch::Teamwork(TeamworkSelection::new(entry, path), sftp)
                 });
-                if let Some(launch) = local.or(serial).or(ssh).or(shared) {
+                if let Some(launch) = local.or(serial).or(telnet).or(ssh).or(shared) {
                     let connection = match &launch {
                         ConnectionLaunch::Ssh(connection, _) => Some(connection.as_ref()),
                         ConnectionLaunch::Teamwork(selection, _) => Some(selection.connection()),
                         ConnectionLaunch::Serial(_)
+                        | ConnectionLaunch::Telnet(..)
                         | ConnectionLaunch::Local(_)
                         | ConnectionLaunch::SshInNewWindow(_)
                         | ConnectionLaunch::LocalInNewWindow(_)

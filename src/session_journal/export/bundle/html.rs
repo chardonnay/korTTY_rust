@@ -70,6 +70,10 @@ impl LogPreview {
         } else {
             display_text(&record.text)
         };
+        let text = match &record.source {
+            Some(source) => format!("[{source}] {text}"),
+            None => text,
+        };
         self.text_bytes += text.len();
         self.rows.push_back(LogRow {
             sequence: record.sequence,
@@ -403,6 +407,13 @@ impl Page<'_> {
         }
         if !label.is_empty() {
             write!(html, "<span class=\"badge\">{label}</span>")?;
+        }
+        if !strip(&entry.terminal_source).is_empty() {
+            write!(
+                html,
+                "<span class=\"badge\" data-search>{}</span>",
+                Escaped(&entry.terminal_source)
+            )?;
         }
         if entry.run_as_root {
             html.write_str("<span class=\"badge\" title=\"Root shell observed\">ROOT</span>")?;

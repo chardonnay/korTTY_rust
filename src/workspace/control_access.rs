@@ -820,7 +820,10 @@ impl Workspace {
         json!({"window_id": window_id(window), "tab_id": tab_id(instance, tab.id),
             "title": self.tab_names(tab).0,
             "protocol": pane.map(|pane| protocol(pane, &pane.frame)).unwrap_or("UNKNOWN"),
-            "host": pane.and_then(|pane| pane.ssh.as_ref().map(super::SshTarget::host)),
+            "host": pane.and_then(|pane| {
+                pane.ssh.as_ref().map(super::SshTarget::host)
+                    .or_else(|| pane.telnet.as_ref().map(|target| target.host.as_str()))
+            }),
             "connected": pane.is_some_and(|pane| pane.session.frame().status == Status::Running),
             "active": window.active == index, "pane_count": tab.grid.len(),
             "agents": agents})
@@ -1076,6 +1079,8 @@ fn split_failed() -> Fault {
 fn protocol(pane: &PaneSession, frame: &Frame) -> &'static str {
     if pane.ssh.is_some() {
         "SSH_TCP"
+    } else if pane.telnet.is_some() {
+        "TELNET"
     } else if let Some(ibm) = &frame.ibm {
         ibm.kind.label()
     } else if frame.serial.is_some() {
@@ -1202,6 +1207,87 @@ mod tests {
             }
             assert!(Instant::now() < deadline, "local shell did not start");
             thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn control_distinguishes_live_and_restored_telnet_from_local_shells() {
+        use crate::connection_store::TelnetProfile;
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(true);
+        let _ = workspace.open_telnet(
+            owner,
+            TelnetProfile {
+                id: 0,
+                name: String::new(),
+                host: address.ip().to_string(),
+                port: address.port(),
+                emulation: TerminalProfile::Xterm.term_name().into(),
+            },
+            Default::default(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _peer = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("Telnet fixture did not connect: {error}"),
+            }
+        };
+        let target = workspace
+            .sessions
+            .values()
+            .find(|pane| pane.telnet.is_some())
+            .unwrap();
+        while target.session.frame().status != Status::Running {
+            assert!(Instant::now() < deadline, "Telnet fixture did not start");
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        let saved = workspace.capture_layout_with_panes(None, |_| {}).unwrap();
+        let mut restored = Workspace::default();
+        let _ = restored.restore_layout(saved).unwrap();
+        let mut local_filter = Params::default();
+        local_filter.insert("local_shell_only", json!(true));
+        let instance = "00000000-fixture";
+        for (workspace, connected) in [(&workspace, true), (&restored, false)] {
+            let result = workspace
+                .control_pane_list(&Params::default(), instance, false)
+                .unwrap();
+            let panes = result["panes"].as_array().unwrap();
+            assert_eq!(panes.len(), 2);
+            let telnet = panes
+                .iter()
+                .find(|pane| pane["protocol"] == "TELNET")
+                .unwrap();
+            assert_eq!(telnet["local_shell"], false);
+            assert_eq!(telnet["connected"], connected);
+            let result = workspace
+                .control_pane_list(&local_filter, instance, false)
+                .unwrap();
+            let local = result["panes"].as_array().unwrap();
+            assert_eq!(local.len(), 1);
+            assert_eq!(local[0]["protocol"], "LOCAL_SHELL");
+            assert_eq!(local[0]["local_shell"], true);
+
+            let window = workspace.windows.values().next().unwrap();
+            let telnet_tab_id = telnet["tab_id"].as_str().unwrap();
+            let (index, tab) = indexed_terminal_tabs(window)
+                .find(|(_, tab)| tab_id(instance, tab.id) == telnet_tab_id)
+                .unwrap();
+            let info = workspace.control_tab_info(window, tab, index, instance);
+            assert_eq!(info["protocol"], "TELNET");
+            assert_eq!(info["host"], "127.0.0.1");
         }
     }
 

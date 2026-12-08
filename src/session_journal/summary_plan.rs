@@ -858,6 +858,7 @@ mod tests {
             timestamp: Timestamp::from_second(sequence as i64).unwrap(),
             kind,
             text: text.to_owned(),
+            source: None,
             redacted: false,
             partial: false,
             repeat: 1,

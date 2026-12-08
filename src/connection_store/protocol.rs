@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fmt, io};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Connection, LocalProfile, SerialProfile, Store, invalid};
+use super::{Connection, LocalProfile, SerialProfile, Store, TelnetProfile, invalid};
 
 /// Shared editor settings not represented by every native transport profile.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -79,10 +79,11 @@ pub enum Kind {
     Ssh,
     Local,
     Serial,
+    Telnet,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Self; 3] = [Self::Ssh, Self::Local, Self::Serial];
+    pub(crate) const ALL: [Self; 4] = [Self::Ssh, Self::Local, Self::Serial, Self::Telnet];
 }
 
 impl fmt::Display for Kind {
@@ -91,6 +92,7 @@ impl fmt::Display for Kind {
             Self::Ssh => "SSH over TCP/IP",
             Self::Local => "Local shell",
             Self::Serial => "Serial port",
+            Self::Telnet => "Telnet (plaintext)",
         })
     }
 }
@@ -103,6 +105,7 @@ pub(crate) enum Profile {
     Ssh(Box<Connection>),
     Local(Box<LocalProfile>),
     Serial(Box<SerialProfile>),
+    Telnet(Box<TelnetProfile>),
 }
 
 impl Profile {
@@ -111,6 +114,7 @@ impl Profile {
             Self::Ssh(_) => Kind::Ssh,
             Self::Local(_) => Kind::Local,
             Self::Serial(_) => Kind::Serial,
+            Self::Telnet(_) => Kind::Telnet,
         }
     }
 
@@ -119,6 +123,7 @@ impl Profile {
             Self::Ssh(profile) => profile.id,
             Self::Local(profile) => profile.id,
             Self::Serial(profile) => profile.id,
+            Self::Telnet(profile) => profile.id,
         }
     }
 
@@ -127,6 +132,7 @@ impl Profile {
             Self::Ssh(profile) => profile.id = id,
             Self::Local(profile) => profile.id = id,
             Self::Serial(profile) => profile.id = id,
+            Self::Telnet(profile) => profile.id = id,
         }
     }
 
@@ -135,6 +141,7 @@ impl Profile {
             Self::Ssh(profile) => profile.validate(),
             Self::Local(profile) => profile.validate(),
             Self::Serial(profile) => profile.validate(),
+            Self::Telnet(profile) => profile.validate(),
         }
     }
 }
@@ -148,9 +155,22 @@ pub(crate) struct History {
 }
 
 impl History {
+    pub(super) fn settings(&self) -> Option<&EditorSettings> {
+        self.settings.as_ref()
+    }
+
+    pub(super) fn settings_only(settings: EditorSettings) -> Self {
+        Self {
+            profiles: Vec::new(),
+            settings: Some(settings),
+        }
+    }
+
     pub(super) fn validate(&self, id: u64, active: Kind) -> io::Result<()> {
         let mut kinds = BTreeSet::new();
-        if (self.profiles.is_empty() && self.settings.is_none()) || self.profiles.len() > 2 {
+        if (self.profiles.is_empty() && self.settings.is_none())
+            || self.profiles.len() >= Kind::ALL.len()
+        {
             return Err(invalid("invalid inactive protocol profile count"));
         }
         if let Some(settings) = &self.settings {
@@ -197,6 +217,11 @@ impl Store {
                     .cloned()
                     .map(|value| Profile::Serial(Box::new(value)))
             })
+            .or_else(|| {
+                self.telnet(id)
+                    .cloned()
+                    .map(|value| Profile::Telnet(Box::new(value)))
+            })
     }
 
     pub(crate) fn retained_protocols(&self, id: u64) -> &[Profile] {
@@ -217,7 +242,7 @@ impl Store {
         settings: Option<EditorSettings>,
     ) -> io::Result<u64> {
         selected.validate()?;
-        if retained.len() > 3 {
+        if retained.len() >= Kind::ALL.len() {
             return Err(invalid("too many retained protocol profiles"));
         }
         let mut kinds = BTreeSet::new();
@@ -275,10 +300,12 @@ impl Store {
         candidate.connections.retain(|profile| profile.id != id);
         candidate.local_profiles.retain(|profile| profile.id != id);
         candidate.serial_profiles.retain(|profile| profile.id != id);
+        candidate.telnet_profiles.retain(|profile| profile.id != id);
         match selected {
             Profile::Ssh(profile) => candidate.connections.push(*profile),
             Profile::Local(profile) => candidate.local_profiles.push(*profile),
             Profile::Serial(profile) => candidate.serial_profiles.push(*profile),
+            Profile::Telnet(profile) => candidate.telnet_profiles.push(*profile),
         }
         if !keep_approval {
             candidate.approvals.remove(&id);
@@ -474,7 +501,7 @@ mod tests {
 
     #[test]
     fn new_protocol_profiles_allocate_one_identity_and_group_deletion_cleans_history() {
-        assert_eq!(Kind::ALL.len(), 3);
+        assert_eq!(Kind::ALL.len(), 4);
         let directory = crate::snippets::tests::Profile::new();
         let mut store = Store::open(directory.0.join("connections.json")).unwrap();
         let group = store.create_group(None, "Disposable group").unwrap();

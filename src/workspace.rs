@@ -141,6 +141,7 @@ mod tab_watch;
 mod teamwork_auth;
 mod teamwork_settings;
 mod teamwork_sync;
+mod telnet;
 pub(crate) mod terminal_agent;
 pub(crate) mod terminal_ai;
 pub(crate) use terminal_ai::mask::prompt as mask_ai_prompt;
@@ -478,6 +479,7 @@ pub struct Workspace {
     journal_note_translations: journal_note_translation::Translations,
     journal_screenshot_editors: journal_access::screenshot_editor::Editors,
     journal_captures: HashMap<u64, journal_capture_access::Entry>,
+    journal_scopes: journal_capture_access::Scopes,
     journal_ai_starts: HashMap<u64, journal_capture_access::AiStart>,
     retired_journal_captures: Vec<Arc<crate::session_journal::Capture>>,
     effect_dialogs: HashMap<window::Id, effects::Dialog>,
@@ -736,6 +738,7 @@ struct PaneSession {
     ssh: Option<SshTarget>,
     ssh_reconnect_route: Option<Box<ssh_access::ReconnectRoute>>,
     saved_serial: Option<SerialProfile>,
+    telnet: Option<crate::connection_store::TelnetProfile>,
     serial_use_pending: bool,
     ibm_origin: Option<recently_closed::IbmOrigin>,
     credential_environment_source: Option<String>,
@@ -1118,11 +1121,9 @@ impl Workspace {
             Ok("quick-connect") => task.chain(Task::done(Message::Chrome(
                 chrome::Message::Invoke(id, chrome::Action::QuickConnect),
             ))),
-            Ok("agent-design" | "agent-design-compact") => {
-                task.chain(Task::done(Message::Settings(
-                    settings_window::Message::OpenAt(id, settings_window::Section::AgentDesign),
-                )))
-            }
+            Ok("agent-design" | "agent-design-compact") => task.chain(Task::done(
+                Message::AiManager(ai_access::Message::OpenDesign(id)),
+            )),
             Ok("ai-manager") => {
                 task.chain(Task::done(Message::AiManager(ai_access::Message::Open(id))))
             }
@@ -3314,6 +3315,13 @@ impl Workspace {
                         connection: connection.as_ref().clone(),
                     });
                 }
+                if let Some(profile) = &session.telnet {
+                    return Some(PaneLayout::Telnet {
+                        font: session.font,
+                        focused: *pane == tab.focused,
+                        profile: profile.clone(),
+                    });
+                }
                 Some(PaneLayout::Terminal {
                     font: session.font,
                     focused: *pane == tab.focused,
@@ -3687,6 +3695,32 @@ impl Workspace {
                     .map_err(|error| format!("Could not restore the serial pane ({error})"))?;
                 (id, *focused)
             }
+            PaneLayout::Telnet {
+                font,
+                focused,
+                profile,
+            } => {
+                let emulation = profile
+                    .profile()
+                    .ok_or_else(|| "Saved Telnet terminal profile is unsupported".to_owned())?;
+                let grid = self.configured_initial_grid(emulation, None, Default::default());
+                let session = Session::disconnected_telnet(
+                    grid,
+                    emulation,
+                    appearance.unwrap_or_else(|| self.window_settings.terminal_appearance()),
+                    crate::session::StreamOptions {
+                        scrollback: self.window_settings.scrollback_config(),
+                        ..Default::default()
+                    },
+                )
+                .map_err(|error| format!("Could not restore the Telnet pane ({error})"))?;
+                let id = self.store_session(session, grid, *font);
+                self.sessions
+                    .get_mut(&id)
+                    .expect("stored Telnet pane")
+                    .telnet = Some(profile.clone());
+                (id, *focused)
+            }
             PaneLayout::Ssh {
                 font,
                 focused,
@@ -4049,6 +4083,7 @@ impl Workspace {
                 ssh: None,
                 ssh_reconnect_route: None,
                 saved_serial: None,
+                telnet: None,
                 serial_use_pending: false,
                 ibm_origin: None,
                 credential_environment_source: None,
@@ -4718,6 +4753,7 @@ impl Workspace {
     fn detach_tab(&mut self, id: window::Id, tab_id: u64) -> Option<TabEntry> {
         self.dismiss_tab_context(id);
         self.dismiss_journal_context_for_window(id);
+        self.journal_scopes.discard_draft(tab_id);
         self.cancel_split_for_tab(id, tab_id);
         self.defer_interrupted_project_reconnects(id, Some(tab_id));
         self.cancel_reconnect_for_tab(id, tab_id);

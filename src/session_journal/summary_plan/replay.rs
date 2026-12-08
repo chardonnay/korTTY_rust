@@ -209,6 +209,7 @@ mod tests {
                 } else {
                     format!("trusted line {sequence}")
                 },
+                source: None,
                 redacted: false,
                 partial: false,
                 repeat: 1,

@@ -86,6 +86,7 @@ enum Display {
 struct Piece {
     range: Range<usize>,
     font: Option<Font>,
+    strikethrough: bool,
     link: Option<String>,
 }
 
@@ -642,6 +643,7 @@ impl Block {
                     .map(|piece| {
                         let mut span = text::Span::<String> {
                             font: piece.font,
+                            strikethrough: piece.strikethrough,
                             ..text::Span::new(&self.text[piece.range.clone()])
                         };
                         if let Some(target) = &piece.link
@@ -703,11 +705,19 @@ fn inline_format(mut value: &str) -> Vec<Piece> {
     while let Some((start, delimiter, font)) = [
         ("**", Some(bold())),
         ("`", Some(Font::MONOSPACE)),
+        ("~~", None),
         ("[", None),
     ]
     .into_iter()
     .filter_map(|(delimiter, font)| {
         let start = value.find(delimiter)?;
+        if delimiter == "~~" {
+            let content = &value[start + delimiter.len()..];
+            let end = content.find(delimiter)?;
+            if content[..end].trim().is_empty() {
+                return None;
+            }
+        }
         Some((start, delimiter, font))
     })
     .min_by_key(|(start, _, _)| *start)
@@ -733,6 +743,7 @@ fn inline_format(mut value: &str) -> Vec<Piece> {
             pieces.push(Piece {
                 range: offset..offset + start,
                 font: None,
+                strikethrough: false,
                 link: None,
             });
         }
@@ -740,6 +751,7 @@ fn inline_format(mut value: &str) -> Vec<Piece> {
         pieces.push(Piece {
             range: from..from + end,
             font,
+            strikethrough: delimiter == "~~",
             link,
         });
         offset = from + consumed;
@@ -749,6 +761,7 @@ fn inline_format(mut value: &str) -> Vec<Piece> {
         pieces.push(Piece {
             range: offset..offset + value.len(),
             font: None,
+            strikethrough: false,
             link: None,
         });
     }
@@ -837,6 +850,26 @@ mod tests {
     use super::super::{Action, Category, Entry};
     use super::*;
     use crate::workspace::settings_window::{Message as SettingsMessage, Section};
+
+    #[test]
+    fn native_manual_strikethrough_preserves_code_and_following_links() {
+        let input = "~~veraltet ✓~~ `~~literal~~` unmatched ~~ and [guide](#start)";
+        let pieces = inline_format(input);
+        let struck: Vec<_> = pieces
+            .iter()
+            .filter(|piece| piece.strikethrough)
+            .map(|piece| &input[piece.range.clone()])
+            .collect();
+        assert_eq!(struck, ["veraltet ✓"]);
+        assert!(pieces.iter().any(|piece| {
+            piece.font == Some(Font::MONOSPACE) && &input[piece.range.clone()] == "~~literal~~"
+        }));
+        assert!(
+            pieces
+                .iter()
+                .any(|piece| piece.link.as_deref() == Some("#start"))
+        );
+    }
 
     #[test]
     fn every_settings_page_and_bundled_internal_link_has_one_valid_destination() {

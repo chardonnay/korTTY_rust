@@ -215,6 +215,11 @@ pub enum PaneLayout {
         term: String,
         connection: SerialConnection,
     },
+    Telnet {
+        font: u8,
+        focused: bool,
+        profile: crate::connection_store::TelnetProfile,
+    },
     Ssh {
         font: u8,
         focused: bool,
@@ -534,6 +539,9 @@ impl PaneLayout {
             }
             connection.validate().map_err(invalid)?;
         }
+        if let Self::Telnet { profile, .. } = self {
+            profile.validate()?;
+        }
         if let Self::Ssh { term, target, .. } = self {
             if TerminalProfile::from_term_name(term).is_none() {
                 return Err(invalid("unknown SSH terminal profile"));
@@ -560,6 +568,7 @@ impl PaneLayout {
             Self::Terminal { font, focused, .. }
             | Self::Ibm { font, focused, .. }
             | Self::Serial { font, focused, .. }
+            | Self::Telnet { font, focused, .. }
             | Self::Ssh { font, focused, .. } => {
                 *panes += 1;
                 if *panes > MAX_TOTAL_PANES

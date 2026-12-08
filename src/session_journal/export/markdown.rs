@@ -203,6 +203,14 @@ impl Output {
             write!(self.text, "  {fence}[{name}]{fence}").expect("writing to a String");
         }
         self.text.push_str("\n\n");
+        if !strip(&entry.terminal_source).is_empty() {
+            writeln!(
+                self.text,
+                "**Terminal** · {}\n",
+                inline(&entry.terminal_source)
+            )
+            .expect("writing to a String");
+        }
         if let Some(agent) = &entry.agent {
             let meta = agent_meta(agent);
             if !meta.is_empty() {

@@ -144,6 +144,16 @@ impl RedactionSecrets {
         )
     }
 
+    pub(crate) fn combine(&self, additional: &Self) -> io::Result<Self> {
+        Self::from_values(
+            self.0
+                .iter()
+                .chain(additional.0.iter())
+                .map(|value| value.as_str()),
+            self.1,
+        )
+    }
+
     fn from_values<'a>(
         values: impl Iterator<Item = &'a str>,
         limits: SecretLimits,

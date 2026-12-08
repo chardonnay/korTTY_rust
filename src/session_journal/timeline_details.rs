@@ -89,6 +89,10 @@ fn append_extra(
     if kind == "AGENT" {
         rows.push(&agent_meta(entry)?);
     }
+    let terminal = bounded_field(entry, "terminalSource")?;
+    if !strip(&terminal).is_empty() {
+        rows.push(&format!("Terminal · {}", strip(&terminal)));
+    }
     if kind == "SCREENSHOT" && has_screenshot {
         let description = bounded_field(entry, "aiDescription")?;
         let mut tags = child(entry, "aiTags")

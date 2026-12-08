@@ -367,6 +367,22 @@ fn purge(directory: &Directory, entries: &[TreeEntry]) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn remove_private_stage(
+    root: &Directory,
+    name: &OsStr,
+    expected: EntryIdentity,
+) -> io::Result<()> {
+    let directory = root.private_deletion_child(name)?;
+    if directory.identity()? != expected {
+        return Err(invalid("The journal staging directory changed"));
+    }
+    let mut remaining = MAX_ENTRIES;
+    let entries = inventory(&directory, MAX_DEPTH, &mut remaining, false)?;
+    purge(&directory, &entries)?;
+    drop(directory);
+    root.remove_deletion_entry(name, expected, true)
+}
+
 fn is_lock(name: &OsStr) -> bool {
     name.to_str()
         .is_some_and(|name| name.eq_ignore_ascii_case(LOCK))

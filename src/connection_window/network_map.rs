@@ -247,6 +247,7 @@ impl MapCanvas<'_> {
             RowKey::Connection(id) => self.window.selection.single_connection() == Some(*id),
             RowKey::Serial(id) => self.window.selection.single_serial() == Some(*id),
             RowKey::Local(id) => self.window.selection.single_local() == Some(*id),
+            RowKey::Telnet(id) => self.window.selection.single_telnet() == Some(*id),
             RowKey::Shared(identity) => self.window.selection.single_shared() == Some(identity),
             RowKey::Group(_) | RowKey::SharedGroup(_) | RowKey::Empty => false,
         }

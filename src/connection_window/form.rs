@@ -43,6 +43,8 @@ const LOGIN_LABEL_WIDTH: f32 = 148.0;
 
 #[derive(Clone, Debug)]
 pub enum Edit {
+    TelnetHost(String),
+    TelnetPort(String),
     Page(Page),
     Name(String),
     Tag(String),
@@ -656,6 +658,15 @@ impl Draft {
                 return;
             }
             Edit::Name(value) => self.name = bounded(value, 160),
+            Edit::TelnetHost(value) if self.protocol() == ProtocolKind::Telnet => {
+                self.protocols.telnet.host = bounded(value, 255);
+                self.protocols.dirty.insert(ProtocolKind::Telnet);
+            }
+            Edit::TelnetPort(value) if self.protocol() == ProtocolKind::Telnet => {
+                self.protocols.telnet.port = bounded(value, 5);
+                self.protocols.dirty.insert(ProtocolKind::Telnet);
+            }
+            Edit::TelnetHost(_) | Edit::TelnetPort(_) => return,
             Edit::Tag(value) => self.tag = bounded(value, 96),
             Edit::Emulation(profile) => {
                 self.profile = profile;
@@ -1187,17 +1198,41 @@ impl Draft {
                     Some(|value| Message::Edit(Edit::Name(value))),
                 ),
             ),
-            self.login
-                .endpoint_fields(false, self.protocol() == ProtocolKind::Ssh),
+            (self.protocol() != ProtocolKind::Telnet).then(|| self
+                .login
+                .endpoint_fields(false, self.protocol() == ProtocolKind::Ssh)),
+            (self.protocol() == ProtocolKind::Telnet).then(|| column![
+                login_row(
+                    "Host",
+                    text_input("Hostname or IP address", &self.protocols.telnet.host)
+                        .size(13)
+                        .on_input(|value| Message::Edit(Edit::TelnetHost(value)))
+                ),
+                login_row(
+                    "Port",
+                    text_input("23", &self.protocols.telnet.port)
+                        .size(13)
+                        .on_input(|value| Message::Edit(Edit::TelnetPort(value)))
+                ),
+                login_row(
+                    "",
+                    text("Telnet sends data in plaintext. Sign in at the terminal prompt.")
+                        .size(13)
+                ),
+            ]
+            .spacing(8)),
             login_row(
                 "Protocol",
                 PickerControl::Protocol.bind(
                     pick_list(
                         ProtocolKind::ALL
                             .into_iter()
-                            .filter(|kind| *kind != ProtocolKind::Serial
-                                || choices.serial_allowed
-                                || self.protocol() == *kind)
+                            .filter(|kind| self.protocol() == *kind
+                                || match kind {
+                                    ProtocolKind::Serial => choices.serial_allowed,
+                                    ProtocolKind::Telnet => choices.telnet_allowed,
+                                    _ => true,
+                                })
                             .collect::<Vec<_>>(),
                         Some(self.protocol()),
                         Message::Protocol,

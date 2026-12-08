@@ -33,6 +33,7 @@ mod content_search;
 pub(super) mod dialog_geometry;
 mod entry_edit_access;
 pub(in crate::workspace) mod entry_editor;
+mod merge;
 use entry_edit_access::deletion as entry_delete;
 pub(super) use entry_edit_access::deletion::Dialogs as EntryDeleteDialogs;
 pub(super) mod export_dialog;
@@ -66,6 +67,7 @@ const COMPACT_HEIGHT: f32 = 360.0;
 pub enum Message {
     Metadata(metadata::Message),
     Actions(actions::Message),
+    Merge(merge::Message),
     Summary(summaries::Event),
     Question(questions::Message),
     ContentSearch(content_search::Message),
@@ -149,6 +151,7 @@ struct Manager {
     description_target: Option<(PathBuf, String)>,
     description_status: Option<String>,
     action_report: Option<Arc<actions::Report>>,
+    merge: Option<merge::State>,
     live_aliases: Option<Vec<metadata::LiveAlias>>,
 }
 
@@ -854,6 +857,7 @@ impl Workspace {
                 description_target: None,
                 description_status: None,
                 action_report: None,
+                merge: None,
                 live_aliases: None,
             })),
             Size::new(940.0, 620.0),
@@ -1030,6 +1034,7 @@ impl Workspace {
         match message {
             Message::Metadata(message) => return self.update_journal_metadata(id, message),
             Message::Actions(message) => return self.update_journal_actions(id, message),
+            Message::Merge(message) => return self.update_journal_merge(id, message),
             Message::Summary(event) => return self.update_journal_summary_review(id, event),
             Message::Question(event) => return self.update_journal_question(id, event),
             Message::Export(message) => return self.update_journal_export(id, message),
@@ -1314,6 +1319,7 @@ impl Manager {
         self.error = None;
         self.live_aliases = None;
         if !preserve_description {
+            self.merge = None;
             self.sync_description();
         }
     }
@@ -1483,6 +1489,9 @@ impl Manager {
         (delete_available, delete_managed): (bool, bool),
         summary_statuses: &[Option<summaries::RowStatus>],
     ) -> Element<'_, Message> {
+        if let Some(merge) = &self.merge {
+            return merge.view();
+        }
         let count = self.results().count();
         let rows: Element<'_, Message> = if let Some(catalog) = &self.catalog {
             self.tree
@@ -1563,6 +1572,10 @@ impl Manager {
         let footer = row![
             button("Open").on_press_maybe(self.selected().map(|_| Message::OpenSelected)),
             rename,
+            button("Merge…").on_press_maybe(
+                self.can_merge()
+                    .then_some(Message::Merge(merge::Message::Open))
+            ),
             export_menu(
                 self.catalog
                     .as_ref()
@@ -2204,7 +2217,7 @@ impl Viewer {
         let compact = viewport.height < COMPACT_HEIGHT * content.scale.max(1.0);
         let mut rows = column![].spacing(self.navigation.row_spacing());
         let date_width = content.size(155.0).min((viewport.width * 0.30).max(88.0));
-        let marker_width = content.size(105.0).min((viewport.width * 0.24).max(62.0));
+        let marker_width = content.size(128.0).min((viewport.width * 0.24).max(62.0));
         let filtered = self.timeline_filter();
         let total = self.timeline_len(document);
         let page = self.displayed_timeline_page();
@@ -2238,17 +2251,22 @@ impl Viewer {
             let trigger = button(
                 row![
                     row_field(date, Length::Fixed(date_width), 0, hits, active, content),
-                    row![
-                        entry.marker_color.map(|[r, g, b]| {
-                            container(space().width(8).height(8)).style(move |_| {
-                                container::Style::default().background(Color::from_rgb8(r, g, b))
-                            })
-                        }),
-                        row_field(marker, Length::Fill, 1, hits, active, content),
-                    ]
+                    container(
+                        row![
+                            entry.marker_color.map(|[r, g, b]| {
+                                container(space().width(8).height(8)).style(move |_| {
+                                    container::Style::default()
+                                        .background(Color::from_rgb8(r, g, b))
+                                })
+                            }),
+                            row_field(marker, Length::Fill, 1, hits, active, content),
+                        ]
+                        .width(Length::Fill)
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                    )
                     .width(marker_width)
-                    .spacing(4)
-                    .align_y(Alignment::Center),
+                    .clip(true),
                     row_field(title, Length::Fill, 2, hits, active, content),
                 ]
                 .spacing(8)
@@ -2328,17 +2346,15 @@ impl Viewer {
                 .port
                 .map_or_else(String::new, |port| format!(":{port}")),
         );
+        let connection = label(&summary.connection_name, 80);
+        let started = timestamp(summary.started_at);
+        let source_details = if endpoint.is_empty() {
+            format!("{connection} · {started}")
+        } else {
+            format!("{connection} · {endpoint} · {started}")
+        };
         let mut body = column![
-            page_text(
-                content,
-                format!(
-                    "{} · {} · {}",
-                    label(&summary.connection_name, 80),
-                    endpoint,
-                    timestamp(summary.started_at)
-                ),
-                13.0
-            ),
+            page_text(content, source_details, 13.0),
             page_text(
                 content,
                 format!(
@@ -2472,13 +2488,15 @@ impl Viewer {
                         .size(content.size(13.0))
                         .into()
                 };
-                body = if compact {
-                    body.push(detail)
-                } else {
-                    body.push(journal_scrollable(detail).height(Length::Fixed(
-                        content.size(96.0).min(viewport.height * 0.33),
-                    )))
-                };
+                let detail = container(detail).width(Length::Fill);
+                body =
+                    if compact {
+                        body.push(detail)
+                    } else {
+                        body.push(journal_scrollable(detail).width(Length::Fill).height(
+                            Length::Fixed(content.size(96.0).min(viewport.height * 0.33)),
+                        ))
+                    };
             }
             if self.selected_range().is_some() {
                 let title = entry.log_part.map_or_else(
@@ -2522,9 +2540,13 @@ impl Viewer {
                     page_text(
                         content,
                         format!(
-                            "#{} · {} · {kind}{}{}{}",
+                            "#{} · {} · {kind}{}{}{}{}",
                             entry.sequence,
                             timestamp(Some(entry.timestamp)),
+                            entry
+                                .source
+                                .as_ref()
+                                .map_or_else(String::new, |source| format!(" · {source}")),
                             if entry.redacted { " · redacted" } else { "" },
                             if entry.partial { " · partial" } else { "" },
                             if entry.repeat > 1 {

@@ -336,6 +336,16 @@ impl ConnectionWindow {
                         Entry::item("Delete", A::Delete, any),
                     ]
                 }
+                RowKey::Telnet(_) => {
+                    let enabled = self.selected_telnet().is_some();
+                    vec![
+                        Entry::item("Edit", A::Edit, enabled),
+                        Entry::item("Duplicate", A::Duplicate, enabled),
+                        Entry::item("Favorite on/off", A::Favorite, enabled),
+                        Entry::item("Export", A::Export, self.can_export_connections()),
+                        Entry::item("Delete", A::Delete, enabled),
+                    ]
+                }
                 RowKey::Local(_) => vec![
                     Entry::item("Edit", A::Edit, self.selected_local().is_some()),
                     Entry::item("Export", A::Export, self.can_export_connections()),

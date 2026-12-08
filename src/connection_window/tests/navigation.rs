@@ -77,6 +77,7 @@ pub(super) fn view(window: &ConnectionWindow) -> Element<'_, Message> {
         logging_policy: Default::default(),
         incognito_allowed: true,
         serial_allowed: true,
+        telnet_allowed: true,
         terminal_effects: Some(&Effect::ALL),
         default_paste_warning: Default::default(),
         default_paste_line_delay_ms: 0,

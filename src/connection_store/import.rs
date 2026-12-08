@@ -56,6 +56,7 @@ pub(crate) struct Preview {
     entries: Vec<ImportedProfile>,
     local_entries: Vec<ImportedLocal>,
     serial_entries: Vec<ImportedSerial>,
+    telnet_entries: Vec<ImportedTelnet>,
     pub(crate) unsupported: usize,
     pub(crate) invalid: usize,
     pub(crate) duplicates: usize,
@@ -101,6 +102,15 @@ struct ImportedSerial {
     java_usage: JavaUsage,
     group: String,
     java_memory_id: Option<String>,
+    java_favorite_id: Option<String>,
+}
+
+#[derive(Clone)]
+struct ImportedTelnet {
+    profile: super::TelnetProfile,
+    settings: super::protocol::EditorSettings,
+    java_usage: JavaUsage,
+    group: String,
     java_favorite_id: Option<String>,
 }
 
@@ -194,7 +204,10 @@ impl std::fmt::Debug for Preview {
         f.debug_struct("ConnectionImportPreview")
             .field(
                 "entries",
-                &(self.entries.len() + self.local_entries.len() + self.serial_entries.len()),
+                &(self.entries.len()
+                    + self.local_entries.len()
+                    + self.serial_entries.len()
+                    + self.telnet_entries.len()),
             )
             .finish_non_exhaustive()
     }
@@ -377,6 +390,7 @@ impl Preview {
             .iter()
             .map(|entry| &entry.group)
             .chain(self.local_entries.iter().map(|entry| &entry.group))
+            .chain(self.telnet_entries.iter().map(|entry| &entry.group))
             .chain(self.serial_entries.iter().map(|entry| &entry.group))
             .map(|group| SourceGroup::from_path(group))
             .collect()
@@ -409,6 +423,14 @@ impl Preview {
                 let group = row.get(5).map_or("", |value| value.trim());
                 match serial_bookmark(row[0].trim(), row[2].trim(), rate, group) {
                     Ok(entry) => result.push_serial(entry)?,
+                    Err(_) => result.invalid += 1,
+                }
+                continue;
+            }
+            if row[1].trim().eq_ignore_ascii_case("telnet") {
+                let group = row.get(5).map_or("", |value| value.trim());
+                match telnet_bookmark(row[0].trim(), row[2].trim(), row[3].trim(), group) {
+                    Ok(entry) => result.push_telnet(entry)?,
                     Err(_) => result.invalid += 1,
                 }
                 continue;
@@ -466,7 +488,11 @@ impl Preview {
     }
 
     fn check_capacity(&self) -> io::Result<()> {
-        if self.entries.len() + self.local_entries.len() + self.serial_entries.len() >= MAX_PROFILES
+        if self.entries.len()
+            + self.local_entries.len()
+            + self.serial_entries.len()
+            + self.telnet_entries.len()
+            >= MAX_PROFILES
         {
             return Err(invalid(
                 "connection import contains more than 512 distinct profiles",
@@ -486,6 +512,20 @@ impl Preview {
         } else {
             self.check_capacity()?;
             self.serial_entries.push(entry);
+        }
+        Ok(())
+    }
+
+    fn push_telnet(&mut self, entry: ImportedTelnet) -> io::Result<()> {
+        if self.telnet_entries.iter().any(|previous| {
+            previous.profile == entry.profile
+                && previous.settings == entry.settings
+                && previous.group == entry.group
+        }) {
+            self.duplicates += 1;
+        } else {
+            self.check_capacity()?;
+            self.telnet_entries.push(entry);
         }
         Ok(())
     }
@@ -574,6 +614,21 @@ fn serial_bookmark(
         java_usage: JavaUsage::default(),
         group: import_group(group)?,
         java_memory_id: None,
+        java_favorite_id: None,
+    })
+}
+
+fn telnet_bookmark(name: &str, host: &str, port: &str, group: &str) -> io::Result<ImportedTelnet> {
+    let mut draft = super::telnet::Draft::new();
+    draft.host = host.into();
+    if !port.is_empty() {
+        draft.port = port.into();
+    }
+    Ok(ImportedTelnet {
+        profile: draft.profile(0, name, TerminalProfile::default())?,
+        settings: Default::default(),
+        java_usage: JavaUsage::default(),
+        group: import_group(group)?,
         java_favorite_id: None,
     })
 }

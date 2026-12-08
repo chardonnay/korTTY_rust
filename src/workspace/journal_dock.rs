@@ -325,11 +325,11 @@ impl Tail {
         self.more = page.more;
         self.skipped = self.skipped.saturating_add(page.skipped_lines);
         for record in &page.records {
-            self.bytes += record.text.len();
+            self.bytes += record.text_bytes();
             self.records.push_back(record.clone());
             while self.bytes > MAX_LOG_BYTES || self.records.len() > MAX_LOG_RECORDS {
                 if let Some(oldest) = self.records.pop_front() {
-                    self.bytes -= oldest.text.len();
+                    self.bytes -= oldest.text_bytes();
                 }
             }
         }

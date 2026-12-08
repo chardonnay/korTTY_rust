@@ -492,6 +492,9 @@ fn tail_view(scroll_key: u64, tail: &str, appearance: Content, height: u8) -> El
 pub(super) fn tail_text<'a>(records: impl IntoIterator<Item = &'a CaptureRecord>) -> String {
     let mut tail = String::new();
     for record in records {
+        if let Some(source) = &record.source {
+            let _ = write!(tail, "[{source}] ");
+        }
         tail.push_str(match record.kind {
             CaptureKind::Output | CaptureKind::Seed => "",
             CaptureKind::Input => "[Input] ",

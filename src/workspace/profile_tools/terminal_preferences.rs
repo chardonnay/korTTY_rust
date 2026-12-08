@@ -54,6 +54,20 @@ impl RuntimePreferences {
         }
     }
 
+    pub(in crate::workspace) fn telnet(
+        profile: &crate::connection_store::TelnetProfile,
+        store: &Store,
+    ) -> Self {
+        Self::finish(
+            store
+                .editor_settings(profile.id)
+                .cloned()
+                .unwrap_or_default(),
+            profile.id,
+            Some(store),
+        )
+    }
+
     fn local(profile: &LocalProfile, store: Option<&Store>) -> Self {
         let mut settings = store
             .and_then(|s| s.editor_settings(profile.id))

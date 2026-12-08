@@ -172,6 +172,39 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
             }
             continue;
         }
+        if raw_scalar(entry, "protocol").is_ok_and(|value| {
+            value
+                .as_deref()
+                .is_some_and(|value| value.trim() == "TELNET")
+        }) {
+            let telnet = group.and_then(|group| {
+                let mut row = super::telnet_bookmark(
+                    &raw_scalar(entry, "name")?.unwrap_or_default(),
+                    &raw_scalar(entry, "host")?.unwrap_or_default(),
+                    raw_scalar(entry, "port")?.as_deref().unwrap_or("").trim(),
+                    &group,
+                )?;
+                row.profile.emulation = terminal_profile(entry)?.term_name().into();
+                let (terminal, command_timestamps) =
+                    terminal_overrides(entry, supports_own_settings, true)?;
+                row.settings.terminal = terminal;
+                if let Some(encoding) = raw_scalar(entry, "encoding")? {
+                    row.settings.terminal.encoding = TextEncoding::from_name(encoding.trim());
+                }
+                row.settings.command_timestamps = command_timestamps;
+                row.settings.terminal_effect = terminal_effect(entry)?;
+                row.settings.tag = raw_scalar(entry, "tag")?.unwrap_or_default().trim().into();
+                row.settings.validate()?;
+                row.java_favorite_id = favorite();
+                row.java_usage = java_usage;
+                Ok(row)
+            });
+            match telnet {
+                Ok(row) => preview.push_telnet(row)?,
+                Err(_) => preview.invalid += 1,
+            }
+            continue;
+        }
         match is_ssh(entry) {
             Ok(true) => {}
             Ok(false) => {

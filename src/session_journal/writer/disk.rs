@@ -75,7 +75,7 @@ pub(super) struct Writer {
     archives: Arc<LiveArchives>,
     document: Document,
     sequence: u64,
-    command_count: command_count::Counter,
+    command_count: command_count::Sources,
     timeline_text_bytes: usize,
     timeline_revision: usize,
     output_stopped: bool,
@@ -143,7 +143,7 @@ impl Writer {
                 archives,
                 document,
                 sequence: 0,
-                command_count: command_count::Counter::default(),
+                command_count: command_count::Sources::default(),
                 output_stopped: false,
                 timeline_text_bytes: 0,
                 timeline_revision: 0,
@@ -338,10 +338,17 @@ impl Writer {
                 text,
                 time,
                 receipt,
+                source,
             } => match receipt.recv_timeout(INPUT_CONFIRM_TIMEOUT) {
                 Ok(()) => {
                     let text = Zeroizing::new(display_text(&text));
-                    if !self.write_log(time, RecordKind::Input.key(), &text, false, None)? {
+                    if !self.write_log(
+                        time,
+                        RecordKind::Input.key(),
+                        &text,
+                        false,
+                        source.as_deref(),
+                    )? {
                         return Ok(Some(LOG_LIMIT));
                     }
                 }
@@ -357,6 +364,7 @@ impl Writer {
                 text,
                 partial,
                 time,
+                source,
             } => {
                 let text = Zeroizing::new(display_text(&text));
                 let timeline_kind = match kind {
@@ -373,11 +381,12 @@ impl Writer {
                         }
                         let mut entry = Entry::new(entry_kind, time)?;
                         entry.raw = kind == RecordKind::SystemNote;
+                        entry.terminal_source = source.clone();
                         Some(entry)
                     } else {
                         None
                     };
-                if !self.write_log(time, kind.key(), &text, partial, None)? {
+                if !self.write_log(time, kind.key(), &text, partial, source.as_deref())? {
                     return Ok(Some(LOG_LIMIT));
                 }
                 if let Some(mut entry) = timeline {
@@ -390,11 +399,18 @@ impl Writer {
                 lines,
                 older_omitted,
                 time,
+                source,
             } => {
                 let count = lines.len();
                 for line in lines {
                     let line = Zeroizing::new(display_text(&line));
-                    if !self.write_log(time, RecordKind::Seed.key(), &line, false, None)? {
+                    if !self.write_log(
+                        time,
+                        RecordKind::Seed.key(),
+                        &line,
+                        false,
+                        source.as_deref(),
+                    )? {
                         return Ok(Some(LOG_LIMIT));
                     }
                 }
@@ -404,7 +420,7 @@ impl Writer {
                     if older_omitted > 0 {
                         let _ = write!(text, " ({older_omitted} older lines omitted)");
                     }
-                    if !self.write_log(time, "note", &text, false, None)? {
+                    if !self.write_log(time, "note", &text, false, source.as_deref())? {
                         return Ok(Some(LOG_LIMIT));
                     }
                 }
@@ -414,8 +430,16 @@ impl Writer {
                 time,
                 receipt,
                 automation,
+                source,
             } => {
-                return self.save_screenshot(&png, time, receipt, automation.as_ref(), shared);
+                return self.save_screenshot(
+                    &png,
+                    time,
+                    receipt,
+                    automation.as_ref(),
+                    source.as_deref(),
+                    shared,
+                );
             }
         }
         Ok(None)
@@ -427,9 +451,10 @@ impl Writer {
         time: Timestamp,
         receipt: Option<Sender<Result<PublishedScreenshot, String>>>,
         automation: Option<&AutomationScreenshot>,
+        source: Option<&str>,
         shared: &Shared,
     ) -> io::Result<Option<&'static str>> {
-        let result = self.write_screenshot(png, time, automation, shared);
+        let result = self.write_screenshot(png, time, automation, source, shared);
         {
             let mut progress = shared.lock();
             progress.screenshots_pending -= 1;
@@ -473,6 +498,7 @@ impl Writer {
         png: &[u8],
         time: Timestamp,
         automation: Option<&AutomationScreenshot>,
+        source: Option<&str>,
         shared: &Shared,
     ) -> io::Result<ScreenshotWrite> {
         if automation.is_some_and(|frame| !(frame.permit)()) {
@@ -485,13 +511,15 @@ impl Writer {
             return Ok(ScreenshotWrite::Limit(TIMELINE_LIMIT));
         }
         let mut entry = Entry::new("SCREENSHOT", time)?;
+        entry.terminal_source = source.map(Arc::from);
         if automation.is_some() {
             entry.automation_screenshot_digest =
                 Some(super::super::automation::identity_digest(png)?);
         }
         let filename = format!("shot-{:06}.png", self.sequence + 1);
         let reference = format!("{SCREENSHOTS}/{filename}");
-        let bytes = self.encode_log(time, "screenshot", caption, false, Some(&reference))?;
+        let bytes =
+            self.encode_log(time, "screenshot", caption, false, Some(&reference), source)?;
         if !self.reserve(bytes.len() as u64)? && !self.reserve_retained(bytes.len() as u64) {
             return Ok(ScreenshotWrite::Limit(LOG_LIMIT));
         }
@@ -555,7 +583,7 @@ impl Writer {
         }
         self.timeline_text_bytes += caption.len();
         self.command_count
-            .push(CaptureKind::Screenshot, caption, false, false);
+            .push(CaptureKind::Screenshot, caption, false, false, source);
         self.advance_timeline();
         Ok(ScreenshotWrite::Saved)
     }
@@ -919,13 +947,13 @@ impl Writer {
         kind: &str,
         text: &str,
         partial: bool,
-        file: Option<&str>,
+        source: Option<&str>,
     ) -> io::Result<bool> {
         let output = matches!(kind, "out" | "seed");
         if output && self.output_stopped {
             return Ok(true);
         }
-        let bytes = self.encode_log(time, kind, text, partial, file)?;
+        let bytes = self.encode_log(time, kind, text, partial, None, source)?;
         if !self.reserve(bytes.len() as u64)? {
             if output && self.document.metadata.connection_config.is_some() {
                 self.output_stopped = true;
@@ -933,11 +961,11 @@ impl Writer {
                     "output capture stopped: size limit reached after {} log parts",
                     self.log.number
                 );
-                let notice = self.encode_log(time, "note", &warning, false, None)?;
+                let notice = self.encode_log(time, "note", &warning, false, None, None)?;
                 if self.reserve_retained(notice.len() as u64) {
                     self.append_log(&notice)?;
                     self.command_count
-                        .push(CaptureKind::Note, &warning, false, false);
+                        .push(CaptureKind::Note, &warning, false, false, None);
                 }
                 return Ok(true);
             }
@@ -947,7 +975,7 @@ impl Writer {
         }
         self.append_log(&bytes)?;
         self.command_count
-            .push(CaptureKind::parse(kind)?, text, partial, false);
+            .push(CaptureKind::parse(kind)?, text, partial, false, source);
         Ok(true)
     }
 
@@ -958,6 +986,7 @@ impl Writer {
         text: &str,
         partial: bool,
         file: Option<&str>,
+        source: Option<&str>,
     ) -> io::Result<Zeroizing<Vec<u8>>> {
         Record {
             seq: self.sequence + 1,
@@ -966,6 +995,7 @@ impl Writer {
             x: text,
             partial,
             file,
+            source,
         }
         .encode(self.document.metadata.log_format)
     }
@@ -1074,6 +1104,7 @@ struct Entry {
     time: Timestamp,
     raw: bool,
     fields: EntryFields,
+    terminal_source: Option<Arc<str>>,
     marker: Option<Assignment>,
     edited_at: Option<Timestamp>,
     screenshot: Option<String>,
@@ -1093,6 +1124,7 @@ impl Entry {
             time,
             raw: false,
             fields: EntryFields::default(),
+            terminal_source: None,
             marker: None,
             edited_at: None,
             screenshot: None,
@@ -1144,6 +1176,9 @@ impl Entry {
             element(xml, "markerSource", marker.source.xml());
         }
         element(xml, "createdAt", &self.time.to_string());
+        if let Some(source) = &self.terminal_source {
+            element(xml, "terminalSource", source);
+        }
         if let Some(digest) = self.automation_screenshot_digest.as_deref() {
             element(xml, "nativeAutomationScreenshotDigest", digest);
         }

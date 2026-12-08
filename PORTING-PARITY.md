@@ -16,6 +16,1409 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 plaintext Telnet
+
+Quick Connect and Connection Manager offer Telnet with a default port of
+23. The connection uses the terminal for login and checks the managed
+feature and destination rules before dialing. Saved profiles retain a
+separate protocol identity. A restored pane displays its Telnet label and
+starts disconnected.
+
+At `707d8ab`, the application passed all five focused tests on native
+Apple Silicon, Fedora ARM64, and Windows ARM64.
+A loopback peer negotiated echo, terminal type, and window size. The
+tests also covered binary transmission, escaped Telnet control bytes,
+the managed feature and host rules, terminal input, and disconnected
+workspace restore. Profile round trips preserved the endpoint in korTTY
+XML, PuTTY CM CSV, and MobaXterm, including port 23 when omitted by the
+external bookmark. korTTY XML also preserved the terminal emulation and
+encoding. The separate export and protocol-store filters passed 32 and
+six tests respectively.
+[Apple Silicon Telnet application tests](target/verification/porting-v2270-telnet-macos.log) ·
+[Apple Silicon export and store tests](target/verification/porting-v2270-telnet-macos-regressions.log) ·
+[Fedora ARM64 Telnet application tests](target/verification/porting-v2270-telnet-fedora.log) ·
+[Windows ARM64 Telnet application tests](target/verification/porting-v2270-telnet-windows.log)
+
+The Apple Silicon desktop run at `67fa422` selected Telnet in Quick
+Connect and displayed port 23 and the plaintext warning. After entering
+the disposable peer's port, the terminal showed the peer's login prompt.
+The peer received the typed synthetic login and the terminal rendered
+its reply. The app and peer ran in a private scratch directory.
+[Quick Connect form](target/verification/porting-v2270-telnet-desktop/quick-connect-telnet.png) ·
+[Terminal reply](target/verification/porting-v2270-telnet-desktop/terminal-marker.png) ·
+[Peer record](target/verification/porting-v2270-telnet-desktop/peer.log)
+
+The Apple Silicon standalone archive at `615d696` repeated the
+desktop workflow after checksum and native Mach-O verification. Quick
+Connect offered port 23 and the plaintext notice. The disposable peer
+received the username and its reply was visible in the terminal.
+[Fixed-revision Quick Connect](target/verification/porting-v2270-telnet-desktop/macos-frozen-quick-connect.png) ·
+[Fixed-revision terminal reply](target/verification/porting-v2270-telnet-desktop/macos-frozen-terminal.png) ·
+[Fixed-revision peer record](target/verification/porting-v2270-telnet-desktop/macos-frozen-peer.log) ·
+[Archive desktop log](target/verification/porting-v2270-telnet-desktop/macos-frozen-desktop.log)
+
+The checksum-verified Fedora ARM64 tarball at `615d696` passed
+the same Quick Connect workflow on a private X11 desktop. The form
+showed TCP port 23 and the plaintext warning. The peer received the
+synthetic username and the reply appeared in the Telnet tab. The
+test stopped its processes and removed the private directories.
+[Fedora Quick Connect form](target/verification/porting-v2270-telnet-desktop/fedora-quick-connect-telnet.png) ·
+[Fedora terminal reply](target/verification/porting-v2270-telnet-desktop/fedora-terminal-marker.png) ·
+[Fedora peer record](target/verification/porting-v2270-telnet-desktop/fedora-peer.log) ·
+[Fedora desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/fedora-desktop.log)
+
+The verified Windows ARM64 ZIP at `615d696` opened Quick Connect on
+the designated desktop. Intermittent black captures during protocol
+selection prevented completing the initial visual Telnet workflow.
+During that attempt, a temporary display power request and window-specific capture
+did not recover the Quick Connect contents. A separate input pass
+reached the owned window but the fixture peer received no verified
+login.
+[Windows Quick Connect capture](target/verification/porting-v2270-telnet-desktop/windows-quick-connect-opened.png) ·
+[Windows desktop attempt and cleanup](target/verification/porting-v2270-telnet-desktop/windows-desktop-attempt.log) ·
+[Windows capture probe](target/verification/porting-v2270-telnet-desktop/windows-capture-probe.log) ·
+[Windows input probe and cleanup](target/verification/porting-v2270-telnet-desktop/windows-input-probe.log)
+
+A native ARM64 Windows Graphics Capture helper targeted the owned
+Quick Connect window directly. It timed out waiting for a distinct
+painted frame. The same helper also failed to save a stable frame in
+its independent multicolor WinForms reference run. That result leaves
+the earlier capture attempt inconclusive.
+[Window-specific capture](target/verification/porting-v2270-telnet-desktop/windows-dwm-package.log) ·
+[Reference capture and cleanup](target/verification/porting-v2270-telnet-desktop/windows-dwm-baseline.log)
+
+A later native Windows ARM64 run with the same checksum-verified ZIP
+captured the protocol menu, Telnet form and terminal using PrintWindow.
+The form showed default port 23 and the plaintext warning. The short-lived
+loopback peer received the synthetic username and the terminal rendered
+its reply. The test stopped the owned candidate and peer, unregistered
+its desktop task and removed its private scratch directory.
+[Windows Telnet form](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-form.png) ·
+[Windows terminal reply](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-reply.png) ·
+[Windows peer receipt](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-peer.log) ·
+[Windows desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck.log)
+
+## December 8 Telnet Control API verification
+
+The `560a552` correction uses `TELNET` for connected and restored panes
+and reports the Telnet host in its tab. The local-shell filter returns
+the actual local shell and excludes both Telnet states. Apple Silicon
+passed all six focused Telnet cases and all six tests in the Control API
+workspace module. The filters share the new Telnet regression.
+[Apple Silicon Telnet cases](target/verification/porting-v2270-telnet-control/macos-focused.log) ·
+[Apple Silicon Control API cases](target/verification/porting-v2270-telnet-control/macos-control-regressions.log)
+
+Fedora ARM64 and Windows ARM64 passed the same six focused Telnet cases
+from private source copies of `560a552` and removed their development
+artifacts.
+[Fedora ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/fedora.log) ·
+[Windows ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/windows.log)
+
+The new Apple Silicon standalone archive was checksum-verified and its
+three executables matched the native release build. Opening a loopback
+Telnet connection in Quick Connect displayed the login prompt and peer
+reply. The bundled CLI returned `TELNET` with the host for the tab, and
+the local-shell query returned only `LOCAL_SHELL`. The first manual test
+recorded the API result before the disposable peer's login deadline. A
+repeat allowed more time for input and verified the peer reply as well.
+[Apple Silicon archive verification](target/verification/porting-v2270-telnet-control/macos-package.log) ·
+[Packaged Control API receipt](target/verification/porting-v2270-telnet-control/macos-package-control.json) ·
+[Release cleanup](target/verification/porting-v2270-telnet-control/macos-release-cleanup.log)
+
+The rebuilt Windows ZIP and Fedora portable archive repeated the live
+check through Quick Connect and their own CLI. Each returned a connected
+`TELNET` tab at `127.0.0.1`, returned only `LOCAL_SHELL` in its filtered
+pane list, and displayed the loopback peer's login reply. Fedora used a
+private native X11 display. Both runners removed the peer and profile.
+[Windows packaged Control API receipt](target/verification/porting-v2270-telnet-control/windows-package-control.log) ·
+[Fedora packaged Control API receipt](target/verification/porting-v2270-telnet-control/fedora-package-control-recheck.log)
+
+### Native packages rebuilt with the Control API correction
+
+Each portable package below was built on its designated ARM64 host from
+`560a552f04633c8f091455fb989d9dc431c0c913`. The local copies passed their
+SHA-256 checks. The complete workspace, Clippy and live SSH results in the
+workspace verification section refer to `615d696`.
+
+| Host | Verified artifact | SHA-256 |
+| --- | --- | --- |
+| Apple Silicon | [Standalone TAR.GZ](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned-560a552/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz) | `17ffbc446f9cf09c47b2820de49434751cfee9db207db9f5a7b205af20a3bfcb` |
+| Fedora ARM64 | [Portable TAR.GZ](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-560a552/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) | `a86902e23d78f2622267d7e3818e7750666901f48f3af52b449f66067c4167ca` |
+| Fedora ARM64 | [Unsigned RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-560a552/kortty-0.1.0-1.aarch64.rpm) | `06e1763f5fe2f697459743f02a10c6c3da04dad44bd5884b75a563ba4e4a3f21` |
+| Windows ARM64 | [Portable ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.zip) | `7a04769f68400f3a80834d94aaff85da177a4a4e1d9e9476e001b17705cd04ad` |
+| Windows ARM64 | [Unsigned MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.msi) | `a3b1e111c80a58da420a138175a0d043844c279e717717945bea643b3df51387` |
+
+Fedora verified the AArch64 application, matching archive and release
+executables, and the bundled CLI. The original host lacked `rpmbuild`.
+The next attempt built the portable package and then failed the RPM
+packager's Rust host detection in a rootless Fedora container. The final
+run installed native Rust in a private Fedora ARM64 container and reused
+the verified portable binaries. The packaged application and CLI match
+the corresponding archive members byte for byte. Installation, CLI launch
+and removal passed in a private RPM database with dependency checks
+disabled. A second check installed the same RPM with DNF in a clean
+native Fedora ARM64 container, resolved its dependencies, verified the
+installed files with `rpm -V`, ran the CLI and removed the package. The
+independent profile marker survived both transactions. The runners
+removed the temporary build and container storage. Windows verified the MSI
+by administrative extraction and matched its application, CLI, worker and
+ConPTY payloads with the portable ZIP. Publisher signing is deferred.
+[Apple Silicon build](target/verification/porting-v2270-telnet-control/macos-release-build.log) ·
+[Fedora build and portable archive](target/verification/porting-v2270-telnet-control/fedora-release-build.log) ·
+[Fedora RPM build, installation, removal and cleanup](target/verification/porting-v2270-telnet-control/fedora-rpm-from-verified.log) ·
+[Fedora DNF dependency resolution, installation and removal](target/verification/porting-v2270-telnet-control/fedora-rpm-dnf.log) ·
+[Windows ZIP and MSI extraction](target/verification/porting-v2270-telnet-control/windows-release-build.log)
+
+### Complete native workspace checks for `560a552`
+
+Each designated ARM64 host used the repository's native test launcher,
+private test profile and accessibility exclusions for the frozen
+`560a552f04633c8f091455fb989d9dc431c0c913` source. All three passed
+workspace formatting and strict all-target Clippy. The corrected run
+supersedes an aborted direct Cargo run that used incomplete exclusions.
+The runners removed their test profiles, development files and source copies.
+
+| Host | Workspace passed | Documentation passed | Opt-in ignored | Accessibility exclusions | Live SSH passed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple Silicon | 5,688 | 1 | 263 | 37 | 2 |
+| Fedora ARM64 | 5,710 | 1 | 328 | 37 | 2 |
+| Windows ARM64 | 5,536 | 1 | 117 | 37 | 2 |
+
+The two live SSH tests reused the native test binary on each host. The
+disposable peer recorded two password attempts and three interactive
+challenges. Only the first and third challenges received responses.
+The reconnect replaced the transport in the original pane. Neither live
+test required access to an existing account or profile.
+[Native workspace test and lint counts](target/verification/porting-v2270-telnet-control/workspace-exact-summary.json) ·
+[Apple Silicon workspace](target/verification/porting-v2270-telnet-control/macos-workspace-exact.log) ·
+[Fedora ARM64 workspace](target/verification/porting-v2270-telnet-control/fedora-workspace-exact.log) ·
+[Windows ARM64 workspace](target/verification/porting-v2270-telnet-control/windows-workspace-exact.log) ·
+[Live reconnect sequence on the same source](target/verification/porting-v2270-telnet-control/reconnect-exact-summary.json)
+
+## December 8 Apple Silicon native quit and Close All Tabs
+
+Launch Services opened the `560a552` archive executable from a temporary
+test bundle with a separate bundle identifier and profile. The executable
+matched the archive byte for byte. With terminal-close confirmations
+disabled in the private profile, Cmd+Q closed the app and removed its
+Control API endpoint.
+[Native shortcut and exit](target/verification/porting-v2270-telnet-control/macos-native-quit.log)
+
+With confirmations enabled, three Cmd+Q requests left one review in the
+first workspace. Cancel preserved both original terminal tabs. A later
+quit request reviewed the two owners in order, and both tabs stayed open
+until the final approval. After approval, the app exited and removed the
+private endpoint. The test stopped all owned processes and removed the
+temporary bundle and profile.
+[First window review](target/verification/porting-v2270-telnet-control/macos-native-quit-window1.png) ·
+[Second window review](target/verification/porting-v2270-telnet-control/macos-native-quit-window2.png) ·
+[Tab preservation](target/verification/porting-v2270-telnet-control/macos-native-quit-tabs.log) ·
+[Quit and exit](target/verification/porting-v2270-telnet-control/macos-native-quit-review.log)
+
+In a separate two-window run, File → Close All Tabs opened a visible
+child dialog with the selected workspace behind it. Cancel kept both
+tabs. Approving the next request closed the intended tab and preserved
+the other window's original tab. The remaining workspace then exited
+through the quit confirmation.
+[Close All Tabs dialog](target/verification/porting-v2270-telnet-control/macos-native-close-all-dialog.png) ·
+[Scoped close receipt](target/verification/porting-v2270-telnet-control/macos-native-close-all-tabs.log) ·
+[Desktop and cleanup record](target/verification/porting-v2270-telnet-control/macos-native-close-all.log)
+
+Choosing Quit from the private app's Dock menu opened the same terminal
+close review as Cmd+Q. A repeated Dock Quit produced the same review
+frame. Cancel preserved the tab. Selecting Dock Quit again and approving
+the review exited the app and removed its private endpoint.
+[Dock menu](target/verification/porting-v2270-telnet-control/macos-native-dock-menu.png) ·
+[Dock request review](target/verification/porting-v2270-telnet-control/macos-native-dock-review.png) ·
+[Cancellation and tab receipt](target/verification/porting-v2270-telnet-control/macos-native-dock-tabs.log) ·
+[Dock quit and exit](target/verification/porting-v2270-telnet-control/macos-native-dock.log)
+
+A detached Editor containing an unsaved change vetoed Cmd+Q. Keep
+editing preserved the draft and the original terminal tab. A new Cmd+Q
+followed by Discard and close exited the application. This fixture used
+an unsaved scratch document, so there was no backing file to change.
+[Unsaved Editor review](target/verification/porting-v2270-telnet-control/macos-native-editor-veto.png) ·
+[Preserved draft](target/verification/porting-v2270-telnet-control/macos-native-editor-kept.png) ·
+[Editor quit and exit](target/verification/porting-v2270-telnet-control/macos-native-editor-veto.log)
+
+## December 8 ARM64 workspace verification
+
+On Apple Silicon, the native workspace run at `615d696` passed 5,687
+tests across the recorded Cargo suites, with 263 opt-in tests ignored
+and 37 accessibility cases filtered. The workspace documentation suite
+passed its single doctest. Strict workspace Clippy passed on the same
+revision.
+[Apple Silicon workspace and documentation results](target/verification/porting-v2270-frozen-macos.log) ·
+[Strict Clippy](target/verification/porting-v2270-clippy-macos-retry.log)
+
+On Windows ARM64, `615d696` passed 5,535 workspace tests and one
+doctest. The native run ignored 117 opt-in tests and filtered 37
+accessibility cases. Strict workspace Clippy passed on the same
+revision. The CLI and packaging builds use the native MSVC toolchain.
+[Windows workspace and documentation results](target/verification/porting-v2270-final-windows-native.log) ·
+[Windows strict Clippy](target/verification/porting-v2270-clippy-windows.log)
+
+The Windows ARM64 release build produced a ZIP and an unsigned MSI.
+Both checksums verified and the CLI started from the ZIP, the
+administrative MSI extraction and the installed app. The ZIP and MSI
+contain matching ARM64 application, CLI, SSH worker and ConPTY binaries.
+The installed MSI passed clean install and removal, then upgraded a
+test-only `0.0.9` predecessor in the same private installation path.
+That fixture reused the candidate payload with a separate product
+identity. The final removal preserved the independent test profile.
+[Windows ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc/kortty-0.1.0-aarch64-pc-windows-msvc.zip) ·
+[Windows MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc/kortty-0.1.0-aarch64-pc-windows-msvc.msi) ·
+[Release and MSI extraction receipt](target/verification/porting-v2270-windows-release-recovery.log) ·
+[Installed MSI check](target/verification/porting-v2270-windows-msi-install-retry.log)
+
+On Fedora ARM64 at `615d696`, the isolated single-thread workspace
+recheck passed 5,709 tests, including all 4,905 application cases,
+with 328 opt-in tests ignored and 37 accessibility cases filtered.
+Strict workspace Clippy and the workspace doctest also passed on this
+revision. The recheck removed 6.8 GiB of development outputs and its
+private source directory. The final wrapper message refers to the
+earlier host RPM lock error, which was investigated separately.
+
+Earlier Fedora application runs recorded two intermittent failures.
+The first run missed one masked serial output line after reconnect.
+That case passed a focused retry and 12 consecutive repeats. The
+application replay passed the serial test and failed an Agent
+Planning check while verifying a local shell directory. Both cases
+passed in the isolated workspace recheck.
+[Isolated Fedora workspace recheck](target/verification/porting-v2270-fedora-final-recheck.log) ·
+[First Fedora application run and doctest](target/verification/porting-v2270-final-fedora.log) ·
+[Application replay](target/verification/porting-v2270-fedora-application-replay.log) ·
+[Serial repeats](target/verification/porting-v2270-fedora-serial-repeat.log) ·
+[Fedora strict Clippy](target/verification/porting-v2270-clippy-fedora.log)
+
+The Fedora release build produced a checksum-verified native tarball.
+The host RPM build lacked its system buildroot checker, so the ARM64
+RPM was generated from the same binaries with the corresponding
+verified Fedora tools in a private directory. The RPM checksum,
+architecture, shared-library dependencies, extracted binaries and
+native CLI startup verified. The host's private RPM database denied
+creation of its transaction lock. A disposable rootless Fedora 44
+container on the same ARM64 guest passed a clean DNF installation with
+repository dependencies, CLI startup, a regular RPM upgrade from a
+synthetic `0.1.0~preflight` predecessor and removal with a test profile
+sentinel preserved. The signed system transaction on the desktop
+remains open.
+[Fedora tarball](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) ·
+[Fedora RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu/kortty-0.1.0-1.aarch64.rpm) ·
+[RPM extraction and checksum](target/verification/porting-v2270-fedora-rpm-extraction.log) ·
+[Private transaction diagnosis](target/verification/porting-v2270-fedora-rpm-lock.log) ·
+[Rootless Fedora 44 RPM transactions](target/verification/porting-v2270-fedora-rpm-rootless.log)
+
+The fixed Fedora tarball also ran on the designated GNOME desktop in
+native Wayland and Xwayland. In each mode the packaged CLI split a
+local shell tab into two panes, directed a different command to each
+pane and verified that its complete output line only appeared in that
+pane. The native Wayland client bound `xdg_wm_base` and attached a
+surface buffer. The Xwayland run verified a mapped 1,000 × 640 window
+belonging to the packaged process. Both runs used private profiles.
+[Desktop shell and cleanup record](target/verification/porting-v2270-telnet-desktop/fedora-native-shells-recheck.log)
+
+The Apple Silicon test executable at `615d696` also passed the
+password and keyboard-interactive reconnect cases against a private
+peer. The peer recorded two password attempts and three
+keyboard-interactive challenges, with accepted responses only after
+the first and third challenges. The saved and Teamwork reconnect
+test preserved the pane and isolation through the separate SSH worker.
+That check used the optimized `67fa422` worker build.
+[Live reconnect and worker receipt](target/verification/porting-v2270-frozen-macos-ssh.log)
+
+Both password and keyboard-interactive reconnect cases also passed
+on Fedora ARM64 and Windows ARM64 at `615d696`. The private peer
+reported the same password and challenge sequences on all three
+platforms.
+[Three-platform reconnect receipt](target/verification/porting-v2270-live-reconnect/exact-candidate.json)
+
+The Apple Silicon release build from `615d696` produced three
+standalone ARM64 binaries and the accompanying license notices.
+The SHA-256, extracted binaries and CLI startup verified. The
+development and release build outputs were cleaned after verification.
+[Apple Silicon test archive](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz) ·
+[Checksum](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz.sha256) ·
+[Archive verification](target/verification/porting-v2270-frozen-macos-archive.log)
+
+## December 8 Apple Silicon comparison at 5,120 × 2,160
+
+The approved native display ran at 5,120 × 2,160. The Java v2.27.0
+ARM64 disk image matched its recorded SHA-256 digest and the bundle
+passed strict signature verification. Rust used the optimized
+standalone executable from `67fa422`. No release signing was performed.
+
+Startup used six alternating measured pairs after a warm-up pair. Each
+launch used a private profile and reached a 1,000 × 672 main window.
+The measurement collected five process-tree physical-footprint samples
+after seven seconds of idle time. Java started with a locked synthetic
+vault and declined telemetry in the test profile.
+
+For latency, both apps restored a maximized terminal with the same
+local PTY marker. The first large Rust frames appeared at 5,074 × 2,030
+and 5,059 × 2,026 while the window was expanding. Java's first large
+window in both runs measured 5,120 × 2,047. The harness waited before
+starting capture and retained 120 key-down events per app after warm-up.
+ScreenCaptureKit supplied the display timestamp of the first matching
+marker frame. The receipt also records frame delivery time.
+
+| Measurement | Java v2.27.0 | Rust `67fa422` |
+| --- | ---: | ---: |
+| Median startup | 3,383.2 ms | 816.6 ms |
+| Median idle physical footprint | 285.1 MiB | 36.2 MiB |
+| Local terminal latency, p95 | 308.4 ms | 225.4 ms |
+
+[Summary and ranges](target/verification/porting-v2270-macos-5120x2160/comparison-summary.json) ·
+[Startup samples](target/verification/porting-v2270-macos-5120x2160/startup.json) ·
+[Terminal samples](target/verification/porting-v2270-macos-5120x2160/latency.json) ·
+[Measurement fixture](target/verification/porting-v2270-macos-5120x2160/fixture/startup.swift) ·
+[Java release](https://github.com/chardonnay/korTTY/releases/tag/v2.27.0)
+
+The repeat used Rust `615d696` from the checked standalone archive.
+Both apps reached the same 1,000 × 672 startup window and the same
+5,120 × 2,045 capture surface when maximized. Across six launch pairs,
+median startup was 897.4 ms for Rust and 3,491.3 ms for Java. The median
+idle footprint was 36.2 MiB for Rust and 287.6 MiB for Java. The 120
+keypresses per app gave a p95 of 249.0 ms for Rust and 296.2 ms for Java.
+[Candidate summary](target/verification/porting-v2270-macos-5120x2160/candidate-summary.json) ·
+[Startup samples](target/verification/porting-v2270-macos-5120x2160/candidate-startup.json) ·
+[Terminal samples](target/verification/porting-v2270-macos-5120x2160/candidate-latency.json)
+
+## December 8 Fedora ARM64 comparison with Java v2.27.0
+
+The verified Rust `615d696` tarball and the published Java v2.27.0
+ARM64 tarball ran on the same host in a private X11 display. Both
+painted a 1,000 × 640 window. After one warm-up pair, the harness
+recorded six alternating launch pairs and idle proportional-set-size
+samples for each process tree. It also recorded 120 local PTY input
+events per app, from posting the key to observing the expected color
+in the X11 window.
+
+| Measurement | Java v2.27.0 | Rust `615d696` |
+| --- | ---: | ---: |
+| Median startup | 2,679.5 ms | 84.9 ms |
+| Median idle process-tree PSS | 441.3 MiB | 106.9 MiB |
+| Local terminal latency, p95 | 44.4 ms | 32.5 ms |
+
+[Candidate summary](target/verification/porting-v2270-fedora-java/candidate-summary.json) ·
+[Startup samples](target/verification/porting-v2270-fedora-java/current.startup.json) ·
+[Terminal samples](target/verification/porting-v2270-fedora-java/current.latency.json) ·
+[Java release assets](https://github.com/chardonnay/korTTY/releases/expanded_assets/v2.27.0)
+
+## December 8 Windows ARM64 comparison attempts
+
+The verified `615d696` Windows ARM64 ZIP and the published Java v2.27.0
+x64 ZIP ran in one limited interactive desktop session. With both the
+default renderer and the Java software renderer, the reference painted
+some launches and then left a foreground window with a single captured
+color. The final attempt set both clients to 1,250 × 800 physical pixels.
+It reached the warm-up pair and then stopped when the emulated Java
+client remained a single color after 120 seconds. No complete startup,
+idle-memory or input-latency series was recorded for this revision.
+[Default renderer](target/verification/porting-v2270-windows-java/current-hardware.log) ·
+[Software renderer](target/verification/porting-v2270-windows-java/current.log) ·
+[Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
+[Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
+
+A later smoke check captured both workspace windows with PrintWindow.
+During session restore, Java changed its client size after the first
+resize. Keeping both foreground clients at 1,250 × 800 physical pixels
+allowed the runner to see the initial color marker and subsequent
+terminal input markers from each application. This preflight ran while
+the Windows native tests were building.
+[PrintWindow startup captures and log](target/verification/porting-v2270-windows-java/printwindow-preflight.log) ·
+[Matched terminal marker run](target/verification/porting-v2270-windows-java/printwindow-geometry.log)
+
+The paired run used the `560a552` ZIP and the published Java v2.27.0 x64
+ZIP under emulation on the same limited interactive Windows ARM64 desktop.
+Both builds and the native ARM64 .NET fixture passed checksum verification.
+The run maintained 1,250 × 800 physical pixels in the foreground and began
+after the native package builds had stopped. Start time ends at the first
+visible terminal marker. Idle memory is the median process-tree working
+set after seven seconds of idle. Terminal latency is the time from the
+input event to the visible color marker in PrintWindow. Six alternating
+measured pairs each supplied 60 retained inputs per application, for 360
+per app. The separate warm-up pair and the first 12 inputs per trial were
+excluded. The runner removed the private task, both packages and the SDK.
+
+| Measure | Java v2.27.0 x64 | Rust `560a552` ARM64 |
+| --- | ---: | ---: |
+| Median time to first terminal marker | 16,086.8 ms | 201.4 ms |
+| Median idle process-tree working set | 445.9 MiB | 81.8 MiB |
+| Terminal input latency, nearest-rank p95 | 119.9 ms | 59.2 ms |
+
+The Windows measurements meet the development candidate's relative
+startup or memory and p95 input threshold.
+[Paired measurement summary](target/verification/porting-v2270-windows-java/printwindow-paired-summary.json) ·
+[Raw trials](target/verification/porting-v2270-windows-java/printwindow-paired-paired.json) ·
+[Native desktop and cleanup log](target/verification/porting-v2270-windows-java/printwindow-paired.log)
+
+## December 8 same-revision ARM64 performance
+
+All three comparisons use the locally built `560a552` packages and
+the tagged Java v2.27.0 release on the corresponding native ARM64 host.
+The Apple Silicon and Fedora repeats began after the workspace builds
+and their cleanup had finished. Apple Silicon used the approved
+5,120 × 2,160 display and captured terminal input after both applications
+reached the same 5,120 × 2,045 area. Fedora matched both X11 clients at
+1,000 × 640. Windows matched 1,250 × 800 physical pixels and used the
+published x64 Java package through emulation. Each platform measured six
+startup pairs. The terminal measurements used 120 retained inputs per
+application on Apple Silicon and Fedora, and 360 on Windows.
+
+| Host | Startup median, Java / Rust | Idle memory, Java / Rust | Terminal p95, Java / Rust |
+| --- | ---: | ---: | ---: |
+| Apple Silicon | 2,565.5 / 467.8 ms | 288.5 / 37.2 MiB | 237.9 / 157.1 ms |
+| Fedora ARM64 X11 | 2,038.6 / 53.1 ms | 447.2 / 107.0 MiB | 42.6 / 32.3 ms |
+| Windows ARM64 | 16,086.8 / 201.4 ms | 445.9 / 81.8 MiB | 119.9 / 59.2 ms |
+
+The memory measure is process-tree physical footprint on macOS, PSS on
+Fedora and working set on Windows. The comparisons meet the plan's
+relative threshold on all three hosts. The runners removed their private
+test profiles, reference copies and extracted packages.
+[Apple Silicon samples and summary](target/verification/porting-v2270-macos-5120x2160/package-560a552/summary.json) ·
+[Fedora X11 samples and summary](target/verification/porting-v2270-fedora-java/package-560a552/summary.json) ·
+[Windows paired measurements](target/verification/porting-v2270-windows-java/printwindow-paired-summary.json) ·
+[Benchmark stage and cleanup logs](target/verification/porting-v2270-telnet-control/exact-perf-monitor.log)
+
+## December 8 fixed ARM64 desktop SFTP
+
+The verified `615d696` Apple Silicon and Fedora ARM64 archives opened
+SFTP through Quick Connect with a fresh Ed25519 login key and separate
+loopback OpenSSH servers. On both desktops the host review showed the
+SHA-256 fingerprint independently printed by the fixture. The Mac run
+first cancelled that review and returned to the local workspace. The
+server had closed that connection before authentication. Its next
+review was accepted, and the separate Connect action authenticated
+with the fixture key. Fedora used the same explicit trust and Connect
+steps on a private X11 desktop.
+
+The connected SFTP panes listed the remote fixture, changed the local
+directory to a temporary transfer folder, and completed one download
+and one upload. The 3,840-byte download and 3,612-byte upload matched
+their sources byte for byte and by SHA-256 on both systems. The
+processes, profiles, test keys and file copies were removed.
+[Apple Silicon host review](target/verification/porting-v2270-package-sftp/macos-host-review.png) ·
+[Apple Silicon transferred files](target/verification/porting-v2270-package-sftp/macos-uploaded.png) ·
+[Apple Silicon byte comparison](target/verification/porting-v2270-package-sftp/macos-byte-comparison.log) ·
+[Apple Silicon OpenSSH receipt](target/verification/porting-v2270-package-sftp/macos-peer.log)
+
+[Fedora host review](target/verification/porting-v2270-package-sftp/fedora-host-review.png) ·
+[Fedora transferred files](target/verification/porting-v2270-package-sftp/fedora-uploaded.png) ·
+[Fedora byte comparison](target/verification/porting-v2270-package-sftp/fedora-byte-comparison.log) ·
+[Fedora OpenSSH receipt](target/verification/porting-v2270-package-sftp/fedora-peer.log)
+
+The verified Windows ARM64 ZIP opened a saved, pinned SSH route through
+the packaged Control API. The private OpenSSH fixture accepted the
+disposable Ed25519 key. The desktop reported process isolation, and
+the checker found a child running the packaged executable in SSH worker
+mode. The CLI read the expected remote PTY readiness marker and the
+exact reply to a synthetic line. Earlier checker attempts used the
+wrong saved terminal profile name, protocol label, and worker executable
+name. Correcting those fixture expectations did not change the package.
+[Windows saved SSH route and cleanup](target/verification/porting-v2270-package-sftp/windows.log) ·
+[Windows OpenSSH peer](target/verification/porting-v2270-package-sftp/windows-peer.log)
+
+The same Windows ARM64 ZIP opened SFTP from the active SSH pane with
+Ctrl+Shift+U. The native window showed both directories. Dragging from
+the server pane downloaded the 3,840-byte fixture. Filtering the local
+listing to the first upload row and dragging it to the server pane
+uploaded the 3,612-byte fixture. Both copies matched the sources byte
+for byte and by SHA-256. Two earlier upload gestures missed the file
+while using row coordinates from the Fedora desktop. A Windows client
+capture established its own row and Close button coordinates. The final
+run closed SFTP and exited the app normally.
+[Windows attached SFTP and cleanup](target/verification/porting-v2270-package-sftp/windows-attached-sftp.log) ·
+[Windows uploaded files](target/verification/porting-v2270-package-sftp/windows-uploaded.png) ·
+[Windows byte comparison](target/verification/porting-v2270-package-sftp/windows-sftp-byte-comparison.log)
+
+A separate Windows ARM64 run with the same ZIP selected SFTP in Quick
+Connect. The review displayed the fingerprint independently recorded by
+the private OpenSSH peer. Trusting the key returned to the SFTP form.
+A separate Connect action authenticated with the disposable Ed25519 key.
+The detached browser listed the fixture, downloaded 3,840 bytes and
+uploaded 3,612 bytes. Both copies matched the sources byte for byte and
+by SHA-256. The checker first looked for the review in the closed Quick
+Connect window. On retry it found the review in the owning workspace and
+completed the transfers. The SFTP Close button dismissed the browser.
+The harness stopped the remaining main window after its normal close
+attempt timed out.
+[Windows host review](target/verification/porting-v2270-package-sftp/windows-standalone-after-connect.png) ·
+[Windows standalone transferred files](target/verification/porting-v2270-package-sftp/windows-standalone-transferred.png) ·
+[Windows standalone byte comparison](target/verification/porting-v2270-package-sftp/windows-standalone-byte-comparison.log) ·
+[Windows standalone desktop and cleanup log](target/verification/porting-v2270-package-sftp/windows-standalone-desktop.log) ·
+[Windows standalone OpenSSH record](target/verification/porting-v2270-package-sftp/windows-standalone-peer.log)
+
+## December 8 Apple Silicon packaged SFTP cancellation
+
+The `560a552` Apple Silicon archive used a temporary pinned OpenSSH
+route. The first launch had to correct the permissions on the fixture's
+trust directory. A controlled repeat closed the attached SFTP window
+2.24 seconds after the server entered its subsystem pause. The original
+SSH terminal still responded, and a new SFTP window listed the fixture
+without another login.
+
+The fixture then paused an FSTAT response after a 3,612-byte upload had
+written its stage. Cancelling that row produced Cancelled. The final
+destination never appeared and the partial stage was removed under the
+default retention policy. The unrelated upload from the same batch
+completed with all 28 bytes. The original remote file matched its bytes
+and the same terminal answered after both cancellations. The runner
+removed the temporary profile, OpenSSH keys, file copies and processes.
+[Paused subsystem](target/verification/porting-v2270-package-sftp/macos-sftp-opening-paused.png) ·
+[Paused upload metadata](target/verification/porting-v2270-package-sftp/macos-sftp-metadata-paused.png) ·
+[Cancelled upload and completed second row](target/verification/porting-v2270-package-sftp/macos-sftp-metadata-cancelled.png) ·
+[Byte and terminal verification](target/verification/porting-v2270-package-sftp/macos-sftp-opening-cancel-receipt.log)
+
+The fixed `615d696` Fedora ARM64 archive under X11 and the Windows ARM64
+ZIP repeated both cases. In each, closing the attached window during
+subsystem startup preserved the original shell. Cancelling an upload
+during the paused FSTAT removed the 28-byte stage and left its destination
+absent. The other upload from the same queue published all 3,612 bytes.
+A terminal command succeeded after cancellation with a single OpenSSH
+authentication across both cases. The native runners removed their private
+SSH and desktop fixtures when the checks finished.
+[Fedora recording and receipt](target/verification/porting-v2270-package-sftp/fedora-sftp-cancel-receipt.log) ·
+[Fedora completed queue](target/verification/porting-v2270-package-sftp/fedora-sftp-cancelled.png) ·
+[Windows recording and receipt](target/verification/porting-v2270-package-sftp/windows-sftp-opening-receipt.log) ·
+[Windows completed queue](target/verification/porting-v2270-package-sftp/windows-sftp-cancelled.png)
+
+A separate Apple Silicon `560a552` run enabled resume and keep partial on
+cancel. The workbench reported Cancelled and offered Resume upload.
+The retained stage matched the 3,612-byte source by direct comparison and
+SHA-256, the destination remained absent, and the original SSH shell
+answered. The runner removed the temporary profile and retained test file.
+[Retention evidence](target/verification/porting-v2270-package-sftp/macos-sftp-keep-receipt.log) ·
+[Retained stage and resume offer](target/verification/porting-v2270-package-sftp/macos-sftp-keep-cancelled.png)
+
+## December 8 fixed ARM64 workspace reopening
+
+The fixed `615d696` ARM64 binaries reopened a saved three-pane local
+shell workspace on macOS, Fedora and Windows. Each run created a
+vertical split with a nested horizontal split, focused the middle
+pane and checked a distinct full output line in each pane. After
+restart, the middle pane was still focused, all three shell PIDs were
+new and the previous terminal markers were absent from the live panes.
+Each new shell then produced its own marker. The clean snapshots before
+and after restart retained both split axes, the default split ratios and
+the focused pane. The private test profiles used automatic restore and
+disabled terminal-close prompts for this check.
+
+The Windows ZIP used the native window-close request and bundled ConPTY.
+Fedora used the native X11 close request on GNOME Xwayland and then
+reopened that saved profile on native Wayland. The Wayland client bound
+`xdg_wm_base` and attached a buffer. The Wayland run verified reopening.
+The clean shutdown and snapshot comparison used Xwayland.
+[Windows workspace and cleanup](target/verification/porting-v2270-workspace-reopen/windows.log) ·
+[Fedora workspace and cleanup](target/verification/porting-v2270-workspace-reopen/fedora-recheck.log)
+
+On macOS, the verified bytes from the standalone archive ran inside a
+temporary unsigned bundle with the repository Info.plist. Selecting
+Quit in the in-window File menu committed the snapshot and exited on
+both launches. The early restored terminal grids still read 80 × 24;
+after placement settled, all three grids matched their initial sizes.
+Earlier Cmd+Q attempts either exited without marking the checkpoint
+clean or left the test application running. The application shortcut
+and Dock quit still need their own fixed-revision acceptance.
+[macOS Quit and recovery](target/verification/porting-v2270-workspace-reopen/macos-in-app-quit.log) ·
+[Restored workspace](target/verification/porting-v2270-workspace-reopen/macos-reopened-layout.png) ·
+[Settled pane dimensions](target/verification/porting-v2270-workspace-reopen/macos-settled-grid.log)
+
+## December 8 fixed ARM64 startup vault verification
+
+The verified `615d696` Apple Silicon standalone archive ran with a
+private managed policy requiring the startup password. The first run
+created a Vault by entering and confirming a synthetic password.
+After restart, a wrong password submitted with Enter displayed the
+inline error and held the workspace closed. The correct retry opened
+the workspace. A third launch remained at the login window while the
+harness recorded four distinct frames spanning more than 20 seconds.
+Escape then exited before the workspace opened. The existing-vault
+client measured 1,080 × 560 logical pixels below the title bar.
+[First-run creation](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-create.png) ·
+[Wrong password](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-wrong.png) ·
+[Unlocked workspace](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-unlocked.png) ·
+[Timed frames](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-timed.json) ·
+[Apple Silicon startup record](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault.log)
+
+The verified Fedora ARM64 archive at the same revision used an isolated
+X11 desktop and a separate managed profile. Vault creation opened the
+workspace. The existing-vault client measured 1,080 × 560 pixels and
+showed the inline error after a wrong password. The correct retry
+opened the workspace. Four distinct frames spanned more than 20 seconds
+on a subsequent locked launch. Escape closed that application normally.
+[Fedora creation](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-create.png) ·
+[Fedora wrong password](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wrong.png) ·
+[Fedora unlocked workspace](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-unlocked.png) ·
+[Fedora timed frames](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed.json) ·
+[Fedora startup record](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault.log)
+
+A separate check reopened a disposable test Vault from the same Fedora
+ARM64 archive on a private native Mutter Wayland display. The client
+advertised xdg-shell and attached a Wayland buffer. The locked prompt
+stayed visible while the private PipeWire stream recorded four distinct
+frames spanning 23.863 seconds. The managed policy held back the
+workspace endpoint throughout. The capture initially failed to negotiate
+with GStreamer. Explicit BGRx captures established the timed sequence.
+The runner stopped its owned app and private desktop processes.
+[Fedora native Wayland login frame](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland/wayland-018.png) ·
+[Fedora Wayland frame hashes and cleanup](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland.log)
+
+A separate private Wayland run also sent keyboard events through the
+fixture's Mutter session. Enter submitted the wrong password and kept
+the workspace gated. The correct retry published its endpoint and the
+packaged CLI authenticated. Escape exited a fresh locked launch before
+the endpoint was published. The first Escape input was too early in
+window startup. The repeat waited for the window and succeeded.
+[Fedora Wayland wrong password](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland/wayland-wrong.png) ·
+[Fedora Wayland login, Escape and cleanup](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland-keyboard.log)
+
+The checksum-verified Windows ARM64 ZIP used an interactive limited
+token and a private managed profile. Creating the Vault opened the
+workspace, and the packaged CLI authenticated to its endpoint. The
+first workspace did not exit after the test posted Alt+F4. The follow-up
+reopened the same test Vault, checked that the wrong password left the
+workspace endpoint unpublished, and authenticated the CLI after the
+correct retry. A native window-close request ended that workspace. A
+separate locked launch exited successfully on Escape before publishing
+its endpoint. The locked client measured 1,350 × 700 physical pixels at
+125 percent scaling.
+[Windows Vault creation](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault-creation.log) ·
+[Windows login, cancel and cleanup](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault.log)
+
+A later check on the same Windows ARM64 ZIP captured Vault creation, the
+inline error for an incorrect password, and the workspace after a correct
+retry. A separate locked launch produced four distinct frames over
+23.108 seconds at the same client size and scaling. Escape stopped it
+before it published the workspace endpoint. The first visual run had to
+restart after the window count changed during the transition out of
+creation. The retry reused the private Vault and waited for one workspace
+window before closing it. The side-by-side Java comparison stays open.
+[Windows Vault creation capture](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-create.png) ·
+[Windows wrong-password capture](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-wrong.png) ·
+[Windows unlocked workspace](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-unlocked.png) ·
+[Windows timed frames and hashes](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-timed.json) ·
+[Windows visual test and cleanup](target/verification/porting-v2270-telnet-desktop/windows-vault-visual.log)
+
+The saved Java v2.27.0 and fixed Rust captures provide a placement check
+on Apple Silicon, Windows ARM64 and Fedora X11. Accounting for the native title bar
+and shadow on Apple Silicon gives a 1,080 × 560 content area for each.
+The Windows content captures are within two physical pixels in each
+dimension at 125 percent scale. The password card starts about 56 logical
+pixels from the left, is 360 logical pixels wide, and stays vertically
+centered. Fedora X11 used a 1,078 × 533 Java client and a 1,080 × 560 Rust
+client. Both clients show the version in the upper left and the logo
+to the right of the card. The Rust test used a managed policy and shows
+its required-password notice, so the interior vertical spacing differs.
+The captures were taken at different animation phases. JavaFX could not
+start its media player on the original private Fedora X11 display, so its
+frame shows the static fallback.
+[Apple Silicon Java client](target/verification/java-v2270-macos-existing-vault/login-2.png) ·
+[Apple Silicon Rust client](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-timed-2.png) ·
+[Windows Java client](target/verification/java-v2270-windows-existing-vault/java-login-1.png) ·
+[Windows Rust client](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-locked-1.png) ·
+[Fedora X11 Java client](target/verification/java-v2270-fedora-x11/login-0.png) ·
+[Fedora X11 Rust client](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed-1.png) ·
+[Fedora Java media error and password verification](target/verification/porting-fedora-java-v2270-x11.log)
+
+The paired runs used the verified Java v2.27.0 packages and the native
+`560a552` Rust packages. On Apple Silicon the titles and window chrome
+differed but the client widths were within four points. The four Rust
+background frames spanned 23.73 seconds and the four Java frames 24.00
+seconds on the same display. Windows matched both clients at 1,350 × 700
+physical pixels at 125 percent scale. The Rust and Java captures each
+contained four distinct background frames across 22.40 seconds. Escape
+exited all four locked launches. The Windows runner added timed pointer
+and keyboard events after its first Vault setup attempt missed input.
+Both platforms removed the temporary profiles and package copies.
+[Apple Silicon paired timing and frame hashes](target/verification/porting-v2270-telnet-desktop/macos-vault-paired-license.log) ·
+[Apple Silicon Java](target/verification/porting-v2270-telnet-desktop/macos-vault-paired/Java-2.png) ·
+[Apple Silicon Rust](target/verification/porting-v2270-telnet-desktop/macos-vault-paired/Rust-2.png) ·
+[Windows paired timing and frame hashes](target/verification/porting-v2270-windows-java/vault-paired/vault-pair.json) ·
+[Windows Java](target/verification/porting-v2270-windows-java/vault-paired/Java-2.png) ·
+[Windows Rust](target/verification/porting-v2270-windows-java/vault-paired/Rust-2.png) ·
+[Windows task cleanup](target/verification/porting-v2270-windows-java/vault-paired-recheck.log)
+
+The packaged JavaFX media JAR contains plugins up through FFmpeg's
+`libavcodec.so.60`. Fedora 44 supplies `libavcodec.so.62` by default.
+Using a signature-verified FFmpeg 6.1.7 build only in the Java test process
+restored playback while leaving the installed system libraries alone.
+Java and Rust both showed a 1,080 × 560 content area on Fedora X11. The
+Java run captured four distinct backgrounds spanning 22.89 seconds and
+exited normally on Escape. On the GNOME Wayland guest, the Java launcher
+exited with `Unable to open DISPLAY` when offered only the private native
+Wayland socket. With Xwayland, the corrected window search captured the
+Java login at the same size, with four distinct backgrounds spanning
+22.94 seconds. The Xwayland Escape delivery timed out, so the runner
+stopped its owned Java process. The separate Rust Wayland run above
+used native Wayland and closed normally on Escape. The runners removed
+their private compatibility build, package copies, and profiles.
+[FFmpeg release and signing key](https://ffmpeg.org/download.html) ·
+[JavaFX package media plugins](target/verification/porting-v2270-telnet-desktop/fedora-java-opening-media-plugins.log) ·
+[Fedora X11 and Xwayland Java captures](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat-recheck.log) ·
+[Fedora X11 Java frame](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat/java-2.png) ·
+[Fedora Xwayland Java frame](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat/xwayland/java-2.png) ·
+[Native Wayland Java launch error](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-wayland/java-wayland-native.log)
+
+Fedora X11 tested the Rust decode fallback using an extracted disposable
+copy of `560a552`. The runner corrupted only the embedded JPEG headers
+for frames 96 through 119, leaving the verified archive and checksum intact.
+The initial image differed from two later captures of the same background
+region. The later hashes matched, and the static logo remained visible.
+An incorrect password showed the inline error and kept the workspace
+closed. The correct retry authenticated the bundled CLI. Escape closed
+a subsequent locked launch normally. The first run exposed a race in
+the capture script, and the rerun wrote snapshots atomically before
+reading them. Both runs removed their owned desktops and test copies.
+[Playback and cleanup log](target/verification/porting-v2270-telnet-desktop/fedora-fallback-recheck.log) ·
+[Background hashes](target/verification/porting-v2270-telnet-desktop/fedora-fallback/fallback-background.sha256) ·
+[Static logo with the inline password error](target/verification/porting-v2270-telnet-desktop/fedora-fallback/fallback-wrong-0.png)
+
+## December 8 live Agent sudo PTY on Apple Silicon
+
+The direct SSH case passed against a disposable loopback OpenSSH peer.
+The peer simulated sudo authentication and command receipts without
+changing host privilege. The test rejected a stale approval and a ticket
+when the reviewed route required the saved credential, suspended the
+flow during contention, rejected the first authentication, and ran the
+approved step only after authenticating on the dedicated PTY.
+
+The same current application test passed using the checksum-verified
+December 8 `b0cb023` ZIP as its App Sandbox worker source. The bare
+current executable could run the direct case. The sandbox case needs the
+bundled worker and its App Sandbox entitlements.
+[Direct case](target/verification/porting-v2270-agent-live-sudo-macos.log) ·
+[Packaged worker case](target/verification/porting-v2270-agent-live-sudo-packaged-macos.log)
+
+## December 8 Journal merge
+
+The Session Journal Manager reviews a selection of closed journals
+and creates a separate journal with a chronological timeline. It
+copies screenshots and their original images, remaps capture links
+and marker IDs, freezes the copied chat snapshots, and combines
+existing summaries into a session overview.
+The merge also checks the Java v1 `finishPending` field before staging.
+A recorded end time can coexist with a closing pass that is still pending.
+
+On the macOS ARM64 desktop, selecting two closed journals and
+confirming the merge opened the result. The source documents and log
+files retained their original SHA-256 checksums. The merged logs
+contained both source labels. A fresh app process reopened the
+merged journal and its overview from a copy of the saved test data.
+The corrected desktop layout keeps the entry type and title in separate
+columns and uses the available width for the selected summary.
+[Desktop merge](target/verification/porting-journal-merge-macos-desktop.log) ·
+[Selection review](target/verification/journal-merge-macos-desktop/review.png) ·
+[Fresh app process](target/verification/porting-journal-merge-macos-reopen.log) ·
+[Corrected timeline and overview](target/verification/journal-merge-macos-desktop/overview-layout.png)
+
+Both regression tests passed on Apple Silicon, Windows ARM64 and Fedora ARM64.
+They cover source order, colliding screenshot and marker references,
+frozen chat snapshots, summary and export output, refusal of live or
+changed journals, and removal of failed stages. Apple Silicon and Fedora
+also verified annotation coordinates from the Java v1 sample.
+[Apple Silicon merge tests](target/verification/porting-journal-merge-macos-retry-tests.log) ·
+[Windows ARM64 merge tests](target/verification/porting-journal-merge-windows-tests.log) ·
+[Fedora ARM64 merge tests](target/verification/porting-journal-merge-fedora-tests.log)
+
+The private runs and development outputs were removed on all three systems.
+The six retained package checksums passed again. Those packages contain
+the earlier development candidate and predate the merge changes.
+[Cleanup and package checksums](target/verification/porting-journal-merge-macos-cleanup.log)
+
+The merge review can also refine the overview with the configured local
+journal model. It sends masked summary sections and preserves the
+combined overview when the model is unavailable. A source's recorded
+AI opt-out prevents refinement and carries through to the merged
+journal. On Apple Silicon the test at `11a5175` checked which sections
+reach the refinement callback, publication of the result, refusal to
+invoke the callback after a source opts out, and source preservation.
+[Apple Silicon refinement test](target/verification/porting-v2270-native-follow-up-macos.log)
+
+## December 8 changing panes during a Journal recording
+
+The Tools menu opens the pane chooser in the Journal Bar during a manual
+recording. Existing sources retain their labels and entries. Newly
+included panes record from the updated scope onward. The journal keeps
+its run and identity while the selected panes change.
+
+On the Apple Silicon desktop at `654fd4b`, a manual journal started
+with one pane. Applying whole-tab mode enrolled a new split. Changing
+the selection back to one pane kept both terminals open. The original
+pane was then added again. The saved compressed log contained its
+original and resumed output as Pane 1, the second pane's output before
+and after the scope change, and the final end record. The output typed
+in the excluded pane during that interval was absent from the log.
+[Native desktop receipt](target/verification/porting-journal-scope-edit-macos-tools-desktop.log) ·
+[Pane selection](target/verification/journal-scope-edit-tools-macos-desktop/excluding-first-pane.png) ·
+[Saved journal and both terminals](target/verification/journal-scope-edit-tools-macos-desktop/stopped.png)
+
+On `641e45c`, Apple Silicon and Fedora ARM64 passed seven focused
+cases each, and Windows ARM64 passed six. The Fedora build passed
+after a single-job retry following a compiler memory failure.
+A broader Apple Silicon set covering capture, merge, model discovery,
+and keyboard navigation passed 55 tests with one ignored.
+[Apple Silicon focused tests](target/verification/porting-journal-scope-edit-macos-source-retry.log) ·
+[Windows ARM64 focused tests](target/verification/porting-journal-scope-edit-windows-source-retry.log) ·
+[Fedora ARM64 focused tests](target/verification/porting-journal-scope-edit-fedora-memory-retry.log) ·
+[Mac regression tests](target/verification/porting-journal-and-provider-macos-regressions.log)
+
+On `805b4ac`, the complete Apple Silicon application suite passed
+4,959 tests with 232 ignored. The test invocation used the absolute
+compiler path so that the CLI fixture could build in its isolated home.
+[Apple Silicon application suite](target/verification/porting-journal-current-macos-application-compiler-retry.log)
+
+On `9033663`, six cases passed on Apple Silicon and Fedora ARM64 for
+source attribution, merge refusal and export, and keeping a manual
+model identifier through profile refresh and Save.
+Windows ARM64 passed the same six cases on `0565f92`, which changes
+the terminal test fixture only. An earlier run timed out waiting for
+terminal output. The retry waited for the native command prompt and
+used development debug information level zero. The separate ConPTY
+test also passed on that run.
+[Apple Silicon final checks](target/verification/porting-journal-final-macos.log) ·
+[Fedora ARM64 final checks](target/verification/porting-journal-final-fedora.log) ·
+[Windows ARM64 final checks](target/verification/porting-journal-final-windows-prompt-retry.log) ·
+[Cleanup and retained package checksums](target/verification/porting-journal-final-macos-cleanup.log)
+
+## December 8 connection duration, inactivity, and PowerShell resolution
+
+The Apple Silicon status regression passed at the minute and day boundaries.
+The toolbar action test passed with no `pwsh` on PATH and with an executable
+`pwsh` fixture. It also checked the managed-policy gate.
+[Status and toolbar tests](target/verification/porting-v2270-status-shell-macos.log)
+
+The tab context menu and command palette share the Monitor for Inactivity
+label. Messaging uses the same wording for its inactivity threshold. The
+Apple Silicon test enabled the monitor from the tab menu, moved the tab
+to a second window, and verified that focusing it cleared the notification.
+[Inactivity monitor test](target/verification/porting-v2270-inactivity-macos.log)
+
+Apple Silicon and Fedora ARM64 both verified native PTY launch with a
+private executable fixture. The PowerShell preset rejected the missing
+executable, resolved the executable fixture after it was enabled, and
+reaped the fixture after it wrote its launch receipt.
+Windows ARM64 verified that the two native presets launched distinct
+PowerShell Desktop and Command Prompt processes through ConPTY.
+[Apple Silicon PTY](target/verification/porting-v2270-powershell-pty-macos.log) ·
+[Fedora ARM64 PTY](target/verification/porting-v2270-powershell-pty-fedora.log) ·
+[Windows ARM64 ConPTY](target/verification/porting-journal-scope-edit-windows-source-retry.log)
+
+## December 8 provider model lists
+
+Thirty-five Apple Silicon tests passed for model discovery, keyboard
+selection, and refresh handling. The loopback fixtures covered Anthropic
+pagination and repeated cursors, duplicate model identifiers, LM Studio
+fallback, authorization failures, redirect refusal, and focus restoration
+after a failed or empty refresh.
+The wizard kept a manually entered identifier through a successful
+refresh and a provider failure. A subsequent refresh in AI Manager
+also kept the identifier, and Save preserved it in the reloaded profile.
+[Apple Silicon provider model tests](target/verification/porting-v2270-provider-models-macos.log) ·
+[Wizard, refresh and Save test](target/verification/porting-v2270-manual-model-and-journal-macos.log)
+
+## December 8 shared Journal capture
+
+Rust `6cb7f9b` stores terminal sources with the Java v1 `source`
+field. XML, JSON and YAML logs retain the labels on scrollback,
+live output, input receipts and terminal notes. Legacy records without
+the field remain readable. The Apple Silicon writer suite passed 53
+tests, including interleaved writes from two terminals and an HTML
+export of the reopened journal in all three log formats.
+[Apple Silicon writer suite](target/verification/porting-journal-source-macos-tests.log)
+
+Rust `08fc4b9e75de` records a fixed selection of panes or a whole
+tab. A fixed selection keeps later splits excluded. Whole-tab capture
+attaches them as they connect. On Apple Silicon the application tests
+used live local terminal sessions. They verified per-pane input
+configuration, source labels, exclusion, late splits, continued
+recording after removing the original pane, and orderly stop. The
+focused application and export suite passed 18 tests with one ignored
+subprocess fixture.
+[Apple Silicon capture and export tests](target/verification/porting-journal-shared-macos-final-tests.log)
+
+On native Windows ARM64 (`aarch64-pc-windows-msvc`), both shared-capture
+tests passed on `08fc4b9e75de`. The real-terminal test used the native
+local-shell backend. The test cleaned its development profile and
+removed its private checkout.
+[Windows capture and export tests](target/verification/porting-journal-shared-windows-tests.log)
+
+Native Fedora ARM64 (`aarch64-unknown-linux-gnu`) also passed both
+shared-capture tests on `08fc4b9e75de`, including the live local split
+workflow. Its development profile and private checkout were removed.
+[Fedora capture and export tests](target/verification/porting-journal-shared-fedora-tests.log)
+
+Rust `dbf6e22e5241` also preserves terminal attribution in timeline
+entries and renders it in the viewer, Markdown and HTML. Three Apple
+Silicon tests passed on this revision, covering the viewer, interleaved
+capture and export, and the live local split workflow.
+[Apple Silicon timeline and export tests](target/verification/porting-journal-terminal-source-macos-tests.log)
+
+The macOS desktop run opened the scope chooser from Tools and recorded
+only the selected pane. Starting again with Whole tab set recorded
+three distinct terminal sources after a new split. A subsequent
+command from the remaining pane still had its original source label
+after the first pane closed. Both finished logs were read from their
+compressed files. The synthesized keyboard shortcut did not open the
+chooser in this run.
+[macOS desktop record](target/verification/porting-journal-shared-macos-desktop-retry.log) ·
+[Scope chooser](target/verification/journal-shared-macos-desktop/scope.png) ·
+[Three-pane recording](target/verification/journal-shared-macos-desktop/whole-tab-three-panes.png)
+
+The macOS desktop's only active display provides a 5,120 × 2,160
+framebuffer. Core Graphics enumerated no 5,120 × 2,880 mode. On
+December 8 the maintainer approved 5,120 × 2,160 for the
+maximized-window comparison.
+[Core Graphics display modes](target/verification/porting-macos-display-mode-probe.log)
+
+## December 8 Agent Design tab
+
+Rust `a64947b2ab8f` adds AI Agent Design to the AI Manager and opens
+it directly from View → AI Agent Panel → Design. The editor uses the
+existing profile catalog and saves changes as they are made. The
+Settings entry still applies changes through the Settings draft. The
+manager's plugin-policy guard and its existing unsaved-changes check
+also apply when using the new route.
+
+On Apple Silicon, 29 focused Agent Design tests passed. The regression
+runs also passed 601 AI Manager tests, 20 workspace AI Manager tests
+and 159 Settings tests. The native macOS desktop opened both the
+standard and compact manager. In the compact window, creating a
+combination and selecting it as the default changed the private
+profile. The same combination appeared as the default after restart.
+[Focused tests](target/verification/porting-agent-design-macos-tests.log) ·
+[Regression tests](target/verification/porting-agent-design-macos-regressions.log) ·
+[Compact window](target/verification/agent-design-macos-desktop/agent-design-compact.png) ·
+[Restarted window](target/verification/agent-design-macos-desktop/agent-design-restarted.png) ·
+[Desktop edit record](target/verification/porting-agent-design-macos-desktop-edit-retry.log)
+
+On native Windows ARM64 (`aarch64-pc-windows-msvc`) and Fedora ARM64
+(`aarch64-unknown-linux-gnu`), 29 focused tests passed and one was
+ignored per host. Both runs compiled the same source revision and
+removed their private checkouts afterward.
+[Windows tests](target/verification/porting-agent-design-windows-tests.log) ·
+[Fedora tests](target/verification/porting-agent-design-fedora-tests.log)
+
+## December 8 Java tag and format checks
+
+The public Java tag `v2.27.0` now resolves to `8654e8149f82`. It adds
+a Mermaid WebView callback routing fix after the source comparison at
+`40deebb67306`. The current macOS image digest and the Windows ZIP digest
+match the artifacts used for the desktop login checks. Rust parses
+Mermaid source into its native scene and exports SVG and PNG from that
+scene. The tracked JavaScript is used for the Journal HTML viewer and
+vendored Winit web support. The Rust build has no Monaco or DOMPurify
+asset paths.
+[Public tag and release asset record](target/verification/porting-java-v2270-reference-tag.log) ·
+[Java callback change](https://github.com/chardonnay/korTTY/commit/8654e8149f823285b9649e22cb0a8226e6c5a1d7)
+
+The signature-verified Java Apple Silicon image supplied zstd-jni
+1.6.0-1. The native Rust logfile decoder read Java level-3 output and
+the Journal decoder's configured window read Java level-3 output with
+`setLong(27)`, as used by the tagged Journal compressor. The Java
+decoder also read the Rust logfile encoder's output. Each direction
+reproduced the same 820,890 bytes of UTF-8 test data.
+[Codec interoperability run](target/verification/porting-java-v2270-zstandard-interoperability.log)
+
+Java CommonMark 0.33.0 rendered the GFM double-tilde example as a
+`del` element. The native manual now draws a strike line through the
+same text. At `11a5175` the Apple Silicon application test confirmed
+that inline code and the link after an unmatched delimiter retained
+their existing behavior.
+[Java CommonMark result](target/verification/porting-java-v2270-native-rendering.log) ·
+[Apple Silicon manual test](target/verification/porting-v2270-native-follow-up-macos.log)
+
+On the Apple Silicon desktop, the signature-verified Java v2.27.0 disk
+image supplied the JavaFX Mermaid renderer. The bundled JavaFX modules
+with JDK 25 exported the same two-node flowchart as the Rust renderer.
+Both SVGs carry Start and Done in top-to-bottom order and both PNGs show
+one downward arrow. Java exported 168 × 140 pixels and Rust exported
+298 × 314 pixels. The two renderers use different margins, node styling,
+and typography. The comparison covers the two-node fixture.
+[Java reference test](target/verification/porting-v2270-java-mermaid-dmg-desktop.log) ·
+[Rust render test](target/verification/porting-v2270-rust-mermaid-pair.log) ·
+[Java PNG](target/verification/java-v2270-macos-rendering/java.png) ·
+[Rust PNG](target/verification/java-v2270-macos-rendering/rust-pair.png)
+
+## December 8 Java v2.27.0 development candidate
+
+The development candidate is Rust `747aef18ffc8` against Java v2.27.0
+(`40deebb67306`). It adds tab group brackets and a shared Window preference,
+keeps crash checkpoints separate from normal-exit output retention,
+coalesces native macOS quit replies, and handles cancellation before a
+queued SFTP transfer starts. It also brings the SSH elapsed display,
+inactivity label, Unix PowerShell discovery, Logfile export focus, and
+Anthropic model pagination closer to the tagged reference. Release signing
+is deferred for this verification cycle.
+
+### Apple Silicon
+
+The native workspace suite passed 5,670 tests with no failures and 263
+ignored. The application suite covers migration of the existing Rust
+recovery preference, output placement, managed denial, clean-exit
+retention, Quick Connect protocol switching, and model pagination. Workspace
+formatting and strict Clippy for all targets passed.
+[Native test log](target/verification/porting-macos-candidate-tests.log) ·
+[Formatting and Clippy](target/verification/porting-macos-candidate-clippy.log)
+
+The local ARM64 ZIP passed archive integrity and AppKit bundle validation
+with its ad-hoc signatures. Its SHA-256 is
+`19c4499bbbdc261fc5c7ddd03f784d0a576cc64e89b53d249caf39ff193be1d0`.
+The packaged SSH worker passed eight opt-in checks for the pinned shell,
+SFTP, sandbox helper integrity, jump server, forwarding, and reconnect.
+[Package log](target/verification/porting-macos-package.log) ·
+[SSH checks](target/verification/porting-macos-package-ssh.log)
+
+On the 5,120 × 2,160 macOS desktop, the archived binary displayed the
+animated login in a 1,080 × 560 client area. A wrong password held the
+startup gate. The correct retry opened the local shell. A checkpoint held
+encrypted output and clean exit with retention off removed the ciphertext.
+Escape cancelled a fresh locked startup. Two local splits returned distinct
+markers and were restored after clean exit with fresh shell processes.
+The early automated Cmd+Q immediately after that restart did not close the
+application. A subsequent native AppKit quit completed from an active window.
+With retention enabled, a clean exit kept three distinct encrypted markers
+in nested layout order. Automatic restart displayed the previous output and
+the next checkpoint excluded that output.
+[Vault and exit checks](target/verification/porting-macos-package-vault-retry.log) ·
+[Split and restart checks](target/verification/porting-macos-package-desktop.log) ·
+[Retention check](target/verification/porting-macos-package-retention.log)
+
+A forced stop with normal-exit retention off preserved the encrypted
+checkpoint for three nested panes. After unlocking at startup, the app
+offered an explicit restore. The three new shells each displayed their
+own previous marker in the recovered-output view. Those markers were
+absent from the live terminal text returned by the Control API.
+[Forced-stop record](target/verification/porting-macos-package-forced-recovery.log) ·
+[Restore offer](target/verification/rust-arm64-macos-forced-crash-offer.png) ·
+[Restored panes](target/verification/rust-arm64-macos-forced-crash-restore.png)
+
+The native File menu opened a visible Close All Tabs confirmation attached
+to its main window. Repeated Cmd+Q and AppKit Quit requests left the
+confirmation and both terminal panes open. Escape preserved both panes.
+Confirming the operation then closed only the intended window's terminal.
+[Close All Tabs record](target/verification/porting-macos-close-dialog-visual.log) ·
+[Confirmation capture](target/verification/rust-arm64-macos-close-all.png)
+
+Two windows restored grouped and ungrouped local tabs. The tab strip showed
+both labeled brackets, tab dividers, the active underline and connected
+status dots. The Dashboard showed both group branches and a close action
+for the selected session. The tab menu switch removed grouping from both
+windows and the Dashboard and saved the preference. The Dashboard close
+action then removed only the selected tab and left five shells connected.
+[Group checks](target/verification/porting-macos-package-tab-groups.log) ·
+[Dashboard with groups](target/verification/rust-arm64-macos-tab-groups-dashboard.png) ·
+[Dashboard with grouping off](target/verification/rust-arm64-macos-tab-groups-dashboard-off.png)
+
+The current Java ARM64 DMG's Developer ID signature passed strict
+verification. Its packaged first-run password setup opened with a disposable
+profile. With a separately prepared disposable vault, the Java 2.27.0
+login painted three different animation frames on the same host as Rust.
+Both client areas were 1,080 × 560, with a 360-pixel card about 56 pixels
+from the left. The Java window used a proportional heading and a centered
+native title. Rust used a monospaced heading and a left-aligned native
+title. The focused Java field was blank, and Rust showed the Password
+placeholder. This comparison sampled three frames about a second apart.
+[Java signature](target/verification/porting-java-macos-dmg-current.log) ·
+[Java first-run capture](target/verification/java-v2270-macos-first-run.png) ·
+[Java existing-vault frame](target/verification/java-v2270-macos-existing-vault/login-0.png) ·
+[Java later frame](target/verification/java-v2270-macos-existing-vault/login-2.png) ·
+[Rust existing-vault frame](target/verification/rust-arm64-macos-startup-login.png)
+
+The local DMG reused the app from the verified ZIP. The mounted image and
+the bundle copied to a private installation directory passed strict
+signature, native executable, and CLI startup checks. The copied app
+executable matched the ZIP byte for byte. The DMG SHA-256 is
+`674df80195322e164005c4da88940d192ca2eeaf1456ab26b84ebad41ffe6efc`.
+The image was detached and the private copy was removed.
+[DMG checks](target/verification/porting-macos-package-dmg.log)
+
+The temporary test profiles and extracted bundles were removed. The
+development and release build directories were cleaned. The checkout
+retained the verified ZIP and DMG with their checksums, with 128 MiB in
+`target/` after the Apple Silicon checks.
+
+### Windows ARM64
+
+Native `aarch64-pc-windows-msvc` Rust compiled all workspace targets. The
+functional workspace suite passed 5,518 tests with no failures and 117
+ignored. The native release build produced the portable ZIP with bundled
+ConPTY. The ZIP SHA-256 is
+`39279b8d69d74773012c78657a0818179a72e096eff006b620a7670ace569ac6`.
+The packaged app ran in desktop session 1 under a limited token. Two
+local splits returned distinct output through the bundled console host.
+Closing the main window and restarting the app reopened both splits
+with fresh shell processes.
+[Native build and tests](target/verification/porting-windows-candidate-tests.log) ·
+[ZIP build](target/verification/porting-windows-package.log) ·
+[Interactive package check](target/verification/porting-windows-package-desktop.log)
+
+The installed desktop scale was 125 percent. The native ZIP created a
+disposable Vault using the first-run form, then opened the 1,080 × 560
+logical-pixel animated login for the existing Vault. A wrong password
+displayed an inline error and kept the workspace closed. The retry opened
+the local shell. A live checkpoint contained encrypted output, clean exit
+without retention cleared it, and Escape cancelled the locked launch.
+[Interactive Vault record](target/verification/porting-windows-package-vault-restore.log) ·
+[Login frame](target/verification/rust-arm64-windows-startup-login-a.png) ·
+[Wrong-password capture](target/verification/rust-arm64-windows-startup-wrong-password.png)
+
+Two opt-in native tests exercised the same packaged SSH worker against
+disposable OpenSSH peers over the private guest network. The forwarded
+transport-loss case covered saved, Quick Connect and Teamwork sessions.
+The sign-in case covered Vault, locked Vault, manually entered key
+passphrases, and removal of the Teamwork connection during reconnect.
+[Live SSH record](target/verification/porting-windows-package-ssh-native.log)
+
+WiX 6.0.2 with a private native ARM64 .NET SDK built the unsigned installer
+from the same release binaries. The `Arm64;1033` installer passed
+administrative extraction. Its extracted application, CLI, ConPTY DLL
+and OpenConsole executable were hashed, and the extracted CLI started.
+The MSI SHA-256 is
+`9ec7b538514a5102966830930399fe8c25cafb2431a8ecba241aa5a1a04c6544`.
+The machine-wide installation, upgrade and removal checks remain open.
+[MSI check](target/verification/porting-windows-package-msi.log)
+
+The tagged Java Windows assets passed their published digests. Both the
+x64 ZIP executable and the MSI report `NotSigned`. In an interactive
+Windows ARM64 session, the emulated JVM initialized and enabled software
+rendering. The launcher spawned a second `korTTY.exe`, which owned the
+first-run password form. A separate disposable vault opened the existing-vault
+login on the same standard desktop. The 1,348 × 698 captured client region
+initially painted white, then displayed the translucent card and full-bleed
+logo. The four subsequent frames were byte-identical over about 2.5 seconds,
+so this run verifies placement and leaves Java animation parity open.
+[Java ZIP](target/verification/porting-java-windows-current.log) ·
+[Java MSI](target/verification/porting-java-windows-msi.log) ·
+[Java desktop](target/verification/porting-java-windows-desktop-painted-inner.log) ·
+[Java first-run capture](target/verification/java-v2270-windows-first-run.png) ·
+[Java existing-vault capture](target/verification/java-v2270-windows-existing-vault/java-login-1.png) ·
+[Existing-vault run](target/verification/porting-java-windows-existing-vault-direct.log)
+
+### Fedora ARM64
+
+Native `aarch64-unknown-linux-gnu` Rust compiled the application tests on
+the designated Fedora host. After the temporary filesystem filled, the
+retry used a disk-backed run directory. GNU `ld` then reported truncated
+`R_AARCH64_CALL26` relocations. The same Rust objects linked successfully
+with the signature-verified Fedora LLD 22.1.8 packages. The native
+application suite passed 4,888 tests with no failures and 283 ignored.
+[Relink record](target/verification/porting-fedora-linker-fixture.log) ·
+[Native application tests](target/verification/porting-fedora-candidate-relinked-tests.log)
+
+The upstream Java Fedora ARM64 archive matched its published SHA-256 and
+the signature verified against the release's published public key. The
+private X11 desktop opened the tagged Java login with a disposable existing
+vault. JavaFX reported that it could not create the media player, so the
+dialog showed its fallback image. The wrong password was rejected and the
+correct retry was accepted. An independent key trust check and a native
+Wayland Java comparison remain open.
+[Java package check](target/verification/porting-java-fedora-current.log) ·
+[Java X11 login](target/verification/java-v2270-fedora-x11/login-0.png) ·
+[Java X11 login receipt](target/verification/porting-fedora-java-v2270-x11.log)
+
+The native Fedora package for `b0cb0233489b` built with Fedora LLD in 53
+minutes. The portable TAR.GZ SHA-256 is
+`f9440306d5ef2f7a3f6a0b9da3ee1a70a7d5ad95234a6109bc2eb66a1a7add70`.
+Its executable and CLI are ARM64 ELF binaries. On the active GNOME
+desktop, two split terminals returned distinct exact local PTY markers on
+both native Wayland and Xwayland. In a private Xvfb display with Openbox,
+two X11 terminals returned distinct markers. A clean window close followed
+by restart restored both splits with fresh shell processes. The X11 package
+also created a fresh vault. Its existing-vault login animated, rejected a
+wrong password, accepted the retry and supported Escape at the next locked
+launch. The native Wayland package drew the locked password window and
+attached 53 compositor buffers. Three opt-in SSH tests passed for live
+transport loss and reconnect in saved, Quick Connect and Teamwork sessions.
+[Native package build](target/verification/porting-fedora-package.log) ·
+[Wayland and Xwayland PTYs](target/verification/porting-fedora-package-wayland-retry.log) ·
+[X11 PTYs and restart](target/verification/porting-fedora-package-x11-clean-restart.log) ·
+[X11 and Wayland vault checks](target/verification/porting-fedora-package-vault-retry.log) ·
+[Rust X11 login](target/verification/fedora-x11-login-frame-a.png) ·
+[Live SSH verification](target/verification/porting-fedora-b0cb023-package-ssh.log)
+
+The first complete test invocation on `b0cb0233489b` stopped after two
+Journal failures in the app harness. Both cases passed when rerun separately
+from the same ARM64 test executable, and the complete Journal capture suite
+passed 15 tests with one ignored case in a serial run. The two failures
+occurred during a run with simultaneous desktop verification. The retry
+with four test threads passed 4,888 application tests and again failed
+the serial Journal case. The failure occurred after reconnect when the
+Journal omitted the final masked record. The complete application harness
+then passed with one test thread at 4,889 passed, zero failed, 283 ignored
+and 37 functional exclusions. The other workspace targets passed 771
+tests with zero failures and 45 ignored. Formatting, strict workspace
+Clippy for all targets and the workspace documentation test all passed.
+[Initial workspace invocation](target/verification/porting-fedora-quick-connect-fix-tests.log) ·
+[Journal retries](target/verification/porting-fedora-b0cb023-journal-retry.log) ·
+[Four-thread workspace invocation](target/verification/porting-fedora-b0cb023-workspace-retry.log) ·
+[Serial application suite](target/verification/porting-fedora-b0cb023-app-serial.log) ·
+[Remaining workspace targets](target/verification/porting-fedora-b0cb023-workspace-crates.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-fedora-b0cb023-checks.log)
+
+The unsigned RPM SHA-256 is
+`75333489d678f4051c8bf09b075bbdfa4b3ca9bc8e72ace738d284f372eaf075`.
+The private Fedora RPM tools used their ELF generator to produce glibc
+requirements. Both extracted binaries matched the portable package byte for
+byte, and the extracted CLI started. Fedora denied the private RPM database
+transaction lock in the first attempt. A retry in a user namespace
+with a copy of the system package database installed the verified font
+dependency and the candidate, passed RPM file verification, started the
+installed CLI, replaced the candidate with the same version, and
+removed both packages. A separate private transaction installed a
+synthetic `0.1.0~preflight-1.aarch64` predecessor and upgraded it to
+`0.1.0-1.aarch64`. It verified the installed payload, started the
+candidate CLI, removed the packages, and preserved a separate profile
+marker. The host database remained untouched. The private transactions
+disabled scriptlets, triggers and plugins. Normal system transactions
+remain open.
+The development and release build profiles were cleaned and the private
+Fedora run directory was removed. The verified TAR.GZ, RPM and checksums
+remain in the local distribution directory.
+[RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log) ·
+[Private installation and removal](target/verification/porting-fedora-b0cb023-private-rpm-retry.log) ·
+[Private upgrade](target/verification/porting-fedora-b0cb023-private-rpm-upgrade-retry.log) ·
+[Native cleanup](target/verification/porting-fedora-b0cb023-cleanup.log)
+
+### Quick Connect correction
+
+The Apple Silicon package exposed disabled Serial inputs while SSH was
+selected. Rust `b0cb0233489b` omits those controls unless Serial is selected
+and retains the Serial draft across protocol changes. The regression
+builds the form at 720 × 420 and checks the actual input layout when
+switching among SSH, Local Shell and Serial.
+[Packaged SSH form before the correction](target/verification/rust-arm64-macos-quick-connect-before.png) ·
+[Form implementation](src/workspace/quick_connect/view.rs) ·
+[Regression](src/workspace/quick_connect/navigation.rs)
+
+Apple Silicon passed 38 Quick Connect tests on `b0cb0233489b`, with two
+opt-in cases ignored in that run. The updated package hid Serial fields on
+both SSH and Local Shell. Selecting Serial by keyboard brought back the
+draft device. Connect remained unavailable for the invalid device.
+[Native regression run](target/verification/porting-macos-quick-connect-fix-tests.log) ·
+[SSH form](target/verification/rust-arm64-macos-quick-connect-ssh.png) ·
+[Local Shell form](target/verification/rust-arm64-macos-quick-connect-local.png) ·
+[Serial draft](target/verification/rust-arm64-macos-quick-connect-serial.png)
+
+Windows ARM64 passed 34 Quick Connect tests on the same revision, with one
+opt-in case ignored in that run. The packaged app opened Quick Connect with
+its native shortcut. Keyboard navigation selected Serial and Local Shell.
+The form showed Serial inputs in the Serial capture and omitted them in
+the SSH and Local Shell captures.
+[Native Windows regression run](target/verification/porting-windows-quick-connect-fix-tests.log) ·
+[SSH form](target/verification/rust-arm64-windows-quick-connect-ssh.png) ·
+[Serial form](target/verification/rust-arm64-windows-quick-connect-serial.png) ·
+[Local Shell form](target/verification/rust-arm64-windows-quick-connect-local.png)
+
+The updated native Windows ARM64 workspace passed 5,519 tests with no
+failures, 117 ignored opt-in cases and 37 functional exclusions in the
+application harness. The run used Rust 1.100.1 with the
+`aarch64-pc-windows-msvc` host triple. Workspace formatting, strict Clippy
+for all targets and the workspace documentation test passed.
+[Native workspace tests](target/verification/porting-windows-b0cb023-workspace-tests.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-windows-b0cb023-checks.log)
+
+On Fedora ARM64 X11, the native toolbar opened Quick Connect and the
+dialog was resized to 740 × 700. Keyboard selection switched from SSH
+to Serial and then Local Shell. Scrolling through the compact form
+showed the serial port, baud rate and line controls only for Serial.
+The earlier Ctrl+Shift+F2 input in the fresh X11 profile reached the
+local terminal and did not open the dialog.
+[Packaged Fedora X11 dialog](target/verification/porting-fedora-b0cb023-quick-connect-desktop.log) ·
+[SSH form](target/verification/fedora-quick-connect-ssh-bottom.png) ·
+[Serial form](target/verification/fedora-quick-connect-serial-bottom.png) ·
+[Local Shell form](target/verification/fedora-quick-connect-local-bottom.png)
+
+The rebuilt Windows ZIP SHA-256 is
+`b26554999c73d35aa3ae6bbe0843873ece8ce4277c42813b664ddaa0bb956e81`.
+The rebuilt unsigned MSI SHA-256 is
+`69ff1bfed1a68f368f39aa63e692fdc77f9bed55e31db453c4087260882da591`.
+Both archives passed native and local checksum checks. The ZIP passed the
+bundled ConPTY split and clean restart check and both opt-in SSH reconnect
+tests. The `Arm64;1033` MSI passed administrative extraction and matched
+the ZIP's application, CLI, ConPTY DLL and OpenConsole host byte for byte.
+The native test processes exited, development and release build profiles
+were cleaned, and the private Windows run directory was removed. The
+verified ZIP, MSI and checksums remain in the local distribution directory.
+[Native ConPTY package check](target/verification/porting-windows-quick-connect-fix-desktop.log) ·
+[Live SSH verification](target/verification/porting-windows-b0cb023-package-ssh.log) ·
+[MSI check](target/verification/porting-windows-b0cb023-msi.log) ·
+[Retained archive verification](target/verification/porting-windows-b0cb023-archive-transfer.log) ·
+[Native cleanup](target/verification/porting-windows-b0cb023-cleanup.log)
+
+The rebuilt Apple Silicon ZIP SHA-256 is
+`51c766d4d923cb887bfe70a0b9253384fc0e5d0453df22ba808660107f47d913`.
+The rebuilt DMG SHA-256 is
+`fbe66a2268f2495df1b13d44d7a6bbbb6c6a3097f58ce4252c92b32c321a3763`.
+The ZIP passed strict bundle verification, and the mounted DMG passed the
+private installation copy, signature and CLI checks.
+[Rebuilt Apple Silicon packages](target/verification/porting-macos-quick-connect-fix-package.log) ·
+[Rebuilt DMG checks](target/verification/porting-macos-b0cb023-dmg.log)
+
+The updated native Apple Silicon workspace passed 5,671 tests with no
+failures and 263 ignored. The rebuilt ZIP passed eight opt-in SSH worker
+and reconnect checks. Workspace formatting, strict Clippy for all targets,
+and the workspace documentation test passed. The checkout retained the
+latest ZIP and DMG with verified checksums after both build profiles were
+cleaned. The local `target/` directory was 238 MiB, including the Windows
+archives and local receipts present at that point.
+[Native workspace tests](target/verification/porting-macos-b0cb023-workspace-tests.log) ·
+[Live SSH verification](target/verification/porting-macos-b0cb023-package-ssh.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-macos-b0cb023-checks.log)
+
+### Journal bar follow-up
+
+The separate Journal revision `871e9647d826` implements the finished
+Journal bar's Hide action on the tab that owns the capture. A new capture
+shows the bar again. The native Apple Silicon Journal suite passed 16 tests
+with no failures and one ignored case. The new regression exercised a
+local-shell capture, stale run and window events, keyboard dismissal,
+hiding the finished bar and opening the bar again for the next capture.
+The native Windows ARM64 Journal suite passed 15 tests, including the new
+regression.
+[Native Apple Silicon Journal tests](target/verification/journal-bar-macos-tests.log) ·
+[Native Windows ARM64 Journal tests](target/verification/journal-bar-windows-tests.log)
+
+### SFTP cancellation follow-up
+
+On the frozen Fedora development source, the native OpenSSH file-transfer
+tests published and downloaded 180,000 verified bytes, cancelled a stalled
+SFTP subsystem, and removed only eligible partial files. A separate folder
+round-trip passed the recursive upload, download and collision checks.
+Its in-progress download cancellation produced a generic local I/O error.
+Follow-up revision `d6751b7` gives the interrupted folder writer an explicit
+cancellation message and adds a portable regression for the writer. Revision
+`f07b35e` isolates the native cancellation case to a single file larger than an
+SFTP read chunk, so folder enumeration order cannot move the cancellation
+out of the file's write loop. Native Apple Silicon passed the portable
+writer test and the live OpenSSH folder round-trip. The latter confirmed
+that cancellation removed the local stage and that the SFTP channel
+remained usable. The same Apple Silicon build passed 16 Journal tests
+with one ignored case. Native Windows ARM64 passed the portable writer
+test and 15 Journal tests on `d6751b7`. The later fixture change is
+compiled only on Unix. Native Fedora ARM64 passed the portable writer
+test, the live OpenSSH folder round-trip and 16 Journal tests on
+`d6751b7`, with one ignored Journal case.
+[Native OpenSSH checks on the development candidate](target/verification/porting-fedora-b0cb023-live-sftp.log) ·
+[Native Apple Silicon follow-up tests](target/verification/journal-sftp-followup-macos.log) ·
+[Native Windows ARM64 follow-up tests](target/verification/journal-sftp-followup-windows.log) ·
+[Native Fedora ARM64 follow-up tests](target/verification/journal-sftp-followup-fedora.log)
+
+### Cryptography release prerequisite
+
+At `b0cb0233489b`, the tracked `Cargo.lock` matches the December 7 lockfile
+with SHA-256 `1ce7777e8d6b2fe7765c2919281b5061ee5f5e5c34a752f6467feedef29652b7`.
+It still resolves `crypto-bigint` 0.5.5 through `cx448` and
+`elliptic-curve` 0.13 in OpenPGP and through the enabled Sunset ECDSA
+adapters. The 0.7.11 copy on the newer RSA path satisfies the advisory's
+upgrade recommendation. The published rPGP 0.22.0 manifest still uses the
+affected curve dependencies, and the upstream migration remains open.
+Qualifying a replacement curve backend and obtaining the independent SSH
+review remain prerequisites for release.
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
+[rPGP 0.22.0 manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) ·
+[Upstream migration](https://github.com/rpgp/rpgp/pull/573)
+
 ## November 23 full native workspace tests
 
 All three native ARM64 hosts passed workspace formatting and strict Clippy
@@ -22142,7 +23545,7 @@ or `LOCALAPPDATA` on Windows to the private test directory for that process.
 - [ ] **Pinned references.** In isolated source copies, run `mvn -pl sithtermfx-core,sithtermfx-ui -am test` with JDK 17 and `./gradlew terminalNavigationKeysSmoke terminalLinksSmoke terminalSplitTransparencySmoke multiExecSmoke mermaidRendererSmoke snippetDiagramZoomSmoke` in the Java application. Historical macOS evidence was 313 core and 49 UI Maven passes and six completed Gradle tasks. The link task skipped the focus assertion, which needs a focused rerun.
 - [ ] **Live window transfer.** Repeat on macOS, Windows, native Wayland, and native X11. Open two windows, start output in a PTY (`echo $$` in a POSIX shell or `$PID` in PowerShell), add two nested splits, and focus the original pane. Move the tab by the menu and by native drag while output continues. Check PID, retained scrollback, pane focus and split ratios, and repeat with a cancelled drop. Verify a blocked broadcast target leaves a second pane responsive. Use the README platform-specific drag and ConPTY probes. Xwayland evidence is tracked separately from native X11 acceptance.
 - [ ] **Geometry and ownership.** Open each settings, connection and tool dialog on a fresh small screen and reach every section and footer button with the keyboard. Resize, close and restart. Move from a large monitor to a small one and back at multiple scaling factors. The dialog should fit temporarily and recover its preferred dimensions. On Wayland observe compositor placement and test the Mutter auto-maximize case without changing desktop settings. Repeat with multiple owners, modal children, detached windows and hosted tabs. Cancel a close with unsaved edits and check both drafts and focus.
-- [ ] **Platform packages and performance.** Use the [README package commands](README.md#native-packages), verify checksums, extract into the run directory and start on clean target systems. Record runtime dependencies and whether the process exits cleanly. Compare optimized Java and Rust on the same machine and workload. Require faster startup or lower idle memory with p95 input latency no worse. Exercise input, menus, selection and resize in a maximized macOS 5K window and run `terminal_row_damage` at Retina scale. Repeat native PTY/ConPTY and sandbox acceptance on the appropriate architectures.
+- [ ] **Platform packages and performance.** Use the [README package commands](README.md#native-packages), verify checksums, extract into the run directory and start on clean target systems. Record runtime dependencies and whether the process exits cleanly. Compare optimized Java and Rust on the same machine and workload. Require faster startup or lower idle memory with p95 input latency no worse. Exercise input, menus, selection and resize in a maximized window on the approved 5,120 × 2,160 macOS display and run `terminal_row_damage` at Retina scale. Repeat native PTY/ConPTY and sandbox acceptance on the appropriate architectures.
 - [ ] **Release evidence.** For each result record revision, package checksum where applicable, OS and architecture, session type, compositor, scaling, commands or UI steps, outcome, and limits. Attach the CI run and separate native acceptance results. Include the independent SSH security review, real IBM host checks, physical serial and HP checks, and unresolved prerequisite owners before closing release acceptance. Clean the run and build artifacts per [AGENTS.md](AGENTS.md).
 
 [java-manifest]: https://github.com/chardonnay/korTTY/blob/1ebbe724ee84/app-docs/doc-manifest.yaml

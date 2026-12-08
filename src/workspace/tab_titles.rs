@@ -1257,6 +1257,8 @@ impl Workspace {
         };
         let connection = if let Some(ssh) = &pane.ssh {
             ssh.label()
+        } else if let Some(telnet) = &pane.telnet {
+            telnet.terminal_label()
         } else if let Some(serial) = &pane.saved_serial {
             serial.display_name()
         } else if let Some(local) = &pane.saved_local {
@@ -1281,7 +1283,8 @@ impl Workspace {
             pane.frame.screen.profile.to_string()
         };
         let shell_title = &pane.frame.screen.title;
-        if self.window_settings.tab_title_from_shell_enabled
+        if pane.telnet.is_none()
+            && self.window_settings.tab_title_from_shell_enabled
             && !shell_title.is_empty()
             && shell_title != DEFAULT_TERMINAL_TITLE
         {

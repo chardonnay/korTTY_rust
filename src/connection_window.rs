@@ -113,6 +113,7 @@ pub enum Message {
     SelectLocal(u64),
     Local(local::Edit),
     SelectSerial(u64),
+    SelectTelnet(u64),
     SerialName(String),
     SerialTag(String),
     SerialJournal(journal_settings::Edit),
@@ -508,6 +509,11 @@ impl ConnectionWindow {
             .map(|profile| (id, profile.name.clone()))
             .or_else(|| {
                 self.store
+                    .telnet(id)
+                    .map(|profile| (id, profile.display_name()))
+            })
+            .or_else(|| {
+                self.store
                     .local(id)
                     .map(|profile| (id, profile.display_name()))
             })
@@ -541,6 +547,12 @@ impl ConnectionWindow {
                         .serial_profiles()
                         .first()
                         .map(|entry| RowKey::Serial(entry.id))
+                })
+                .or_else(|| {
+                    store
+                        .telnet_profiles()
+                        .first()
+                        .map(|profile| RowKey::Telnet(profile.id))
                 })
                 .or_else(|| {
                     store
@@ -713,6 +725,12 @@ impl ConnectionWindow {
                 .count()
             + self
                 .store
+                .telnet_profiles()
+                .iter()
+                .filter(|entry| self.store.is_favorite(entry.id))
+                .count()
+            + self
+                .store
                 .local_profiles()
                 .iter()
                 .filter(|entry| self.store.is_favorite(entry.id))
@@ -762,7 +780,10 @@ impl ConnectionWindow {
     }
 
     pub(crate) fn connect_selection(&self) -> Option<&Connection> {
-        if !self.can_browse() || self.selection.serials().next().is_some() {
+        if !self.can_browse()
+            || self.selection.serials().next().is_some()
+            || self.selection.single_telnet().is_some()
+        {
             return None;
         }
         if let Some(connection) = self.single_connection() {
@@ -781,6 +802,35 @@ impl ConnectionWindow {
 
     fn single_serial(&self) -> Option<&SerialProfile> {
         self.store.serial(self.selection.single_serial()?)
+    }
+
+    pub(crate) fn selected_telnet(&self) -> Option<&crate::connection_store::TelnetProfile> {
+        self.can_browse().then(|| self.single_telnet()).flatten()
+    }
+
+    fn single_telnet(&self) -> Option<&crate::connection_store::TelnetProfile> {
+        self.store.telnet(self.selection.single_telnet()?)
+    }
+
+    fn visible_telnet(&self) -> Vec<&crate::connection_store::TelnetProfile> {
+        let search = Search::new(&self.query);
+        let mut profiles: Vec<_> = self
+            .store
+            .telnet_profiles()
+            .iter()
+            .filter(|profile| {
+                search.telnet(profile)
+                    && match &self.scope {
+                        Scope::All => true,
+                        Scope::Open => self.open_count(profile.id) > 0,
+                        Scope::Favorites => self.store.is_favorite(profile.id),
+                        Scope::Group(path) => self.store.is_in_group(profile.id, path),
+                        _ => false,
+                    }
+            })
+            .collect();
+        profiles.sort_by_cached_key(|profile| profile.display_name().to_lowercase());
+        profiles
     }
 
     pub(crate) fn selected_local(&self) -> Option<&LocalProfile> {
@@ -922,6 +972,7 @@ impl ConnectionWindow {
     fn can_export_connections(&self) -> bool {
         self.can_browse()
             && (self.selection.single_local().is_some()
+                || self.selection.single_telnet().is_some()
                 || self.selection.serials().next().is_some()
                 || self.selection.connections().next().is_some()
                 || self
@@ -931,7 +982,11 @@ impl ConnectionWindow {
     }
 
     fn selected_export_ids(&self) -> Vec<u64> {
-        if let Some(id) = self.selection.single_local() {
+        if let Some(id) = self
+            .selection
+            .single_local()
+            .or(self.selection.single_telnet())
+        {
             return vec![id];
         }
         let selected = self.selected_profile_ids();
@@ -945,6 +1000,7 @@ impl ConnectionWindow {
                     .in_group(path)
                     .map(|entry| entry.id)
                     .chain(self.store.serial_in_group(path).map(|entry| entry.id))
+                    .chain(self.store.telnet_in_group(path).map(|entry| entry.id))
                     .collect()
             })
             .unwrap_or_default()
@@ -954,6 +1010,7 @@ impl ConnectionWindow {
         self.store.in_group(path).count()
             + self.store.serial_in_group(path).count()
             + self.store.local_in_group(path).count()
+            + self.store.telnet_in_group(path).count()
     }
 
     fn visible_connections(&self) -> Vec<&Connection> {
@@ -1233,6 +1290,7 @@ impl ConnectionWindow {
                     RowKey::Connection(_)
                         | RowKey::Shared(_)
                         | RowKey::Serial(_)
+                        | RowKey::Telnet(_)
                         | RowKey::Local(_)
                 )
             });
@@ -1445,6 +1503,7 @@ impl ConnectionWindow {
             }
             Message::Select(id) if self.can_browse() => self.select_row(RowKey::Connection(id)),
             Message::SelectSerial(id) if self.can_browse() => self.select_row(RowKey::Serial(id)),
+            Message::SelectTelnet(id) if self.can_browse() => self.select_row(RowKey::Telnet(id)),
             Message::SelectLocal(id) if self.can_browse() => self.select_row(RowKey::Local(id)),
             Message::SelectGroup(path) if self.can_browse() => {
                 self.select_row(RowKey::Group(path));
@@ -1506,6 +1565,13 @@ impl ConnectionWindow {
                 if let Some(selected) = self.selected_local() {
                     self.begin_local(
                         Some(selected.clone()),
+                        matches!(message, Message::Duplicate),
+                    );
+                } else if let Some(selected) = self.selected_telnet() {
+                    use crate::connection_store::protocol::{Kind, Profile};
+                    return self.begin_protocol_edit(
+                        Some(Profile::Telnet(Box::new(selected.clone()))),
+                        Kind::Telnet,
                         matches!(message, Message::Duplicate),
                     );
                 } else if let Some(selected) = self.selected_serial() {
@@ -1811,8 +1877,10 @@ impl ConnectionWindow {
             }
             Message::ToggleFavorite if self.can_browse() => {
                 let local = self
+                    .selection
                     .single_local()
-                    .map_or_else(|| self.selected_profile_ids(), |profile| vec![profile.id]);
+                    .or(self.selection.single_telnet())
+                    .map_or_else(|| self.selected_profile_ids(), |id| vec![id]);
                 let shared = self
                     .selected_shared_entries()
                     .map(|entry| entry.identity().clone())
@@ -1973,6 +2041,7 @@ impl ConnectionWindow {
                 let local = self
                     .selection
                     .single_local()
+                    .or(self.selection.single_telnet())
                     .map_or_else(|| self.selected_profile_ids(), |id| vec![id]);
                 self.confirming_teamwork_hide = self
                     .selected_shared_entries()
@@ -2047,6 +2116,8 @@ impl ConnectionWindow {
                             self.selection.replace(id.map(|id| {
                                 if self.store.serial(id).is_some() {
                                     RowKey::Serial(id)
+                                } else if self.store.telnet(id).is_some() {
+                                    RowKey::Telnet(id)
                                 } else if self.store.local(id).is_some() {
                                     RowKey::Local(id)
                                 } else {

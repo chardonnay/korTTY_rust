@@ -1339,6 +1339,7 @@ mod tests {
             timestamp: time,
             kind: CaptureKind::Output,
             text: "New output".into(),
+            source: None,
             redacted: false,
             partial: false,
             repeat: 1,

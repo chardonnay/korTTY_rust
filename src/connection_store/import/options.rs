@@ -3,9 +3,9 @@ use std::io;
 
 use super::super::{AuthMethod, Document};
 use super::{
-    Auth, Connection, ImportedLocal, ImportedProfile, ImportedSerial, JavaLibrarySettings,
-    JavaUsage, LocalProfile, Outcome, Preview, SerialProfile, Store, ensure_group, invalid,
-    library, same_profile,
+    Auth, Connection, ImportedLocal, ImportedProfile, ImportedSerial, ImportedTelnet,
+    JavaLibrarySettings, JavaUsage, LocalProfile, Outcome, Preview, SerialProfile, Store,
+    ensure_group, invalid, library, same_profile,
 };
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -140,6 +140,7 @@ pub(crate) struct Prepared {
     entries: Vec<ImportedProfile>,
     local_entries: Vec<ImportedLocal>,
     serial_entries: Vec<ImportedSerial>,
+    telnet_entries: Vec<ImportedTelnet>,
     destination: Destination,
     outcome: Outcome,
 }
@@ -178,11 +179,30 @@ impl Prepared {
                 entry
             })
             .collect::<Vec<_>>();
-        let (_, outcome) = stage(store, &entries, &local_entries, &serial_entries)?;
+        let telnet_entries: Vec<_> = preview
+            .telnet_entries
+            .iter()
+            .filter(|entry| options.includes(&entry.group))
+            .cloned()
+            .map(|mut entry| {
+                if let Some(group) = destination {
+                    entry.group = group.to_owned();
+                }
+                entry
+            })
+            .collect();
+        let (_, outcome) = stage(
+            store,
+            &entries,
+            &local_entries,
+            &serial_entries,
+            &telnet_entries,
+        )?;
         Ok(Self {
             entries,
             local_entries,
             serial_entries,
+            telnet_entries,
             destination: options.destination.clone(),
             outcome,
         })
@@ -203,6 +223,14 @@ impl Prepared {
 
     pub(crate) fn serial_entries(&self) -> impl ExactSizeIterator<Item = (&SerialProfile, &str)> {
         self.serial_entries
+            .iter()
+            .map(|entry| (&entry.profile, entry.group.as_str()))
+    }
+
+    pub(crate) fn telnet_entries(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&super::super::TelnetProfile, &str)> {
+        self.telnet_entries
             .iter()
             .map(|entry| (&entry.profile, entry.group.as_str()))
     }
@@ -230,6 +258,7 @@ impl Prepared {
             &self.entries,
             &self.local_entries,
             &self.serial_entries,
+            &self.telnet_entries,
         )?;
         if outcome.imported != 0 {
             store.commit(candidate)?;
@@ -256,6 +285,7 @@ pub(super) fn portable_java_backup(preview: &Preview) -> io::Result<(Vec<u8>, us
         &selection.entries,
         &selection.local_entries,
         &selection.serial_entries,
+        &selection.telnet_entries,
         &preview.java_library,
         |_| {},
     )?;
@@ -353,6 +383,21 @@ pub(super) fn merge_java_backup(
             }
         })
         .collect();
+    let telnet_entries: Vec<_> = source
+        .telnet_profiles
+        .into_iter()
+        .map(|profile| ImportedTelnet {
+            group: group(profile.id),
+            java_usage: usage(profile.id),
+            settings: source
+                .protocol_history
+                .get(&profile.id)
+                .and_then(|history| history.settings().cloned())
+                .unwrap_or_default(),
+            java_favorite_id: None,
+            profile,
+        })
+        .collect();
     let existing_favorites = existing_java_favorites(
         &store,
         &source.library.favorites,
@@ -362,13 +407,19 @@ pub(super) fn merge_java_backup(
     );
     let ai_hints_changed = merge_java_ai_hints(&mut store.document, &entries, &mut local_entries);
     let mut favorites = BTreeSet::new();
-    let (mut candidate, outcome) =
-        stage_with_insertions(&store, &entries, &local_entries, &serial_entries, |row| {
+    let (mut candidate, outcome) = stage_with_insertions(
+        &store,
+        &entries,
+        &local_entries,
+        &serial_entries,
+        &telnet_entries,
+        |row| {
             let (source_id, allocated_id) = row.ids();
             if source.library.favorites.contains(&source_id) {
                 favorites.insert(allocated_id);
             }
-        })?;
+        },
+    )?;
     candidate
         .library
         .stage_java_favorites(favorites, existing_favorites);
@@ -553,14 +604,23 @@ pub(super) fn stage(
     entries: &[ImportedProfile],
     local_entries: &[ImportedLocal],
     serial_entries: &[ImportedSerial],
+    telnet_entries: &[ImportedTelnet],
 ) -> io::Result<(Document, Outcome)> {
-    stage_with_insertions(store, entries, local_entries, serial_entries, |_| {})
+    stage_with_insertions(
+        store,
+        entries,
+        local_entries,
+        serial_entries,
+        telnet_entries,
+        |_| {},
+    )
 }
 
 pub(super) enum Inserted<'a> {
     Ssh(&'a ImportedProfile, &'a Connection),
     Local(&'a ImportedLocal, &'a LocalProfile),
     Serial(&'a ImportedSerial, &'a SerialProfile),
+    Telnet(&'a ImportedTelnet, &'a super::super::TelnetProfile),
 }
 
 impl Inserted<'_> {
@@ -569,6 +629,7 @@ impl Inserted<'_> {
             Self::Ssh(entry, profile) => (entry.connection.id, profile.id),
             Self::Local(entry, profile) => (entry.profile.id, profile.id),
             Self::Serial(entry, profile) => (entry.profile.id, profile.id),
+            Self::Telnet(entry, profile) => (entry.profile.id, profile.id),
         }
     }
 
@@ -577,6 +638,7 @@ impl Inserted<'_> {
             Self::Ssh(entry, _) => entry.java_favorite_id.as_deref(),
             Self::Local(entry, _) => entry.java_favorite_id.as_deref(),
             Self::Serial(entry, _) => entry.java_favorite_id.as_deref(),
+            Self::Telnet(entry, _) => entry.java_favorite_id.as_deref(),
         }
     }
 
@@ -585,6 +647,7 @@ impl Inserted<'_> {
             Self::Ssh(entry, _) => entry.java_usage,
             Self::Local(entry, _) => entry.java_usage,
             Self::Serial(entry, _) => entry.java_usage,
+            Self::Telnet(entry, _) => entry.java_usage,
         };
         library.restore_use(self.ids().1, usage.count, usage.last_used);
     }
@@ -595,12 +658,18 @@ pub(super) fn stage_with_java_library(
     entries: &[ImportedProfile],
     local_entries: &[ImportedLocal],
     serial_entries: &[ImportedSerial],
+    telnet_entries: &[ImportedTelnet],
     settings: &JavaLibrarySettings,
     mut inserted: impl FnMut(Inserted<'_>),
 ) -> io::Result<(Document, Outcome)> {
     let mut favorites = BTreeSet::new();
-    let (mut candidate, outcome) =
-        stage_with_insertions(store, entries, local_entries, serial_entries, |row| {
+    let (mut candidate, outcome) = stage_with_insertions(
+        store,
+        entries,
+        local_entries,
+        serial_entries,
+        telnet_entries,
+        |row| {
             if row
                 .java_favorite_id()
                 .is_some_and(|id| settings.favorites.contains(id))
@@ -608,7 +677,8 @@ pub(super) fn stage_with_java_library(
                 favorites.insert(row.ids().1);
             }
             inserted(row);
-        })?;
+        },
+    )?;
     candidate.library.stage_java_favorites(favorites, []);
     install_java_colors(
         &store.document.library,
@@ -670,6 +740,7 @@ pub(super) fn stage_with_insertions(
     entries: &[ImportedProfile],
     local_entries: &[ImportedLocal],
     serial_entries: &[ImportedSerial],
+    telnet_entries: &[ImportedTelnet],
     mut inserted: impl FnMut(Inserted<'_>),
 ) -> io::Result<(Document, Outcome)> {
     let mut candidate = store.document.clone();
@@ -759,6 +830,42 @@ pub(super) fn stage_with_insertions(
         row.restore_usage(&mut candidate.library);
         inserted(row);
         candidate.serial_profiles.push(profile);
+        outcome.imported += 1;
+    }
+    for entry in telnet_entries {
+        let mut profile = entry.profile.clone();
+        if candidate.telnet_profiles.iter().any(|existing| {
+            let group = candidate.library.membership.get(&existing.id);
+            profile.id = existing.id;
+            let existing_settings = candidate
+                .protocol_history
+                .get(&existing.id)
+                .and_then(|history| history.settings());
+            group.map_or("", String::as_str) == entry.group
+                && *existing == profile
+                && existing_settings.cloned().unwrap_or_default() == entry.settings
+        }) {
+            outcome.already_saved += 1;
+            continue;
+        }
+        profile.id = candidate.allocate_id()?;
+        if !entry.group.is_empty() {
+            ensure_group(&mut candidate.library, &entry.group)?;
+            candidate
+                .library
+                .membership
+                .insert(profile.id, entry.group.clone());
+        }
+        if entry.settings != Default::default() {
+            candidate.protocol_history.insert(
+                profile.id,
+                super::super::protocol::History::settings_only(entry.settings.clone()),
+            );
+        }
+        let row = Inserted::Telnet(entry, &profile);
+        row.restore_usage(&mut candidate.library);
+        inserted(row);
+        candidate.telnet_profiles.push(profile);
         outcome.imported += 1;
     }
     candidate.validate()?;
