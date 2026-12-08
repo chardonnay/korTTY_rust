@@ -8105,6 +8105,85 @@ mod tests {
     }
 
     #[test]
+    fn model_refresh_keeps_a_manual_identifier_through_wizard_finish_and_save() {
+        use std::{io::Write as _, thread};
+
+        use iced::futures::{StreamExt, executor::block_on};
+        use profiles::{Field, Message as ProfileMessage, ModelMode, WizardAction};
+
+        use crate::local_ai::test_support::{
+            accept, exclusive_run, fixture_http_response, listener, wire_request,
+        };
+
+        let _exclusive = exclusive_run();
+        let (_scratch, mut dialog) = default_profile_dialog();
+        let (listener, _) = listener();
+        let endpoint = listener.local_addr().unwrap().to_string();
+        let server = thread::spawn(move || {
+            for (status, body) in [
+                ("200 OK", r#"{"data":[{"id":"listed-model"}]}"#),
+                ("503 Service Unavailable", "{}"),
+                ("200 OK", r#"{"data":[{"id":"updated-model"}]}"#),
+            ] {
+                let mut stream = accept(&listener);
+                assert!(wire_request(&mut stream, "GET /v1/models HTTP/1.1").is_empty());
+                let response = fixture_http_response(status, "", body);
+                stream.get_mut().write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let finish = |dialog: &mut Dialog, event| {
+            let mut replies = iced_runtime::task::into_stream(dialog.update(event)).unwrap();
+            while let Some(action) = block_on(replies.next()) {
+                if let iced_runtime::Action::Output(reply) = action {
+                    return reply;
+                }
+            }
+            panic!("expected a request or save reply");
+        };
+
+        let send = |dialog: &mut Dialog, event| dialog.update(Message::Profiles(event));
+        let _ = send(&mut dialog, ProfileMessage::Wizard(WizardAction::Open));
+        let _ = send(&mut dialog, ProfileMessage::Edit(Field::Endpoint, endpoint));
+        let _ = send(&mut dialog, ProfileMessage::Wizard(WizardAction::Next));
+        let _ = send(&mut dialog, ProfileMessage::ModelMode(ModelMode::Manual));
+        let manual = "manually-selected-model";
+        let _ = send(
+            &mut dialog,
+            ProfileMessage::Edit(Field::Model, manual.into()),
+        );
+        let id = dialog.profiles.selected().unwrap().id;
+        for expected in [Some("listed-model"), None] {
+            let reply = finish(&mut dialog, Message::Profiles(ProfileMessage::Discover));
+            match expected {
+                Some(model) => assert!(
+                    matches!(&reply, Message::RequestDone(_, Ok(Reply::Models(models))) if models == &[model])
+                ),
+                None => assert!(matches!(reply, Message::RequestDone(_, Err(_)))),
+            }
+            let _ = dialog.update(reply);
+            assert_eq!(dialog.profiles.selected().unwrap().model, manual);
+        }
+
+        for action in [WizardAction::Next, WizardAction::Next, WizardAction::Finish] {
+            let _ = send(&mut dialog, ProfileMessage::Wizard(action));
+        }
+        assert!(!dialog.profile_wizard_open());
+        let reply = finish(&mut dialog, Message::Profiles(ProfileMessage::Discover));
+        assert!(
+            matches!(&reply, Message::RequestDone(_, Ok(Reply::Models(models))) if models == &["updated-model"])
+        );
+        let _ = dialog.update(reply);
+        let saved = finish(&mut dialog, Message::Save);
+        assert!(matches!(saved, Message::Saved(Ok(_))));
+        let _ = dialog.update(saved);
+        let restored = Configuration::load_from(&dialog.profile_dir).unwrap();
+        let selected = restored.profiles.profile(id).unwrap();
+        assert_eq!(selected.model_mode, ModelMode::Manual);
+        assert_eq!(selected.model, manual);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn code_text_language_defaults_to_preserving_and_survives_config_round_trip() -> io::Result<()>
     {
         let old = Configuration::decode(br#"{"general":{"timeout_minutes":2}}"#)?;
