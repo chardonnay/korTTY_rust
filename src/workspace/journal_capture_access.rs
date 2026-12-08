@@ -30,6 +30,8 @@ mod preflight_view;
 mod scope;
 pub(super) use scope::Scopes;
 
+const FIRST_PANE_SOURCE: &str = "Pane 1";
+
 #[derive(Clone, Debug)]
 pub enum Message {
     Toggle(window::Id, u64),
@@ -1032,7 +1034,7 @@ impl Workspace {
             }
             return Task::none();
         };
-        let sink = capture.sink().for_terminal("Pane 1".into());
+        let sink = capture.sink().for_terminal(FIRST_PANE_SOURCE.into());
         let generation = pane.stream_generation;
         let isolation = || journal_isolation(pane);
         let start = if entry

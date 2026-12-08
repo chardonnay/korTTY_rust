@@ -60,7 +60,6 @@ struct Member {
     number: usize,
     // Preserve the label and scrollback boundary if this pane reconnects.
     label: Option<String>,
-    labelled: bool,
     seed: bool,
     reconnected: bool,
     attempted: bool,
@@ -76,7 +75,6 @@ impl Member {
             target,
             number,
             label: None,
-            labelled: true,
             seed,
             reconnected: false,
             attempted: false,
@@ -152,8 +150,7 @@ impl Shared {
         member.binding = Some(binding);
         member.attempted = true;
         member.seed = false;
-        // The original stream already writes without a pane label.
-        member.labelled = false;
+        member.label = Some(FIRST_PANE_SOURCE.into());
         shared.keep_secrets(secrets);
         shared
     }
@@ -183,7 +180,6 @@ impl Shared {
             .values()
             .find(|member| {
                 member.included
-                    && member.labelled
                     && member
                         .binding
                         .as_ref()
@@ -668,14 +664,8 @@ impl Workspace {
                 JournalAttachStart::Connected(journal_isolation(pane))
             };
             member.attempted = true;
-            let sink = capture.sink();
-            let sink = if member.labelled {
-                sink.for_terminal(label.clone())
-            } else {
-                sink
-            };
             let result = pane.session.attach_journal_configured(
-                sink,
+                capture.sink().for_terminal(label.clone()),
                 self.clipboard.policy.terminal_logging.clone(),
                 start,
                 pane.journal_config.capture_input && pane.frame.serial.is_none(),
@@ -1041,14 +1031,23 @@ mod tests {
         let records = capture_page(capture.directory(), None, None, None)
             .unwrap()
             .records;
-        for (marker, has_label) in [
-            ("original-before-expanding-scope", false),
-            ("original-after-expanding-scope", false),
-            ("new-pane-after-expanding-scope", true),
+        for (marker, source_prefix) in [
+            ("original-before-expanding-scope", FIRST_PANE_SOURCE),
+            ("original-after-expanding-scope", FIRST_PANE_SOURCE),
+            ("new-pane-after-expanding-scope", "Pane 2"),
         ] {
-            assert!(records.iter().any(|row| row.kind == CaptureKind::Output
-                && row.text.contains(marker)
-                && row.source.is_some() == has_label));
+            let record = records
+                .iter()
+                .find(|row| row.kind == CaptureKind::Output && row.text.contains(marker))
+                .unwrap_or_else(|| panic!("missing captured output {marker}"));
+            assert!(
+                record
+                    .source
+                    .as_deref()
+                    .is_some_and(|label| label.starts_with(source_prefix)),
+                "unexpected source for {marker}: {:?}",
+                record.source
+            );
         }
         for pane in workspace.sessions.values() {
             let done = pane.session.stop();
