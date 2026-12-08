@@ -2522,9 +2522,13 @@ impl Viewer {
                     page_text(
                         content,
                         format!(
-                            "#{} · {} · {kind}{}{}{}",
+                            "#{} · {} · {kind}{}{}{}{}",
                             entry.sequence,
                             timestamp(Some(entry.timestamp)),
+                            entry
+                                .source
+                                .as_ref()
+                                .map_or_else(String::new, |source| format!(" · {source}")),
                             if entry.redacted { " · redacted" } else { "" },
                             if entry.partial { " · partial" } else { "" },
                             if entry.repeat > 1 {

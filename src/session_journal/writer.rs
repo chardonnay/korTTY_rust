@@ -777,6 +777,7 @@ impl Sink {
             time: Timestamp::now(),
             receipt,
             automation,
+            source: self.source_label(),
         }) {
             Ok(()) => {
                 progress.screenshots_pending += 1;
@@ -893,6 +894,7 @@ enum Item {
         time: Timestamp,
         receipt: Option<Sender<Result<PublishedScreenshot, String>>>,
         automation: Option<AutomationScreenshot>,
+        source: Option<Arc<str>>,
     },
 }
 

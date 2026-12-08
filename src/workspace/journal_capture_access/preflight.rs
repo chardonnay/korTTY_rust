@@ -2,6 +2,21 @@ use super::preflight_view::{JournalProbeView, Status as ProbeViewStatus};
 use super::*;
 
 impl Workspace {
+    fn journal_probe_source<'a>(&'a self, tab: &Tab) -> Option<(SessionId, &'a PaneSession)> {
+        if let Some(selection) = self.journal_scopes.request(tab.id) {
+            let (id, pane) = self.journal_source_at(tab, selection.anchor)?;
+            return selection
+                .anchor_matches(id, pane.stream_generation)
+                .then_some((id, pane));
+        }
+        let slot = self
+            .journal_captures
+            .get(&tab.id)
+            .filter(|entry| entry.shared.is_some() && entry.capturing())
+            .map_or(tab.primary, |entry| entry.pane);
+        self.journal_source_at(tab, slot)
+    }
+
     pub(super) fn journal_probe_target(
         &self,
         tab: u64,
@@ -10,7 +25,7 @@ impl Workspace {
         if tab.incognito {
             return None;
         }
-        let (session, pane) = self.journal_source(tab)?;
+        let (session, pane) = self.journal_probe_source(tab)?;
         Some((
             ProbeTarget {
                 session,
@@ -28,7 +43,7 @@ impl Workspace {
 
     pub(super) fn journal_probe_view(&self, tab: &Tab) -> Option<JournalProbeView<'_>> {
         let start = self.journal_ai_starts.get(&tab.id)?;
-        let (session, pane) = self.journal_source(tab)?;
+        let (session, pane) = self.journal_probe_source(tab)?;
         if start.target
             != (ProbeTarget {
                 session,
@@ -257,6 +272,8 @@ impl Workspace {
             ProbeChoice::Cancel => {
                 if run.is_some() {
                     self.stop_journal(tab);
+                } else {
+                    self.journal_scopes.remove(tab);
                 }
                 Task::none()
             }
@@ -270,7 +287,11 @@ impl Workspace {
         run: Option<u64>,
     ) -> Task<Desktop> {
         let Some(run) = run else {
-            return self.open_journal_capture(owner, tab, false, true).1;
+            let (run, task) = self.open_journal_capture(owner, tab, false, true);
+            if run.is_none() {
+                self.journal_scopes.remove(tab);
+            }
+            return task;
         };
         if let Some(entry) = self
             .journal_captures
@@ -303,6 +324,7 @@ impl Workspace {
             .collect();
         for tab in stale {
             self.journal_ai_starts.remove(&tab);
+            self.journal_scopes.remove(tab);
         }
     }
 }

@@ -429,8 +429,16 @@ impl Writer {
                 time,
                 receipt,
                 automation,
+                source,
             } => {
-                return self.save_screenshot(&png, time, receipt, automation.as_ref(), shared);
+                return self.save_screenshot(
+                    &png,
+                    time,
+                    receipt,
+                    automation.as_ref(),
+                    source.as_deref(),
+                    shared,
+                );
             }
         }
         Ok(None)
@@ -442,9 +450,10 @@ impl Writer {
         time: Timestamp,
         receipt: Option<Sender<Result<PublishedScreenshot, String>>>,
         automation: Option<&AutomationScreenshot>,
+        source: Option<&str>,
         shared: &Shared,
     ) -> io::Result<Option<&'static str>> {
-        let result = self.write_screenshot(png, time, automation, shared);
+        let result = self.write_screenshot(png, time, automation, source, shared);
         {
             let mut progress = shared.lock();
             progress.screenshots_pending -= 1;
@@ -488,12 +497,16 @@ impl Writer {
         png: &[u8],
         time: Timestamp,
         automation: Option<&AutomationScreenshot>,
+        source: Option<&str>,
         shared: &Shared,
     ) -> io::Result<ScreenshotWrite> {
         if automation.is_some_and(|frame| !(frame.permit)()) {
             return Ok(ScreenshotWrite::Revoked);
         }
-        let caption = automation.map_or("", AutomationScreenshot::caption);
+        let caption = automation
+            .map(AutomationScreenshot::caption)
+            .or(source)
+            .unwrap_or("");
         if self.document.entries.len() >= MAX_TIMELINE
             || self.timeline_text_bytes + caption.len() > MAX_TIMELINE_TEXT_BYTES
         {
@@ -506,7 +519,8 @@ impl Writer {
         }
         let filename = format!("shot-{:06}.png", self.sequence + 1);
         let reference = format!("{SCREENSHOTS}/{filename}");
-        let bytes = self.encode_log(time, "screenshot", caption, false, Some(&reference), None)?;
+        let bytes =
+            self.encode_log(time, "screenshot", caption, false, Some(&reference), source)?;
         if !self.reserve(bytes.len() as u64)? && !self.reserve_retained(bytes.len() as u64) {
             return Ok(ScreenshotWrite::Limit(LOG_LIMIT));
         }
@@ -570,7 +584,7 @@ impl Writer {
         }
         self.timeline_text_bytes += caption.len();
         self.command_count
-            .push(CaptureKind::Screenshot, caption, false, false, None);
+            .push(CaptureKind::Screenshot, caption, false, false, source);
         self.advance_timeline();
         Ok(ScreenshotWrite::Saved)
     }

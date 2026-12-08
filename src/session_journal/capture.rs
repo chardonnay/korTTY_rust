@@ -90,6 +90,14 @@ impl CaptureRecord {
     pub(crate) fn text_bytes(&self) -> usize {
         self.text.len() + self.source.as_ref().map_or(0, String::len)
     }
+
+    fn matches_text(&self, query: &str) -> bool {
+        self.text.to_lowercase().contains(query)
+            || self
+                .source
+                .as_ref()
+                .is_some_and(|source| source.to_lowercase().contains(query))
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -879,9 +887,7 @@ impl Part {
                 continue;
             }
             match envelope.line(&bytes, self, id, CaptureText::Persisted)? {
-                PartLine::Record(record, _)
-                    if !record.partial && record.text.to_lowercase().contains(query) =>
-                {
+                PartLine::Record(record, _) if !record.partial && record.matches_text(query) => {
                     return Ok(true);
                 }
                 PartLine::Skipped => status.skipped_lines += 1,
@@ -1085,7 +1091,7 @@ impl Scan {
             && self
                 .query
                 .as_ref()
-                .is_none_or(|query| record.text.to_lowercase().contains(query))
+                .is_none_or(|query| record.matches_text(query))
     }
 }
 

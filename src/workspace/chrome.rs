@@ -287,6 +287,7 @@ pub enum Action {
     NewSnippetManagerWindow,
     SessionJournals,
     ToggleSessionJournal,
+    JournalCaptureScope,
     SessionJournalScreenshot,
     TerminalEffectsManager,
     EffectNone,
@@ -678,6 +679,7 @@ impl Category {
                 Separator,
                 Item(SessionJournals),
                 Item(ToggleSessionJournal),
+                Item(JournalCaptureScope),
                 Item(SessionJournalScreenshot),
                 Separator,
                 Item(SessionProcesses),
@@ -951,6 +953,7 @@ impl Action {
             AsciiArt => "ASCII Art…",
             SessionJournals => "Session Journals…",
             ToggleSessionJournal => "Start/Stop Session Journal",
+            JournalCaptureScope => "Choose Journal Panes…",
             SessionJournalScreenshot => "Add Journal Screenshot",
             TerminalEffectsManager => "Terminal Effects…",
             HighlightToggle => "Highlighting On",
@@ -1709,6 +1712,7 @@ impl Workspace {
             | NextBlockedCodingAgent
             | HideTerminalScrollbarsFullscreen => self.windows.contains_key(&id),
             ToggleSessionJournal => self.journal_toggle_enabled(id),
+            JournalCaptureScope => self.journal_scope_enabled(id),
             ToggleAgentStatus => self.agent_status_available(id),
             ToggleAgentHistory => self.agent_history_available(id),
             AgentSpotlight => self.agent_spotlight_available(id),
@@ -1931,6 +1935,9 @@ impl Workspace {
             ToggleSessionJournal if self.journal_toggle_enabled(id) => {
                 W::JournalCapture(super::journal_capture_access::Message::Toggle(id, tab?.id))
             }
+            JournalCaptureScope if self.journal_scope_enabled(id) => W::JournalCapture(
+                super::journal_capture_access::Message::ChooseScope(id, tab?.id),
+            ),
             SessionJournalScreenshot if self.journal_screenshot_enabled(id) => W::JournalCapture(
                 super::journal_capture_access::Message::Screenshot(id, tab?.id),
             ),
@@ -2877,6 +2884,7 @@ fn native_can_open_window(action: Action) -> bool {
                 | RemoteSidebarRight
                 | RemoteSidebarToggle
                 | ToggleSessionJournal
+                | JournalCaptureScope
                 | SessionJournalScreenshot
                 | JournalDockLeft
                 | JournalDockRight

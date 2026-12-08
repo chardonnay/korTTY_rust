@@ -478,6 +478,7 @@ pub struct Workspace {
     journal_note_translations: journal_note_translation::Translations,
     journal_screenshot_editors: journal_access::screenshot_editor::Editors,
     journal_captures: HashMap<u64, journal_capture_access::Entry>,
+    journal_scopes: journal_capture_access::Scopes,
     journal_ai_starts: HashMap<u64, journal_capture_access::AiStart>,
     retired_journal_captures: Vec<Arc<crate::session_journal::Capture>>,
     effect_dialogs: HashMap<window::Id, effects::Dialog>,
