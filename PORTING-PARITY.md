@@ -449,6 +449,27 @@ removed the temporary profile, OpenSSH keys, file copies and processes.
 [Cancelled upload and completed second row](target/verification/porting-v2270-package-sftp/macos-sftp-metadata-cancelled.png) ·
 [Byte and terminal verification](target/verification/porting-v2270-package-sftp/macos-sftp-opening-cancel-receipt.log)
 
+The fixed `615d696` Fedora ARM64 archive under X11 and the Windows ARM64
+ZIP repeated both cases. In each, closing the attached window during
+subsystem startup preserved the original shell. Cancelling an upload
+during the paused FSTAT removed the 28-byte stage and left its destination
+absent. The other upload from the same queue published all 3,612 bytes.
+A terminal command succeeded after cancellation with a single OpenSSH
+authentication across both cases. The native runners removed their private
+SSH and desktop fixtures when the checks finished.
+[Fedora recording and receipt](target/verification/porting-v2270-package-sftp/fedora-sftp-cancel-receipt.log) ·
+[Fedora completed queue](target/verification/porting-v2270-package-sftp/fedora-sftp-cancelled.png) ·
+[Windows recording and receipt](target/verification/porting-v2270-package-sftp/windows-sftp-opening-receipt.log) ·
+[Windows completed queue](target/verification/porting-v2270-package-sftp/windows-sftp-cancelled.png)
+
+A separate Apple Silicon `560a552` run enabled resume and keep partial on
+cancel. The workbench reported Cancelled and offered Resume upload.
+The retained stage matched the 3,612-byte source by direct comparison and
+SHA-256, the destination remained absent, and the original SSH shell
+answered. The runner removed the temporary profile and retained test file.
+[Retention evidence](target/verification/porting-v2270-package-sftp/macos-sftp-keep-receipt.log) ·
+[Retained stage and resume offer](target/verification/porting-v2270-package-sftp/macos-sftp-keep-cancelled.png)
+
 ## December 8 fixed ARM64 workspace reopening
 
 The fixed `615d696` ARM64 binaries reopened a saved three-pane local
