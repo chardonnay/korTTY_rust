@@ -323,11 +323,27 @@ uploaded the 3,612-byte fixture. Both copies matched the sources byte
 for byte and by SHA-256. Two earlier upload gestures missed the file
 while using row coordinates from the Fedora desktop. A Windows client
 capture established its own row and Close button coordinates. The final
-run closed SFTP and exited the app normally. Standalone SFTP through
-Quick Connect remains open on Windows.
+run closed SFTP and exited the app normally.
 [Windows attached SFTP and cleanup](target/verification/porting-v2270-package-sftp/windows-attached-sftp.log) ·
 [Windows uploaded files](target/verification/porting-v2270-package-sftp/windows-uploaded.png) ·
 [Windows byte comparison](target/verification/porting-v2270-package-sftp/windows-sftp-byte-comparison.log)
+
+A separate Windows ARM64 run with the same ZIP selected SFTP in Quick
+Connect. The review displayed the fingerprint independently recorded by
+the private OpenSSH peer. Trusting the key returned to the SFTP form.
+A separate Connect action authenticated with the disposable Ed25519 key.
+The detached browser listed the fixture, downloaded 3,840 bytes and
+uploaded 3,612 bytes. Both copies matched the sources byte for byte and
+by SHA-256. The checker first looked for the review in the closed Quick
+Connect window. On retry it found the review in the owning workspace and
+completed the transfers. The SFTP Close button dismissed the browser.
+The harness stopped the remaining main window after its normal close
+attempt timed out.
+[Windows host review](target/verification/porting-v2270-package-sftp/windows-standalone-after-connect.png) ·
+[Windows standalone transferred files](target/verification/porting-v2270-package-sftp/windows-standalone-transferred.png) ·
+[Windows standalone byte comparison](target/verification/porting-v2270-package-sftp/windows-standalone-byte-comparison.log) ·
+[Windows standalone desktop and cleanup log](target/verification/porting-v2270-package-sftp/windows-standalone-desktop.log) ·
+[Windows standalone OpenSSH record](target/verification/porting-v2270-package-sftp/windows-standalone-peer.log)
 
 ## December 8 fixed ARM64 workspace reopening
 
