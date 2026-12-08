@@ -453,6 +453,34 @@ startup or memory and p95 input threshold.
 [Raw trials](target/verification/porting-v2270-windows-java/printwindow-paired-paired.json) ·
 [Native desktop and cleanup log](target/verification/porting-v2270-windows-java/printwindow-paired.log)
 
+## December 8 same-revision ARM64 performance
+
+All three comparisons use the locally built `560a552` packages and
+the tagged Java v2.27.0 release on the corresponding native ARM64 host.
+The Apple Silicon and Fedora repeats began after the workspace builds
+and their cleanup had finished. Apple Silicon used the approved
+5,120 × 2,160 display and captured terminal input after both applications
+reached the same 5,120 × 2,045 area. Fedora matched both X11 clients at
+1,000 × 640. Windows matched 1,250 × 800 physical pixels and used the
+published x64 Java package through emulation. Each platform measured six
+startup pairs. The terminal measurements used 120 retained inputs per
+application on Apple Silicon and Fedora, and 360 on Windows.
+
+| Host | Startup median, Java / Rust | Idle memory, Java / Rust | Terminal p95, Java / Rust |
+| --- | ---: | ---: | ---: |
+| Apple Silicon | 2,565.5 / 467.8 ms | 288.5 / 37.2 MiB | 237.9 / 157.1 ms |
+| Fedora ARM64 X11 | 2,038.6 / 53.1 ms | 447.2 / 107.0 MiB | 42.6 / 32.3 ms |
+| Windows ARM64 | 16,086.8 / 201.4 ms | 445.9 / 81.8 MiB | 119.9 / 59.2 ms |
+
+The memory measure is process-tree physical footprint on macOS, PSS on
+Fedora and working set on Windows. The comparisons meet the plan's
+relative threshold on all three hosts. The runners removed their private
+test profiles, reference copies and extracted packages.
+[Apple Silicon samples and summary](target/verification/porting-v2270-macos-5120x2160/package-560a552/summary.json) ·
+[Fedora X11 samples and summary](target/verification/porting-v2270-fedora-java/package-560a552/summary.json) ·
+[Windows paired measurements](target/verification/porting-v2270-windows-java/printwindow-paired-summary.json) ·
+[Benchmark stage and cleanup logs](target/verification/porting-v2270-telnet-control/exact-perf-monitor.log)
+
 ## December 8 fixed ARM64 desktop SFTP
 
 The verified `615d696` Apple Silicon and Fedora ARM64 archives opened

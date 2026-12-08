@@ -101,18 +101,18 @@ for sandbox worker execution.
 [v2.26.2](https://github.com/chardonnay/korTTY/releases/tag/v2.26.2) ·
 [v2.26.3](https://github.com/chardonnay/korTTY/releases/tag/v2.26.3)
 
-The fixed ARM64 test revision is `615d696`. The current parity record
-links its native workspace and SSH checks, checksum-verified archives,
-Windows MSI installation and upgrade, and Fedora RPM transactions in
-a rootless container on the Fedora guest. The current Apple Silicon
-comparison used the approved 5,120 × 2,160 display, and the Fedora
-comparison used a private X11 display. Windows completed six pairs using
-the published x64 Java ZIP and the native Rust ZIP at `560a552` in matched
-1,250 × 800 foreground clients. Rust met the startup, idle memory and
-terminal input targets on that host.
-[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows paired comparison](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
+The current native development candidate is `560a552`. The parity record
+links its native workspace and SSH checks, checksum-verified packages,
+the Fedora DNF transaction and the Windows MSI administrative image.
+The `615d696` record retains the full Windows MSI installation and upgrade
+and the earlier private Fedora RPM transactions. The current same-host
+comparisons use the approved 5,120 × 2,160 Apple Silicon display, a private
+Fedora X11 display, and matched 1,250 × 800 Windows clients with the Java
+x64 reference under emulation. `560a552` meets the startup, idle-memory and
+p95 terminal input threshold on all three platforms.
+[Current native workspace verification](PORTING-PARITY.md#complete-native-workspace-checks-for-560a552) · [Current package verification](PORTING-PARITY.md#native-packages-rebuilt-with-the-control-api-correction) · [Earlier installation receipts](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Same-revision measurements](PORTING-PARITY.md#december-8-same-revision-arm64-performance)
 
-The same fixed binaries reopened a nested local workspace with the
+The fixed `615d696` binaries reopened a nested local workspace with the
 middle pane focused and three fresh shell processes on Apple Silicon,
 Windows ARM64 and Fedora ARM64. The Fedora check included opening the
 profile under native Wayland after a clean Xwayland close. The Mac check
