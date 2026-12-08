@@ -465,6 +465,7 @@ impl Branch {
                 Item(AgentPanelRight),
                 Separator,
                 Item(AgentPanelDesign),
+                Item(AgentDesign),
                 Item(AgentSpotlight),
                 Item(ToggleAgentStatus),
                 Item(ToggleAgentHistory),
@@ -752,7 +753,7 @@ impl Category {
                 Item(AgentSwarm),
             ],
             Self::Teamwork => &[Item(TeamworkSettings)],
-            Self::Plugins => &[Item(TerminalEffectsManager), Item(AgentDesign)],
+            Self::Plugins => &[Item(TerminalEffectsManager)],
         }
     }
 
@@ -936,7 +937,7 @@ impl Action {
             TerminalAgentAsk => "Ask Terminal Agent…",
             TerminalAgentPlan => "AI Planning…",
             AgentSwarm => "AI Swarm…",
-            AgentDesign => "AI Agent Design…",
+            AgentDesign => "Design…",
             AgentPanelDesign => "Design Default",
             AgentPanelBottom => "Dock Bottom",
             AgentPanelLeft => "Dock Left",
@@ -1679,6 +1680,12 @@ impl Workspace {
                 self.windows.contains_key(&id) && self.sleep_prevention_available()
             }
             UnlockVault => self.windows.contains_key(&id) && self.vault_unlock_available(),
+            AgentDesign => {
+                self.windows.contains_key(&id)
+                    && self.clipboard.policy.problem.is_none()
+                    && self.clipboard.policy.plugins_allowed
+            }
+
             CustomizeToolbar | ToggleActionToolbar | ToggleConnectionToolbar => {
                 self.windows.contains_key(&id) && self.chrome.toolbar.can_edit(id)
             }
@@ -1906,10 +1913,7 @@ impl Workspace {
                 id,
                 settings_window::Section::Appearance,
             )),
-            AgentDesign => W::Settings(settings_window::Message::OpenAt(
-                id,
-                settings_window::Section::AgentDesign,
-            )),
+            AgentDesign => W::AiManager(super::ai_access::Message::OpenDesign(id)),
             LoggingSettings => W::Settings(settings_window::Message::OpenAt(
                 id,
                 settings_window::Section::Logging,

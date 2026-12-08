@@ -22,7 +22,9 @@ use crate::workspace::terminal_agent::design::{
 
 use super::{Desktop, Message, agent_design_name::Operation as NameOperation};
 
+mod manager_page;
 mod module_table;
+pub(in crate::workspace) use manager_page::ManagerPage;
 #[cfg(test)]
 mod picker_overlay_tests;
 mod preview;
@@ -264,6 +266,64 @@ impl Editor {
         self.demo.layout =
             self.preview_layout(&preferences.ai_agent_designs, preferences.ai_agent_design);
         self.demo.replay();
+    }
+
+    pub(super) fn edit_preferences(
+        &mut self,
+        preferences: &mut WindowSettings,
+        id: window::Id,
+        page: &Id,
+        edit: Edit,
+    ) -> Option<Task<Desktop>> {
+        match edit {
+            Edit::DockPlacement(placement) => {
+                preferences.ai_agent_panel.placement = Some(placement)
+            }
+            Edit::DockWidth(width) if DockPreferences::WIDTH_RANGE.contains(&width) => {
+                preferences.ai_agent_panel.width = Some(width);
+            }
+            Edit::AutoHide(seconds) if AUTO_HIDE_SECONDS.contains(&seconds) => {
+                preferences.ai_agent_design_auto_hide_seconds = Some(seconds);
+                self.delay_input = None;
+            }
+            Edit::AutoHideInput(mut input) => {
+                input.truncate(input.floor_char_boundary(3));
+                if let Some(seconds) = input
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|n| AUTO_HIDE_SECONDS.contains(n))
+                {
+                    preferences.ai_agent_design_auto_hide_seconds = Some(seconds);
+                }
+                self.delay_input = Some(input);
+            }
+            Edit::ReducedAnimations(reduced) => {
+                preferences.ai_agent_design_reduced_animations = Some(reduced);
+                self.replay(preferences);
+            }
+            Edit::NavigateModule(module) => {
+                self.update(
+                    &mut preferences.ai_agent_designs,
+                    &mut preferences.ai_agent_design,
+                    Edit::NavigateModule(module),
+                );
+                return Some(reveal_module(id, module, page.clone()));
+            }
+            Edit::NavigatePreview(token, key) if self.preview_log_enabled(preferences) => {
+                return Some(self.navigate_preview(
+                    token,
+                    key,
+                    page.clone(),
+                    !preferences.agent_animations(),
+                ));
+            }
+            edit => self.update(
+                &mut preferences.ai_agent_designs,
+                &mut preferences.ai_agent_design,
+                edit,
+            ),
+        }
+        None
     }
 
     pub(super) fn update(&mut self, catalog: &mut Catalog, preset: &mut Preset, edit: Edit) {

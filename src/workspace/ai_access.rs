@@ -12,7 +12,10 @@ use crate::connection_store::Store;
 use crate::local_ai::model_catalog;
 use crate::workspace::dialog_placement::{Kind as DialogKind, escape::on_escape};
 
-use super::{Message as Desktop, Workspace, tool_tabs::Kind};
+use super::{
+    Message as Desktop, Workspace, settings_window::agent_design_settings::ManagerPage,
+    tool_tabs::Kind,
+};
 
 mod knowledge_sync;
 mod lm_studio_auto;
@@ -27,6 +30,7 @@ mod escape_tests;
 #[derive(Clone, Debug)]
 pub enum Message {
     Open(window::Id),
+    OpenDesign(window::Id),
     Dialog(window::Id, Box<ai_manager::Message>),
     ChildDialog(window::Id, Box<ai_manager::Message>),
     FocusChildDialog(window::Id),
@@ -43,6 +47,7 @@ pub(super) struct State {
     problem: Option<String>,
     surface: Option<(window::Id, Dialog)>,
     child: Option<window::Id>,
+    design: ManagerPage,
     skill_rule_write: Option<u64>,
     knowledge_sync: knowledge_sync::State,
     lm_studio_auto: lm_studio_auto::State,
@@ -405,6 +410,15 @@ impl Workspace {
             self.credential_choices(crate::vault_window::Kind::HuggingFaceToken),
             &self.credential_choices(crate::vault_window::Kind::SkillProviderCredential),
             self.vault.as_ref(),
+            (dialog.agent_design_visible()
+                && self.clipboard.policy.problem.is_none()
+                && self.clipboard.policy.plugins_allowed)
+                .then(|| {
+                    self.ai_manager
+                        .design
+                        .view(&self.window_settings, id)
+                        .map(|event| ai_manager::Message::AgentDesign(Box::new(event)))
+                }),
         );
         Some(on_escape(view, ai_manager::Message::Escape).map(move |event| wrap(id, event)))
     }
@@ -478,6 +492,7 @@ impl Workspace {
     pub(super) fn remove_ai_manager(&mut self, id: window::Id) -> Task<Desktop> {
         if self.ai_manager_id() == Some(id) {
             self.ai_manager.surface = None;
+            self.ai_manager.design = ManagerPage::default();
             if let Some(child) = self.ai_manager.child.take() {
                 return self.close_placed_dialog(child);
             }
@@ -706,6 +721,25 @@ impl Workspace {
     pub(super) fn update_ai_manager(&mut self, message: Message) -> Task<Desktop> {
         let (id, mut event) = match message {
             Message::Open(owner) => return self.open_ai_manager(owner),
+            Message::OpenDesign(owner) => {
+                if self.exiting
+                    || self.scheduler_draining
+                    || !self.windows.contains_key(&owner)
+                    || self.clipboard.policy.problem.is_some()
+                    || !self.clipboard.policy.plugins_allowed
+                {
+                    return Task::none();
+                }
+                let opening = self.open_ai_manager(owner);
+                if let Some(id) = self.ai_manager_id() {
+                    let select = self.update_ai_manager(Message::Dialog(
+                        id,
+                        Box::new(ai_manager::Message::Page(ai_manager::Page::AgentDesign)),
+                    ));
+                    return opening.chain(select);
+                }
+                return opening;
+            }
             Message::Dialog(id, event) => (id, *event),
             Message::ChildDialog(id, event) => {
                 return self.update_ai_manager_child(id, *event);
@@ -725,6 +759,34 @@ impl Workspace {
                 return self.finish_ai_model_catalog_refresh(result);
             }
         };
+        let design_allowed =
+            self.clipboard.policy.problem.is_none() && self.clipboard.policy.plugins_allowed;
+        let design_visible = self
+            .ai_manager
+            .surface
+            .as_ref()
+            .is_some_and(|(surface, dialog)| *surface == id && dialog.agent_design_visible());
+        if let ai_manager::Message::AgentDesign(event) = event {
+            let shown = self
+                .hosted_tool_owner(id)
+                .is_none_or(|owner| self.active_ai_manager_tab(owner) == Some(id));
+            return if design_allowed && design_visible && shown {
+                self.ai_manager
+                    .design
+                    .update(&mut self.window_settings, id, *event)
+            } else {
+                Task::none()
+            };
+        }
+        if design_visible
+            && matches!(
+                event,
+                ai_manager::Message::Escape | ai_manager::Message::Close
+            )
+            && self.ai_manager.design.cancel_prompt()
+        {
+            return Task::none();
+        }
         if matches!(event, ai_manager::Message::RefreshPolicyAutoModels) {
             return Task::batch([
                 self.poll_policy_auto_profiles(true),
@@ -787,6 +849,7 @@ impl Workspace {
         else {
             return Task::none();
         };
+        dialog.set_agent_design_allowed(design_allowed);
         dialog.set_runtime_downloads_allowed(self.clipboard.policy.ai_runtime_downloads_allowed());
         dialog.set_model_downloads_allowed(self.clipboard.policy.ai_model_downloads_allowed());
         let event = match event {
@@ -838,6 +901,12 @@ impl Workspace {
         let task = dialog
             .update_with_vault(event, self.vault.as_ref())
             .map(move |event| wrap(id, event));
+        let now_design_visible = dialog.agent_design_visible();
+        if now_design_visible && !design_visible {
+            self.ai_manager.design.entered(&self.window_settings);
+        } else if design_visible && !now_design_visible {
+            self.ai_manager.design.cancel_prompt();
+        }
         let (snippet_defaults, history_defaults) = dialog.take_shared_default_updates();
         let dialog_changed = if let Some(child) = self.ai_manager.child
             && child_height(dialog).is_none()
@@ -976,6 +1045,16 @@ impl Workspace {
     }
 
     fn open_ai_manager_surface(&mut self, owner: window::Id, mut dialog: Dialog) -> Task<Desktop> {
+        let minimum = Size::new(760.0, 480.0);
+        #[cfg(not(all(debug_assertions, feature = "dialog-preview")))]
+        let size = Size::new(980.0, 640.0);
+        #[cfg(all(debug_assertions, feature = "dialog-preview"))]
+        let size =
+            if std::env::var("KORTTY_DIALOG_PREVIEW").as_deref() == Ok("agent-design-compact") {
+                minimum
+            } else {
+                Size::new(980.0, 640.0)
+            };
         let (id, task) = if self.window_settings.open_tool_windows_as_tabs {
             let id = window::Id::unique();
             (id, self.host_tool(owner, Kind::AiManager, id))
@@ -984,14 +1063,17 @@ impl Workspace {
                 owner,
                 DialogKind::AiManager,
                 window::Settings {
-                    size: Size::new(980.0, 640.0),
-                    min_size: Some(Size::new(760.0, 480.0)),
+                    size,
+                    min_size: Some(minimum),
                     position: window::Position::Centered,
                     exit_on_close_request: false,
                     ..window::Settings::default()
                 },
             )
         };
+        dialog.set_agent_design_allowed(
+            self.clipboard.policy.problem.is_none() && self.clipboard.policy.plugins_allowed,
+        );
         dialog.set_skill_rule_writing(self.ai_manager.skill_rule_write.is_some());
         self.ai_manager.knowledge_sync.update_dialog(&mut dialog);
         dialog.set_runtime_update_status(self.ai_manager.runtime_updates.status());
@@ -1079,6 +1161,46 @@ fn focus_ai_manager_child(id: window::Id) -> Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_design_opens_in_the_existing_manager_and_preserves_its_draft() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_ai_manager(Message::Open(owner));
+        let id = workspace.ai_manager_id().expect("AI Manager surface");
+        let _ = workspace.update_ai_manager(Message::Dialog(
+            id,
+            Box::new(ai_manager::Message::Timeout("91".into())),
+        ));
+        assert!(workspace.ai_manager_needs_close(id));
+        let _ = workspace.invoke_chrome(owner, super::super::chrome::Action::AgentDesign);
+        assert_eq!(workspace.ai_manager_id(), Some(id));
+        assert!(
+            workspace
+                .ai_manager
+                .surface
+                .as_ref()
+                .unwrap()
+                .1
+                .agent_design_visible()
+        );
+        assert!(workspace.ai_manager_needs_close(id));
+        assert!(workspace.ai_manager_view(id).is_some());
+        workspace.clipboard.policy.plugins_allowed = false;
+        let _ = workspace.update_ai_manager(Message::Dialog(
+            id,
+            Box::new(ai_manager::Message::Page(ai_manager::Page::AgentDesign)),
+        ));
+        assert!(
+            !workspace
+                .ai_manager
+                .surface
+                .as_ref()
+                .unwrap()
+                .1
+                .agent_design_visible()
+        );
+    }
 
     #[test]
     fn ai_manager_lists_saved_ssh_local_shell_and_serial_memory_scopes() {

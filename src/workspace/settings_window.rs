@@ -52,7 +52,7 @@ const PASTE_DELAY_BOUNDS: RangeInclusive<u16> =
 const KEEPALIVE_BOUNDS: RangeInclusive<u16> = KeepAlive::MIN_SECONDS..=KeepAlive::MAX_SECONDS;
 
 mod agent_design_name;
-mod agent_design_settings;
+pub(super) mod agent_design_settings;
 mod appearance_settings;
 mod backup;
 mod color_settings;
@@ -2768,76 +2768,26 @@ impl Workspace {
                 use agent_design_settings::Edit;
                 let standalone = dialog.standalone_agent_design;
                 let preferences = &mut dialog.draft.preferences;
-                match edit {
-                    Edit::PromptName(operation) => {
-                        return self.open_agent_design_name(id, operation);
-                    }
-                    Edit::DockPlacement(placement) => {
-                        preferences.ai_agent_panel.placement = Some(placement)
-                    }
-                    Edit::DockWidth(width)
-                        if super::terminal_agent::design::DockPreferences::WIDTH_RANGE
-                            .contains(&width) =>
-                    {
-                        preferences.ai_agent_panel.width = Some(width);
-                    }
-                    Edit::AutoHide(seconds)
-                        if super::terminal_agent::design::AUTO_HIDE_SECONDS.contains(&seconds) =>
-                    {
-                        preferences.ai_agent_design_auto_hide_seconds = Some(seconds);
-                        dialog.agent_design.delay_input = None;
-                    }
-                    Edit::AutoHideInput(mut input) => {
-                        input.truncate(input.floor_char_boundary(3));
-                        if let Some(seconds) = input.parse::<u8>().ok().filter(|seconds| {
-                            super::terminal_agent::design::AUTO_HIDE_SECONDS.contains(seconds)
-                        }) {
-                            preferences.ai_agent_design_auto_hide_seconds = Some(seconds);
-                        }
-                        dialog.agent_design.delay_input = Some(input);
-                    }
-                    Edit::ReducedAnimations(reduced) => {
-                        preferences.ai_agent_design_reduced_animations = Some(reduced);
-                        dialog.agent_design.replay(preferences);
-                    }
-                    Edit::FocusPreview(backwards) => {
-                        return if standalone {
-                            agent_design_settings::focus_preview(
-                                id,
-                                dialog.page_scroll.clone(),
-                                backwards,
-                            )
-                        } else {
-                            dialog.focus_next(backwards)
-                        };
-                    }
-                    Edit::NavigateModule(module) => {
-                        dialog.agent_design.update(
-                            &mut preferences.ai_agent_designs,
-                            &mut preferences.ai_agent_design,
-                            Edit::NavigateModule(module),
-                        );
-                        return agent_design_settings::reveal_module(
+                if let Edit::PromptName(operation) = edit {
+                    return self.open_agent_design_name(id, operation);
+                }
+                if let Edit::FocusPreview(backwards) = edit {
+                    return if standalone {
+                        agent_design_settings::focus_preview(
                             id,
-                            module,
                             dialog.page_scroll.clone(),
-                        );
-                    }
-                    Edit::NavigatePreview(token, key)
-                        if dialog.agent_design.preview_log_enabled(preferences) =>
-                    {
-                        return dialog.agent_design.navigate_preview(
-                            token,
-                            key,
-                            dialog.page_scroll.clone(),
-                            !preferences.agent_animations(),
-                        );
-                    }
-                    edit => dialog.agent_design.update(
-                        &mut preferences.ai_agent_designs,
-                        &mut preferences.ai_agent_design,
-                        edit,
-                    ),
+                            backwards,
+                        )
+                    } else {
+                        dialog.focus_next(backwards)
+                    };
+                }
+                if let Some(task) =
+                    dialog
+                        .agent_design
+                        .edit_preferences(preferences, id, &dialog.page_scroll, edit)
+                {
+                    return task;
                 }
                 if standalone
                     && (preferences.ai_agent_design != self.window_settings.ai_agent_design
@@ -7544,19 +7494,6 @@ mod tests {
         assert_eq!(workspace.window_settings.terminal_silence_seconds, 5);
         assert!(workspace.settings.title(id).is_none());
         Ok(())
-    }
-
-    #[test]
-    fn agent_design_menu_opens_the_standalone_editor() {
-        let mut workspace = Workspace::default();
-        let (owner, _) = workspace.open_window(false);
-        let _ = workspace.invoke_chrome(owner, super::super::chrome::Action::AgentDesign);
-        let dialog = workspace.settings.0.as_ref().unwrap();
-        assert_eq!(dialog.section, Section::AgentDesign);
-        assert!(dialog.standalone_agent_design);
-        assert_eq!(workspace.settings.title(dialog.id), Some("AI Agent Design"));
-        let id = dialog.id;
-        assert!(workspace.settings_view(id).is_some());
     }
 
     #[test]

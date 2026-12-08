@@ -711,7 +711,7 @@ impl Draft {
                 },
                 text("AI agent design").size(13),
                 design,
-                ai_hint(300, "Choose how agent runs appear in this connection."),
+                ai_hint(300, "Choose a design for this connection. Manage combinations in AI Manager → AI Agent Design."),
                 text("Connection skills").size(13),
                 ai_hint(301, "Assign skills to this connection. Skills scoped to connections only apply where assigned."),
             ]

@@ -2684,10 +2684,11 @@ pub(crate) enum Page {
     Skills,
     Memory,
     LocalPreferences,
+    AgentDesign,
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::General,
         Self::Profiles,
         Self::LocalModels,
@@ -2695,6 +2696,7 @@ impl Page {
         Self::Skills,
         Self::Memory,
         Self::LocalPreferences,
+        Self::AgentDesign,
     ];
 
     fn title(self) -> &'static str {
@@ -2706,6 +2708,7 @@ impl Page {
             Self::Skills => "AI Skills",
             Self::Memory => "Memory",
             Self::LocalPreferences => "Local AI",
+            Self::AgentDesign => "AI Agent Design",
         }
     }
 
@@ -2727,6 +2730,7 @@ impl Page {
             Self::Memory => {
                 "global connection history learned archive restore MEMORY.md notes remember context korTTY memory"
             }
+            Self::AgentDesign => "agent panel layouts combinations preview presets appearance",
             Self::LocalPreferences => {
                 "preferences default profiles text coding agent journal Hugging Face HF token"
             }
@@ -2824,6 +2828,7 @@ impl LocalSection {
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
     Page(Page),
+    AgentDesign(Box<crate::workspace::Message>),
     GeneralSection(GeneralSection),
     LocalSection(LocalSection),
     Search(String),
@@ -3021,6 +3026,7 @@ pub(crate) struct Dialog {
     shared_defaults: crate::workspace::ai_general_defaults::State,
     profiles: profiles::Editor,
     profile_policy: ProfilePolicy,
+    agent_design_allowed: bool,
     managed_triage: Option<crate::terminal_agent::planning::TriageMode>,
     skills: skills::Editor,
     skill_store: skills::Store,
@@ -3055,6 +3061,17 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
+    pub(crate) fn set_agent_design_allowed(&mut self, allowed: bool) {
+        self.agent_design_allowed = allowed;
+        if !allowed && self.page == Page::AgentDesign {
+            self.page = Page::General;
+        }
+    }
+
+    pub(crate) fn agent_design_visible(&self) -> bool {
+        self.page == Page::AgentDesign && self.agent_design_allowed && self.close_token.is_none()
+    }
+
     pub(crate) fn focus_next(&self, backwards: bool) -> Option<Task<Message>> {
         self.refresh_focus.invalidate_intent();
         self.inventory_focus.invalidate_intent();
@@ -3153,6 +3170,7 @@ impl Dialog {
                 profiles
             },
             profile_policy: ProfilePolicy::load(),
+            agent_design_allowed: true,
             managed_triage: None,
             skills: skills::Editor::default()
                 .with_statistics_root(profile.clone())
@@ -3651,6 +3669,7 @@ impl Dialog {
         }
         match message {
             Message::Page(page) => return self.open_page(search::Target::Page(page)),
+            Message::AgentDesign(_) => return Task::none(),
             Message::GeneralSection(section) if self.page == Page::General => {
                 self.general_section = section;
                 self.revealed.setting = None;
@@ -4589,6 +4608,10 @@ impl Dialog {
     }
 
     fn search_target_available(&self, target: search::Target) -> bool {
+        if target == search::Target::Page(Page::AgentDesign) && !self.agent_design_allowed {
+            return false;
+        }
+
         use search::LocalPreference;
 
         if self.local.backend_repair_open() {
@@ -4716,6 +4739,9 @@ impl Dialog {
     }
 
     fn open_page(&mut self, target: search::Target) -> Task<Message> {
+        if target == search::Target::Page(Page::AgentDesign) && !self.agent_design_allowed {
+            return Task::none();
+        }
         self.pending_local_search_focus = None;
         if self.local.knowledge_source_advanced_open()
             && let search::Target::Setting(
@@ -5731,7 +5757,7 @@ impl Dialog {
         qdrant_keys: Vec<CredentialChoice>,
     ) -> Element<'_, Message> {
         self.knowledge_settings_view(qdrant_keys)
-            .unwrap_or_else(|| self.view_with_skill_credentials(hub_tokens, &[], None))
+            .unwrap_or_else(|| self.view_with_skill_credentials(hub_tokens, &[], None, None))
     }
 
     pub(crate) fn knowledge_settings_title(&self) -> Option<&'static str> {
@@ -5884,12 +5910,13 @@ impl Dialog {
             .map(|view| self.child_navigation.wrap(view.map(Message::Local)))
     }
 
-    pub(crate) fn view_with_skill_credentials(
-        &self,
+    pub(crate) fn view_with_skill_credentials<'a>(
+        &'a self,
         hub_tokens: Vec<CredentialChoice>,
         skill_credentials: &[CredentialChoice],
         vault: Option<&VaultWindow>,
-    ) -> Element<'_, Message> {
+        agent_design: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         if let Some(wizard) = &self.setup {
             return container(wizard.view(self.editable(), hub_tokens).map(Message::Setup))
                 .padding([10, 14])
@@ -5938,12 +5965,19 @@ impl Dialog {
             );
         }
         let search = container(container(search).max_width(640)).center_x(Length::Fill);
-        let tabs = scrollable(row(Page::ALL.into_iter().map(|page| {
-            self.root_action(
-                dialog_design::primary_tab(page.title(), page == self.page, Message::Page(page)),
-                Some(Message::Page(page)),
-            )
-        })))
+        let tabs = scrollable(row(Page::ALL
+            .into_iter()
+            .filter(|page| *page != Page::AgentDesign || self.agent_design_allowed)
+            .map(|page| {
+                self.root_action(
+                    dialog_design::primary_tab(
+                        page.title(),
+                        page == self.page,
+                        Message::Page(page),
+                    ),
+                    Some(Message::Page(page)),
+                )
+            })))
         .direction(scrollable::Direction::Horizontal(
             scrollable::Scrollbar::new()
                 .width(4)
@@ -5952,6 +5986,7 @@ impl Dialog {
         ))
         .width(Length::Fill);
         let content: Element<'_, Message> = match self.page {
+            Page::AgentDesign => agent_design.unwrap_or_else(|| container(text("")).into()),
             Page::General => self.general_view(vault),
             Page::Profiles => self
                 .profiles

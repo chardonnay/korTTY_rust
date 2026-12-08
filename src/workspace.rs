@@ -1118,11 +1118,9 @@ impl Workspace {
             Ok("quick-connect") => task.chain(Task::done(Message::Chrome(
                 chrome::Message::Invoke(id, chrome::Action::QuickConnect),
             ))),
-            Ok("agent-design" | "agent-design-compact") => {
-                task.chain(Task::done(Message::Settings(
-                    settings_window::Message::OpenAt(id, settings_window::Section::AgentDesign),
-                )))
-            }
+            Ok("agent-design" | "agent-design-compact") => task.chain(Task::done(
+                Message::AiManager(ai_access::Message::OpenDesign(id)),
+            )),
             Ok("ai-manager") => {
                 task.chain(Task::done(Message::AiManager(ai_access::Message::Open(id))))
             }
