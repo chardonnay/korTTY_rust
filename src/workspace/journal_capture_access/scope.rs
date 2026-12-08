@@ -23,6 +23,7 @@ pub(in crate::workspace) struct Scopes {
 struct Draft {
     owner: window::Id,
     ticket: u64,
+    recording: Option<u64>,
     panes: BTreeMap<pane_grid::Pane, ProbeTarget>,
     selected: BTreeSet<pane_grid::Pane>,
     all: bool,
@@ -59,9 +60,12 @@ struct Member {
     number: usize,
     // Preserve the label and scrollback boundary if this pane reconnects.
     label: Option<String>,
+    labelled: bool,
     seed: bool,
     reconnected: bool,
     attempted: bool,
+    included: bool,
+    attachment_version: u64,
     binding: Option<Binding>,
     retiring: Option<Receiver<()>>,
 }
@@ -72,9 +76,12 @@ impl Member {
             target,
             number,
             label: None,
+            labelled: true,
             seed,
             reconnected: false,
             attempted: false,
+            included: true,
+            attachment_version: 0,
             binding: None,
             retiring: None,
         }
@@ -127,6 +134,29 @@ impl Shared {
         self.redaction.as_ref()?.as_ref().ok().cloned()
     }
 
+    fn from_single(slot: pane_grid::Pane, binding: Binding, secrets: RedactionSecrets) -> Self {
+        let target = ProbeTarget {
+            session: binding.id,
+            generation: binding.generation,
+        };
+        let mut shared = Self::new(Selection {
+            anchor: slot,
+            all: false,
+            members: BTreeMap::from([(slot, target)]),
+        });
+        let member = shared
+            .members
+            .get_mut(&slot)
+            .expect("original journal pane");
+        member.binding = Some(binding);
+        member.attempted = true;
+        member.seed = false;
+        // The original stream already writes without a pane label.
+        member.labelled = false;
+        shared.keep_secrets(secrets);
+        shared
+    }
+
     pub(super) fn authority(&self) -> &Arc<()> {
         &self.authority
     }
@@ -143,6 +173,7 @@ impl Shared {
     pub(super) fn bindings(&self) -> impl Iterator<Item = &Binding> {
         self.members
             .values()
+            .filter(|member| member.included)
             .filter_map(|member| member.binding.as_ref())
     }
 
@@ -150,10 +181,12 @@ impl Shared {
         self.members
             .values()
             .find(|member| {
-                member
-                    .binding
-                    .as_ref()
-                    .is_some_and(|binding| binding.ready && binding.id == id)
+                member.included
+                    && member.labelled
+                    && member
+                        .binding
+                        .as_ref()
+                        .is_some_and(|binding| binding.ready && binding.id == id)
             })?
             .label
             .as_deref()
@@ -214,6 +247,22 @@ fn detach(attachment: JournalAttachment) -> std::io::Result<Receiver<()>> {
     Ok(done)
 }
 
+impl Entry {
+    pub(super) fn scope_editable(&self) -> bool {
+        self.automatic.is_none()
+            && self.recording().is_some()
+            && (self.shared.is_some()
+                || matches!(
+                    self.phase,
+                    Phase::Active {
+                        source: Some(Binding { ready: true, .. }),
+                        retiring: None,
+                        ..
+                    }
+                ))
+    }
+}
+
 impl Workspace {
     fn eligible_scope_targets(&self, tab: &Tab) -> BTreeMap<pane_grid::Pane, ProbeTarget> {
         tab.grid
@@ -243,15 +292,36 @@ impl Workspace {
         let Some(initial) = initial else {
             return;
         };
+        let editing = self
+            .journal_captures
+            .get(&id)
+            .filter(|entry| entry.scope_editable());
+        let (recording, selected, all) = match editing {
+            Some(entry) => match &entry.shared {
+                Some(shared) => (
+                    Some(entry.run),
+                    shared
+                        .members
+                        .iter()
+                        .filter(|(_, member)| member.included)
+                        .map(|(&slot, _)| slot)
+                        .collect(),
+                    shared.all,
+                ),
+                None => (Some(entry.run), BTreeSet::from([entry.pane]), false),
+            },
+            None => (None, BTreeSet::from([initial]), false),
+        };
         let ticket = self.allocate();
         self.journal_scopes.drafts.insert(
             id,
             Draft {
                 owner,
                 ticket,
+                recording,
                 panes,
-                selected: BTreeSet::from([initial]),
-                all: false,
+                selected,
+                all,
             },
         );
     }
@@ -311,10 +381,49 @@ impl Workspace {
                 let Some(anchor) = anchor else {
                     self.notice(
                         owner,
-                        "Select a connected terminal pane to start the journal.".into(),
+                        "Select at least one connected terminal pane for the journal.".into(),
                     );
                     return Task::none();
                 };
+                if let Some(run) = draft.recording {
+                    if let Some(entry) = self
+                        .journal_captures
+                        .get_mut(&id)
+                        .filter(|entry| entry.run == run && entry.scope_editable())
+                    {
+                        if entry.shared.is_none()
+                            && let Phase::Active { source, .. } = &mut entry.phase
+                            && let Some(binding) = source.as_ref()
+                        {
+                            let Some(secrets) = self
+                                .sessions
+                                .get(&binding.id)
+                                .and_then(|pane| pane.session.journal_redaction_secrets())
+                            else {
+                                return Task::none();
+                            };
+                            let binding = source.take().expect("active journal binding");
+                            entry.shared = Some(Shared::from_single(entry.pane, binding, secrets));
+                        }
+                        let Some(shared) = &mut entry.shared else {
+                            return Task::none();
+                        };
+                        shared.all = draft.all;
+                        shared.authority = Arc::new(());
+                        for (&slot, member) in &mut shared.members {
+                            member.included = draft.all || draft.selected.contains(&slot);
+                        }
+                        for (slot, target) in members {
+                            shared.members.entry(slot).or_insert_with(|| {
+                                let number = shared.next_number;
+                                shared.next_number += 1;
+                                Member::new(target, number, false)
+                            });
+                        }
+                        return self.reconcile_shared_journal(id);
+                    }
+                    return Task::none();
+                }
                 self.journal_scopes.requests.insert(
                     id,
                     Selection {
@@ -391,13 +500,22 @@ impl Workspace {
         };
         Some(
             column![
-                text("Record terminal panes"),
+                text(if draft.recording.is_some() {
+                    "Change recorded terminal panes"
+                } else {
+                    "Record terminal panes"
+                }),
                 checkbox(draft.all)
                     .label("Whole tab, including future splits")
                     .on_toggle(move |enabled| send(Action::WholeTab(enabled))),
                 container(scrollable(rows).height(Length::Shrink)).max_height(144),
                 row![
-                    button("Start journal").on_press_maybe(can_start.then(|| send(Action::Start))),
+                    button(if draft.recording.is_some() {
+                        "Apply"
+                    } else {
+                        "Start journal"
+                    })
+                    .on_press_maybe(can_start.then(|| send(Action::Start))),
                     button("Cancel").on_press(send(Action::Cancel)),
                 ]
                 .spacing(6),
@@ -474,7 +592,8 @@ impl Workspace {
             let target = member.target;
             let current = eligible.get(&slot);
             if member.binding.as_ref().is_some_and(|binding| {
-                (binding.id, binding.generation) != (target.session, target.generation)
+                !member.included
+                    || (binding.id, binding.generation) != (target.session, target.generation)
                     || current != Some(&target)
             }) && let Some(binding) = &member.binding
             {
@@ -486,8 +605,18 @@ impl Workspace {
                     }
                 };
                 member.binding = None;
+                tasks.push(when_closed(
+                    done.clone(),
+                    Message::PaneRetired(id, entry.run),
+                ));
                 member.retiring = Some(done);
                 changed = true;
+            }
+            if !member.included {
+                member.attempted = false;
+                member.seed = false;
+                member.reconnected = false;
+                continue;
             }
             if member.binding.is_some()
                 || member
@@ -538,14 +667,22 @@ impl Workspace {
                 JournalAttachStart::Connected(journal_isolation(pane))
             };
             member.attempted = true;
+            let sink = capture.sink();
+            let sink = if member.labelled {
+                sink.for_terminal(label.clone())
+            } else {
+                sink
+            };
             let result = pane.session.attach_journal_configured(
-                capture.sink().for_terminal(label.clone()),
+                sink,
                 self.clipboard.policy.terminal_logging.clone(),
                 start,
                 pane.journal_config.capture_input && pane.frame.serial.is_none(),
             );
             match result {
                 Ok((attachment, reply)) => {
+                    member.attachment_version += 1;
+                    let version = member.attachment_version;
                     new_secrets.push(secrets);
                     changed = true;
                     member.binding = Some(Binding {
@@ -570,6 +707,7 @@ impl Workspace {
                             slot,
                             target.session,
                             target.generation,
+                            version,
                             result,
                         ))
                     }));
@@ -584,13 +722,14 @@ impl Workspace {
             shared.authority = Arc::new(());
         }
         if !shared.members.iter().any(|(slot, member)| {
-            member.binding.is_some()
-                || !member.attempted
-                || member
-                    .retiring
-                    .as_ref()
-                    .is_some_and(|done| !done.is_closed())
-                || reconnecting.contains(&(*slot, member.target))
+            member.included
+                && (member.binding.is_some()
+                    || !member.attempted
+                    || member
+                        .retiring
+                        .as_ref()
+                        .is_some_and(|done| !done.is_closed())
+                    || reconnecting.contains(&(*slot, member.target)))
         }) && (!shared.all || present.len() == shared.members.len())
         {
             self.stop_journal(id);
@@ -604,6 +743,7 @@ impl Workspace {
         run: u64,
         slot: pane_grid::Pane,
         target: ProbeTarget,
+        version: u64,
         result: Result<(), String>,
     ) -> Task<Desktop> {
         let Some(entry) = self
@@ -617,7 +757,9 @@ impl Workspace {
             .shared
             .as_mut()
             .and_then(|shared| shared.members.get_mut(&slot))
-            .filter(|member| member.target == target)
+            .filter(|member| {
+                member.included && member.target == target && member.attachment_version == version
+            })
         else {
             return Task::none();
         };
@@ -756,7 +898,7 @@ mod tests {
             echo(&workspace, second, "second-journal-scope-marker");
 
             let future = local(&mut workspace, true);
-            split(&mut workspace, owner, future);
+            let future_slot = split(&mut workspace, owner, future);
             let attach = workspace.reconcile_journal_sources();
             if whole {
                 assert_eq!(
@@ -783,6 +925,41 @@ mod tests {
             );
             echo(&workspace, future, "future-journal-scope-marker");
 
+            if !whole {
+                assert!(workspace.journal_scope_enabled(owner));
+                workspace.choose_journal_scope(owner, id);
+                let ticket = workspace.journal_scopes.drafts[&id].ticket;
+                let _ = workspace.journal_scope_action(
+                    owner,
+                    id,
+                    ticket,
+                    Action::Pane(second_slot, false),
+                );
+                let _ = workspace.journal_scope_action(
+                    owner,
+                    id,
+                    ticket,
+                    Action::Pane(future_slot, true),
+                );
+                let changed = workspace.journal_scope_action(owner, id, ticket, Action::Start);
+                receive(&mut workspace, changed, 1);
+                wait(|| !workspace.sessions[&second].session.journal_input_enabled());
+                echo(&workspace, second, "removed-during-capture-marker");
+                echo(&workspace, future, "added-during-capture-marker");
+
+                workspace.choose_journal_scope(owner, id);
+                let ticket = workspace.journal_scopes.drafts[&id].ticket;
+                let _ = workspace.journal_scope_action(
+                    owner,
+                    id,
+                    ticket,
+                    Action::Pane(second_slot, true),
+                );
+                let changed = workspace.journal_scope_action(owner, id, ticket, Action::Start);
+                receive(&mut workspace, changed, 1);
+                echo(&workspace, second, "restored-during-capture-marker");
+            }
+
             // Removing the original source leaves the other pane and the same journal active.
             let _ = workspace.close_pane(owner, first_slot);
             let _ = workspace.reconcile_journal_sources();
@@ -803,6 +980,14 @@ mod tests {
             assert_eq!(second.source, remaining.source);
             assert_eq!(seen("future-journal-scope-marker").is_some(), whole);
             assert!(seen("excluded-journal-scope-marker").is_none());
+            if !whole {
+                assert!(seen("removed-during-capture-marker").is_none());
+                assert!(seen("added-during-capture-marker").is_some());
+                assert_eq!(
+                    seen("restored-during-capture-marker").unwrap().source,
+                    second.source
+                );
+            }
             assert!(!workspace.sessions[&future].session.journal_input_enabled());
             for pane in workspace.sessions.values() {
                 let done = pane.session.stop();
@@ -811,6 +996,59 @@ mod tests {
             for done in std::mem::take(&mut workspace.pending_shutdown) {
                 wait(|| done.is_closed());
             }
+        }
+    }
+
+    #[test]
+    fn shared_journal_can_expand_a_capture_started_before_the_tab_was_split() {
+        let scratch = Scratch::new();
+        let mut workspace = Workspace::default();
+        workspace.window_settings.session_journal.directory =
+            scratch.0.join("journals").display().to_string();
+        let (owner, _) = workspace.open_window(false);
+        let first = local(&mut workspace, true);
+        workspace.add_tab(owner, first);
+        let id = workspace.windows[&owner].active_tab_id().unwrap();
+        let _ = workspace.toggle_journal_for(owner, id);
+        let entry = &workspace.journal_captures[&id];
+        let run = entry.run;
+        let Phase::Starting(_, startup) = &entry.phase else {
+            panic!("journal did not start");
+        };
+        wait(|| startup.done.is_closed());
+        let attached = workspace.journal_started(id, run);
+        super::super::tests::deliver_journal_attachment(&mut workspace, attached);
+        let capture = workspace.journal_captures[&id].recording().unwrap().clone();
+        echo(&workspace, first, "original-before-expanding-scope");
+        let second = local(&mut workspace, true);
+        let second_slot = split(&mut workspace, owner, second);
+
+        assert!(workspace.journal_scope_enabled(owner));
+        workspace.choose_journal_scope(owner, id);
+        let ticket = workspace.journal_scopes.drafts[&id].ticket;
+        let _ = workspace.journal_scope_action(owner, id, ticket, Action::Pane(second_slot, true));
+        let attached = workspace.journal_scope_action(owner, id, ticket, Action::Start);
+        receive(&mut workspace, attached, 1);
+        echo(&workspace, first, "original-after-expanding-scope");
+        echo(&workspace, second, "new-pane-after-expanding-scope");
+        assert_eq!(workspace.journal_captures[&id].run, run);
+        workspace.stop_journal(id);
+        wait(|| capture.done().is_closed());
+        let records = capture_page(capture.directory(), None, None, None)
+            .unwrap()
+            .records;
+        for (marker, has_label) in [
+            ("original-before-expanding-scope", false),
+            ("original-after-expanding-scope", false),
+            ("new-pane-after-expanding-scope", true),
+        ] {
+            assert!(records.iter().any(|row| row.kind == CaptureKind::Output
+                && row.text.contains(marker)
+                && row.source.is_some() == has_label));
+        }
+        for pane in workspace.sessions.values() {
+            let done = pane.session.stop();
+            wait(|| done.is_closed());
         }
     }
 }

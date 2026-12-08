@@ -48,8 +48,10 @@ pub enum Message {
         pane_grid::Pane,
         SessionId,
         u64,
+        u64,
         Result<(), String>,
     ),
+    PaneRetired(u64, u64),
     Ended(u64, u64),
     Finalized(u64, u64),
     SourceRetired(u64, u64),
@@ -676,7 +678,7 @@ impl Workspace {
                     && self
                         .journal_captures
                         .get(&tab.id)
-                        .is_none_or(|entry| !entry.capturing())
+                        .is_none_or(|entry| !entry.capturing() || entry.scope_editable())
             })
     }
 
@@ -1565,7 +1567,7 @@ impl Workspace {
             Message::Scope(owner, tab, ticket, action) => {
                 return self.journal_scope_action(owner, tab, ticket, action);
             }
-            Message::PaneAttached(tab, run, slot, session, generation, result) => {
+            Message::PaneAttached(tab, run, slot, session, generation, version, result) => {
                 return self.shared_journal_attached(
                     tab,
                     run,
@@ -1574,8 +1576,18 @@ impl Workspace {
                         session,
                         generation,
                     },
+                    version,
                     result,
                 );
+            }
+            Message::PaneRetired(tab, run) => {
+                if self
+                    .journal_captures
+                    .get(&tab)
+                    .is_some_and(|entry| entry.run == run)
+                {
+                    return self.reconcile_shared_journal(tab);
+                }
             }
             Message::Bar(owner, tab, run, action) => {
                 if self.journal_allowed()
@@ -1840,6 +1852,12 @@ impl Workspace {
         let mut actions = row![toggle, screenshot, add_note, text(status).size(13)]
             .spacing(6)
             .align_y(Alignment::Center);
+        if entry.scope_editable() && self.journal_scope_enabled(owner) {
+            actions = actions.push(
+                button("Choose panes…")
+                    .on_press(Desktop::JournalCapture(Message::ChooseScope(owner, id))),
+            );
+        }
         if self.journal_allowed() && matches!(entry.phase, Phase::Finished(Some(_))) {
             actions = actions.push(
                 button("Open journal")
