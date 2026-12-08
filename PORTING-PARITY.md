@@ -70,9 +70,15 @@ test stopped its processes and removed the private directories.
 The verified Windows ARM64 ZIP at `615d696` opened Quick Connect on
 the designated desktop. Intermittent black captures during protocol
 selection prevented completing the visual Telnet workflow. The five
-native application tests above remain the Windows Telnet result.
+native application tests above remain the Windows Telnet result. On a
+repeat, a temporary display power request and window-specific capture
+did not recover the Quick Connect contents. A separate input pass
+reached the owned window but the fixture peer received no verified
+login.
 [Windows Quick Connect capture](target/verification/porting-v2270-telnet-desktop/windows-quick-connect-opened.png) ·
-[Windows desktop attempt and cleanup](target/verification/porting-v2270-telnet-desktop/windows-desktop-attempt.log)
+[Windows desktop attempt and cleanup](target/verification/porting-v2270-telnet-desktop/windows-desktop-attempt.log) ·
+[Windows capture probe](target/verification/porting-v2270-telnet-desktop/windows-capture-probe.log) ·
+[Windows input probe and cleanup](target/verification/porting-v2270-telnet-desktop/windows-input-probe.log)
 
 ## December 8 ARM64 workspace verification
 
@@ -141,6 +147,15 @@ remains open.
 [RPM extraction and checksum](target/verification/porting-v2270-fedora-rpm-extraction.log) ·
 [Private transaction diagnosis](target/verification/porting-v2270-fedora-rpm-lock.log) ·
 [Rootless Fedora 44 RPM transactions](target/verification/porting-v2270-fedora-rpm-rootless.log)
+
+The fixed Fedora tarball also ran on the designated GNOME desktop in
+native Wayland and Xwayland. In each mode the packaged CLI split a
+local shell tab into two panes, directed a different command to each
+pane and verified that its complete output line only appeared in that
+pane. The native Wayland client bound `xdg_wm_base` and attached a
+surface buffer. The Xwayland run verified a mapped 1,000 × 640 window
+belonging to the packaged process. Both runs used private profiles.
+[Desktop shell and cleanup record](target/verification/porting-v2270-telnet-desktop/fedora-native-shells-recheck.log)
 
 The Apple Silicon test executable at `615d696` also passed the
 password and keyboard-interactive reconnect cases against a private
