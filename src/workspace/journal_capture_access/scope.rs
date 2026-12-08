@@ -1020,6 +1020,8 @@ mod tests {
         let attached = workspace.journal_started(id, run);
         super::super::tests::deliver_journal_attachment(&mut workspace, attached);
         let capture = workspace.journal_captures[&id].recording().unwrap().clone();
+        let prior_authority = workspace.live_journal_note_authority(&capture).unwrap();
+        assert!(prior_authority());
         echo(&workspace, first, "original-before-expanding-scope");
         let second = local(&mut workspace, true);
         let second_slot = split(&mut workspace, owner, second);
@@ -1030,6 +1032,7 @@ mod tests {
         let _ = workspace.journal_scope_action(owner, id, ticket, Action::Pane(second_slot, true));
         let attached = workspace.journal_scope_action(owner, id, ticket, Action::Start);
         receive(&mut workspace, attached, 1);
+        assert!(!prior_authority());
         echo(&workspace, first, "original-after-expanding-scope");
         echo(&workspace, second, "new-pane-after-expanding-scope");
         assert_eq!(workspace.journal_captures[&id].run, run);
