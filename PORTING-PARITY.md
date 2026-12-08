@@ -80,6 +80,15 @@ login.
 [Windows capture probe](target/verification/porting-v2270-telnet-desktop/windows-capture-probe.log) ·
 [Windows input probe and cleanup](target/verification/porting-v2270-telnet-desktop/windows-input-probe.log)
 
+A native ARM64 Windows Graphics Capture helper targeted the owned
+Quick Connect window directly. It timed out waiting for a distinct
+painted frame. The same helper also failed to save a stable frame in
+its independent multicolor WinForms reference run. That result leaves
+the Windows visual acceptance open without identifying the application
+renderer as the cause.
+[Window-specific capture](target/verification/porting-v2270-telnet-desktop/windows-dwm-package.log) ·
+[Reference capture and cleanup](target/verification/porting-v2270-telnet-desktop/windows-dwm-baseline.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `615d696` passed 5,687
@@ -258,6 +267,48 @@ idle-memory or input-latency series was recorded for this revision.
 [Software renderer](target/verification/porting-v2270-windows-java/current.log) ·
 [Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
 [Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
+
+## December 8 fixed ARM64 startup vault verification
+
+The verified `615d696` Apple Silicon standalone archive ran with a
+private managed policy requiring the startup password. The first run
+created a Vault by entering and confirming a synthetic password.
+After restart, a wrong password submitted with Enter displayed the
+inline error and held the workspace closed. The correct retry opened
+the workspace. A third launch remained at the login window while the
+harness recorded four distinct frames spanning more than 20 seconds.
+Escape then exited before the workspace opened. The existing-vault
+client measured 1,080 × 560 logical pixels below the title bar.
+[First-run creation](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-create.png) ·
+[Wrong password](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-wrong.png) ·
+[Unlocked workspace](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-unlocked.png) ·
+[Timed frames](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-timed.json) ·
+[Apple Silicon startup record](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault.log)
+
+The verified Fedora ARM64 archive at the same revision used an isolated
+X11 desktop and a separate managed profile. Vault creation opened the
+workspace. The existing-vault client measured 1,080 × 560 pixels and
+showed the inline error after a wrong password. The correct retry
+opened the workspace. Four distinct frames spanned more than 20 seconds
+on a subsequent locked launch. Escape closed that application normally.
+[Fedora creation](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-create.png) ·
+[Fedora wrong password](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wrong.png) ·
+[Fedora unlocked workspace](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-unlocked.png) ·
+[Fedora timed frames](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed.json) ·
+[Fedora startup record](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault.log)
+
+The checksum-verified Windows ARM64 ZIP used an interactive limited
+token and a private managed profile. Creating the Vault opened the
+workspace, and the packaged CLI authenticated to its endpoint. The
+first workspace did not exit after the test posted Alt+F4. The follow-up
+reopened the same test Vault, checked that the wrong password left the
+workspace endpoint unpublished, and authenticated the CLI after the
+correct retry. A native window-close request ended that workspace. A
+separate locked launch exited successfully on Escape before publishing
+its endpoint. The locked client measured 1,350 × 700 physical pixels at
+125 percent scaling. The visual Windows animation comparison remains open.
+[Windows Vault creation](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault-creation.log) ·
+[Windows login, cancel and cleanup](target/verification/porting-v2270-telnet-desktop/windows-frozen-vault.log)
 
 ## December 8 live Agent sudo PTY on Apple Silicon
 

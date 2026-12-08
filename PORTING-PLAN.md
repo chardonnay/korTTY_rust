@@ -30,6 +30,14 @@ original cadence. Repeat the desktop checks below on the locally built ARM64
 release candidate packages. Signing is a separate public-release gate.
 [Java login scene](https://github.com/chardonnay/korTTY/blob/b235d91f20356f8a9b33ad5398550a043cc21ed2/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L848-L935) · [Rust startup window](src/startup.rs) · [Rust password form](src/vault_window/startup.rs) · [Animation source and format](src/vault_window/startup/README.md)
 
+At `615d696`, the Apple Silicon archive, Fedora ARM64 archive under
+X11, and Windows ARM64 ZIP passed managed Vault creation, wrong-password
+rejection, correct retry, and Escape during locked startup. Apple
+Silicon and Fedora X11 recorded distinct animation frames over more than
+20 seconds. Fedora Wayland and the Windows visual comparison still need
+candidate evidence.
+[Fixed ARM64 startup verification](PORTING-PARITY.md#december-8-fixed-arm64-startup-vault-verification)
+
 - Check that the animation from `kortty_logo_ai_pingpong.mp4` starts
   automatically, muted and looping, behind the entire login form. It scales
   to reach all four edges of the client area with its aspect ratio preserved.
