@@ -70,6 +70,10 @@ impl LogPreview {
         } else {
             display_text(&record.text)
         };
+        let text = match &record.source {
+            Some(source) => format!("[{source}] {text}"),
+            None => text,
+        };
         self.text_bytes += text.len();
         self.rows.push_back(LogRow {
             sequence: record.sequence,

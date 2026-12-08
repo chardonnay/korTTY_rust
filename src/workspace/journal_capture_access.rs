@@ -884,7 +884,7 @@ impl Workspace {
             }
             return Task::none();
         };
-        let sink = capture.sink();
+        let sink = capture.sink().for_terminal("Pane 1".into());
         let generation = pane.stream_generation;
         let isolation = || {
             let local_process = pane.local_security.as_ref().is_some_and(|settings| {

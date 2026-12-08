@@ -69,6 +69,7 @@ fn record(sequence: u64, text: &str) -> CaptureRecord {
         timestamp: "2026-11-07T10:00:00Z".parse().unwrap(),
         kind: CaptureKind::Output,
         text: text.into(),
+        source: None,
         redacted: false,
         partial: false,
         repeat: 2,

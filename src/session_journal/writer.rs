@@ -279,7 +279,10 @@ impl Capture {
             log_format,
             summary_config,
             archives,
-            sink: Sink { shared },
+            sink: Sink {
+                shared,
+                source: None,
+            },
             done,
         })
     }
@@ -583,6 +586,12 @@ impl Drop for Capture {
 #[derive(Clone)]
 pub(crate) struct Sink {
     shared: Arc<Shared>,
+    source: Option<Arc<TerminalSource>>,
+}
+
+struct TerminalSource {
+    label: Arc<str>,
+    started: AtomicBool,
 }
 
 impl fmt::Debug for Sink {
@@ -592,6 +601,20 @@ impl fmt::Debug for Sink {
 }
 
 impl Sink {
+    pub(crate) fn for_terminal(&self, label: String) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            source: Some(Arc::new(TerminalSource {
+                label: Arc::from(label),
+                started: AtomicBool::new(false),
+            })),
+        }
+    }
+
+    fn source_label(&self) -> Option<Arc<str>> {
+        self.source.as_ref().map(|source| Arc::clone(&source.label))
+    }
+
     pub(crate) fn output_paused(&self) -> bool {
         self.shared.output_paused.load(Ordering::Acquire)
     }
@@ -611,6 +634,7 @@ impl Sink {
             text,
             partial,
             time: Timestamp::now(),
+            source: self.source_label(),
         })
     }
 
@@ -625,6 +649,7 @@ impl Sink {
             text,
             time: Timestamp::now(),
             receipt,
+            source: self.source_label(),
         })?;
         Ok(confirm)
     }
@@ -655,7 +680,13 @@ impl Sink {
     ) -> Result<(), SendError> {
         let mut progress = self.shared.lock();
         progress.recording()?;
-        if progress.seed_sent || progress.received_text {
+        let already_started = self
+            .source
+            .as_ref()
+            .map_or(progress.seed_sent || progress.received_text, |source| {
+                source.started.load(Ordering::Relaxed)
+            });
+        if already_started {
             return Err(SendError::Closed);
         }
         if lines.len() > MAX_SEED_LINES
@@ -672,6 +703,7 @@ impl Sink {
             lines,
             older_omitted,
             time: Timestamp::now(),
+            source: self.source_label(),
         });
         self.handle_text_send(&mut progress, result)?;
         progress.seed_sent = true;
@@ -771,6 +803,10 @@ impl Sink {
         match result {
             Ok(()) => {
                 progress.received_text = true;
+                if let Some(source) = &self.source {
+                    // Enqueue and this flag update share the writer progress lock.
+                    source.started.store(true, Ordering::Relaxed);
+                }
                 Ok(())
             }
             Err(TrySendError::Full(_)) => {
@@ -838,16 +874,19 @@ enum Item {
         text: Zeroizing<String>,
         partial: bool,
         time: Timestamp,
+        source: Option<Arc<str>>,
     },
     ConfirmedInput {
         text: Zeroizing<String>,
         time: Timestamp,
         receipt: mpsc::Receiver<()>,
+        source: Option<Arc<str>>,
     },
     Seed {
         lines: Vec<Zeroizing<String>>,
         older_omitted: usize,
         time: Timestamp,
+        source: Option<Arc<str>>,
     },
     Screenshot {
         png: Zeroizing<Vec<u8>>,

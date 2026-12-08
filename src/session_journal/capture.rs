@@ -80,9 +80,16 @@ pub(crate) struct CaptureRecord {
     pub timestamp: Timestamp,
     pub kind: CaptureKind,
     pub text: String,
+    pub source: Option<String>,
     pub redacted: bool,
     pub partial: bool,
     pub repeat: u32,
+}
+
+impl CaptureRecord {
+    pub(crate) fn text_bytes(&self) -> usize {
+        self.text.len() + self.source.as_ref().map_or(0, String::len)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -435,11 +442,11 @@ fn live_backfill(
             match live_line(format, raw) {
                 Ok(Line::Record(record, _)) if live_kind(&record) => {
                     if records.len() == MAX_PAGE_RECORDS
-                        || returned + record.text.len() > MAX_PAGE_BYTES
+                        || returned + record.text_bytes() > MAX_PAGE_BYTES
                     {
                         break 'parts;
                     }
-                    returned += record.text.len();
+                    returned += record.text_bytes();
                     records.push(record);
                 }
                 Ok(Line::Footer) if index != 0 => {
@@ -519,13 +526,13 @@ fn live_increment(
                 match live_line(format, raw) {
                     Ok(Line::Record(record, _)) if live_kind(&record) => {
                         if page.records.len() == MAX_PAGE_RECORDS
-                            || returned + record.text.len() > MAX_PAGE_BYTES
+                            || returned + record.text_bytes() > MAX_PAGE_BYTES
                         {
                             page.cursor = part.cursor(id, number, offset, false)?;
                             page.more = true;
                             return Ok(Some(page));
                         }
-                        returned += record.text.len();
+                        returned += record.text_bytes();
                         page.records.push(record);
                     }
                     Ok(Line::Footer) => footer = true,
@@ -1056,13 +1063,13 @@ impl Scan {
             }
             match envelope.line(&bytes, part, id, CaptureText::Display)? {
                 PartLine::Record(record, _) if line > resume && self.matches(&record) => {
-                    if self.returned_bytes + record.text.len() > MAX_PAGE_BYTES {
+                    if self.returned_bytes + record.text_bytes() > MAX_PAGE_BYTES {
                         return Ok(Some(Cursor {
                             part: part.number,
                             line: line - 1,
                         }));
                     }
-                    self.returned_bytes += record.text.len();
+                    self.returned_bytes += record.text_bytes();
                     self.page.records.push(record);
                 }
                 PartLine::Skipped if line > resume => self.page.status.skipped_lines += 1,
@@ -1161,6 +1168,17 @@ struct JsonLine {
     partial: bool,
     repeat: Option<u32>,
     file: Option<String>,
+    source: Option<String>,
+}
+
+fn source_label(source: &str) -> Option<String> {
+    let source: String = source
+        .chars()
+        .filter(|character| !character.is_control() && super::is_display_character(*character))
+        .take(128)
+        .collect();
+    let source = source.trim();
+    (!source.is_empty()).then(|| source.to_owned())
 }
 
 fn parse_json(line: &str, text: CaptureText) -> io::Result<Line> {
@@ -1179,6 +1197,7 @@ fn parse_json(line: &str, text: CaptureText) -> io::Result<Line> {
                 timestamp: parse(required(row.t.as_deref())?)?,
                 kind: CaptureKind::parse(required(row.k.as_deref())?)?,
                 text: capture_text(&row.x, row.file.as_deref(), text)?,
+                source: row.source.as_deref().and_then(source_label),
                 redacted: row.redacted,
                 partial: row.partial,
                 repeat: positive(row.repeat.unwrap_or(1))?,
@@ -1232,6 +1251,7 @@ fn parse_xml_line(line: &str, text: CaptureText) -> io::Result<Line> {
             timestamp: parse(required(root.attribute("t"))?)?,
             kind: CaptureKind::parse(root.tag_name().name())?,
             text: capture_text(&scalar_text(root)?, file, text)?,
+            source: root.attribute("source").and_then(source_label),
             redacted: flag("redacted")?,
             partial: flag("partial")?,
             repeat: positive(

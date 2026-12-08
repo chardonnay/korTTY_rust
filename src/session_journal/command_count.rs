@@ -1,6 +1,6 @@
 //! Counts retained shell command blocks for the full journal header.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,7 +38,7 @@ pub(super) fn read(
     cancelled: &AtomicBool,
 ) -> io::Result<(Option<Timestamp>, Option<u64>)> {
     let mut latest: Option<Timestamp> = None;
-    let mut counter = Counter::default();
+    let mut counter = Sources::default();
     let mut budget = capture::MAX_CAPTURE_BYTES;
     let status = source.with_document(|opened, document| {
         let meta = child(document.root_element(), "meta")
@@ -56,7 +56,13 @@ pub(super) fn read(
                 latest = Some(
                     latest.map_or(record.timestamp, |previous| previous.max(record.timestamp)),
                 );
-                counter.push(record.kind, &record.text, record.partial, record.redacted);
+                counter.push(
+                    record.kind,
+                    &record.text,
+                    record.partial,
+                    record.redacted,
+                    record.source.as_deref(),
+                );
                 true
             },
         )
@@ -68,7 +74,48 @@ pub(super) fn read(
     Ok((latest, commands))
 }
 
-pub(super) struct Counter {
+#[derive(Default)]
+pub(super) struct Sources {
+    unlabelled: Counter,
+    terminals: HashMap<String, Counter>,
+}
+
+impl Sources {
+    pub(super) fn push(
+        &mut self,
+        kind: CaptureKind,
+        text: &str,
+        partial: bool,
+        redacted: bool,
+        source: Option<&str>,
+    ) {
+        // Imported journals can contain arbitrarily many distinct labels.
+        // Never feed an overflow label into a different terminal's parser.
+        let terminal = match source {
+            None => &mut self.unlabelled,
+            Some(label) => {
+                if let Some(terminal) = self.terminals.get_mut(label) {
+                    terminal.push(kind, text, partial, redacted);
+                    return;
+                }
+                if self.terminals.len() >= 64 {
+                    return;
+                }
+                self.terminals.entry(label.to_owned()).or_default()
+            }
+        };
+        terminal.push(kind, text, partial, redacted);
+    }
+
+    pub(super) fn finish(self) -> u64 {
+        self.terminals
+            .into_values()
+            .map(Counter::finish)
+            .fold(self.unlabelled.finish(), u64::saturating_add)
+    }
+}
+
+struct Counter {
     pending: VecDeque<Record>,
     last_output: Option<Record>,
     prompts: Prompts,

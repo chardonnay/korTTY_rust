@@ -131,6 +131,96 @@ fn closing_publishes_classified_commands_for_native_header_and_exports() {
 }
 
 #[test]
+fn shared_journal_keeps_each_terminal_source_when_reopened_and_exported() {
+    use crate::session_journal::export::{Options, load_for_bundle};
+
+    let fixture = Fixture::new();
+    for log_format in LogFormat::ALL {
+        let capture = Capture::start(
+            fixture.journals(),
+            Metadata {
+                log_format,
+                ..Metadata::default()
+            },
+        )
+        .unwrap();
+        let first = capture.sink().for_terminal("Pane 1".into());
+        let second = capture.sink().for_terminal("Pane 2 & build".into());
+        first
+            .try_seed_batch(vec![Zeroizing::new("first history".into())], 0)
+            .unwrap();
+        first
+            .try_write(
+                RecordKind::Output,
+                Zeroizing::new("first output".into()),
+                true,
+            )
+            .unwrap();
+        second
+            .try_seed_batch(vec![Zeroizing::new("second history".into())], 0)
+            .unwrap();
+        assert_eq!(
+            first.clone().try_seed_batch(Vec::new(), 0),
+            Err(SendError::Closed)
+        );
+        second
+            .reserve_input(Zeroizing::new("second command".into()))
+            .unwrap()
+            .send(())
+            .unwrap();
+        capture
+            .sink()
+            .try_write(RecordKind::Note, Zeroizing::new("tab note".into()), false)
+            .unwrap();
+        wait(capture.finish());
+        let page = capture_page(capture.directory(), None, None, None).unwrap();
+        let rows: Vec<_> = page
+            .records
+            .iter()
+            .filter(|record| record.kind != CaptureKind::Note || record.source.is_none())
+            .map(|record| (record.kind, record.source.as_deref(), record.text.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (CaptureKind::Seed, Some("Pane 1"), "first history"),
+                (CaptureKind::Output, Some("Pane 1"), "first output"),
+                (CaptureKind::Seed, Some("Pane 2 & build"), "second history"),
+                (CaptureKind::Input, Some("Pane 2 & build"), "second command"),
+                (CaptureKind::Note, None, "tab note"),
+            ]
+        );
+        let summary = read(capture.directory()).unwrap().summary;
+        let snapshot = load_for_bundle(
+            &fixture.journals(),
+            capture.directory(),
+            &summary.id,
+            summary.deletion_identity.as_ref().unwrap(),
+        )
+        .unwrap();
+        let mut html = Vec::new();
+        snapshot
+            .write_html_bundle(
+                &Options::default(),
+                true,
+                |name, bytes| {
+                    if name.ends_with(".html") {
+                        html.extend_from_slice(bytes);
+                    }
+                    Ok(())
+                },
+                &|| false,
+            )
+            .unwrap();
+        assert!(
+            String::from_utf8(html)
+                .unwrap()
+                .contains("[Pane 2 &amp; build] second history")
+        );
+    }
+}
+
+#[test]
 fn abandoned_and_legacy_native_journals_rebuild_the_count_from_capture() {
     use crate::session_journal::{summary_store, viewer::Source};
     use std::sync::atomic::AtomicBool;
@@ -1151,6 +1241,7 @@ fn busy_metadata_queue_does_not_truncate_capture_or_discard_accepted_records() {
         summary_config: None,
         archives: Default::default(),
         sink: Sink {
+            source: None,
             shared: Arc::new(Shared {
                 input,
                 output_paused: AtomicBool::new(false),
@@ -1575,6 +1666,7 @@ fn full_queue_stops_acceptance_without_dropping_its_fifo_prefix() {
     // Test double for a disk worker stalled before its first receive.
     let (input, receiver) = async_channel::bounded(1);
     let sink = Sink {
+        source: None,
         shared: Arc::new(Shared {
             input,
             output_paused: AtomicBool::new(false),

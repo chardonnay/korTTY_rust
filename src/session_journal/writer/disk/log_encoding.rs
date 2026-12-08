@@ -79,6 +79,8 @@ pub(super) struct Record<'a> {
     pub(super) partial: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) file: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) source: Option<&'a str>,
 }
 
 impl Record<'_> {
@@ -104,6 +106,9 @@ impl Record<'_> {
         }
         if let Some(file) = self.file {
             attribute(&mut xml, "file", file);
+        }
+        if let Some(source) = self.source {
+            attribute(&mut xml, "source", source);
         }
         if self.x.is_empty() {
             xml.push_str("/>\n");
