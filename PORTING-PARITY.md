@@ -16,6 +16,56 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 plaintext Telnet
+
+Quick Connect and Connection Manager offer Telnet with a default port of
+23. The connection uses the terminal for login and checks the managed
+feature and destination rules before dialing. Saved profiles retain a
+separate protocol identity. A restored pane displays its Telnet label and
+starts disconnected.
+
+At `707d8ab`, the application passed all five focused tests on native
+Apple Silicon, Fedora ARM64, and Windows ARM64.
+A loopback peer negotiated echo, terminal type, and window size. The
+tests also covered binary transmission, escaped Telnet control bytes,
+the managed feature and host rules, terminal input, and disconnected
+workspace restore. Profile round trips preserved the endpoint in korTTY
+XML, PuTTY CM CSV, and MobaXterm, including port 23 when omitted by the
+external bookmark. korTTY XML also preserved the terminal emulation and
+encoding. The separate export and protocol-store filters passed 32 and
+six tests respectively.
+[Apple Silicon Telnet application tests](target/verification/porting-v2270-telnet-macos.log) ·
+[Apple Silicon export and store tests](target/verification/porting-v2270-telnet-macos-regressions.log) ·
+[Fedora ARM64 Telnet application tests](target/verification/porting-v2270-telnet-fedora.log) ·
+[Windows ARM64 Telnet application tests](target/verification/porting-v2270-telnet-windows.log)
+
+## December 8 ARM64 workspace verification
+
+On Apple Silicon, the native workspace run at `67fa422` passed 5,687
+tests across the recorded Cargo suites, with 263 opt-in tests ignored
+and 37 accessibility cases filtered. The workspace documentation suite
+passed its single doctest. Strict workspace Clippy passed after the
+follow-up lint fixes at `615d696`.
+[Apple Silicon workspace results](target/verification/porting-v2270-final-macos.log) ·
+[Documentation results](target/verification/porting-v2270-final-macos-doc-tests.log) ·
+[Strict Clippy](target/verification/porting-v2270-clippy-macos-retry.log)
+
+## December 8 live Agent sudo PTY on Apple Silicon
+
+The direct SSH case passed against a disposable loopback OpenSSH peer.
+The peer simulated sudo authentication and command receipts without
+changing host privilege. The test rejected a stale approval and a ticket
+when the reviewed route required the saved credential, suspended the
+flow during contention, rejected the first authentication, and ran the
+approved step only after authenticating on the dedicated PTY.
+
+The same current application test passed using the checksum-verified
+December 8 `b0cb023` ZIP as its App Sandbox worker source. The bare
+current executable could run the direct case. The sandbox case needs the
+bundled worker and its App Sandbox entitlements.
+[Direct case](target/verification/porting-v2270-agent-live-sudo-macos.log) ·
+[Packaged worker case](target/verification/porting-v2270-agent-live-sudo-packaged-macos.log)
+
 ## December 8 Journal merge
 
 The Session Journal Manager reviews a selection of closed journals
@@ -51,6 +101,15 @@ The private runs and development outputs were removed on all three systems.
 The six retained package checksums passed again. Those packages contain
 the earlier development candidate and predate the merge changes.
 [Cleanup and package checksums](target/verification/porting-journal-merge-macos-cleanup.log)
+
+The merge review can also refine the overview with the configured local
+journal model. It sends masked summary sections and preserves the
+combined overview when the model is unavailable. A source's recorded
+AI opt-out prevents refinement and carries through to the merged
+journal. On Apple Silicon the test at `11a5175` checked which sections
+reach the refinement callback, publication of the result, refusal to
+invoke the callback after a source opts out, and source preservation.
+[Apple Silicon refinement test](target/verification/porting-v2270-native-follow-up-macos.log)
 
 ## December 8 changing panes during a Journal recording
 
@@ -183,8 +242,9 @@ chooser in this run.
 [Three-pane recording](target/verification/journal-shared-macos-desktop/whole-tab-three-panes.png)
 
 The macOS desktop's only active display provides a 5,120 × 2,160
-framebuffer. Core Graphics enumerated no 5,120 × 2,880 mode. The larger
-native display case remains open.
+framebuffer. Core Graphics enumerated no 5,120 × 2,880 mode. On
+December 8 the maintainer approved 5,120 × 2,160 for the
+maximized-window comparison.
 [Core Graphics display modes](target/verification/porting-macos-display-mode-probe.log)
 
 ## December 8 Agent Design tab
@@ -236,21 +296,25 @@ decoder also read the Rust logfile encoder's output. Each direction
 reproduced the same 820,890 bytes of UTF-8 test data.
 [Codec interoperability run](target/verification/porting-java-v2270-zstandard-interoperability.log)
 
-Java CommonMark 0.33.0 rendered a GFM strikethrough sample as a
-`del` element. The native Rust manual's inline grammar supports bold,
-inline code and links, and displays the tilde markers as text. Native
-strikethrough coverage remains open.
+Java CommonMark 0.33.0 rendered the GFM double-tilde example as a
+`del` element. The native manual now draws a strike line through the
+same text. At `11a5175` the Apple Silicon application test confirmed
+that inline code and the link after an unmatched delimiter retained
+their existing behavior.
 [Java CommonMark result](target/verification/porting-java-v2270-native-rendering.log) ·
-[Rust manual parser](src/workspace/chrome/manual.rs)
+[Apple Silicon manual test](target/verification/porting-v2270-native-follow-up-macos.log)
 
-The Rust renderer parsed a two-node flowchart with one edge and
-exported it as 298 × 314 SVG and PNG images. The Java release opened
-on the macOS test desktop, and standalone JavaFX probes did not
-produce a corresponding export. Visual and export parity for the
-flowchart remains open.
-[Rust renderer check](target/verification/porting-java-v2270-rust-flowchart.log) ·
-[Rust SVG](target/verification/java-v2270-macos-rendering/rust.svg) ·
-[Java desktop launch](target/verification/porting-java-v2270-mermaid-desktop.log)
+On the Apple Silicon desktop, the signature-verified Java v2.27.0 disk
+image supplied the JavaFX Mermaid renderer. The bundled JavaFX modules
+with JDK 25 exported the same two-node flowchart as the Rust renderer.
+Both SVGs carry Start and Done in top-to-bottom order and both PNGs show
+one downward arrow. Java exported 168 × 140 pixels and Rust exported
+298 × 314 pixels. The two renderers use different margins, node styling,
+and typography. The comparison covers the two-node fixture.
+[Java reference test](target/verification/porting-v2270-java-mermaid-dmg-desktop.log) ·
+[Rust render test](target/verification/porting-v2270-rust-mermaid-pair.log) ·
+[Java PNG](target/verification/java-v2270-macos-rendering/java.png) ·
+[Rust PNG](target/verification/java-v2270-macos-rendering/rust-pair.png)
 
 ## December 8 Java v2.27.0 development candidate
 
@@ -22757,7 +22821,7 @@ or `LOCALAPPDATA` on Windows to the private test directory for that process.
 - [ ] **Pinned references.** In isolated source copies, run `mvn -pl sithtermfx-core,sithtermfx-ui -am test` with JDK 17 and `./gradlew terminalNavigationKeysSmoke terminalLinksSmoke terminalSplitTransparencySmoke multiExecSmoke mermaidRendererSmoke snippetDiagramZoomSmoke` in the Java application. Historical macOS evidence was 313 core and 49 UI Maven passes and six completed Gradle tasks. The link task skipped the focus assertion, which needs a focused rerun.
 - [ ] **Live window transfer.** Repeat on macOS, Windows, native Wayland, and native X11. Open two windows, start output in a PTY (`echo $$` in a POSIX shell or `$PID` in PowerShell), add two nested splits, and focus the original pane. Move the tab by the menu and by native drag while output continues. Check PID, retained scrollback, pane focus and split ratios, and repeat with a cancelled drop. Verify a blocked broadcast target leaves a second pane responsive. Use the README platform-specific drag and ConPTY probes. Xwayland evidence is tracked separately from native X11 acceptance.
 - [ ] **Geometry and ownership.** Open each settings, connection and tool dialog on a fresh small screen and reach every section and footer button with the keyboard. Resize, close and restart. Move from a large monitor to a small one and back at multiple scaling factors. The dialog should fit temporarily and recover its preferred dimensions. On Wayland observe compositor placement and test the Mutter auto-maximize case without changing desktop settings. Repeat with multiple owners, modal children, detached windows and hosted tabs. Cancel a close with unsaved edits and check both drafts and focus.
-- [ ] **Platform packages and performance.** Use the [README package commands](README.md#native-packages), verify checksums, extract into the run directory and start on clean target systems. Record runtime dependencies and whether the process exits cleanly. Compare optimized Java and Rust on the same machine and workload. Require faster startup or lower idle memory with p95 input latency no worse. Exercise input, menus, selection and resize in a maximized macOS 5K window and run `terminal_row_damage` at Retina scale. Repeat native PTY/ConPTY and sandbox acceptance on the appropriate architectures.
+- [ ] **Platform packages and performance.** Use the [README package commands](README.md#native-packages), verify checksums, extract into the run directory and start on clean target systems. Record runtime dependencies and whether the process exits cleanly. Compare optimized Java and Rust on the same machine and workload. Require faster startup or lower idle memory with p95 input latency no worse. Exercise input, menus, selection and resize in a maximized window on the approved 5,120 × 2,160 macOS display and run `terminal_row_damage` at Retina scale. Repeat native PTY/ConPTY and sandbox acceptance on the appropriate architectures.
 - [ ] **Release evidence.** For each result record revision, package checksum where applicable, OS and architecture, session type, compositor, scaling, commands or UI steps, outcome, and limits. Attach the CI run and separate native acceptance results. Include the independent SSH security review, real IBM host checks, physical serial and HP checks, and unresolved prerequisite owners before closing release acceptance. Clean the run and build artifacts per [AGENTS.md](AGENTS.md).
 
 [java-manifest]: https://github.com/chardonnay/korTTY/blob/1ebbe724ee84/app-docs/doc-manifest.yaml
