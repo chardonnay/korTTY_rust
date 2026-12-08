@@ -210,3 +210,51 @@ fn journal_merge_refuses_live_or_changed_inputs_and_cleans_failed_stages() {
     assert!(closed(&root, &[first, changed], "Combined", &|| false).is_err());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
 }
+
+#[test]
+fn journal_merge_refines_only_summary_sections_and_preserves_source_opt_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let one = fixture(&root, "First", 1, true, true);
+    let two = fixture(&root, "Second", 2, true, true);
+    let one_xml = fs::read_to_string(one.join(DOCUMENT)).unwrap();
+    let two_xml = fs::read_to_string(two.join(DOCUMENT)).unwrap();
+    let (merged, refined) = closed_with_overview(
+        &root,
+        &[input(&one), input(&two)],
+        "Combined",
+        &|| false,
+        |sections| {
+            assert_eq!(sections.len(), 2);
+            assert!(sections[0].ends_with("Summary in First"));
+            assert!(sections[1].ends_with("Summary in Second"));
+            assert!(sections.iter().all(|section| !section.contains("Output")));
+            Some("Refined overview".into())
+        },
+    )
+    .unwrap();
+    assert!(refined);
+    let xml = fs::read_to_string(merged.join(DOCUMENT)).unwrap();
+    assert!(xml.contains("<text>Refined overview</text>"));
+    assert!(xml.contains("<text>Summary in First</text>"));
+    assert_eq!(fs::read_to_string(one.join(DOCUMENT)).unwrap(), one_xml);
+    assert_eq!(fs::read_to_string(two.join(DOCUMENT)).unwrap(), two_xml);
+
+    fs::write(
+        two.join(DOCUMENT),
+        two_xml.replace("</meta>", "<aiSummariesOff>true</aiSummariesOff></meta>"),
+    )
+    .unwrap();
+    let (merged, refined) = closed_with_overview(
+        &root,
+        &[input(&one), input(&two)],
+        "Combined without AI",
+        &|| false,
+        |_| panic!("a source opted out of AI summaries"),
+    )
+    .unwrap();
+    assert!(!refined);
+    let xml = fs::read_to_string(merged.join(DOCUMENT)).unwrap();
+    assert!(xml.contains("<aiSummariesOff>true</aiSummariesOff>"));
+    assert!(xml.contains("Terminal 1 · First\nSummary in First"));
+}

@@ -78,12 +78,25 @@ impl Input {
     }
 }
 
-pub(crate) fn closed(
+#[cfg(test)]
+fn closed(
     root_path: &Path,
     inputs: &[Input],
     title: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<PathBuf> {
+    closed_with_overview(root_path, inputs, title, cancelled, |_| None).map(|(path, _)| path)
+}
+
+/// The optional refinement sees only the collected summary sections. It runs
+/// before publication so a cancelled or failed merge cannot edit either source.
+pub(crate) fn closed_with_overview(
+    root_path: &Path,
+    inputs: &[Input],
+    title: &str,
+    cancelled: &dyn Fn() -> bool,
+    refine: impl FnOnce(&[String]) -> Option<String>,
+) -> io::Result<(PathBuf, bool)> {
     let title = title.trim();
     if title.is_empty()
         || title.chars().count() > MAX_TITLE_CHARS
@@ -148,6 +161,7 @@ pub(crate) fn closed(
             let mut failure = None;
             let meta = child(document.root_element(), "meta")
                 .ok_or_else(|| invalid("Missing session journal metadata"))?;
+            merged.ai_summaries_off |= boolean(meta, "aiSummariesOff")?;
             let declared = number(meta, "logParts")?.unwrap_or(0);
             let status = retrieval::visit(
                 opened,
@@ -205,7 +219,14 @@ pub(crate) fn closed(
     }
 
     let stats = logs.finish()?;
-    let xml = merged.finish(&staged.id, title, reviewed.len(), stats)?;
+    check_cancelled(cancelled)?;
+    let refined = (!merged.ai_summaries_off && !merged.summaries.is_empty())
+        .then(|| refine(&merged.summaries))
+        .flatten()
+        .filter(|text| !text.trim().is_empty() && text.len() <= super::entry_edit::MAX_FIELD_BYTES);
+    check_cancelled(cancelled)?;
+    let refined_overview = refined.is_some();
+    let xml = merged.finish(&staged.id, title, reviewed.len(), stats, refined)?;
     let document = super::parse_document(&xml)?;
     super::journal(&root_path.join(&staged.id), &document)?;
     output.publish_copy(DOCUMENT, xml.as_bytes())?;
@@ -224,7 +245,7 @@ pub(crate) fn closed(
     root.sync().map_err(|error| io::Error::new(error.kind(), format!(
         "The merged journal was published at {}, but the journal folder could not be synced ({error})", path.display()
     )))?;
-    Ok(path)
+    Ok((path, refined_overview))
 }
 
 fn check_cancelled(cancelled: &dyn Fn() -> bool) -> io::Result<()> {
@@ -337,6 +358,7 @@ struct Merged {
     marker_ids: HashSet<String>,
     keywords: BTreeSet<String>,
     summaries: Vec<String>,
+    ai_summaries_off: bool,
     descriptions: Vec<String>,
     began: Option<Timestamp>,
     ended: Option<Timestamp>,
@@ -452,6 +474,7 @@ impl Merged {
         title: &str,
         sources: usize,
         stats: log::Stats,
+        refined: Option<String>,
     ) -> io::Result<String> {
         self.rows
             .sort_by(|(left, _), (right, _)| match (left, right) {
@@ -490,6 +513,9 @@ impl Merged {
         ] {
             xml.push_str(&tag(name, &value));
         }
+        if self.ai_summaries_off {
+            xml.push_str("<aiSummariesOff>true</aiSummariesOff>");
+        }
         xml.push_str("<aiKeywords>");
         for keyword in self.keywords {
             xml.push_str(&tag("keyword", &keyword));
@@ -499,7 +525,7 @@ impl Merged {
             xml.push_str(&row);
         }
         if !self.summaries.is_empty() {
-            let overview = self.summaries.join("\n\n");
+            let overview = refined.unwrap_or_else(|| self.summaries.join("\n\n"));
             if overview.len() > super::entry_edit::MAX_FIELD_BYTES {
                 return Err(invalid(
                     "The combined overview exceeds the journal text limit",

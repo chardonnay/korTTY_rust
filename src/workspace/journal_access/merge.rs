@@ -2,10 +2,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Element, Length, Task, window};
 
-use crate::session_journal::{self, Summary, merge, viewer::Source};
+use crate::local_ai::{Cancel, Profile};
+use crate::session_journal::{self, Summary, merge, summary_ai::Run, viewer::Source};
+use crate::terminal_logging::{Redactor, Secrets};
 
 use super::{Desktop, Manager, Message as JournalMessage, Mode, Workspace, label};
 
@@ -13,9 +15,10 @@ use super::{Desktop, Manager, Message as JournalMessage, Mode, Workspace, label}
 pub enum Message {
     Open,
     Title(String),
+    Refine(bool),
     Submit,
     Cancel,
-    Finished(u64, Result<Arc<Summary>, String>),
+    Finished(u64, Result<(Arc<Summary>, bool), String>),
 }
 
 pub(super) enum State {
@@ -27,6 +30,8 @@ pub(super) struct Review {
     root: PathBuf,
     items: Vec<(String, merge::Input)>,
     title: String,
+    profile: Option<Profile>,
+    refine: bool,
     problem: Option<String>,
 }
 
@@ -34,6 +39,8 @@ pub(super) struct Worker {
     ticket: u64,
     cancelled: Arc<AtomicBool>,
     cancelling: bool,
+    refine: bool,
+    ai_cancel: Option<Cancel>,
 }
 
 impl Drop for Worker {
@@ -55,7 +62,7 @@ impl Manager {
             })
     }
 
-    fn review_merge(&self) -> Option<Review> {
+    fn review_merge(&self, profile: Option<Profile>) -> Option<Review> {
         if !self.can_merge() {
             return None;
         }
@@ -76,6 +83,8 @@ impl Manager {
             root,
             items,
             title: "Merged session journal".into(),
+            profile,
+            refine: false,
             problem: None,
         })
     }
@@ -98,6 +107,10 @@ impl State {
                     text_input("Title for the new journal", &review.title)
                         .on_input(move |title| event(Message::Title(title))),
                     scrollable(rows).height(Length::Fill),
+                    review.profile.as_ref().map(|profile| checkbox(review.refine)
+                        .label(format!("Refine the overview with {}", profile.journal_name()))
+                        .on_toggle(move |refine| event(Message::Refine(refine)))),
+                    review.refine.then(|| text("The local model receives the masked summaries only.").size(13)),
                     row![
                         button("Merge journals").on_press_maybe(
                             (!review.title.trim().is_empty()).then_some(event(Message::Submit)),
@@ -152,6 +165,18 @@ impl Workspace {
         } else {
             (0, Vec::new())
         };
+        let profile = matches!(message, Message::Open | Message::Submit)
+            .then(|| self.merge_overview_profile())
+            .flatten();
+        let mask = (matches!(message, Message::Submit) && profile.is_some()).then(|| {
+            (
+                self.vault.as_ref().map_or_else(
+                    Default::default,
+                    crate::vault_window::VaultWindow::journal_question_secrets,
+                ),
+                self.clipboard.policy.terminal_logging.clone(),
+            )
+        });
         let Some(Mode::Manager(manager)) =
             self.journals.get_mut(&id).map(|surface| &mut surface.mode)
         else {
@@ -159,7 +184,7 @@ impl Workspace {
         };
         match message {
             Message::Open if interactive && manager.merge.is_none() => {
-                manager.merge = manager.review_merge().map(State::Review);
+                manager.merge = manager.review_merge(profile).map(State::Review);
             }
             Message::Title(title) if interactive => {
                 if let Some(State::Review(review)) = &mut manager.merge {
@@ -167,10 +192,16 @@ impl Workspace {
                     review.problem = None;
                 }
             }
+            Message::Refine(refine) if interactive => {
+                if let Some(State::Review(review)) = &mut manager.merge {
+                    review.refine = refine && review.profile.is_some();
+                }
+            }
             Message::Cancel => {
                 if let Some(State::Working(worker)) = &mut manager.merge {
                     worker.cancelled.store(true, Ordering::Release);
                     worker.cancelling = true;
+                    worker.ai_cancel.take();
                 } else {
                     manager.merge = None;
                 }
@@ -201,18 +232,62 @@ impl Workspace {
                     .collect();
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let stop = Arc::clone(&cancelled);
+                let refine = review.refine;
+                let model = profile
+                    .filter(|profile| refine && review.profile.as_ref() == Some(profile))
+                    .zip(mask)
+                    .and_then(|(profile, (vault, redactions))| {
+                        let revision = redactions.redaction_revision();
+                        let credential = profile.probe_credential().ok().flatten();
+                        let (run, cancel) =
+                            Run::begin_startup_local(profile.with_output_limit(1024), move || {
+                                let policy = crate::clipboard_policy::ClipboardPolicy::load();
+                                if session_journal::topic_ai_settings::allowed(&policy)
+                                    && policy.terminal_logging.redaction_revision() == revision
+                                {
+                                    Ok(())
+                                } else {
+                                    Err("Managed policy changed during the journal merge.".into())
+                                }
+                            })
+                            .ok()?;
+                        Some(((run, vault, redactions, credential), cancel))
+                    });
+                let (model, ai_cancel) = model.unzip();
                 let (send, receive) = async_channel::bounded(1);
                 let (signal, done) = async_channel::bounded(1);
                 let started = std::thread::Builder::new()
                     .name("kortty-journal-merge".into())
                     .spawn(move || {
-                        let result =
-                            merge::closed(&root, &inputs, &title, &|| stop.load(Ordering::Acquire))
-                                .and_then(|path| {
-                                    session_journal::read(&path)
-                                        .map(|journal| Arc::new(journal.summary))
-                                })
-                                .map_err(|error| error.to_string());
+                        let result = merge::closed_with_overview(
+                            &root,
+                            &inputs,
+                            &title,
+                            &|| stop.load(Ordering::Acquire),
+                            |sections| {
+                                let (run, vault, redactions, credential) = model?;
+                                let mask = |input: &str| {
+                                    let secrets = Secrets::default();
+                                    vault.add_matches(input, &secrets);
+                                    if let Some(credential) = &credential {
+                                        secrets.add(credential);
+                                    }
+                                    let redactor =
+                                        Redactor::for_journal(secrets.seal()?, redactions.clone());
+                                    crate::workspace::terminal_ai::mask::prompt_counted(
+                                        &redactor, input,
+                                    )
+                                    .map(|(value, _)| value)
+                                    .map_err(std::io::Error::other)
+                                };
+                                run.refine_merged_overview(sections, &mask).ok()
+                            },
+                        )
+                        .and_then(|(path, refined)| {
+                            session_journal::read(&path)
+                                .map(|journal| (Arc::new(journal.summary), refined))
+                        })
+                        .map_err(|error| error.to_string());
                         let _ = send.try_send(result);
                         drop(signal);
                     });
@@ -226,6 +301,8 @@ impl Workspace {
                     ticket,
                     cancelled,
                     cancelling: false,
+                    refine,
+                    ai_cancel,
                 }));
                 self.track_session_shutdown(done);
                 return Task::future(async move {
@@ -240,17 +317,23 @@ impl Workspace {
                 });
             }
             Message::Finished(ticket, result) => {
-                if !matches!(&manager.merge, Some(State::Working(worker)) if worker.ticket == ticket)
-                {
+                let Some(State::Working(worker)) = &manager.merge else {
+                    return Task::none();
+                };
+                if worker.ticket != ticket {
                     return Task::none();
                 }
+                let requested = worker.refine;
                 manager.merge = None;
                 match result {
-                    Ok(summary) if interactive => {
+                    Ok((summary, refined)) if interactive => {
                         let refresh = self.refresh_journal_manager(id, false);
                         if let Some(owner) = owner
                             && let Ok(source) = Source::catalog(&summary)
                         {
+                            if requested && !refined {
+                                self.notice(owner, "The merged journal kept its combined overview because AI refinement was unavailable.".into());
+                            }
                             return Task::batch([
                                 refresh,
                                 self.open_journal_viewer(owner, source, summary.title.clone()),

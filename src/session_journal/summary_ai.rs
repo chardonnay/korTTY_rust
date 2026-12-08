@@ -512,6 +512,30 @@ impl Run {
         self.close_with_limits(cards, mask, reporter, language::DEFAULT, None)
     }
 
+    pub(crate) fn refine_merged_overview(
+        &self,
+        sections: &[String],
+        mask: &impl Fn(&str) -> io::Result<String>,
+    ) -> io::Result<String> {
+        let sections: Vec<_> = sections
+            .iter()
+            .map(|text| Summary {
+                title: String::new(),
+                text: text.clone(),
+                keywords: Vec::new(),
+            })
+            .collect();
+        self.close_with_limits(
+            &sections,
+            mask,
+            &mut Reporter::default(),
+            language::DEFAULT,
+            None,
+        )
+        .result
+        .map(|summary| summary.text)
+    }
+
     pub(super) fn close_with_limits(
         &self,
         cards: &[Summary],
