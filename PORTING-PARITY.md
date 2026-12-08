@@ -653,9 +653,8 @@ client. Both clients show the version in the upper left and the logo
 to the right of the card. The Rust test used a managed policy and shows
 its required-password notice, so the interior vertical spacing differs.
 The captures were taken at different animation phases. JavaFX could not
-start its media player on the private X11 display, so its frame shows the
-static fallback. A timed paired loop and a Fedora Wayland Java comparison
-remain open.
+start its media player on the original private Fedora X11 display, so its
+frame shows the static fallback.
 [Apple Silicon Java client](target/verification/java-v2270-macos-existing-vault/login-2.png) ·
 [Apple Silicon Rust client](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-timed-2.png) ·
 [Windows Java client](target/verification/java-v2270-windows-existing-vault/java-login-1.png) ·
@@ -663,6 +662,24 @@ remain open.
 [Fedora X11 Java client](target/verification/java-v2270-fedora-x11/login-0.png) ·
 [Fedora X11 Rust client](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed-1.png) ·
 [Fedora Java media error and password verification](target/verification/porting-fedora-java-v2270-x11.log)
+
+The paired runs used the verified Java v2.27.0 packages and the native
+`560a552` Rust packages. On Apple Silicon the titles and window chrome
+differed but the client widths were within four points. The four Rust
+background frames spanned 23.73 seconds and the four Java frames 24.00
+seconds on the same display. Windows matched both clients at 1,350 × 700
+physical pixels at 125 percent scale. The Rust and Java captures each
+contained four distinct background frames across 22.40 seconds. Escape
+exited all four locked launches. The Windows runner added timed pointer
+and keyboard events after its first Vault setup attempt missed input.
+Both platforms removed the temporary profiles and package copies.
+[Apple Silicon paired timing and frame hashes](target/verification/porting-v2270-telnet-desktop/macos-vault-paired-license.log) ·
+[Apple Silicon Java](target/verification/porting-v2270-telnet-desktop/macos-vault-paired/Java-2.png) ·
+[Apple Silicon Rust](target/verification/porting-v2270-telnet-desktop/macos-vault-paired/Rust-2.png) ·
+[Windows paired timing and frame hashes](target/verification/porting-v2270-windows-java/vault-paired/vault-pair.json) ·
+[Windows Java](target/verification/porting-v2270-windows-java/vault-paired/Java-2.png) ·
+[Windows Rust](target/verification/porting-v2270-windows-java/vault-paired/Rust-2.png) ·
+[Windows task cleanup](target/verification/porting-v2270-windows-java/vault-paired-recheck.log)
 
 Fedora X11 tested the Rust decode fallback using an extracted disposable
 copy of `560a552`. The runner corrupted only the embedded JPEG headers

@@ -36,10 +36,12 @@ rejection, correct retry, and Escape during locked startup. The same
 Fedora archive reopened the disposable Vault on native Wayland and
 passed password rejection, retry, and Escape there. Apple Silicon,
 Fedora X11, Fedora native Wayland and Windows ARM64 recorded distinct
-animation frames over more than 20 seconds. Fedora X11 also verified
-the static fallback and password controls after a forced frame-decode
-error in a disposable copy. The paired Java and Rust visual comparisons
-remain on the checklist below.
+animation frames over more than 20 seconds. The paired Java v2.27.0 and
+Rust `560a552` runs on Apple Silicon and Windows ARM64 showed both
+animations for more than 22 seconds and exited on Escape. Fedora X11
+verified the static fallback and password controls after a forced
+frame-decode error in a disposable copy. The timed Fedora reference
+comparisons remain on the checklist below.
 [Fixed ARM64 startup verification](PORTING-PARITY.md#december-8-fixed-arm64-startup-vault-verification)
 
 - Check that the animation from `kortty_logo_ai_pingpong.mp4` starts
