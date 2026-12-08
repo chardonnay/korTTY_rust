@@ -123,6 +123,52 @@ repeat allowed more time for input and verified the peer reply as well.
 [Packaged Control API receipt](target/verification/porting-v2270-telnet-control/macos-package-control.json) ·
 [Release cleanup](target/verification/porting-v2270-telnet-control/macos-release-cleanup.log)
 
+## December 8 Apple Silicon native quit and Close All Tabs
+
+Launch Services opened the `560a552` archive executable from a temporary
+test bundle with a separate bundle identifier and profile. The executable
+matched the archive byte for byte. With terminal-close confirmations
+disabled in the private profile, Cmd+Q closed the app and removed its
+Control API endpoint.
+[Native shortcut and exit](target/verification/porting-v2270-telnet-control/macos-native-quit.log)
+
+With confirmations enabled, three Cmd+Q requests left one review in the
+first workspace. Cancel preserved both original terminal tabs. A later
+quit request reviewed the two owners in order, and both tabs stayed open
+until the final approval. After approval, the app exited and removed the
+private endpoint. The test stopped all owned processes and removed the
+temporary bundle and profile.
+[First window review](target/verification/porting-v2270-telnet-control/macos-native-quit-window1.png) ·
+[Second window review](target/verification/porting-v2270-telnet-control/macos-native-quit-window2.png) ·
+[Tab preservation](target/verification/porting-v2270-telnet-control/macos-native-quit-tabs.log) ·
+[Quit and exit](target/verification/porting-v2270-telnet-control/macos-native-quit-review.log)
+
+In a separate two-window run, File → Close All Tabs opened a visible
+child dialog with the selected workspace behind it. Cancel kept both
+tabs. Approving the next request closed the intended tab and preserved
+the other window's original tab. The remaining workspace then exited
+through the quit confirmation.
+[Close All Tabs dialog](target/verification/porting-v2270-telnet-control/macos-native-close-all-dialog.png) ·
+[Scoped close receipt](target/verification/porting-v2270-telnet-control/macos-native-close-all-tabs.log) ·
+[Desktop and cleanup record](target/verification/porting-v2270-telnet-control/macos-native-close-all.log)
+
+Choosing Quit from the private app's Dock menu opened the same terminal
+close review as Cmd+Q. A repeated Dock Quit produced the same review
+frame. Cancel preserved the tab. Selecting Dock Quit again and approving
+the review exited the app and removed its private endpoint.
+[Dock menu](target/verification/porting-v2270-telnet-control/macos-native-dock-menu.png) ·
+[Dock request review](target/verification/porting-v2270-telnet-control/macos-native-dock-review.png) ·
+[Cancellation and tab receipt](target/verification/porting-v2270-telnet-control/macos-native-dock-tabs.log) ·
+[Dock quit and exit](target/verification/porting-v2270-telnet-control/macos-native-dock.log)
+
+A detached Editor containing an unsaved change vetoed Cmd+Q. Keep
+editing preserved the draft and the original terminal tab. A new Cmd+Q
+followed by Discard and close exited the application. This fixture used
+an unsaved scratch document, so there was no backing file to change.
+[Unsaved Editor review](target/verification/porting-v2270-telnet-control/macos-native-editor-veto.png) ·
+[Preserved draft](target/verification/porting-v2270-telnet-control/macos-native-editor-kept.png) ·
+[Editor quit and exit](target/verification/porting-v2270-telnet-control/macos-native-editor-veto.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `615d696` passed 5,687
