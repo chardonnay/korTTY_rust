@@ -92,6 +92,8 @@ See [Transfer queue and conflicts](#sftp-transfer-queue) for the channel limit a
 
 ## Settings · AI Agent Design
 
+**View → AI Agent Panel → Design** opens the same editor in **AI Manager → AI Agent Design**. Changes made in the AI Manager tab are saved as you edit. Changes made in Settings are part of the Settings draft and use its **Save** button.
+
 Choose the default design for newly opened AI agent activity. A saved connection can select its own design. Choose a design to preview it, or use **New design** or **Duplicate selected** to create a custom layout.
 
 Custom designs can change activity history, terminal status, approval controls and activity window arrangement. Rename or remove a custom design in this page. Removing it makes connections that used it follow the default. **Save** applies the draft catalog and default.

@@ -16,6 +16,71 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 Agent Design tab
+
+Rust `a64947b2ab8f` adds AI Agent Design to the AI Manager and opens
+it directly from View → AI Agent Panel → Design. The editor uses the
+existing profile catalog and saves changes as they are made. The
+Settings entry still applies changes through the Settings draft. The
+manager's plugin-policy guard and its existing unsaved-changes check
+also apply when using the new route.
+
+On Apple Silicon, 29 focused Agent Design tests passed. The regression
+runs also passed 601 AI Manager tests, 20 workspace AI Manager tests
+and 159 Settings tests. The native macOS desktop opened both the
+standard and compact manager. In the compact window, creating a
+combination and selecting it as the default changed the private
+profile. The same combination appeared as the default after restart.
+[Focused tests](target/verification/porting-agent-design-macos-tests.log) ·
+[Regression tests](target/verification/porting-agent-design-macos-regressions.log) ·
+[Compact window](target/verification/agent-design-macos-desktop/agent-design-compact.png) ·
+[Restarted window](target/verification/agent-design-macos-desktop/agent-design-restarted.png) ·
+[Desktop edit record](target/verification/porting-agent-design-macos-desktop-edit-retry.log)
+
+On native Windows ARM64 (`aarch64-pc-windows-msvc`) and Fedora ARM64
+(`aarch64-unknown-linux-gnu`), 29 focused tests passed and one was
+ignored per host. Both runs compiled the same source revision and
+removed their private checkouts afterward.
+[Windows tests](target/verification/porting-agent-design-windows-tests.log) ·
+[Fedora tests](target/verification/porting-agent-design-fedora-tests.log)
+
+## December 8 Java tag and format checks
+
+The public Java tag `v2.27.0` now resolves to `8654e8149f82`. It adds
+a Mermaid WebView callback routing fix after the source comparison at
+`40deebb67306`. The current macOS image digest and the Windows ZIP digest
+match the artifacts used for the desktop login checks. Rust parses
+Mermaid source into its native scene and exports SVG and PNG from that
+scene. The tracked JavaScript is used for the Journal HTML viewer and
+vendored Winit web support. The Rust build has no Monaco or DOMPurify
+asset paths.
+[Public tag and release asset record](target/verification/porting-java-v2270-reference-tag.log) ·
+[Java callback change](https://github.com/chardonnay/korTTY/commit/8654e8149f823285b9649e22cb0a8226e6c5a1d7)
+
+The signature-verified Java Apple Silicon image supplied zstd-jni
+1.6.0-1. The native Rust logfile decoder read Java level-3 output and
+the Journal decoder's configured window read Java level-3 output with
+`setLong(27)`, as used by the tagged Journal compressor. The Java
+decoder also read the Rust logfile encoder's output. Each direction
+reproduced the same 820,890 bytes of UTF-8 test data.
+[Codec interoperability run](target/verification/porting-java-v2270-zstandard-interoperability.log)
+
+Java CommonMark 0.33.0 rendered a GFM strikethrough sample as a
+`del` element. The native Rust manual's inline grammar supports bold,
+inline code and links, and displays the tilde markers as text. Native
+strikethrough coverage remains open.
+[Java CommonMark result](target/verification/porting-java-v2270-native-rendering.log) ·
+[Rust manual parser](src/workspace/chrome/manual.rs)
+
+The Rust renderer parsed a two-node flowchart with one edge and
+exported it as 298 × 314 SVG and PNG images. The Java release opened
+on the macOS test desktop, and standalone JavaFX probes did not
+produce a corresponding export. Visual and export parity for the
+flowchart remains open.
+[Rust renderer check](target/verification/porting-java-v2270-rust-flowchart.log) ·
+[Rust SVG](target/verification/java-v2270-macos-rendering/rust.svg) ·
+[Java desktop launch](target/verification/porting-java-v2270-mermaid-desktop.log)
+
 ## December 8 Java v2.27.0 development candidate
 
 The development candidate is Rust `747aef18ffc8` against Java v2.27.0
@@ -237,11 +302,18 @@ The unsigned RPM SHA-256 is
 The private Fedora RPM tools used their ELF generator to produce glibc
 requirements. Both extracted binaries matched the portable package byte for
 byte, and the extracted CLI started. Fedora denied the private RPM database
-transaction lock, so installation, upgrade and removal remain open.
+transaction lock in the first attempt. A retry in a user namespace
+with a copy of the system package database installed the verified font
+dependency and the candidate, passed RPM file verification, started the
+installed CLI, replaced the candidate with the same version, and
+removed both packages. The host database remained untouched. The
+private transactions disabled scriptlets, triggers and plugins. Upgrade
+from an earlier version and normal system transactions remain open.
 The development and release build profiles were cleaned and the private
 Fedora run directory was removed. The verified TAR.GZ, RPM and checksums
 remain in the local distribution directory.
 [RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log) ·
+[Private installation and removal](target/verification/porting-fedora-b0cb023-private-rpm-retry.log) ·
 [Native cleanup](target/verification/porting-fedora-b0cb023-cleanup.log)
 
 ### Quick Connect correction
