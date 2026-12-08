@@ -666,7 +666,7 @@ remain open.
 
 Fedora X11 tested the Rust decode fallback using an extracted disposable
 copy of `560a552`. The runner corrupted only the embedded JPEG headers
-for frames 96 through 119, leaving the published bytes and checksum intact.
+for frames 96 through 119, leaving the verified archive and checksum intact.
 The initial image differed from two later captures of the same background
 region. The later hashes matched, and the static logo remained visible.
 An incorrect password showed the inline error and kept the workspace
