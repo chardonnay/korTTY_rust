@@ -220,11 +220,16 @@ passed 15 tests with one ignored case in a serial run. The two failures
 occurred during a run with simultaneous desktop verification. The retry
 with four test threads passed 4,888 application tests and again failed
 the serial Journal case. The failure occurred after reconnect when the
-Journal omitted the final masked record. Formatting, strict workspace
+Journal omitted the final masked record. The complete application harness
+then passed with one test thread at 4,889 passed, zero failed, 283 ignored
+and 37 functional exclusions. The other workspace targets passed 771
+tests with zero failures and 45 ignored. Formatting, strict workspace
 Clippy for all targets and the workspace documentation test all passed.
 [Initial workspace invocation](target/verification/porting-fedora-quick-connect-fix-tests.log) ·
 [Journal retries](target/verification/porting-fedora-b0cb023-journal-retry.log) ·
 [Four-thread workspace invocation](target/verification/porting-fedora-b0cb023-workspace-retry.log) ·
+[Serial application suite](target/verification/porting-fedora-b0cb023-app-serial.log) ·
+[Remaining workspace targets](target/verification/porting-fedora-b0cb023-workspace-crates.log) ·
 [Formatting, Clippy and documentation tests](target/verification/porting-fedora-b0cb023-checks.log)
 
 The unsigned RPM SHA-256 is
@@ -233,7 +238,11 @@ The private Fedora RPM tools used their ELF generator to produce glibc
 requirements. Both extracted binaries matched the portable package byte for
 byte, and the extracted CLI started. Fedora denied the private RPM database
 transaction lock, so installation, upgrade and removal remain open.
-[RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log)
+The development and release build profiles were cleaned and the private
+Fedora run directory was removed. The verified TAR.GZ, RPM and checksums
+remain in the local distribution directory.
+[RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log) ·
+[Native cleanup](target/verification/porting-fedora-b0cb023-cleanup.log)
 
 ### Quick Connect correction
 
@@ -272,6 +281,17 @@ application harness. The run used Rust 1.100.1 with the
 for all targets and the workspace documentation test passed.
 [Native workspace tests](target/verification/porting-windows-b0cb023-workspace-tests.log) ·
 [Formatting, Clippy and documentation tests](target/verification/porting-windows-b0cb023-checks.log)
+
+On Fedora ARM64 X11, the native toolbar opened Quick Connect and the
+dialog was resized to 740 × 700. Keyboard selection switched from SSH
+to Serial and then Local Shell. Scrolling through the compact form
+showed the serial port, baud rate and line controls only for Serial.
+The earlier Ctrl+Shift+F2 input in the fresh X11 profile reached the
+local terminal and did not open the dialog.
+[Packaged Fedora X11 dialog](target/verification/porting-fedora-b0cb023-quick-connect-desktop.log) ·
+[SSH form](target/verification/fedora-quick-connect-ssh-bottom.png) ·
+[Serial form](target/verification/fedora-quick-connect-serial-bottom.png) ·
+[Local Shell form](target/verification/fedora-quick-connect-local-bottom.png)
 
 The rebuilt Windows ZIP SHA-256 is
 `b26554999c73d35aa3ae6bbe0843873ece8ce4277c42813b664ddaa0bb956e81`.
