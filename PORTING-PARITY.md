@@ -67,6 +67,20 @@ test preserved the pane and isolation through the separate SSH worker.
 That check used the optimized `67fa422` worker build.
 [Live reconnect and worker receipt](target/verification/porting-v2270-frozen-macos-ssh.log)
 
+Both password and keyboard-interactive reconnect cases also passed
+on Fedora ARM64 and Windows ARM64 at `615d696`. The private peer
+reported the same password and challenge sequences on all three
+platforms.
+[Three-platform reconnect receipt](target/verification/porting-v2270-live-reconnect/exact-candidate.json)
+
+The Apple Silicon release build from `615d696` produced three
+standalone ARM64 binaries and the accompanying license notices.
+The SHA-256, extracted binaries and CLI startup verified. The
+development and release build outputs were cleaned after verification.
+[Apple Silicon test archive](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz) ·
+[Checksum](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz.sha256) ·
+[Archive verification](target/verification/porting-v2270-frozen-macos-archive.log)
+
 ## December 8 Apple Silicon comparison at 5,120 × 2,160
 
 The approved native display ran at 5,120 × 2,160. The Java v2.27.0
