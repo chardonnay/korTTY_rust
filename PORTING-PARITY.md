@@ -16,6 +16,40 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 Journal merge
+
+The Session Journal Manager reviews a selection of closed journals
+and creates a separate journal with a chronological timeline. It
+copies screenshots and their original images, remaps capture links
+and marker IDs, freezes the copied chat snapshots, and combines
+existing summaries into a session overview.
+
+On the macOS ARM64 desktop, selecting two closed journals and
+confirming the merge opened the result. The source documents and log
+files retained their original SHA-256 checksums. The merged logs
+contained both source labels. A fresh app process reopened the
+merged journal and its overview from a copy of the saved test data.
+The corrected desktop layout keeps the entry type and title in separate
+columns and uses the available width for the selected summary.
+[Desktop merge](target/verification/porting-journal-merge-macos-desktop.log) ·
+[Selection review](target/verification/journal-merge-macos-desktop/review.png) ·
+[Fresh app process](target/verification/porting-journal-merge-macos-reopen.log) ·
+[Corrected timeline and overview](target/verification/journal-merge-macos-desktop/overview-layout.png)
+
+Both regression tests passed on Apple Silicon, Windows ARM64 and Fedora ARM64.
+They cover source order, colliding screenshot and marker references,
+frozen chat snapshots, summary and export output, refusal of live or
+changed journals, and removal of failed stages. Apple Silicon and Fedora
+also verified annotation coordinates from the Java v1 sample.
+[Apple Silicon merge tests](target/verification/porting-journal-merge-macos-retry-tests.log) ·
+[Windows ARM64 merge tests](target/verification/porting-journal-merge-windows-tests.log) ·
+[Fedora ARM64 merge tests](target/verification/porting-journal-merge-fedora-tests.log)
+
+The private runs and development outputs were removed on all three systems.
+The six retained package checksums passed again. Those packages contain
+the earlier development candidate and predate the merge changes.
+[Cleanup and package checksums](target/verification/porting-journal-merge-macos-cleanup.log)
+
 ## December 8 shared Journal capture
 
 Rust `6cb7f9b` stores terminal sources with the Java v1 `source`
