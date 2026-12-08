@@ -537,6 +537,12 @@ impl Dialog {
                     }),
                 ]);
             }
+            for (entry, group) in prepared.telnet_entries() {
+                rows = rows.push(column![
+                    text(entry.terminal_label()),
+                    text(format!("{} · Port {} · {group}", entry.host, entry.port)).size(13),
+                ]);
+            }
             for (entry, group) in prepared.serial_entries() {
                 let mut details = format!(
                     "Serial · {} · {}",

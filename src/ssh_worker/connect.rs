@@ -30,8 +30,8 @@ pub fn connect_transport_with_options(
     for attempt in 1..=attempts {
         check_cancelled(&cancelled)?;
         let deadline = Instant::now() + options.timeout();
-        let result =
-            resolve_until(endpoint, deadline, &cancelled).and_then(|(address, additional)| {
+        let result = resolve_until(&endpoint.wire_host(), endpoint.port(), deadline, &cancelled)
+            .and_then(|(address, additional)| {
                 connect_tcp_transport_until(address, &additional, deadline, &cancelled)
             });
         match result {
@@ -50,6 +50,18 @@ pub fn connect_transport_with_options(
         }
     }
     unreachable!("at least one connection attempt")
+}
+
+/// Connects a validated TCP endpoint without starting an SSH session.
+pub fn connect_plain_tcp(
+    host: &str,
+    port: u16,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<TcpStream> {
+    check_cancelled(&cancelled)?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let (address, additional) = resolve_until(host, port, deadline, &cancelled)?;
+    connect_tcp_transport_until(address, &additional, deadline, &cancelled)
 }
 
 fn retryable(error: &io::Error) -> bool {
@@ -79,29 +91,28 @@ fn check_cancelled(cancelled: &impl Fn() -> bool) -> io::Result<()> {
     if cancelled() {
         return Err(io::Error::new(
             io::ErrorKind::Interrupted,
-            "SSH connection cancelled",
+            "TCP connection cancelled",
         ));
     }
     Ok(())
 }
 
 fn resolve_until(
-    endpoint: &Endpoint,
+    host: &str,
+    port: u16,
     deadline: Instant,
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<(SocketAddr, Vec<SocketAddr>)> {
-    let host = endpoint.wire_host();
-    let port = endpoint.port();
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Ok((SocketAddr::new(ip, port), Vec::new()));
     }
     // libc/Winsock hostname resolution is blocking. Bound outstanding OS work
     // and let cancellation or the attempt deadline stop waiting for its result.
     let permit = ResolverPermit::acquire()?;
-    let host = host.into_owned();
+    let host = host.to_owned();
     let (send, receive) = mpsc::sync_channel(1);
     thread::Builder::new()
-        .name("kortty-ssh-resolve".into())
+        .name("kortty-tcp-resolve".into())
         .spawn(move || {
             let _permit = permit;
             let _ = send.send(resolve(&host, port));
@@ -111,13 +122,13 @@ fn resolve_until(
         let left = deadline
             .checked_duration_since(Instant::now())
             .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::TimedOut, "SSH hostname resolution timed out")
+                io::Error::new(io::ErrorKind::TimedOut, "TCP hostname resolution timed out")
             })?;
         match receive.recv_timeout(left.min(POLL)) {
             Ok(result) => return result,
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::other("SSH hostname resolver stopped"));
+                return Err(io::Error::other("TCP hostname resolver stopped"));
             }
         }
     }
@@ -132,7 +143,7 @@ impl ResolverPermit {
                 (used < MAX_DNS_WORKERS).then_some(used + 1)
             })
             .map(|_| Self)
-            .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "SSH hostname resolver is busy"))
+            .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "TCP hostname resolver is busy"))
     }
 }
 
@@ -146,7 +157,7 @@ fn resolve(host: &str, port: u16) -> io::Result<(SocketAddr, Vec<SocketAddr>)> {
     let mut addresses = (host, port).to_socket_addrs()?;
     let address = addresses
         .next()
-        .ok_or_else(|| io::Error::other("SSH hostname did not resolve"))?;
+        .ok_or_else(|| io::Error::other("TCP hostname did not resolve"))?;
     Ok((address, addresses.take(15).collect()))
 }
 

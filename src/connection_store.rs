@@ -25,6 +25,8 @@ pub(crate) use library::{JavaGroupColor, JavaGroupIsolation};
 mod local;
 mod os_badge;
 pub(crate) mod protocol;
+pub(crate) mod telnet;
+pub use telnet::TelnetProfile;
 mod terminal;
 mod window_geometry;
 pub(crate) use terminal::{
@@ -702,6 +704,8 @@ struct Document {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     serial_profiles: Vec<SerialProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    telnet_profiles: Vec<TelnetProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     local_profiles: Vec<LocalProfile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     protocol_history: BTreeMap<u64, protocol::History>,
@@ -717,6 +721,7 @@ impl Default for Document {
             next_id: 1,
             connections: Vec::new(),
             serial_profiles: Vec::new(),
+            telnet_profiles: Vec::new(),
             local_profiles: Vec::new(),
             protocol_history: BTreeMap::new(),
             approvals: BTreeMap::new(),
@@ -729,7 +734,10 @@ impl Document {
     fn validate(&self) -> io::Result<()> {
         if self.version != VERSION
             || self.next_id == 0
-            || self.connections.len() + self.serial_profiles.len() + self.local_profiles.len()
+            || self.connections.len()
+                + self.serial_profiles.len()
+                + self.local_profiles.len()
+                + self.telnet_profiles.len()
                 > MAX_PROFILES
         {
             return Err(invalid(
@@ -755,6 +763,12 @@ impl Document {
                 return Err(invalid("invalid or duplicate saved connection ID"));
             }
         }
+        for telnet in &self.telnet_profiles {
+            telnet.validate()?;
+            if telnet.id == 0 || telnet.id >= self.next_id || !seen.insert(telnet.id) {
+                return Err(invalid("invalid or duplicate saved connection ID"));
+            }
+        }
         self.library.validate(&seen)?;
         for (id, history) in &self.protocol_history {
             let active = self
@@ -773,6 +787,12 @@ impl Document {
                         .iter()
                         .find(|profile| profile.id == *id)
                         .map(|_| protocol::Kind::Serial)
+                })
+                .or_else(|| {
+                    self.telnet_profiles
+                        .iter()
+                        .find(|profile| profile.id == *id)
+                        .map(|_| protocol::Kind::Telnet)
                 })
                 .ok_or_else(|| invalid("protocol history has no active profile"))?;
             history.validate(*id, active)?;
@@ -826,6 +846,16 @@ impl Store {
         self.connections()
             .iter()
             .find(|connection| connection.id == id)
+    }
+
+    pub(crate) fn telnet_profiles(&self) -> &[TelnetProfile] {
+        &self.document.telnet_profiles
+    }
+
+    pub(crate) fn telnet(&self, id: u64) -> Option<&TelnetProfile> {
+        self.telnet_profiles()
+            .iter()
+            .find(|profile| profile.id == id)
     }
 
     pub(crate) fn serial_profiles(&self) -> &[SerialProfile] {
@@ -1057,6 +1087,7 @@ impl Store {
             .map(|profile| profile.id)
             .chain(self.local_profiles().iter().map(|profile| profile.id))
             .chain(self.serial_profiles().iter().map(|profile| profile.id))
+            .chain(self.telnet_profiles().iter().map(|profile| profile.id))
             .filter(move |id| self.group_of(*id) == Some(group))
     }
 
@@ -1191,7 +1222,10 @@ impl Store {
             BTreeSet::new()
         } else {
             require_ids(local, |id| {
-                self.get(id).is_some() || self.serial(id).is_some() || self.local(id).is_some()
+                self.get(id).is_some()
+                    || self.serial(id).is_some()
+                    || self.local(id).is_some()
+                    || self.telnet(id).is_some()
             })?
         };
         let favorite = !local.is_subset(&self.document.library.favorites)
@@ -1327,6 +1361,9 @@ impl Store {
         candidate
             .local_profiles
             .retain(|entry| !ids.contains(&entry.id));
+        candidate
+            .telnet_profiles
+            .retain(|entry| !ids.contains(&entry.id));
         candidate.approvals.retain(|id, _| !ids.contains(id));
         candidate.protocol_history.retain(|id, _| !ids.contains(id));
         self.commit(candidate)
@@ -1443,7 +1480,10 @@ impl Store {
 
     pub(crate) fn delete_connections(&mut self, ids: &[u64]) -> io::Result<()> {
         let ids = require_ids(ids, |id| {
-            self.get(id).is_some() || self.serial(id).is_some() || self.local(id).is_some()
+            self.get(id).is_some()
+                || self.serial(id).is_some()
+                || self.local(id).is_some()
+                || self.telnet(id).is_some()
         })?;
         let mut candidate = self.document.clone();
         candidate
@@ -1454,6 +1494,9 @@ impl Store {
             .retain(|entry| !ids.contains(&entry.id));
         candidate
             .local_profiles
+            .retain(|entry| !ids.contains(&entry.id));
+        candidate
+            .telnet_profiles
             .retain(|entry| !ids.contains(&entry.id));
         candidate.approvals.retain(|id, _| !ids.contains(id));
         candidate.library.remove_connections(&ids);
@@ -1505,6 +1548,7 @@ impl Store {
             .iter()
             .map(|entry| entry.id)
             .chain(candidate.serial_profiles.iter().map(|entry| entry.id))
+            .chain(candidate.telnet_profiles.iter().map(|entry| entry.id))
             .chain(candidate.local_profiles.iter().map(|entry| entry.id))
             .collect();
         candidate.library.recent = recent.into_iter().filter(|id| ids.contains(id)).collect();

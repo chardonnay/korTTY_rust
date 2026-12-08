@@ -23,7 +23,7 @@ use zeroize::{Zeroize, Zeroizing};
 pub mod account_lookup;
 #[path = "connect.rs"]
 mod connect;
-pub use connect::{connect_transport, connect_transport_with_options};
+pub use connect::{connect_plain_tcp, connect_transport, connect_transport_with_options};
 
 #[path = "folder_usage.rs"]
 pub mod folder_usage;

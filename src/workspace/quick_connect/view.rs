@@ -260,7 +260,7 @@ impl Workspace {
             };
         let active = dialog.protocol.is_ssh();
         let mut body = column![dialog.saved_view()].spacing(10);
-        if dialog.protocol.ibm_models().is_none() {
+        if dialog.protocol.ibm_models().is_none() && dialog.protocol != Protocol::Telnet {
             body = body.push(
                 dialog
                     .ssh
@@ -294,6 +294,7 @@ impl Workspace {
                         TerminalProfile::ALL,
                         Some(match dialog.protocol {
                             Protocol::Serial => dialog.serial.profile(),
+                            Protocol::Telnet => dialog.telnet_emulation,
                             Protocol::Local => dialog.local_emulation,
                             _ => dialog.ssh.profile(),
                         }),
@@ -311,85 +312,90 @@ impl Workspace {
                     .on_open(Message::FocusWidget(dialog.emulation_picker.clone())),
                 ));
             }
-            body = body.push(
-                dialog
+            if dialog.protocol != Protocol::Telnet {
+                body = body.push(
+                    dialog
+                        .ssh
+                        .quick_authentication_view(LABEL_WIDTH, active)
+                        .map(Message::Ssh),
+                );
+                let credentials = dialog
                     .ssh
-                    .quick_authentication_view(LABEL_WIDTH, active)
-                    .map(Message::Ssh),
-            );
-            let credentials = dialog
-                .ssh
-                .target_endpoint()
-                .map_or_else(Vec::new, |endpoint| {
-                    let mut values = self.scoped_credential_choices(Kind::Password, &endpoint);
-                    values.extend(self.scoped_credential_choices(Kind::PasswordCommand, &endpoint));
-                    values
-                });
-            let selected = credentials
-                .iter()
-                .find(|choice| Some(choice.id.as_str()) == dialog.ssh.vault_password())
-                .cloned();
-            let credentials: Element<'a, Message> = if dialog.ssh.quick_password_enabled(active) {
-                pick_list(credentials, selected, |choice| {
-                    Message::Ssh(ssh_dialog::Message::Target(LoginMessage::VaultPassword(
-                        choice.id,
-                    )))
-                })
-                .placeholder("Select a vault credential")
-                .width(300)
-                .text_size(13)
-                .keyboard_navigation(dialog.credential_picker.clone())
-                .accessibility(
-                    NodeId(26 << 32),
+                    .target_endpoint()
+                    .map_or_else(Vec::new, |endpoint| {
+                        let mut values = self.scoped_credential_choices(Kind::Password, &endpoint);
+                        values.extend(
+                            self.scoped_credential_choices(Kind::PasswordCommand, &endpoint),
+                        );
+                        values
+                    });
+                let selected = credentials
+                    .iter()
+                    .find(|choice| Some(choice.id.as_str()) == dialog.ssh.vault_password())
+                    .cloned();
+                let credentials: Element<'a, Message> = if dialog.ssh.quick_password_enabled(active)
+                {
+                    pick_list(credentials, selected, |choice| {
+                        Message::Ssh(ssh_dialog::Message::Target(LoginMessage::VaultPassword(
+                            choice.id,
+                        )))
+                    })
+                    .placeholder("Select a vault credential")
+                    .width(300)
+                    .text_size(13)
+                    .keyboard_navigation(dialog.credential_picker.clone())
+                    .accessibility(
+                        NodeId(26 << 32),
+                        "Stored credentials",
+                        NodeId((26 << 32) + 1),
+                        NodeId((26 << 32) + 2),
+                    )
+                    .accessibility_key(|choice| choice.id.clone())
+                    .on_open(Message::FocusWidget(dialog.credential_picker.clone()))
+                    .into()
+                } else {
+                    let value = selected
+                        .map_or_else(|| "Select a vault credential".into(), |v| v.to_string());
+                    let mut node = accessibility::named(Role::ComboBox, "Stored credentials");
+                    node.set_disabled();
+                    node.set_value(&value);
+                    iced_runtime::accessibility::control(
+                        button(text(value).size(13))
+                            .width(300)
+                            .style(neutral_button)
+                            .into(),
+                        NodeId(26 << 32),
+                        node,
+                        None,
+                        |_| None,
+                    )
+                };
+                body = body.push(labeled(
                     "Stored credentials",
-                    NodeId((26 << 32) + 1),
-                    NodeId((26 << 32) + 2),
-                )
-                .accessibility_key(|choice| choice.id.clone())
-                .on_open(Message::FocusWidget(dialog.credential_picker.clone()))
-                .into()
-            } else {
-                let value =
-                    selected.map_or_else(|| "Select a vault credential".into(), |v| v.to_string());
-                let mut node = accessibility::named(Role::ComboBox, "Stored credentials");
-                node.set_disabled();
-                node.set_value(&value);
-                iced_runtime::accessibility::control(
-                    button(text(value).size(13))
-                        .width(300)
-                        .style(neutral_button)
-                        .into(),
-                    NodeId(26 << 32),
-                    node,
-                    None,
-                    |_| None,
-                )
-            };
-            body = body.push(labeled(
-                "Stored credentials",
-                row![
-                    credentials,
-                    action(
-                        Control::Vault,
-                        "Vault…",
-                        active.then_some(Message::Ssh(ssh_dialog::Message::OpenVault)),
-                        false
-                    )
-                ]
-                .spacing(7),
-            ));
-            body = body.push(
-                dialog
-                    .ssh
-                    .quick_key_view(
-                        LABEL_WIDTH,
-                        active,
-                        &self.ssh_key_choices,
-                        dialog.key_picker.clone(),
-                    )
-                    .map(Message::Ssh),
-            );
-            body = body.push(self.quick_local_view(dialog));
+                    row![
+                        credentials,
+                        action(
+                            Control::Vault,
+                            "Vault…",
+                            active.then_some(Message::Ssh(ssh_dialog::Message::OpenVault)),
+                            false
+                        )
+                    ]
+                    .spacing(7),
+                ));
+                body = body.push(
+                    dialog
+                        .ssh
+                        .quick_key_view(
+                            LABEL_WIDTH,
+                            active,
+                            &self.ssh_key_choices,
+                            dialog.key_picker.clone(),
+                        )
+                        .map(Message::Ssh),
+                );
+                body = body.push(self.quick_local_view(dialog));
+            }
             if dialog.protocol == Protocol::Serial {
                 body = body.push(
                     dialog
@@ -398,60 +404,91 @@ impl Workspace {
                         .map(Message::Serial),
                 );
             }
-            let native_private = matches!(dialog.protocol, Protocol::Local | Protocol::Serial)
-                && (dialog.selected_incognito()
+            if dialog.protocol == Protocol::Telnet {
+                body = body
+                    .push(labeled(
+                        "Host",
+                        text_input("Hostname or IP address", &dialog.telnet.host)
+                            .on_input(Message::TelnetHost)
+                            .on_submit(Message::Connect)
+                            .size(13),
+                    ))
+                    .push(labeled(
+                        "Port",
+                        text_input("23", &dialog.telnet.port)
+                            .on_input(Message::TelnetPort)
+                            .on_submit(Message::Connect)
+                            .size(13),
+                    ))
+                    .push(labeled(
+                        "",
+                        text("Telnet sends data in plaintext. Sign in at the terminal prompt.")
+                            .size(13),
+                    ));
+            }
+            if dialog.protocol != Protocol::Telnet {}
+            {
+                let native_private = matches!(
+                    dialog.protocol,
+                    Protocol::Local | Protocol::Serial | Protocol::Telnet
+                ) && (dialog.selected_incognito()
                     || dialog.split.is_some_and(|target| {
                         self.split_connection_privacy(dialog.owner, target, false) != Ok(false)
                     }));
-            let save_allowed = dialog.protocol != Protocol::Sftp
-                && !dialog.ssh.temporary_key_selected()
-                && !native_private;
-            body = body
-                .push(labeled(
-                    "",
-                    Control::Save.press(
-                        accessibility::checked(Role::CheckBox, "Save Connection", dialog.save),
-                        checkbox(dialog.save)
-                            .label("Save Connection")
-                            .text_size(13)
-                            .on_toggle_maybe(save_allowed.then_some(Message::SaveConnection))
-                            .into(),
-                        save_allowed.then_some(Message::SaveConnection(!dialog.save)),
-                        false,
-                    ),
-                ))
-                .push(labeled(
-                    "Name",
-                    accessibility::text_value(
-                        text_input("Connection name (optional)", &dialog.name)
-                            .size(13)
-                            .id(Control::Name.widget())
-                            .on_input_maybe(
-                                (save_allowed && dialog.save).then_some(Message::ConnectionName),
-                            )
-                            .into(),
-                        Control::Name.node(),
-                        "Connection name",
-                        Control::Name.widget(),
-                        &dialog.name,
-                        (save_allowed && dialog.save).then_some(Message::ConnectionName),
-                    ),
-                ));
-            let (header, expanded) = section(Section::ConnectionSettings, "Connection Timeout");
-            body = body.push(header);
-            if expanded {
-                body = body.push(
-                    dialog
-                        .ssh
-                        .quick_options_view(LABEL_WIDTH, active, &self.ssh_key_choices)
-                        .map(Message::Ssh),
-                );
-                if active {
-                    body = body.push(text("Host-key verification is required.").size(12));
-                }
+                let save_allowed = dialog.protocol != Protocol::Sftp
+                    && (dialog.protocol == Protocol::Telnet
+                        || !dialog.ssh.temporary_key_selected())
+                    && !native_private;
+                body = body
+                    .push(labeled(
+                        "",
+                        Control::Save.press(
+                            accessibility::checked(Role::CheckBox, "Save Connection", dialog.save),
+                            checkbox(dialog.save)
+                                .label("Save Connection")
+                                .text_size(13)
+                                .on_toggle_maybe(save_allowed.then_some(Message::SaveConnection))
+                                .into(),
+                            save_allowed.then_some(Message::SaveConnection(!dialog.save)),
+                            false,
+                        ),
+                    ))
+                    .push(labeled(
+                        "Name",
+                        accessibility::text_value(
+                            text_input("Connection name (optional)", &dialog.name)
+                                .size(13)
+                                .id(Control::Name.widget())
+                                .on_input_maybe(
+                                    (save_allowed && dialog.save)
+                                        .then_some(Message::ConnectionName),
+                                )
+                                .into(),
+                            Control::Name.node(),
+                            "Connection name",
+                            Control::Name.widget(),
+                            &dialog.name,
+                            (save_allowed && dialog.save).then_some(Message::ConnectionName),
+                        ),
+                    ));
             }
-            if active && let Some(notice) = dialog.ssh.validation_notice() {
-                body = body.push(text(notice).size(13));
+            if dialog.protocol != Protocol::Telnet {
+                let (header, expanded) = section(Section::ConnectionSettings, "Connection Timeout");
+                body = body.push(header);
+                if expanded {
+                    body = body.push(
+                        dialog
+                            .ssh
+                            .quick_options_view(LABEL_WIDTH, active, &self.ssh_key_choices)
+                            .map(Message::Ssh),
+                    );
+                    if active {
+                        body = body.push(text("Host-key verification is required.").size(12));
+                    }
+                }
+                if active && let Some(notice) = dialog.ssh.validation_notice() {
+                    body = body.push(text(notice).size(13));
+                }
             }
         } else if let Some(models) = dialog.protocol.ibm_models() {
             body = body.push(dialog.ibm_view(models));
@@ -544,6 +581,18 @@ impl Dialog {
                     profile.connection.settings.baud_rate
                 ),
                 profile.tag.as_str(),
+            )
+        } else if let Some(profile) = store.telnet(id) {
+            if store
+                .editor_settings(id)
+                .is_some_and(|settings| settings.incognito)
+            {
+                return None;
+            }
+            (
+                profile.terminal_label(),
+                format!("{} · Port {}", profile.host, profile.port),
+                "",
             )
         } else {
             let profile = store.local(id)?;
@@ -649,6 +698,18 @@ impl Dialog {
                     .map(serial_choice)
                     .chain(store.search(&self.query).map(SavedChoice::from))
                     .chain(serials.into_iter().map(serial_choice))
+                    .chain(
+                        store
+                            .telnet_profiles()
+                            .iter()
+                            .filter(|profile| {
+                                crate::connection_store::Search::new(&self.query).telnet(profile)
+                            })
+                            .map(|profile| SavedChoice {
+                                id: profile.id,
+                                label: profile.terminal_label(),
+                            }),
+                    )
                     .chain(store.search_local(&self.query).map(|profile| SavedChoice {
                         id: profile.id,
                         label: format!("{} (Local Shell)", profile.display_name()),

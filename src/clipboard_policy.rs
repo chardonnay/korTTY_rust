@@ -103,6 +103,7 @@ pub struct ClipboardPolicy {
     pub paste_events_allowed: bool,
     pub minimum_paste_warning: PasteWarningMode,
     pub serial_allowed: bool,
+    pub(crate) telnet_allowed: bool,
     pub file_transfer_allowed: bool,
     pub(crate) updates_allowed: bool,
     pub(crate) scheduler_sudo_allowed: bool,
@@ -163,6 +164,7 @@ impl Default for ClipboardPolicy {
             paste_events_allowed: true,
             minimum_paste_warning: PasteWarningMode::Off,
             serial_allowed: true,
+            telnet_allowed: true,
             file_transfer_allowed: true,
             updates_allowed: true,
             scheduler_sudo_allowed: true,
@@ -357,6 +359,7 @@ impl ClipboardPolicy {
             paste_events_allowed: false,
             minimum_paste_warning: PasteWarningMode::Always,
             serial_allowed: false,
+            telnet_allowed: false,
             file_transfer_allowed: false,
             updates_allowed: false,
             scheduler_sudo_allowed: false,
@@ -918,6 +921,7 @@ fn apply_features(policy: &mut ClipboardPolicy, features: &Table) -> io::Result<
             .ok_or_else(|| invalid(format!("rule.features.{key} must be text")))?;
         let allowed = match name.as_str() {
             "serial-connections" => &mut policy.serial_allowed,
+            "telnet-connections" => &mut policy.telnet_allowed,
             "file-transfer" => &mut policy.file_transfer_allowed,
             "scheduler-sudo" => &mut policy.scheduler_sudo_allowed,
             "sftp-sudo-edit" => &mut policy.sftp_sudo_edit_allowed,
@@ -1979,6 +1983,7 @@ clipboard-mode = " INTERNAL "
 paste-warning = "always"
 [rule.features]
 serial-connections = "deny"
+telnet-connections = "deny"
 file-transfer = "allow"
 [[rule]]
 [rule.terminal]
@@ -1992,6 +1997,7 @@ paste-warning = " OFF "
         assert!(!policy.paste_events_allowed);
         assert_eq!(policy.minimum_paste_warning, PasteWarningMode::Always);
         assert!(!policy.serial_allowed);
+        assert!(!policy.telnet_allowed);
         assert!(!policy.file_transfer_allowed);
         assert!(!policy.port_forwarding_allowed);
         assert!(!policy.recording_allowed);

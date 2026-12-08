@@ -3,7 +3,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{Format, ImportedProfile, Preview, invalid, serial_bookmark, ssh_profile};
+use super::{
+    Format, ImportedProfile, Preview, invalid, serial_bookmark, ssh_profile, telnet_bookmark,
+};
 
 pub(super) fn parse(content: &[u8]) -> io::Result<Preview> {
     let content =
@@ -42,7 +44,7 @@ pub(super) fn parse(content: &[u8]) -> io::Result<Preview> {
         match name {
             "SubRep" => group = value.trim(),
             "ImgNum" => {}
-            _ => match endpoint(value) {
+            _ => match endpoint(value.trim_start()) {
                 Endpoint::Ssh(host, port, username) => {
                     match ssh_profile(name.trim(), host, port, username, group, Vec::new()) {
                         Ok((connection, group)) => {
@@ -66,6 +68,12 @@ pub(super) fn parse(content: &[u8]) -> io::Result<Preview> {
                         Err(_) => preview.invalid += 1,
                     }
                 }
+                Endpoint::Telnet(host, port) => {
+                    match telnet_bookmark(name.trim(), host, port, group) {
+                        Ok(entry) => preview.push_telnet(entry)?,
+                        Err(_) => preview.invalid += 1,
+                    }
+                }
                 Endpoint::Unsupported => preview.unsupported += 1,
                 Endpoint::Invalid => preview.invalid += 1,
             },
@@ -80,6 +88,7 @@ pub(super) fn parse(content: &[u8]) -> io::Result<Preview> {
 enum Endpoint<'a> {
     Ssh(&'a str, &'a str, &'a str),
     Serial(&'a str, &'a str),
+    Telnet(&'a str, &'a str),
     Unsupported,
     Invalid,
 }
@@ -97,6 +106,13 @@ fn endpoint(value: &str) -> Endpoint<'_> {
             (Some(device), Some(rate)) => Endpoint::Serial(device, rate),
             _ => Endpoint::Invalid,
         };
+    }
+    if let Some(value) = value.strip_prefix("#98#1%") {
+        let mut fields = value.split('%');
+        return Endpoint::Telnet(
+            fields.next().unwrap_or("").trim(),
+            fields.next().unwrap_or("").trim(),
+        );
     }
     if let Some(value) = value.strip_prefix("#109#") {
         let mut fields = value.split('%');

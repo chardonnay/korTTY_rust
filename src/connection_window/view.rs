@@ -55,6 +55,7 @@ pub(crate) struct ViewChoices<'a> {
     pub(crate) logging_policy: crate::terminal_logging::ManagedFields,
     pub(crate) incognito_allowed: bool,
     pub(crate) serial_allowed: bool,
+    pub(crate) telnet_allowed: bool,
     pub(crate) terminal_effects: Option<&'a [Effect]>,
     pub(crate) default_paste_warning: PasteWarningMode,
     pub(crate) default_paste_line_delay_ms: u16,
@@ -609,6 +610,7 @@ impl ConnectionWindow {
     pub(crate) fn view(&self, choices: ViewChoices<'_>) -> Element<'_, Message> {
         let selected = self.connect_selection().is_some()
             || self.selected_serial().is_some()
+            || self.selected_telnet().is_some()
             || self.selected_local().is_some()
             || self.selected_shared().is_some();
         let status = [self.notice.as_deref(), self.teamwork_notice.as_deref()]
@@ -814,7 +816,9 @@ impl ConnectionWindow {
     fn toolbar(&self, serial_allowed: bool) -> Element<'_, Message> {
         let browsing = self.can_browse();
         let local = browsing && self.scope != Scope::Teamwork;
-        let direct_selected = self.selected_serial().is_some() || self.selected_local().is_some();
+        let direct_selected = self.selected_serial().is_some()
+            || self.selected_telnet().is_some()
+            || self.selected_local().is_some();
         let selected = self.selected().is_some() || direct_selected;
         let group = browsing && self.active_group().is_some();
         let delete_local = direct_selected || !self.selected_profile_ids().is_empty();
@@ -1228,6 +1232,7 @@ impl ConnectionWindow {
                     self.connection_row(connection, *indent)
                 }
                 VisualRow::Serial(profile, indent) => self.serial_row(profile, *indent),
+                VisualRow::Telnet(profile, indent) => self.telnet_row(profile, *indent),
                 VisualRow::Local(profile, indent) => self.local_row(profile, *indent),
                 VisualRow::Shared(entry, indent) => self.shared_row(entry, *indent),
                 VisualRow::Group {
@@ -1494,6 +1499,25 @@ impl ConnectionWindow {
                 .align_y(Alignment::Center),
             ]
             .spacing(10)
+            .into()
+        } else if let Some(profile) = self.single_telnet() {
+            let blocked = !self.server_access.allows(&profile.host, profile.port);
+            column![
+                text(profile.display_name()).size(22),
+                text("Telnet (plaintext)").size(13),
+                fact("Host", profile.host.clone()),
+                fact("Port", profile.port.to_string()),
+                blocked.then(|| text(server_policy_note(&profile.host, profile.port)).size(13)),
+                row![
+                    button("Connect").on_press_maybe(
+                        (choices.telnet_allowed && !blocked).then_some(Message::Connect(false))
+                    ),
+                    tool(Icon::Edit, "Edit", Some(Message::EditSelected)),
+                    favorite_tool(self.store.is_favorite(profile.id), true),
+                ]
+                .spacing(7),
+            ]
+            .spacing(9)
             .into()
         } else if let Some(profile) = self.single_local() {
             let folder = self
@@ -1771,6 +1795,41 @@ impl ConnectionWindow {
             .on_press_maybe(
                 self.can_browse()
                     .then_some(Message::SelectSerial(profile.id)),
+            )
+            .into();
+        self.tree_context_view(&key, base)
+    }
+
+    fn telnet_row(
+        &self,
+        profile: &crate::connection_store::TelnetProfile,
+        indent: usize,
+    ) -> Element<'_, Message> {
+        let key = RowKey::Telnet(profile.id);
+        let line = row![
+            space::horizontal().width((10 + indent * 20) as u32),
+            tile(Icon::Tab, 20, 29),
+            column![
+                text(profile.display_name())
+                    .size(15)
+                    .wrapping(text::Wrapping::None),
+                text("Telnet (plaintext)").size(13).style(text::secondary),
+            ]
+            .spacing(1),
+            self.store
+                .is_favorite(profile.id)
+                .then(|| Icon::Star.widget(16, true)),
+        ]
+        .spacing(9)
+        .align_y(Alignment::Center);
+        let base = button(line)
+            .width(Length::Fill)
+            .padding([5, 8])
+            .clip(true)
+            .style(selectable(self.selection.contains(&key)))
+            .on_press_maybe(
+                self.can_browse()
+                    .then_some(Message::SelectTelnet(profile.id)),
             )
             .into();
         self.tree_context_view(&key, base)
@@ -2493,6 +2552,7 @@ fn teamwork_auth_picker_displays_missing_references_without_offering_them() {
         logging_policy: Default::default(),
         incognito_allowed: true,
         serial_allowed: true,
+        telnet_allowed: true,
         terminal_effects: None,
         default_paste_warning: PasteWarningMode::default(),
         default_paste_line_delay_ms: 0,

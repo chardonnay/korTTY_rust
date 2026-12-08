@@ -64,6 +64,12 @@ pub(crate) struct SerialEntry<'a> {
     pub(crate) group: &'a str,
 }
 
+pub(crate) struct TelnetEntry<'a> {
+    pub(crate) profile: &'a crate::connection_store::TelnetProfile,
+    pub(crate) group: &'a str,
+    pub(crate) settings: Option<&'a crate::connection_store::protocol::EditorSettings>,
+}
+
 pub(crate) fn java_local_profile(profile: &LocalProfile) -> bool {
     profile.shell.is_default()
         && profile.command.as_ref().is_none_or(|command| {
@@ -117,7 +123,7 @@ fn encode_with_options(
     entries: &[Entry<'_>],
     options: Options,
 ) -> io::Result<Vec<u8>> {
-    encode_profiles(format, entries, &[], &[], options, None)
+    encode_profiles(format, entries, &[], &[], &[], options, None)
 }
 
 /// Serializes the requested profiles without consulting the vault or filesystem.
@@ -126,10 +132,11 @@ pub(crate) fn encode_profiles(
     entries: &[Entry<'_>],
     locals: &[LocalEntry<'_>],
     serials: &[SerialEntry<'_>],
+    telnet: &[TelnetEntry<'_>],
     options: Options,
     themes: Option<&Themes>,
 ) -> io::Result<Vec<u8>> {
-    if !(1..=512).contains(&(entries.len() + locals.len() + serials.len())) {
+    if !(1..=512).contains(&(entries.len() + locals.len() + serials.len() + telnet.len())) {
         return Err(invalid("Select between 1 and 512 connections to export."));
     }
     if !locals.is_empty() && format != Format::Kortty {
@@ -139,6 +146,14 @@ pub(crate) fn encode_profiles(
     }
     if !serials.is_empty() && format != Format::Kortty {
         return Err(invalid("Serial profiles require the kortty XML format."));
+    }
+    if !telnet.is_empty() && format == Format::Mtputty {
+        return Err(invalid(
+            "Telnet export requires kortty XML, PuTTY CM CSV or MobaXterm.",
+        ));
+    }
+    for entry in telnet {
+        entry.profile.validate()?;
     }
     for entry in entries {
         entry.connection.validate()?;
@@ -154,16 +169,17 @@ pub(crate) fn encode_profiles(
         .map(|entry| entry.group)
         .chain(locals.iter().map(|entry| entry.group))
         .chain(serials.iter().map(|entry| entry.group))
+        .chain(telnet.iter().map(|entry| entry.group))
     {
         if group.len() > MAX_GROUP_PATH_BYTES || unsafe_text(group) {
             return Err(invalid("An exported connection has an invalid folder."));
         }
     }
     let result = match format {
-        Format::Kortty => xml::kortty(entries, locals, serials, options, themes)?,
+        Format::Kortty => xml::kortty(entries, locals, serials, telnet, options, themes)?,
         Format::Mtputty => xml::mtputty(entries, options),
-        Format::Mobaxterm => mobaxterm(entries, options)?,
-        Format::PuttyCm => putty_cm(entries, options)?,
+        Format::Mobaxterm => mobaxterm(entries, telnet, options)?,
+        Format::PuttyCm => putty_cm(entries, telnet, options)?,
     };
     if result.len() > 1024 * 1024 {
         return Err(invalid(
@@ -185,7 +201,11 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn putty_cm(entries: &[Entry<'_>], options: Options) -> io::Result<String> {
+fn putty_cm(
+    entries: &[Entry<'_>],
+    telnet: &[TelnetEntry<'_>],
+    options: Options,
+) -> io::Result<String> {
     let mut output = String::from(
         "\u{feff}Name,Protocol,Host,Port,Username,Group,LocalTunnels,RemoteTunnels,DynamicTunnels,Comment\r\n",
     );
@@ -228,46 +248,82 @@ fn putty_cm(entries: &[Entry<'_>], options: Options) -> io::Result<String> {
             &dynamic,
             "Exported from kortty",
         ];
-        if fields
-            .iter()
-            .any(|field| field.trim_start().starts_with(['=', '+', '-', '@']))
-        {
-            return Err(invalid(
-                "A field starts with a spreadsheet formula marker. Export these connections as XML.",
-            ));
-        }
-        for (index, field) in fields.into_iter().enumerate() {
-            if index != 0 {
-                output.push(',');
-            }
-            if field.contains([',', '"']) {
-                output.push('"');
-                output.push_str(&field.replace('"', "\"\""));
-                output.push('"');
-            } else {
-                output.push_str(field);
-            }
-        }
-        output.push_str("\r\n");
+        csv_row(&mut output, fields)?;
+    }
+    for entry in telnet {
+        let profile = entry.profile;
+        csv_row(
+            &mut output,
+            [
+                &profile.display_name(),
+                "Telnet",
+                &profile.host,
+                &profile.port.to_string(),
+                "",
+                &entry.group.replace('/', "\\"),
+                "",
+                "",
+                "",
+                "Exported from kortty",
+            ],
+        )?;
     }
     Ok(output)
 }
 
-fn mobaxterm(entries: &[Entry<'_>], options: Options) -> io::Result<String> {
+fn csv_row(output: &mut String, fields: [&str; 10]) -> io::Result<()> {
+    if fields
+        .iter()
+        .any(|field| field.trim_start().starts_with(['=', '+', '-', '@']))
+    {
+        return Err(invalid(
+            "A field starts with a spreadsheet formula marker. Export these connections as XML.",
+        ));
+    }
+    for (index, field) in fields.into_iter().enumerate() {
+        if index != 0 {
+            output.push(',');
+        }
+        if field.contains([',', '"']) {
+            output.push('"');
+            output.push_str(&field.replace('"', "\"\""));
+            output.push('"');
+        } else {
+            output.push_str(field);
+        }
+    }
+    output.push_str("\r\n");
+    Ok(())
+}
+
+fn mobaxterm(
+    entries: &[Entry<'_>],
+    telnet: &[TelnetEntry<'_>],
+    options: Options,
+) -> io::Result<String> {
     use std::collections::HashSet;
 
     const SSH_SETTINGS: &str = "%-1%-1%-1%-1%0%0%%%-1%0%0%0%%1080%%0%0%1";
     const APPEARANCE: &str = "#MobaFont%10%0%0%-1%15%236,236,236%30,30,30%180,180,192%0%-1%0%%xterm%-1%-1%_Std_Colors_0_%80%24%0%1%-1%<none>%%0%1%-1%-1#0#";
 
-    let mut groups: Vec<(&str, Vec<&Connection>)> = Vec::new();
-    for Entry {
-        connection, group, ..
-    } in entries
+    enum Bookmark<'a> {
+        Ssh(&'a Connection),
+        Telnet(&'a crate::connection_store::TelnetProfile),
+    }
+    let mut groups: Vec<(&str, Vec<Bookmark<'_>>)> = Vec::new();
+    for (group, bookmark) in entries
+        .iter()
+        .map(|entry| (entry.group, Bookmark::Ssh(entry.connection)))
+        .chain(
+            telnet
+                .iter()
+                .map(|entry| (entry.group, Bookmark::Telnet(entry.profile))),
+        )
     {
-        if let Some((_, members)) = groups.iter_mut().find(|(folder, _)| folder == group) {
-            members.push(connection);
+        if let Some((_, members)) = groups.iter_mut().find(|(folder, _)| *folder == group) {
+            members.push(bookmark);
         } else {
-            groups.push((group, vec![connection]));
+            groups.push((group, vec![bookmark]));
         }
     }
     let mut output = String::new();
@@ -279,10 +335,15 @@ fn mobaxterm(entries: &[Entry<'_>], options: Options) -> io::Result<String> {
         }
         let _ = write!(output, "SubRep={group}\r\nImgNum=41\r\n");
         let mut names = HashSet::new();
-        for connection in connections {
-            let endpoint = &connection.login.endpoint;
-            let username = options.username(&endpoint.username);
-            let name = connection.name.trim().replace(['=', '%', '#'], "_");
+        for bookmark in connections {
+            let (name, username) = match &bookmark {
+                Bookmark::Ssh(connection) => (
+                    connection.name.clone(),
+                    options.username(&connection.login.endpoint.username),
+                ),
+                Bookmark::Telnet(profile) => (profile.display_name(), ""),
+            };
+            let name = name.trim().replace(['=', '%', '#'], "_");
             let key = name.to_lowercase();
             if name.starts_with([';', '['])
                 || matches!(key.as_str(), "subrep" | "imgnum")
@@ -293,6 +354,18 @@ fn mobaxterm(entries: &[Entry<'_>], options: Options) -> io::Result<String> {
                     "A connection name or username cannot be represented in MobaXterm sessions. Export these connections as XML.",
                 ));
             }
+            let connection = match bookmark {
+                Bookmark::Ssh(connection) => connection,
+                Bookmark::Telnet(profile) => {
+                    let _ = write!(
+                        output,
+                        "{name}=#98#1%{}%{}%%%2%%%%%0%0%%1080%{APPEARANCE}\r\n",
+                        profile.host, profile.port
+                    );
+                    continue;
+                }
+            };
+            let endpoint = &connection.login.endpoint;
             let _ = write!(
                 output,
                 "{name}=#109#0%{}%{}%{}{SSH_SETTINGS}{APPEARANCE}\r\n",

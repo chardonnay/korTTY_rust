@@ -208,6 +208,7 @@ fn custom_theme_export_keeps_the_library_id_and_field_inheritance() {
             &entries,
             &[],
             &[],
+            &[],
             Options::default(),
             Some(themes),
         )
@@ -361,8 +362,16 @@ fn local_shell_integration_xml_round_trip_retains_opt_in_and_native_presets() {
             group: "Shells",
         })
         .collect::<Vec<_>>();
-    let data =
-        encode_profiles(Format::Kortty, &[], &locals, &[], Options::default(), None).unwrap();
+    let data = encode_profiles(
+        Format::Kortty,
+        &[],
+        &locals,
+        &[],
+        &[],
+        Options::default(),
+        None,
+    )
+    .unwrap();
     let xml = str::from_utf8(&data).unwrap();
     assert_eq!(
         xml.matches("<shellIntegrationAutoInject>true</shellIntegrationAutoInject>")
@@ -449,6 +458,7 @@ fn local_shell_xml_round_trip_keeps_java_compatible_and_exact_rust_launches() {
         &entries,
         &locals,
         &[],
+        &[],
         Options::default(),
         None,
     )
@@ -478,6 +488,7 @@ fn local_shell_xml_round_trip_keeps_java_compatible_and_exact_rust_launches() {
             Format::Mtputty,
             &entries,
             &locals,
+            &[],
             &[],
             Options::default(),
             None
@@ -520,6 +531,7 @@ fn java_journal_input_xml_preserves_explicit_choices_and_defaults_omissions_to_o
             }],
             &[],
             &[],
+            &[],
             Options::default(),
             None,
         )
@@ -553,6 +565,7 @@ fn java_journal_input_xml_preserves_explicit_choices_and_defaults_omissions_to_o
                 group: "",
                 os_badge: None,
             }],
+            &[],
             &[],
             &[],
             Options::default(),
@@ -609,8 +622,16 @@ fn java_serial_xml_round_trips_device_line_settings_encoding_and_folder() {
         profile: &profile,
         group: "Hardware/Lab",
     }];
-    let xml =
-        encode_profiles(Format::Kortty, &[], &[], &serials, Options::default(), None).unwrap();
+    let xml = encode_profiles(
+        Format::Kortty,
+        &[],
+        &[],
+        &serials,
+        &[],
+        Options::default(),
+        None,
+    )
+    .unwrap();
     let text = str::from_utf8(&xml).unwrap();
     for expected in [
         "<protocol>SERIAL</protocol>",
@@ -631,6 +652,7 @@ fn java_serial_xml_round_trips_device_line_settings_encoding_and_folder() {
             &[],
             &[],
             &serials,
+            &[],
             Options::default(),
             None
         )
@@ -694,7 +716,7 @@ fn xml_export_rejects_documents_over_the_import_node_limit_before_writing() {
         })
         .collect();
     assert!(
-        xml::kortty(&entries, &[], &[], Options::default(), None)
+        xml::kortty(&entries, &[], &[], &[], Options::default(), None)
             .unwrap()
             .len()
             < 1024 * 1024
@@ -1325,4 +1347,80 @@ fn privacy_options_remove_usernames_jumps_and_forwards_from_each_wire_format() {
     let jump = entry.jump.as_ref().unwrap();
     assert!(jump.endpoint.username.is_empty());
     assert!(jump.endpoint.validate().is_err());
+}
+
+#[test]
+fn telnet_round_trips_supported_formats_without_ssh_credentials() {
+    use crate::connection_store::{protocol::EditorSettings, telnet::Draft};
+    use kortty_terminal::{TerminalProfile, TextEncoding};
+
+    let profile = Draft {
+        host: " [2001:DB8::10] ".into(),
+        port: "2323".into(),
+    }
+    .profile(0, "Lab console", TerminalProfile::Vt100)
+    .unwrap();
+    let mut settings = EditorSettings::default();
+    settings.terminal.encoding = Some(TextEncoding::Windows1252);
+    let entries = [TelnetEntry {
+        profile: &profile,
+        settings: Some(&settings),
+        group: "Lab/Network",
+    }];
+    for export in [Format::Kortty, Format::PuttyCm, Format::Mobaxterm] {
+        let bytes =
+            encode_profiles(export, &[], &[], &[], &entries, Options::default(), None).unwrap();
+        let directory = crate::snippets::tests::Profile::new();
+        let file = directory.0.join(format!("console.{}", export.extension()));
+        fs::write(&file, bytes).unwrap();
+        let preview = Preview::read(&file).unwrap();
+        assert_eq!(preview.unsupported, 0);
+        assert_eq!(preview.invalid, 0);
+        let path = directory.0.join("connections.json");
+        let mut store = Store::open(path.clone()).unwrap();
+        assert_eq!(preview.apply(&mut store).unwrap().imported, 1);
+        assert_eq!(preview.apply(&mut store).unwrap().already_saved, 1);
+
+        let store = Store::open(path).unwrap();
+        let saved = &store.telnet_profiles()[0];
+        assert_eq!(saved.name, profile.name);
+        assert_eq!(saved.host, profile.host);
+        assert_eq!(saved.port, 2323);
+        assert_eq!(store.group_of(saved.id), Some("Lab/Network"));
+        assert!(store.get(saved.id).is_none());
+        if export == Format::Kortty {
+            assert_eq!(saved.profile(), Some(TerminalProfile::Vt100));
+            assert_eq!(
+                store.editor_settings(saved.id).unwrap().terminal.encoding,
+                settings.terminal.encoding
+            );
+        }
+    }
+}
+
+#[test]
+fn telnet_bookmarks_default_to_port_23_without_prefilling_login() {
+    let directory = crate::snippets::tests::Profile::new();
+    for (extension, fixture) in [
+        (
+            "csv",
+            "Name,Protocol,Host,Port,Username,Group\nConsole,Telnet,console.example.test,,user,Lab\n",
+        ),
+        (
+            "mxtsessions",
+            "[Bookmarks]\nSubRep=Lab\nConsole= #98#1%console.example.test%%%%\n",
+        ),
+    ] {
+        let path = directory.0.join(format!("console.{extension}"));
+        fs::write(&path, fixture).unwrap();
+        let preview = Preview::read(&path).unwrap();
+        let path = directory.0.join(format!("connections-{extension}.json"));
+        let mut store = Store::open(path.clone()).unwrap();
+        assert_eq!(preview.apply(&mut store).unwrap().imported, 1);
+        let saved = &store.telnet_profiles()[0];
+        assert_eq!(saved.host, "console.example.test");
+        assert_eq!(saved.port, 23);
+        assert!(store.get(saved.id).is_none());
+        assert!(!fs::read_to_string(path).unwrap().contains("username"));
+    }
 }

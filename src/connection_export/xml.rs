@@ -12,12 +12,15 @@ use crate::terminal_effects::{Selection, Speed};
 use crate::terminal_logging::{self, DirectoryMode, Format as LogFormat};
 use crate::terminal_theme::{CursorStyle, Id, Themes};
 
-use super::{Entry, LocalEntry, Options, SerialEntry, java_emulation, java_local_profile};
+use super::{
+    Entry, LocalEntry, Options, SerialEntry, TelnetEntry, java_emulation, java_local_profile,
+};
 
 pub(super) fn kortty(
     entries: &[Entry<'_>],
     locals: &[LocalEntry<'_>],
     serials: &[SerialEntry<'_>],
+    telnet: &[TelnetEntry<'_>],
     options: Options,
     themes: Option<&Themes>,
 ) -> io::Result<String> {
@@ -198,6 +201,43 @@ pub(super) fn kortty(
     }
     for entry in serials {
         serial_profile(&mut xml, entry, themes);
+    }
+    for entry in telnet {
+        let profile = entry.profile;
+        xml.push_str("  <connection>\n");
+        field(&mut xml, "    ", "name", &profile.name);
+        field(&mut xml, "    ", "protocol", "TELNET");
+        field(&mut xml, "    ", "host", &profile.host);
+        field(&mut xml, "    ", "port", profile.port);
+        if !entry.group.is_empty() {
+            field(&mut xml, "    ", "group", entry.group);
+        }
+        if let Some(profile) = profile.profile() {
+            field(
+                &mut xml,
+                "    ",
+                "terminalEmulationType",
+                java_emulation(profile),
+            );
+        }
+        if let Some(settings) = entry.settings {
+            if let Some(encoding) = settings.terminal.encoding {
+                field(&mut xml, "    ", "encoding", encoding);
+            }
+            terminal_effect(&mut xml, settings.terminal_effect);
+            if !settings.tag.is_empty() {
+                field(&mut xml, "    ", "tag", &settings.tag);
+            }
+            terminal_settings(
+                &mut xml,
+                &settings.terminal,
+                settings.command_timestamps,
+                None,
+                themes,
+                false,
+            );
+        }
+        xml.push_str("  </connection>\n");
     }
     xml.push_str("</connections>\n");
     Ok(xml)

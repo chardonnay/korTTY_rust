@@ -185,6 +185,17 @@ pub(crate) fn capture(window: &ConnectionWindow, tunnels: bool) -> Topology {
                 );
                 continue;
             }
+            VisualRow::Telnet(profile, _) => {
+                add_saved(
+                    node(
+                        NodeKind::Saved(RowKey::Telnet(profile.id)),
+                        profile.display_name(),
+                        "Telnet (plaintext)".into(),
+                    ),
+                    GroupKey::Local(window.store.group_of(profile.id)),
+                );
+                continue;
+            }
             VisualRow::Local(profile, _) => {
                 add_saved(
                     node(

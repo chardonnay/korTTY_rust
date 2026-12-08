@@ -97,6 +97,7 @@ impl ConnectionWindow {
             VisualRow::Shared(entry, _) => Cow::Borrowed(entry.connection.name.as_str()),
             VisualRow::Local(entry, _) => Cow::Borrowed(entry.name.as_str()),
             VisualRow::Serial(entry, _) => Cow::Owned(entry.display_name()),
+            VisualRow::Telnet(entry, _) => Cow::Owned(entry.terminal_label()),
             VisualRow::Group {
                 path, collapsed, ..
             }

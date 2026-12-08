@@ -657,6 +657,7 @@ fn focus_first(pane: &mut PaneLayout) {
         PaneLayout::Terminal { focused, .. }
         | PaneLayout::Ssh { focused, .. }
         | PaneLayout::Serial { focused, .. }
+        | PaneLayout::Telnet { focused, .. }
         | PaneLayout::Ibm { focused, .. } => *focused = true,
         PaneLayout::LocalFile { .. } | PaneLayout::RemoteTool { .. } => {}
     }

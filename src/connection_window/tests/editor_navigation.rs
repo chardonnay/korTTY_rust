@@ -1546,6 +1546,7 @@ fn editor_quit_reviews_keep_all_protocol_drafts_and_reject_previous_decisions() 
             crate::connection_store::protocol::Profile::Ssh(profile) => &profile.name,
             crate::connection_store::protocol::Profile::Local(profile) => &profile.name,
             crate::connection_store::protocol::Profile::Serial(profile) => &profile.name,
+            crate::connection_store::protocol::Profile::Telnet(profile) => &profile.name,
         };
         assert_eq!(name, "Retained draft");
         ui.review(&mut window);
@@ -1682,6 +1683,7 @@ fn plain_enter_saves_each_valid_protocol_draft_without_a_footer_focus_step() {
             SavedProfile::Ssh(expected) => assert_eq!(store.get(id), Some(expected.as_ref())),
             SavedProfile::Local(expected) => assert_eq!(store.local(id), Some(expected.as_ref())),
             SavedProfile::Serial(expected) => assert_eq!(store.serial(id), Some(expected.as_ref())),
+            SavedProfile::Telnet(expected) => assert_eq!(store.telnet(id), Some(expected.as_ref())),
         }
     }
 }

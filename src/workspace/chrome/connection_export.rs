@@ -13,7 +13,8 @@ use iced::{Element, Length, Size, Task, window};
 use kortty_vault::Secret;
 
 use crate::connection_export::{
-    Entry, Format, LocalEntry, Options, SerialEntry, encode_profiles, java_local_profile,
+    Entry, Format, LocalEntry, Options, SerialEntry, TelnetEntry, encode_profiles,
+    java_local_profile,
     protection::{self, Protection},
 };
 use crate::connection_store::Store;
@@ -183,6 +184,11 @@ impl Dialog {
         !self.selection().is_empty()
             && (self.format == Format::Kortty
                 || (self.local_selection().0 == 0 && !self.serial_selected()))
+            && (self.format != Format::Mtputty
+                || !self
+                    .selection()
+                    .iter()
+                    .any(|id| self.store.telnet(*id).is_some()))
             && match self.encryption {
                 Encryption::None => true,
                 Encryption::Password => !self.password.is_empty() && self.password == self.confirm,
@@ -288,6 +294,12 @@ impl Dialog {
                 .or_default()
                 .push((id, label));
         }
+        for entry in self.store.telnet_profiles() {
+            groups
+                .entry(self.store.group_of(entry.id))
+                .or_default()
+                .push((entry.id, entry.terminal_label()));
+        }
         let mut tree = column![].spacing(5);
         for (folder, connections) in groups {
             let label = folder.unwrap_or("No folder");
@@ -338,6 +350,7 @@ impl Dialog {
                 self.store.connections().len()
                     + self.store.local_profiles().len()
                     + self.store.serial_profiles().len()
+                    + self.store.telnet_profiles().len()
             )),
             container(scrollable(tree).height(180))
                 .padding(8)
@@ -590,11 +603,22 @@ impl Dialog {
                         group: store.group_of(profile.id).unwrap_or_default(),
                     })
                     .collect::<Vec<_>>();
+                let telnet: Vec<_> = store
+                    .telnet_profiles()
+                    .iter()
+                    .filter(|entry| selected.contains(&entry.id))
+                    .map(|profile| TelnetEntry {
+                        profile,
+                        group: store.group_of(profile.id).unwrap_or_default(),
+                        settings: store.editor_settings(profile.id),
+                    })
+                    .collect();
                 let payload = encode_profiles(
                     format,
                     &entries,
                     &locals,
                     &serials,
+                    &telnet,
                     options,
                     themes.as_ref(),
                 )?;
@@ -714,7 +738,8 @@ impl Dialog {
                 if self.manager.is_none()
                     && (self.store.get(id).is_some()
                         || self.store.local(id).is_some()
-                        || self.store.serial(id).is_some()) =>
+                        || self.store.serial(id).is_some()
+                        || self.store.telnet(id).is_some()) =>
             {
                 if selected {
                     self.selected.insert(id);
@@ -731,22 +756,12 @@ impl Dialog {
                         .extend(self.store.local_profiles().iter().map(|entry| entry.id));
                     self.selected
                         .extend(self.store.serial_profiles().iter().map(|entry| entry.id));
+                    self.selected
+                        .extend(self.store.telnet_profiles().iter().map(|entry| entry.id));
                 }
             }
             Event::Folder(folder, selected) if self.manager.is_none() => {
-                let members = self
-                    .store
-                    .connections()
-                    .iter()
-                    .filter(|entry| self.store.group_of(entry.id) == Some(folder.as_str()))
-                    .map(|entry| entry.id)
-                    .chain(
-                        self.store
-                            .serial_profiles()
-                            .iter()
-                            .filter(|entry| self.store.group_of(entry.id) == Some(folder.as_str()))
-                            .map(|entry| entry.id),
-                    );
+                let members = self.store.direct_group_ids(&folder);
                 for id in members {
                     if selected {
                         self.selected.insert(id);
@@ -829,7 +844,8 @@ impl Workspace {
             Ok(store)
                 if store.connections().is_empty()
                     && store.local_profiles().is_empty()
-                    && store.serial_profiles().is_empty() =>
+                    && store.serial_profiles().is_empty()
+                    && store.telnet_profiles().is_empty() =>
             {
                 self.notice(owner, "No saved connections to export.".into());
                 Task::none()
@@ -841,6 +857,7 @@ impl Workspace {
                     .map(|entry| entry.id)
                     .chain(store.local_profiles().iter().map(|entry| entry.id))
                     .chain(store.serial_profiles().iter().map(|entry| entry.id))
+                    .chain(store.telnet_profiles().iter().map(|entry| entry.id))
                     .collect();
                 self.open_connection_export(owner, store, selected, None)
             }

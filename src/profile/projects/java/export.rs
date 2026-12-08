@@ -321,6 +321,9 @@ fn link<'a>(
     can_default: bool,
 ) -> Result<Link<'a>, &'static str> {
     match pane {
+        PaneLayout::Telnet { .. } => {
+            Err("a native Telnet pane cannot be linked in a Java project export")
+        }
         PaneLayout::Ibm { .. } => {
             Err("a native IBM pane has no equivalent Java project connection")
         }
@@ -700,6 +703,7 @@ fn presentation(pane: &PaneLayout) -> (u8, bool) {
     match pane {
         PaneLayout::Terminal { font, focused, .. }
         | PaneLayout::Serial { font, focused, .. }
+        | PaneLayout::Telnet { font, focused, .. }
         | PaneLayout::Ssh { font, focused, .. }
         | PaneLayout::Ibm { font, focused, .. } => (*font, *focused),
         PaneLayout::Split { .. } | PaneLayout::LocalFile { .. } | PaneLayout::RemoteTool { .. } => {

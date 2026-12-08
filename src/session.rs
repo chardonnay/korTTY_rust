@@ -37,6 +37,7 @@ mod paste;
 pub(crate) use journal::journal_output_observer;
 mod recording;
 mod serial;
+mod telnet;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 pub(crate) use serial::serial_test_pair;
 mod shell_activity;
@@ -446,6 +447,13 @@ enum StreamSource {
         logging: Option<Box<crate::terminal_logging::Prepared>>,
     },
     ClosedLocal(String),
+    ClosedTelnet,
+    Telnet {
+        host: String,
+        port: u16,
+        grid: GridSize,
+        logging: Option<Box<crate::terminal_logging::Prepared>>,
+    },
     Ssh(
         Option<crate::ssh_connection::Connected>,
         Option<Box<crate::terminal_logging::Prepared>>,
@@ -532,6 +540,7 @@ impl WriteReply {
 }
 
 enum StreamTransport {
+    Telnet(telnet::Transport),
     Pty(Box<Pty>),
     Ssh(crate::ssh_connection::Connected),
     Serial {
@@ -982,6 +991,54 @@ impl Session {
         )
     }
 
+    pub(crate) fn start_telnet(
+        host: String,
+        port: u16,
+        grid: GridSize,
+        profile: TerminalProfile,
+        appearance: Appearance,
+        logging: Option<Box<crate::terminal_logging::Prepared>>,
+        stream: StreamOptions,
+    ) -> io::Result<Self> {
+        let host = crate::ssh_dialog::normalize_host(&host)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        if port == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid Telnet port",
+            ));
+        }
+        Self::start_stream(
+            StreamSource::Telnet {
+                host,
+                port,
+                grid,
+                logging,
+            },
+            grid,
+            profile,
+            false,
+            appearance,
+            stream,
+        )
+    }
+
+    pub(crate) fn disconnected_telnet(
+        grid: GridSize,
+        profile: TerminalProfile,
+        appearance: Appearance,
+        stream: StreamOptions,
+    ) -> io::Result<Self> {
+        Self::start_stream(
+            StreamSource::ClosedTelnet,
+            grid,
+            profile,
+            false,
+            appearance,
+            stream,
+        )
+    }
+
     fn start_stream(
         source: StreamSource,
         grid: GridSize,
@@ -1032,7 +1089,8 @@ impl Session {
         });
         terminal.set_strict_escape_filter(strict);
         let (serial, status) = match &source {
-            StreamSource::Pty { .. } => (None, Status::Starting),
+            StreamSource::Pty { .. } | StreamSource::Telnet { .. } => (None, Status::Starting),
+            StreamSource::ClosedTelnet => (None, Status::Disconnected),
             StreamSource::ClosedLocal(error) => (None, Status::Error(error.clone())),
             StreamSource::Ssh(connected, _) => (
                 None,
@@ -2201,6 +2259,7 @@ impl StreamTransport {
     fn open(
         source: StreamSource,
         profile: TerminalProfile,
+        cancelled: impl Fn() -> bool,
     ) -> io::Result<(Self, StreamReader, StreamWriter)> {
         match source {
             StreamSource::Pty {
@@ -2233,6 +2292,18 @@ impl StreamTransport {
             }
             StreamSource::Ssh(None, _) => Err(io::Error::other("SSH session is disconnected")),
             StreamSource::ClosedLocal(error) => Err(io::Error::other(error)),
+            StreamSource::ClosedTelnet => Err(io::Error::other("Telnet session is disconnected")),
+            StreamSource::Telnet {
+                host, port, grid, ..
+            } => {
+                let socket = kortty::ssh_runtime::connect_plain_tcp(&host, port, cancelled)?;
+                let (transport, reader, writer) = telnet::Transport::open(
+                    socket,
+                    profile.term_name(),
+                    [grid.columns, grid.rows],
+                )?;
+                Ok((Self::Telnet(transport), Box::new(reader), Box::new(writer)))
+            }
             StreamSource::Serial {
                 connection,
                 connect: true,
@@ -2264,7 +2335,7 @@ impl StreamTransport {
         match self {
             Self::Pty(pty) => Ok(pty.try_wait()?.and_then(|exit| exit.code())),
             Self::Ssh(ssh) => Ok(ssh.exit_code().and_then(|code| i32::try_from(code).ok())),
-            Self::Serial { .. } => Ok(None),
+            Self::Serial { .. } | Self::Telnet(_) => Ok(None),
         }
     }
 
@@ -2273,6 +2344,7 @@ impl StreamTransport {
             Self::Pty(pty) => pty.shutdown(),
             Self::Ssh(ssh) => ssh.close(),
             Self::Serial { port, .. } => port.close(),
+            Self::Telnet(transport) => transport.close(),
         }
     }
 
@@ -2292,6 +2364,7 @@ impl StreamTransport {
                 }
             }
             Self::Serial { .. } => {}
+            Self::Telnet(transport) => transport.resize([grid.columns, grid.rows])?,
         }
         resize_terminal(terminal, grid);
         Ok(())
@@ -2327,9 +2400,9 @@ fn run_session(
         serial_released: None,
     };
     let disconnected = match &source {
-        StreamSource::Ssh(None, _) | StreamSource::Serial { connect: false, .. } => {
-            Some(Status::Disconnected)
-        }
+        StreamSource::Ssh(None, _)
+        | StreamSource::Serial { connect: false, .. }
+        | StreamSource::ClosedTelnet => Some(Status::Disconnected),
         StreamSource::ClosedLocal(error) => Some(Status::Error(error.clone())),
         _ => None,
     };
@@ -2349,7 +2422,9 @@ fn run_session(
         return Ok(());
     }
     let logging = match &mut source {
-        StreamSource::Pty { logging, .. } | StreamSource::Serial { logging, .. } => {
+        StreamSource::Pty { logging, .. }
+        | StreamSource::Serial { logging, .. }
+        | StreamSource::Telnet { logging, .. } => {
             state.journal.secrets = logging
                 .as_ref()
                 .map(|capture| capture.secrets())
@@ -2366,7 +2441,8 @@ fn run_session(
         }
         _ => None,
     };
-    let (mut transport, reader, writer) = StreamTransport::open(source, terminal.profile())?;
+    let (mut transport, reader, writer) =
+        StreamTransport::open(source, terminal.profile(), || events.is_closed())?;
     if events.is_closed() {
         return transport.close();
     }
@@ -2382,7 +2458,7 @@ fn run_session(
         }
     }
     let serial = match &transport {
-        StreamTransport::Pty(_) | StreamTransport::Ssh(_) => None,
+        StreamTransport::Pty(_) | StreamTransport::Ssh(_) | StreamTransport::Telnet(_) => None,
         StreamTransport::Serial { port, connection } => {
             Some((Arc::clone(port), Arc::clone(connection)))
         }
@@ -2431,7 +2507,7 @@ fn run_session(
                 pty.sandbox_backend()
             }
             StreamTransport::Ssh(ssh) => ssh.sandbox_backend(),
-            StreamTransport::Serial { .. } => None,
+            StreamTransport::Serial { .. } | StreamTransport::Telnet(_) => None,
         };
         *shared
             .sandbox_backend

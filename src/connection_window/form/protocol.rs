@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::connection_store::protocol::{EditorSettings, Kind, Profile};
 use crate::connection_store::{
-    AiAssignments, LocalProfile, SerialProfile, Store, TerminalAppearance,
+    AiAssignments, LocalProfile, SerialProfile, Store, TelnetProfile, TerminalAppearance, telnet,
 };
 use crate::serial_dialog::{self, SerialDialog};
 
@@ -15,6 +15,7 @@ pub(super) struct State {
     pub(super) kind: Kind,
     pub(super) local: super::super::local::Draft,
     pub(super) serial: SerialDialog,
+    pub(super) telnet: telnet::Draft,
     visited: BTreeSet<Kind>,
     pub(super) dirty: BTreeSet<Kind>,
     originals: Vec<Profile>,
@@ -31,6 +32,7 @@ impl State {
                 Default::default(),
                 TerminalProfile::Xterm,
             ),
+            telnet: telnet::Draft::new(),
             visited: BTreeSet::from([Kind::Ssh]),
             dirty: BTreeSet::new(),
             originals: vec![],
@@ -131,6 +133,7 @@ impl Draft {
         });
         match profile {
             Profile::Ssh(value) => common = EditorSettings::from_connection(value),
+            Profile::Telnet(_) => {}
             Profile::Local(value) => {
                 common.terminal = value.terminal.clone();
                 common.terminal_effect = value.terminal_effect;
@@ -160,6 +163,7 @@ impl Draft {
             Profile::Ssh(value) => (&value.name, value.profile()),
             Profile::Local(value) => (&value.name, value.profile()),
             Profile::Serial(value) => (&value.name, value.profile()),
+            Profile::Telnet(value) => (&value.name, value.profile()),
         };
         draft.name = if duplicate {
             format!("{name} (copy)")
@@ -180,6 +184,9 @@ impl Draft {
                         .serial
                         .load(value.connection.clone(), draft.profile);
                     draft.protocols.serial_pinned = !duplicate && value.pinned;
+                }
+                Profile::Telnet(value) => {
+                    draft.protocols.telnet = telnet::Draft::from_profile(value);
                 }
                 _ => {}
             }
@@ -411,6 +418,9 @@ impl Draft {
                 Kind::Serial => self
                     .serial_profile(&settings)
                     .map(|value| Profile::Serial(Box::new(value))),
+                Kind::Telnet => self
+                    .telnet_profile()
+                    .map(|value| Profile::Telnet(Box::new(value))),
             };
             match result {
                 Ok(value) => profiles.push(value),
@@ -432,6 +442,13 @@ impl Draft {
             retained: profiles,
             settings,
         })
+    }
+
+    fn telnet_profile(&self) -> Result<TelnetProfile, String> {
+        self.protocols
+            .telnet
+            .profile(self.id, &self.name, self.profile)
+            .map_err(|error| error.to_string())
     }
 
     fn local_profile(&self, settings: &EditorSettings) -> Result<LocalProfile, String> {
