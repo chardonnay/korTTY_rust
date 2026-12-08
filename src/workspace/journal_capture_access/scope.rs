@@ -134,7 +134,7 @@ impl Shared {
         self.redaction.as_ref()?.as_ref().ok().cloned()
     }
 
-    fn from_single(slot: pane_grid::Pane, binding: Binding, secrets: RedactionSecrets) -> Self {
+    fn from_single(slot: pane_grid::Pane, mut binding: Binding, secrets: RedactionSecrets) -> Self {
         let target = ProbeTarget {
             session: binding.id,
             generation: binding.generation,
@@ -148,6 +148,7 @@ impl Shared {
             .members
             .get_mut(&slot)
             .expect("original journal pane");
+        binding.note_authority = Arc::new(());
         member.binding = Some(binding);
         member.attempted = true;
         member.seed = false;
