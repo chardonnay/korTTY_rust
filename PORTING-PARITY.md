@@ -50,14 +50,22 @@ its reply. The app and peer ran in a private scratch directory.
 
 ## December 8 ARM64 workspace verification
 
-On Apple Silicon, the native workspace run at `67fa422` passed 5,687
+On Apple Silicon, the native workspace run at `615d696` passed 5,687
 tests across the recorded Cargo suites, with 263 opt-in tests ignored
 and 37 accessibility cases filtered. The workspace documentation suite
-passed its single doctest. Strict workspace Clippy passed after the
-follow-up lint fixes at `615d696`.
-[Apple Silicon workspace results](target/verification/porting-v2270-final-macos.log) ·
-[Documentation results](target/verification/porting-v2270-final-macos-doc-tests.log) ·
+passed its single doctest. Strict workspace Clippy passed on the same
+revision.
+[Apple Silicon workspace and documentation results](target/verification/porting-v2270-frozen-macos.log) ·
 [Strict Clippy](target/verification/porting-v2270-clippy-macos-retry.log)
+
+The Apple Silicon test executable at `615d696` also passed the
+password and keyboard-interactive reconnect cases against a private
+peer. The peer recorded two password attempts and three
+keyboard-interactive challenges, with accepted responses only after
+the first and third challenges. The saved and Teamwork reconnect
+test preserved the pane and isolation through the separate SSH worker.
+That check used the optimized `67fa422` worker build.
+[Live reconnect and worker receipt](target/verification/porting-v2270-frozen-macos-ssh.log)
 
 ## December 8 Apple Silicon comparison at 5,120 × 2,160
 
