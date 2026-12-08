@@ -16,6 +16,327 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 Java v2.27.0 development candidate
+
+The development candidate is Rust `747aef18ffc8` against Java v2.27.0
+(`40deebb67306`). It adds tab group brackets and a shared Window preference,
+keeps crash checkpoints separate from normal-exit output retention,
+coalesces native macOS quit replies, and handles cancellation before a
+queued SFTP transfer starts. It also brings the SSH elapsed display,
+inactivity label, Unix PowerShell discovery, Logfile export focus, and
+Anthropic model pagination closer to the tagged reference. Release signing
+is deferred for this verification cycle.
+
+### Apple Silicon
+
+The native workspace suite passed 5,670 tests with no failures and 263
+ignored. The application suite covers migration of the existing Rust
+recovery preference, output placement, managed denial, clean-exit
+retention, Quick Connect protocol switching, and model pagination. Workspace
+formatting and strict Clippy for all targets passed.
+[Native test log](target/verification/porting-macos-candidate-tests.log) ·
+[Formatting and Clippy](target/verification/porting-macos-candidate-clippy.log)
+
+The local ARM64 ZIP passed archive integrity and AppKit bundle validation
+with its ad-hoc signatures. Its SHA-256 is
+`19c4499bbbdc261fc5c7ddd03f784d0a576cc64e89b53d249caf39ff193be1d0`.
+The packaged SSH worker passed eight opt-in checks for the pinned shell,
+SFTP, sandbox helper integrity, jump server, forwarding, and reconnect.
+[Package log](target/verification/porting-macos-package.log) ·
+[SSH checks](target/verification/porting-macos-package-ssh.log)
+
+On the 5,120 × 2,160 macOS desktop, the archived binary displayed the
+animated login in a 1,080 × 560 client area. A wrong password held the
+startup gate. The correct retry opened the local shell. A checkpoint held
+encrypted output and clean exit with retention off removed the ciphertext.
+Escape cancelled a fresh locked startup. Two local splits returned distinct
+markers and were restored after clean exit with fresh shell processes.
+The early automated Cmd+Q immediately after that restart did not close the
+application. A subsequent native AppKit quit completed from an active window.
+With retention enabled, a clean exit kept three distinct encrypted markers
+in nested layout order. Automatic restart displayed the previous output and
+the next checkpoint excluded that output.
+[Vault and exit checks](target/verification/porting-macos-package-vault-retry.log) ·
+[Split and restart checks](target/verification/porting-macos-package-desktop.log) ·
+[Retention check](target/verification/porting-macos-package-retention.log)
+
+A forced stop with normal-exit retention off preserved the encrypted
+checkpoint for three nested panes. After unlocking at startup, the app
+offered an explicit restore. The three new shells each displayed their
+own previous marker in the recovered-output view. Those markers were
+absent from the live terminal text returned by the Control API.
+[Forced-stop record](target/verification/porting-macos-package-forced-recovery.log) ·
+[Restore offer](target/verification/rust-arm64-macos-forced-crash-offer.png) ·
+[Restored panes](target/verification/rust-arm64-macos-forced-crash-restore.png)
+
+The native File menu opened a visible Close All Tabs confirmation attached
+to its main window. Repeated Cmd+Q and AppKit Quit requests left the
+confirmation and both terminal panes open. Escape preserved both panes.
+Confirming the operation then closed only the intended window's terminal.
+[Close All Tabs record](target/verification/porting-macos-close-dialog-visual.log) ·
+[Confirmation capture](target/verification/rust-arm64-macos-close-all.png)
+
+Two windows restored grouped and ungrouped local tabs. The tab strip showed
+both labeled brackets, tab dividers, the active underline and connected
+status dots. The Dashboard showed both group branches and a close action
+for the selected session. The tab menu switch removed grouping from both
+windows and the Dashboard and saved the preference. The Dashboard close
+action then removed only the selected tab and left five shells connected.
+[Group checks](target/verification/porting-macos-package-tab-groups.log) ·
+[Dashboard with groups](target/verification/rust-arm64-macos-tab-groups-dashboard.png) ·
+[Dashboard with grouping off](target/verification/rust-arm64-macos-tab-groups-dashboard-off.png)
+
+The current Java ARM64 DMG's Developer ID signature passed strict
+verification. Its packaged first-run password setup opened with a disposable
+profile. With a separately prepared disposable vault, the Java 2.27.0
+login painted three different animation frames on the same host as Rust.
+Both client areas were 1,080 × 560, with a 360-pixel card about 56 pixels
+from the left. The Java window used a proportional heading and a centered
+native title. Rust used a monospaced heading and a left-aligned native
+title. The focused Java field was blank, and Rust showed the Password
+placeholder. This comparison sampled three frames about a second apart.
+[Java signature](target/verification/porting-java-macos-dmg-current.log) ·
+[Java first-run capture](target/verification/java-v2270-macos-first-run.png) ·
+[Java existing-vault frame](target/verification/java-v2270-macos-existing-vault/login-0.png) ·
+[Java later frame](target/verification/java-v2270-macos-existing-vault/login-2.png) ·
+[Rust existing-vault frame](target/verification/rust-arm64-macos-startup-login.png)
+
+The local DMG reused the app from the verified ZIP. The mounted image and
+the bundle copied to a private installation directory passed strict
+signature, native executable, and CLI startup checks. The copied app
+executable matched the ZIP byte for byte. The DMG SHA-256 is
+`674df80195322e164005c4da88940d192ca2eeaf1456ab26b84ebad41ffe6efc`.
+The image was detached and the private copy was removed.
+[DMG checks](target/verification/porting-macos-package-dmg.log)
+
+The temporary test profiles and extracted bundles were removed. The
+development and release build directories were cleaned. The checkout
+retained the verified ZIP and DMG with their checksums, with 128 MiB in
+`target/` after the Apple Silicon checks.
+
+### Windows ARM64
+
+Native `aarch64-pc-windows-msvc` Rust compiled all workspace targets. The
+functional workspace suite passed 5,518 tests with no failures and 117
+ignored. The native release build produced the portable ZIP with bundled
+ConPTY. The ZIP SHA-256 is
+`39279b8d69d74773012c78657a0818179a72e096eff006b620a7670ace569ac6`.
+The packaged app ran in desktop session 1 under a limited token. Two
+local splits returned distinct output through the bundled console host.
+Closing the main window and restarting the app reopened both splits
+with fresh shell processes.
+[Native build and tests](target/verification/porting-windows-candidate-tests.log) ·
+[ZIP build](target/verification/porting-windows-package.log) ·
+[Interactive package check](target/verification/porting-windows-package-desktop.log)
+
+The installed desktop scale was 125 percent. The native ZIP created a
+disposable Vault using the first-run form, then opened the 1,080 × 560
+logical-pixel animated login for the existing Vault. A wrong password
+displayed an inline error and kept the workspace closed. The retry opened
+the local shell. A live checkpoint contained encrypted output, clean exit
+without retention cleared it, and Escape cancelled the locked launch.
+[Interactive Vault record](target/verification/porting-windows-package-vault-restore.log) ·
+[Login frame](target/verification/rust-arm64-windows-startup-login-a.png) ·
+[Wrong-password capture](target/verification/rust-arm64-windows-startup-wrong-password.png)
+
+Two opt-in native tests exercised the same packaged SSH worker against
+disposable OpenSSH peers over the private guest network. The forwarded
+transport-loss case covered saved, Quick Connect and Teamwork sessions.
+The sign-in case covered Vault, locked Vault, manually entered key
+passphrases, and removal of the Teamwork connection during reconnect.
+[Live SSH record](target/verification/porting-windows-package-ssh-native.log)
+
+WiX 6.0.2 with a private native ARM64 .NET SDK built the unsigned installer
+from the same release binaries. The `Arm64;1033` installer passed
+administrative extraction. Its extracted application, CLI, ConPTY DLL
+and OpenConsole executable were hashed, and the extracted CLI started.
+The MSI SHA-256 is
+`9ec7b538514a5102966830930399fe8c25cafb2431a8ecba241aa5a1a04c6544`.
+The machine-wide installation, upgrade and removal checks remain open.
+[MSI check](target/verification/porting-windows-package-msi.log)
+
+The tagged Java Windows assets passed their published digests. Both the
+x64 ZIP executable and the MSI report `NotSigned`. In an interactive
+Windows ARM64 session, the emulated JVM initialized and enabled software
+rendering. The launcher spawned a second `korTTY.exe`, which owned the
+first-run password form. A separate disposable vault opened the existing-vault
+login on the same standard desktop. The 1,348 × 698 captured client region
+initially painted white, then displayed the translucent card and full-bleed
+logo. The four subsequent frames were byte-identical over about 2.5 seconds,
+so this run verifies placement and leaves Java animation parity open.
+[Java ZIP](target/verification/porting-java-windows-current.log) ·
+[Java MSI](target/verification/porting-java-windows-msi.log) ·
+[Java desktop](target/verification/porting-java-windows-desktop-painted-inner.log) ·
+[Java first-run capture](target/verification/java-v2270-windows-first-run.png) ·
+[Java existing-vault capture](target/verification/java-v2270-windows-existing-vault/java-login-1.png) ·
+[Existing-vault run](target/verification/porting-java-windows-existing-vault-direct.log)
+
+### Fedora ARM64
+
+Native `aarch64-unknown-linux-gnu` Rust compiled the application tests on
+the designated Fedora host. After the temporary filesystem filled, the
+retry used a disk-backed run directory. GNU `ld` then reported truncated
+`R_AARCH64_CALL26` relocations. The same Rust objects linked successfully
+with the signature-verified Fedora LLD 22.1.8 packages. The native
+application suite passed 4,888 tests with no failures and 283 ignored.
+[Relink record](target/verification/porting-fedora-linker-fixture.log) ·
+[Native application tests](target/verification/porting-fedora-candidate-relinked-tests.log)
+
+The upstream Java Fedora ARM64 archive matched its published SHA-256 and
+the signature verified against the release's published public key. The
+private X11 desktop opened the tagged Java login with a disposable existing
+vault. JavaFX reported that it could not create the media player, so the
+dialog showed its fallback image. The wrong password was rejected and the
+correct retry was accepted. An independent key trust check and a native
+Wayland Java comparison remain open.
+[Java package check](target/verification/porting-java-fedora-current.log) ·
+[Java X11 login](target/verification/java-v2270-fedora-x11/login-0.png) ·
+[Java X11 login receipt](target/verification/porting-fedora-java-v2270-x11.log)
+
+The native Fedora package for `b0cb0233489b` built with Fedora LLD in 53
+minutes. The portable TAR.GZ SHA-256 is
+`f9440306d5ef2f7a3f6a0b9da3ee1a70a7d5ad95234a6109bc2eb66a1a7add70`.
+Its executable and CLI are ARM64 ELF binaries. On the active GNOME
+desktop, two split terminals returned distinct exact local PTY markers on
+both native Wayland and Xwayland. In a private Xvfb display with Openbox,
+two X11 terminals returned distinct markers. A clean window close followed
+by restart restored both splits with fresh shell processes. The X11 package
+also created a fresh vault. Its existing-vault login animated, rejected a
+wrong password, accepted the retry and supported Escape at the next locked
+launch. The native Wayland package drew the locked password window and
+attached 53 compositor buffers. Three opt-in SSH tests passed for live
+transport loss and reconnect in saved, Quick Connect and Teamwork sessions.
+[Native package build](target/verification/porting-fedora-package.log) ·
+[Wayland and Xwayland PTYs](target/verification/porting-fedora-package-wayland-retry.log) ·
+[X11 PTYs and restart](target/verification/porting-fedora-package-x11-clean-restart.log) ·
+[X11 and Wayland vault checks](target/verification/porting-fedora-package-vault-retry.log) ·
+[Rust X11 login](target/verification/fedora-x11-login-frame-a.png) ·
+[Live SSH verification](target/verification/porting-fedora-b0cb023-package-ssh.log)
+
+The first complete test invocation on `b0cb0233489b` stopped after two
+Journal failures in the app harness. Both cases passed when rerun separately
+from the same ARM64 test executable, and the complete Journal capture suite
+passed 15 tests with one ignored case in a serial run. The two failures
+occurred during a run with simultaneous desktop verification. The retry
+limits the harness to four test threads.
+[Initial workspace invocation](target/verification/porting-fedora-quick-connect-fix-tests.log) ·
+[Journal retries](target/verification/porting-fedora-b0cb023-journal-retry.log)
+
+The unsigned RPM SHA-256 is
+`75333489d678f4051c8bf09b075bbdfa4b3ca9bc8e72ace738d284f372eaf075`.
+The private Fedora RPM tools used their ELF generator to produce glibc
+requirements. Both extracted binaries matched the portable package byte for
+byte, and the extracted CLI started. Fedora denied the private RPM database
+transaction lock, so installation, upgrade and removal remain open.
+[RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log)
+
+### Quick Connect correction
+
+The Apple Silicon package exposed disabled Serial inputs while SSH was
+selected. Rust `b0cb0233489b` omits those controls unless Serial is selected
+and retains the Serial draft across protocol changes. The regression
+builds the form at 720 × 420 and checks the actual input layout when
+switching among SSH, Local Shell and Serial.
+[Packaged SSH form before the correction](target/verification/rust-arm64-macos-quick-connect-before.png) ·
+[Form implementation](src/workspace/quick_connect/view.rs) ·
+[Regression](src/workspace/quick_connect/navigation.rs)
+
+Apple Silicon passed 38 Quick Connect tests on `b0cb0233489b`, with two
+opt-in cases ignored in that run. The updated package hid Serial fields on
+both SSH and Local Shell. Selecting Serial by keyboard brought back the
+draft device. Connect remained unavailable for the invalid device.
+[Native regression run](target/verification/porting-macos-quick-connect-fix-tests.log) ·
+[SSH form](target/verification/rust-arm64-macos-quick-connect-ssh.png) ·
+[Local Shell form](target/verification/rust-arm64-macos-quick-connect-local.png) ·
+[Serial draft](target/verification/rust-arm64-macos-quick-connect-serial.png)
+
+Windows ARM64 passed 34 Quick Connect tests on the same revision, with one
+opt-in case ignored in that run. The packaged app opened Quick Connect with
+its native shortcut. Keyboard navigation selected Serial and Local Shell.
+The form showed Serial inputs in the Serial capture and omitted them in
+the SSH and Local Shell captures.
+[Native Windows regression run](target/verification/porting-windows-quick-connect-fix-tests.log) ·
+[SSH form](target/verification/rust-arm64-windows-quick-connect-ssh.png) ·
+[Serial form](target/verification/rust-arm64-windows-quick-connect-serial.png) ·
+[Local Shell form](target/verification/rust-arm64-windows-quick-connect-local.png)
+
+The updated native Windows ARM64 workspace passed 5,519 tests with no
+failures, 117 ignored opt-in cases and 37 functional exclusions in the
+application harness. The run used Rust 1.100.1 with the
+`aarch64-pc-windows-msvc` host triple. Workspace formatting, strict Clippy
+for all targets and the workspace documentation test passed.
+[Native workspace tests](target/verification/porting-windows-b0cb023-workspace-tests.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-windows-b0cb023-checks.log)
+
+The rebuilt Windows ZIP SHA-256 is
+`b26554999c73d35aa3ae6bbe0843873ece8ce4277c42813b664ddaa0bb956e81`.
+The rebuilt unsigned MSI SHA-256 is
+`69ff1bfed1a68f368f39aa63e692fdc77f9bed55e31db453c4087260882da591`.
+Both archives passed native and local checksum checks. The ZIP passed the
+bundled ConPTY split and clean restart check and both opt-in SSH reconnect
+tests. The `Arm64;1033` MSI passed administrative extraction and matched
+the ZIP's application, CLI, ConPTY DLL and OpenConsole host byte for byte.
+[Native ConPTY package check](target/verification/porting-windows-quick-connect-fix-desktop.log) ·
+[Live SSH verification](target/verification/porting-windows-b0cb023-package-ssh.log) ·
+[MSI check](target/verification/porting-windows-b0cb023-msi.log) ·
+[Retained archive verification](target/verification/porting-windows-b0cb023-archive-transfer.log)
+
+The rebuilt Apple Silicon ZIP SHA-256 is
+`51c766d4d923cb887bfe70a0b9253384fc0e5d0453df22ba808660107f47d913`.
+The rebuilt DMG SHA-256 is
+`fbe66a2268f2495df1b13d44d7a6bbbb6c6a3097f58ce4252c92b32c321a3763`.
+The ZIP passed strict bundle verification, and the mounted DMG passed the
+private installation copy, signature and CLI checks.
+[Rebuilt Apple Silicon packages](target/verification/porting-macos-quick-connect-fix-package.log) ·
+[Rebuilt DMG checks](target/verification/porting-macos-b0cb023-dmg.log)
+
+The updated native Apple Silicon workspace passed 5,671 tests with no
+failures and 263 ignored. The rebuilt ZIP passed eight opt-in SSH worker
+and reconnect checks. Workspace formatting, strict Clippy for all targets,
+and the workspace documentation test passed. The checkout retained the
+latest ZIP and DMG with verified checksums after both build profiles were
+cleaned. The local `target/` directory was 238 MiB, including the Windows
+archives and local receipts present at that point.
+[Native workspace tests](target/verification/porting-macos-b0cb023-workspace-tests.log) ·
+[Live SSH verification](target/verification/porting-macos-b0cb023-package-ssh.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-macos-b0cb023-checks.log)
+
+### Journal bar follow-up
+
+The separate Journal revision `871e9647d826` implements the finished
+Journal bar's Hide action on the tab that owns the capture. A new capture
+shows the bar again. The native Apple Silicon Journal suite passed 16 tests
+with no failures and one ignored case. The new regression exercised a
+local-shell capture, stale run and window events, keyboard dismissal,
+hiding the finished bar and opening the bar again for the next capture.
+[Native Apple Silicon Journal tests](target/verification/journal-bar-macos-tests.log)
+
+### SFTP cancellation follow-up
+
+On the frozen Fedora development source, the native OpenSSH file-transfer
+tests published and downloaded 180,000 verified bytes, cancelled a stalled
+SFTP subsystem, and removed only eligible partial files. A separate folder
+round-trip passed the recursive upload, download and collision checks.
+Its in-progress download cancellation produced a generic local I/O error.
+Follow-up revision `d6751b7` gives the interrupted folder writer an explicit
+cancellation message and adds a portable regression for the writer.
+[Native OpenSSH checks on the development candidate](target/verification/porting-fedora-b0cb023-live-sftp.log)
+
+### Cryptography release prerequisite
+
+At `b0cb0233489b`, the tracked `Cargo.lock` matches the December 7 lockfile
+with SHA-256 `1ce7777e8d6b2fe7765c2919281b5061ee5f5e5c34a752f6467feedef29652b7`.
+It still resolves `crypto-bigint` 0.5.5 through `cx448` and
+`elliptic-curve` 0.13 in OpenPGP and through the enabled Sunset ECDSA
+adapters. The 0.7.11 copy on the newer RSA path satisfies the advisory's
+upgrade recommendation. The published rPGP 0.22.0 manifest still uses the
+affected curve dependencies, and the upstream migration remains open.
+Qualifying a replacement curve backend and obtaining the independent SSH
+review remain prerequisites for release.
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
+[rPGP 0.22.0 manifest](https://raw.githubusercontent.com/rpgp/rpgp/v0.22.0/Cargo.toml) ·
+[Upstream migration](https://github.com/rpgp/rpgp/pull/573)
+
 ## November 23 full native workspace tests
 
 All three native ARM64 hosts passed workspace formatting and strict Clippy
