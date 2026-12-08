@@ -22,10 +22,11 @@ pub(crate) struct Position {
 }
 
 pub(in crate::session_journal) struct Row<'a> {
-    part: u32,
+    pub(in crate::session_journal) part: u32,
     line: u64,
     bytes: &'a [u8],
     pub(in crate::session_journal) record: CaptureRecord,
+    pub(in crate::session_journal) file: Option<String>,
 }
 
 impl Row<'_> {
@@ -147,12 +148,13 @@ fn scan(
             continue;
         }
         match envelope.line(&bytes, part, id, CaptureText::Persisted)? {
-            PartLine::Record(record, _) => {
+            PartLine::Record(record, file) => {
                 if !visitor(Row {
                     part: part.number,
                     line,
                     bytes: &bytes,
                     record,
+                    file,
                 }) {
                     return Ok(false);
                 }

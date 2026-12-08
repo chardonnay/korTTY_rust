@@ -33,6 +33,7 @@ mod content_search;
 pub(super) mod dialog_geometry;
 mod entry_edit_access;
 pub(in crate::workspace) mod entry_editor;
+mod merge;
 use entry_edit_access::deletion as entry_delete;
 pub(super) use entry_edit_access::deletion::Dialogs as EntryDeleteDialogs;
 pub(super) mod export_dialog;
@@ -66,6 +67,7 @@ const COMPACT_HEIGHT: f32 = 360.0;
 pub enum Message {
     Metadata(metadata::Message),
     Actions(actions::Message),
+    Merge(merge::Message),
     Summary(summaries::Event),
     Question(questions::Message),
     ContentSearch(content_search::Message),
@@ -149,6 +151,7 @@ struct Manager {
     description_target: Option<(PathBuf, String)>,
     description_status: Option<String>,
     action_report: Option<Arc<actions::Report>>,
+    merge: Option<merge::State>,
     live_aliases: Option<Vec<metadata::LiveAlias>>,
 }
 
@@ -854,6 +857,7 @@ impl Workspace {
                 description_target: None,
                 description_status: None,
                 action_report: None,
+                merge: None,
                 live_aliases: None,
             })),
             Size::new(940.0, 620.0),
@@ -1030,6 +1034,7 @@ impl Workspace {
         match message {
             Message::Metadata(message) => return self.update_journal_metadata(id, message),
             Message::Actions(message) => return self.update_journal_actions(id, message),
+            Message::Merge(message) => return self.update_journal_merge(id, message),
             Message::Summary(event) => return self.update_journal_summary_review(id, event),
             Message::Question(event) => return self.update_journal_question(id, event),
             Message::Export(message) => return self.update_journal_export(id, message),
@@ -1314,6 +1319,7 @@ impl Manager {
         self.error = None;
         self.live_aliases = None;
         if !preserve_description {
+            self.merge = None;
             self.sync_description();
         }
     }
@@ -1483,6 +1489,9 @@ impl Manager {
         (delete_available, delete_managed): (bool, bool),
         summary_statuses: &[Option<summaries::RowStatus>],
     ) -> Element<'_, Message> {
+        if let Some(merge) = &self.merge {
+            return merge.view();
+        }
         let count = self.results().count();
         let rows: Element<'_, Message> = if let Some(catalog) = &self.catalog {
             self.tree
@@ -1563,6 +1572,10 @@ impl Manager {
         let footer = row![
             button("Open").on_press_maybe(self.selected().map(|_| Message::OpenSelected)),
             rename,
+            button("Merge…").on_press_maybe(
+                self.can_merge()
+                    .then_some(Message::Merge(merge::Message::Open))
+            ),
             export_menu(
                 self.catalog
                     .as_ref()

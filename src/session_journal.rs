@@ -28,6 +28,7 @@ pub(crate) mod keywords;
 mod language;
 mod links;
 pub(crate) mod markers;
+pub(crate) mod merge;
 mod metadata;
 pub(crate) mod note_translation;
 pub(crate) mod question;
