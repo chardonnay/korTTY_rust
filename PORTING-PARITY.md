@@ -169,6 +169,32 @@ ConPTY payloads with the portable ZIP. Publisher signing is deferred.
 [Fedora DNF dependency resolution, installation and removal](target/verification/porting-v2270-telnet-control/fedora-rpm-dnf.log) ·
 [Windows ZIP and MSI extraction](target/verification/porting-v2270-telnet-control/windows-release-build.log)
 
+### Complete native workspace checks for `560a552`
+
+Each designated ARM64 host used the repository's native test launcher,
+private test profile and accessibility exclusions for the frozen
+`560a552f04633c8f091455fb989d9dc431c0c913` source. All three passed
+workspace formatting and strict all-target Clippy. The corrected run
+supersedes an aborted direct Cargo run that used incomplete exclusions.
+The runners removed their test profiles, development files and source copies.
+
+| Host | Workspace passed | Documentation passed | Opt-in ignored | Accessibility exclusions | Live SSH passed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apple Silicon | 5,688 | 1 | 263 | 37 | 2 |
+| Fedora ARM64 | 5,710 | 1 | 328 | 37 | 2 |
+| Windows ARM64 | 5,536 | 1 | 117 | 37 | 2 |
+
+The two live SSH tests reused the native test binary on each host. The
+disposable peer recorded two password attempts and three interactive
+challenges. Only the first and third challenges received responses.
+The reconnect replaced the transport in the original pane. Neither live
+test required access to an existing account or profile.
+[Native workspace test and lint counts](target/verification/porting-v2270-telnet-control/workspace-exact-summary.json) ·
+[Apple Silicon workspace](target/verification/porting-v2270-telnet-control/macos-workspace-exact.log) ·
+[Fedora ARM64 workspace](target/verification/porting-v2270-telnet-control/fedora-workspace-exact.log) ·
+[Windows ARM64 workspace](target/verification/porting-v2270-telnet-control/windows-workspace-exact.log) ·
+[Live reconnect sequence on the same source](target/verification/porting-v2270-telnet-control/reconnect-exact-summary.json)
+
 ## December 8 Apple Silicon native quit and Close All Tabs
 
 Launch Services opened the `560a552` archive executable from a temporary

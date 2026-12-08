@@ -273,6 +273,13 @@ revisions recorded in that section.
 
 ### Current native workspace and SSH checks
 
+The December 8 `560a552` release package revision passed the complete
+native workspace and documentation suites and strict all-target Clippy
+on Apple Silicon, Fedora ARM64 and Windows ARM64. Each host repeated
+both live SSH reconnect cases with its native test binary. Release
+signing and the independent SSH review remain release gates.
+[Exact revision and native checks](PORTING-PARITY.md#complete-native-workspace-checks-for-560a552)
+
 PR #49's head `f1dbe3436cd9` and merge commit `51a648cd6a84` have the
 same tree. The three local hosts verified its 3,017 source inputs before
 and after the suites. Formatting and strict Clippy with all workspace
