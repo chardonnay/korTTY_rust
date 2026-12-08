@@ -1854,12 +1854,6 @@ impl Workspace {
         let mut actions = row![toggle, screenshot, add_note, text(status).size(13)]
             .spacing(6)
             .align_y(Alignment::Center);
-        if entry.scope_editable() && self.journal_scope_enabled(owner) {
-            actions = actions.push(
-                button("Choose panes…")
-                    .on_press(Desktop::JournalCapture(Message::ChooseScope(owner, id))),
-            );
-        }
         if self.journal_allowed() && matches!(entry.phase, Phase::Finished(Some(_))) {
             actions = actions.push(
                 button("Open journal")
