@@ -69,9 +69,8 @@ test stopped its processes and removed the private directories.
 
 The verified Windows ARM64 ZIP at `615d696` opened Quick Connect on
 the designated desktop. Intermittent black captures during protocol
-selection prevented completing the visual Telnet workflow. The five
-native application tests above remain the Windows Telnet result. On a
-repeat, a temporary display power request and window-specific capture
+selection prevented completing the initial visual Telnet workflow.
+During that attempt, a temporary display power request and window-specific capture
 did not recover the Quick Connect contents. A separate input pass
 reached the owned window but the fixture peer received no verified
 login.
@@ -84,10 +83,20 @@ A native ARM64 Windows Graphics Capture helper targeted the owned
 Quick Connect window directly. It timed out waiting for a distinct
 painted frame. The same helper also failed to save a stable frame in
 its independent multicolor WinForms reference run. That result leaves
-the Windows visual acceptance open without identifying the application
-renderer as the cause.
+the earlier capture attempt inconclusive.
 [Window-specific capture](target/verification/porting-v2270-telnet-desktop/windows-dwm-package.log) ·
 [Reference capture and cleanup](target/verification/porting-v2270-telnet-desktop/windows-dwm-baseline.log)
+
+A later native Windows ARM64 run with the same checksum-verified ZIP
+captured the protocol menu, Telnet form and terminal using PrintWindow.
+The form showed default port 23 and the plaintext warning. The short-lived
+loopback peer received the synthetic username and the terminal rendered
+its reply. The test stopped the owned candidate and peer, unregistered
+its desktop task and removed its private scratch directory.
+[Windows Telnet form](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-form.png) ·
+[Windows terminal reply](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-reply.png) ·
+[Windows peer receipt](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck-peer.log) ·
+[Windows desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/windows-telnet-recheck.log)
 
 ## December 8 ARM64 workspace verification
 
