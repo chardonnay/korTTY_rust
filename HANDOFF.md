@@ -59,7 +59,9 @@ and user changes.
 
 Pinned functional references:
 
-- Java application 2.26.0 at commit `1ebbe724ee84`.
+- Java application v2.27.0 at commit `40deebb67306c3efcf6eb7981d6b0588e1a1a4d3`.
+  The [release changes in the porting plan](PORTING-PLAN.md#java-v2270-release-changes)
+  include the updates since the v2.26.0 verification baseline.
 - SithTermFX v1.2.7 at commit `8b02de38b7c6`.
 
 Original machine paths, for identification only:

@@ -1,6 +1,6 @@
 # kortty
 
-Native Rust port of the Java application. This development stage includes local terminal sessions, native windows, and initial editor and diagram tools. The references for further porting are Java 2.26.0 (`1ebbe724ee84`) and SithTermFX 1.2.7 (`8b02de38b7c6`).
+Native Rust port of the Java application. This development stage includes local terminal sessions, native windows, and initial editor and diagram tools. The references for further porting are Java v2.27.0 (`40deebb67306`) and SithTermFX v1.2.7 (`8b02de38b7c6`). [Java release changes in the porting plan](PORTING-PLAN.md#java-v2270-release-changes)
 
 ## Getting started
 
@@ -2790,6 +2790,6 @@ SFTP transfers up to 32 KiB per request and waits for the response before the ne
 
 The SSH tunnel dialog manages listeners for a running session. Up to thirteen forwarding streams can run simultaneously per SSH pane across local, remote, and dynamic tunnels. The transport reserves channels for the shell, an attached SFTP session and an agent command. Each SSH connection supports four remote listener registrations. Terminal recording works per pane and per tab. The Video Manager imports Java JSONL recordings and supports optional WebM and MKV encoding.
 
-Full Java v2.26.0 and SithTermFX parity is still in progress. Open work includes AI profiles and Java data migration, native acceptance of large PDF sources and indexes, Finder drag-out verification, additional Scheduler rsync/SFTP/sudo variants, and package signing and acceptance across targets. The [current porting plan](PORTING-PLAN.md#current-result-and-actionable-backlog) tracks the remaining cases.
+Full Java v2.27.0 and SithTermFX parity is still in progress. Open work includes tab presentation and terminal output recovery, AI profiles and Java data migration, native acceptance of large PDF sources and indexes, Finder drag-out verification, additional Scheduler rsync/SFTP/sudo variants, and package signing and acceptance across targets. The [current porting plan](PORTING-PLAN.md#current-result-and-actionable-backlog) tracks the remaining cases.
 
 Independent external SSH review and resolution of the recorded dependency advisories remain release gates. Native Windows x64/macOS Intel sandbox acceptance, the full desktop/provider matrix and comparative performance are also open. Earlier Apple Silicon signing, notarization, Gatekeeper and sandbox results apply to the recorded package. The current source requires a new fixed-snapshot build and verification.
