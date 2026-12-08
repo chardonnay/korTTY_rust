@@ -2405,6 +2405,8 @@ For a separate profile, supplement `--config-dir` with its absolute path for eac
 
 Within a local kortty shell, `kortty-cli pane get --current` resolves its own pane via the actual parent chain of the CLI process. `pane.shell_pid` must match the shell. In an independent shell, the same call reports that no local kortty pane was found. `cargo test --locked -p kortty-control --test current` checks the CLI call with a real PTY.
 
+Telnet panes and tabs report `TELNET` as their protocol, including when a restored pane is disconnected. Telnet tabs report their host, and `pane list --local-shell-only` excludes Telnet panes.
+
 Use `kortty-cli tab create --connection 'Saved name'` to open a saved SSH or serial connection or a visible Teamwork connection. `--window` targets a specific window. `--isolation` accepts `none`, `process`, or `sandbox` within the managed minimum and the transport's capabilities. `--incognito` makes the new tab private. If the connection is ready, the response contains the tab immediately, even while it connects. If sign-in needs desktop input, the response is `pending: true` with `tab: null`. Complete or cancel the sign-in in the chosen window. With `--pretty`, ambiguous matches return candidate IDs. A Teamwork candidate ID distinguishes its source from another source with the same XML ID.
 
 Control subscription clients can receive events while a request is pending.
