@@ -156,13 +156,17 @@ run installed native Rust in a private Fedora ARM64 container and reused
 the verified portable binaries. The packaged application and CLI match
 the corresponding archive members byte for byte. Installation, CLI launch
 and removal passed in a private RPM database with dependency checks
-disabled. The independently stored profile marker survived. The runner
+disabled. A second check installed the same RPM with DNF in a clean
+native Fedora ARM64 container, resolved its dependencies, verified the
+installed files with `rpm -V`, ran the CLI and removed the package. The
+independent profile marker survived both transactions. The runners
 removed the temporary build and container storage. Windows verified the MSI
 by administrative extraction and matched its application, CLI, worker and
 ConPTY payloads with the portable ZIP. Publisher signing is deferred.
 [Apple Silicon build](target/verification/porting-v2270-telnet-control/macos-release-build.log) ·
 [Fedora build and portable archive](target/verification/porting-v2270-telnet-control/fedora-release-build.log) ·
 [Fedora RPM build, installation, removal and cleanup](target/verification/porting-v2270-telnet-control/fedora-rpm-from-verified.log) ·
+[Fedora DNF dependency resolution, installation and removal](target/verification/porting-v2270-telnet-control/fedora-rpm-dnf.log) ·
 [Windows ZIP and MSI extraction](target/verification/porting-v2270-telnet-control/windows-release-build.log)
 
 ## December 8 Apple Silicon native quit and Close All Tabs
