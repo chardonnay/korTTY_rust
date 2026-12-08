@@ -24,7 +24,9 @@ fn fixture(root: &Path, id: &str, minute: u8, closed: bool, log: bool) -> PathBu
           <entry><id>same-picture</id><kind>SCREENSHOT</kind><createdAt>{when}</createdAt>
             <markerId>shared</markerId><screenshotFile>screenshots/shot.png</screenshotFile>
             <logPart>1</logPart><logStartSeq>2</logStartSeq><logEndSeq>2</logEndSeq>
-            <annotations><annotation><id>shape</id></annotation></annotations>
+            <annotations><annotation><kind>PEN</kind><color>#166bd0</color>
+              <points><v>0</v><v>0</v><v>1</v><v>1</v></points>
+            </annotation></annotations>
             <userNote>Note in {id}</userNote>
           </entry>
           <entry><id>same-chat</id><kind>AGENT</kind><createdAt>{when}</createdAt>
@@ -94,7 +96,12 @@ fn journal_merge_reopens_interleaved_timeline_and_remaps_references_in_the_expor
     }
     let xml = fs::read_to_string(output.join(DOCUMENT)).unwrap();
     assert_eq!(xml.matches("<frozen>true</frozen>").count(), 2);
-    assert_eq!(xml.matches("<annotations>").count(), 2);
+    let document = super::super::parse_document(&xml).unwrap();
+    for row in &screenshots {
+        let entry = super::super::entry_edit::find_entry(&document, &row.id).unwrap();
+        let annotations = super::super::annotation::read(entry).unwrap();
+        assert_eq!(annotations[0].points, [[0.0, 0.0], [1.0, 1.0]]);
+    }
     assert_eq!(fs::read(one.join(DOCUMENT)).unwrap(), original_xml);
     assert!(two.join(DOCUMENT).is_file());
     let overview = journal
