@@ -782,11 +782,37 @@ mod tests {
 
     fn local(workspace: &mut Workspace, capture_input: bool) -> SessionId {
         let grid = GridSize::default();
-        let session = Session::start(grid, kortty_terminal::TerminalProfile::Xterm).unwrap();
+        let session = if cfg!(windows) {
+            let options = kortty_pty::LaunchOptions {
+                shell: kortty_pty::LocalShell::CommandPrompt,
+                ..kortty_pty::LaunchOptions::default()
+            };
+            Session::start_local(
+                grid,
+                kortty_terminal::TerminalProfile::Xterm,
+                options,
+                true,
+                None,
+            )
+        } else {
+            Session::start(grid, kortty_terminal::TerminalProfile::Xterm)
+        }
+        .unwrap();
         let id = workspace.store_session(session, grid, 14);
         let pane = workspace.sessions.get_mut(&id).unwrap();
         pane.journal_config.capture_input = capture_input;
         wait(|| pane.session.journal_available());
+        if cfg!(windows) {
+            // ConPTY can accept input before the command interpreter is ready to read it.
+            wait(|| {
+                let frame = pane.session.frame();
+                let columns = usize::from(frame.screen.columns).max(1);
+                frame.screen.cells.chunks(columns).any(|line| {
+                    let text: String = line.iter().map(|cell| cell.text.as_str()).collect();
+                    text.trim_end().ends_with('>')
+                })
+            });
+        }
         pane.frame = pane.session.frame();
         id
     }
@@ -819,6 +845,7 @@ mod tests {
         }
     }
 
+    #[track_caller]
     fn echo(workspace: &Workspace, id: SessionId, value: &str) {
         let session = &workspace.sessions[&id].session;
         session
