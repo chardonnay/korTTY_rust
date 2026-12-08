@@ -108,9 +108,11 @@ workspace module. The filters share the new Telnet regression.
 [Apple Silicon Telnet cases](target/verification/porting-v2270-telnet-control/macos-focused.log) ·
 [Apple Silicon Control API cases](target/verification/porting-v2270-telnet-control/macos-control-regressions.log)
 
-Fedora ARM64 passed the same six focused Telnet cases from a private
-source copy of `560a552` and removed the development artifacts.
-[Fedora ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/fedora.log)
+Fedora ARM64 and Windows ARM64 passed the same six focused Telnet cases
+from private source copies of `560a552` and removed their development
+artifacts.
+[Fedora ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/fedora.log) ·
+[Windows ARM64 Telnet cases and cleanup](target/verification/porting-v2270-telnet-control/windows.log)
 
 The new Apple Silicon standalone archive was checksum-verified and its
 three executables matched the native release build. Opening a loopback
@@ -425,6 +427,27 @@ attempt timed out.
 [Windows standalone byte comparison](target/verification/porting-v2270-package-sftp/windows-standalone-byte-comparison.log) ·
 [Windows standalone desktop and cleanup log](target/verification/porting-v2270-package-sftp/windows-standalone-desktop.log) ·
 [Windows standalone OpenSSH record](target/verification/porting-v2270-package-sftp/windows-standalone-peer.log)
+
+## December 8 Apple Silicon packaged SFTP cancellation
+
+The `560a552` Apple Silicon archive used a temporary pinned OpenSSH
+route. The first launch had to correct the permissions on the fixture's
+trust directory. A controlled repeat closed the attached SFTP window
+2.24 seconds after the server entered its subsystem pause. The original
+SSH terminal still responded, and a new SFTP window listed the fixture
+without another login.
+
+The fixture then paused an FSTAT response after a 3,612-byte upload had
+written its stage. Cancelling that row produced Cancelled. The final
+destination never appeared and the partial stage was removed under the
+default retention policy. The unrelated upload from the same batch
+completed with all 28 bytes. The original remote file matched its bytes
+and the same terminal answered after both cancellations. The runner
+removed the temporary profile, OpenSSH keys, file copies and processes.
+[Paused subsystem](target/verification/porting-v2270-package-sftp/macos-sftp-opening-paused.png) ·
+[Paused upload metadata](target/verification/porting-v2270-package-sftp/macos-sftp-metadata-paused.png) ·
+[Cancelled upload and completed second row](target/verification/porting-v2270-package-sftp/macos-sftp-metadata-cancelled.png) ·
+[Byte and terminal verification](target/verification/porting-v2270-package-sftp/macos-sftp-opening-cancel-receipt.log)
 
 ## December 8 fixed ARM64 workspace reopening
 
