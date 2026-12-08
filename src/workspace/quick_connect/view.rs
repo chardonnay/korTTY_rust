@@ -390,12 +390,14 @@ impl Workspace {
                     .map(Message::Ssh),
             );
             body = body.push(self.quick_local_view(dialog));
-            body = body.push(
-                dialog
-                    .serial
-                    .protocol_fields_at(dialog.protocol == Protocol::Serial, LABEL_WIDTH as u16)
-                    .map(Message::Serial),
-            );
+            if dialog.protocol == Protocol::Serial {
+                body = body.push(
+                    dialog
+                        .serial
+                        .protocol_fields_at(true, LABEL_WIDTH as u16)
+                        .map(Message::Serial),
+                );
+            }
             let native_private = matches!(dialog.protocol, Protocol::Local | Protocol::Serial)
                 && (dialog.selected_incognito()
                     || dialog.split.is_some_and(|target| {
