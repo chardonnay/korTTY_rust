@@ -2217,7 +2217,7 @@ impl Viewer {
         let compact = viewport.height < COMPACT_HEIGHT * content.scale.max(1.0);
         let mut rows = column![].spacing(self.navigation.row_spacing());
         let date_width = content.size(155.0).min((viewport.width * 0.30).max(88.0));
-        let marker_width = content.size(105.0).min((viewport.width * 0.24).max(62.0));
+        let marker_width = content.size(128.0).min((viewport.width * 0.24).max(62.0));
         let filtered = self.timeline_filter();
         let total = self.timeline_len(document);
         let page = self.displayed_timeline_page();
@@ -2251,17 +2251,22 @@ impl Viewer {
             let trigger = button(
                 row![
                     row_field(date, Length::Fixed(date_width), 0, hits, active, content),
-                    row![
-                        entry.marker_color.map(|[r, g, b]| {
-                            container(space().width(8).height(8)).style(move |_| {
-                                container::Style::default().background(Color::from_rgb8(r, g, b))
-                            })
-                        }),
-                        row_field(marker, Length::Fill, 1, hits, active, content),
-                    ]
+                    container(
+                        row![
+                            entry.marker_color.map(|[r, g, b]| {
+                                container(space().width(8).height(8)).style(move |_| {
+                                    container::Style::default()
+                                        .background(Color::from_rgb8(r, g, b))
+                                })
+                            }),
+                            row_field(marker, Length::Fill, 1, hits, active, content),
+                        ]
+                        .width(Length::Fill)
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                    )
                     .width(marker_width)
-                    .spacing(4)
-                    .align_y(Alignment::Center),
+                    .clip(true),
                     row_field(title, Length::Fill, 2, hits, active, content),
                 ]
                 .spacing(8)
