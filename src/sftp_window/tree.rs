@@ -405,7 +405,10 @@ struct LimitedOutput<'a> {
 impl Write for LimitedOutput<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if (self.cancelled)() {
-            return Err(io::ErrorKind::Interrupted.into());
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Folder transfer cancelled",
+            ));
         }
         if let Some(barrier) = self.barrier {
             ordinary_download::require_private(barrier)?;
