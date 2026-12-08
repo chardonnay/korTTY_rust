@@ -579,6 +579,23 @@ window before closing it. The side-by-side Java comparison stays open.
 [Windows timed frames and hashes](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-timed.json) ·
 [Windows visual test and cleanup](target/verification/porting-v2270-telnet-desktop/windows-vault-visual.log)
 
+The saved Java v2.27.0 and fixed Rust captures provide a placement check
+on Apple Silicon and Windows ARM64. Accounting for the native title bar
+and shadow on Apple Silicon gives a 1,080 × 560 content area for each.
+The Windows content captures are within two physical pixels in each
+dimension at 125 percent scale. The password card starts about 56 logical
+pixels from the left, is 360 logical pixels wide, and stays vertically
+centered. Both clients show the version in the upper left and the logo
+to the right of the card. The Rust test used a managed policy and shows
+its required-password notice, so the interior vertical spacing differs.
+The captures were taken at different animation phases. The existing Java
+frames support placement comparison, with a timed paired loop and the
+Fedora Java placement check still pending.
+[Apple Silicon Java client](target/verification/java-v2270-macos-existing-vault/login-2.png) ·
+[Apple Silicon Rust client](target/verification/porting-v2270-telnet-desktop/macos-frozen-vault-timed-2.png) ·
+[Windows Java client](target/verification/java-v2270-windows-existing-vault/java-login-1.png) ·
+[Windows Rust client](target/verification/porting-v2270-telnet-desktop/windows-vault-visual-locked-1.png)
+
 ## December 8 live Agent sudo PTY on Apple Silicon
 
 The direct SSH case passed against a disposable loopback OpenSSH peer.
