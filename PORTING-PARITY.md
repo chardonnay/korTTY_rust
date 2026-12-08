@@ -218,9 +218,14 @@ Journal failures in the app harness. Both cases passed when rerun separately
 from the same ARM64 test executable, and the complete Journal capture suite
 passed 15 tests with one ignored case in a serial run. The two failures
 occurred during a run with simultaneous desktop verification. The retry
-limits the harness to four test threads.
+with four test threads passed 4,888 application tests and again failed
+the serial Journal case. The failure occurred after reconnect when the
+Journal omitted the final masked record. Formatting, strict workspace
+Clippy for all targets and the workspace documentation test all passed.
 [Initial workspace invocation](target/verification/porting-fedora-quick-connect-fix-tests.log) ·
-[Journal retries](target/verification/porting-fedora-b0cb023-journal-retry.log)
+[Journal retries](target/verification/porting-fedora-b0cb023-journal-retry.log) ·
+[Four-thread workspace invocation](target/verification/porting-fedora-b0cb023-workspace-retry.log) ·
+[Formatting, Clippy and documentation tests](target/verification/porting-fedora-b0cb023-checks.log)
 
 The unsigned RPM SHA-256 is
 `75333489d678f4051c8bf09b075bbdfa4b3ca9bc8e72ace738d284f372eaf075`.
@@ -276,10 +281,14 @@ Both archives passed native and local checksum checks. The ZIP passed the
 bundled ConPTY split and clean restart check and both opt-in SSH reconnect
 tests. The `Arm64;1033` MSI passed administrative extraction and matched
 the ZIP's application, CLI, ConPTY DLL and OpenConsole host byte for byte.
+The native test processes exited, development and release build profiles
+were cleaned, and the private Windows run directory was removed. The
+verified ZIP, MSI and checksums remain in the local distribution directory.
 [Native ConPTY package check](target/verification/porting-windows-quick-connect-fix-desktop.log) ·
 [Live SSH verification](target/verification/porting-windows-b0cb023-package-ssh.log) ·
 [MSI check](target/verification/porting-windows-b0cb023-msi.log) ·
-[Retained archive verification](target/verification/porting-windows-b0cb023-archive-transfer.log)
+[Retained archive verification](target/verification/porting-windows-b0cb023-archive-transfer.log) ·
+[Native cleanup](target/verification/porting-windows-b0cb023-cleanup.log)
 
 The rebuilt Apple Silicon ZIP SHA-256 is
 `51c766d4d923cb887bfe70a0b9253384fc0e5d0453df22ba808660107f47d913`.
@@ -309,7 +318,10 @@ shows the bar again. The native Apple Silicon Journal suite passed 16 tests
 with no failures and one ignored case. The new regression exercised a
 local-shell capture, stale run and window events, keyboard dismissal,
 hiding the finished bar and opening the bar again for the next capture.
-[Native Apple Silicon Journal tests](target/verification/journal-bar-macos-tests.log)
+The native Windows ARM64 Journal suite passed 15 tests, including the new
+regression.
+[Native Apple Silicon Journal tests](target/verification/journal-bar-macos-tests.log) ·
+[Native Windows ARM64 Journal tests](target/verification/journal-bar-windows-tests.log)
 
 ### SFTP cancellation follow-up
 
@@ -319,8 +331,22 @@ SFTP subsystem, and removed only eligible partial files. A separate folder
 round-trip passed the recursive upload, download and collision checks.
 Its in-progress download cancellation produced a generic local I/O error.
 Follow-up revision `d6751b7` gives the interrupted folder writer an explicit
-cancellation message and adds a portable regression for the writer.
-[Native OpenSSH checks on the development candidate](target/verification/porting-fedora-b0cb023-live-sftp.log)
+cancellation message and adds a portable regression for the writer. Revision
+`f07b35e` isolates the native cancellation case to a single file larger than an
+SFTP read chunk, so folder enumeration order cannot move the cancellation
+out of the file's write loop. Native Apple Silicon passed the portable
+writer test and the live OpenSSH folder round-trip. The latter confirmed
+that cancellation removed the local stage and that the SFTP channel
+remained usable. The same Apple Silicon build passed 16 Journal tests
+with one ignored case. Native Windows ARM64 passed the portable writer
+test and 15 Journal tests on `d6751b7`. The later fixture change is
+compiled only on Unix. Native Fedora ARM64 passed the portable writer
+test, the live OpenSSH folder round-trip and 16 Journal tests on
+`d6751b7`, with one ignored Journal case.
+[Native OpenSSH checks on the development candidate](target/verification/porting-fedora-b0cb023-live-sftp.log) ·
+[Native Apple Silicon follow-up tests](target/verification/journal-sftp-followup-macos.log) ·
+[Native Windows ARM64 follow-up tests](target/verification/journal-sftp-followup-windows.log) ·
+[Native Fedora ARM64 follow-up tests](target/verification/journal-sftp-followup-fedora.log)
 
 ### Cryptography release prerequisite
 
