@@ -59,12 +59,13 @@ impl Terminal {
 
     /// Captures a bounded set of primary rows for encrypted session recovery.
     pub fn recovery_output_snapshot(&self, rows: usize) -> Option<OutputSnapshot> {
-        if self.model.alternate_screen {
+        let screen = &self.model.primary;
+        if Self::screen_has_password_prompt(screen) {
             return None;
         }
         Some(Self::snapshot_output(
-            &self.model.primary,
-            Some(self.viewport_snapshot(0)),
+            screen,
+            Some(self.screen_snapshot(screen, 0, false)),
             rows.min(5000),
         ))
     }

@@ -1,5 +1,6 @@
 //! Provider model discovery and bounded local embedding requests.
 
+use std::collections::{BTreeSet, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +20,7 @@ use super::{
 };
 
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_MODEL_PAGES: usize = 16;
 const LOCAL_SCAN_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) const MAX_LOCAL_SCAN_ENDPOINTS: usize = 8;
 const MAX_EMBEDDING_INPUTS: usize = 64;
@@ -239,21 +241,18 @@ pub(crate) fn discover_remote(
     let connection = Connection::with_base(discovery.to_owned(), DISCOVERY_TIMEOUT);
     start_worker(connection.cancel_handle(), move || {
         let _permit = permit;
-        let mut request = connection.agent.get(connection.url("/models"));
-        if protocol.is_anthropic() {
-            request = request.header("anthropic-version", ANTHROPIC_VERSION);
-        }
-        if let Some((name, value)) =
-            remote_credential(credential_env.as_deref(), protocol).map_err(Error::message)?
-        {
-            request = request.header(name, value);
-        }
-        connection
-            .read_json::<ModelList>(MAX_RESPONSE_BYTES, || {
-                request.config().http_status_as_error(false).build().call()
-            })
-            .map(ModelList::names)
-            .map_err(Error::message)
+        let header =
+            remote_credential(credential_env.as_deref(), protocol).map_err(Error::message)?;
+        discover_provider_models(&connection, "/models", protocol, header, || {
+            let policy = ClipboardPolicy::load();
+            if policy.problem.is_some() || !policy.ai_allowed {
+                return Err(Error::Review(
+                    "Managed policy blocks AI model discovery.".into(),
+                ));
+            }
+            Ok(())
+        })
+        .map_err(Error::message)
     })
 }
 
@@ -298,25 +297,15 @@ pub(crate) fn discover_policy_profile(
                 .map_err(Error::message);
         }
         let credential = authority.credential().map_err(Error::message)?;
-        let mut request = connection.agent.get(connection.url(path));
-        if protocol.is_anthropic() {
-            request = request.header("anthropic-version", ANTHROPIC_VERSION);
-        }
-        if let Some(value) = &credential {
-            let (name, header) = remote_header(value, protocol).map_err(Error::message)?;
-            request = request.header(name, header);
-        }
-        let send = || request.config().http_status_as_error(false).build().call();
-        authority
-            .require_current(&ClipboardPolicy::load())
+        let header = credential
+            .as_ref()
+            .map(|value| remote_header(value, protocol))
+            .transpose()
             .map_err(Error::message)?;
-        let mut names = connection
-            .read_json::<ModelList>(MAX_RESPONSE_BYTES, send)
-            .map(ModelList::names)
-            .map_err(Error::message)?;
-        authority
-            .require_current(&ClipboardPolicy::load())
-            .map_err(Error::message)?;
+        let mut names = discover_provider_models(&connection, path, protocol, header, || {
+            authority.require_current(&ClipboardPolicy::load())
+        })
+        .map_err(Error::message)?;
         if let Some(value) = credential {
             names.retain_mut(|name| {
                 if name.contains(value.as_str()) {
@@ -329,6 +318,60 @@ pub(crate) fn discover_policy_profile(
         }
         Ok(names)
     })
+}
+
+fn discover_provider_models(
+    connection: &Connection,
+    path: &str,
+    protocol: RemoteProtocol,
+    header: Option<(&str, ureq::http::HeaderValue)>,
+    require_current: impl Fn() -> Result<(), Error>,
+) -> Result<Vec<String>, Error> {
+    let deadline = Instant::now() + DISCOVERY_TIMEOUT;
+    let mut names = BTreeSet::new();
+    let mut cursors = HashSet::new();
+    let mut after = None::<String>;
+    for _ in 0..MAX_MODEL_PAGES {
+        require_current()?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::TimedOut);
+        }
+        let mut request = connection.agent.get(connection.url(path));
+        if protocol.is_anthropic() {
+            request = request.header("anthropic-version", ANTHROPIC_VERSION);
+        }
+        if let Some((name, value)) = &header {
+            request = request.header(*name, value.clone());
+        }
+        if let Some(cursor) = &after {
+            request = request.query("after_id", cursor);
+        }
+        let page: ModelList = connection.read_json(MAX_RESPONSE_BYTES, || {
+            request
+                .config()
+                .timeout_global(Some(remaining))
+                .http_status_as_error(false)
+                .build()
+                .call()
+        })?;
+        require_current()?;
+        names.extend(
+            page.data
+                .into_iter()
+                .map(|model| model.id)
+                .filter(|id| valid_model(id)),
+        );
+        if !protocol.is_anthropic() || !page.has_more {
+            return Ok(names.into_iter().collect());
+        }
+        let cursor = page
+            .last_id
+            .filter(|cursor| valid_model(cursor) && cursors.insert(cursor.clone()))
+            .ok_or(Error::Invalid("invalid cursor in the provider model list"))?;
+        after = Some(cursor);
+    }
+    Err(Error::Invalid("provider model list exceeds the page limit"))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -578,6 +621,10 @@ fn discover_models(
 #[derive(Deserialize)]
 struct ModelList {
     data: Vec<Model>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    last_id: Option<String>,
 }
 
 impl ModelList {

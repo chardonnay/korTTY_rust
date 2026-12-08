@@ -107,7 +107,7 @@ fn encrypted_session_output_restores_to_exact_panes_and_managed_denial_purges() 
         session_restore: Restore::load_from(store, None, true)?,
         ..Workspace::default()
     };
-    workspace.window_settings.restore_output.enabled = true;
+    assert!(!workspace.window_settings.restore_output.enabled);
     let (id, _) = workspace.open_window(false);
     let _ = workspace.update_session_restore(Message::Restore(id));
     for pane in workspace.sessions.values() {
@@ -123,7 +123,7 @@ fn encrypted_session_output_restores_to_exact_panes_and_managed_denial_purges() 
     assert_eq!(workspace.sessions.len(), 2);
     workspace.clipboard.policy.session_restore_output = Some(false);
     workspace.reconcile_session_output(false, None);
-    assert!(workspace.window_settings.restore_output.enabled);
+    assert!(!workspace.window_settings.restore_output.enabled);
     assert!(
         workspace
             .sessions
@@ -132,11 +132,62 @@ fn encrypted_session_output_restores_to_exact_panes_and_managed_denial_purges() 
     );
     workspace
         .session_restore
-        .finish(None, None)
+        .finish(None, None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
     assert!(scratch.open()?.previous()?.unwrap().output.is_none());
+    Ok(())
+}
+
+#[test]
+fn clean_exit_policy_applies_to_live_panes_and_the_final_closed_window() -> io::Result<()> {
+    let scratch = Scratch::new()?;
+    let store = scratch.open()?;
+    let layout = single(13);
+    let output = Some("encrypted fixture".to_owned());
+    let mut workspace = Workspace {
+        session_restore: Restore::load_from(store, None, true)?,
+        ..Workspace::default()
+    };
+    workspace
+        .session_restore
+        .save_layout(layout.clone(), output.clone());
+
+    assert!(workspace.session_output_enabled());
+    assert!(!workspace.keep_session_output_on_exit());
+    workspace.window_settings.restore_output.enabled = true;
+    assert!(workspace.keep_session_output_on_exit());
+    workspace.clipboard.policy.session_restore_output = Some(false);
+    assert!(!workspace.session_output_enabled());
+    assert!(!workspace.keep_session_output_on_exit());
+    workspace.window_settings.restore_output.enabled = false;
+    workspace.clipboard.policy.session_restore_output = Some(true);
+    assert!(workspace.keep_session_output_on_exit());
+
+    for keep in [false, true] {
+        for current in [layout.clone(), WorkspaceLayout::new(vec![])] {
+            let saved = workspace
+                .session_restore
+                .final_write(Some(current), output.clone(), keep)
+                .flatten()
+                .unwrap();
+            assert!(saved.clean_exit);
+            assert_eq!(saved.layout, layout);
+            assert_eq!(saved.output, output.clone().filter(|_| keep));
+        }
+    }
+
+    workspace.clipboard.policy.session_restore_output = None;
+    let _ = workspace.open_window(false);
+    workspace.finish_session_restore();
+    workspace
+        .pending_shutdown
+        .pop()
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
+    assert_eq!(scratch.open()?.previous()?, Some(written(layout)));
     Ok(())
 }
 
@@ -149,7 +200,11 @@ fn startup_asks_by_default_and_downgrades_auto_after_an_interruption() -> io::Re
 
     let mut restore = Restore::load_from(store, None, false)?;
     assert!(restore.offered && !restore.automatic);
-    restore.finish(None, None).unwrap().recv_blocking().unwrap();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
 
     let store = scratch.open()?;
     store.save_mode(RestoreMode::Auto)?;
@@ -157,14 +212,22 @@ fn startup_asks_by_default_and_downgrades_auto_after_an_interruption() -> io::Re
     let mut restore = Restore::load_from(store, None, false)?;
     assert!(restore.automatic && !restore.offered);
     // Simulate ending after startup without an accepted clean snapshot.
-    restore.finish(None, None).unwrap().recv_blocking().unwrap();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
 
     let store = scratch.open()?;
     assert!(!store.previous()?.unwrap().clean_exit);
     let mut restore = Restore::load_from(store, None, false)?;
     assert!(restore.offered && !restore.automatic);
     assert!(restore.previous.is_some());
-    restore.finish(None, None).unwrap().recv_blocking().unwrap();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
     Ok(())
 }
 
@@ -197,7 +260,7 @@ fn auto_startup_opens_the_saved_workspace_without_an_extra_default_tab() -> io::
     );
     workspace
         .session_restore
-        .finish(Some(expected), None)
+        .finish(Some(expected), None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -240,7 +303,7 @@ fn managed_startup_restore_preserves_manual_restore_and_the_saved_preference() -
     );
     workspace
         .session_restore
-        .finish(Some(expected), None)
+        .finish(Some(expected), None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -249,13 +312,16 @@ fn managed_startup_restore_preserves_manual_restore_and_the_saved_preference() -
     assert_eq!(store.restore_mode()?, RestoreMode::Auto);
     let mut ask = Restore::load_from(store, Some(RestoreMode::Ask), false)?;
     assert!(ask.offered && !ask.automatic);
-    ask.finish(None, None).unwrap().recv_blocking().unwrap();
+    ask.finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
 
     let store = scratch.open()?;
     let mut interrupted = Restore::load_from(store, Some(RestoreMode::Auto), false)?;
     assert!(interrupted.offered && !interrupted.automatic);
     interrupted
-        .finish(None, None)
+        .finish(None, None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -273,7 +339,7 @@ fn one_writer_flushes_the_latest_layout_and_restore_mode_before_releasing_the_lo
     restore.save_layout(single(15), None);
     let final_layout = single(18);
     restore
-        .finish(Some(final_layout.clone()), None)
+        .finish(Some(final_layout.clone()), None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -286,7 +352,11 @@ fn one_writer_flushes_the_latest_layout_and_restore_mode_before_releasing_the_lo
     let mut restore = Restore::load_from(scratch.open()?, None, false)?;
     assert!(!restore.offered && !restore.automatic);
     assert!(restore.previous.is_some());
-    restore.finish(None, None).unwrap().recv_blocking().unwrap();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .unwrap();
     Ok(())
 }
 
@@ -405,7 +475,7 @@ fn restores_two_windows_once_with_safe_offline_panes_and_saved_focus() -> io::Re
     let captured = workspace.capture_session_layout().unwrap();
     workspace
         .session_restore
-        .finish(Some(captured.0), captured.1)
+        .finish(Some(captured.0), captured.1, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -431,9 +501,10 @@ fn closing_a_window_preserves_its_tabs_but_closing_the_last_tab_clears_recovery(
 
     // Exercise the pre-close capture without opening a native window.
     workspace.preserve_closing_session_window(id);
-    let fallback = workspace
-        .session_restore
-        .final_write(Some(WorkspaceLayout::new(vec![])), None);
+    let fallback =
+        workspace
+            .session_restore
+            .final_write(Some(WorkspaceLayout::new(vec![])), None, false);
     assert_eq!(fallback.unwrap(), Some(written(single(13))));
 
     let tab = workspace.windows[&id].tab().unwrap().id;
@@ -442,7 +513,7 @@ fn closing_a_window_preserves_its_tabs_but_closing_the_last_tab_clears_recovery(
     assert!(captured.as_ref().unwrap().windows.is_empty());
     workspace
         .session_restore
-        .finish(captured, None)
+        .finish(captured, None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -588,7 +659,7 @@ fn local_file_tabs_survive_close(quit: bool) -> io::Result<()> {
         assert_eq!(reopened.capture_session_layout(), Some((expected, None)));
         reopened
             .session_restore
-            .finish(None, None)
+            .finish(None, None, false)
             .unwrap()
             .recv_blocking()
             .unwrap();
@@ -622,7 +693,7 @@ fn a_pending_recovery_checkpoint_is_still_taken_during_scheduler_drain() -> io::
     );
     workspace
         .session_restore
-        .finish(None, None)
+        .finish(None, None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -700,7 +771,7 @@ fn failed_second_window_rolls_back_staged_workers_and_keeps_the_snapshot_for_ret
 
     workspace
         .session_restore
-        .finish(Some(WorkspaceLayout::new(vec![])), None)
+        .finish(Some(WorkspaceLayout::new(vec![])), None, false)
         .unwrap()
         .recv_blocking()
         .unwrap();
@@ -731,7 +802,11 @@ fn writer_flushes_a_history_only_profile_and_clears_it_without_a_layout() -> io:
     };
     let mut restore = Restore::load_from(scratch.open()?, None, false)?;
     restore.save_recently_closed(stored.clone());
-    restore.finish(None, None).unwrap().recv_blocking().ok();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .ok();
     let store = scratch.open()?;
     assert_eq!(store.recently_closed()?, stored);
     assert!(store.previous()?.is_none());
@@ -740,7 +815,11 @@ fn writer_flushes_a_history_only_profile_and_clears_it_without_a_layout() -> io:
     assert!(!restore.can_restore());
     assert_eq!(restore.loaded_history.as_ref(), Some(&stored));
     restore.save_recently_closed(RecentlyClosed::default());
-    restore.finish(None, None).unwrap().recv_blocking().ok();
+    restore
+        .finish(None, None, false)
+        .unwrap()
+        .recv_blocking()
+        .ok();
     let store = scratch.open()?;
     assert!(store.recently_closed()?.entries.is_empty());
     assert!(store.previous()?.is_none());

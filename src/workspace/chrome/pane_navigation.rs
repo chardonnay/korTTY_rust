@@ -189,6 +189,7 @@ mod tests {
         workspace.windows.get_mut(&window).unwrap().tabs.push(
             Tab {
                 id: 1,
+                created_at: jiff::Timestamp::UNIX_EPOCH,
                 custom_title: None,
                 group: None,
                 connection_group_baseline: None,

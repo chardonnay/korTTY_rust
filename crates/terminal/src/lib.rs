@@ -907,7 +907,10 @@ impl Terminal {
     /// Scrollback and cursor visibility do not change the inspected row.
     /// A remote terminal does not expose a reliable echo-off signal.
     pub fn cursor_line_is_password_prompt(&self) -> bool {
-        let screen = self.model.screen();
+        Self::screen_has_password_prompt(self.model.screen())
+    }
+
+    fn screen_has_password_prompt(screen: &screen::Screen) -> bool {
         screen
             .lines
             .get(screen.cursor.row)
@@ -916,8 +919,20 @@ impl Terminal {
 
     /// Returns the terminal viewport, shifted back by up to `scroll_offset` rows.
     pub fn viewport_snapshot(&self, scroll_offset: usize) -> ScreenSnapshot {
+        self.screen_snapshot(
+            self.model.screen(),
+            scroll_offset,
+            self.model.alternate_screen,
+        )
+    }
+
+    fn screen_snapshot(
+        &self,
+        screen: &screen::Screen,
+        scroll_offset: usize,
+        alternate_screen: bool,
+    ) -> ScreenSnapshot {
         let model = &self.model;
-        let screen = model.screen();
         let scroll_offset = scroll_offset.min(screen.history.len());
         let start = screen.history.len() - scroll_offset;
         let (cells, wrapped_columns) = screen.viewport_cells(start);
@@ -940,7 +955,7 @@ impl Terminal {
             },
             cursor_shape: model.cursor_shape.unwrap_or(model.default_cursor_style.0),
             cursor_blinking: model.cursor_blinks(),
-            alternate_screen: model.alternate_screen,
+            alternate_screen,
             reverse_video: model.reverse_video,
             title: model.title.clone(),
             scrollback_lines: screen.history.len(),

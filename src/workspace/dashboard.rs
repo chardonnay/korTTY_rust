@@ -144,7 +144,7 @@ impl Action {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ConnectionState {
+pub(super) enum ConnectionState {
     Connecting,
     Connected,
     Disconnected,
@@ -165,7 +165,7 @@ impl From<&Status> for ConnectionState {
 }
 
 impl ConnectionState {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Connecting => "Connecting",
             Self::Connected => "Connected",
@@ -175,7 +175,7 @@ impl ConnectionState {
         }
     }
 
-    fn indicator(self) -> Element<'static, Desktop> {
+    pub(super) fn indicator(self) -> Element<'static, Desktop> {
         let symbol = match self {
             Self::Connected | Self::Error => "●",
             Self::Connecting => "◐",
@@ -612,7 +612,10 @@ impl Workspace {
                 .as_deref()
                 .and_then(|credential| self.vault.as_ref()?.credential_environment(credential))
                 .and_then(|environment| self.environments.catalog().label(environment));
-            let group = tab.group.as_deref();
+            let group = tab
+                .group
+                .as_deref()
+                .filter(|_| self.window_settings.tab_grouping_enabled);
             let label = self.dashboard_label(tab, pane, saved);
             let status = ConnectionState::from(&pane.frame.status);
             tree.total += 1;

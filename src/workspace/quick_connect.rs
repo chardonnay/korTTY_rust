@@ -2041,9 +2041,18 @@ mod tests {
             Some("Managed policy blocks this incognito connection.")
         );
 
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Local));
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(dialog.protocol, Protocol::Local);
+        assert!(dialog.can_connect());
+
         let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Serial));
         let dialog = workspace.quick_connect.as_ref().unwrap();
         assert_eq!(dialog.selected_profile_id(), Some(saved));
+        assert_eq!(
+            dialog.serial.validated(),
+            Ok((connection.clone(), TerminalProfile::Vt220))
+        );
         assert!(
             dialog
                 .selected_serial()

@@ -301,6 +301,7 @@ pub enum Setting {
     FixedY,
     FixedMaximized,
     ToolWindowTabs,
+    TabGrouping,
     ConnectionColorBorder,
     SplitPaneFocusRing,
     ShellTitles,
@@ -434,6 +435,7 @@ impl Setting {
         Self::FixedY,
         Self::FixedMaximized,
         Self::ToolWindowTabs,
+        Self::TabGrouping,
         Self::ConnectionColorBorder,
         Self::SplitPaneFocusRing,
         Self::ShellTitles,
@@ -538,7 +540,7 @@ impl Setting {
             Self::CommandNotificationSeconds => "Minimum command runtime",
             Self::CodingAgentDockAutomatic => "Automatically show and hide the Coding Agents panel",
             Self::BoldTextMode => "Bold text",
-            Self::SilenceThreshold => "Monitor for Silence reports after",
+            Self::SilenceThreshold => "Monitor for Inactivity reports after",
             Self::RecordingAfterRestart => "Enable terminal recording after app restart",
             Self::RecordingColors => "Capture terminal colors in recordings",
             Self::BackupRetention => "Maximum number of backups",
@@ -577,10 +579,11 @@ impl Setting {
             Self::FixedX => "X Position",
             Self::FixedY => "Y Position",
             Self::FixedMaximized => "Start maximized",
-            Self::RestoreOutput => "Also restore the output of each terminal pane (encrypted)",
+            Self::RestoreOutput => "Keep terminal output after a normal exit (encrypted)",
             Self::RestoreOutputLines => "Lines of output per pane",
             Self::ImportedSessionRestore => "Use imported session settings",
             Self::ToolWindowTabs => "Open tool windows as tabs",
+            Self::TabGrouping => "Group terminal tabs",
             Self::ConnectionColorBorder => "Frame the terminal in its connection's tab color",
             Self::SplitPaneFocusRing => "Frame the split pane the keyboard is in",
             Self::ShellTitles => "Name terminal tabs after the title the shell sets",
@@ -715,6 +718,7 @@ impl Setting {
             | Self::RestoreOutputLines
             | Self::ImportedSessionRestore
             | Self::ToolWindowTabs
+            | Self::TabGrouping
             | Self::ConnectionColorBorder
             | Self::SplitPaneFocusRing
             | Self::ShellTitles
@@ -909,6 +913,7 @@ impl Setting {
             Self::RestoreOutputLines => "session restore output lines limit history scrollback",
             Self::ImportedSessionRestore => "Java session restore migration preferences adoption",
             Self::ToolWindowTabs => "management manager separate embedded presentation",
+            Self::TabGrouping => "tab bar named groups dashboard",
             Self::ConnectionColorBorder => "connection color border environment frame",
             Self::SplitPaneFocusRing => "active split pane focus ring border outline",
             Self::ShellTitles => "OSC 0 OSC 2 title",
@@ -1014,6 +1019,7 @@ pub enum Message {
     DefaultIsolation(window::Id, IsolationLevel),
     SandboxAvailability(window::Id, String),
     ToolWindowTabs(window::Id, bool),
+    TabGrouping(window::Id, bool),
     ConnectionColorBorder(window::Id, bool),
     SplitPaneFocusRing(window::Id, bool),
     ShellTitles(window::Id, bool),
@@ -1248,6 +1254,9 @@ impl Draft {
         }
         if edit.open_tool_windows_as_tabs != before.open_tool_windows_as_tabs {
             current.open_tool_windows_as_tabs = edit.open_tool_windows_as_tabs;
+        }
+        if edit.tab_grouping_enabled != before.tab_grouping_enabled {
+            current.tab_grouping_enabled = edit.tab_grouping_enabled;
         }
         if edit.connection_color_border_enabled != before.connection_color_border_enabled {
             current.connection_color_border_enabled = edit.connection_color_border_enabled;
@@ -1608,7 +1617,6 @@ impl Dialog {
             return Some(self.reveal_result(setting));
         }
         if self.restore_output_lines_input.is_some()
-            && self.draft.preferences.restore_output.enabled
             && policy.problem.is_none()
             && policy.session_restore_output.is_none()
         {
@@ -2081,6 +2089,7 @@ impl Workspace {
             | Message::TemporarySshKey(id, _)
             | Message::DefaultIsolation(id, _)
             | Message::ToolWindowTabs(id, _)
+            | Message::TabGrouping(id, _)
             | Message::ConnectionColorBorder(id, _)
             | Message::SplitPaneFocusRing(id, _)
             | Message::ShellTitles(id, _)
@@ -2472,6 +2481,9 @@ impl Workspace {
             }
             Message::ToolWindowTabs(_, enabled) => {
                 dialog.draft.preferences.open_tool_windows_as_tabs = enabled;
+            }
+            Message::TabGrouping(_, enabled) => {
+                dialog.draft.preferences.tab_grouping_enabled = enabled;
             }
             Message::ConnectionColorBorder(_, enabled) => {
                 dialog.draft.preferences.connection_color_border_enabled = enabled;
@@ -2899,13 +2911,9 @@ impl Workspace {
                     && self.clipboard.policy.session_restore_output.is_none() =>
             {
                 dialog.draft.preferences.restore_output.enabled = enabled;
-                if !enabled {
-                    dialog.restore_output_lines_input = None;
-                }
             }
             Message::RestoreOutputLinesInput(_, mut value)
                 if dialog.section == Section::Window
-                    && dialog.draft.preferences.restore_output.enabled
                     && self.clipboard.policy.problem.is_none()
                     && self.clipboard.policy.session_restore_output.is_none() =>
             {
@@ -3753,7 +3761,12 @@ impl Workspace {
             let agent_animations_changed =
                 next.agent_animations() != self.window_settings.agent_animations();
             let previous_transparency = self.window_settings.terminal_transparency;
+            let enable_grouping =
+                next.tab_grouping_enabled && !self.window_settings.tab_grouping_enabled;
             self.window_settings = next;
+            if enable_grouping {
+                self.arrange_open_tab_groups();
+            }
             if !self.window_settings.ssh_auto_reconnect_enabled {
                 self.disable_ssh_auto_reconnects();
             }

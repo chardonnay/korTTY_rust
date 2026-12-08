@@ -414,6 +414,9 @@ impl Worker {
                     let publishing_draft = matches!(&command.operation, Operation::ReviewDraftFile(..) | Operation::PublishDraftFile(..));
                     let browsing_draft = matches!(&command.operation, Operation::BrowseDraftDestination(..));
                     let reply = match client.as_mut() {
+                        Ok(_) if transfer.as_ref().is_some_and(sync::Cancel::stopped) => {
+                            Err(io::Error::other("Transfer cancelled").into())
+                        }
                         Ok(client) => match deadline::Guard::for_operation(
                             &command.operation,
                             &worker_control,

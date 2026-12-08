@@ -48,6 +48,7 @@ pub(super) fn control_name(setting: Setting) -> &'static str {
         Setting::RememberGeometry => "window-remember-geometry",
         Setting::RememberDashboard => "window-remember-dashboard",
         Setting::ToolWindowTabs => "window-tool-tabs",
+        Setting::TabGrouping => "window-tab-grouping",
         Setting::ConnectionColorBorder => "window-connection-border",
         Setting::SplitPaneFocusRing => "window-focus-ring",
         Setting::ShellTitles => "window-shell-titles",
@@ -206,6 +207,15 @@ impl Workspace {
             ),
             frame::divider(),
             heading("Tabs", 12.0),
+            toggle(
+                dialog,
+                Setting::TabGrouping,
+                preferences.tab_grouping_enabled,
+                Some(Desktop::Settings(Message::TabGrouping(
+                    id,
+                    !preferences.tab_grouping_enabled
+                )))
+            ),
             tooltip(
                 toggle(
                     dialog,
@@ -303,7 +313,7 @@ impl Workspace {
         let managed = policy.session_restore_output;
         let enabled = managed.unwrap_or(output.enabled);
         let editable = policy.problem.is_none() && managed.is_none();
-        let number_enabled = editable && enabled;
+        let number_enabled = editable;
         let formatted = output.lines.to_string();
         let value = dialog
             .restore_output_lines_input
@@ -349,7 +359,7 @@ impl Workspace {
             ))
             .push(managed.map(|_| help("Managed by your organization.")))
             .push(help(
-                "Saving and restoring output requires an unlocked credential vault.",
+                "Crash recovery automatically saves encrypted output while the credential vault is unlocked.",
             ));
         let imported = preferences
             .java_session_restore
@@ -530,6 +540,7 @@ mod tests {
             Setting::RememberGeometry,
             Setting::RememberDashboard,
             Setting::ToolWindowTabs,
+            Setting::TabGrouping,
             Setting::ConnectionColorBorder,
             Setting::SplitPaneFocusRing,
             Setting::ShellTitles,
@@ -587,6 +598,10 @@ mod tests {
                     | (
                         Setting::ToolWindowTabs,
                         [Desktop::Settings(Message::ToolWindowTabs(target, _))],
+                    )
+                    | (
+                        Setting::TabGrouping,
+                        [Desktop::Settings(Message::TabGrouping(target, false))],
                     )
                     | (
                         Setting::ConnectionColorBorder,
@@ -654,7 +669,6 @@ mod tests {
             let id = workspace.settings.for_owner(owner).unwrap();
             let preferences = &mut workspace.settings.0.as_mut().unwrap().draft.preferences;
             preferences.startup.use_fixed_geometry = true;
-            preferences.restore_output.enabled = true;
             let messages = activate(&mut workspace, id, setting, Named::ArrowUp);
             assert!(
                 match (setting, messages.as_slice()) {

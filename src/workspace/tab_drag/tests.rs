@@ -11,6 +11,7 @@ fn tab(id: u64) -> Tab {
         .unwrap();
     Tab {
         id,
+        created_at: jiff::Timestamp::UNIX_EPOCH,
         custom_title: None,
         group: None,
         connection_group_baseline: None,

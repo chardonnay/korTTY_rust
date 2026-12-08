@@ -116,6 +116,15 @@ fn dashboard_lists_live_split_panes_and_rejects_actions_after_a_tab_moves() {
     let grouped = workspace.dashboard_tree(&workspace.windows[&owner]);
     assert!(grouped.direct.is_empty());
     assert_eq!(grouped.groups["Operations"][0].id, tab_id);
+    workspace.window_settings.tab_grouping_enabled = false;
+    let ungrouped = workspace.dashboard_tree(&workspace.windows[&owner]);
+    assert!(ungrouped.groups.is_empty());
+    assert_eq!(ungrouped.direct[0].id, tab_id);
+    assert_eq!(
+        workspace.windows[&owner].tab().unwrap().group.as_deref(),
+        Some("Operations")
+    );
+    workspace.window_settings.tab_grouping_enabled = true;
     workspace.set_tab_group(owner, tab_id, None);
 
     let _ = workspace.update(Desktop::Dashboard(owner, Message::ExpandAll));
