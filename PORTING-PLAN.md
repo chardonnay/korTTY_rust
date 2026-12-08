@@ -90,8 +90,10 @@ links its native workspace and SSH checks, checksum-verified archives,
 Windows MSI installation and upgrade, and Fedora RPM transactions in
 a rootless container on the Fedora guest. The current Apple Silicon
 comparison used the approved 5,120 × 2,160 display, and the Fedora
-comparison used a private X11 display.
-[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270)
+comparison used a private X11 display. The Windows comparison remains
+open after the x64 Java reference repeatedly failed to paint in the
+measured foreground client.
+[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows comparison attempts](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
 
 ### Changes for the first ARM64 release
 

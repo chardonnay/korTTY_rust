@@ -58,6 +58,13 @@ test stopped its processes and removed the private directories.
 [Fedora peer record](target/verification/porting-v2270-telnet-desktop/fedora-peer.log) ·
 [Fedora desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/fedora-desktop.log)
 
+The verified Windows ARM64 ZIP at `615d696` opened Quick Connect on
+the designated desktop. Intermittent black captures during protocol
+selection prevented completing the visual Telnet workflow. The five
+native application tests above remain the Windows Telnet result.
+[Windows Quick Connect capture](target/verification/porting-v2270-telnet-desktop/windows-quick-connect-opened.png) ·
+[Windows desktop attempt and cleanup](target/verification/porting-v2270-telnet-desktop/windows-desktop-attempt.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `615d696` passed 5,687
@@ -212,6 +219,21 @@ in the X11 window.
 [Startup samples](target/verification/porting-v2270-fedora-java/current.startup.json) ·
 [Terminal samples](target/verification/porting-v2270-fedora-java/current.latency.json) ·
 [Java release assets](https://github.com/chardonnay/korTTY/releases/expanded_assets/v2.27.0)
+
+## December 8 Windows ARM64 comparison attempts
+
+The verified `615d696` Windows ARM64 ZIP and the published Java v2.27.0
+x64 ZIP ran in one limited interactive desktop session. With both the
+default renderer and the Java software renderer, the reference painted
+some launches and then left a foreground window with a single captured
+color. The final attempt set both clients to 1,250 × 800 physical pixels.
+It reached the warm-up pair and then stopped when the emulated Java
+client remained a single color after 120 seconds. No complete startup,
+idle-memory or input-latency series was recorded for this revision.
+[Default renderer](target/verification/porting-v2270-windows-java/current-hardware.log) ·
+[Software renderer](target/verification/porting-v2270-windows-java/current.log) ·
+[Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
+[Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
 
 ## December 8 live Agent sudo PTY on Apple Silicon
 
