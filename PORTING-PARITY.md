@@ -39,6 +39,15 @@ six tests respectively.
 [Fedora ARM64 Telnet application tests](target/verification/porting-v2270-telnet-fedora.log) ·
 [Windows ARM64 Telnet application tests](target/verification/porting-v2270-telnet-windows.log)
 
+The Apple Silicon desktop run at `67fa422` selected Telnet in Quick
+Connect and displayed port 23 and the plaintext warning. After entering
+the disposable peer's port, the terminal showed the peer's login prompt.
+The peer received the typed synthetic login and the terminal rendered
+its reply. The app and peer ran in a private scratch directory.
+[Quick Connect form](target/verification/porting-v2270-telnet-desktop/quick-connect-telnet.png) ·
+[Terminal reply](target/verification/porting-v2270-telnet-desktop/terminal-marker.png) ·
+[Peer record](target/verification/porting-v2270-telnet-desktop/peer.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `67fa422` passed 5,687
