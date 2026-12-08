@@ -407,6 +407,18 @@ on a subsequent locked launch. Escape closed that application normally.
 [Fedora timed frames](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed.json) ·
 [Fedora startup record](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault.log)
 
+A separate check reopened a disposable test Vault from the same Fedora
+ARM64 archive on a private native Mutter Wayland display. The client
+advertised xdg-shell and attached a Wayland buffer. The locked prompt
+stayed visible while the private PipeWire stream recorded four distinct
+frames spanning 23.863 seconds. The managed policy held back the
+workspace endpoint throughout. The capture initially failed to negotiate
+with GStreamer. Explicit BGRx captures established the timed sequence.
+The runner stopped its owned app and private desktop processes. Enter,
+password retry and Escape have separate X11 coverage above.
+[Fedora native Wayland login frame](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland/wayland-018.png) ·
+[Fedora Wayland frame hashes and cleanup](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-wayland.log)
+
 The checksum-verified Windows ARM64 ZIP used an interactive limited
 token and a private managed profile. Creating the Vault opened the
 workspace, and the packaged CLI authenticated to its endpoint. The
