@@ -30,7 +30,7 @@ pub(super) struct Review {
     root: PathBuf,
     items: Vec<(String, merge::Input)>,
     title: String,
-    profile: Option<Profile>,
+    profile: Option<Box<Profile>>,
     refine: bool,
     problem: Option<String>,
 }
@@ -83,7 +83,7 @@ impl Manager {
             root,
             items,
             title: "Merged session journal".into(),
-            profile,
+            profile: profile.map(Box::new),
             refine: false,
             problem: None,
         })
@@ -234,7 +234,7 @@ impl Workspace {
                 let stop = Arc::clone(&cancelled);
                 let refine = review.refine;
                 let model = profile
-                    .filter(|profile| refine && review.profile.as_ref() == Some(profile))
+                    .filter(|profile| refine && review.profile.as_deref() == Some(profile))
                     .zip(mask)
                     .and_then(|(profile, (vault, redactions))| {
                         let revision = redactions.redaction_revision();

@@ -12,9 +12,11 @@ fn fixture(root: &Path, id: &str, minute: u8, closed: bool, log: bool) -> PathBu
     fs::write(dir.join("screenshots/shot.png"), &image).unwrap();
     fs::write(dir.join("screenshots/shot.orig.png"), image).unwrap();
     let started = format!("2026-12-08T10:{minute:02}:00Z");
-    let ended = closed
-        .then(|| tag("endedAt", "2026-12-08T11:00:00Z"))
-        .unwrap_or_default();
+    let ended = if closed {
+        tag("endedAt", "2026-12-08T11:00:00Z")
+    } else {
+        String::new()
+    };
     let when = format!("2026-12-08T10:{:02}:45Z", 20 - minute);
     let doc = format!(
         r#"<session-journal formatVersion="1" id="{id}"><meta>

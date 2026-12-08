@@ -426,7 +426,6 @@ impl Workspace {
                             .size(13),
                     ));
             }
-            if dialog.protocol != Protocol::Telnet {}
             {
                 let native_private = matches!(
                     dialog.protocol,
