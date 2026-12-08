@@ -175,6 +175,21 @@ fn journal_merge_refuses_live_or_changed_inputs_and_cleans_failed_stages() {
     let live = fixture(&root, "Live", 3, false, true);
     assert!(Input::new(&super::super::read(&live).unwrap().summary).is_err());
     let first = input(&first);
+    let pending = fixture(&root, "Closing", 4, true, true);
+    let doc = fs::read_to_string(pending.join(DOCUMENT)).unwrap();
+    fs::write(
+        pending.join(DOCUMENT),
+        doc.replace("</meta>", "<finishPending>true</finishPending></meta>"),
+    )
+    .unwrap();
+    let error = closed(
+        &root,
+        &[first.clone(), input(&pending)],
+        "Combined",
+        &|| false,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("closing pass"));
     assert!(
         closed(
             &root,
@@ -184,7 +199,7 @@ fn journal_merge_refuses_live_or_changed_inputs_and_cleans_failed_stages() {
         )
         .is_err()
     );
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
     let changed = input(&missing);
     let doc = fs::read_to_string(missing.join(DOCUMENT)).unwrap();
     fs::write(
@@ -193,5 +208,5 @@ fn journal_merge_refuses_live_or_changed_inputs_and_cleans_failed_stages() {
     )
     .unwrap();
     assert!(closed(&root, &[first, changed], "Combined", &|| false).is_err());
-    assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
 }

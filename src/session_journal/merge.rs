@@ -16,8 +16,9 @@ use super::deletion::{DeletionIdentity, remove_private_stage};
 use super::metadata::escape;
 use super::viewer::Source;
 use super::{
-    DOCUMENT, MAX_DOCUMENT_BYTES, MAX_PNG_BYTES, MAX_TIMELINE_ROWS, Summary, bounded_field,
-    check_path, child, display_text, entries, invalid, number, screenshot_reference, summary,
+    DOCUMENT, MAX_DOCUMENT_BYTES, MAX_PNG_BYTES, MAX_TIMELINE_ROWS, Summary, boolean,
+    bounded_field, check_path, child, display_text, entries, invalid, number, screenshot_reference,
+    summary,
 };
 
 mod log;
@@ -64,6 +65,13 @@ impl Input {
             let result = summary(self.source.directory(), document)?;
             if result.ended_at.is_none() {
                 return Err(invalid("Finish recording before merging this journal"));
+            }
+            let meta = child(document.root_element(), "meta")
+                .ok_or_else(|| invalid("Missing session journal metadata"))?;
+            if boolean(meta, "finishPending")? {
+                return Err(invalid(
+                    "Wait for the journal's closing pass before merging",
+                ));
             }
             Ok(result)
         })
