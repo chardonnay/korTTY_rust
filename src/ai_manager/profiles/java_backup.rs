@@ -1384,6 +1384,9 @@ fn java_lm_studio_destination(
     };
     let target = local_ai::LmStudioEndpoint::parse(endpoint, mode.uses_native_lm_studio())
         .map_err(|_| ())?;
+    if target.is_lan() {
+        return Err(());
+    }
     Ok((mode, target))
 }
 

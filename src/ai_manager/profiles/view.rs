@@ -737,9 +737,15 @@ impl Editor {
             ].spacing(10).into();
         }
         let loopback_messages = profile.connection_mode == ConnectionMode::LoopbackAnthropic;
+        let lm_studio_lan = profile.connection_mode == ConnectionMode::LmStudioCompatible
+            && profile
+                .lm_studio_endpoint()
+                .is_ok_and(|endpoint| endpoint.is_lan());
         let mut trusted = checkbox(profile.trusted_local_endpoint)
             .label(if profile.restore_review || loopback_messages {
                 "Review and trust this local AI endpoint"
+            } else if lm_studio_lan {
+                "Trust this LAN endpoint with an API key"
             } else {
                 "Trust this local endpoint with an API key"
             })
@@ -758,13 +764,17 @@ impl Editor {
                 "127.0.0.1:11434"
             }, &profile.endpoint)
                 .on_input_maybe(editable.then_some(|value| Message::Edit(Field::Endpoint, value)))),
-            loopback_messages.then(|| profile.destination().ok())
+            (loopback_messages || lm_studio_lan).then(|| profile.destination().ok())
                 .flatten().map(|url| text(format!("Request destination · {url}")).size(13)),
             profile.restore_review.then(|| text("Check that the restored endpoint runs on this computer before enabling the profile.").size(13)),
             text_field(reveal, ProfileSetting::Credential, credential_editable, text_input("Environment variable name (optional)", &profile.credential_env)
                 .on_input_maybe(credential_editable.then_some(|value| Message::Edit(Field::Credential, value)))),
             field(reveal, ProfileSetting::Trust, reveal.keyboard_action(Setting::Profile(ProfileSetting::Trust), trusted, (editable && profile.local_endpoint_is_valid()).then_some(Message::TrustLocal(!profile.trusted_local_endpoint)), false)),
-            text("Store only the name of the environment variable here. A loopback address can also point to a tunnel or proxy. Enable trust only if this endpoint runs on this computer.").size(13),
+            text(if lm_studio_lan {
+                "HTTP sends requests and any configured API key to this private LAN address in clear text."
+            } else {
+                "Store only the name of the environment variable here. A loopback address can also point to a tunnel or proxy. Enable trust only if this endpoint runs on this computer."
+            }).size(13),
             (profile.connection_mode == ConnectionMode::LmStudio).then(|| text("Uses /api/v1/chat with server-side conversation storage disabled. Reviewed conversation history is included as an ordered transcript.").size(13)),
             (profile.connection_mode == ConnectionMode::LmStudioCompatible).then(|| text("Sends chat requests to /v1/chat/completions. Model discovery uses /api/v1/models.").size(13)),
         ]

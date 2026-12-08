@@ -1,4 +1,4 @@
-//! Bounded model selection through LM Studio's native loopback inventory.
+//! Bounded model selection through LM Studio's native model inventory.
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -117,6 +117,7 @@ impl LmStudioAutoModel {
     ) -> Result<(), Error> {
         let model = resolve_with_preference(
             connection,
+            self.endpoint.is_lan(),
             Some(&self.preferred),
             credential,
             deadline,
@@ -192,14 +193,21 @@ fn resolve_lm_studio_auto_at(
         let _permit = permit;
         let credential = read_credential(credential_env.as_deref()).map_err(Error::message)?;
         let secret = credential.as_deref().map(String::as_str);
-        let model = resolve_with_preference(&connection, Some(&preferred), secret, None, || {
-            require_lm_studio_auto_allowed(&ClipboardPolicy::load())?;
-            if read_credential(credential_env.as_deref())? == credential {
-                Ok(())
-            } else {
-                Err(Error::Review(AUTO_CREDENTIAL_CHANGED.into()))
-            }
-        })
+        let model = resolve_with_preference(
+            &connection,
+            endpoint.is_lan(),
+            Some(&preferred),
+            secret,
+            None,
+            || {
+                require_lm_studio_auto_allowed(&ClipboardPolicy::load())?;
+                if read_credential(credential_env.as_deref())? == credential {
+                    Ok(())
+                } else {
+                    Err(Error::Review(AUTO_CREDENTIAL_CHANGED.into()))
+                }
+            },
+        )
         .map_err(Error::message)?;
         Ok(LmStudioAutoModel {
             endpoint,
@@ -221,11 +229,19 @@ pub(super) fn resolve(
     deadline: Option<Instant>,
     require_current: impl FnMut() -> Result<(), Error>,
 ) -> Result<String, Error> {
-    resolve_with_preference(connection, None, credential, deadline, require_current)
+    resolve_with_preference(
+        connection,
+        false,
+        None,
+        credential,
+        deadline,
+        require_current,
+    )
 }
 
 fn resolve_with_preference(
     connection: &Connection,
+    allow_lan: bool,
     preferred: Option<&str>,
     credential: Option<&str>,
     deadline: Option<Instant>,
@@ -233,8 +249,8 @@ fn resolve_with_preference(
 ) -> Result<String, Error> {
     let cutoff = Instant::now() + TIMEOUT;
     let deadline = deadline.map_or(cutoff, |deadline| deadline.min(cutoff));
-    let endpoint = metadata_url(&connection.base).ok_or_else(|| {
-        Error::Review("Automatic model selection requires a loopback LM Studio endpoint.".into())
+    let endpoint = metadata_url(&connection.base, allow_lan).ok_or_else(|| {
+        Error::Review("Automatic model selection requires a supported LM Studio endpoint.".into())
     })?;
     let mut request = connection.agent.get(endpoint);
     if let Some(credential) = credential {
@@ -283,7 +299,7 @@ fn checkpoint(
     Ok(remaining)
 }
 
-fn metadata_url(base: &str) -> Option<String> {
+fn metadata_url(base: &str, allow_lan: bool) -> Option<String> {
     let url = url::Url::parse(base).ok()?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
@@ -301,6 +317,9 @@ fn metadata_url(base: &str) -> Option<String> {
     match url.host()? {
         url::Host::Domain("localhost") => (),
         url::Host::Ipv4(address) if address.is_loopback() => (),
+        url::Host::Ipv4(address) if allow_lan && url.scheme() == "http" && address.is_private() => {
+            ()
+        }
         url::Host::Ipv6(address) if address.is_loopback() => (),
         _ => return None,
     }
@@ -948,7 +967,7 @@ mod tests {
             ),
             ("https://[::1]:1234/v1", "https://[::1]:1234/api/v1/models"),
         ] {
-            assert_eq!(metadata_url(base).as_deref(), Some(expected));
+            assert_eq!(metadata_url(base, false).as_deref(), Some(expected));
         }
         for base in [
             "https://example.com/v1",
@@ -958,8 +977,15 @@ mod tests {
             "https://localhost/v1?key=value",
             "http://127.0.0.1:0/",
         ] {
-            assert!(metadata_url(base).is_none(), "accepted {base}");
+            assert!(metadata_url(base, false).is_none(), "accepted {base}");
         }
+        let lan = "http://192.168.178.100:1234/v1/chat/completions";
+        assert!(metadata_url(lan, false).is_none());
+        assert_eq!(
+            metadata_url(lan, true).as_deref(),
+            Some("http://192.168.178.100:1234/api/v1/models")
+        );
+        assert!(metadata_url("https://192.168.178.100:1234/v1", true).is_none());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Chat routes whose transports connect only to loopback.
+//! Chat routes restricted to loopback and explicitly addressed LM Studio LAN servers.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use super::{Activity, Connection, Error, connection_config};
 
 const INVALID_ENDPOINT: &str =
     "Enter an LM Studio HTTP or HTTPS endpoint on localhost or a numeric loopback address.";
+const INVALID_COMPATIBLE_ENDPOINT: &str = "Enter an LM Studio endpoint on localhost, a numeric loopback address, or a private IPv4 address over HTTP.";
 const INVALID_ANTHROPIC: &str =
     "Enter an Anthropic Messages HTTP or HTTPS URL ending in /v1/messages on loopback.";
 
@@ -34,13 +35,18 @@ impl LmStudioEndpoint {
     }
 
     pub(crate) fn parse(endpoint: &str, native: bool) -> Result<Self, String> {
-        Self::parse_with_path(endpoint, native, INVALID_ENDPOINT, |path| {
+        let invalid = if native {
+            INVALID_ENDPOINT
+        } else {
+            INVALID_COMPATIBLE_ENDPOINT
+        };
+        Self::parse_with_path(endpoint, native, !native, invalid, |path| {
             parse_chat_path(path, native)
         })
     }
 
     pub(crate) fn parse_anthropic(endpoint: &str) -> Result<Self, String> {
-        Self::parse_with_path(endpoint, false, INVALID_ANTHROPIC, |path| {
+        Self::parse_with_path(endpoint, false, false, INVALID_ANTHROPIC, |path| {
             if !safe_chat_path(path) {
                 return None;
             }
@@ -52,11 +58,13 @@ impl LmStudioEndpoint {
     fn parse_with_path(
         endpoint: &str,
         native: bool,
+        allow_lan: bool,
         invalid: &'static str,
         parse_path: impl FnOnce(&str) -> Option<Option<String>>,
     ) -> Result<Self, String> {
         let endpoint = endpoint.trim();
         let (scheme, authority, path) = raw_endpoint_parts(endpoint).ok_or(invalid)?;
+        let allow_lan = allow_lan && scheme == "http";
         let exact_chat_path = parse_path(path).ok_or(invalid)?;
         // A URL parser accepts alternate numeric forms such as 127.1 and octal.
         // Check the written host before normalizing it.
@@ -70,11 +78,11 @@ impl LmStudioEndpoint {
         let host = host.ok_or(invalid)?;
         if authority.ends_with(':')
             || (!endpoint.contains("://") && (host == authority || exact_chat_path.is_some()))
-            || (!host.eq_ignore_ascii_case("localhost") && loopback_ip(host).is_none())
+            || (!host.eq_ignore_ascii_case("localhost") && allowed_ip(host, allow_lan).is_none())
         {
             return Err(invalid.into());
         }
-        let target = Self::from_origin(scheme, authority, native).ok_or(invalid)?;
+        let target = Self::parse_origin(scheme, authority, native, allow_lan).ok_or(invalid)?;
         // Saved numeric HTTP profiles have always displayed their explicit port.
         let mut target = target
             .http_address()
@@ -92,9 +100,15 @@ impl LmStudioEndpoint {
     }
 
     pub(super) fn from_origin(scheme: &str, authority: &str, native: bool) -> Option<Self> {
+        Self::parse_origin(scheme, authority, native, false)
+    }
+
+    fn parse_origin(scheme: &str, authority: &str, native: bool, allow_lan: bool) -> Option<Self> {
         let origin = url::Url::parse(&format!("{scheme}://{authority}")).ok()?;
         let host = origin.host_str()?;
-        if (loopback_ip(host).is_none() && host != "localhost") || origin.port() == Some(0) {
+        if (allowed_ip(host, allow_lan).is_none() && host != "localhost")
+            || origin.port() == Some(0)
+        {
             return None;
         }
         Some(Self {
@@ -109,7 +123,16 @@ impl LmStudioEndpoint {
         if let Ok(address) = origin.parse() {
             return Some(address);
         }
-        loopback_ip(origin).map(|address| SocketAddr::new(address, 80))
+        allowed_ip(origin, true).map(|address| SocketAddr::new(address, 80))
+    }
+
+    pub(crate) fn is_lan(&self) -> bool {
+        self.lan_address().is_some()
+    }
+
+    fn lan_address(&self) -> Option<SocketAddr> {
+        self.http_address()
+            .filter(|address| matches!(address.ip(), IpAddr::V4(ip) if ip.is_private()))
     }
 
     pub(crate) fn is_https(&self) -> bool {
@@ -151,10 +174,13 @@ impl LmStudioEndpoint {
         config: Config,
         activity: Arc<Activity>,
     ) -> Result<Connection, Error> {
+        let resolver = EndpointResolver {
+            lan_address: self.lan_address(),
+        };
         #[cfg(windows)]
-        let agent = super::windows_transport::agent(config, LoopbackResolver);
+        let agent = super::windows_transport::agent(config, resolver);
         #[cfg(not(windows))]
-        let agent = Agent::with_parts(config, DefaultConnector::default(), LoopbackResolver);
+        let agent = Agent::with_parts(config, DefaultConnector::default(), resolver);
         Connection::attach(self.origin.clone(), agent, activity)
     }
 }
@@ -237,19 +263,23 @@ pub(super) fn strip_ascii_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a
     start.eq_ignore_ascii_case(prefix).then_some(rest)
 }
 
-fn loopback_ip(host: &str) -> Option<IpAddr> {
+fn allowed_ip(host: &str, allow_lan: bool) -> Option<IpAddr> {
     let host = host
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
         .unwrap_or(host);
-    host.parse::<IpAddr>().ok().filter(IpAddr::is_loopback)
+    host.parse::<IpAddr>().ok().filter(|ip| {
+        ip.is_loopback() || (allow_lan && matches!(ip, IpAddr::V4(ip) if ip.is_private()))
+    })
 }
 
-/// Keep localhost local without changing the host name presented to TLS.
+/// Resolve the configured LAN address directly and keep localhost on loopback.
 #[derive(Debug)]
-struct LoopbackResolver;
+struct EndpointResolver {
+    lan_address: Option<SocketAddr>,
+}
 
-impl Resolver for LoopbackResolver {
+impl Resolver for EndpointResolver {
     fn resolve(
         &self,
         uri: &Uri,
@@ -264,10 +294,18 @@ impl Resolver for LoopbackResolver {
         };
         let port = uri.port_u16().unwrap_or(default_port);
         let mut addresses = self.empty();
-        if host == "localhost" {
+        if let Some(address) = self.lan_address {
+            if uri.scheme_str() != Some("http")
+                || host.parse::<IpAddr>().ok() != Some(address.ip())
+                || port != address.port()
+            {
+                return Err(ureq::Error::HostNotFound);
+            }
+            addresses.push(address);
+        } else if host == "localhost" {
             addresses.push(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port));
             addresses.push(SocketAddr::new(Ipv6Addr::LOCALHOST.into(), port));
-        } else if let Some(ip) = loopback_ip(host) {
+        } else if let Some(ip) = allowed_ip(host, false) {
             addresses.push(SocketAddr::new(ip, port));
         } else {
             return Err(ureq::Error::HostNotFound);
@@ -382,6 +420,71 @@ mod tests {
             LmStudioEndpoint::parse("http://localhost:1234/v1/chat/completions", true).is_err()
         );
         assert!(LmStudioEndpoint::parse("http://localhost:1234/api/v1/chat", false).is_err());
+    }
+
+    #[test]
+    fn lm_studio_compatible_accepts_only_private_ipv4_lan_origins_over_http() {
+        for origin in [
+            "http://10.1.2.3",
+            "http://172.31.2.3:1234",
+            "http://192.168.178.100:1234",
+        ] {
+            let endpoint = LmStudioEndpoint::parse(origin, false).unwrap();
+            let address = endpoint.http_address().unwrap();
+            assert!(endpoint.is_lan());
+            assert!(endpoint.supports_metadata());
+            assert_eq!(
+                endpoint.destination(),
+                format!("http://{address}/v1/chat/completions")
+            );
+            assert_eq!(
+                LmStudioEndpoint::from_destination(&endpoint.destination()),
+                Some(endpoint)
+            );
+            assert!(LmStudioEndpoint::parse(origin, true).is_err());
+            assert!(LmStudioEndpoint::parse_anthropic(&format!("{origin}/v1/messages")).is_err());
+        }
+        for origin in [
+            "http://172.32.2.3:1234",
+            "http://169.254.169.254:1234",
+            "http://8.8.8.8:1234",
+            "http://192.168.1:1234",
+            "http://192.168.001.001:1234",
+            "http://[::ffff:192.168.1.1]:1234",
+            "http://lmstudio.local:1234",
+            "http://192.168.1.1:0",
+            "https://192.168.1.1:1234",
+        ] {
+            assert!(LmStudioEndpoint::parse(origin, false).is_err(), "{origin}");
+        }
+        assert!(LmStudioEndpoint::from_origin("http", "192.168.1.1:1234", false).is_none());
+    }
+
+    #[test]
+    fn lm_studio_lan_resolver_pins_the_configured_http_address() {
+        let address = "192.168.178.100:1234".parse().unwrap();
+        let resolver = EndpointResolver {
+            lan_address: Some(address),
+        };
+        let resolve = |uri: &str| {
+            resolver.resolve(
+                &uri.parse().unwrap(),
+                &Config::default(),
+                NextTimeout::default(),
+            )
+        };
+        assert_eq!(
+            &*resolve("http://192.168.178.100:1234/api/v1/models").unwrap(),
+            &[address]
+        );
+        for uri in [
+            "http://192.168.178.101:1234/v1/chat/completions",
+            "http://192.168.178.100:1235/v1/chat/completions",
+            "https://192.168.178.100:1234/v1/chat/completions",
+            "http://localhost:1234/v1/chat/completions",
+        ] {
+            assert!(resolve(uri).is_err(), "{uri}");
+        }
     }
 
     #[test]

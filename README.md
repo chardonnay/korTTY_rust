@@ -2087,6 +2087,10 @@ analysis checks the same selection before preparing a screenshot in
 **Automatic** vision mode. **Enabled** and **Disabled** override automatic
 detection. Choose **LM Studio (OpenAI-compatible)** to use LM Studio's model
 inventory with its `/v1/chat/completions` route.
+For an LM Studio server on another computer in the LAN, enable **Serve on Local
+Network** in LM Studio and enter its private IPv4 address as an HTTP URL, for
+example `http://192.168.1.10:1234`. HTTP requests and any configured API key
+travel in clear text.
 
 In either LM Studio connection mode, **Automatic** model selection uses the only
 loaded chat model. When several are loaded, enter the exact **Preferred model**
