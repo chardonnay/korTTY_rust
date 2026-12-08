@@ -100,11 +100,11 @@ links its native workspace and SSH checks, checksum-verified archives,
 Windows MSI installation and upgrade, and Fedora RPM transactions in
 a rootless container on the Fedora guest. The current Apple Silicon
 comparison used the approved 5,120 × 2,160 display, and the Fedora
-comparison used a private X11 display. A Windows preflight verified that
-the x64 Java reference and ARM64 Rust candidate both painted the terminal
-marker in a matched foreground client. The full paired measurements
-remain open.
-[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows comparison attempts](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
+comparison used a private X11 display. Windows completed six pairs using
+the published x64 Java ZIP and the native Rust ZIP at `560a552` in matched
+1,250 × 800 foreground clients. Rust met the startup, idle memory and
+terminal input targets on that host.
+[Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows paired comparison](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
 
 The same fixed binaries reopened a nested local workspace with the
 middle pane focused and three fresh shell processes on Apple Silicon,

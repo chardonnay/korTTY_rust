@@ -378,12 +378,35 @@ idle-memory or input-latency series was recorded for this revision.
 A later smoke check captured both workspace windows with PrintWindow.
 During session restore, Java changed its client size after the first
 resize. Keeping both foreground clients at 1,250 × 800 physical pixels
-allowed the runner to see the initial color marker and four subsequent
+allowed the runner to see the initial color marker and subsequent
 terminal input markers from each application. This preflight ran while
-the Windows native tests were building. The full paired measurements
-remain open.
+the Windows native tests were building.
 [PrintWindow startup captures and log](target/verification/porting-v2270-windows-java/printwindow-preflight.log) ·
 [Matched terminal marker run](target/verification/porting-v2270-windows-java/printwindow-geometry.log)
+
+The paired run used the `560a552` ZIP and the published Java v2.27.0 x64
+ZIP under emulation on the same limited interactive Windows ARM64 desktop.
+Both builds and the native ARM64 .NET fixture passed checksum verification.
+The run maintained 1,250 × 800 physical pixels in the foreground and began
+after the native package builds had stopped. Start time ends at the first
+visible terminal marker. Idle memory is the median process-tree working
+set after seven seconds of idle. Terminal latency is the time from the
+input event to the visible color marker in PrintWindow. Six alternating
+measured pairs each supplied 60 retained inputs per application, for 360
+per app. The separate warm-up pair and the first 12 inputs per trial were
+excluded. The runner removed the private task, both packages and the SDK.
+
+| Measure | Java v2.27.0 x64 | Rust `560a552` ARM64 |
+| --- | ---: | ---: |
+| Median time to first terminal marker | 16,086.8 ms | 201.4 ms |
+| Median idle process-tree working set | 445.9 MiB | 81.8 MiB |
+| Terminal input latency, nearest-rank p95 | 119.9 ms | 59.2 ms |
+
+The Windows measurements meet the development candidate's relative
+startup or memory and p95 input threshold.
+[Paired measurement summary](target/verification/porting-v2270-windows-java/printwindow-paired-summary.json) ·
+[Raw trials](target/verification/porting-v2270-windows-java/printwindow-paired-paired.json) ·
+[Native desktop and cleanup log](target/verification/porting-v2270-windows-java/printwindow-paired.log)
 
 ## December 8 fixed ARM64 desktop SFTP
 
