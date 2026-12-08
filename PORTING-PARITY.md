@@ -48,6 +48,16 @@ its reply. The app and peer ran in a private scratch directory.
 [Terminal reply](target/verification/porting-v2270-telnet-desktop/terminal-marker.png) ·
 [Peer record](target/verification/porting-v2270-telnet-desktop/peer.log)
 
+The checksum-verified Fedora ARM64 tarball at `615d696` passed
+the same Quick Connect workflow on a private X11 desktop. The form
+showed TCP port 23 and the plaintext warning. The peer received the
+synthetic username and the reply appeared in the Telnet tab. The
+test stopped its processes and removed the private directories.
+[Fedora Quick Connect form](target/verification/porting-v2270-telnet-desktop/fedora-quick-connect-telnet.png) ·
+[Fedora terminal reply](target/verification/porting-v2270-telnet-desktop/fedora-terminal-marker.png) ·
+[Fedora peer record](target/verification/porting-v2270-telnet-desktop/fedora-peer.log) ·
+[Fedora desktop and cleanup log](target/verification/porting-v2270-telnet-desktop/fedora-desktop.log)
+
 ## December 8 ARM64 workspace verification
 
 On Apple Silicon, the native workspace run at `615d696` passed 5,687
@@ -78,15 +88,21 @@ identity. The final removal preserved the independent test profile.
 [Release and MSI extraction receipt](target/verification/porting-v2270-windows-release-recovery.log) ·
 [Installed MSI check](target/verification/porting-v2270-windows-msi-install-retry.log)
 
-On Fedora ARM64 at `615d696`, strict workspace Clippy and the
-workspace doctest passed. The first application run passed 4,904
-tests and missed one masked serial output line after reconnect.
-The serial case passed its focused retry and 12 consecutive repeats.
-A fresh application replay from the same native test binary passed
-that serial case and failed a separate Agent Planning check while
-verifying a local shell directory. The first application run passed
-the Planning check. Together the application runs cover all 4,905
-executed cases. The Fedora runs retain both intermittent results.
+On Fedora ARM64 at `615d696`, the isolated single-thread workspace
+recheck passed 5,709 tests, including all 4,905 application cases,
+with 328 opt-in tests ignored and 37 accessibility cases filtered.
+Strict workspace Clippy and the workspace doctest also passed on this
+revision. The recheck removed 6.8 GiB of development outputs and its
+private source directory. The final wrapper message refers to the
+earlier host RPM lock error, which was investigated separately.
+
+Earlier Fedora application runs recorded two intermittent failures.
+The first run missed one masked serial output line after reconnect.
+That case passed a focused retry and 12 consecutive repeats. The
+application replay passed the serial test and failed an Agent
+Planning check while verifying a local shell directory. Both cases
+passed in the isolated workspace recheck.
+[Isolated Fedora workspace recheck](target/verification/porting-v2270-fedora-final-recheck.log) ·
 [First Fedora application run and doctest](target/verification/porting-v2270-final-fedora.log) ·
 [Application replay](target/verification/porting-v2270-fedora-application-replay.log) ·
 [Serial repeats](target/verification/porting-v2270-fedora-serial-repeat.log) ·
