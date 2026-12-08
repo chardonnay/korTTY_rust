@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use roxmltree::{Document, Node};
+use roxmltree::Document;
 
 use crate::private_files::{Directory, EntryIdentity, nonce};
 

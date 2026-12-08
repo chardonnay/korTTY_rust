@@ -6,16 +6,9 @@ fn fixture(root: &Path, id: &str, minute: u8, closed: bool, log: bool) -> PathBu
     let dir = root.join(id);
     fs::create_dir(&dir).unwrap();
     fs::create_dir(dir.join("screenshots")).unwrap();
-    let mut image = Vec::new();
-    {
-        let mut png = png::Encoder::new(&mut image, 1, 1);
-        png.set_color(png::ColorType::Rgba);
-        png.set_depth(png::BitDepth::Eight);
-        png.write_header()
-            .unwrap()
-            .write_image_data(&[minute, 20, 30, 255])
-            .unwrap();
-    }
+    let mut pixmap = tiny_skia::Pixmap::new(1, 1).unwrap();
+    pixmap.fill(tiny_skia::Color::from_rgba8(minute, 20, 30, 255));
+    let image = pixmap.encode_png().unwrap();
     fs::write(dir.join("screenshots/shot.png"), &image).unwrap();
     fs::write(dir.join("screenshots/shot.orig.png"), image).unwrap();
     let started = format!("2026-12-08T10:{minute:02}:00Z");
