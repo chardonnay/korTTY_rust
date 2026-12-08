@@ -65,6 +65,19 @@ revision. The CLI and packaging builds use the native MSVC toolchain.
 [Windows workspace and documentation results](target/verification/porting-v2270-final-windows-native.log) ·
 [Windows strict Clippy](target/verification/porting-v2270-clippy-windows.log)
 
+The Windows ARM64 release build produced a ZIP and an unsigned MSI.
+Both checksums verified and the CLI started from the ZIP, the
+administrative MSI extraction and the installed app. The ZIP and MSI
+contain matching ARM64 application, CLI, SSH worker and ConPTY binaries.
+The installed MSI passed clean install and removal, then upgraded a
+test-only `0.0.9` predecessor in the same private installation path.
+That fixture reused the candidate payload with a separate product
+identity. The final removal preserved the independent test profile.
+[Windows ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc/kortty-0.1.0-aarch64-pc-windows-msvc.zip) ·
+[Windows MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc/kortty-0.1.0-aarch64-pc-windows-msvc.msi) ·
+[Release and MSI extraction receipt](target/verification/porting-v2270-windows-release-recovery.log) ·
+[Installed MSI check](target/verification/porting-v2270-windows-msi-install-retry.log)
+
 On Fedora ARM64 at `615d696`, strict workspace Clippy and the
 workspace doctest passed. The first application run passed 4,904
 tests and missed one masked serial output line after reconnect.
