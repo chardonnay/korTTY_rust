@@ -268,6 +268,46 @@ idle-memory or input-latency series was recorded for this revision.
 [Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
 [Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
 
+## December 8 fixed ARM64 desktop SFTP
+
+The verified `615d696` Apple Silicon and Fedora ARM64 archives opened
+SFTP through Quick Connect with a fresh Ed25519 login key and separate
+loopback OpenSSH servers. On both desktops the host review showed the
+SHA-256 fingerprint independently printed by the fixture. The Mac run
+first cancelled that review and returned to the local workspace. The
+server had closed that connection before authentication. Its next
+review was accepted, and the separate Connect action authenticated
+with the fixture key. Fedora used the same explicit trust and Connect
+steps on a private X11 desktop.
+
+The connected SFTP panes listed the remote fixture, changed the local
+directory to a temporary transfer folder, and completed one download
+and one upload. The 3,840-byte download and 3,612-byte upload matched
+their sources byte for byte and by SHA-256 on both systems. The
+processes, profiles, test keys and file copies were removed.
+[Apple Silicon host review](target/verification/porting-v2270-package-sftp/macos-host-review.png) ·
+[Apple Silicon transferred files](target/verification/porting-v2270-package-sftp/macos-uploaded.png) ·
+[Apple Silicon byte comparison](target/verification/porting-v2270-package-sftp/macos-byte-comparison.log) ·
+[Apple Silicon OpenSSH receipt](target/verification/porting-v2270-package-sftp/macos-peer.log)
+
+[Fedora host review](target/verification/porting-v2270-package-sftp/fedora-host-review.png) ·
+[Fedora transferred files](target/verification/porting-v2270-package-sftp/fedora-uploaded.png) ·
+[Fedora byte comparison](target/verification/porting-v2270-package-sftp/fedora-byte-comparison.log) ·
+[Fedora OpenSSH receipt](target/verification/porting-v2270-package-sftp/fedora-peer.log)
+
+The verified Windows ARM64 ZIP opened a saved, pinned SSH route through
+the packaged Control API. The private OpenSSH fixture accepted the
+disposable Ed25519 key. The desktop reported process isolation, and
+the checker found a child running the packaged executable in SSH worker
+mode. The CLI read the expected remote PTY readiness marker and the
+exact reply to a synthetic line. Earlier checker attempts used the
+wrong saved terminal profile name, protocol label, and worker executable
+name. Correcting those fixture expectations did not change the package.
+Windows desktop SFTP browsing and transfers remain separate acceptance
+work.
+[Windows saved SSH route and cleanup](target/verification/porting-v2270-package-sftp/windows.log) ·
+[Windows OpenSSH peer](target/verification/porting-v2270-package-sftp/windows-peer.log)
+
 ## December 8 fixed ARM64 workspace reopening
 
 The fixed `615d696` ARM64 binaries reopened a saved three-pane local

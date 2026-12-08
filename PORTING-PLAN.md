@@ -111,6 +111,13 @@ used the in-window File menu to quit. Cmd+Q and Dock quit still require
 fixed-revision acceptance.
 [Fixed workspace reopening](PORTING-PARITY.md#december-8-fixed-arm64-workspace-reopening)
 
+Quick Connect on Apple Silicon and Fedora X11 browsed a local OpenSSH
+fixture and transferred one file in each direction with matching bytes.
+Windows ARM64 verified a saved, pinned SSH route and exact PTY output
+through the packaged own-process worker. Windows desktop SFTP remains
+open.
+[Fixed desktop SSH and SFTP evidence](PORTING-PARITY.md#december-8-fixed-arm64-desktop-sftp)
+
 ### Changes for the first ARM64 release
 
 | Workflow | Rust work and acceptance |
@@ -144,6 +151,12 @@ Use Apple Silicon, Fedora ARM64 in Wayland and X11, and Windows ARM64 for
 the applicable rows. Exercise migration with a fresh v2.27.0 fixture and an
 existing Rust profile. Follow the [release gates](#native-acceptance-and-release-gates)
 for the candidate and keep receipts in the [parity record](PORTING-PARITY.md).
+
+The fixed candidate's Control API still classifies Telnet panes as
+`LOCAL_SHELL`. Give Telnet its own protocol identifier in pane and tab
+results and verify that `pane list --local-shell-only` excludes it. The
+same check should cover a disconnected pane restored from its layout.
+[Control API protocol selection](src/workspace/control_access.rs) · [Telnet pane creation and restore](src/workspace/telnet.rs)
 
 ## Verification history and full-port backlog
 
