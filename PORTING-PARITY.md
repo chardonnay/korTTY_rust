@@ -23,6 +23,8 @@ and creates a separate journal with a chronological timeline. It
 copies screenshots and their original images, remaps capture links
 and marker IDs, freezes the copied chat snapshots, and combines
 existing summaries into a session overview.
+The merge also checks the Java v1 `finishPending` field before staging.
+A recorded end time can coexist with a closing pass that is still pending.
 
 On the macOS ARM64 desktop, selecting two closed journals and
 confirming the merge opened the result. The source documents and log
@@ -49,6 +51,88 @@ The private runs and development outputs were removed on all three systems.
 The six retained package checksums passed again. Those packages contain
 the earlier development candidate and predate the merge changes.
 [Cleanup and package checksums](target/verification/porting-journal-merge-macos-cleanup.log)
+
+## December 8 changing panes during a Journal recording
+
+The Tools menu opens the pane chooser in the Journal Bar during a manual
+recording. Existing sources retain their labels and entries. Newly
+included panes record from the updated scope onward. The journal keeps
+its run and identity while the selected panes change.
+
+On the Apple Silicon desktop at `654fd4b`, a manual journal started
+with one pane. Applying whole-tab mode enrolled a new split. Changing
+the selection back to one pane kept both terminals open. The original
+pane was then added again. The saved compressed log contained its
+original and resumed output as Pane 1, the second pane's output before
+and after the scope change, and the final end record. The output typed
+in the excluded pane during that interval was absent from the log.
+[Native desktop receipt](target/verification/porting-journal-scope-edit-macos-tools-desktop.log) ·
+[Pane selection](target/verification/journal-scope-edit-tools-macos-desktop/excluding-first-pane.png) ·
+[Saved journal and both terminals](target/verification/journal-scope-edit-tools-macos-desktop/stopped.png)
+
+On `641e45c`, Apple Silicon and Fedora ARM64 passed seven focused
+cases each, and Windows ARM64 passed six. The Fedora build passed
+after a single-job retry following a compiler memory failure.
+A broader Apple Silicon set covering capture, merge, model discovery,
+and keyboard navigation passed 55 tests with one ignored.
+[Apple Silicon focused tests](target/verification/porting-journal-scope-edit-macos-source-retry.log) ·
+[Windows ARM64 focused tests](target/verification/porting-journal-scope-edit-windows-source-retry.log) ·
+[Fedora ARM64 focused tests](target/verification/porting-journal-scope-edit-fedora-memory-retry.log) ·
+[Mac regression tests](target/verification/porting-journal-and-provider-macos-regressions.log)
+
+On `805b4ac`, the complete Apple Silicon application suite passed
+4,959 tests with 232 ignored. The test invocation used the absolute
+compiler path so that the CLI fixture could build in its isolated home.
+[Apple Silicon application suite](target/verification/porting-journal-current-macos-application-compiler-retry.log)
+
+On `9033663`, six cases passed on Apple Silicon and Fedora ARM64 for
+source attribution, merge refusal and export, and keeping a manual
+model identifier through profile refresh and Save.
+Windows ARM64 passed the same six cases on `0565f92`, which changes
+the terminal test fixture only. An earlier run timed out waiting for
+terminal output. The retry waited for the native command prompt and
+used development debug information level zero. The separate ConPTY
+test also passed on that run.
+[Apple Silicon final checks](target/verification/porting-journal-final-macos.log) ·
+[Fedora ARM64 final checks](target/verification/porting-journal-final-fedora.log) ·
+[Windows ARM64 final checks](target/verification/porting-journal-final-windows-prompt-retry.log) ·
+[Cleanup and retained package checksums](target/verification/porting-journal-final-macos-cleanup.log)
+
+## December 8 connection duration, inactivity, and PowerShell resolution
+
+The Apple Silicon status regression passed at the minute and day boundaries.
+The toolbar action test passed with no `pwsh` on PATH and with an executable
+`pwsh` fixture. It also checked the managed-policy gate.
+[Status and toolbar tests](target/verification/porting-v2270-status-shell-macos.log)
+
+The tab context menu and command palette share the Monitor for Inactivity
+label. Messaging uses the same wording for its inactivity threshold. The
+Apple Silicon test enabled the monitor from the tab menu, moved the tab
+to a second window, and verified that focusing it cleared the notification.
+[Inactivity monitor test](target/verification/porting-v2270-inactivity-macos.log)
+
+Apple Silicon and Fedora ARM64 both verified native PTY launch with a
+private executable fixture. The PowerShell preset rejected the missing
+executable, resolved the executable fixture after it was enabled, and
+reaped the fixture after it wrote its launch receipt.
+Windows ARM64 verified that the two native presets launched distinct
+PowerShell Desktop and Command Prompt processes through ConPTY.
+[Apple Silicon PTY](target/verification/porting-v2270-powershell-pty-macos.log) ·
+[Fedora ARM64 PTY](target/verification/porting-v2270-powershell-pty-fedora.log) ·
+[Windows ARM64 ConPTY](target/verification/porting-journal-scope-edit-windows-source-retry.log)
+
+## December 8 provider model lists
+
+Thirty-five Apple Silicon tests passed for model discovery, keyboard
+selection, and refresh handling. The loopback fixtures covered Anthropic
+pagination and repeated cursors, duplicate model identifiers, LM Studio
+fallback, authorization failures, redirect refusal, and focus restoration
+after a failed or empty refresh.
+The wizard kept a manually entered identifier through a successful
+refresh and a provider failure. A subsequent refresh in AI Manager
+also kept the identifier, and Save preserved it in the reloaded profile.
+[Apple Silicon provider model tests](target/verification/porting-v2270-provider-models-macos.log) ·
+[Wizard, refresh and Save test](target/verification/porting-v2270-manual-model-and-journal-macos.log)
 
 ## December 8 shared Journal capture
 

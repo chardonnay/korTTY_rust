@@ -126,6 +126,8 @@ For the window smoke test, open two main windows and save the option. Open **Kno
 
 Use **Tools → Choose Journal Panes…** to start a shared journal for one or more panes. **Whole tab, including future splits** also records new terminal panes when they connect. **Start/Stop Session Journal** opens the pane selection on a split tab and stops the entire journal when it is already recording. Each included pane keeps its own command-input setting and source label in the capture log. Closing an included pane leaves the remaining included panes recording.
 
+During a manual recording, open **Tools → Choose Journal Panes…** and select **Apply** to update the same journal. Newly included panes record from that point forward. Removing a pane keeps its earlier entries in the journal and leaves its terminal open.
+
 In **Session Journals…**, select two or more closed journals and choose **Merge…**. Review the selection and enter a title. The new journal keeps the source labels, chronological timeline, capture links, screenshots, notes, markers, and saved chat snapshots. It also brings existing summaries together into a session overview. The source journals stay in the journal folder.
 
 **Summary settings…** in the journal manager enables periodic and closing summaries for new eligible recordings. It starts off. A connection can disable automatic summaries or set its own interval. The closing pass can suggest a title when enabled and preserves manually set titles. Summaries link back to their capture ranges. When a model is unavailable, raw activity cards keep the original capture accessible.
