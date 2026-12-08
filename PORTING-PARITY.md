@@ -664,6 +664,20 @@ remain open.
 [Fedora X11 Rust client](target/verification/porting-v2270-telnet-desktop/fedora-frozen-vault-timed-1.png) ·
 [Fedora Java media error and password verification](target/verification/porting-fedora-java-v2270-x11.log)
 
+Fedora X11 tested the Rust decode fallback using an extracted disposable
+copy of `560a552`. The runner corrupted only the embedded JPEG headers
+for frames 96 through 119, leaving the published bytes and checksum intact.
+The initial image differed from two later captures of the same background
+region. The later hashes matched, and the static logo remained visible.
+An incorrect password showed the inline error and kept the workspace
+closed. The correct retry authenticated the bundled CLI. Escape closed
+a subsequent locked launch normally. The first run exposed a race in
+the capture script, and the rerun wrote snapshots atomically before
+reading them. Both runs removed their owned desktops and test copies.
+[Playback and cleanup log](target/verification/porting-v2270-telnet-desktop/fedora-fallback-recheck.log) ·
+[Background hashes](target/verification/porting-v2270-telnet-desktop/fedora-fallback/fallback-background.sha256) ·
+[Static logo with the inline password error](target/verification/porting-v2270-telnet-desktop/fedora-fallback/fallback-wrong-0.png)
+
 ## December 8 live Agent sudo PTY on Apple Silicon
 
 The direct SSH case passed against a disposable loopback OpenSSH peer.
