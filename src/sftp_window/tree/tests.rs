@@ -241,10 +241,11 @@ fn openssh_folder_roundtrip_preserves_collisions_and_cleans_cancelled_downloads(
     assert!(!download_path.join("remote-link").exists());
 
     let cancel_path = fixture.0.join("cancel");
+    let cancel_source = Location::Remote(remote_path.join("nested").as_os_str().as_bytes().into());
     let progress = Progress::new(None);
     let result = copy(
         &mut client,
-        &remote,
+        &cancel_source,
         &Location::Local(cancel_path.clone()),
         &progress,
         || progress.label() != "0 bytes",
