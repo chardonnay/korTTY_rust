@@ -16,6 +16,59 @@ open until a result is recorded for the tested revision and environment. Both
 Mosh modes are out of scope. The editor has a reduced native scope with structure
 navigation for classes, functions, variables, and placeholders.
 
+## December 8 shared Journal capture
+
+Rust `6cb7f9b` stores terminal sources with the Java v1 `source`
+field. XML, JSON and YAML logs retain the labels on scrollback,
+live output, input receipts and terminal notes. Legacy records without
+the field remain readable. The Apple Silicon writer suite passed 53
+tests, including interleaved writes from two terminals and an HTML
+export of the reopened journal in all three log formats.
+[Apple Silicon writer suite](target/verification/porting-journal-source-macos-tests.log)
+
+Rust `08fc4b9e75de` records a fixed selection of panes or a whole
+tab. A fixed selection keeps later splits excluded. Whole-tab capture
+attaches them as they connect. On Apple Silicon the application tests
+used live local terminal sessions. They verified per-pane input
+configuration, source labels, exclusion, late splits, continued
+recording after removing the original pane, and orderly stop. The
+focused application and export suite passed 18 tests with one ignored
+subprocess fixture.
+[Apple Silicon capture and export tests](target/verification/porting-journal-shared-macos-final-tests.log)
+
+On native Windows ARM64 (`aarch64-pc-windows-msvc`), both shared-capture
+tests passed on `08fc4b9e75de`. The real-terminal test used the native
+local-shell backend. The test cleaned its development profile and
+removed its private checkout.
+[Windows capture and export tests](target/verification/porting-journal-shared-windows-tests.log)
+
+Native Fedora ARM64 (`aarch64-unknown-linux-gnu`) also passed both
+shared-capture tests on `08fc4b9e75de`, including the live local split
+workflow. Its development profile and private checkout were removed.
+[Fedora capture and export tests](target/verification/porting-journal-shared-fedora-tests.log)
+
+Rust `dbf6e22e5241` also preserves terminal attribution in timeline
+entries and renders it in the viewer, Markdown and HTML. Three Apple
+Silicon tests passed on this revision, covering the viewer, interleaved
+capture and export, and the live local split workflow.
+[Apple Silicon timeline and export tests](target/verification/porting-journal-terminal-source-macos-tests.log)
+
+The macOS desktop run opened the scope chooser from Tools and recorded
+only the selected pane. Starting again with Whole tab set recorded
+three distinct terminal sources after a new split. A subsequent
+command from the remaining pane still had its original source label
+after the first pane closed. Both finished logs were read from their
+compressed files. The synthesized keyboard shortcut did not open the
+chooser in this run.
+[macOS desktop record](target/verification/porting-journal-shared-macos-desktop-retry.log) ·
+[Scope chooser](target/verification/journal-shared-macos-desktop/scope.png) ·
+[Three-pane recording](target/verification/journal-shared-macos-desktop/whole-tab-three-panes.png)
+
+The macOS desktop's only active display provides a 5,120 × 2,160
+framebuffer. Core Graphics enumerated no 5,120 × 2,880 mode. The larger
+native display case remains open.
+[Core Graphics display modes](target/verification/porting-macos-display-mode-probe.log)
+
 ## December 8 Agent Design tab
 
 Rust `a64947b2ab8f` adds AI Agent Design to the AI Manager and opens
@@ -306,14 +359,19 @@ transaction lock in the first attempt. A retry in a user namespace
 with a copy of the system package database installed the verified font
 dependency and the candidate, passed RPM file verification, started the
 installed CLI, replaced the candidate with the same version, and
-removed both packages. The host database remained untouched. The
-private transactions disabled scriptlets, triggers and plugins. Upgrade
-from an earlier version and normal system transactions remain open.
+removed both packages. A separate private transaction installed a
+synthetic `0.1.0~preflight-1.aarch64` predecessor and upgraded it to
+`0.1.0-1.aarch64`. It verified the installed payload, started the
+candidate CLI, removed the packages, and preserved a separate profile
+marker. The host database remained untouched. The private transactions
+disabled scriptlets, triggers and plugins. Normal system transactions
+remain open.
 The development and release build profiles were cleaned and the private
 Fedora run directory was removed. The verified TAR.GZ, RPM and checksums
 remain in the local distribution directory.
 [RPM payload and transaction record](target/verification/porting-fedora-package-rpm.log) ·
 [Private installation and removal](target/verification/porting-fedora-b0cb023-private-rpm-retry.log) ·
+[Private upgrade](target/verification/porting-fedora-b0cb023-private-rpm-upgrade-retry.log) ·
 [Native cleanup](target/verification/porting-fedora-b0cb023-cleanup.log)
 
 ### Quick Connect correction
