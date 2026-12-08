@@ -11,7 +11,7 @@ use iced::futures::{StreamExt, stream::BoxStream};
 use iced::keyboard::{self, Key, Location, Modifiers, key::Named};
 use iced::widget::{
     button, checkbox, column, container, pane_grid, pick_list, row, scrollable, space, text,
-    text_input, tooltip,
+    text_input,
 };
 use iced::{Alignment, Element, Event, Length, Size, Subscription, Task, window};
 use kortty_ibm::{DeviceName5250, Plaintext};
@@ -119,6 +119,7 @@ pub(crate) use snippet_access::FileAiAssistance;
 mod split_connection;
 mod ssh_access;
 mod ssh_keys_ui;
+mod tab_bar;
 mod tab_context;
 mod tab_drag;
 mod tab_titles;
@@ -274,6 +275,7 @@ pub enum Message {
     TerminalContext(window::Id, terminal_context::Message),
     TabContext(window::Id, tab_context::Message),
     TabWatchTick,
+    ConnectionTimeTick,
     CancelSshAutoReconnect(SessionId),
     CloseAllDialog(window::Id, close_all_dialog::Message),
     RecentlyClosed(recently_closed::Message),
@@ -315,7 +317,7 @@ pub enum Message {
     SavedChats(window::Id, saved_chats::Message),
     Recording(recording_access::Message),
     NewTab(window::Id),
-    NewWindowsShell(window::Id, LocalShell),
+    NewPresetShell(window::Id, LocalShell),
     ShowIbm(window::Id, IbmKind, Option<SessionId>),
     IbmAddress(window::Id, String),
     IbmDevice(window::Id, IbmKind),
@@ -674,6 +676,7 @@ impl From<Tab> for TabEntry {
 
 struct Tab {
     id: u64,
+    created_at: jiff::Timestamp,
     custom_title: Option<String>,
     group: Option<String>,
     connection_group_baseline: Option<String>,
@@ -1317,6 +1320,14 @@ impl Workspace {
                 self.teamwork_subscription(),
                 self.recording_subscription(),
                 self.tab_watch_subscription(),
+                if self.sessions.values().any(|pane| {
+                    pane.frame.status == Status::Running
+                        && pane.session.ssh_connected_at().is_some()
+                }) {
+                    Subscription::run(connection_time_clock)
+                } else {
+                    Subscription::none()
+                },
                 self.ai_manager_subscription(),
                 self.sleep_prevention_subscription(),
                 self.swarm_status_subscription(),
@@ -1390,7 +1401,10 @@ impl Workspace {
             }
             message => message,
         };
-        if matches!(message, Message::SwarmStatusTick) {
+        if matches!(
+            message,
+            Message::SwarmStatusTick | Message::ConnectionTimeTick
+        ) {
             return Task::none();
         }
         let message = match message {
@@ -2313,6 +2327,7 @@ impl Workspace {
                         };
                     }
                     if resume_quit && io_finished {
+                        self.quit_waiting_for = None;
                         return Task::batch([task, self.quit()]);
                     }
                     return task;
@@ -2323,9 +2338,9 @@ impl Workspace {
                     self.new_tab(id, window.local_profile);
                 }
             }
-            Message::NewWindowsShell(id, shell) => {
-                if cfg!(windows)
-                    && !shell.is_default()
+            Message::NewPresetShell(id, shell) => {
+                if !shell.is_default()
+                    && kortty_pty::shell_program(shell).is_ok()
                     && let Some(window) = self.windows.get(&id)
                 {
                     let profile = window.local_profile;
@@ -2705,6 +2720,7 @@ impl Workspace {
                     self.poll_ssh_auto_reconnects(now),
                 ]);
             }
+            Message::ConnectionTimeTick => return Task::none(),
             Message::CancelSshAutoReconnect(source) => self.cancel_ssh_auto_reconnect(source),
             Message::ReconnectHistoryReady(id, ready) => {
                 return self.finish_reconnect_history(id, ready);
@@ -3466,7 +3482,7 @@ impl Workspace {
             window.tabs = tabs;
             window.active = saved.active;
             if !saved.tabs.iter().any(PaneLayout::is_project_tool) {
-                window.arrange_tab_groups();
+                window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             }
             window.remember_active_tab();
             if let Some(visible) = saved.dashboard_visible {
@@ -3559,6 +3575,7 @@ impl Workspace {
             saved_connection.and_then(|(_, group)| profile::normalize_tab_group(group?));
         Ok(Tab {
             id: self.allocate(),
+            created_at: jiff::Timestamp::now(),
             custom_title: None,
             group: None,
             connection_group_baseline,
@@ -4130,6 +4147,7 @@ impl Workspace {
             window.tabs.push(
                 Tab {
                     id: tab_id,
+                    created_at: jiff::Timestamp::now(),
                     custom_title: None,
                     group: connection_group.clone(),
                     connection_group_baseline: connection_group,
@@ -4148,7 +4166,7 @@ impl Workspace {
                 .into(),
             );
             window.active = window.tabs.len() - 1;
-            window.arrange_tab_groups();
+            window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             window.remember_active_tab();
             window.cancel_paste();
             window.pending_ibm = None;
@@ -4755,7 +4773,7 @@ impl Workspace {
             let position = insert.unwrap_or(window.tabs.len()).min(window.tabs.len());
             window.tabs.insert(position, tab);
             window.active = position;
-            window.arrange_tab_groups();
+            window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             window.remember_active_tab();
             window.cancel_paste();
             if matches!(window.pending_serial_close, Some((_, SerialClose::Window))) {
@@ -5340,6 +5358,12 @@ impl Workspace {
         if let Some(task) = self.focus_pending_hosted_quit() {
             return task;
         }
+        if let Some(id) = self
+            .quit_waiting_for
+            .filter(|id| self.editors.contains_key(id))
+        {
+            return window::gain_focus(id);
+        }
         self.continue_quit(QuitTerminalApprovals::new())
     }
 
@@ -5417,6 +5441,19 @@ impl Workspace {
     fn defer_quit(&mut self, approved: &mut QuitTerminalApprovals) -> Option<Task<Message>> {
         if self.exiting || self.scheduler_draining || self.exit_placement_pending {
             return Some(Task::none());
+        }
+        if let Some(dialog) = self
+            .windows
+            .iter()
+            .filter_map(|(&owner, window)| {
+                self.close_all_dialog_for_owner(owner)
+                    .map(|dialog| (window.focused, window.number, dialog))
+            })
+            .max_by_key(|&(focused, number, _)| (focused, number))
+            .map(|(_, _, dialog)| dialog)
+        {
+            window_lifecycle::reply_to_native_quit(false);
+            return Some(window::gain_focus(dialog));
         }
         if let Some(id) = self.terminal_agents.running_window() {
             let cancelled = self.cancel_terminal_agent_activity(id);
@@ -7060,121 +7097,12 @@ impl Workspace {
         let mut terminal = column![].width(Length::Fill).height(Length::Fill);
         let [agent_width, journal_width, remote_width] = self.coding_agent_dock_widths(id, window);
         if let Some(active_tab) = window.active_entry() {
-            let tabs =
-                window
-                    .tabs
-                    .iter()
-                    .enumerate()
-                    .fold(row![].spacing(4), |tabs, (index, entry)| {
-                        let tab = match entry {
-                            TabEntry::Terminal(tab) => tab,
-                            TabEntry::Tool(tool) => {
-                                let select = button(text(self.hosted_tool_title(tool)))
-                                    .style(move |theme, status| {
-                                        chrome::tab_button_style(
-                                            theme,
-                                            status,
-                                            index == window.active,
-                                        )
-                                    })
-                                    .on_press(Message::SelectTab(id, tool.id));
-                                let close = button("×")
-                                    .style(button::text)
-                                    .on_press(Message::CloseTab(id, tool.id));
-                                let header = tab_drag::tool_header(select, id, tool.id);
-                                return tabs.push(row![header, close].align_y(Alignment::Center));
-                            }
-                        };
-                        let (name, connection) = self.tab_names(tab);
-                        let name = if tab.custom_title.is_some() {
-                            name
-                        } else {
-                            format!("{name} {}", tab.id)
-                        };
-                        let name = if let Some(group) = &tab.group {
-                            format!("[{group}] {name}")
-                        } else {
-                            name
-                        };
-                        let (markers, security) = self.tab_security(tab);
-                        let label = if markers.is_empty() {
-                            name
-                        } else {
-                            format!("{name} · {markers}")
-                        };
-                        let mut tooltip_text = match (connection, security) {
-                            (Some(connection), Some(security)) => {
-                                Some(format!("Connection · {connection}\n{security}"))
-                            }
-                            (Some(connection), None) => Some(format!("Connection · {connection}")),
-                            (None, security) => security,
-                        };
-                        let mirror_marker = self.multi_exec_tab_marker(tab);
-                        if let Some(marker) = &mirror_marker {
-                            let description = tooltip_text.get_or_insert_with(String::new);
-                            if !description.is_empty() {
-                                description.push('\n');
-                            }
-                            description.push_str(marker);
-                        }
-                        let mut heading = row![].spacing(5).align_y(Alignment::Center);
-                        if mirror_marker.is_some() {
-                            heading = heading.push(text("⇄").size(13));
-                        }
-                        if let Some(badge) = self.coding_agent_tab_badge(tab) {
-                            if let Some(glyph) = badge.glyph {
-                                heading = heading.push(text(glyph).size(13));
-                            }
-                            let description = tooltip_text.get_or_insert_with(String::new);
-                            if !description.is_empty() {
-                                description.push('\n');
-                            }
-                            description.push_str(&badge.description);
-                        }
-                        if let Some(reason) = tab.watch.attention_text() {
-                            heading = heading.push(text("🔔").size(13));
-                            let description = tooltip_text.get_or_insert_with(String::new);
-                            if !description.is_empty() {
-                                description.push('\n');
-                            }
-                            description.push_str(&reason);
-                        }
-                        if let Some(mark) = self.terminal_tab_color(tab) {
-                            heading = heading.push(text("●").size(11).color(mark.color()));
-                            let description = tooltip_text.get_or_insert_with(String::new);
-                            if !description.is_empty() {
-                                description.push('\n');
-                            }
-                            description.push_str(&mark.description());
-                        }
-                        let select = button(heading.push(text(label)))
-                            .style(move |theme, status| {
-                                chrome::tab_button_style(theme, status, index == window.active)
-                            })
-                            .on_press(Message::SelectTab(id, tab.id));
-                        let select: Element<'_, Message> = if let Some(tooltip_text) = tooltip_text
-                        {
-                            tooltip(select, text(tooltip_text), tooltip::Position::Top)
-                                .gap(4)
-                                .delay(std::time::Duration::from_millis(500))
-                                .style(container::bordered_box)
-                                .into()
-                        } else {
-                            select.into()
-                        };
-                        let close = button("×")
-                            .style(button::text)
-                            .on_press(Message::CloseTab(id, tab.id));
-                        let header = self.tab_context_header(
-                            id,
-                            tab.id,
-                            tab_drag::header(select, id, tab.id),
-                        );
-                        tabs.push(row![header, close].align_y(Alignment::Center))
-                    });
             terminal = terminal.push(
-                transparency::chrome(self.tab_drag.strip(id, horizontal(tabs)))
-                    .padding(iced::padding::bottom(5)),
+                transparency::chrome(
+                    self.tab_drag
+                        .strip(id, horizontal(self.tab_bar(id, window))),
+                )
+                .padding(iced::padding::bottom(5)),
             );
             if window.transfer_open {
                 let mut destinations: Vec<_> = self
@@ -7429,6 +7357,10 @@ impl Workspace {
                     Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("SSH · {} · {status}", ssh.label());
+                if let Some((connected_at, _)) = session_state.session.ssh_connected_at() {
+                    label.push_str(" · ");
+                    label.push_str(&format_connection_duration(connected_at.elapsed()));
+                }
                 if let Some(reconnect) = self.ssh_auto_reconnect_status(*session) {
                     label.push_str(" · ");
                     label.push_str(&reconnect);
@@ -7832,11 +7764,51 @@ fn terminal_close_requires_confirmation(
                 .unwrap_or_else(|| *status == Status::Running && confirm_busy && busy_or_split()))
 }
 
+fn format_connection_duration(elapsed: std::time::Duration) -> String {
+    let minutes = elapsed.as_secs() / 60;
+    let days = minutes / (24 * 60);
+    let hours = minutes / 60 % 24;
+    let minutes = minutes % 60;
+    if days == 0 {
+        format!("{hours:02}:{minutes:02}")
+    } else {
+        format!("{days}d {hours:02}:{minutes:02}")
+    }
+}
+
+fn connection_time_clock() -> BoxStream<'static, Message> {
+    let (send, receive) = async_channel::bounded(1);
+    let _ = std::thread::Builder::new()
+        .name("kortty-connection-clock".into())
+        .spawn(move || {
+            while !send.is_closed() {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let _ = send.try_send(());
+            }
+        });
+    receive.map(|()| Message::ConnectionTimeTick).boxed()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn ssh_status_elapsed_time_rolls_over_at_minute_and_day_boundaries() {
+        for (seconds, expected) in [
+            (59, "00:00"),
+            (60, "00:01"),
+            (86399, "23:59"),
+            (86400, "1d 00:00"),
+        ] {
+            assert_eq!(
+                format_connection_duration(std::time::Duration::from_secs(seconds)),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn terminal_close_confirms_busy_and_split_connections_and_preserves_overrides() {
@@ -8317,6 +8289,7 @@ mod tests {
             state.tabs.push(
                 Tab {
                     id,
+                    created_at: jiff::Timestamp::UNIX_EPOCH,
                     grid,
                     remote_files: remote_dock::Dock::default(),
                     primary: focused,
@@ -8473,6 +8446,7 @@ mod tests {
             .push(
                 Tab {
                     id: 1,
+                    created_at: jiff::Timestamp::UNIX_EPOCH,
                     grid,
                     remote_files: remote_dock::Dock::default(),
                     primary: focused,

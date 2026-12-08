@@ -651,7 +651,7 @@ impl Workspace {
                     tab.custom_title = closed.custom_title;
                     tab.group = closed.group;
                 }
-                window.arrange_tab_groups();
+                window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             }
         }
         flight.phase = Phase::Ready;

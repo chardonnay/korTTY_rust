@@ -29,7 +29,7 @@ impl Kind {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Activity => "Monitor for Activity",
-            Self::Silence => "Monitor for Silence",
+            Self::Silence => "Monitor for Inactivity",
         }
     }
 }

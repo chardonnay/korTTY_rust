@@ -3401,10 +3401,7 @@ fn emulate(
         let view = requested_view(shared);
         apply_view_preferences(terminal, &view);
         let mut frame = inline.frame(terminal, status.clone(), &view, search);
-        if view.recovery_output_rows != 0
-            && !frame.screen.alternate_screen
-            && !frame.password_prompt
-        {
+        if view.recovery_output_rows != 0 && !frame.password_prompt {
             frame.recovery_output = terminal
                 .recovery_output_snapshot(usize::from(view.recovery_output_rows))
                 .map(Arc::new);

@@ -554,6 +554,7 @@ pub(crate) fn shell_program(preset: LocalShell) -> io::Result<PathBuf> {
     let name = match preset {
         LocalShell::Default => return Ok(default_shell().into()),
         LocalShell::Bash => "bash",
+        LocalShell::PowerShell => "pwsh",
         LocalShell::Zsh => "zsh",
         _ => {
             return Err(io::Error::new(

@@ -91,6 +91,50 @@ fn discovery_uses_the_models_endpoint_and_filters_duplicate_or_invalid_names() {
 }
 
 #[test]
+fn anthropic_discovery_follows_pages_and_rejects_repeated_cursors() {
+    let _exclusive = test_support::exclusive_run();
+    for repeated in [false, true] {
+        let (listener, profile) = test_support::listener();
+        let server = thread::spawn(move || {
+            for (request, body) in [
+                (
+                    "GET /v1/models HTTP/1.1",
+                    json!({
+                        "data": [{"id": "zeta"}], "has_more": true, "last_id": "cursor+one"
+                    }),
+                ),
+                (
+                    "GET /v1/models?after_id=cursor%2Bone HTTP/1.1",
+                    json!({
+                        "data": [{"id": "alpha"}, {"id": "zeta"}],
+                        "has_more": repeated,
+                        "last_id": "cursor+one"
+                    }),
+                ),
+            ] {
+                let mut stream = test_support::accept(&listener);
+                assert!(test_support::wire_request(&mut stream, request).is_empty());
+                let response = test_support::fixture_http_response("200 OK", "", &body.to_string());
+                stream.get_mut().write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let result = discover_provider_models(
+            &Connection::new(profile.external_address(), DISCOVERY_TIMEOUT),
+            "/v1/models",
+            RemoteProtocol::Anthropic,
+            None,
+            || Ok(()),
+        );
+        server.join().unwrap();
+        if repeated {
+            assert!(matches!(result, Err(Error::Invalid(_))));
+        } else {
+            assert_eq!(result.unwrap(), ["alpha", "zeta"]);
+        }
+    }
+}
+
+#[test]
 fn lm_studio_catalog_resolves_exact_keys_and_loaded_instance_ids() {
     use LmStudioReasoningOption::{High, Low, Off, On};
 

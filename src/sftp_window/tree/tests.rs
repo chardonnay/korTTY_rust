@@ -23,6 +23,26 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn folder_download_writer_reports_cancellation_without_writing_more_bytes() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("partial");
+    let file = File::create(&path).unwrap();
+    let cancelled = std::cell::Cell::new(false);
+    let mut output = LimitedOutput {
+        file: &file,
+        remaining: 20,
+        cancelled: &|| cancelled.get(),
+        barrier: None,
+    };
+    output.write_all(b"prefix").unwrap();
+    cancelled.set(true);
+    let error = output.write(b"suffix").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+    assert!(error.to_string().contains("cancelled"));
+    assert_eq!(fs::read(path).unwrap(), b"prefix");
+}
+
+#[test]
 fn local_directory_publication_refuses_collisions_and_cleans_staging() {
     let fixture = Fixture::new();
     let parent = local::Directory::open_path(&fixture.0).unwrap();
@@ -221,15 +241,18 @@ fn openssh_folder_roundtrip_preserves_collisions_and_cleans_cancelled_downloads(
     assert!(!download_path.join("remote-link").exists());
 
     let cancel_path = fixture.0.join("cancel");
+    let cancel_source = Location::Remote(remote_path.join("nested").as_os_str().as_bytes().into());
     let progress = Progress::new(None);
     let result = copy(
         &mut client,
-        &remote,
+        &cancel_source,
         &Location::Local(cancel_path.clone()),
         &progress,
         || progress.label() != "0 bytes",
     );
-    assert!(result.unwrap_err().message.contains("cancelled"));
+    let error = result.unwrap_err();
+    assert!(error.message.contains("cancelled"), "{error:?}");
+    assert!(!error.disconnected, "{error:?}");
     assert!(!cancel_path.exists());
     assert!(fs::read_dir(&fixture.0).unwrap().all(|entry| {
         !entry

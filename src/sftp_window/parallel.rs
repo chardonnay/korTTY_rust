@@ -406,7 +406,10 @@ impl SftpWindow {
                 let partial = error.partial.take();
                 let keep_partial =
                     self.transfer_allowed && self.resume_preferences.retention(lane.cancelled);
-                if lane.cancelled && !(keep_partial && partial.is_some()) {
+                if lane.cancelled
+                    && !(keep_partial
+                        && (partial.is_some() || self.live_partial_ids().contains(&id)))
+                {
                     if self.resume_preferences.enabled
                         && let Some(partial) = partial
                     {
@@ -429,13 +432,19 @@ impl SftpWindow {
                     } else {
                         keep_partial && self.live_partial_ids().contains(&id)
                     };
-                    self.workbench.finish_parallel(
-                        id,
+                    let outcome = if lane.cancelled && !has_partial {
+                        workbench::Outcome::Cancelled
+                    } else {
                         workbench::Outcome::Failed {
-                            message: error.message,
+                            message: if lane.cancelled {
+                                format!("Cancelled · partial transfer kept · {}", error.message)
+                            } else {
+                                error.message
+                            },
                             partial: has_partial,
-                        },
-                    );
+                        }
+                    };
+                    self.workbench.finish_parallel(id, outcome);
                 }
             }
         }

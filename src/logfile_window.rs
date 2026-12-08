@@ -942,7 +942,12 @@ impl Window {
                             .selected()
                             .filter(|entry| !entry.live)
                             .cloned()
-                            .map(|entry| export_prompt(entry, preset))
+                            .map(|entry| export_prompt(entry, preset));
+                        if self.prompt.is_some() {
+                            return crate::settings_search::focus_if_present(
+                                self.navigation.export_format.clone(),
+                            );
+                        }
                     }
                     _ => {}
                 },
@@ -1004,6 +1009,9 @@ impl Window {
                     Message::Export if !viewer.entry.live && viewer.document.is_some() => {
                         self.prompt =
                             Some(export_prompt(viewer.entry.clone(), range::Range::default()));
+                        return crate::settings_search::focus_if_present(
+                            self.navigation.export_format.clone(),
+                        );
                     }
                     _ => {}
                 },
@@ -1166,9 +1174,13 @@ impl Window {
         if idle && let Some(prompt @ Prompt::Export(_)) = &self.prompt {
             return container(
                 self.navigation.prompt(
-                    container(prompt_view(prompt, foreground, &self.navigation))
-                        .max_width(640)
-                        .into(),
+                    container(scrollable(prompt_view(
+                        prompt,
+                        foreground,
+                        &self.navigation,
+                    )))
+                    .max_width(640)
+                    .into(),
                 ),
             )
             .padding(12)

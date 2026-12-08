@@ -106,6 +106,7 @@ pub(crate) enum Action {
     AssignGroup(String),
     NewGroup,
     RenameGroup,
+    ToggleGrouping(bool),
 }
 
 impl Action {
@@ -134,6 +135,8 @@ impl Action {
             Self::AssignGroup(group) => group,
             Self::NewGroup => "New Group…",
             Self::RenameGroup => "Rename Group…",
+            Self::ToggleGrouping(true) => "✓ Group terminal tabs",
+            Self::ToggleGrouping(false) => "Group terminal tabs",
         }
     }
 
@@ -196,7 +199,7 @@ impl Workspace {
                 }
             }
             if changed {
-                window.arrange_tab_groups();
+                window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             }
         }
         if persistent {
@@ -226,7 +229,7 @@ impl Workspace {
             .map_or(window.tabs.len(), |index| index + 1);
         window.tabs.insert(index, duplicate);
         window.active = index;
-        window.arrange_tab_groups();
+        window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
         self.session_restore.changed(false);
     }
 
@@ -462,6 +465,10 @@ impl Workspace {
                 Task::none()
             }
             Action::ReopenClosed => self.reopen_closed_tab(Some(owner), None),
+            Action::ToggleGrouping(enabled) => {
+                self.save_tab_grouping(owner, !enabled);
+                Task::none()
+            }
             Action::NoGroup => {
                 self.set_tab_group(owner, menu.tab, None);
                 Task::none()
@@ -577,6 +584,10 @@ impl Workspace {
         groups.dedup();
         let current = target.group.as_ref();
         let mut actions = Vec::with_capacity(groups.len() + 3);
+        actions.push((
+            Action::ToggleGrouping(self.window_settings.tab_grouping_enabled),
+            true,
+        ));
         actions.push((Action::NoGroup, current.is_some()));
         actions.extend(
             groups
@@ -1253,7 +1264,7 @@ impl Workspace {
         if tab.group != group {
             tab.group = group;
             let persistent = !tab.incognito;
-            window.arrange_tab_groups();
+            window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             if persistent {
                 self.session_restore.changed(false);
             }
@@ -1278,7 +1289,7 @@ impl Workspace {
                 tab.group = Some(new.clone());
                 persistent |= !tab.incognito;
             }
-            window.arrange_tab_groups();
+            window.arrange_tab_groups(self.window_settings.tab_grouping_enabled);
             if persistent {
                 self.session_restore.changed(false);
             }
@@ -1286,9 +1297,31 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    fn save_tab_grouping(&mut self, owner: window::Id, enabled: bool) {
+        let mut next = self.window_settings.clone();
+        next.tab_grouping_enabled = enabled;
+        if let Err(error) = profile::window_settings_path().and_then(|path| next.save(&path)) {
+            self.notice(owner, format!("Could not save tab grouping ({error})"));
+            return;
+        }
+        self.window_settings.tab_grouping_enabled = enabled;
+        if enabled {
+            self.arrange_open_tab_groups();
+        }
+    }
+
+    pub(super) fn arrange_open_tab_groups(&mut self) {
+        for window in self.windows.values_mut() {
+            window.arrange_tab_groups(true);
+        }
+        self.session_restore.changed(false);
+    }
+}
+
 impl Window {
-    pub(super) fn arrange_tab_groups(&mut self) {
-        if !self.terminal_tabs().any(|tab| tab.group.is_some()) {
+    pub(super) fn arrange_tab_groups(&mut self, enabled: bool) {
+        if !enabled || !self.terminal_tabs().any(|tab| tab.group.is_some()) {
             return;
         }
         let active = self.active_tab_id();

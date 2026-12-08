@@ -13,7 +13,7 @@ use crate::profile::session::{RecentlyClosed, RestoreMode, Snapshot, Store};
 use super::{Message, WorkspaceMessage};
 
 const QUIET_TIME: Duration = Duration::from_secs(2);
-const MAX_WAIT: Duration = Duration::from_secs(30);
+const MAX_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub enum Event {

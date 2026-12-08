@@ -178,6 +178,7 @@ impl Restore {
         &self,
         layout: Option<WorkspaceLayout>,
         output: Option<String>,
+        keep_output: bool,
     ) -> Option<Option<Snapshot>> {
         let layout = layout?;
         if layout.windows.is_empty() {
@@ -190,13 +191,16 @@ impl Restore {
             }
             return self.latest.clone().map(|mut snapshot| {
                 snapshot.clean_exit = true;
+                if !keep_output {
+                    snapshot.output = None;
+                }
                 Some(snapshot)
             });
         }
         Some(Some(Snapshot {
             layout,
             clean_exit: true,
-            output,
+            output: output.filter(|_| keep_output),
         }))
     }
 
@@ -204,9 +208,10 @@ impl Restore {
         &mut self,
         layout: Option<WorkspaceLayout>,
         output: Option<String>,
+        keep_output: bool,
     ) -> Option<Receiver<()>> {
         let writer = self.writer.take()?;
-        Some(writer.finish(self.final_write(layout, output)))
+        Some(writer.finish(self.final_write(layout, output, keep_output)))
     }
 }
 
@@ -452,10 +457,19 @@ impl Workspace {
     }
 
     fn capture_session_layout(&self) -> Option<(WorkspaceLayout, Option<String>)> {
+        self.capture_session_layout_with_output(true)
+    }
+
+    fn capture_session_layout_with_output(
+        &self,
+        include_output: bool,
+    ) -> Option<(WorkspaceLayout, Option<String>)> {
         let mut panes = Vec::new();
         let mut layout = self.capture_layout_with_panes(None, |pane| panes.push(pane))?;
         layout.windows.retain(|window| !window.tabs.is_empty());
-        let output = self.capture_session_output(&layout, &panes);
+        let output = include_output
+            .then(|| self.capture_session_output(&layout, &panes))
+            .flatten();
         Some((layout, output))
     }
 
@@ -472,10 +486,11 @@ impl Workspace {
 
     pub(super) fn finish_session_restore(&mut self) {
         if self.session_restore.writer.is_some() {
+            let keep_output = self.keep_session_output_on_exit();
             let (layout, output) = self
-                .capture_session_layout()
+                .capture_session_layout_with_output(keep_output)
                 .map_or((None, None), |(layout, output)| (Some(layout), output));
-            if let Some(done) = self.session_restore.finish(layout, output) {
+            if let Some(done) = self.session_restore.finish(layout, output, keep_output) {
                 self.pending_shutdown.push(done);
             }
         }

@@ -6,8 +6,8 @@ use std::thread;
 
 use async_channel::{Receiver, bounded};
 use iced::futures::executor::block_on;
-use iced::widget::{button, checkbox, column, pane_grid, row, text, text_editor};
-use iced::{Alignment, Element, Task, window};
+use iced::widget::{button, checkbox, column, container, pane_grid, row, text, text_editor};
+use iced::{Alignment, Element, Length, Point, Task, window};
 use kortty_recording::{RecordedCell, RecordedScreen};
 
 use crate::session::{InputError, JournalAttachStart, JournalAttachment, SessionId};
@@ -17,6 +17,7 @@ use crate::session_journal::{
     Capture, MAX_RECORD_BYTES, Metadata, PublishedScreenshot, RecordKind, Status,
 };
 
+use super::chrome::popup;
 use super::journal_access::entry_editor::edit_text_limited;
 use super::journal_access::summaries::preflight::{Cancel as ProbeCancel, Probe};
 use super::journal_note_translation as note_translation;
@@ -30,6 +31,7 @@ mod preflight_view;
 #[derive(Clone, Debug)]
 pub enum Message {
     Toggle(window::Id, u64),
+    Bar(window::Id, u64, u64, BarAction),
     Screenshot(window::Id, u64),
     Note(window::Id, u64, u64, Note),
     NoteTranslated(u64, u64, note_translation::Event),
@@ -48,6 +50,13 @@ pub enum Message {
     AutomaticScreenshotAi(window::Id, u64, u64, bool),
     AiProbeFinished(u64, u64, Result<(), String>),
     AiProbeChoice(window::Id, u64, u64, ProbeChoice),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum BarAction {
+    Open(Point),
+    Dismiss,
+    Hide,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -137,6 +146,7 @@ pub(super) struct Entry {
     pane: pane_grid::Pane,
     title: String,
     phase: Phase,
+    bar: JournalBar,
     notice: Option<String>,
     note: Option<QuickNote>,
     screenshot: Option<Receiver<()>>,
@@ -146,6 +156,13 @@ pub(super) struct Entry {
     automatic: Option<(SessionId, u64)>,
     reconnect: Option<ReconnectCapture>,
     capture_input: bool,
+}
+
+#[derive(Clone, Copy)]
+enum JournalBar {
+    Visible,
+    Menu { owner: window::Id, point: Point },
+    Hidden,
 }
 
 #[derive(Clone, Copy)]
@@ -776,6 +793,7 @@ impl Workspace {
                 pane: journal_pane,
                 title,
                 phase: Phase::Starting(source, startup),
+                bar: JournalBar::Visible,
                 notice: (without_ai && !incognito).then(|| "Recording without AI.".into()),
                 note: None,
                 screenshot: None,
@@ -1345,6 +1363,30 @@ impl Workspace {
             Message::Toggle(owner, tab) if self.is_active_journal_tab(owner, tab) => {
                 return self.toggle_journal_for(owner, tab);
             }
+            Message::Bar(owner, tab, run, action) => {
+                if self.journal_allowed()
+                    && self.is_active_journal_tab(owner, tab)
+                    && let Some(entry) = self.journal_captures.get_mut(&tab).filter(|entry| {
+                        entry.run == run && matches!(entry.phase, Phase::Finished(_))
+                    })
+                {
+                    entry.bar = match (entry.bar, action) {
+                        (JournalBar::Hidden, _) => JournalBar::Hidden,
+                        (_, BarAction::Open(point)) => JournalBar::Menu { owner, point },
+                        (JournalBar::Menu { owner: opened, .. }, BarAction::Dismiss)
+                            if opened == owner =>
+                        {
+                            JournalBar::Visible
+                        }
+                        (JournalBar::Menu { owner: opened, .. }, BarAction::Hide)
+                            if opened == owner =>
+                        {
+                            JournalBar::Hidden
+                        }
+                        (state, _) => state,
+                    };
+                }
+            }
             Message::Screenshot(owner, tab) if self.is_active_journal_tab(owner, tab) => {
                 if let Some(entry) = self.journal_captures.get(&tab) {
                     return self.dock_journal_screenshot(owner, tab, entry.run);
@@ -1524,6 +1566,9 @@ impl Workspace {
             return None;
         }
         let entry = self.journal_captures.get(&tab.id)?;
+        if matches!(entry.bar, JournalBar::Hidden) {
+            return None;
+        }
         let id = tab.id;
         let run = entry.run;
         let note = move |action| Desktop::JournalCapture(Message::Note(owner, id, run, action));
@@ -1584,7 +1629,41 @@ impl Workspace {
         if let Some(editor) = self.dock_journal_note_editor(owner, id, run, note) {
             content = content.push(editor);
         }
-        Some(content.into())
+        let trigger = container(content).width(Length::Fill).into();
+        if self.journal_allowed() && matches!(entry.phase, Phase::Finished(_)) {
+            let action =
+                move |action| Desktop::JournalCapture(Message::Bar(owner, id, run, action));
+            let hide = action(BarAction::Hide);
+            let menu = match entry.bar {
+                JournalBar::Menu {
+                    owner: opened,
+                    point,
+                } if opened == owner => Some((
+                    point,
+                    container(
+                        button("Hide Journal Bar")
+                            .style(button::secondary)
+                            .width(Length::Fill)
+                            .on_press(hide.clone()),
+                    )
+                    .width(180)
+                    .padding(6)
+                    .style(container::bordered_box)
+                    .into(),
+                )),
+                _ => None,
+            };
+            Some(popup::context_action(
+                trigger,
+                move |point| action(BarAction::Open(point)),
+                menu,
+                hide,
+                action(BarAction::Dismiss),
+                None,
+            ))
+        } else {
+            Some(popup::without_menu(trigger))
+        }
     }
 
     pub(super) fn journal_auto_preflight_bar(
@@ -1814,6 +1893,7 @@ mod tests {
                 pane,
                 title: "Recorded screenshot".into(),
                 phase: Phase::Finished(Some(capture)),
+                bar: JournalBar::Visible,
                 notice: None,
                 note: None,
                 screenshot: None,
@@ -1924,6 +2004,7 @@ mod tests {
                     source: None,
                     retiring: Some(done),
                 },
+                bar: JournalBar::Visible,
                 notice: None,
                 note: None,
                 screenshot: None,
@@ -2032,6 +2113,7 @@ mod tests {
                 pane,
                 title: "Original capture".into(),
                 phase: Phase::Finished(Some(capture)),
+                bar: JournalBar::Visible,
                 notice: None,
                 note: None,
                 screenshot: None,
@@ -2056,6 +2138,84 @@ mod tests {
         assert_eq!(workspace.journals.len(), 2);
         let _ = workspace.update_journal_capture(Message::Open(owner, tab, run));
         assert_eq!(workspace.journals.len(), 2);
+    }
+
+    #[test]
+    fn hiding_a_finished_journal_is_tab_local_and_a_new_capture_shows_the_bar() {
+        let scratch = Scratch::new();
+        let mut workspace = Workspace::default();
+        workspace.window_settings.session_journal.directory =
+            scratch.0.join("journals").to_str().unwrap().into();
+        let (owner, _) = workspace.open_window(false);
+        let (other, _) = workspace.open_window(false);
+        let grid = crate::session::GridSize::default();
+        let session =
+            crate::session::Session::start(grid, kortty_terminal::TerminalProfile::Xterm).unwrap();
+        let session = workspace.store_session(session, grid, 14);
+        workspace.add_tab(owner, session);
+        workspace.add_tab(other, SessionId(100));
+        wait(|| workspace.sessions[&session].session.journal_available());
+        let tab = workspace.windows[&owner].active_tab_id().unwrap();
+        let (run, _) = workspace.open_journal_capture(owner, tab, false, false);
+        let run = run.unwrap();
+
+        let open = |window, run| Message::Bar(window, tab, run, BarAction::Open(Point::ORIGIN));
+        let hide = |window, run| Message::Bar(window, tab, run, BarAction::Hide);
+        let _ = workspace.update_journal_capture(open(owner, run));
+        let _ = workspace.update_journal_capture(hide(owner, run));
+        assert!(matches!(
+            workspace.journal_captures[&tab].bar,
+            JournalBar::Visible
+        ));
+
+        let Phase::Starting(_, startup) = &workspace.journal_captures[&tab].phase else {
+            panic!("journal did not start");
+        };
+        wait(|| startup.done.is_closed());
+        let _ = workspace.update_journal_capture(Message::Started(tab, run));
+        workspace.stop_journal(tab);
+        let Phase::Finishing(_, done) = &workspace.journal_captures[&tab].phase else {
+            panic!("journal did not stop");
+        };
+        wait(|| done.is_closed());
+        let _ = workspace.update_journal_capture(Message::Finalized(tab, run));
+
+        let _ = workspace.update_journal_capture(open(other, run));
+        let _ = workspace.update_journal_capture(hide(other, run));
+        let _ = workspace.update_journal_capture(open(owner, run + 1));
+        assert!(matches!(
+            workspace.journal_captures[&tab].bar,
+            JournalBar::Visible
+        ));
+        let _ = workspace.update_journal_capture(open(owner, run));
+        let _ = workspace.update_journal_capture(Message::Bar(owner, tab, run, BarAction::Dismiss));
+        assert!(matches!(
+            workspace.journal_captures[&tab].bar,
+            JournalBar::Visible
+        ));
+        let _ = workspace.update_journal_capture(open(owner, run));
+        let _ = workspace.update_journal_capture(hide(owner, run));
+        let active = workspace.journal_tab_in(owner, tab).unwrap();
+        assert!(workspace.journal_capture_bar(owner, active).is_none());
+        assert!(
+            workspace.journal_captures[&tab]
+                .metadata_capture()
+                .is_some()
+        );
+
+        let _ = workspace.toggle_journal_for(owner, tab);
+        let active = workspace.journal_tab_in(owner, tab).unwrap();
+        assert!(workspace.journal_capture_bar(owner, active).is_some());
+        assert_ne!(workspace.journal_captures[&tab].run, run);
+        workspace.stop_journal(tab);
+        wait(|| {
+            workspace
+                .pending_shutdown
+                .iter()
+                .all(|done| done.is_closed())
+        });
+        let done = workspace.sessions[&session].session.stop();
+        wait(|| done.is_closed());
     }
 
     #[test]
@@ -2458,6 +2618,7 @@ mod tests {
                 pane,
                 title: "Routing fixture".into(),
                 phase: Phase::Finished(None),
+                bar: JournalBar::Visible,
                 notice: None,
                 note: None,
                 screenshot: None,

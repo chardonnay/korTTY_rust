@@ -50,7 +50,14 @@ pub use window_chrome::{set_dark_titlebar, titlebar_top_inset};
 
 thread_local! {
     static EVENTS: OnceCell<Sender<NativeEvent>> = const { OnceCell::new() };
-    static TERMINATE_PENDING: Cell<bool> = const { Cell::new(false) };
+    static TERMINATION: Cell<Termination> = const { Cell::new(Termination::Idle) };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Termination {
+    Idle,
+    Pending,
+    ReplyQueued,
 }
 
 /// Events AppKit delivers to the application delegate and its menu actions.
@@ -212,12 +219,19 @@ pub fn reply_to_quit(allow: bool) -> bool {
     let Some(main) = MainThreadMarker::new() else {
         return false;
     };
-    if !TERMINATE_PENDING.with(|pending| pending.replace(false)) {
+    if !TERMINATION.with(|state| {
+        if state.get() != Termination::Pending {
+            return false;
+        }
+        state.set(Termination::ReplyQueued);
+        true
+    }) {
         return false;
     }
     let reply = RcBlock::new(move || {
         let app = NSApplication::sharedApplication(main);
         // SAFETY: AppKit asked us to reply later on this thread, once.
+        TERMINATION.with(|state| state.set(Termination::Idle));
         unsafe { app.replyToApplicationShouldTerminate(allow) };
     });
     unsafe extern "C" {
@@ -253,7 +267,7 @@ extern "C" fn should_terminate(
     _selector: Sel,
     _app: &NSApplication,
 ) -> NSApplicationTerminateReply {
-    if TERMINATE_PENDING.with(Cell::get) {
+    if TERMINATION.with(Cell::get) != Termination::Idle {
         return NSApplicationTerminateReply::NSTerminateLater;
     }
     // A burst of reopen events must not consume the slot for system quit.
@@ -262,7 +276,7 @@ extern "C" fn should_terminate(
             .is_some_and(|sender| sender.force_send(NativeEvent::Quit).is_ok())
     });
     if queued {
-        TERMINATE_PENDING.with(|pending| pending.set(true));
+        TERMINATION.with(|state| state.set(Termination::Pending));
         NSApplicationTerminateReply::NSTerminateLater
     } else {
         NSApplicationTerminateReply::NSTerminateNow

@@ -40,10 +40,16 @@ impl Preferences {
 }
 
 impl Workspace {
-    pub(in crate::workspace) fn session_output_enabled(&self) -> bool {
+    pub(super) fn session_output_enabled(&self) -> bool {
         let policy = &self.clipboard.policy;
-        policy.problem.is_none()
-            && policy
+        policy.problem.is_none() && policy.session_restore_output != Some(false)
+    }
+
+    pub(super) fn keep_session_output_on_exit(&self) -> bool {
+        self.session_output_enabled()
+            && self
+                .clipboard
+                .policy
                 .session_restore_output
                 .unwrap_or(self.window_settings.restore_output.enabled)
     }
@@ -320,7 +326,8 @@ mod tests {
         assert!(output.contains("history row 160"));
         assert!(output.ends_with("visible"));
         assert!(!output.contains("hidden-value"));
-        terminal.advance(b"\x1b[?1049h");
-        assert!(terminal.recovery_output_snapshot(300).is_none());
+        terminal.advance(b"\x1b[?1049hfullscreen secret");
+        let snapshot = terminal.recovery_output_snapshot(300).unwrap();
+        assert_eq!(tail(&snapshot, 300, 64 * 1024), output);
     }
 }

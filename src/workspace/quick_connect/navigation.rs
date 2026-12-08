@@ -58,6 +58,54 @@ mod tests {
     };
     use iced_runtime::{UserInterface, user_interface::Cache};
 
+    #[test]
+    fn quick_connect_only_lays_out_serial_input_for_the_serial_protocol() {
+        use iced::advanced::widget::{Id, Operation, operation::TextInput};
+
+        struct FindInput<'a> {
+            id: &'a Id,
+            found: bool,
+        }
+
+        impl Operation for FindInput<'_> {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+
+            fn text_input(&mut self, id: Option<&Id>, _: iced::Rectangle, _: &mut dyn TextInput) {
+                self.found |= id == Some(self.id);
+            }
+        }
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+
+        for protocol in [
+            Protocol::Ssh,
+            Protocol::Serial,
+            Protocol::Local,
+            Protocol::Ssh,
+        ] {
+            let _ = workspace.update_quick_connect(id, Message::Protocol(protocol));
+            let serial = &workspace.quick_connect.as_ref().unwrap().serial;
+            let mut probe = FindInput {
+                id: serial.device_field(),
+                found: false,
+            };
+            let mut ui = UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(720.0, 420.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            ui.operate(&renderer, &mut probe);
+            assert_eq!(probe.found, protocol == Protocol::Serial, "{protocol:?}");
+        }
+    }
+
     fn save_group_member(store: &mut Store, group: &str) -> u64 {
         store.create_group(None, group).unwrap();
         store

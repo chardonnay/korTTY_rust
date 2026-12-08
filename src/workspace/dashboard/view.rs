@@ -209,6 +209,10 @@ impl Workspace {
             item.agent
                 .as_ref()
                 .map(|agent| agent_chip(agent.state, agent.chip(now))),
+            selected.then(|| button("×")
+                .padding([2, 4])
+                .style(button::text)
+                .on_press(Desktop::CloseTab(owner, item.id))),
             button("⋯")
                 .padding([2, 4])
                 .style(button::text)

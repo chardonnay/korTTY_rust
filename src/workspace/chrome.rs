@@ -858,11 +858,13 @@ impl Action {
             .chain(
                 [PowerShell, CommandPrompt, GitBash]
                     .into_iter()
-                    .filter(|action| {
-                        cfg!(windows)
-                            && (*action != GitBash
-                                || kortty_pty::shell_program(kortty_pty::LocalShell::GitBash)
-                                    .is_ok())
+                    .filter(|action| match action {
+                        PowerShell => powershell_available(),
+                        CommandPrompt => cfg!(windows),
+                        GitBash => {
+                            kortty_pty::shell_program(kortty_pty::LocalShell::GitBash).is_ok()
+                        }
+                        _ => false,
                     })
                     .map(|action| (action, action.title(), "Terminal")),
             )
@@ -1823,17 +1825,17 @@ impl Workspace {
             }
             Quit => W::Quit,
             LocalShell if permitted => W::NewTab(id),
-            PowerShell if cfg!(windows) && permitted => {
-                W::NewWindowsShell(id, kortty_pty::LocalShell::PowerShell)
+            PowerShell if permitted && powershell_available() => {
+                W::NewPresetShell(id, kortty_pty::LocalShell::PowerShell)
             }
             CommandPrompt if cfg!(windows) && permitted => {
-                W::NewWindowsShell(id, kortty_pty::LocalShell::CommandPrompt)
+                W::NewPresetShell(id, kortty_pty::LocalShell::CommandPrompt)
             }
             GitBash
                 if permitted
                     && kortty_pty::shell_program(kortty_pty::LocalShell::GitBash).is_ok() =>
             {
-                W::NewWindowsShell(id, kortty_pty::LocalShell::GitBash)
+                W::NewPresetShell(id, kortty_pty::LocalShell::GitBash)
             }
             IncognitoShell if permitted && self.clipboard.policy.incognito_allowed => {
                 W::SessionSecurity(session_security::Message::IncognitoLocal(id))
@@ -3069,6 +3071,10 @@ fn button_style(
     }
 }
 
+fn powershell_available() -> bool {
+    cfg!(windows) || kortty_pty::shell_program(kortty_pty::LocalShell::PowerShell).is_ok()
+}
+
 pub(super) fn tab_button_style(
     theme: &iced::Theme,
     status: button::Status,
@@ -3170,7 +3176,7 @@ mod menu_tests {
     use super::*;
 
     #[test]
-    fn windows_shell_toolbar_actions_respect_platform_and_managed_policy() {
+    fn shell_toolbar_actions_respect_platform_and_managed_policy() {
         use kortty_pty::LocalShell as Preset;
 
         let mut workspace = Workspace::default();
@@ -3181,8 +3187,11 @@ mod menu_tests {
             (GitBash, Preset::GitBash),
         ] {
             let message = workspace.chrome_action(owner, action);
-            let available = cfg!(windows)
-                && (shell != Preset::GitBash || kortty_pty::shell_program(shell).is_ok());
+            let available = match shell {
+                Preset::PowerShell => cfg!(windows) || kortty_pty::shell_program(shell).is_ok(),
+                Preset::CommandPrompt => cfg!(windows),
+                _ => kortty_pty::shell_program(shell).is_ok(),
+            };
             assert_eq!(
                 Action::shortcut_catalog().any(|(entry, _, _)| entry == action),
                 available,
@@ -3190,7 +3199,7 @@ mod menu_tests {
             if available {
                 assert!(matches!(
                     message,
-                    Some(WorkspaceMessage::NewWindowsShell(id, preset))
+                    Some(WorkspaceMessage::NewPresetShell(id, preset))
                         if id == owner && preset == shell
                 ));
             } else {

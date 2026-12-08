@@ -155,6 +155,11 @@ pub struct SerialDialog {
 }
 
 impl SerialDialog {
+    #[cfg(test)]
+    pub(crate) fn device_field(&self) -> &Id {
+        &self.device_field
+    }
+
     pub fn new(id: u64, connection: SerialConnection, profile: TerminalProfile) -> Self {
         Self {
             id,
