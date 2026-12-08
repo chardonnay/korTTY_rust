@@ -65,6 +65,20 @@ revision. The CLI and packaging builds use the native MSVC toolchain.
 [Windows workspace and documentation results](target/verification/porting-v2270-final-windows-native.log) ·
 [Windows strict Clippy](target/verification/porting-v2270-clippy-windows.log)
 
+On Fedora ARM64 at `615d696`, strict workspace Clippy and the
+workspace doctest passed. The first application run passed 4,904
+tests and missed one masked serial output line after reconnect.
+The serial case passed its focused retry and 12 consecutive repeats.
+A fresh application replay from the same native test binary passed
+that serial case and failed a separate Agent Planning check while
+verifying a local shell directory. The first application run passed
+the Planning check. Together the application runs cover all 4,905
+executed cases. The Fedora runs retain both intermittent results.
+[First Fedora application run and doctest](target/verification/porting-v2270-final-fedora.log) ·
+[Application replay](target/verification/porting-v2270-fedora-application-replay.log) ·
+[Serial repeats](target/verification/porting-v2270-fedora-serial-repeat.log) ·
+[Fedora strict Clippy](target/verification/porting-v2270-clippy-fedora.log)
+
 The Apple Silicon test executable at `615d696` also passed the
 password and keyboard-interactive reconnect cases against a private
 peer. The peer recorded two password attempts and three
