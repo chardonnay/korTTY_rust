@@ -268,6 +268,39 @@ idle-memory or input-latency series was recorded for this revision.
 [Matched foreground client retry](target/verification/porting-v2270-windows-java/matched-client.log) ·
 [Earlier v2.26.0 comparison](#december-4-windows-arm64-packaged-startup-memory-and-terminal-latency)
 
+## December 8 fixed ARM64 workspace reopening
+
+The fixed `615d696` ARM64 binaries reopened a saved three-pane local
+shell workspace on macOS, Fedora and Windows. Each run created a
+vertical split with a nested horizontal split, focused the middle
+pane and checked a distinct full output line in each pane. After
+restart, the middle pane was still focused, all three shell PIDs were
+new and the previous terminal markers were absent from the live panes.
+Each new shell then produced its own marker. The clean snapshots before
+and after restart retained both split axes, the default split ratios and
+the focused pane. The private test profiles used automatic restore and
+disabled terminal-close prompts for this check.
+
+The Windows ZIP used the native window-close request and bundled ConPTY.
+Fedora used the native X11 close request on GNOME Xwayland and then
+reopened that saved profile on native Wayland. The Wayland client bound
+`xdg_wm_base` and attached a buffer. The Wayland run verified reopening.
+The clean shutdown and snapshot comparison used Xwayland.
+[Windows workspace and cleanup](target/verification/porting-v2270-workspace-reopen/windows.log) ·
+[Fedora workspace and cleanup](target/verification/porting-v2270-workspace-reopen/fedora-recheck.log)
+
+On macOS, the verified bytes from the standalone archive ran inside a
+temporary unsigned bundle with the repository Info.plist. Selecting
+Quit in the in-window File menu committed the snapshot and exited on
+both launches. The early restored terminal grids still read 80 × 24;
+after placement settled, all three grids matched their initial sizes.
+Earlier Cmd+Q attempts either exited without marking the checkpoint
+clean or left the test application running. The application shortcut
+and Dock quit still need their own fixed-revision acceptance.
+[macOS Quit and recovery](target/verification/porting-v2270-workspace-reopen/macos-in-app-quit.log) ·
+[Restored workspace](target/verification/porting-v2270-workspace-reopen/macos-reopened-layout.png) ·
+[Settled pane dimensions](target/verification/porting-v2270-workspace-reopen/macos-settled-grid.log)
+
 ## December 8 fixed ARM64 startup vault verification
 
 The verified `615d696` Apple Silicon standalone archive ran with a

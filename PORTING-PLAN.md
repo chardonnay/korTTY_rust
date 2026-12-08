@@ -103,6 +103,14 @@ open after the x64 Java reference repeatedly failed to paint in the
 measured foreground client.
 [Fixed revision verification](PORTING-PARITY.md#december-8-arm64-workspace-verification) · [Apple Silicon comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160) · [Fedora X11 comparison](PORTING-PARITY.md#december-8-fedora-arm64-comparison-with-java-v2270) · [Windows comparison attempts](PORTING-PARITY.md#december-8-windows-arm64-comparison-attempts)
 
+The same fixed binaries reopened a nested local workspace with the
+middle pane focused and three fresh shell processes on Apple Silicon,
+Windows ARM64 and Fedora ARM64. The Fedora check included opening the
+profile under native Wayland after a clean Xwayland close. The Mac check
+used the in-window File menu to quit. Cmd+Q and Dock quit still require
+fixed-revision acceptance.
+[Fixed workspace reopening](PORTING-PARITY.md#december-8-fixed-arm64-workspace-reopening)
+
 ### Changes for the first ARM64 release
 
 | Workflow | Rust work and acceptance |
