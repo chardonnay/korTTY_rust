@@ -58,6 +58,13 @@ revision.
 [Apple Silicon workspace and documentation results](target/verification/porting-v2270-frozen-macos.log) ·
 [Strict Clippy](target/verification/porting-v2270-clippy-macos-retry.log)
 
+On Windows ARM64, `615d696` passed 5,535 workspace tests and one
+doctest. The native run ignored 117 opt-in tests and filtered 37
+accessibility cases. Strict workspace Clippy passed on the same
+revision. The CLI and packaging builds use the native MSVC toolchain.
+[Windows workspace and documentation results](target/verification/porting-v2270-final-windows-native.log) ·
+[Windows strict Clippy](target/verification/porting-v2270-clippy-windows.log)
+
 The Apple Silicon test executable at `615d696` also passed the
 password and keyboard-interactive reconnect cases against a private
 peer. The peer recorded two password attempts and three
