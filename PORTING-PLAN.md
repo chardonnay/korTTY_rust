@@ -40,8 +40,10 @@ animation frames over more than 20 seconds. The paired Java v2.27.0 and
 Rust `560a552` runs on Apple Silicon and Windows ARM64 showed both
 animations for more than 22 seconds and exited on Escape. Fedora X11
 verified the static fallback and password controls after a forced
-frame-decode error in a disposable copy. The timed Fedora reference
-comparisons remain on the checklist below.
+frame-decode error in a disposable copy. Fedora also recorded timed Java
+playback on X11 and through Xwayland with a private FFmpeg compatibility
+build. The tagged Java launcher requires X11 and could not open a window
+in the native Wayland-only test. Rust ran natively on that compositor.
 [Fixed ARM64 startup verification](PORTING-PARITY.md#december-8-fixed-arm64-startup-vault-verification)
 
 - Check that the animation from `kortty_logo_ai_pingpong.mp4` starts

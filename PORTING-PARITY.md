@@ -681,6 +681,27 @@ Both platforms removed the temporary profiles and package copies.
 [Windows Rust](target/verification/porting-v2270-windows-java/vault-paired/Rust-2.png) ·
 [Windows task cleanup](target/verification/porting-v2270-windows-java/vault-paired-recheck.log)
 
+The packaged JavaFX media JAR contains plugins up through FFmpeg's
+`libavcodec.so.60`. Fedora 44 supplies `libavcodec.so.62` by default.
+Using a signature-verified FFmpeg 6.1.7 build only in the Java test process
+restored playback while leaving the installed system libraries alone.
+Java and Rust both showed a 1,080 × 560 content area on Fedora X11. The
+Java run captured four distinct backgrounds spanning 22.89 seconds and
+exited normally on Escape. On the GNOME Wayland guest, the Java launcher
+exited with `Unable to open DISPLAY` when offered only the private native
+Wayland socket. With Xwayland, the corrected window search captured the
+Java login at the same size, with four distinct backgrounds spanning
+22.94 seconds. The Xwayland Escape delivery timed out, so the runner
+stopped its owned Java process. The separate Rust Wayland run above
+used native Wayland and closed normally on Escape. The runners removed
+their private compatibility build, package copies, and profiles.
+[FFmpeg release and signing key](https://ffmpeg.org/download.html) ·
+[JavaFX package media plugins](target/verification/porting-v2270-telnet-desktop/fedora-java-opening-media-plugins.log) ·
+[Fedora X11 and Xwayland Java captures](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat-recheck.log) ·
+[Fedora X11 Java frame](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat/java-2.png) ·
+[Fedora Xwayland Java frame](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-compat/xwayland/java-2.png) ·
+[Native Wayland Java launch error](target/verification/porting-v2270-telnet-desktop/fedora-java-vault-wayland/java-wayland-native.log)
+
 Fedora X11 tested the Rust decode fallback using an extracted disposable
 copy of `560a552`. The runner corrupted only the embedded JPEG headers
 for frames 96 through 119, leaving the verified archive and checksum intact.
