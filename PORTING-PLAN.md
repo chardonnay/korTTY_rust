@@ -159,9 +159,10 @@ for the candidate and keep receipts in the [parity record](PORTING-PARITY.md).
 
 At `560a552` the Control API reports `TELNET` for connected and restored
 Telnet panes and their tabs. The local-shell filter excludes those panes.
-The Apple Silicon standalone archive verified the live case through Quick
-Connect and its bundled CLI. The focused native tests also check a
-disconnected Telnet pane restored from its layout.
+The Apple Silicon standalone archive, Fedora ARM64 portable archive under
+X11 and Windows ARM64 ZIP verified the live case through Quick Connect and
+the bundled CLI. The focused native tests also check a disconnected Telnet
+pane restored from its layout.
 [Control API protocol selection](src/workspace/control_access.rs) · [Telnet pane creation and restore](src/workspace/telnet.rs) · [Telnet Control API verification](PORTING-PARITY.md#december-8-telnet-control-api-verification)
 
 ## Verification history and full-port backlog

@@ -125,6 +125,14 @@ repeat allowed more time for input and verified the peer reply as well.
 [Packaged Control API receipt](target/verification/porting-v2270-telnet-control/macos-package-control.json) ·
 [Release cleanup](target/verification/porting-v2270-telnet-control/macos-release-cleanup.log)
 
+The rebuilt Windows ZIP and Fedora portable archive repeated the live
+check through Quick Connect and their own CLI. Each returned a connected
+`TELNET` tab at `127.0.0.1`, returned only `LOCAL_SHELL` in its filtered
+pane list, and displayed the loopback peer's login reply. Fedora used a
+private native X11 display. Both runners removed the peer and profile.
+[Windows packaged Control API receipt](target/verification/porting-v2270-telnet-control/windows-package-control.log) ·
+[Fedora packaged Control API receipt](target/verification/porting-v2270-telnet-control/fedora-package-control-recheck.log)
+
 ### Native packages rebuilt with the Control API correction
 
 Each portable package below was built on its designated ARM64 host from
@@ -136,18 +144,25 @@ workspace verification section refer to `615d696`.
 | --- | --- | --- |
 | Apple Silicon | [Standalone TAR.GZ](target/dist/kortty-0.1.0-aarch64-apple-darwin-unsigned-560a552/kortty-0.1.0-aarch64-apple-darwin-unsigned-binaries.tar.gz) | `17ffbc446f9cf09c47b2820de49434751cfee9db207db9f5a7b205af20a3bfcb` |
 | Fedora ARM64 | [Portable TAR.GZ](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-560a552/kortty-0.1.0-aarch64-unknown-linux-gnu.tar.gz) | `a86902e23d78f2622267d7e3818e7750666901f48f3af52b449f66067c4167ca` |
+| Fedora ARM64 | [Unsigned RPM](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-560a552/kortty-0.1.0-1.aarch64.rpm) | `06e1763f5fe2f697459743f02a10c6c3da04dad44bd5884b75a563ba4e4a3f21` |
 | Windows ARM64 | [Portable ZIP](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.zip) | `7a04769f68400f3a80834d94aaff85da177a4a4e1d9e9476e001b17705cd04ad` |
 | Windows ARM64 | [Unsigned MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-560a552/kortty-0.1.0-aarch64-pc-windows-msvc.msi) | `a3b1e111c80a58da420a138175a0d043844c279e717717945bea643b3df51387` |
 
 Fedora verified the AArch64 application, matching archive and release
 executables, and the bundled CLI. The original host lacked `rpmbuild`.
 The next attempt built the portable package and then failed the RPM
-packager's Rust host detection in a rootless Fedora container. Its container
-storage was removed in the owning user namespace. Windows verified the MSI
+packager's Rust host detection in a rootless Fedora container. The final
+run installed native Rust in a private Fedora ARM64 container and reused
+the verified portable binaries. The packaged application and CLI match
+the corresponding archive members byte for byte. Installation, CLI launch
+and removal passed in a private RPM database with dependency checks
+disabled. The independently stored profile marker survived. The runner
+removed the temporary build and container storage. Windows verified the MSI
 by administrative extraction and matched its application, CLI, worker and
 ConPTY payloads with the portable ZIP. Publisher signing is deferred.
 [Apple Silicon build](target/verification/porting-v2270-telnet-control/macos-release-build.log) ·
 [Fedora build and portable archive](target/verification/porting-v2270-telnet-control/fedora-release-build.log) ·
+[Fedora RPM build, installation, removal and cleanup](target/verification/porting-v2270-telnet-control/fedora-rpm-from-verified.log) ·
 [Windows ZIP and MSI extraction](target/verification/porting-v2270-telnet-control/windows-release-build.log)
 
 ## December 8 Apple Silicon native quit and Close All Tabs
