@@ -1,4 +1,9 @@
-use std::{collections::HashSet, error::Error, fmt, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    error::Error,
+    fmt,
+    fmt::Write,
+};
 
 use crate::{
     Arrowheads, Diagram, DiagramError, DiagramKind, Direction, Edge, EdgeStyle, Node, NodeShape,
@@ -97,7 +102,7 @@ impl From<DiagramError> for ParseErrorKind {
 ///
 /// Mindmaps support a single space-indented outline with plain, square and
 /// rounded labels. Architecture diagrams support services, junctions, connections
-/// and one level of groups. Built-in icons are shown as type text, and the native graph
+/// and nested groups. Built-in icons are shown as type text, and the native graph
 /// layout routes edges without using the Mermaid port-placement hints.
 /// Sequence diagrams support ordered participant interactions, notes, and
 /// `alt`, `opt`, `loop` and `par` frames. State diagrams support flat named
@@ -193,18 +198,8 @@ pub fn parse_mermaid(source: &str) -> Result<Diagram, ParseError> {
             kind: ParseErrorKind::Syntax,
         });
     }
-    for node in diagram.nodes() {
-        if let Some(group) = &node.architecture_group
-            && !diagram
-                .architecture_groups
-                .iter()
-                .any(|candidate| candidate.id == *group)
-        {
-            return Err(ParseError {
-                line: node.source_range().map(|range| range.start() as usize),
-                kind: ParseErrorKind::Syntax,
-            });
-        }
+    if diagram.kind() == DiagramKind::Architecture {
+        validate_architecture_membership(&diagram)?;
     }
     if diagram.kind() == DiagramKind::Sequence {
         diagram.sequence = Some(
@@ -222,6 +217,39 @@ pub fn parse_mermaid(source: &str) -> Result<Diagram, ParseError> {
             .map_err(|(line, kind)| ParseError { line, kind })?;
     }
     Ok(diagram)
+}
+
+fn validate_architecture_membership(diagram: &Diagram) -> Result<(), ParseError> {
+    let groups: HashMap<_, _> = diagram
+        .architecture_groups
+        .iter()
+        .map(|group| (group.id.as_str(), group))
+        .collect();
+    for group in &diagram.architecture_groups {
+        let error = || ParseError {
+            line: Some(group.source_range.start() as usize),
+            kind: ParseErrorKind::Syntax,
+        };
+        let mut ancestry = HashSet::from([group.id.as_str()]);
+        let mut parent = group.parent.as_deref();
+        while let Some(id) = parent {
+            if !ancestry.insert(id) {
+                return Err(error());
+            }
+            parent = groups.get(id).ok_or_else(error)?.parent.as_deref();
+        }
+    }
+    for node in diagram.nodes() {
+        if let Some(group) = node.architecture_group.as_deref()
+            && !groups.contains_key(group)
+        {
+            return Err(ParseError {
+                line: node.source_range().map(|range| range.start() as usize),
+                kind: ParseErrorKind::Syntax,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn read_header(line: &str) -> Result<Direction, ParseErrorKind> {

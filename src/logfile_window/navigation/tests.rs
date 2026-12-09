@@ -17,6 +17,7 @@ struct Ui {
 struct Probe {
     controls: Vec<(Option<Id>, bool)>,
     bounds: Vec<Rectangle>,
+    scroll_contents: Vec<(Id, Rectangle)>,
 }
 
 impl Operation for Probe {
@@ -31,6 +32,18 @@ impl Operation for Probe {
     ) {
         self.controls.push((id.cloned(), state.is_focused()));
         self.bounds.push(bounds);
+    }
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        _: Rectangle,
+        content: Rectangle,
+        _: iced::Vector,
+        _: &mut dyn operation::Scrollable,
+    ) {
+        if let Some(id) = id {
+            self.scroll_contents.push((id.clone(), content));
+        }
     }
 }
 

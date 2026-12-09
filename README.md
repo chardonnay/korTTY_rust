@@ -2494,6 +2494,11 @@ after the Cargo argument separator. These options stage an installable
 package and its SHA-256 file alongside the portable archives. DEB builds
 require `dpkg-deb`, `dpkg-shlibdeps` and Debian runtime package metadata.
 RPM builds require `rpmbuild`, `rpm` and the RPM ELF dependency generator.
+Build the executables and the distribution package against the oldest
+userspace you intend to support for that package. The portable archives
+use the glibc and OpenSSL ABI of the build environment as well. A Fedora
+build can require glibc symbols that Ubuntu 24.04 lacks. Build the Ubuntu
+DEB and its accompanying portable archive in the matching Ubuntu userspace.
 
 On a matching Arch Linux or Arch Linux ARM build host, add `--linux-pacman`
 with `makepkg`, `pacman` and `readelf` available. The resulting `.pkg.tar.zst`
@@ -2612,6 +2617,10 @@ Both runners exclude accessibility tests using
 [`scripts/functional-test-exclusions.txt`](scripts/functional-test-exclusions.txt).
 The macOS suite uses `/bin/zsh` with a private `ZDOTDIR` and disabled file
 history. Linux uses private XDG configuration, cache, data and state directories.
+On Linux ARM64, if GNU `ld` reports `R_AARCH64_CALL26` overflows while
+linking the application test harness, use a native `ld.lld` on `PATH`.
+With a GCC or Clang linker driver, run
+`RUSTFLAGS='-C link-arg=-fuse-ld=lld' bash scripts/test-unix.sh`.
 Run the release commands above when a native package is needed. Follow
 [AGENTS.md](AGENTS.md) for build cleanup and package verification.
 

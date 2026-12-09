@@ -7135,8 +7135,11 @@ impl Workspace {
         if let Some(active_tab) = window.active_entry() {
             terminal = terminal.push(
                 transparency::chrome(
-                    self.tab_drag
-                        .strip(id, horizontal(self.tab_bar(id, window))),
+                    self.tab_strip_context(
+                        id,
+                        self.tab_drag
+                            .strip(id, horizontal(self.tab_bar(id, window))),
+                    ),
                 )
                 .padding(iced::padding::bottom(5)),
             );

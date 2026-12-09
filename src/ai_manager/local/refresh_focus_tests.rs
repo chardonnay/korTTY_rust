@@ -301,6 +301,7 @@ fn a_real_loopback_discovery_arms_and_restores_only_its_own_completed_request() 
             Err(error) => panic!("loopback accept failed: {error}"),
         }
     };
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();

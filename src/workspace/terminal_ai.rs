@@ -12,6 +12,7 @@ mod direct;
 mod knowledge;
 mod learning;
 mod learning_view;
+mod markdown;
 pub(crate) mod mask;
 mod skill_review;
 mod tables;

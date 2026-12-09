@@ -318,7 +318,6 @@ fn metadata_url(base: &str, allow_lan: bool) -> Option<String> {
         url::Host::Domain("localhost") => (),
         url::Host::Ipv4(address) if address.is_loopback() => (),
         url::Host::Ipv4(address) if allow_lan && url.scheme() == "http" && address.is_private() => {
-            ()
         }
         url::Host::Ipv6(address) if address.is_loopback() => (),
         _ => return None,

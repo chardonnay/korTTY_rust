@@ -503,6 +503,17 @@ pub(crate) mod test_input {
         key: Key,
         text: Option<&str>,
     ) -> Vec<Message> {
+        let (statuses, messages) = press_with_status(interface, renderer, key, text);
+        assert_eq!(statuses, [iced::event::Status::Captured]);
+        messages
+    }
+
+    pub(crate) fn press_with_status<Message>(
+        interface: &mut UserInterface<'_, Message, Theme, Renderer>,
+        renderer: &mut Renderer,
+        key: Key,
+        text: Option<&str>,
+    ) -> (Vec<iced::event::Status>, Vec<Message>) {
         let mut messages = Vec::new();
         let (_, statuses) = interface.update(
             &[Event::Keyboard(keyboard::Event::KeyPressed {
@@ -519,8 +530,7 @@ pub(crate) mod test_input {
             &mut clipboard::Null,
             &mut messages,
         );
-        assert_eq!(statuses, [iced::event::Status::Captured]);
-        messages
+        (statuses, messages)
     }
 
     pub(crate) fn apply<Message>(

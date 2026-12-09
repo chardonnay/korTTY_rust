@@ -98,12 +98,6 @@ fn capture_bundle_decodes_the_pinned_java_long_window_and_keeps_the_cap() {
         captured.records[0].record.text,
         "long-window Java journal fixture"
     );
-    assert!(
-        super::super::zstandard::Decoder::new(JAVA_LONG_WINDOW, || false)
-            .read_to_end(&mut Vec::new())
-            .is_err()
-    );
-
     let mut excessive = JAVA_LONG_WINDOW.to_vec();
     excessive[5] = 0x89; // 144 MiB, beyond the bundle's allowed Java window.
     fs::write(part, excessive).unwrap();

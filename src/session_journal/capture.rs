@@ -34,7 +34,6 @@ pub(super) use live_archive::{LiveArchive, LiveArchives};
 const MAX_PART_BYTES: u64 = super::connection::MAX_STORED_PART_BYTES;
 pub(super) const MAX_CAPTURE_BYTES: u64 = MAX_PARTS as u64 * MAX_PART_BYTES;
 // The Java writer uses zstd-jni setLong(27), even for small closed parts.
-const MAX_JAVA_ZSTD_WINDOW_BYTES: u64 = 1 << 27;
 const MAX_SCAN_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_SCAN_LINES: u32 = 32_768;
 const MAX_LINE_BYTES: u64 = 256 * 1024;
@@ -639,11 +638,7 @@ impl Part {
         match self.compression {
             Compression::Plain => Box::new(raw),
             Compression::Gzip => Box::new(MultiGzDecoder::new(raw)),
-            Compression::Zstd => Box::new(zstandard::Decoder::with_window_limit(
-                raw,
-                cancelled,
-                MAX_JAVA_ZSTD_WINDOW_BYTES,
-            )),
+            Compression::Zstd => Box::new(zstandard::Decoder::new(raw, cancelled)),
         }
     }
 }

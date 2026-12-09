@@ -59,6 +59,9 @@ fn linux_release_option_adds_repeatable_portable_zip_with_unix_modes() {
     }
     for relative in [
         "license.txt",
+        "licenses/pulldown-cmark/license.txt",
+        "licenses/unicase/license-apache.txt",
+        "licenses/unicase/license-mit.txt",
         "share/applications/kortty.desktop",
         "share/pixmaps/kortty.png",
     ] {

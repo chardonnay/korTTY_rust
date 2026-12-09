@@ -325,14 +325,6 @@ fn flat_architecture_keeps_services_junctions_and_arrow_directions() {
             .kind(),
         &ParseErrorKind::Unsafe,
     );
-    assert_eq!(
-        parse_mermaid(
-            "architecture-beta\ngroup outer(cloud)[Outer]\ngroup inner(cloud)[Inner] in outer"
-        )
-        .unwrap_err()
-        .kind(),
-        &ParseErrorKind::Unsupported,
-    );
 }
 
 #[test]
@@ -364,6 +356,20 @@ fn architecture_groups_validate_membership_and_keep_source_lines() {
     let error = parse_mermaid("architecture-beta\ngroup api(custom:icon)[API]").unwrap_err();
     assert_eq!(error.kind(), &ParseErrorKind::Unsafe);
     assert!(parse_mermaid("architecture-beta\ngroup api\njunction api").is_err());
+}
+
+#[test]
+fn architecture_group_hierarchy_rejects_missing_parents_and_cycles() {
+    for source in [
+        "architecture-beta\ngroup child in missing",
+        "architecture-beta\ngroup child in child",
+        "architecture-beta\ngroup child in parent\ngroup parent in child",
+        "architecture-beta\ngroup child in service_id\nservice service_id",
+    ] {
+        let error = parse_mermaid(source).unwrap_err();
+        assert_eq!(error.line(), Some(2));
+        assert_eq!(error.kind(), &ParseErrorKind::Syntax);
+    }
 }
 
 #[test]

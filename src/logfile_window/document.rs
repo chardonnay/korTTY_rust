@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -445,12 +445,43 @@ pub fn export(
     )
 }
 
+#[cfg(test)]
 pub(super) fn export_range(
     entry: &Entry,
     target: &Path,
     format: ExportFormat,
     compression: Compression,
     range: Range,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<()> {
+    export_filtered(
+        entry,
+        target,
+        format,
+        compression,
+        ExportFilter { range, rows: None },
+        cancelled,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ExportFilter<'a> {
+    pub(super) range: Range,
+    pub(super) rows: Option<&'a BTreeSet<usize>>,
+}
+
+impl ExportFilter<'_> {
+    fn is_open(self) -> bool {
+        self.range.is_open() && self.rows.is_none()
+    }
+}
+
+pub(super) fn export_filtered(
+    entry: &Entry,
+    target: &Path,
+    format: ExportFormat,
+    compression: Compression,
+    filter: ExportFilter<'_>,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<()> {
     check_path(target)?;
@@ -473,7 +504,7 @@ pub(super) fn export_range(
             remaining: MAX_OUTPUT,
         };
         match format {
-            ExportFormat::Unchanged if range.is_open() => {
+            ExportFormat::Unchanged if filter.is_open() => {
                 copy_bounded(reader, &mut bounded, MAX_PLAIN, &cancelled)?;
             }
             format => {
@@ -491,7 +522,7 @@ pub(super) fn export_range(
                     entry.format(),
                     output_format,
                     entry.slug(),
-                    range,
+                    filter,
                     &cancelled,
                 )?;
             }
@@ -566,17 +597,20 @@ fn convert(
     source: Format,
     target: Format,
     fallback: &str,
-    range: Range,
+    filter: ExportFilter<'_>,
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<()> {
     let mut metadata = Fields::from([("connection".into(), fallback.into())]);
-    let mut current: Option<String> = None;
+    let mut current: Option<(usize, String)> = None;
     let mut header = false;
     let mut closed = source == Format::Text;
     let mut json_array_closed = false;
     let mut source_header = false;
     let mut count = 0;
+    let mut next_row = 0;
     while let Some((bytes, _)) = physical_line(&mut input, MAX_ENTRY, false, cancelled)? {
+        let row = next_row;
+        next_row += 1;
         let line = String::from_utf8(bytes)
             .map_err(|_| invalid("Logfile conversion requires valid UTF-8"))?;
         let trimmed = line.trim();
@@ -603,27 +637,27 @@ fn convert(
                 write_header(out, target, &metadata)?;
                 header = true;
             }
-            if let Some(raw) = current.take() {
+            if let Some((first, raw)) = current.take() {
                 write_candidate(
                     out,
                     target,
-                    &raw,
+                    (first..row, &raw),
                     source,
                     metadata
                         .get("contextEncoding")
                         .is_some_and(|encoding| encoding == CONTEXT_VERSION),
-                    range,
+                    filter,
                     &mut count,
                 )?;
             }
             if entry {
-                current = Some(line);
+                current = Some((row, line));
             } else if source == Format::Json && trimmed == "]" {
                 json_array_closed = true;
             } else {
                 closed = true;
             }
-        } else if let Some(raw) = &mut current {
+        } else if let Some((_, raw)) = &mut current {
             if raw.len().saturating_add(line.len() + 1) > MAX_ENTRY {
                 return Err(invalid(
                     "A logfile entry exceeds the 16 MiB conversion limit",
@@ -650,20 +684,25 @@ fn convert(
     if !header {
         write_header(out, target, &metadata)?;
     }
-    if let Some(raw) = current {
+    if let Some((first, raw)) = current {
         write_candidate(
             out,
             target,
-            &raw,
+            (first..next_row, &raw),
             source,
             metadata
                 .get("contextEncoding")
                 .is_some_and(|encoding| encoding == CONTEXT_VERSION),
-            range,
+            filter,
             &mut count,
         )?;
     }
-    if !range.is_open() && count == 0 {
+    if filter.rows.is_some() && count == 0 {
+        return Err(invalid(
+            "No logfile entries match the selected lines and time range",
+        ));
+    }
+    if !filter.range.is_open() && count == 0 {
         return Err(invalid("No logfile entries match the selected time range"));
     }
     match target {
@@ -682,14 +721,24 @@ fn convert(
 fn write_candidate(
     out: &mut dyn Write,
     target: Format,
-    raw: &str,
+    (lines, raw): (std::ops::Range<usize>, &str),
     source: Format,
     context: bool,
-    range: Range,
+    filter: ExportFilter<'_>,
     count: &mut usize,
 ) -> io::Result<()> {
+    if filter
+        .rows
+        .is_some_and(|rows| rows.range(lines).next().is_none())
+    {
+        return Ok(());
+    }
     let fields = parse_entry(raw, source, context)?;
-    if range.is_open() || range.contains(fields["timestamp"].parse().map_err(io::Error::other)?) {
+    if filter.range.is_open()
+        || filter
+            .range
+            .contains(fields["timestamp"].parse().map_err(io::Error::other)?)
+    {
         write_entry(out, target, &fields, *count)?;
         *count += 1;
     }

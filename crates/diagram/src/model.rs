@@ -345,6 +345,7 @@ pub struct Diagram {
 pub(crate) struct ArchitectureGroup {
     pub(crate) id: String,
     pub(crate) label: String,
+    pub(crate) parent: Option<String>,
     pub(crate) source_range: SourceRange,
 }
 
@@ -381,7 +382,7 @@ impl Diagram {
         self.direction
     }
 
-    /// Returns the number of top-level architecture groups.
+    /// Returns the number of architecture groups, including nested groups.
     pub fn architecture_group_count(&self) -> usize {
         self.architecture_groups.len()
     }

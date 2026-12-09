@@ -939,11 +939,13 @@ impl Workspace {
             Message::Profile(profile) if dialog.protocol == Protocol::Local => {
                 dialog.local_emulation = profile;
             }
-            Message::Profile(profile) => {
-                dialog.ssh.update(ssh_dialog::Message::Profile(profile));
+            Message::Profile(profile) if dialog.protocol == Protocol::Serial => {
                 let _ = dialog
                     .serial
                     .update(serial_dialog::Message::Profile(profile));
+            }
+            Message::Profile(profile) if dialog.protocol.is_ssh() => {
+                dialog.ssh.update(ssh_dialog::Message::Profile(profile));
             }
             Message::Font(font)
                 if (profile::MIN_TERMINAL_FONT..=profile::MAX_TERMINAL_FONT).contains(&font) =>
@@ -2290,9 +2292,11 @@ mod tests {
         );
         assert!(dialog.can_connect());
 
+        let _ = workspace.update_quick_connect(id, Message::Profile(TerminalProfile::Vt100));
         let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Ssh));
         let dialog = workspace.quick_connect.as_ref().unwrap();
         assert_eq!(dialog.selected_profile_id(), Some(private));
+        assert_eq!(dialog.ssh.profile(), TerminalProfile::Xterm);
         assert!(dialog.can_connect());
         workspace.clipboard.policy.incognito_allowed = false;
         let _ = workspace.update_quick_connect(id, Message::Connect);
@@ -2300,6 +2304,7 @@ mod tests {
             workspace.quick_connect.as_ref().unwrap().status.as_deref(),
             Some("Managed policy blocks this incognito connection.")
         );
+        let _ = workspace.update_quick_connect(id, Message::Profile(TerminalProfile::Vt520));
 
         let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Local));
         let dialog = workspace.quick_connect.as_ref().unwrap();
@@ -2311,7 +2316,7 @@ mod tests {
         assert_eq!(dialog.selected_profile_id(), Some(saved));
         assert_eq!(
             dialog.serial.validated(),
-            Ok((connection.clone(), TerminalProfile::Vt220))
+            Ok((connection.clone(), TerminalProfile::Vt100))
         );
         assert!(
             dialog

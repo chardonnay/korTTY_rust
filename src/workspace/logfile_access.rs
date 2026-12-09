@@ -261,6 +261,34 @@ impl Workspace {
         if !self.logfiles.0.contains_key(&id) {
             return Task::none();
         }
+        if matches!(message, Message::Confirm) {
+            let owner = self.hosted_tool_owner(id).unwrap_or(id);
+            let request = self.allocate();
+            let tool = self
+                .logfiles
+                .0
+                .get_mut(&id)
+                .expect("checked logfile window");
+            if let Some(suggested) = tool.begin_export_destination(request) {
+                return window::run(owner, move |parent| {
+                    let mut picker = rfd::AsyncFileDialog::new()
+                        .set_parent(parent)
+                        .set_title("Save Logfile Export");
+                    if let Some(name) = suggested.file_name().and_then(|name| name.to_str()) {
+                        picker = picker.set_file_name(name);
+                    }
+                    if let Some(directory) = suggested.parent().filter(|path| path.is_absolute()) {
+                        picker = picker.set_directory(directory);
+                    }
+                    picker.save_file()
+                })
+                .then(Task::future)
+                .map(move |file| {
+                    let path = file.map(|file| file.path().to_owned());
+                    Desktop::Logfile(id, Message::ExportDestinationPicked(request, path))
+                });
+            }
+        }
         match message {
             Message::CopyLink(link) => {
                 if !self.window_settings.logfile_presentation.links {

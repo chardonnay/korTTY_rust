@@ -59,7 +59,8 @@ and user changes.
 
 Pinned functional references:
 
-- Java application v2.27.0 at commit `40deebb67306c3efcf6eb7981d6b0588e1a1a4d3`.
+- Java application tag v2.27.0 at commit `8654e8149f823285b9649e22cb0a8226e6c5a1d7`.
+  The earlier release preparation is `40deebb67306c3efcf6eb7981d6b0588e1a1a4d3`.
   The [release changes in the porting plan](PORTING-PLAN.md#java-v2270-release-changes)
   include the updates since the v2.26.0 verification baseline.
 - SithTermFX v1.2.7 at commit `8b02de38b7c6`.
@@ -275,6 +276,11 @@ RustCrypto's `cmov` selection primitives on AArch64 and x86-64. Both use RSA
 0.10.0, which contains the fix for RUSTSEC-2023-0071.
 [RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) ·
 [OpenPGP provider update](vendor/pgp/KORTTY-PATCH.md)
+
+On December 8 the maintainer conditionally approved extending the ARM64
+`cmov` exception to the affected SSH and OpenPGP elliptic-curve providers.
+Release use requires native compatibility checks and independent security
+review to pass.
 
 Complete Java parity for SSH authentication and host-key handling, SFTP, jump hosts,
 tunnels, serial connections, vault and backups, process isolation, and enterprise

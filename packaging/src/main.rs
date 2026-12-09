@@ -405,7 +405,12 @@ fn copy_licenses(root: &Path, payload: &Path) -> Result<()> {
         &root.join("src/session_journal/export/pdf/fonts"),
         &payload.join("licenses/noto-fonts"),
     )?;
-    copy_vendor_licenses(&root.join("third-party/7z"), &payload.join("licenses/7z"))?;
+    for component in ["7z", "pulldown-cmark", "unicase"] {
+        copy_vendor_licenses(
+            &root.join("third-party").join(component),
+            &payload.join("licenses").join(component),
+        )?;
+    }
     let latex_source = root.join("third-party/latex-rust");
     let latex_notices = payload.join("licenses/latex-rust");
     copy_vendor_licenses(&latex_source, &latex_notices)?;

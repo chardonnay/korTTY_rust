@@ -50,15 +50,13 @@ ecdsa256 = [
     "getrandom/sys_rng",
     "ssh-key?/p256",
 ]
-ecdsa-hostkeys = ["dep:p256_portable", "dep:p384_portable", "dep:p521_portable"]
+ecdsa-hostkeys = ["dep:p256", "dep:p384", "dep:p521"]
 ecdsa-userkeys = [
     "ecdsa-hostkeys",
     "alloc",
-    "dep:ecdsa_portable",
+    "dep:pkcs8",
+    "getrandom/sys_rng",
     "dep:sec1",
-    "p256_portable/pkcs8",
-    "p384_portable/pkcs8",
-    "p521_portable/pkcs8",
 ]
 embedded-io = ["dep:embedded-io"]
 larger = []
@@ -115,13 +113,6 @@ features = ["algorithm"]
 optional = true
 default-features = false
 
-[dependencies.ecdsa_portable]
-package = "ecdsa"
-version = "=0.16.9"
-features = ["signing"]
-optional = true
-default-features = false
-
 [dependencies.ed25519-dalek]
 version = "2.2"
 features = [
@@ -158,29 +149,25 @@ features = ["ecdsa"]
 optional = true
 default-features = false
 
-[dependencies.p256_portable]
-package = "p256"
-version = "=0.13.2"
+[dependencies.p384]
+version = "0.14"
 features = ["ecdsa"]
 optional = true
 default-features = false
 
-[dependencies.p384_portable]
-package = "p384"
-version = "=0.13.1"
-features = ["ecdsa"]
-optional = true
-default-features = false
-
-[dependencies.p521_portable]
-package = "p521"
-version = "=0.13.3"
+[dependencies.p521]
+version = "0.14"
 features = ["ecdsa"]
 optional = true
 default-features = false
 
 [dependencies.poly1305]
 version = "0.8"
+
+[dependencies.pkcs8]
+version = "=0.10.2"
+optional = true
+default-features = false
 
 [dependencies.sec1]
 version = "=0.7.3"

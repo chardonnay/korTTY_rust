@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::keyboard::Modifiers;
 use iced::widget::{
-    button, checkbox, column, container, pick_list, rich_text, row, scrollable, space, text,
-    text_input, tooltip,
+    button, checkbox, column, container, mouse_area, pick_list, rich_text, row, scrollable, space,
+    text, text_input, tooltip,
 };
-use iced::{Color, Element, Font, Length, Task};
+use iced::{Color, Element, Font, Length, Point, Task};
 
 use crate::profile;
 use crate::terminal_theme::Rgb;
@@ -137,11 +137,16 @@ pub enum Message {
         notice: String,
     },
     Export,
+    SelectViewerRow(u64, usize),
+    ViewerContext(u64, usize, Point),
+    DismissViewerContext,
+    ExportSelection,
     PromptPath(String),
     ExportFormat(ExportFormat),
     ExportPacking(Packing),
     ExportDateField(range::Field, String),
     ExportUseRange(bool),
+    ExportDestinationPicked(u64, Option<PathBuf>),
     Confirm,
     Dismiss,
     CancelWork,
@@ -352,12 +357,48 @@ struct Viewer {
     scroll: iced::widget::Id,
     page_revision: u64,
     styling: RefCell<style::Cache>,
+    selected_rows: BTreeSet<usize>,
+    selection_anchor: Option<usize>,
+    modifiers: Modifiers,
+    context: Option<(usize, Point)>,
 }
 
 impl Viewer {
     fn set_page(&mut self, page: Page) {
         self.page_revision = self.page_revision.wrapping_add(1);
         self.page = Some(page);
+        self.selection_anchor = None;
+        self.context = None;
+    }
+
+    fn contains_row(&self, revision: u64, index: usize) -> bool {
+        self.page_revision == revision
+            && self
+                .page
+                .as_ref()
+                .is_some_and(|page| (page.first..page.first + page.lines.len()).contains(&index))
+    }
+
+    fn select_row(&mut self, index: usize) {
+        self.context = None;
+        let add = self.modifiers.command();
+        if self.modifiers.shift()
+            && let Some(anchor) = self.selection_anchor
+        {
+            if !add {
+                self.selected_rows.clear();
+            }
+            self.selected_rows
+                .extend(anchor.min(index)..=anchor.max(index));
+            return;
+        }
+        if !add {
+            self.selected_rows.clear();
+        }
+        if !self.selected_rows.insert(index) {
+            self.selected_rows.remove(&index);
+        }
+        self.selection_anchor = Some(index);
     }
 }
 
@@ -375,11 +416,13 @@ enum Prompt {
 
 struct ExportDraft {
     entry: Entry,
+    selected_rows: Option<BTreeSet<usize>>,
     path: String,
     format: ExportFormat,
     packing: Compression,
     range: range::Fields,
     use_range: bool,
+    destination_request: Option<u64>,
 }
 
 impl ExportDraft {
@@ -392,10 +435,11 @@ impl ExportDraft {
     }
 
     fn suggested_path(&self) -> String {
-        self.entry.export_path(
+        self.entry.export_path_with_selection(
             self.format,
             self.packing,
             self.active_range().unwrap_or_default(),
+            self.selected_rows.is_some(),
         )
     }
 
@@ -448,6 +492,10 @@ impl Window {
                 scroll: iced::widget::Id::unique(),
                 page_revision: 0,
                 styling: RefCell::default(),
+                selected_rows: BTreeSet::new(),
+                selection_anchor: None,
+                modifiers: Modifiers::empty(),
+                context: None,
             })),
             prompt: None,
             badge_close: None,
@@ -470,6 +518,18 @@ impl Window {
 
     pub(crate) fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(crate) fn begin_export_destination(&mut self, request: u64) -> Option<PathBuf> {
+        let Some(Prompt::Export(draft)) = &mut self.prompt else {
+            return None;
+        };
+        if self.pending.is_some() || draft.destination_request.is_some() {
+            return None;
+        }
+        draft.active_range()?;
+        draft.destination_request = Some(request);
+        Some(PathBuf::from(draft.path.trim()))
     }
 
     pub(crate) fn operation_active(&self) -> bool {
@@ -516,8 +576,9 @@ impl Window {
     }
 
     pub(crate) fn modifiers(&mut self, modifiers: Modifiers) {
-        if let Mode::Manager(manager) = &mut self.mode {
-            manager.modifiers = modifiers;
+        match &mut self.mode {
+            Mode::Manager(manager) => manager.modifiers = modifiers,
+            Mode::Viewer(viewer) => viewer.modifiers = modifiers,
         }
     }
 
@@ -528,6 +589,8 @@ impl Window {
             Message::CancelWork
         } else if self.prompt.is_some() {
             Message::Dismiss
+        } else if matches!(&self.mode, Mode::Viewer(viewer) if viewer.context.is_some()) {
+            Message::DismissViewerContext
         } else {
             Message::Close
         }
@@ -605,6 +668,9 @@ impl Window {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::ExportDestinationPicked(request, path) => {
+                return self.finish_export_destination(request, path);
+            }
             Message::FocusSearch => {
                 if self.search_available() {
                     return self.focus_search();
@@ -650,6 +716,7 @@ impl Window {
                             viewer.entry = opened.entry;
                             viewer.document = Some(opened.document);
                             viewer.set_page(opened.page);
+                            viewer.selected_rows.clear();
                             viewer.hit = None;
                             self.notice.clear();
                         }
@@ -764,6 +831,8 @@ impl Window {
             }
             _ if self.pending.is_some() => {}
             _ if self.badge_close.is_some() => {}
+            _ if matches!(&self.prompt, Some(Prompt::Export(draft)) if draft.destination_request.is_some()) =>
+                {}
             Message::Dismiss => {
                 let origin = match self.prompt.take() {
                     Some(Prompt::AddFolder(_)) => Some("Add Folder…"),
@@ -952,6 +1021,22 @@ impl Window {
                     _ => {}
                 },
                 Mode::Viewer(viewer) => match message {
+                    Message::SelectViewerRow(revision, index)
+                        if viewer.contains_row(revision, index) =>
+                    {
+                        viewer.select_row(index);
+                    }
+                    Message::ViewerContext(revision, index, point)
+                        if viewer.contains_row(revision, index) =>
+                    {
+                        if !viewer.selected_rows.contains(&index) {
+                            viewer.selected_rows.clear();
+                            viewer.selected_rows.insert(index);
+                            viewer.selection_anchor = Some(index);
+                        }
+                        viewer.context = Some((index, point));
+                    }
+                    Message::DismissViewerContext => viewer.context = None,
                     Message::FindText(value) if value.len() <= 512 => {
                         viewer.query = value;
                         viewer.hit = None;
@@ -1006,9 +1091,20 @@ impl Window {
                             return self.page(document, first, true);
                         }
                     }
-                    Message::Export if !viewer.entry.live && viewer.document.is_some() => {
-                        self.prompt =
-                            Some(export_prompt(viewer.entry.clone(), range::Range::default()));
+                    Message::Export | Message::ExportSelection
+                        if !viewer.entry.live && viewer.document.is_some() =>
+                    {
+                        let selecting = matches!(message, Message::ExportSelection);
+                        if selecting && viewer.selected_rows.is_empty() {
+                            return Task::none();
+                        }
+                        viewer.context = None;
+                        let mut draft = export_draft(viewer.entry.clone(), range::Range::default());
+                        if selecting {
+                            draft.selected_rows = Some(viewer.selected_rows.clone());
+                            draft.path = draft.suggested_path();
+                        }
+                        self.prompt = Some(Prompt::Export(Box::new(draft)));
                         return crate::settings_search::focus_if_present(
                             self.navigation.export_format.clone(),
                         );
@@ -1027,8 +1123,7 @@ impl Window {
     }
 
     fn confirm(&mut self) -> Task<Message> {
-        if matches!(&self.prompt, Some(Prompt::Export(draft)) if draft.active_range().is_none() || draft.path.trim().is_empty())
-        {
+        if matches!(&self.prompt, Some(Prompt::Export(_))) {
             return Task::none();
         }
         if let Some(Prompt::Badges(editor)) = &self.prompt {
@@ -1082,21 +1177,45 @@ impl Window {
             Some(Prompt::Delete(batch)) => self.work("Deleting logfiles…", move |cancelled| {
                 Message::DeleteFinished(batch.run(cancelled))
             }),
-            Some(Prompt::Export(draft)) => self.work("Exporting logfile…", move |cancelled| {
-                Message::Changed(result(
-                    document::export_range(
-                        &draft.entry,
-                        Path::new(&draft.path),
-                        draft.format,
-                        draft.packing,
-                        draft.active_range().unwrap_or_default(),
-                        cancelled,
-                    )
-                    .map(|()| "Exported logfile."),
-                ))
-            }),
-            Some(Prompt::Badges(_)) | None => Task::none(),
+            Some(Prompt::Export(_) | Prompt::Badges(_)) | None => Task::none(),
         }
+    }
+
+    fn finish_export_destination(&mut self, request: u64, path: Option<PathBuf>) -> Task<Message> {
+        let Some(Prompt::Export(draft)) = &mut self.prompt else {
+            return Task::none();
+        };
+        if draft.destination_request != Some(request) {
+            return Task::none();
+        }
+        draft.destination_request = None;
+        let Some(path) = path else {
+            return crate::settings_search::focus_if_present(self.navigation.export_format.clone());
+        };
+        #[cfg(target_os = "macos")]
+        let path = macos_export_path(path);
+        let Some(range) = draft.active_range() else {
+            return Task::none();
+        };
+        let Some(Prompt::Export(draft)) = self.prompt.take() else {
+            return Task::none();
+        };
+        self.work("Exporting logfile…", move |cancelled| {
+            Message::Changed(result(
+                document::export_filtered(
+                    &draft.entry,
+                    &path,
+                    draft.format,
+                    draft.packing,
+                    document::ExportFilter {
+                        range,
+                        rows: draft.selected_rows.as_ref(),
+                    },
+                    cancelled,
+                )
+                .map(|()| "Exported logfile."),
+            ))
+        })
     }
 
     pub(crate) fn copy_link(&self, link: &style::Link) -> Option<String> {
@@ -1236,20 +1355,46 @@ fn result<T>(result: io::Result<T>) -> Result<T, String> {
 }
 
 fn export_prompt(entry: Entry, preset: range::Range) -> Prompt {
+    Prompt::Export(Box::new(export_draft(entry, preset)))
+}
+
+fn export_draft(entry: Entry, preset: range::Range) -> ExportDraft {
     let format = ExportFormat::Unchanged;
     let packing = Compression::None;
     let range =
         range::Fields::for_export(preset, entry.started_at(), jiff::Zoned::now().datetime());
     let mut draft = ExportDraft {
         entry,
+        selected_rows: None,
         path: String::new(),
         format,
         packing,
         range,
         use_range: !preset.is_open(),
+        destination_request: None,
     };
     draft.path = draft.suggested_path();
-    Prompt::Export(Box::new(draft))
+    draft
+}
+
+#[cfg(target_os = "macos")]
+fn macos_export_path(path: PathBuf) -> PathBuf {
+    // The native panel can return system aliases for directories under /private.
+    // Keep the staging writer's symlink checks for the rest of the destination.
+    for (alias, directory) in [
+        ("/tmp", "/private/tmp"),
+        ("/var", "/private/var"),
+        ("/etc", "/private/etc"),
+    ] {
+        if let Ok(relative) = path.strip_prefix(alias)
+            && std::fs::read_link(alias).is_ok_and(|link| {
+                link == Path::new(directory) || Path::new("/").join(link) == Path::new(directory)
+            })
+        {
+            return Path::new(directory).join(relative);
+        }
+    }
+    path
 }
 
 fn date_bound<'a>(
@@ -1643,10 +1788,62 @@ fn viewer_view<'a>(
                 rendered,
             ]
             .spacing(8);
-            if viewer.hit == Some(index) {
-                lines = lines.push(container(content).style(container::bordered_box));
+            let selected = viewer.selected_rows.contains(&index);
+            let hit = viewer.hit == Some(index);
+            // The horizontal scroll region offers unbounded width. Keep each row
+            // sized to its content so both drawing and pointer events stay finite.
+            let content = container(content).style(move |theme: &iced::Theme| {
+                if selected {
+                    let color = theme.extended_palette().primary.weak;
+                    container::Style::default()
+                        .background(color.color)
+                        .color(color.text)
+                } else if hit {
+                    container::bordered_box(theme)
+                } else {
+                    container::Style::default()
+                }
+            });
+            let revision = viewer.page_revision;
+            let mut line = mouse_area(content);
+            if usable {
+                line = line.on_press(Message::SelectViewerRow(revision, index));
+            }
+            let line: Element<'_, Message> = line.into();
+            if usable && !viewer.entry.live {
+                let context = viewer
+                    .context
+                    .filter(|(row, _)| *row == index)
+                    .map(|(_, point)| {
+                        let item = button(text("Export Selected Lines…"))
+                            .on_press(Message::ExportSelection);
+                        let menu = container(item)
+                            .padding(6)
+                            .style(container::bordered_box)
+                            .into();
+                        (point, menu)
+                    });
+                lines = lines.push(
+                    crate::workspace::native_popup::context_action_with_keyboard(
+                        line,
+                        move |point| Message::ViewerContext(revision, index, point),
+                        context,
+                        Message::DismissViewerContext,
+                        |key, modifiers| match (key.as_ref(), modifiers.is_empty()) {
+                            (
+                                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                                true,
+                            ) => Some(Message::DismissViewerContext),
+                            (
+                                iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+                                true,
+                            ) => Some(Message::ExportSelection),
+                            _ => None,
+                        },
+                    ),
+                );
             } else {
-                lines = lines.push(content);
+                lines = lines.push(line);
             }
         }
     }
@@ -1681,6 +1878,11 @@ fn viewer_view<'a>(
         ),
         action("Bottom", Message::Bottom, usable && total > 0),
         action("Refresh", Message::Refresh, usable),
+        action(
+            "Export Selected Lines…",
+            Message::ExportSelection,
+            usable && !viewer.entry.live && !viewer.selected_rows.is_empty()
+        ),
         action(
             "Export…",
             Message::Export,
@@ -1787,9 +1989,16 @@ fn prompt_view<'a>(
         }
         Prompt::Export(draft) => {
             let evaluation = draft.range.evaluate();
-            fields = fields.push(text("Export Logfile").size(20));
             fields = fields.push(
-                text_input("Absolute path for a new file", &draft.path)
+                text(if draft.selected_rows.is_some() {
+                    "Export Selected Lines"
+                } else {
+                    "Export Logfile"
+                })
+                .size(20),
+            );
+            fields = fields.push(
+                text_input("Suggested destination", &draft.path)
                     .id(navigation.prompt_input.clone())
                     .on_input(Message::PromptPath),
             );
@@ -1849,7 +2058,7 @@ fn prompt_view<'a>(
             }
             (
                 "Export Logfile",
-                !draft.path.trim().is_empty() && draft.active_range().is_some(),
+                draft.destination_request.is_none() && draft.active_range().is_some(),
             )
         }
     };

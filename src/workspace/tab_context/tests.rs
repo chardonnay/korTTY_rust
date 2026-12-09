@@ -20,6 +20,49 @@ fn open_menu(workspace: &mut Workspace, owner: window::Id, tab: u64) -> u64 {
 }
 
 #[test]
+fn tab_strip_menu_only_offers_grouping_and_preserves_tab_actions() {
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let (other, _) = workspace.open_window(false);
+    let tab = add_disconnected(&mut workspace, owner, false);
+    let point = Point::new(120.0, 8.0);
+    let _ = workspace.update(Desktop::TabContext(owner, Message::OpenStrip(point)));
+    let menu = workspace.tab_context.menu.as_ref().unwrap();
+    assert_eq!(menu.tab, None);
+    assert_eq!(menu.point, point);
+    let request = menu.request;
+    let enabled = workspace.window_settings.tab_grouping_enabled;
+    assert_eq!(
+        workspace.tab_context_level_actions(menu),
+        vec![(Action::ToggleGrouping(enabled), true)]
+    );
+    assert!(
+        workspace
+            .tab_context_key(other, &Key::Named(Named::Escape))
+            .is_none()
+    );
+    let _ = workspace.tab_context_key(owner, &Key::Named(Named::ArrowDown));
+    assert_eq!(
+        workspace.tab_context.menu.as_ref().unwrap().selected,
+        Some(Action::ToggleGrouping(enabled))
+    );
+    let _ = workspace.update(Desktop::TabContext(
+        owner,
+        Message::Invoke(request, Action::Rename),
+    ));
+    assert!(workspace.rename_dialog_for_owner(owner).is_none());
+
+    open_menu(&mut workspace, owner, tab);
+    let menu = workspace.tab_context.menu.as_ref().unwrap();
+    assert_eq!(menu.tab, Some(tab));
+    assert!(
+        workspace
+            .tab_context_level_actions(menu)
+            .contains(&(Action::Rename, true))
+    );
+}
+
+#[test]
 fn tab_journal_submenu_keeps_order_keyboard_and_policy_guards() {
     let mut workspace = Workspace::default();
     let (owner, _) = workspace.open_window(false);

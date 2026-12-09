@@ -10,7 +10,7 @@ use iced::widget::{Column, button, column, container, image, row, text};
 use iced::{ContentFit, Element, Font, Length, Task, window};
 use resvg::{tiny_skia, usvg};
 
-use super::{Chat, ClipboardPolicy, Desktop, Message, Turn, Workspace, code_blocks};
+use super::{Chat, ClipboardPolicy, Desktop, Message, Turn, Workspace, code_blocks, markdown};
 use crate::workspace::clipboard_access::publish_png;
 
 mod math;
@@ -317,13 +317,13 @@ impl State {
             *remaining -= 1;
             let inline = source.inline.as_ref().expect("inline source range");
             if previous < inline.start {
-                column = column.push(text(&answer[previous..inline.start]).size(font_size));
+                column = column.push(markdown::view(&answer[previous..inline.start], font_size));
             }
             previous = inline.end;
             column = column.push(self.view(turn, source, font_size));
         }
         if previous < range.end {
-            column = column.push(text(&answer[previous..range.end]).size(font_size));
+            column = column.push(markdown::view(&answer[previous..range.end], font_size));
         }
         column
     }

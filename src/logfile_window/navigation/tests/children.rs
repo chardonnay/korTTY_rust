@@ -56,7 +56,17 @@ fn viewer_cycle_find_actions_and_busy_state_preserve_document_without_starting_w
     for size in [Size::new(700.0, 440.0), Size::new(1100.0, 700.0)] {
         let (_root, mut window) = viewer_fixture();
         let mut ui = Ui::new(size);
-        let controls = ui.probe(&window).controls;
+        let probe = ui.probe(&window);
+        let Mode::Viewer(viewer) = &window.mode else {
+            panic!("viewer");
+        };
+        let (_, contents) = probe
+            .scroll_contents
+            .iter()
+            .find(|(id, _)| *id == viewer.scroll)
+            .expect("viewer content is scrollable");
+        assert!(contents.width.is_finite() && contents.width >= 100.0);
+        let controls = probe.controls;
         assert_inside(&mut ui, &window);
         for index in 0..controls.len() {
             ui.tab(&window, false);

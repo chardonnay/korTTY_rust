@@ -6,8 +6,8 @@ use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
 use super::catalog::check_cancel;
 
-const MAX_WINDOW: u64 = 8 * 1024 * 1024;
-const MAX_SUPPORTED_WINDOW: u64 = 128 * 1024 * 1024;
+// Java uses a 2^27-byte window for both terminal logs and journal parts.
+const MAX_WINDOW: u64 = 1 << 27;
 const MAX_BLOCK_SIZE: u64 = 128 * 1024;
 const MAX_FRAMES: usize = 4096;
 const MAX_BLOCKS: usize = 65_536;
@@ -28,12 +28,8 @@ pub(crate) struct Decoder<R, C> {
 
 impl<R: Read, C: Fn() -> bool> Decoder<R, C> {
     pub(crate) fn new(input: R, cancelled: C) -> Self {
-        Self::with_window_limit(input, cancelled, MAX_WINDOW)
-    }
-
-    pub(crate) fn with_window_limit(input: R, cancelled: C, max_window: u64) -> Self {
         let mut decoder = FrameDecoder::new();
-        decoder.set_max_window_size(max_window.min(MAX_SUPPORTED_WINDOW));
+        decoder.set_max_window_size(MAX_WINDOW);
         Self {
             input: BufReader::new(input),
             decoder,

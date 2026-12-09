@@ -110,12 +110,10 @@ pub(super) fn read_architecture(
             "group" => {
                 let id = cursor.id()?;
                 let label = architecture_label(&mut cursor, id)?;
-                if !cursor.0.trim().is_empty() {
-                    return Err(ParseErrorKind::Unsupported);
-                }
                 return Ok(diagram.add_architecture_group(ArchitectureGroup {
                     id: id.into(),
                     label,
+                    parent: architecture_membership(cursor)?,
                     source_range: range,
                 })?);
             }
@@ -127,26 +125,30 @@ pub(super) fn read_architecture(
                     (id.to_owned(), NodeShape::Terminal)
                 };
                 let mut node = Node::new(id, label, shape)?.with_source_range(range);
-                let rest = cursor.0.trim_start();
-                if !rest.is_empty() {
-                    let Some(rest) = rest
-                        .strip_prefix("in")
-                        .filter(|rest| rest.starts_with(char::is_whitespace))
-                    else {
-                        return Err(ParseErrorKind::Unsupported);
-                    };
-                    let mut membership = Cursor(rest);
-                    node.architecture_group = Some(membership.id()?.to_owned());
-                    if !membership.0.trim().is_empty() {
-                        return Err(ParseErrorKind::Unsupported);
-                    }
-                }
+                node.architecture_group = architecture_membership(cursor)?;
                 return Ok(diagram.add_node(node)?);
             }
             _ => {}
         }
     }
     read_architecture_edge(first, cursor, diagram)
+}
+
+fn architecture_membership(cursor: Cursor<'_>) -> Result<Option<String>, ParseErrorKind> {
+    let rest = cursor.0.trim_start();
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let rest = rest
+        .strip_prefix("in")
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .ok_or(ParseErrorKind::Unsupported)?;
+    let mut membership = Cursor(rest);
+    let group = membership.id()?.to_owned();
+    if !membership.0.trim().is_empty() {
+        return Err(ParseErrorKind::Unsupported);
+    }
+    Ok(Some(group))
 }
 
 fn architecture_label(cursor: &mut Cursor<'_>, id: &str) -> Result<String, ParseErrorKind> {

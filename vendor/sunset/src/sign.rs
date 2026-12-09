@@ -388,7 +388,7 @@ impl SignKey {
     /// Loads an ECDSA PKCS#8 key with named curve parameters.
     #[cfg(feature = "ecdsa-userkeys")]
     pub fn ecdsa_pkcs8(
-        info: p256_portable::elliptic_curve::pkcs8::PrivateKeyInfo<'_>,
+        info: pkcs8::PrivateKeyInfo<'_>,
     ) -> Result<Self> {
         EcdsaUserKey::from_pkcs8(info).map(|key| Self::PortableEcdsa(Box::new(key)))
     }

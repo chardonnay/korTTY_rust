@@ -48,6 +48,7 @@ impl Dialog {
 
 #[cfg(test)]
 mod tests {
+    use super::super::view::Control;
     use super::super::{GroupMove, Message, Protocol, Workspace, local};
     use super::*;
     use crate::connection_store::{LocalProfile, Store};
@@ -87,6 +88,7 @@ mod tests {
             Protocol::Ssh,
             Protocol::Serial,
             Protocol::Local,
+            Protocol::Telnet,
             Protocol::Ssh,
         ] {
             let _ = workspace.update_quick_connect(id, Message::Protocol(protocol));
@@ -103,6 +105,66 @@ mod tests {
             );
             ui.operate(&renderer, &mut probe);
             assert_eq!(probe.found, protocol == Protocol::Serial, "{protocol:?}");
+        }
+    }
+
+    #[test]
+    fn quick_telnet_keyboard_reaches_the_port_and_validates_before_connecting() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Telnet));
+
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        for port in ["0", "2323"] {
+            let _ = workspace.update_quick_connect(id, Message::TelnetHost("127.0.0.1".into()));
+            let _ = workspace.update_quick_connect(id, Message::TelnetPort(port.into()));
+            let dialog = workspace.quick_connect.as_ref().unwrap();
+            let mut interface = UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(620.0, 360.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            test_input::apply(
+                &mut interface,
+                &renderer,
+                dialog.focus_widget(Control::TelnetHost.widget()),
+            );
+            let tab =
+                test_input::press(&mut interface, &mut renderer, Key::Named(Named::Tab), None);
+            assert!(matches!(
+                tab.as_slice(),
+                [Desktop::QuickConnect(_, Message::Navigate(false))]
+            ));
+            test_input::apply(&mut interface, &renderer, dialog.navigate(false));
+            let typed = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Character("1".into()),
+                Some("1"),
+            );
+            assert!(matches!(
+                typed.as_slice(),
+                [Desktop::QuickConnect(_, Message::TelnetPort(_))]
+            ));
+            let (statuses, submit) = test_input::press_with_status(
+                &mut interface,
+                &mut renderer,
+                Key::Named(Named::Enter),
+                None,
+            );
+            if port == "2323" {
+                assert_eq!(statuses, [iced::event::Status::Captured]);
+                assert!(matches!(
+                    submit.as_slice(),
+                    [Desktop::QuickConnect(_, Message::Connect)]
+                ));
+            } else {
+                assert_eq!(statuses, [iced::event::Status::Ignored]);
+                assert!(submit.is_empty());
+            }
         }
     }
 

@@ -37,7 +37,7 @@ impl State {
 
 struct Menu {
     owner: window::Id,
-    tab: u64,
+    tab: Option<u64>,
     request: u64,
     point: Point,
     selected: Option<Action>,
@@ -152,6 +152,7 @@ impl Action {
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
     Open(u64, Point),
+    OpenStrip(Point),
     Dismiss(u64),
     Navigate(u64, Navigation),
     OpenJournal(u64),
@@ -236,25 +237,11 @@ impl Workspace {
     pub(super) fn update_tab_context(&mut self, id: window::Id, message: Message) -> Task<Desktop> {
         match message {
             Message::Open(tab, point) => {
-                if !self.palette_can_open(id)
-                    || self.palette.is_open(id)
-                    || self.terminal_tab(id, tab).is_none()
-                    || !point.x.is_finite()
-                    || !point.y.is_finite()
-                {
-                    return Task::none();
-                }
-                self.chrome.dismiss(id);
-                self.dismiss_terminal_context(id);
-                let request = self.allocate();
-                self.tab_context.menu = Some(Menu {
-                    owner: id,
-                    tab,
-                    point,
-                    request,
-                    selected: None,
-                    journal: false,
-                });
+                self.open_tab_context(id, Some(tab), point);
+                Task::none()
+            }
+            Message::OpenStrip(point) => {
+                self.open_tab_context(id, None, point);
                 Task::none()
             }
             Message::Dismiss(request) => {
@@ -306,6 +293,28 @@ impl Workspace {
         }
     }
 
+    fn open_tab_context(&mut self, owner: window::Id, tab: Option<u64>, point: Point) {
+        if !self.palette_can_open(owner)
+            || self.palette.is_open(owner)
+            || tab.is_some_and(|tab| self.terminal_tab(owner, tab).is_none())
+            || !point.x.is_finite()
+            || !point.y.is_finite()
+        {
+            return;
+        }
+        self.chrome.dismiss(owner);
+        self.dismiss_terminal_context(owner);
+        let request = self.allocate();
+        self.tab_context.menu = Some(Menu {
+            owner,
+            tab,
+            point,
+            request,
+            selected: None,
+            journal: false,
+        });
+    }
+
     pub(super) fn dismiss_tab_context(&mut self, id: window::Id) {
         self.tab_context.menu.take_if(|menu| menu.owner == id);
     }
@@ -318,7 +327,9 @@ impl Workspace {
             .filter(|menu| menu.owner == id)?;
         if !self.palette_can_open(id)
             || self.palette.is_open(id)
-            || self.terminal_tab(id, menu.tab).is_none()
+            || menu
+                .tab
+                .is_some_and(|tab| self.terminal_tab(id, tab).is_none())
         {
             self.dismiss_tab_context(id);
             return None;
@@ -407,8 +418,9 @@ impl Workspace {
             .menu
             .as_ref()
             .filter(|menu| menu.owner == owner && menu.request == request && !menu.journal)
+            && let Some(tab) = menu.tab
             && self
-                .tab_context_menu_actions(owner, menu.tab)
+                .tab_context_menu_actions(owner, tab)
                 .contains(&(Action::JournalMenu, true))
             && let Some(menu) = &mut self.tab_context.menu
         {
@@ -430,10 +442,11 @@ impl Workspace {
         else {
             return Task::none();
         };
-        let actions = if matches!(action, Action::Journal(_)) {
-            self.tab_context_level_actions(&menu)
-        } else {
-            self.tab_context_menu_actions(owner, menu.tab)
+        let actions = match menu.tab {
+            Some(tab) if !matches!(action, Action::Journal(_)) => {
+                self.tab_context_menu_actions(owner, tab)
+            }
+            _ => self.tab_context_level_actions(&menu),
         };
         if !actions
             .iter()
@@ -441,54 +454,56 @@ impl Workspace {
         {
             return Task::none();
         }
+        if let Action::ToggleGrouping(enabled) = action {
+            self.save_tab_grouping(owner, !enabled);
+            return Task::none();
+        }
+        let Some(tab) = menu.tab else {
+            return Task::none();
+        };
         if let Some(action) = action.dashboard() {
-            return self.perform_dashboard_action(owner, Target::tab(menu.tab), action);
+            return self.perform_dashboard_action(owner, Target::tab(tab), action);
         }
         match action {
-            Action::Rename => self.show_rename_tab(owner, menu.tab),
-            Action::Reconnect => self.reconnect_tab(owner, menu.tab),
+            Action::Rename => self.show_rename_tab(owner, tab),
+            Action::Reconnect => self.reconnect_tab(owner, tab),
             Action::Journal(TabJournalAction::Start(_) | TabJournalAction::Stop(_)) => {
-                self.toggle_journal_for(owner, menu.tab)
+                self.toggle_journal_for(owner, tab)
             }
             Action::Journal(TabJournalAction::Screenshot(Some(run))) => {
-                self.dock_journal_screenshot(owner, menu.tab, run)
+                self.dock_journal_screenshot(owner, tab, run)
             }
             Action::Journal(TabJournalAction::Note(Some(run))) => {
-                self.show_tab_journal_note(owner, menu.tab, run)
+                self.show_tab_journal_note(owner, tab, run)
             }
-            Action::MultiExec => self.update(Desktop::MultiExec(
-                Some(owner),
-                MultiExecAction::TabAt(menu.tab),
-            )),
+            Action::MultiExec => {
+                self.update(Desktop::MultiExec(Some(owner), MultiExecAction::TabAt(tab)))
+            }
             Action::Monitor(kind) => {
-                self.toggle_tab_watch(owner, menu.tab, kind);
+                self.toggle_tab_watch(owner, tab, kind);
                 Task::none()
             }
             Action::ReopenClosed => self.reopen_closed_tab(Some(owner), None),
-            Action::ToggleGrouping(enabled) => {
-                self.save_tab_grouping(owner, !enabled);
-                Task::none()
-            }
             Action::NoGroup => {
-                self.set_tab_group(owner, menu.tab, None);
+                self.set_tab_group(owner, tab, None);
                 Task::none()
             }
             Action::AssignGroup(group) => {
-                self.set_tab_group(owner, menu.tab, Some(group));
+                self.set_tab_group(owner, tab, Some(group));
                 Task::none()
             }
-            Action::NewGroup => self.show_tab_name_dialog(owner, menu.tab, NameField::NewGroup),
+            Action::NewGroup => self.show_tab_name_dialog(owner, tab, NameField::NewGroup),
             Action::RenameGroup => {
                 let Some(group) = self
-                    .terminal_tab(owner, menu.tab)
+                    .terminal_tab(owner, tab)
                     .and_then(|tab| tab.group.clone())
                 else {
                     return Task::none();
                 };
-                self.show_tab_name_dialog(owner, menu.tab, NameField::RenameGroup(group))
+                self.show_tab_name_dialog(owner, tab, NameField::RenameGroup(group))
             }
             Action::CloseOthers | Action::CloseRight => {
-                self.request_tab_batch_close(owner, menu.tab, action == Action::CloseRight)
+                self.request_tab_batch_close(owner, tab, action == Action::CloseRight)
             }
             _ => Task::none(),
         }
@@ -558,13 +573,19 @@ impl Workspace {
     }
 
     fn tab_context_level_actions(&self, menu: &Menu) -> Vec<(Action, bool)> {
-        if !menu.journal {
-            return self.tab_context_menu_actions(menu.owner, menu.tab);
-        }
         if !self.palette_can_open(menu.owner) || self.palette.is_open(menu.owner) {
             return Vec::new();
         }
-        self.tab_journal_actions(menu.owner, menu.tab)
+        let Some(tab) = menu.tab else {
+            return vec![(
+                Action::ToggleGrouping(self.window_settings.tab_grouping_enabled),
+                true,
+            )];
+        };
+        if !menu.journal {
+            return self.tab_context_menu_actions(menu.owner, tab);
+        }
+        self.tab_journal_actions(menu.owner, tab)
             .into_iter()
             .flatten()
             .map(|(action, enabled)| (Action::Journal(action), enabled))
@@ -611,7 +632,7 @@ impl Workspace {
             .tab_context
             .menu
             .as_ref()
-            .filter(|menu| menu.owner == owner && menu.tab == tab)
+            .filter(|menu| menu.owner == owner && menu.tab == Some(tab))
         else {
             return header;
         };
@@ -649,6 +670,42 @@ impl Workspace {
         )
     }
 
+    pub(super) fn tab_strip_context<'a>(
+        &'a self,
+        owner: window::Id,
+        strip: Element<'a, Desktop>,
+    ) -> Element<'a, Desktop> {
+        let menu = self
+            .tab_context
+            .menu
+            .as_ref()
+            .filter(|menu| menu.owner == owner && menu.tab.is_none());
+        let request = menu.map_or(0, |menu| menu.request);
+        let contents = menu.map(|menu| {
+            let rows = self.tab_context_rows(menu, self.tab_context_level_actions(menu), false);
+            (
+                menu.point,
+                container(rows)
+                    .width(210)
+                    .padding(5)
+                    .style(container::rounded_box)
+                    .into(),
+            )
+        });
+        let send = move |message| Desktop::TabContext(owner, message);
+        popup::context_action(
+            strip,
+            move |point| send(Message::OpenStrip(point)),
+            contents,
+            send(Message::Navigate(request, Navigation::Activate)),
+            send(Message::Dismiss(request)),
+            Some([
+                send(Message::Navigate(request, Navigation::Previous)),
+                send(Message::Navigate(request, Navigation::Next)),
+            ]),
+        )
+    }
+
     fn tab_context_rows<'a>(
         &'a self,
         menu: &'a Menu,
@@ -660,13 +717,13 @@ impl Workspace {
             .into_iter()
             .fold(column![].spacing(2), |items, (action, enabled)| {
                 let branch = action == Action::JournalMenu;
-                let checked = match action {
-                    Action::MultiExec => {
-                        self.multi_exec_checked(menu.owner, MultiExecAction::TabAt(menu.tab))
+                let checked = match (&action, menu.tab) {
+                    (Action::MultiExec, Some(tab)) => {
+                        self.multi_exec_checked(menu.owner, MultiExecAction::TabAt(tab))
                     }
-                    Action::Monitor(kind) => self
-                        .terminal_tab(menu.owner, menu.tab)
-                        .is_some_and(|tab| tab.watch.enabled(kind)),
+                    (Action::Monitor(kind), Some(tab)) => self
+                        .terminal_tab(menu.owner, tab)
+                        .is_some_and(|tab| tab.watch.enabled(*kind)),
                     _ => false,
                 };
                 let selected = menu.selected.as_ref() == Some(&action) || (branch && menu.journal);

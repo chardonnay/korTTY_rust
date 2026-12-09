@@ -386,7 +386,7 @@ fn zstd_decodes_independent_frames_and_rejects_bad_checksums_and_windows() {
     assert_eq!(text, expected);
 
     let mut large_window = *archive;
-    large_window[5] = 0x70;
+    large_window[5] = 0x89;
     assert!(
         zstandard::Decoder::new(large_window.as_slice(), || false)
             .read_to_end(&mut Vec::new())
@@ -412,6 +412,178 @@ fn zstd_decodes_independent_frames_and_rejects_bad_checksums_and_windows() {
         .read_to_end(&mut recovered)
         .unwrap();
     assert_eq!(recovered, repeated);
+}
+
+#[test]
+fn zstd_reads_the_window_used_by_tagged_java_terminal_logs() {
+    // Java v2.27.0 SessionJournalLogCompressor.openOutput with zstd-jni 1.6.0-1.
+    let archive: &[u8] = &[
+        0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x88, 0xcd, 0x03, 0x00, 0xf2, 0x47, 0x1d, 0x25, 0x90, 0x39,
+        0x1d, 0x50, 0xff, 0xdb, 0xd6, 0xfe, 0xa8, 0x69, 0xe2, 0x5b, 0x6a, 0xf8, 0x4b, 0xb6, 0x11,
+        0xb2, 0x0d, 0x6f, 0x2b, 0x69, 0xc5, 0x26, 0xd1, 0xf6, 0x4c, 0xb0, 0xba, 0x2d, 0xd0, 0x8a,
+        0xa5, 0xcd, 0xea, 0xe7, 0x04, 0x00, 0xea, 0x40, 0x9d, 0xd1, 0x98, 0x38, 0x20, 0x92, 0xc5,
+        0x8f, 0x2a, 0x52, 0x49, 0x83, 0xeb, 0x19, 0xba, 0xe7, 0xec, 0x99, 0xb9, 0x64, 0x6a, 0xa6,
+        0x36, 0x66, 0x09, 0x52, 0x69, 0x8c, 0x12, 0x68, 0xd9, 0xae, 0x8f, 0xde, 0x76, 0xe4, 0xe7,
+        0xfa, 0x93, 0x41, 0x1f, 0xd9, 0x49, 0x0d, 0xf9, 0xec, 0xfc, 0x44, 0x6f, 0x17, 0xbc, 0x74,
+        0xe4, 0xbe, 0xbe, 0x23, 0x94, 0x38, 0xfb, 0x2a, 0x96, 0xb0, 0x10, 0xec, 0x38, 0x5b, 0xb8,
+        0x1e, 0x42, 0xae, 0x1b, 0x86, 0x10, 0x6a, 0x3e, 0x05, 0x00,
+    ];
+    let mut decoded = String::new();
+    zstandard::Decoder::new(archive, || false)
+        .read_to_string(&mut decoded)
+        .unwrap();
+    assert_eq!(
+        decoded,
+        concat!(
+            r#"{"connection":"Tagged Java","host":"test.example","entries":[{"timestamp":"2026-12-08 12:00:00.000","line":"Grüße 世界"}]}"#,
+            "\n",
+        )
+    );
+}
+
+#[test]
+fn export_waits_for_the_current_destination_and_preserves_options_on_cancel() {
+    use super::{Message, Prompt, Window, export_prompt, range};
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_runtime::Action;
+
+    let fixture = Fixture::new();
+    let source = fixture.folder().join("2026-10-30-07-23-10-Tagged_1.json");
+    fs::write(&source, JAVA_JSON).unwrap();
+    age(&source);
+    let mut window = Window::manager();
+    window.prompt = Some(export_prompt(
+        fixture.entry(&source),
+        range::Range::default(),
+    ));
+    let _ = window.update(Message::ExportFormat(ExportFormat::Convert(Format::Xml)));
+    assert_eq!(window.update(Message::Confirm).units(), 0);
+    let suggestion = window.begin_export_destination(1).unwrap();
+    assert_eq!(suggestion.extension().unwrap(), "xml");
+    assert!(!suggestion.exists());
+    assert!(window.begin_export_destination(2).is_none());
+    let _ = window.update(Message::ExportDestinationPicked(1, None));
+    let Some(Prompt::Export(draft)) = &window.prompt else {
+        panic!("cancel must keep the options open");
+    };
+    assert_eq!(draft.format, ExportFormat::Convert(Format::Xml));
+    assert_eq!(window.begin_export_destination(2), Some(suggestion));
+
+    let stale = fixture.0.join("stale.xml");
+    let task = window.update(Message::ExportDestinationPicked(1, Some(stale.clone())));
+    assert_eq!(task.units(), 0);
+    assert!(!stale.exists());
+    let selected = fixture.0.join("selected.xml");
+    let picked = selected.clone();
+    #[cfg(target_os = "macos")]
+    let picked = selected
+        .strip_prefix("/private/tmp")
+        .ok()
+        .filter(|_| fs::read_link("/tmp").is_ok())
+        .map_or(picked, |relative| Path::new("/tmp").join(relative));
+    let task = window.update(Message::ExportDestinationPicked(2, Some(picked)));
+    let mut actions = iced_runtime::task::into_stream(task).unwrap();
+    let result = block_on(actions.next());
+    assert!(matches!(
+        result,
+        Some(Action::Output(Message::Changed(Ok(_))))
+    ));
+    assert!(
+        fs::read_to_string(selected)
+            .unwrap()
+            .contains("second line")
+    );
+}
+
+#[test]
+fn selected_xml_continuation_exports_its_complete_entry_and_ignores_headers() {
+    use super::document::ExportFilter;
+    use super::{Message, Mode, Prompt, Window};
+    use iced::futures::{StreamExt, executor::block_on};
+    use iced_runtime::Action;
+    use std::sync::Arc;
+
+    let fixture = Fixture::new();
+    let source = fixture.folder().join("2026-10-30-07-23-10-Tagged_1.xml");
+    fs::write(
+        &source,
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<terminal-log connection="Java">
+  <entry timestamp="2026-10-30 07:23:10.123">first &amp; second
+continued</entry>
+  <entry timestamp="2026-10-30 07:23:10.456">unselected</entry>
+</terminal-log>
+"#,
+    )
+    .unwrap();
+    age(&source);
+    let entry = fixture.entry(&source);
+    let mut manager = Window::manager();
+    let Mode::Manager(catalog) = &mut manager.mode else {
+        unreachable!();
+    };
+    catalog.entries.push(entry.clone());
+    catalog.selected.insert(source);
+    let mut window = manager.viewer_for_selection().unwrap();
+    let Mode::Viewer(viewer) = &mut window.mode else {
+        unreachable!();
+    };
+    let document = Arc::new(Document::open(&entry, || false).unwrap());
+    viewer.set_page(document.page(0, || false).unwrap());
+    viewer.document = Some(document);
+    let revision = viewer.page_revision;
+    let _ = window.update(Message::ViewerContext(revision - 1, 0, iced::Point::ORIGIN));
+    assert!(matches!(window.escape_action(), Message::Close));
+    let _ = window.update(Message::ViewerContext(revision, 3, iced::Point::ORIGIN));
+    assert!(matches!(
+        window.escape_action(),
+        Message::DismissViewerContext
+    ));
+    let _ = window.update(Message::ExportSelection);
+    let Some(Prompt::Export(draft)) = &window.prompt else {
+        panic!("context export must open the options");
+    };
+    assert_eq!(
+        draft
+            .selected_rows
+            .as_ref()
+            .unwrap()
+            .iter()
+            .collect::<Vec<_>>(),
+        vec![&3]
+    );
+    let _ = window.update(Message::ExportFormat(ExportFormat::Convert(Format::Json)));
+    let suggested = window.begin_export_destination(1).unwrap();
+    assert!(suggested.ends_with("2026-10-30-07-23-10-Tagged_1-selection.json"));
+    let output = fixture.0.join("selected.json");
+    let task = window.update(Message::ExportDestinationPicked(1, Some(output.clone())));
+    let mut events = iced_runtime::task::into_stream(task).unwrap();
+    assert!(matches!(
+        block_on(events.next()),
+        Some(Action::Output(Message::Changed(Ok(_))))
+    ));
+    let stored: serde_json::Value = serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
+    assert_eq!(stored["connection"], "Java");
+    let entries = stored["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["line"], "first & second\ncontinued");
+
+    let headers = [0, 1, 5].into_iter().collect();
+    let output = fixture.0.join("headers.xml");
+    let error = document::export_filtered(
+        &entry,
+        &output,
+        ExportFormat::Unchanged,
+        Compression::None,
+        ExportFilter {
+            range: Default::default(),
+            rows: Some(&headers),
+        },
+        || false,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(!output.exists());
 }
 
 #[test]
@@ -873,7 +1045,8 @@ fn logfile_range_export_cuts_complete_entries_and_never_publishes_an_empty_cut()
     }
     let range = fields.evaluate().export().unwrap();
     let format = ExportFormat::Convert(Format::Json);
-    let output = PathBuf::from(entry.export_path(format, Compression::None, range));
+    let output =
+        PathBuf::from(entry.export_path_with_selection(format, Compression::None, range, false));
     assert!(
         output
             .file_name()

@@ -1,6 +1,6 @@
 //! Client host proof verification using the portable RustCrypto curve providers.
 
-use p256_portable::ecdsa::signature::hazmat::PrehashVerifier as _;
+use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
 use sha2::Digest as _;
 
 use crate::error::{Error, Result};
@@ -34,6 +34,6 @@ macro_rules! verify_curve {
 }
 
 // RFC 5656 §§3.1.2 and 6.2.1 select the digest by the curve size.
-verify_curve!(verify_p256, p256_portable, sha2::Sha256);
-verify_curve!(verify_p384, p384_portable, sha2::Sha384);
-verify_curve!(verify_p521, p521_portable, sha2::Sha512);
+verify_curve!(verify_p256, p256, sha2::Sha256);
+verify_curve!(verify_p384, p384, sha2::Sha384);
+verify_curve!(verify_p521, p521, sha2::Sha512);

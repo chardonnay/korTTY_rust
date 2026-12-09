@@ -260,11 +260,12 @@ impl Entry {
         }
     }
 
-    pub(super) fn export_path(
+    pub(super) fn export_path_with_selection(
         &self,
         format: ExportFormat,
         compression: Compression,
         range: super::range::Range,
+        selection: bool,
     ) -> String {
         let bare = self.name.bare();
         let (stem, extension) = bare.rsplit_once('.').unwrap_or((bare, "log"));
@@ -279,9 +280,10 @@ impl Entry {
         } else {
             format!("-cut-{}", range.tag())
         };
+        let purpose = if selection { "selection" } else { "export" };
         self.path
             .with_file_name(format!(
-                "{stem}{cut}-export.{extension}{}",
+                "{stem}{cut}-{purpose}.{extension}{}",
                 compression.suffix()
             ))
             .to_string_lossy()

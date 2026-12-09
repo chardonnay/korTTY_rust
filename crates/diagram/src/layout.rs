@@ -273,9 +273,15 @@ pub(crate) enum Decoration {
 
 struct GroupLane {
     members: Vec<usize>,
+    children: Vec<usize>,
     start: i32,
     lines: Vec<String>,
     source_range: SourceRange,
+}
+
+struct GroupLayout {
+    lanes: Vec<GroupLane>,
+    order: Vec<usize>,
 }
 
 impl Scene {
@@ -540,55 +546,80 @@ impl Diagram {
                 }
             })
             .collect();
-        let mut decorations = Vec::new();
-        for group in groups {
-            let origin = project(
-                self.direction(),
-                primary_start(0, primary_size, rank_gap),
-                group.start,
-            );
-            let body = group
-                .members
-                .iter()
-                .map(|&index| nodes[index].bounds)
-                .reduce(enclose)
-                .unwrap_or(Rect {
-                    x: origin.x,
-                    y: origin.y,
-                    width: node_width,
-                    height: node_height,
-                });
-            let (width, height) = label_size(&group.lines).unwrap_or_default();
-            let frame = Rect {
-                x: body.x - GROUP_PAD,
-                y: body.y - height - GROUP_PAD * 2,
-                width: body.width + GROUP_PAD * 2,
-                height: body.height + height + GROUP_PAD * 3,
-            };
-            decorations.push(Decoration::Frame(frame));
-            if !group.lines.is_empty() {
-                decorations.push(Decoration::Label {
-                    bounds: Rect {
-                        x: body.x,
-                        y: frame.y + GROUP_PAD,
-                        width,
-                        height,
-                    },
-                    lines: group.lines,
-                    source_range: Some(group.source_range),
-                });
-            }
-        }
+        let decorations = groups.decorations(
+            &nodes,
+            self.direction(),
+            primary_start(0, primary_size, rank_gap),
+            (node_width, node_height),
+        );
         normalize_scene(nodes, edges, decorations, print)
     }
 }
 
-fn cross_axis(diagram: &Diagram, ranks: &[usize], stride: i32) -> (Vec<i32>, Vec<GroupLane>, i32) {
+impl GroupLayout {
+    fn decorations(
+        mut self,
+        nodes: &[SceneNode],
+        direction: Direction,
+        first_rank: i32,
+        node_size: (i32, i32),
+    ) -> Vec<Decoration> {
+        let mut frames = vec![None; self.lanes.len()];
+        let mut decorations = Vec::with_capacity(self.lanes.len() * 2);
+        // Parent frames enclose their children's already computed frames.
+        for &index in self.order.iter().rev() {
+            let group = &self.lanes[index];
+            let body = group
+                .members
+                .iter()
+                .map(|&member| nodes[member].bounds)
+                .chain(group.children.iter().filter_map(|&child| frames[child]))
+                .reduce(enclose)
+                .unwrap_or_else(|| {
+                    let origin = project(direction, first_rank, group.start);
+                    Rect {
+                        x: origin.x,
+                        y: origin.y,
+                        width: node_size.0,
+                        height: node_size.1,
+                    }
+                });
+            let (width, height) = label_size(&group.lines).unwrap_or_default();
+            frames[index] = Some(Rect {
+                x: body.x - GROUP_PAD,
+                y: body.y - height - GROUP_PAD * 2,
+                width: body.width.max(width) + GROUP_PAD * 2,
+                height: body.height + height + GROUP_PAD * 3,
+            });
+        }
+        for index in self.order {
+            let group = &mut self.lanes[index];
+            let frame = frames[index].expect("computed architecture frame");
+            decorations.push(Decoration::Frame(frame));
+            if let Some((width, height)) = label_size(&group.lines) {
+                decorations.push(Decoration::Label {
+                    bounds: Rect {
+                        x: frame.x + GROUP_PAD,
+                        y: frame.y + GROUP_PAD,
+                        width,
+                        height,
+                    },
+                    lines: std::mem::take(&mut group.lines),
+                    source_range: Some(group.source_range),
+                });
+            }
+        }
+        decorations
+    }
+}
+
+fn cross_axis(diagram: &Diagram, ranks: &[usize], stride: i32) -> (Vec<i32>, GroupLayout, i32) {
     let mut groups: Vec<_> = diagram
         .architecture_groups
         .iter()
         .map(|group| GroupLane {
             members: Vec::new(),
+            children: Vec::new(),
             start: 0,
             lines: wrap(&group.label, LABEL_WIDTH),
             source_range: group.source_range,
@@ -600,6 +631,14 @@ fn cross_axis(diagram: &Diagram, ranks: &[usize], stride: i32) -> (Vec<i32>, Vec
         .enumerate()
         .map(|(index, group)| (group.id.as_str(), index))
         .collect();
+    let mut roots = Vec::new();
+    for (index, group) in diagram.architecture_groups.iter().enumerate() {
+        if let Some(parent) = group.parent.as_deref() {
+            groups[by_id[parent]].children.push(index);
+        } else {
+            roots.push(index);
+        }
+    }
     let mut ungrouped = Vec::new();
     for (index, node) in diagram.nodes().iter().enumerate() {
         if let Some(group) = node.architecture_group.as_deref() {
@@ -610,18 +649,51 @@ fn cross_axis(diagram: &Diagram, ranks: &[usize], stride: i32) -> (Vec<i32>, Vec
     }
     let mut positions = vec![0; ranks.len()];
     let mut cross = MARGIN + place_lane(&ungrouped, ranks, MARGIN, stride, &mut positions) * stride;
-    // Separate lanes keep members of other groups outside each frame.
-    for group in &mut groups {
-        cross += match diagram.direction() {
-            Direction::LeftToRight => {
-                label_size(&group.lines).map_or(0, |(_, h)| h) + GROUP_PAD * 2
-            }
-            Direction::TopToBottom => GROUP_PAD,
-        };
-        group.start = cross;
-        cross += place_lane(&group.members, ranks, cross, stride, &mut positions).max(1) * stride;
+    enum Visit {
+        Enter(usize),
+        Exit(usize),
     }
-    (positions, groups, cross)
+    let mut pending: Vec<_> = roots.into_iter().rev().map(Visit::Enter).collect();
+    let mut order = Vec::with_capacity(groups.len());
+    // Consecutive lanes keep each subtree contiguous and outside other groups' frames.
+    while let Some(visit) = pending.pop() {
+        match visit {
+            Visit::Enter(index) => {
+                let group = &mut groups[index];
+                cross += match diagram.direction() {
+                    Direction::LeftToRight => {
+                        label_size(&group.lines).map_or(0, |(_, h)| h) + GROUP_PAD * 2
+                    }
+                    Direction::TopToBottom => GROUP_PAD,
+                };
+                group.start = cross;
+                let width = place_lane(&group.members, ranks, cross, stride, &mut positions);
+                cross += width.max(i32::from(group.children.is_empty())) * stride;
+                order.push(index);
+                pending.push(Visit::Exit(index));
+                pending.extend(group.children.iter().rev().copied().map(Visit::Enter));
+            }
+            Visit::Exit(index) => {
+                let group = &groups[index];
+                if diagram.direction() == Direction::TopToBottom {
+                    cross = cross.max(
+                        group.start + label_size(&group.lines).map_or(0, |(w, _)| w) + GROUP_PAD,
+                    );
+                }
+                if !group.children.is_empty() {
+                    cross += GROUP_PAD;
+                }
+            }
+        }
+    }
+    (
+        positions,
+        GroupLayout {
+            lanes: groups,
+            order,
+        },
+        cross,
+    )
 }
 
 fn place_lane(
@@ -1063,6 +1135,67 @@ mod tests {
                     })
                     .collect();
                 assert_eq!(inner, [&["web", "db"][..], &["hub"][..], &[][..]][index]);
+            }
+        }
+    }
+
+    #[test]
+    fn nested_architecture_frames_keep_members_siblings_and_source_targets() {
+        let mut diagram = crate::parse_mermaid(concat!(
+            "architecture-beta\n",
+            "group storage(database)[Storage] in backend\n",
+            "group backend(server)[Backend] in cloud\n",
+            "group queue[Message queue with a wider caption] in cloud\n",
+            "group cloud(cloud)[Cloud]\n",
+            "service db(database)[Database] in storage\n",
+            "service worker(server)[Worker] in cloud\n",
+            "service outside(internet)[External]\n",
+            "worker:R --> L:db\n",
+            "outside:R --> L:worker\n",
+        ))
+        .unwrap();
+        assert_eq!(diagram.architecture_group_count(), 4);
+        let encloses = |outer: Rect, inner: Rect| {
+            outer.x < inner.x
+                && outer.y < inner.y
+                && outer.right() > inner.right()
+                && outer.bottom() > inner.bottom()
+        };
+        let disjoint = |a: Rect, b: Rect| {
+            a.right() <= b.x || b.right() <= a.x || a.bottom() <= b.y || b.bottom() <= a.y
+        };
+        for direction in [Direction::LeftToRight, Direction::TopToBottom] {
+            diagram.set_direction(direction);
+            for print in [false, true] {
+                let scene = diagram.graph_layout(print);
+                let frames: Vec<_> = scene
+                    .decorations
+                    .iter()
+                    .filter_map(|decoration| match decoration {
+                        Decoration::Frame(frame) => Some(*frame),
+                        _ => None,
+                    })
+                    .collect();
+                let [cloud, backend, storage, queue] = frames.as_slice() else {
+                    panic!("expected four group frames")
+                };
+                assert!(encloses(*cloud, *backend));
+                assert!(encloses(*cloud, *queue));
+                assert!(encloses(*backend, *storage));
+                assert!(disjoint(*backend, *queue));
+                assert!(encloses(*storage, scene.nodes()[0].bounds()));
+                assert!(encloses(*cloud, scene.nodes()[1].bounds()));
+                assert!(disjoint(*cloud, scene.nodes()[2].bounds()));
+                for entry in &scene.decorations {
+                    if let Decoration::Label {
+                        bounds,
+                        source_range,
+                        ..
+                    } = entry
+                    {
+                        assert_eq!(scene.source_at(bounds.center()), *source_range);
+                    }
+                }
             }
         }
     }

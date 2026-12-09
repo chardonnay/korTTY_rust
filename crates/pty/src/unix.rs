@@ -564,8 +564,41 @@ pub(crate) fn shell_program(preset: LocalShell) -> io::Result<PathBuf> {
         }
     };
     let path = env::var_os("PATH").unwrap_or_default();
+    let (system_dirs, home_dirs): (&[_], &[_]) = if preset == LocalShell::PowerShell {
+        (
+            &[
+                "/opt/homebrew/bin",
+                "/opt/homebrew/sbin",
+                "/usr/local/bin",
+                "/usr/local/sbin",
+                "/usr/bin",
+                "/bin",
+                "/usr/sbin",
+                "/sbin",
+                "/opt/local/bin",
+            ],
+            &[
+                ".local/bin",
+                "bin",
+                ".npm-global/bin",
+                ".bun/bin",
+                ".cargo/bin",
+                ".deno/bin",
+                "go/bin",
+                ".volta/bin",
+                ".lmstudio/bin",
+            ],
+        )
+    } else {
+        (&["/bin", "/usr/bin"], &[])
+    };
+    let home = env::var_os("HOME").map(PathBuf::from);
     env::split_paths(&path)
-        .chain([PathBuf::from("/bin"), PathBuf::from("/usr/bin")])
+        .chain(system_dirs.iter().map(PathBuf::from))
+        .chain(
+            home.iter()
+                .flat_map(|home| home_dirs.iter().map(|directory| home.join(directory))),
+        )
         .filter(|directory| directory.is_absolute())
         .map(|directory| directory.join(name))
         .find(|program| {

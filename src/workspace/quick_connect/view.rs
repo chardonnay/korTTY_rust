@@ -47,6 +47,8 @@ pub(super) enum Control {
     SkillSave,
     SkillReviewJava,
     SkillAddJava,
+    TelnetHost,
+    TelnetPort,
 }
 
 impl Control {
@@ -260,7 +262,29 @@ impl Workspace {
             };
         let active = dialog.protocol.is_ssh();
         let mut body = column![dialog.saved_view()].spacing(10);
-        if dialog.protocol.ibm_models().is_none() && dialog.protocol != Protocol::Telnet {
+        if dialog.protocol == Protocol::Telnet {
+            let submit = dialog.can_connect().then_some(Message::Connect);
+            let host = text_input("Hostname or IP address", &dialog.telnet.host)
+                .id(Control::TelnetHost.widget())
+                .style(crate::workspace::dialog_design::form_input)
+                .on_input(Message::TelnetHost)
+                .on_submit_maybe(submit.clone())
+                .size(13)
+                .width(Length::Fill);
+            let port = text_input("23", &dialog.telnet.port)
+                .id(Control::TelnetPort.widget())
+                .style(crate::workspace::dialog_design::form_input)
+                .on_input(Message::TelnetPort)
+                .on_submit_maybe(submit)
+                .size(13)
+                .width(80);
+            body = body.push(labeled(
+                "Host",
+                row![host, text("Port").size(13), port]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+            ));
+        } else if dialog.protocol.ibm_models().is_none() {
             body = body.push(
                 dialog
                     .ssh
@@ -286,6 +310,12 @@ impl Workspace {
             )
             .on_open(Message::FocusWidget(dialog.protocol_picker.clone())),
         ));
+        if dialog.protocol == Protocol::Telnet {
+            body = body.push(labeled(
+                "",
+                text("Telnet sends data in plaintext. Sign in at the terminal prompt.").size(13),
+            ));
+        }
         if dialog.protocol.ibm_models().is_none() {
             if dialog.protocol != Protocol::Sftp {
                 body = body.push(labeled(
@@ -403,28 +433,6 @@ impl Workspace {
                         .protocol_fields_at(true, LABEL_WIDTH as u16)
                         .map(Message::Serial),
                 );
-            }
-            if dialog.protocol == Protocol::Telnet {
-                body = body
-                    .push(labeled(
-                        "Host",
-                        text_input("Hostname or IP address", &dialog.telnet.host)
-                            .on_input(Message::TelnetHost)
-                            .on_submit(Message::Connect)
-                            .size(13),
-                    ))
-                    .push(labeled(
-                        "Port",
-                        text_input("23", &dialog.telnet.port)
-                            .on_input(Message::TelnetPort)
-                            .on_submit(Message::Connect)
-                            .size(13),
-                    ))
-                    .push(labeled(
-                        "",
-                        text("Telnet sends data in plaintext. Sign in at the terminal prompt.")
-                            .size(13),
-                    ));
             }
             {
                 let native_private = matches!(

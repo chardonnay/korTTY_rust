@@ -168,7 +168,9 @@ impl StartupPassword {
             }
         }
 
-        scrollable(
+        let scope = iced::widget::Id::from("startup-vault-creation");
+        let viewport = iced::widget::Id::from("startup-vault-creation-viewport");
+        let form = scrollable(
             contents.push(
                 row![
                     space::horizontal(),
@@ -179,7 +181,13 @@ impl StartupPassword {
                 .wrap(),
             ),
         )
-        .into()
+        .id(viewport.clone());
+        crate::workspace::dialog_design::focus::on_tab_cycle(
+            container(form).id(scope.clone()).into(),
+            scope.clone(),
+            scope,
+            viewport,
+        )
     }
 
     fn login_view(&self, animation: &Animation) -> Element<'_, Message> {
@@ -363,6 +371,46 @@ mod tests {
             prompt.update(Message::Primary(SecretEdit::new(password.into()))),
             StartupResult::Wait(_)
         ));
+    }
+
+    #[test]
+    fn vault_creation_tab_reaches_password_confirmation() {
+        use crate::settings_search::test_input;
+        use iced::keyboard::{Key, key::Named};
+        use iced::{Font, Renderer, Size};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        let profile = crate::snippets::tests::Profile::new();
+        let prompt = StartupPassword::open(profile.0.join("test-vault.bin"), true).unwrap();
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let mut ui = UserInterface::build(
+            prompt.view(),
+            Size::new(360.0, 170.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        test_input::apply(
+            &mut ui,
+            &renderer,
+            iced::widget::operation::focus(prompt.input()),
+        );
+
+        let typed = test_input::press(
+            &mut ui,
+            &mut renderer,
+            Key::Character("x".into()),
+            Some("x"),
+        );
+        assert!(matches!(typed.as_slice(), [Message::Primary(_)]));
+        let tab = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
+        assert!(tab.is_empty());
+        let typed = test_input::press(
+            &mut ui,
+            &mut renderer,
+            Key::Character("x".into()),
+            Some("x"),
+        );
+        assert!(matches!(typed.as_slice(), [Message::Confirm(_)]));
     }
 
     #[test]
