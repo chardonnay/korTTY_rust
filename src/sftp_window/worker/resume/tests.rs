@@ -489,7 +489,7 @@ fn explicit_download_cancellation_keeps_the_prefix_only_when_both_settings_allow
             download(&mut client, &transfer, source, &target, &progress, &control).unwrap_err();
         assert!(!error.disconnected);
         assert_eq!(
-            error.partial.as_ref().map(|offer| offer.offset),
+            error.partial.as_ref().and_then(|offer| offer.offset),
             expect_partial.then_some(5)
         );
         assert_eq!(

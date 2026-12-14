@@ -101,13 +101,14 @@ for sandbox worker execution.
 [v2.26.2](https://github.com/chardonnay/korTTY/releases/tag/v2.26.2) ·
 [v2.26.3](https://github.com/chardonnay/korTTY/releases/tag/v2.26.3)
 
-The current native development packages use the combined-worktree
-digest `c0d701ca33`. The six package files passed checksum verification
-and native executable and installer preflight. Their desktop and
-installation receipts are recorded by platform. The earlier
+The December 9 native development packages use the combined-worktree
+digest `c0d701ca33`. Their six package files passed checksum verification
+and native executable and installer preflight. The earlier
 `e46f3fe59b3f`, `560a552`, and `615d696` receipts retain their own
-source revisions.
-[Combined-worktree package digests](target/verification/porting-b7530a2/current-worktree-native/packages-verified.json)
+source revisions. The December 14 OpenPGP development candidate has its
+own native package and security review records.
+[December 9 package digests](target/verification/porting-b7530a2/current-worktree-native/packages-verified.json) ·
+[December 14 package and review evidence](PORTING-PARITY.md#december-9-ssh-and-openpgp-source-review)
 
 The installation preflight at `c0d701ca33` also verified a pinned SSH
 terminal in sandbox mode in the copied Apple Silicon app, the installed
@@ -185,7 +186,7 @@ through Launch Services.
 | **Logfile export** | The manager and viewer open the format and range options before the native Save dialog. Cancelling Save retains those options. Viewer row selection opens the same options through the context menu or toolbar and maps continuation rows to their complete original entries. Native Apple Silicon, Fedora ARM64 X11 and Windows ARM64 packages cancelled and retried Save, then produced byte-identical XML for both the complete Java JSON log and its selected entry. The three desktops restored the position of a previously undersized viewer, enforced its minimum, kept export controls reachable and saved the resized geometry. [Java #723](https://github.com/chardonnay/korTTY/pull/723) · [Java #733](https://github.com/chardonnay/korTTY/pull/733) · [Native export checks](PORTING-PARITY.md#december-9-native-save-dialog-for-logfile-exports) |
 | **AI Agent Design in AI Manager** | The AI Manager hosts the existing editor in its own tab. View → AI Agent Panel → Design opens that tab directly. The manager uses the same profile presets, custom combinations and default settings. The existing Settings entry still edits the Settings draft. The Apple Silicon, Fedora native X11 and Windows ARM64 packages verified creation, default persistence and the compact preview. Fedora and Windows verified plugin-policy refusal. Windows also verified the dirty-close review and direct command. Carry these cases into release-candidate checks across the native desktops. [Native Agent Design checks](PORTING-PARITY.md#december-8-agent-design-tab) · [Java #734](https://github.com/chardonnay/korTTY/pull/734) · [Rust AI Manager](src/ai_manager.rs) · [Rust design editor](src/workspace/settings_window/agent_design_settings.rs) |
 | **AI provider model lists** | The profile wizard and AI Manager offer editable model identifiers and explicit discovery through provider routing and credentials. Local fixtures cover refresh, pagination and failures. Native Apple Silicon, Fedora ARM64 and Windows ARM64 packages kept manual IDs through refresh, HTTP 503, recovery and Save in both workflows. The saved AI Manager profiles reopened correctly, including the wizard profile on Windows. Complete checks against configured endpoints with disposable data. [Model-list checks](PORTING-PARITY.md#december-8-provider-model-lists) · [Windows desktop verification](target/verification/porting-b7530a2/current-worktree-native/windows-current-models.json) · [Java #710](https://github.com/chardonnay/korTTY/pull/710) · [Rust profiles](src/ai_manager/profiles.rs) |
-| **Journal bar, shared capture and merge** | The inactive bar can be hidden for the current tab. The scope chooser records one pane, selected panes or the whole tab. Future splits join only in whole-tab mode. Each pane retains its own terminal parsing and input policy. The capture log and timeline preserve their source labels. A running manual journal can change its pane membership and keep the same journal. Repeat exclusion, membership updates, split removal, stop and export in the native packages. The Journal Manager reviews the selection and merges closed journals into a new journal with chronological source attribution and remapped links, screenshots, annotations, notes, markers and saved chats. It preserves the originals and combines existing summaries. Verify colliding asset names, refusal of journals that are recording or await a closing pass, and reopen and export after restart. Optional local AI refinement is available from merge review. It preserves source opt-outs and keeps the combined overview if refinement fails. [Native merge checks](PORTING-PARITY.md#december-8-journal-merge) · [Java #705](https://github.com/chardonnay/korTTY/pull/705) · [Java #707](https://github.com/chardonnay/korTTY/pull/707) · [Java #708](https://github.com/chardonnay/korTTY/pull/708) · [Rust capture](src/workspace/journal_capture_access.rs) · [Rust reader](src/workspace/journal_access.rs) · [Native checks](PORTING-PARITY.md#december-8-shared-journal-capture) · [Active pane changes](PORTING-PARITY.md#december-8-changing-panes-during-a-journal-recording) |
+| **Journal bar, shared capture and merge** | The inactive bar can be hidden for the current tab. The scope chooser records one pane, selected panes or the whole tab. Future splits join only in whole-tab mode. Each pane retains its own terminal parsing and input policy. The capture log and timeline preserve their source labels. A running manual journal can change its pane membership and keep the same journal. Repeat exclusion, membership updates, split removal, stop and export in the native packages. The Journal Manager reviews the selection and merges closed journals into a new journal with chronological source attribution and remapped links, screenshots, annotations, notes, markers and saved chats. It preserves the originals and combines existing summaries. The development packages merged journals with colliding screenshot names and preserved both sources on all three ARM64 desktops. All three exported an HTML bundle. Windows also exported after reopening in a new process. Native tests reject recording journals and journals awaiting a closing pass. Repeat the packaged workflow on the frozen candidate. Optional local AI refinement is available from merge review. It preserves source opt-outs and keeps the combined overview if refinement fails. [Native merge checks](PORTING-PARITY.md#december-8-journal-merge) · [Java #705](https://github.com/chardonnay/korTTY/pull/705) · [Java #707](https://github.com/chardonnay/korTTY/pull/707) · [Java #708](https://github.com/chardonnay/korTTY/pull/708) · [Rust capture](src/workspace/journal_capture_access.rs) · [Rust reader](src/workspace/journal_access.rs) · [Native checks](PORTING-PARITY.md#december-8-shared-journal-capture) · [Active pane changes](PORTING-PARITY.md#december-8-changing-panes-during-a-journal-recording) |
 | **Telnet connections** | Quick Connect and Connection Manager offer plain Telnet on port 23 by default, with a plaintext label and terminal-based login. The managed feature and destination checks run before a socket is opened. The fixed `615d696` packages completed the Quick Connect form and loopback login on macOS, Fedora X11 and Windows ARM64. Native tests cover negotiation, binary input, policy, disconnected restore and profile interchange. Repeat the path in the final desktop packages. [Native Telnet checks](PORTING-PARITY.md#december-8-plaintext-telnet) · [Java #722](https://github.com/chardonnay/korTTY/pull/722) · [Rust connection store](src/connection_store.rs) |
 | **Status, notifications and PowerShell** | Match the elapsed connection display at minute and 24-hour boundaries. Use Monitor for Inactivity consistently in the tab menu, command palette and Messaging settings. Offer New PowerShell in the macOS and Linux toolbar catalog when an executable `pwsh` can be resolved. The native Apple Silicon and Fedora ARM64 launcher probes verified discovery and PTY startup with a private executable, including a desktop-style PATH and the missing-executable case. The `e46f3fe59b3f` packages then launched official PowerShell 7.6.10 from the toolbar on Apple Silicon and Fedora ARM64 with the private executable outside PATH. [Unix PowerShell discovery](PORTING-PARITY.md#december-8-unix-powershell-discovery-with-a-desktop-path) [Java #706](https://github.com/chardonnay/korTTY/pull/706) · [Java #711](https://github.com/chardonnay/korTTY/pull/711) · [Java #721](https://github.com/chardonnay/korTTY/pull/721) |
 | **Agent SSH sudo and internet settings** | Compare the existing Rust sudo PTY with the tagged dedicated-PTY behavior. Use a disposable SSH target to check approval boundaries, initial authentication, subsequent approved steps, cancel cleanup, and own-process and sandbox workers. Verify Terminal Agent and Scheduler resolve provider-specific internet settings consistently with existing policy and consent. [Java #693](https://github.com/chardonnay/korTTY/pull/693) · [Java #712](https://github.com/chardonnay/korTTY/pull/712) · [Rust SSH sudo PTY](src/ssh_worker/sudo_pty.rs) · [Web-tool contract](PORTING-AGENT-WEB-TOOLS.md) |
@@ -783,18 +784,20 @@ native checks on all three platforms. The OpenPGP migration still needs
 independent approval before it can enter the release candidate.
 [Source review and native encoding checks](PORTING-PARITY.md#december-9-ssh-and-openpgp-source-review)
 
-The independent reviewer can start with the recorded SSH and OpenPGP
-patches, the key encoding follow-up and the native test receipts linked
-above. Review the locked providers and ARM64 features against the
-proposed `cmov` exception, the SSH host and user key checks, and OpenPGP
-compatibility with existing certificates and encrypted profiles. Record
-the reviewed revision, any required corrections and the approval
-decision for SSH and OpenPGP. Compatibility measurements cover observed
-behavior and do not establish constant-time execution.
+Use the [refreshed review candidate and native receipts](PORTING-PARITY.md#december-9-ssh-and-openpgp-source-review)
+for the independent review. The base revision contains the SSH curve
+changes. The candidate patch contains the merged OpenPGP provider and
+the local key encoding fixes. Check the locked providers and ARM64
+features against the proposed `cmov` exception, the SSH host and user
+key checks, and OpenPGP compatibility with existing certificates and
+encrypted profiles. Record the base commit, patch and lockfile digests,
+any required corrections and a decision for each provider. Compatibility
+measurements cover observed behavior. Review the generated ARM64 code for
+the private curve operations as part of the approval.
 
 | Work | What closes it |
 | --- | --- |
-| **Cryptography and independent SSH review** | SSH and OpenPGP share RSA 0.10.0 with the approved `cmov` exception. The SSH curve upgrade resolved its dependency path to `crypto-bigint` 0.7.11 and passed focused native verification. OpenPGP still resolves `crypto-bigint` 0.5.5. Qualify the OpenPGP replacement with existing encrypted profiles and certificates, repeat native acceptance on the release candidate and obtain the independent SSH review. [Native SSH curve verification](PORTING-PARITY.md#december-8-native-ssh-curve-provider-upgrade) · [OpenPGP provider update](vendor/pgp/KORTTY-PATCH.md) · [Upstream rPGP migration](https://github.com/rpgp/rpgp/pull/573) |
+| **Cryptography and independent SSH review** | SSH and OpenPGP share RSA 0.10.0 with the approved `cmov` exception. The SSH curve upgrade resolved its dependency path to `crypto-bigint` 0.7.11 and passed focused native verification. The tracked OpenPGP provider still activates `crypto-bigint` 0.5.5. The refreshed candidate selects 0.7.11 in the desktop builds and passed ECDSA wire tests on all three ARM64 hosts. Continue application and package qualification for the exact candidate and obtain the independent SSH and OpenPGP review. [Native SSH curve verification](PORTING-PARITY.md#december-8-native-ssh-curve-provider-upgrade) · [OpenPGP provider update](vendor/pgp/KORTTY-PATCH.md) · [Upstream rPGP migration](https://github.com/rpgp/rpgp/pull/573) |
 | **Configured services and published Windows runtime** | Use configured AI, web and Qdrant endpoints for the outstanding provider cases. Windows ARM64 reproduced the signed channel's lack of a compatible package from the selected model's repair dialog. The locally built `b11727-kortty3` CPU candidate delivered a first response through a credential-protected loopback chat profile on the same desktop. The release preflight verified both published indexes and assembled a review index with the 30 existing descriptors and the local ARM64 candidate. Publish the compatible package with a trusted signed index, then verify managed activation, return to the selected model and its first reply. [Published release](https://github.com/chardonnay/kortty-llama-runtimes/releases/tag/llama-b11727-kortty2) · [Windows desktop and publication preflight](PORTING-PARITY.md#december-5-windows-arm64-runtime-repair-and-desktop-chat) |
 | **Mac signing and maximized-window measurement** | After #47, the current Mac keychain search returned zero valid Developer ID Application identities. The active display runs at 5,120 × 2,160 and none of its 17 available modes offers 5,120 × 2,880. On December 8 the maintainer approved 5,120 × 2,160 for this measurement and deferred release signing. The integrated ZIP already beat Java on startup, idle memory and p95 input latency at the measured size. Repeat those measurements on the signed candidate and include the maximized 5,120 × 2,160 case. [Startup and memory](PORTING-PARITY.md#december-4-apple-silicon-packaged-startup-and-idle-memory) · [Terminal latency](PORTING-PARITY.md#december-4-apple-silicon-packaged-local-terminal-input-latency) · [Signing and display preflight](#november-30-apple-silicon-release-preflight) |
 | **Fedora and Windows package qualification** | Prepare Fedora package signing and a normal system RPM transaction on the ARM64 guest. Prepare Windows Authenticode signing and verify the installed app under a standard interactive account. Record each candidate's signature verification, upgrade, removal and installed SSH isolation. [Fedora RPM preflight](PORTING-PARITY.md#december-5-integrated-fedora-arm64-rpm-and-installed-ssh) · [Windows MSI preflight](PORTING-PARITY.md#december-4-windows-arm64-installed-msi-preflight) |
@@ -1144,6 +1147,13 @@ The Windows ARM64 repair test still needs a compatible Windows aarch64
 entry and its published package. A fresh check confirmed the current
 published signature and found only Windows x86-64 entries.
 [Latest publisher check](target/verification/java-vault-startup/publisher-runtime-index-recheck.json) · [Signed index recheck](target/verification/three-arm64-common-20261203/runtime-index/publisher-runtime-index.json)
+
+A December 14 download from the stable channel verified against the
+release key embedded in the current Rust source. It listed six Windows
+x86-64 entries and no Windows ARM64 entry. The published Windows ARM64
+repair workflow remains open.
+[Stable runtime release](https://github.com/chardonnay/kortty-llama-runtimes/releases/tag/llama-b11727-kortty2) ·
+[Signed index and Windows architecture check](target/verification/porting-b4e1ffa7-crypto/public-runtime-index-recheck.json)
 
 GitHub reports `llama-b11727-kortty2` as immutable. Its Windows assets
 cover x86-64 CPU and Vulkan. The producer patch also applies to Java
@@ -11350,8 +11360,12 @@ below the visible text, and the cursor stays at its pre-growth position.
 The shared screen test checks height growth after normal scrolling in all
 19 byte-stream profiles. The reconnect test checks that archived text and
 its image anchor stay behind the live grid when the height or width changes.
-Carry the height sequence into the native desktop checks on the fixed
-candidate. [December 5 resize verification](PORTING-PARITY.md#december-5-terminal-height-growth-and-scrollback)
+The December 14 development packages passed native fixed-width shrink
+and regrowth with both bottom-row cases on Apple Silicon, Fedora X11 and
+Windows ARM64. These runs verified local shells and belong in signed
+candidate acceptance.
+[December 5 resize verification](PORTING-PARITY.md#december-5-terminal-height-growth-and-scrollback) ·
+[December 14 packaged desktop verification](PORTING-PARITY.md#native-terminal-height-and-scrollback-on-the-packaged-candidate)
 
 On Apple Silicon, an isolated archive of SithTermFX v1.2.7 passed 71
 reference and upstream buffer-resize tests. The Rust terminal crate passed
@@ -11373,8 +11387,13 @@ screen text, history and cursor on the ten ANSI profiles. Rust repeats the
 inputs whole, in seven-byte blocks and one byte at a time. The new Rust replay
 failed before the fix. The full terminal suite then passed 282 tests on Apple
 Silicon. Formatting and strict Clippy passed. The isolated SithTermFX v1.2.7
-archive passed 72 reference and upstream buffer-resize tests. Further resize
-cases and native desktop acceptance remain in V4.
+archive passed 72 reference and upstream buffer-resize tests. The December 14
+development packages passed four corresponding native window resize cases at
+desktop grid sizes on Apple Silicon, Fedora X11 and Windows ARM64. The runs
+verified local shell output, scrollback and cursor position before resizing,
+after resizing and after restoring the original grid. Carry these cases into
+signed candidate acceptance. Further resize cases remain in V4.
+[December 14 packaged desktop verification](PORTING-PARITY.md#native-terminal-width-reflow-on-the-packaged-candidate)
 [Shared cases](crates/terminal/tests/fixtures/sithtermfx/ansi-width-resize.tsv) · [Verification record](target/verification/20261130-terminal-width-reflow/verified-results.json) · [Rust failure before the fix](target/verification/20261130-terminal-width-reflow/rust-before.log) · [Rust tests](target/verification/20261130-terminal-width-reflow/rust-after.log) · [Java tests](target/verification/20261130-terminal-width-reflow/java-width.log)
 
 #### ANSI right-margin cursor during resize
@@ -12508,6 +12527,56 @@ approval remains open.
 [Native curve evidence](PORTING-PARITY.md#december-8-native-ssh-curve-provider-upgrade) ·
 [Local source review](PORTING-PARITY.md#december-9-ssh-and-openpgp-source-review)
 
+On December 12 upstream merged the RustCrypto migration after the
+published rPGP 0.22.1 tag. The December 14 candidate combines the
+merged source with korTTY's RSA key and MPI encoding fixes and its
+modulus-width DSA import. Default and all-feature workspace graphs
+for the six desktop targets select only the patched
+`crypto-bigint 0.7.11`. The old lockfile entry belongs to unused
+`ssh-key` curve-signing features. The Apple Silicon library check passed.
+Application and ECDSA wire checks passed for the exact candidate on Apple
+Silicon, Fedora and Windows ARM64. Six development archives from this
+candidate passed checksum and payload verification. The live password
+and keyboard-interactive reconnect cases passed on all three platforms.
+Apple Silicon also passed the full workspace suite and the ZIP startup,
+private Vault, DMG replacement and packaged SSH worker checks. The Fedora
+and Windows development archives opened a workspace and closed normally.
+All three packaged apps preserved nested terminal splits and middle-pane
+focus across normal exit and restart with new shell processes. The Fedora
+results cover X11, Xwayland and native Wayland separately and include
+reopening the Xwayland snapshot on native Wayland.
+The [packaged terminal height checks](PORTING-PARITY.md#native-terminal-height-and-scrollback-on-the-packaged-candidate)
+verified fixed-width shrink and growth with populated and blank bottom
+rows on all three platforms. The [packaged terminal reflow checks](PORTING-PARITY.md#native-terminal-width-reflow-on-the-packaged-candidate)
+also verified four width and combined width-height cases per platform.
+The [attached SFTP browser](PORTING-PARITY.md#packaged-sftp-transfers-from-a-running-ssh-terminal)
+downloaded and uploaded byte-verified files from a pinned, process-isolated
+SSH route on each development desktop. Closing the browser preserved the
+original SSH pane. Repeat the workflow with the signed candidate and
+continue the protected transfer cases in their native gates. The
+[attached SFTP cancellation checks](PORTING-PARITY.md#canceling-an-attached-sftp-transfer)
+recorded a successful cleanup and follow-up upload on all three platforms.
+Windows also verified deferred cleanup over the same authenticated route
+after a delayed server response outlasted the cancellation grace period.
+All three platforms passed the resume case with a fully written retained
+stage. Each also closed SFTP during subsystem startup and reopened it for a
+verified download. The [incomplete upload resume check](PORTING-PARITY.md#resuming-an-incomplete-sftp-upload)
+also passed on all three platforms. The peer verified that the resumed
+upload wrote only the missing suffix. Correct the immediate resume offer's
+byte count when the current remote length has yet to be verified.
+Paired performance passed on all three platforms against Java v2.27.0.
+Fedora and Windows passed private development installer delivery,
+replacement and removal. They verified the installed executable payloads
+and profile marker preservation. The native workspace suites passed
+5,700 functional tests on Apple Silicon, 5,722 on Fedora and 5,548 on
+Windows. Fedora's full retry used a short private scratch path after the
+first run exceeded the Unix socket path limit. Complete signed package
+qualification and the remaining release desktop cases. Obtain independent
+approval for the SSH transport and the expanded ARM64 provider scope.
+[Merged migration](https://github.com/rpgp/rpgp/pull/573) ·
+[Updated source and verification](PORTING-PARITY.md#december-9-ssh-and-openpgp-source-review) ·
+[Exact revision and independent review scope](PORTING-PARITY.md#independent-ssh-and-arm64-cryptography-review)
+
 The same lockfile resolves `curve25519-dalek 4.1.3` through `ed25519-dalek`,
 `x25519-dalek` and `pgp`. RUSTSEC-2026-0620 matches the version and requires
 the x86-64 AVX-512 backend. The locked crate compiles that backend only with
@@ -12516,6 +12585,16 @@ Rust, and ARM64 is outside the advisory's affected architecture. Record the
 actual compiler and backend flags for each fixed-revision x86-64 package to
 confirm the disposition for the binaries. The existing OpenPGP parent
 constraints still need review before a `curve25519-dalek` 5.x upgrade.
+
+The December 14 candidate resolves both `curve25519-dalek 4.1.3` and the
+patched `5.1.0` in all six desktop target graphs. Refreshed OpenPGP uses
+the newer provider. The older copy remains through the direct Ed25519
+dependency, `ssh-key` and Sunset. RUSTSEC-2026-0620 applies to the older
+copy's nightly x86-64 AVX-512 backend. The native ARM64 targets are outside
+its affected architecture. Verify the compiler and backend selection
+when qualifying x86-64 release binaries.
+[Candidate dependency paths](target/verification/porting-b4e1ffa7-crypto/candidate-dalek-graphs.log) ·
+[RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
 [Curve25519 advisory](https://rustsec.org/advisories/RUSTSEC-2026-0620.html) · [Locked backend source](https://github.com/dalek-cryptography/curve25519-dalek/blob/curve25519-4.1.3/curve25519-dalek/src/backend/mod.rs) · [CI](.github/workflows/ci.yml) · [Windows release script](scripts/release-windows.ps1)
 
 The November 30 RustSec inventory compared 716 registry package entries to

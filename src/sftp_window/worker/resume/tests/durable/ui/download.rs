@@ -147,7 +147,7 @@ fn require_download_offer(window: &SftpWindow, expected_offset: u64) {
         .filter(|offer| offer.available())
         .expect("a durable download should be available in the workbench");
     assert!(!offer.is_upload());
-    assert_eq!(offer.offset, expected_offset);
+    assert_eq!(offer.offset, Some(expected_offset));
 }
 
 fn transport(bytes: Vec<u8>) -> Client {

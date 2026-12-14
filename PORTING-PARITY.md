@@ -994,6 +994,445 @@ signature validation boundaries and the OpenPGP key parsing and private
 operations, including the follow-up. Record the reviewed artifact
 digests, any outstanding findings and the decision for each provider.
 
+On December 14 the three patch digests were verified again at
+`b4e1ffa70281`. The SSH patch's source changes are already present.
+The tracked OpenPGP provider still activates `crypto-bigint 0.5.5`.
+A private copy of the current revision with both OpenPGP patches
+resolved only `crypto-bigint 0.7.11` and `cmov 0.5.4` in the
+normal and build dependency graphs for the main desktop package on
+all three ARM64 targets. The candidate lockfile still includes
+`crypto-bigint 0.5.5` through the older elliptic-curve generation.
+The offline resolution also changed unrelated lockfile entries.
+The graph check establishes the default desktop dependency paths.
+Final lockfile review, native testing of the combined candidate,
+and independent security approval remain open.
+[OpenPGP review candidate for `b4e1ffa70281`](target/verification/porting-b4e1ffa7-journal/openpgp-review-candidate-b4e1ffa7.patch) ·
+[Candidate dependency graphs and SHA-256 digests](target/verification/porting-b4e1ffa7-journal/arm64-crypto-candidate-preflight.log)
+
+The refreshed candidate uses rPGP's December 12 merge at
+`4113869140cae807474ce8c1be5a0618c35aeaee`. It includes upstream's
+strict Ed25519 verification, bounded armor parsing and DSA subgroup
+validation. The DSA import keeps modulus-width operands for compatibility
+with minimally encoded OpenPGP keys. The local RSA adapter still handles
+key component widths and canonical MPI encoding. Resolving from the
+tracked lockfile preserved the unrelated packages that the earlier
+offline resolution had downgraded.
+[Merged rPGP source](https://github.com/rpgp/rpgp/tree/4113869140cae807474ce8c1be5a0618c35aeaee) ·
+[Patch against `b4e1ffa70281`](target/verification/porting-b4e1ffa7-crypto/openpgp-upstream-merged-current-lock.patch)
+
+The refreshed library passed `cargo check --locked -p pgp` on Apple
+Silicon. All six desktop target graphs, with default and all workspace
+features, resolve `crypto-bigint 0.7.11` and `cmov 0.5.4`, including
+the test dependency graphs. The old lockfile entry comes through optional
+`ssh-key` NIST signing features. The application uses `ssh-key` for
+key parsing and Sunset for curve operations.
+The graph checks on x86-64 record dependency selection.
+[Native library check and digests](target/verification/porting-b4e1ffa7-crypto/upstream-merged-current-lock.log) ·
+[Workspace target and feature graphs](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace-graphs.log)
+
+Apple Silicon passed 35 of the refreshed rPGP library tests, including
+strict Ed25519 verification, armor bounds and positive and negative DSA
+cases. The standalone library test lock resolved the crate's additional
+test dependencies. The preceding 0.22.0-based candidate passed 58
+application tests on Apple Silicon, 56 on Fedora ARM64 and 57 on
+Windows ARM64, including OpenPGP, snippet archives and Journal merge and
+capture scope. The same source passed both OpenSSH ECDSA wire tests on
+Apple Silicon and Fedora. Fedora also passed both opt-in GnuPG checks.
+The three hosts cleaned their dev builds and the remote runners removed
+their private stages.
+The refreshed candidate passed 61 SSH crate checks, both OpenSSH ECDSA
+wire tests and 118 application tests on Apple Silicon. The application
+run also covered recipient management, Journal automation and summary
+planning, and the native rsync path. The linker warned about compact
+unwind table size for the test executable. The runner removed the dev
+build after testing.
+
+On Fedora ARM64 the refreshed candidate passed 59 SSH crate checks,
+both OpenSSH ECDSA wire tests and 116 application tests from the same
+selection. Both opt-in GnuPG interoperability checks passed separately.
+The native run used one Cargo job and Fedora's signed LLD packages.
+It removed its dev build and private stage.
+
+On Windows ARM64 that same source archive and lockfile passed 61 SSH
+crate checks and 114 application tests with 14 ignored. The native
+compiler used the Rust toolchain's LLD. The dev build and staging copy
+were removed.
+
+A separate Windows ARM64 wire check used the refreshed lockfile and
+an isolated OpenSSH peer. Windows rejected an unknown P-256, P-384
+and P-521 host key before user authentication, then pinned each key
+and authenticated with both an unencrypted and a passphrase-protected
+key for each curve. The peer confirmed all six authentications and
+the three pre-authentication disconnects. The Windows runner removed
+its dev build and private stage.
+[Refreshed OpenPGP library regressions](target/verification/porting-b4e1ffa7-crypto/macos-merged-signatures-and-armor.log) ·
+[Earlier Apple Silicon application and wire checks](target/verification/porting-b4e1ffa7-crypto/macos.log) ·
+[Earlier Fedora application, wire and GnuPG checks](target/verification/porting-b4e1ffa7-crypto/fedora.log) ·
+[Earlier Windows ARM64 application and SSH checks](target/verification/porting-b4e1ffa7-crypto/windows.log) ·
+[Refreshed Apple Silicon application and wire checks](target/verification/porting-b4e1ffa7-crypto/upstream-merged-native/macos.log) ·
+[Refreshed Fedora ARM64 application, wire and GnuPG checks](target/verification/porting-b4e1ffa7-crypto/upstream-merged-native/fedora.log) ·
+[Refreshed Windows ARM64 application checks](target/verification/porting-b4e1ffa7-crypto/upstream-merged-native/windows.log) ·
+[Refreshed Windows ARM64 ECDSA wire check](target/verification/porting-b4e1ffa7-crypto/windows-merged-ecdsa-wire.log) ·
+[Refreshed candidate identity and native results](target/verification/porting-b4e1ffa7-crypto/upstream-merged-native/native-results.json)
+
+Apple Silicon built a development ZIP and DMG from the same base commit,
+patch and lockfile. Both SHA-256 checks passed and `hdiutil verify`
+validated the disk image. The extracted ZIP contained three native
+ARM64 executables. The app passed strict verification of its ad hoc
+signature, the worker had its App Sandbox entitlement and the CLI
+printed its help. The release target directory was cleaned. A publisher
+signature and notarization remain required for release acceptance.
+[Native package build and checks](target/verification/porting-b4e1ffa7-crypto/macos-development-package-recheck.log) ·
+[Retained development packages](target/dist/kortty-0.1.0-aarch64-apple-darwin-openpgp-617932cd)
+
+The Apple Silicon ZIP started a local shell and quit with status zero.
+The first quit attempt encountered the default terminal-close review.
+The repeat set the existing confirmation preference in its private
+profile. A second private profile required the master password at startup.
+The same signed app created a vault, showed the animated login after
+restart, rejected a wrong password, opened the workspace after a correct
+retry, and closed the locked window on Escape. Both scratch profiles were
+removed. This run covers the personal startup preference with an ad hoc
+signed development package.
+[Startup and regular quit](target/verification/porting-b4e1ffa7-crypto/macos-development-startup-recheck.log) ·
+[Vault startup run](target/verification/porting-b4e1ffa7-crypto/macos-development-vault.log) ·
+[Wrong password](target/verification/porting-b4e1ffa7-crypto/macos-development-vault-wrong.png) ·
+[Workspace after correct retry](target/verification/porting-b4e1ffa7-crypto/macos-development-vault-unlocked.png)
+
+Workspace formatting, strict Clippy and the documentation suite passed
+for this candidate on Apple Silicon. The documentation suite ran one
+doctest. A separate complete workspace run passed 5,700 functional
+tests, with 263 ignored and 37 filtered out. The driver cleaned both
+dev builds.
+[Formatting](target/verification/porting-b4e1ffa7-crypto/upstream-merged-format.log) ·
+[Clippy and doctests](target/verification/porting-b4e1ffa7-crypto/macos-candidate-clippy-doc.log) ·
+[Full native workspace tests](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/macos.log) ·
+[Verified workspace counts](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/verified-test-counts.json)
+
+The refreshed Apple Silicon ZIP passed two real OpenSSH checks through
+its bundled App Sandbox worker. The checks exercised a shell and SFTP
+with host pins and an authenticated connection through a pinned jump.
+[Packaged App Sandbox SSH tests](target/verification/porting-b4e1ffa7-crypto/macos-development-package-ssh.log)
+
+The Fedora ARM64 development TAR.GZ built natively from the same
+candidate. Its transferred SHA-256 verified on both hosts. The
+extracted app and CLI were native AArch64 executables and the CLI
+printed its help. The Fedora release build and private stage were
+removed after verification.
+[Fedora package checks](target/verification/porting-b4e1ffa7-crypto/fedora-development-package.log) ·
+[Retained development archive](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-openpgp-617932cd)
+
+The verified Fedora TAR.GZ supplied the byte-identical app and CLI
+for an unsigned AArch64 RPM assembled in a private Fedora 44
+container on the native guest. The RPM checksum matched after
+transfer. A private RPM database installed and removed the package,
+the installed CLI printed its version, and an independent profile
+marker survived removal. The runner removed the container, workspace
+and package build artifacts. A second private RPM root verified
+same-version replacement of the earlier development RPM, binary equality
+with the portable archive, and removal with the profile marker intact.
+This transaction used the installed Fedora runtime libraries.
+[RPM payload, private installation and removal](target/verification/porting-b4e1ffa7-crypto/fedora-development-rpm.log) ·
+[Fedora RPM replacement and removal](target/verification/porting-b4e1ffa7-crypto/fedora-development-installation.log) ·
+[Retained development RPM and checksum](target/dist/kortty-0.1.0-aarch64-unknown-linux-gnu-openpgp-617932cd/kortty-0.1.0-1.aarch64.rpm)
+
+Windows built the same candidate natively with the static MSVC runtime
+and Rust LLD. The portable ZIP checksum passed on the guest and on the
+Mac after transfer. The app, CLI, SSH worker, OpenConsole and ConPTY
+library each had an ARM64 PE header. Both ConPTY hashes matched the
+repository's pin and the extracted native CLI printed its help.
+The release build and its private stage were removed.
+[Windows portable package verification](target/verification/porting-b4e1ffa7-crypto/windows-development-package.log) ·
+[Retained development ZIP and checksum](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-openpgp-617932cd)
+
+The unsigned Windows ARM64 MSI used the retained ZIP binaries. Native
+administrative extraction matched the app, CLI, SSH worker, OpenConsole
+and ConPTY library byte for byte against the original ZIP. The extracted
+CLI printed its version. The MSI checksum passed again after transfer.
+The runner removed the private WiX, .NET and package stage. A separate
+native MSI run verified clean installation and removal in a private path,
+then upgraded the earlier development MSI in place. All five installed
+binaries matched the native ZIP. Final removal preserved the private
+profile marker and removed the product registration.
+[Windows MSI extraction and payload comparison](target/verification/porting-b4e1ffa7-crypto/windows-development-msi.log) ·
+[Windows MSI installation and upgrade](target/verification/porting-b4e1ffa7-crypto/windows-development-installation.log) ·
+[Retained development MSI](target/dist/kortty-0.1.0-aarch64-pc-windows-msvc-openpgp-617932cd/kortty-0.1.0-aarch64-pc-windows-msvc.msi) ·
+[Six native development package checksums](target/verification/porting-b4e1ffa7-crypto/development-package-checksums.json)
+
+The verified Fedora TAR.GZ opened a 1,000 × 640 workspace on a private
+X11 display. The Windows ZIP opened a 1,250 × 800 workspace in the
+native interactive session. Both apps closed through the window or
+application controls with status zero. The runners removed their
+private stages and the temporary Windows desktop task.
+[Fedora packaged startup](target/verification/porting-b4e1ffa7-crypto/fedora-development-startup.log) ·
+[Windows packaged startup](target/verification/porting-b4e1ffa7-crypto/windows-development-startup.log)
+
+#### Packaged workspace reopen on all three ARM64 platforms
+
+Each development package opened one tab with three shells in nested
+splits. Each pane returned its own marker, and the middle pane held
+focus. Both normal exits produced clean snapshots with the same split
+orientation, proportions and focus. Reopening started three new shell
+processes and routed fresh markers to the same panes.
+
+Apple Silicon used AppKit Quit after the initial keyboard driver could
+not acquire foreground focus. Windows used native window close in the
+limited interactive session and confirmed three new ConPTY shells.
+Fedora tested a private X11 server and the desktop's Xwayland session
+separately. The Xwayland snapshot also reopened on native Wayland. A
+separate private Mutter session with X11 disabled verified two native
+Wayland quits by keyboard, with the same layout and focus after restart.
+The drivers removed their private profiles, temporary desktop task and
+compositor processes.
+[Verified display cases](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/verified-workspace-reopen.json) ·
+[Apple Silicon](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/macos-appkit-quit.log) ·
+[Windows ARM64](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/windows.log) ·
+[Fedora X11](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/fedora-native-x11.log) ·
+[Fedora Xwayland and Wayland reopen](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/fedora.log) ·
+[Fedora native Wayland quit and reopen](target/verification/porting-b4e1ffa7-crypto/development-workspace-reopen/fedora-native-wayland-quit-keyboard.log)
+
+#### Native terminal height and scrollback on the packaged candidate
+
+Each ARM64 development package ran two fixed-width height sequences in
+its original local shell. One filled the bottom row and the other left it
+blank. An AppKit border drag on Apple Silicon and an X11 window resize on
+Fedora drove the 112-column grid from 21 to 12 rows and back. A Win32
+window resize under a limited interactive account drove the Windows grid
+from 21 to 14 rows and back. The fixture waited for the first Control API
+activity notice to settle because the notice changed the available grid
+height.
+
+The shrink preserved every numbered row across the visible grid and
+scrollback. It discarded the blank bottom row before displacing older
+rows in the blank-row case. Growing the window appended blank space and
+kept the displaced rows in history. Cursor positions remained on the
+same row and column after regrowth. The Apple Silicon and Fedora shells
+read the exact ANSI cursor-position response bytes. On Windows the child
+read the dimensions and cursor from the ConPTY console. All six sessions
+kept their shell processes through both resizes and closed normally.
+The runners removed their private test stages.
+[Native height and scrollback results](target/verification/porting-b4e1ffa7-crypto/development-terminal-height/verified-height-replay.json)
+
+#### Native terminal width reflow on the packaged candidate
+
+Each ARM64 development package passed four native window resize sequences
+in a local shell. The window narrowed at the same height with both
+populated and blank bottom rows. It also narrowed and widened while
+reducing the height. Each sequence returned to the original 112-column,
+21-row grid. A full-width line below the cursor wrapped and recombined
+as expected, and the blank row between populated rows survived. The
+checks compared every visible and retained scrollback row and verified
+that the same shell stayed connected until normal exit.
+
+Apple Silicon used an AppKit border drag and Fedora used a private X11
+window resize. The local PTYs returned the exact ANSI cursor-position
+response. Windows used native Win32 window resize and the PowerShell child
+read the geometry and cursor position through ConPTY. The macOS retry
+used shorter disposable profile paths to fit the Unix-domain socket limit.
+The first Windows fixture attempted a width change that did not preserve
+the required grid height. The successful run verified a narrower width
+with the original row count before checking the width-only cases.
+All private stages and the Windows test tasks were removed.
+[Native width reflow results](target/verification/porting-b4e1ffa7-crypto/development-terminal-width/verified-width-reflow.json) ·
+[Apple Silicon](target/verification/porting-b4e1ffa7-crypto/development-terminal-width/macos-short-profile.log) ·
+[Fedora X11](target/verification/porting-b4e1ffa7-crypto/development-terminal-width/fedora.log) ·
+[Windows ARM64](target/verification/porting-b4e1ffa7-crypto/development-terminal-width/windows-recheck.log)
+
+#### Packaged SFTP transfers from a running SSH terminal
+
+Each ARM64 development package opened a saved, host-key-pinned route in
+its process-isolated SSH worker. The desktop opened the attached SFTP
+browser from that terminal, downloaded one file and uploaded another.
+SHA-256 checks matched the two source files on all three platforms.
+Closing SFTP left the same SSH pane connected. Apple Silicon and Fedora
+also ran a fresh command in that pane after closing the browser. The
+three applications exited normally.
+
+Apple Silicon opened SFTP from the terminal context menu and used a
+private local home for the transfer. Fedora used the keyboard shortcut
+on a private X11 server. The first Windows pointer attempts missed the
+intended controls. In the successful run the fixture placed the SFTP
+window near the origin of the native interactive desktop, targeted that
+window specifically and verified the download locally and the upload on
+the pinned Fedora peer. The runners removed their private profiles, peer
+keys and Windows tasks.
+[Verified package and transfer digests](target/verification/porting-b4e1ffa7-crypto/development-attached-sftp/verified-attached-sftp.json) ·
+[Apple Silicon](target/verification/porting-b4e1ffa7-crypto/development-attached-sftp/macos-home.log) ·
+[Fedora X11](target/verification/porting-b4e1ffa7-crypto/development-attached-sftp/fedora.log) ·
+[Windows ARM64](target/verification/porting-b4e1ffa7-crypto/development-attached-sftp/windows-focused.log)
+
+#### Canceling an attached SFTP transfer
+
+On all three ARM64 development desktops, the user canceled an upload after
+the peer had received the entire staging file and while its metadata request
+was paused. In a successful run on each platform, the staging file and final
+destination were absent after cancellation, a second upload in the same
+browser matched its source bytes, and the original SSH shell answered.
+Two earlier Windows runs reported cancellation while leaving the staging
+file on the peer during the observation period. A repeat held the server
+response for ten more seconds after the Cancel click, beyond the two-second
+cancellation grace period. The stage remained unpublished and the private
+index recorded `discard`. **Find interrupted transfer** on the same
+authenticated route removed the stage and its receipt. A second upload
+matched its source bytes and the original SSH shell answered. Immediate
+cleanup and deferred cleanup both have native Windows coverage.
+[Apple Silicon result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/macos-confirmed/result.json) ·
+[Fedora X11 result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/fedora/result.json) ·
+[Windows successful result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-result.json) ·
+[Windows retained staging file](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-recheck.log) ·
+[Windows deferred cleanup result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-deferred-result.json) ·
+[Windows deferred cleanup log](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-deferred.log) ·
+[Windows recovery result in the browser](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-deferred-deferred-recovery.png)
+
+On all three native desktops, enabling retention kept the exact staging
+file after cancellation. The entire payload had already been staged.
+Resume upload verified and published the byte-identical file and removed
+the staging file. All three native desktops also closed the SFTP
+browser while subsystem startup was paused. The same SSH shell answered
+during the pause, and reopening SFTP after release produced a byte-verified
+download.
+[Apple Silicon resume result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/macos-resume/result.json) ·
+[Fedora X11 resume result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/fedora-resume/result.json) ·
+[Windows resume result](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-resume-result.json) ·
+[Apple Silicon opening cancellation](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/macos-opening/result.json) ·
+[Fedora X11 opening cancellation](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/fedora-opening/result.json) ·
+[Windows opening cancellation](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-opening-result.json) ·
+[Consolidated package and native test receipts](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/verified-native-sftp-cancellation.json)
+
+#### Resuming an incomplete SFTP upload
+
+The same ARM64 packages canceled a 132,193-byte upload while the server's
+first write acknowledgment was held. On Apple Silicon, Fedora X11, and
+Windows, the remote stage held exactly the first 32,768 bytes and the final
+path was absent. **Resume upload** sent its first write at offset 32,768 on
+each host. The server recorded four suffix writes ending at byte 132,193.
+The published file matched the source SHA-256, the stage was removed, and
+the original process-isolated SSH shell answered after the browser closed.
+
+The immediate resume offer displayed `0/132193 bytes` on Fedora and
+Windows even though the fixture verified a 32,768-byte prefix on the
+server. The offer uses the length checked at the start of the interrupted
+operation. The resume operation checks the current remote prefix before
+writing. Correct the offer's display when the current remote length is
+unknown.
+[Native receipts and server write offsets](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/verified-native-partial-resume.json) ·
+[Fedora retained-stage display](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/fedora-partial-resume/retained.png) ·
+[Windows retained-stage display](target/verification/porting-b4e1ffa7-crypto/development-sftp-cancellation/windows-partial-resume-retained.png)
+
+The Apple Silicon DMG passed fresh delivery, replacement of the earlier
+development bundle and removal in a private Applications directory. The
+installed app, CLI and nested SSH worker matched the ZIP binaries byte for
+byte. Strict ad hoc signature verification and the CLI version check
+passed, and the private profile marker retained its checksum. Both disk
+images were detached and the scratch stage was removed.
+[Apple Silicon installation and replacement receipt](target/verification/porting-b4e1ffa7-crypto/macos-development-installation.log)
+
+The verified Apple Silicon ZIP passed the paired performance gate against
+Java v2.27.0 on the same host. Median startup was 656.46 ms for Rust and
+2,760.64 ms for Java. Median idle process-tree physical footprint was
+40.72 MiB and 286.04 MiB, respectively, across six trials per app. At
+identical 5,120 × 2,045 capture geometry on the 5,120 × 2,160 display,
+p95 input presentation latency was 249.80 ms and 287.16 ms, respectively,
+across 120 samples per app.
+[Startup and memory samples](target/verification/porting-b4e1ffa7-crypto/development-macos-performance/startup.json) ·
+[Input presentation samples](target/verification/porting-b4e1ffa7-crypto/development-macos-performance/latency.json) ·
+[Java reference release](https://github.com/chardonnay/korTTY/releases/tag/v2.27.0)
+
+The verified Fedora ARM64 TAR.GZ also passed the same-host performance
+gate against Java v2.27.0. Across six launches per app, median startup
+was 57.72 ms for Rust and 2,108.18 ms for Java. Median idle proportional
+memory was 107.24 MiB and 451.70 MiB, respectively. In matched 1,000 × 640
+X11 windows, p95 input presentation latency was 30.53 ms and 45.55 ms
+across 120 samples per app.
+[Fedora same-host performance result](target/verification/porting-b4e1ffa7-crypto/development-fedora-performance/summary.json)
+
+The verified Windows ARM64 ZIP passed the performance gate against the
+Java v2.27.0 AMD64 release running under emulation on the same host. Across
+six launches per app, median startup was 200.00 ms for Rust and 15,929.94 ms
+for Java. Median idle process-tree working set was 81.95 MiB and 456.37 MiB,
+respectively. In matched 1,250 × 800 clients, PrintWindow measurements across
+360 input samples per app gave p95 latencies of 59.34 ms and 108.33 ms.
+[Windows paired measurements](target/verification/porting-b4e1ffa7-crypto/development-windows-performance/printwindow-paired-paired.json) ·
+[Windows same-host performance result](target/verification/porting-b4e1ffa7-crypto/development-windows-performance/summary.json)
+
+The refreshed candidate passed both live SSH reconnect cases using the
+native workspace test executable on Apple Silicon, Fedora ARM64 and
+Windows ARM64. Each OpenSSH peer observed two password attempts. The
+keyboard-interactive case observed three challenges and responses only
+to the first and third, confirming that the second challenge did not
+receive an automatic reply.
+[Three native reconnect results and source identity](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/reconnect-exact-summary.json)
+
+The first Fedora workspace run reported two Control API failures at the
+Unix-domain socket path limit and one interrupted serial Journal capture.
+All three tests passed with the same native test binary after selecting
+private scratch under `/tmp`. A fresh native build of the same revision,
+patch and lockfile then passed 5,722 functional tests with zero failures,
+328 ignored and 37 filtered out. Strict Clippy and one doctest passed in
+the first run. Both runners cleaned their builds and private stages.
+[Initial Fedora workspace run](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/fedora.log) ·
+[Focused retest on Fedora](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/fedora-short-scratch-focused.log) ·
+[Complete Fedora workspace retry](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/fedora-short-scratch-retry.log) ·
+[Verified counts for all three platforms](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/verified-test-counts.json)
+
+The refreshed Windows ARM64 workspace run passed 5,548 functional tests
+with 117 ignored and 37 filtered out. Its documentation suite passed one
+doctest. Strict workspace Clippy passed and the runner cleaned the dev
+build and private stage.
+[Native Windows workspace and documentation results](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/windows.log)
+
+### Independent SSH and ARM64 cryptography review
+
+Use `b4e1ffa70281dea21c9e24dd721fe407744a7896` and the refreshed OpenPGP
+patch as the review input. The patch SHA-256 is
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`.
+The resulting `Cargo.lock` SHA-256 is
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The SSH provider integration is present in the base revision. Review the
+resolved provider versions from the patched lockfile. The refreshed build
+compiles `p256 0.14.0`, `p384 0.14.0`, `p521 0.14.1`,
+`ecdsa 0.17.1`, and `elliptic-curve 0.14.3`.
+[Current OpenPGP patch](target/verification/porting-b4e1ffa7-crypto/openpgp-upstream-merged-current-lock.patch) ·
+[SSH provider changes](vendor/sunset/KORTTY-PATCH.md) ·
+[Resolved dependency evidence](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace-graphs.log) ·
+[Native compiler receipt](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/macos.log)
+
+The local preflight verified that the patch applies to this revision and
+reconstructed the lockfile with the recorded digest. The resolved desktop
+graphs select `crypto-bigint 0.7.11`, which is within the fixed range for
+RUSTSEC-2026-0387. The native suite receipts identify the same source,
+patch, and lockfile. The independent reviewer still needs to assess the
+complete optimized secret-dependent curve paths.
+[RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) ·
+[Exact revision native test counts](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/verified-test-counts.json)
+
+The local source check traced SSH host identity through Sunset's exchange
+signature verification to the desktop's endpoint-specific trust check.
+The initial authentication loop refuses credential events until that check
+returns a verified key. The active session rejects a key change during
+rekeying. In `ecdsa 0.17.1`, signing calls `invert` and `mul_by_generator`
+for the private nonce. The variable-time inversion and multiply-add in
+the corresponding verifier operate on public signature inputs. This
+source check identifies the signing path for generated-code review.
+[Desktop SSH session](crates/ssh/src/session.rs) ·
+[Sunset exchange handling](vendor/sunset/src/kex.rs) ·
+[Native reconnect checks](target/verification/porting-b4e1ffa7-crypto/upstream-merged-workspace/reconnect-exact-summary.json)
+
+- Review SSH host identity and signature verification through the transport,
+  including direct and jump-host authentication, reconnect, and worker
+  boundaries. Check the fail-closed paths for untrusted host keys and
+  required sandbox policy.
+- Trace private SSH and OpenPGP elliptic-curve operations through the
+  selected RustCrypto backends. Evaluate secret-dependent branches and
+  memory accesses in optimized ARM64 code for the three native targets.
+  The existing instruction receipts cover two `cmov` scalar primitives.
+- Review the OpenPGP provider delta and local RSA and DSA adapters for key
+  validation, canonical encoding, and bounds. Check the supplied native
+  OpenSSH and GnuPG evidence against the reviewed source and lockfile.
+- Record the reviewed revision, patch and lockfile digests, findings,
+  and explicit decisions for the SSH transport and the expanded ARM64
+  provider scope. Keep both release decisions pending until review.
+
 ## December 8 Unix PowerShell discovery with a desktop PATH
 
 The tagged Java launcher searches standard and per-user installation
@@ -1833,7 +2272,51 @@ columns and uses the available width for the selected summary.
 [Fresh app process](target/verification/porting-journal-merge-macos-reopen.log) ·
 [Corrected timeline and overview](target/verification/journal-merge-macos-desktop/overview-layout.png)
 
-Both regression tests passed on Apple Silicon, Windows ARM64 and Fedora ARM64.
+The December 14 Apple Silicon desktop repeated the merge and complete
+HTML bundle export with the development ZIP at `c0d701ca33`. The
+export contained both source labels and both remapped screenshots.
+The timeline kept the screenshot notes in timestamp order, their
+marker IDs were distinct, and the eight original fixture files kept
+their SHA-256 values. The test driver timed out on Cmd+Q after export
+and stopped its private app. This run covers merge and export in the
+same instance. The earlier fresh-process check covers reopening.
+[Desktop merge and export receipt](target/verification/porting-b4e1ffa7-journal/macos-merge.json) ·
+[Merge review](target/verification/porting-b4e1ffa7-journal/macos-review-window-3.png) ·
+[Merged timeline](target/verification/porting-b4e1ffa7-journal/macos-merged-window-3.png)
+
+The December 14 Fedora ARM64 archive of the same development worktree
+repeated the review, merge and HTML export on a private native X11
+desktop. The export held both remapped screenshots and the two
+original logs and notes. All eight original fixture files kept their
+checksums. The runner removed the app and stage after its final quit
+timed out.
+[Fedora review](target/verification/porting-b4e1ffa7-journal/fedora-review-1.png) ·
+[Fedora merged timeline](target/verification/porting-b4e1ffa7-journal/fedora-merged-0.png) ·
+[Fedora export receipt](target/verification/porting-b4e1ffa7-journal/fedora-merge.json)
+
+The Windows ARM64 portable package reviewed and merged the same
+fixture, exited, and reopened the saved timeline in a new process.
+The Journal Manager exported the reopened journal as a complete HTML
+bundle. The ZIP contained both log files, both notes in the HTML,
+and both byte-identical remapped screenshots. The notes retained their
+chronological order, the screenshot paths and marker IDs were distinct,
+and all eight original fixture files kept their SHA-256 values. The test
+closed the app normally and removed its scheduled task and private stage.
+[Windows merge, reopen and export receipt](target/verification/porting-b4e1ffa7-journal/windows-merge.json) ·
+[Timeline after restart](target/verification/porting-b4e1ffa7-journal/windows-unicode-reopened-0.png) ·
+[Export confirmation](target/verification/porting-b4e1ffa7-journal/windows-unicode-exported-2.png) ·
+[Desktop run and cleanup](target/verification/porting-b4e1ffa7-journal/windows-unicode-desktop.log)
+
+At `b4e1ffa70281`, six focused merge, export and capture-scope
+tests passed natively on Apple Silicon and Fedora ARM64. The Fedora
+repeat used one Cargo job and LLD after the first compile received
+SIGKILL. The Windows SSH runner timed out during native linking.
+[Apple Silicon tests](target/verification/porting-b4e1ffa7-journal/macos-focused.log) ·
+[Fedora ARM64 tests](target/verification/porting-b4e1ffa7-journal/fedora-focused-recheck.log) ·
+[Windows ARM64 build log](target/verification/porting-b4e1ffa7-journal/windows-focused-recheck.log)
+
+The earlier regression run passed both tests on Apple Silicon, Windows
+ARM64 and Fedora ARM64.
 They cover source order, colliding screenshot and marker references,
 frozen chat snapshots, summary and export output, refusal of live or
 changed journals, and removal of failed stages. Apple Silicon and Fedora

@@ -38,7 +38,7 @@ pub(crate) struct Offer {
     state: OfferState,
     host_key: HostKey,
     route: String,
-    offset: u64,
+    offset: Option<u64>,
     total: u64,
 }
 
@@ -67,12 +67,12 @@ impl Offer {
             ),
             state: OfferState::Download(Arc::new(Mutex::new(Some(download)))),
             host_key,
-            offset,
+            offset: Some(offset),
             total,
         }
     }
 
-    fn upload(saved: upload::Saved, host_key: &HostKey, offset: u64) -> Self {
+    fn upload(saved: upload::Saved, host_key: &HostKey, offset: Option<u64>) -> Self {
         let source = saved.record.source.path.path().map_or_else(
             |_| "<local file>".into(),
             |path| files::display(&path.to_string_lossy()),
@@ -104,17 +104,12 @@ impl Offer {
     }
 
     pub(in crate::sftp_window) fn label(&self) -> String {
-        format!(
-            "Partial {} · {} · {}/{} bytes",
-            if self.is_upload() {
-                "upload"
-            } else {
-                "download"
-            },
-            self.route,
-            self.offset,
-            self.total
-        )
+        let direction = if self.is_upload() { "upload" } else { "download" };
+        let size = match self.offset {
+            Some(offset) => format!("{offset}/{} bytes", self.total),
+            None => "Remote byte count checked on resume".into(),
+        };
+        format!("Partial {direction} · {} · {size}", self.route)
     }
 
     pub(in crate::sftp_window) fn progress(&self) -> Progress {

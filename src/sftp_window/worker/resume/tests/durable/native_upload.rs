@@ -107,7 +107,7 @@ fn live_sftp_upload_resumes_after_losing_an_acknowledged_write() {
         panic!("the verified upload receipt did not reopen");
     };
     assert!(offer.is_upload());
-    assert_eq!(offer.offset, offset as u64);
+    assert_eq!(offer.offset, Some(offset as u64));
     probe.first_write.store(u64::MAX, Ordering::Release);
     let progress = offer.progress();
     let reply = offer.run(&mut client, &progress, &control).unwrap();

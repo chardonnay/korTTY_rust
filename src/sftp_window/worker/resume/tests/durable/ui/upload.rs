@@ -128,7 +128,10 @@ fn sftp_window_reopens_an_upload_and_resolves_a_lost_publish_acknowledgement() {
                 // The first write has no acknowledgement. The server has accepted five bytes.
             });
             complete_operation(window, control, command, &mut interrupted);
-            assert!(window.partial.as_ref().is_some_and(Offer::is_upload));
+            let offer = window.partial.as_ref().unwrap();
+            assert!(offer.is_upload());
+            assert_eq!(offer.offset, None);
+            assert!(offer.label().ends_with("Remote byte count checked on resume"));
             assert!(store.uploads().unwrap().len() == 1);
         });
 
@@ -141,7 +144,8 @@ fn sftp_window_reopens_an_upload_and_resolves_a_lost_publish_acknowledgement() {
             complete_operation(window, control, incoming.try_recv().unwrap(), &mut reopened);
             let offer = window.partial.as_ref().unwrap();
             assert!(offer.is_upload());
-            assert_eq!(offer.offset, 5);
+            assert_eq!(offer.offset, Some(5));
+            assert!(offer.label().ends_with("5/10 bytes"));
             let _ = window.update(WindowMessage::ResumeDownload);
             let mut resumed = client(|bytes| {
                 realpath(bytes, 1);

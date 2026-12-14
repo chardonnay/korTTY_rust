@@ -66,7 +66,6 @@ pub(in crate::sftp_window::worker) fn upload(
     let stage = record.stage()?;
     let mut saved = false;
     let mut observed = false;
-    let offset = Cell::new(0);
     let writing = Cell::new(false);
     let result = (|| -> Result<u64> {
         let count = client.upload_private_verified(
@@ -90,7 +89,6 @@ pub(in crate::sftp_window::worker) fn upload(
                     allowed() && control.resume_preferences().enabled
                 })?;
                 saved = true;
-                offset.set(position);
                 progress.set_position(position)?;
                 writing.set(true);
                 Ok(())
@@ -126,9 +124,9 @@ pub(in crate::sftp_window::worker) fn upload(
                 control,
                 snapshot: &snapshot,
             };
-            interrupted.finish(client, &local, progress, error, offset.get())
+            interrupted.finish(client, &local, progress, error)
         } else {
-            failure(error, record, context, offset.get(), false)
+            failure(error, record, context, false)
         }
     })
 }
@@ -258,7 +256,6 @@ impl Saved {
         let local = LocalSource::reopen_upload(&self.record.source, &|| !allowed())?;
         let stage = self.record.stage()?;
         let directory = Location::Remote(self.record.parent()?.to_vec());
-        let offset = Cell::new(0);
         let writing = Cell::new(false);
         let result = (|| -> Result<u64> {
             if already_published(client, &self.record, &local, &allowed)? {
@@ -276,7 +273,6 @@ impl Saved {
                     },
                     |_, position| {
                         local.verify()?;
-                        offset.set(position);
                         progress.set_position(position)?;
                         writing.set(true);
                         Ok(())
@@ -302,7 +298,7 @@ impl Saved {
                     control,
                     snapshot: &snapshot,
                 };
-                Err(interrupted.finish(client, &local, progress, error, offset.get()))
+                Err(interrupted.finish(client, &local, progress, error))
             }
         }
     }
@@ -335,7 +331,6 @@ impl InterruptedUpload<'_> {
         local: &LocalSource,
         progress: &Progress,
         mut error: Failure,
-        offset: u64,
     ) -> Failure {
         let retain = self
             .control
@@ -361,7 +356,6 @@ impl InterruptedUpload<'_> {
                 error,
                 saved.unwrap_or_else(|| self.record.clone()),
                 &self.snapshot.1,
-                offset,
                 can_offer,
             );
         }
@@ -387,7 +381,7 @@ impl InterruptedUpload<'_> {
         {
             error = error.context(format!(" · Could not mark the stage for removal ({mark})"));
         }
-        failure(error, self.record.clone(), &self.snapshot.1, offset, false)
+        failure(error, self.record.clone(), &self.snapshot.1, false)
     }
 }
 
@@ -469,7 +463,7 @@ pub(super) fn find(
                 found.offer = Some(Offer::upload(
                     Saved::new(record, context),
                     &context.host_key,
-                    offset,
+                    Some(offset),
                 ));
                 break;
             }
@@ -618,7 +612,6 @@ fn failure(
     mut failure: Failure,
     record: UploadRecord,
     context: &durable::Context,
-    offset: u64,
     can_offer: bool,
 ) -> Failure {
     if let Ok(stage) = record.stage() {
@@ -631,7 +624,7 @@ fn failure(
         failure.partial = Some(Offer::upload(
             Saved::new(record, context),
             &context.host_key,
-            offset,
+            None,
         ));
     }
     failure
