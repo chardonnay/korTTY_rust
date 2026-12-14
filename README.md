@@ -513,10 +513,33 @@ In the `@` scope, shared connections show **Shared (Teamwork)** next to their so
 
 **Quick Connect** contains the tabs **Individual Connection** and **Open Group**. SSH and SFTP use the common login fields with host, port, user, and authentication. The dialog also offers local shell, serial port, and both IBM connectors. For a new SSH connection, **Save connection** can save the profile. Typed passwords and passphrases remain in the login process. The profile stores the identifier of a selected vault login if needed. The host key check remains mandatory. The search for saved profiles understands substrings and `*`. Enter accepts the first match. The quick accesses show the most recently successfully opened saved connections. **Open Group** starts the saved SSH connections of the selected folder one after another. Entries that require a typed password are skipped.
 
-Quick Connect keeps the SSH, local-shell and serial fields in a fixed order;
-fields for the other protocols remain visible and disabled. Select **Custom
-command** in **Shell** to enter a program and separate exact arguments. The
-**Terminal log** section is available for SSH, local and serial sessions, with
+Quick Connect shows the serial port controls when **Serial** is selected.
+Disabled SSH and local-shell controls keep their position when switching
+between SSH, Local Shell and Serial. **Telnet (plaintext)** uses port 23 by
+default and takes login input in the terminal. Under **Connection Settings**
+you can set the connection timeout and number of attempts, and select the
+emulation default, UTF-8, ISO-8859-1, ISO-8859-15 or Windows-1252.
+**Save Connection** stores these settings with the Telnet profile.
+Use **Reconnect** to restart an open or restored Telnet session in the
+same pane with its original encoding. Restored tabs wait for this action
+before dialing. If a saved profile now points to a different destination,
+open it again from the connection list. **Duplicate** opens a separate
+Telnet session in the same tab group with the same encoding and privacy.
+Select a saved Telnet profile from the Command Palette with the `@` prefix.
+A successful launch of a saved Telnet profile outside incognito mode appears
+in **Open Recent**, Quick Connect, and the Connection Manager's recent list. **Reopen Closed Tab**
+starts a fresh Telnet session. The close history retains saved Telnet tabs
+across app restarts.
+
+The pane header shows the session's status and elapsed time while its
+transport is running. Telnet panes identify the plaintext protocol and
+show when the peer closes the connection. Reconnect starts a new elapsed
+timer and keeps the existing pane and its output.
+
+The **Retry SSH and Telnet connections** preference applies to TCP
+connection attempts. Select **Custom command** in **Shell** to enter a
+program and separate exact arguments. **Terminal log** is available
+for SSH, local and serial sessions, with
 separate drafts for each protocol. Saving a new local or serial connection
 retains its log settings. Incognito disables logging and saving new native
 profiles. Tab navigation reveals the focused form control while the action
@@ -640,7 +663,7 @@ On Linux, the local sandbox uses Landlock ABI 6 or later and seccomp. On macOS, 
 
 On Windows, the local sandbox requires Process Security Environment version 1.1 with filesystem denial and network ingress policy support. The packaged `kortty-ssh-worker.exe` also hosts the trusted console launcher, which attaches the restricted shell to ConPTY. The session grants the work area and private temporary directory, explicitly denies the user profile outside the granted paths, and keeps the shell and its descendants in a Job Object. Windows allows public outbound network access and denies private network access, host loopback and inbound traffic for this mode. The sandbox defaults to Command Prompt. It blocks Win32k system calls and rejects the Windows PowerShell preset, which requires them to initialize. [Windows capability requirements](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md) · [Windows network policy](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/networking.md)
 
-**Incognito shell** and **Incognito SSH…** start a single private tab. For saved SSH connections, **Incognito session** can be saved as the default. Private tabs remain private when splitting and moving. They do not appear in recordings, manual layouts, or the restart snapshot. The shell and server manage their own history. With `[rule.isolation] minimum = "process"` or `"sandbox"`, the organization can set a lower bound. A process minimum enforces the SSH worker for terminals and standalone SFTP. SSH, SFTP, scheduler jobs, IBM, and serial connections remain locked if they cannot meet the required level. `rule.features.incognito-sessions = "deny"` locks private starts.
+**File → New Incognito Session…** opens Quick Connect for a single private terminal. **New Incognito Shell** and **Incognito SSH…** are direct actions in **Connections**. For saved SSH connections, **Incognito session** can be saved as the default. Private tabs remain private when splitting and moving. They do not appear in recordings, manual layouts, or the restart snapshot. The shell and server manage their own history. With `[rule.isolation] minimum = "process"` or `"sandbox"`, the organization can set a lower bound. A process minimum enforces the SSH worker for terminals and standalone SFTP. SSH, SFTP, scheduler jobs, IBM, and serial connections remain locked if they cannot meet the required level. `rule.features.incognito-sessions = "deny"` locks private starts.
 
 Use a separate folder without existing hard links or mount aliases to protected data for the sandbox. On Windows, the work area must also be separate from the application installation. `cargo test --locked -p kortty session_security` checks start rules and incognito tabs. Run `cargo test --locked -p kortty-pty -- --include-ignored --test-threads=1` and `cargo test --locked -p kortty sandboxed_local_shell_proves_containment_and_starts_strict -- --ignored` as an unprivileged user on a supported Linux system. On macOS, run `bash scripts/with-scratch.sh cargo test --locked -p kortty-pty --test local_shell macos_seatbelt_restricts_local_shell_and_descendants -- --ignored`. On a supported Windows host, run `cargo test --locked -p kortty-pty --test windows_local_sandbox`. Both fixtures check the local shell, child processes, protected paths, network and cleanup.
 
@@ -734,6 +757,8 @@ directories for review before saving them to the connection library.
 In the unlocked vault, **Manage Environments…** opens management for Production, Development, Test, Staging, and custom environments. Environments can receive a color for SSH tabs. The marker uses the vault password selected for login and is hidden when the vault is locked. The assignment remains outside session and layout files. For testing, create a colored environment, assign it to an SSH password, and connect with that entry. Check the item in the tab and its tooltip. **Delete** must refuse the deletion of the used environment. `cargo test --locked -p kortty --bin kortty environment_` verifies the management and the vault binding.
 
 **Tunnels…** on the connected SSH pane opens local, remote, and dynamic forwards. **Local** accepts connections on the local machine. **Remote** requests a listener on the SSH server and forwards to a service on the local machine. **Dynamic (SOCKS)** accepts SOCKS4, SOCKS4a, and SOCKS5 CONNECT requests. The default bind address is `127.0.0.1`. Other addresses require additional confirmation. For a remote listener, the server configuration determines how far the port is reachable. Active tunnels remain when moving the tab. When closing the responsible SSH pane, approved profile tunnels in a connected split of the same tab with the same SSH profile and route can rebind. The previous listeners and the old SSH connection close first. If a stored tunnel plan changes, the previous profile listeners close in all affected sessions. The new plan starts after approval. Manually created tunnels continue running during profile changes. `cargo test --locked -p kortty workspace::tunnel_access -- --include-ignored` verifies profile changes and split takeover with local OpenSSH and forwarded data.
+
+The SSH pane title shows how many registered tunnels are listening and highlights setup warnings, pending approvals and active non-loopback binds. Hover over the title to read the listener addresses and individual states.
 
 **SFTP…** opens a native file manager with local and remote folders. In a connected SSH pane, it uses a separate channel on the same authenticated connection. The SFTP window can be closed while the shell continues running. If the server denies the channel, a separate login can be selected. Both sides offer navigation, filters, hidden files, and actions for creating, renaming, and deleting. Upload and download support files, folders, and up to 256 selected entries per batch. Folders are transferred recursively, including empty subfolders. Links and special files are skipped. For folder collisions, skipping and creating a copy with a new name are possible. An aborted upload can leave a private subfolder on the server. Aborted local folder downloads clean up the staging area.
 

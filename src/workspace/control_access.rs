@@ -822,7 +822,7 @@ impl Workspace {
             "protocol": pane.map(|pane| protocol(pane, &pane.frame)).unwrap_or("UNKNOWN"),
             "host": pane.and_then(|pane| {
                 pane.ssh.as_ref().map(super::SshTarget::host)
-                    .or_else(|| pane.telnet.as_ref().map(|target| target.host.as_str()))
+                    .or_else(|| pane.telnet.as_ref().map(|target| target.profile.host.as_str()))
             }),
             "connected": pane.is_some_and(|pane| pane.session.frame().status == Status::Running),
             "active": window.active == index, "pane_count": tab.grid.len(),
@@ -1228,6 +1228,7 @@ mod tests {
                 host: address.ip().to_string(),
                 port: address.port(),
                 emulation: TerminalProfile::Xterm.term_name().into(),
+                startup: Default::default(),
             },
             Default::default(),
         );

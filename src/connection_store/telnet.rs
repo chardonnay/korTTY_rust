@@ -1,9 +1,12 @@
 use std::io;
 
+use kortty_ssh::ConnectOptions;
 use kortty_terminal::TerminalProfile;
 use serde::{Deserialize, Serialize};
 
-use super::{invalid, normalize_host, valid_text};
+use super::{
+    Store, StoreLock, invalid, normalize_host, read_document, startup_options, valid_text,
+};
 
 pub(crate) const DEFAULT_PORT: u16 = 23;
 
@@ -52,6 +55,7 @@ impl Draft {
             host,
             port,
             emulation: emulation.term_name().into(),
+            startup: ConnectOptions::default(),
         };
         profile.validate()?;
         Ok(profile)
@@ -66,6 +70,12 @@ pub struct TelnetProfile {
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) emulation: String,
+    #[serde(
+        default,
+        with = "startup_options",
+        skip_serializing_if = "startup_options::is_default"
+    )]
+    pub(crate) startup: ConnectOptions,
 }
 
 impl TelnetProfile {
@@ -75,6 +85,9 @@ impl TelnetProfile {
         }
         if !valid_text(&self.name, 160, true) || self.profile().is_none() {
             return Err(invalid("invalid saved Telnet name or terminal emulation"));
+        }
+        if self.startup.keepalive().is_some() {
+            return Err(invalid("invalid Telnet keepalive setting"));
         }
         Ok(())
     }
@@ -98,5 +111,47 @@ impl TelnetProfile {
 
     pub(crate) fn terminal_label(&self) -> String {
         format!("Telnet (plaintext) {}", self.display_name())
+    }
+}
+
+impl Store {
+    pub(crate) fn recent_telnet_since(
+        &self,
+        cutoff: u64,
+    ) -> impl Iterator<Item = (&TelnetProfile, u64)> {
+        self.recent_ids().filter_map(move |id| {
+            let profile = self.telnet(id)?;
+            let used_at = self.last_used_at(id);
+            (!self
+                .editor_settings(id)
+                .is_some_and(|settings| settings.incognito)
+                && (cutoff == 0 || used_at > cutoff))
+                .then_some((profile, used_at))
+        })
+    }
+
+    pub(crate) fn record_telnet_used_at(
+        &mut self,
+        original: &TelnetProfile,
+        time: u64,
+    ) -> io::Result<()> {
+        let _lock = StoreLock::acquire(&self.path)?;
+        let mut candidate = read_document(&self.path)?;
+        if candidate.telnet_profiles.iter().any(|current| {
+            current.id == original.id
+                && current.host == original.host
+                && current.port == original.port
+                && current.emulation == original.emulation
+        }) && !candidate
+            .protocol_history
+            .get(&original.id)
+            .and_then(super::protocol::History::settings)
+            .is_some_and(|settings| settings.incognito)
+        {
+            candidate.library.record_use(original.id, time.max(1));
+            self.write(&candidate)?;
+        }
+        self.document = candidate;
+        Ok(())
     }
 }

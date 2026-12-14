@@ -118,6 +118,7 @@ pub(in crate::workspace) fn action(id: &str) -> Option<Action> {
     Some(match id {
         "toolbar.gitBash" => GitBash,
         "menu.file.newTab" => QuickConnect,
+        "menu.file.newIncognitoSession" => IncognitoQuickConnect,
         "menu.file.newWindow" => NewWindow,
         "menu.file.closeTab" => CloseTab,
         "menu.file.closeWindow" => CloseWindow,

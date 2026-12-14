@@ -563,7 +563,7 @@ fn sftp_download_can_resume_after_closing_the_window_for_the_same_authenticated_
     let partial = ClosedDownload::take_for(&mut retained, &target, key).unwrap();
     assert!(retained.is_none());
     assert!(partial.available());
-    assert_eq!(partial.offset, 5);
+    assert_eq!(partial.offset, Some(5));
     assert!(!destination.exists());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     let mut reconnected = client(|bytes| {

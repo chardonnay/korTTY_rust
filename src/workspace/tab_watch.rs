@@ -284,6 +284,7 @@ impl Workspace {
                         tab.watch.attention = Some(attention);
                         let slot = (!self.multi_exec.contains(session)).then_some(session);
                         if system_attention
+                            && !tab.incognito
                             && let std::collections::hash_map::Entry::Vacant(entry) =
                                 self.tab_attention.0.entry((slot, attention.kind()))
                         {

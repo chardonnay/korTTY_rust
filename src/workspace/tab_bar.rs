@@ -96,11 +96,6 @@ impl Workspace {
     ) -> Element<'a, Message> {
         let (name, connection) = self.tab_names(tab);
         let connection = connection.unwrap_or_else(|| name.clone());
-        let name = if tab.custom_title.is_some() {
-            name
-        } else {
-            format!("{name} {}", tab.id)
-        };
         let (markers, security) = self.tab_security(tab);
         let label = if markers.is_empty() {
             name

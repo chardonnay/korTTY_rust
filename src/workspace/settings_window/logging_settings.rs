@@ -14,7 +14,9 @@ use crate::workspace::journal_access::summaries::{
     AutomationChoice, BasicsDraft, Choice, summary_interval,
 };
 
-use super::{Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, highlighted};
+use super::{
+    Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, frame, highlighted,
+};
 
 const MAX_DIRECTORY_BYTES: usize = 4096;
 
@@ -455,8 +457,12 @@ impl Workspace {
             "Log archives older than 24 hours are compressed automatically."
         };
         column![
-            section_title("Application log"),
+            row![
+                section_title("Application log"),
+                frame::section_guide(id, Section::Logging, "#settings-application-log", "Open in manual"),
+            ].spacing(8).align_y(Alignment::Center).wrap(),
             text("kortty writes startup, connection and diagnostic events to kortty.log for troubleshooting. Configure terminal output recording per connection in Connection Manager or Quick Connect.").size(12).style(text::secondary),
+            frame::section_guide(id, Section::Logging, "#settings-terminal-logging", "Terminal logging in the manual"),
             highlighted(dialog, Setting::LogDirectory, folder),
             default.map(|value| text(value).size(12).style(text::secondary)),
             highlighted(dialog, Setting::LogRetention, retention),

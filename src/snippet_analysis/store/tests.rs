@@ -277,6 +277,23 @@ fn report_export_receipts_are_bounded_and_require_the_saved_source_and_basename(
     assert_eq!(latest.updated_at, before.updated_at);
 }
 
+#[cfg(unix)]
+#[test]
+fn dropping_a_history_lock_releases_it_with_a_duplicated_descriptor() {
+    let (_profile, store) = setup();
+    let directory = store.directory(true).unwrap();
+    let lock = lock_history(&directory).unwrap();
+    let inherited = lock.try_clone().unwrap();
+
+    assert!(matches!(
+        try_lock_history(&directory),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock
+    ));
+    drop(lock);
+    let _next = try_lock_history(&directory).unwrap();
+    drop(inherited);
+}
+
 #[test]
 fn history_round_trip_deduplicates_source_blobs_and_retains_full_hash() {
     let (_profile, store) = setup();

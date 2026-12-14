@@ -23,6 +23,7 @@ use crate::workspace::dialog_design::{
     TAB_LABEL_SIZE, accessibility, focus, keyboard_table, label_with_ellipsis, tab_label_width,
 };
 use crate::workspace::dialog_placement::escape::on_escape;
+use crate::workspace::ssh_access::DefaultEncoding;
 
 const RECENT_COUNT: usize = 10;
 const LABEL_WIDTH: f32 = 220.0;
@@ -49,6 +50,7 @@ pub(super) enum Control {
     SkillAddJava,
     TelnetHost,
     TelnetPort,
+    TelnetEncoding,
 }
 
 impl Control {
@@ -167,7 +169,7 @@ impl Workspace {
             ),
         ]
         .spacing(4);
-        let split = dialog.split.is_some();
+        let standard_actions = dialog.split.is_none() && !dialog.incognito;
         let body = if dialog.group_tab {
             dialog.group_view()
         } else {
@@ -175,7 +177,8 @@ impl Workspace {
         };
         let enabled = dialog.can_connect()
             && self.clipboard.policy.problem.is_none()
-            && (dialog.group_tab || self.quick_protocols(split).contains(&dialog.protocol));
+            && (!dialog.incognito || self.clipboard.policy.incognito_allowed)
+            && (dialog.group_tab || self.quick_protocols(dialog).contains(&dialog.protocol));
         let connect = if dialog.group_tab {
             "Open Group"
         } else {
@@ -183,13 +186,13 @@ impl Workspace {
         };
         let actions = row![
             space::horizontal(),
-            (!split).then(|| footer_action(
+            standard_actions.then(|| footer_action(
                 Control::LoadProject,
                 "Load Project",
                 (!dialog.saving).then_some(Message::LoadProject),
                 false
             )),
-            (!split).then(space::horizontal),
+            standard_actions.then(space::horizontal),
             footer_action(
                 Control::Cancel,
                 "Cancel",
@@ -217,7 +220,7 @@ impl Workspace {
         } else {
             logging_error.as_deref().or(dialog.status.as_deref())
         };
-        if !split {
+        if standard_actions {
             content = content.push(tabs).push(rule::horizontal(1));
         }
         content = content.push(body);
@@ -295,7 +298,7 @@ impl Workspace {
         body = body.push(labeled(
             "Protocol",
             pick_list(
-                self.quick_protocols(dialog.split.is_some()),
+                self.quick_protocols(dialog),
                 Some(dialog.protocol),
                 Message::Protocol,
             )
@@ -442,7 +445,8 @@ impl Workspace {
                     || dialog.split.is_some_and(|target| {
                         self.split_connection_privacy(dialog.owner, target, false) != Ok(false)
                     }));
-                let save_allowed = dialog.protocol != Protocol::Sftp
+                let save_allowed = !dialog.incognito
+                    && dialog.protocol != Protocol::Sftp
                     && (dialog.protocol == Protocol::Telnet
                         || !dialog.ssh.temporary_key_selected())
                     && !native_private;
@@ -479,7 +483,42 @@ impl Workspace {
                         ),
                     ));
             }
-            if dialog.protocol != Protocol::Telnet {
+            if dialog.protocol == Protocol::Telnet {
+                let (header, expanded) =
+                    section(Section::ConnectionSettings, "Connection Settings");
+                body = body.push(header);
+                if expanded {
+                    body = body.push(
+                        dialog
+                            .telnet_startup
+                            .view(LABEL_WIDTH)
+                            .map(|(field, value)| Message::TelnetStartup(field, value)),
+                    );
+                    let focus = Control::TelnetEncoding.widget();
+                    let selected = dialog
+                        .telnet_encoding
+                        .map_or(DefaultEncoding::Emulation, DefaultEncoding::Text);
+                    body = body.push(labeled(
+                        "Character encoding",
+                        pick_list(DefaultEncoding::ALL, Some(selected), |choice| {
+                            Message::TelnetEncoding(match choice {
+                                DefaultEncoding::Emulation => None,
+                                DefaultEncoding::Text(encoding) => Some(encoding),
+                            })
+                        })
+                        .text_size(13)
+                        .width(Length::Fill)
+                        .keyboard_navigation(focus.clone())
+                        .accessibility(
+                            NodeId(28 << 32),
+                            "Character encoding",
+                            NodeId((28 << 32) + 1),
+                            NodeId((28 << 32) + 2),
+                        )
+                        .on_open(Message::FocusWidget(focus)),
+                    ));
+                }
+            } else {
                 let (header, expanded) = section(Section::ConnectionSettings, "Connection Timeout");
                 body = body.push(header);
                 if expanded {

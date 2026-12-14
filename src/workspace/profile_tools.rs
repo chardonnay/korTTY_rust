@@ -88,6 +88,7 @@ enum ConnectionLaunch {
 enum UsedConnection {
     Ssh(SshTarget),
     Serial(SerialProfile),
+    Telnet(Box<super::telnet::Connection>),
     Local(Box<LocalProfile>),
 }
 
@@ -343,7 +344,7 @@ impl Workspace {
                     .or_else(|| {
                         pane.telnet
                             .as_ref()
-                            .map(|profile| profile.id)
+                            .map(|telnet| telnet.profile.id)
                             .filter(|id| *id != 0)
                     })
                 {
@@ -848,6 +849,29 @@ impl Workspace {
         self.clipboard.policy.problem.is_none()
             && self.clipboard.policy.serial_allowed
             && !self.isolation_required()
+    }
+
+    pub(super) fn record_telnet_session_used(&mut self, id: SessionId) -> Task<Message> {
+        let Some(pane) = self.sessions.get_mut(&id) else {
+            return Task::none();
+        };
+        if !pane.telnet_use_pending || pane.session.frame().status != Status::Running {
+            return Task::none();
+        }
+        let Some(incognito) = self.windows.values().find_map(|window| {
+            let (index, _) = window.pane_location(id)?;
+            Some(window.tabs[index].terminal()?.incognito)
+        }) else {
+            return Task::none();
+        };
+        pane.telnet_use_pending = false;
+        let Some(connection) = pane.telnet.clone().filter(|_| !incognito) else {
+            return Task::none();
+        };
+        self.queue_connection_use(
+            connection.profile.id,
+            UsedConnection::Telnet(Box::new(connection)),
+        )
     }
 
     pub(super) fn record_serial_session_used(&mut self, id: SessionId) -> Task<Message> {
@@ -1693,6 +1717,11 @@ impl Workspace {
 
 fn record_use(id: u64, target: &UsedConnection, time: u64) -> io::Result<Option<Store>> {
     let path = profile::connections_path()?;
+    if let UsedConnection::Telnet(connection) = target
+        && connection.store.as_deref() != Some(path.as_path())
+    {
+        return Ok(None);
+    }
     let mut retries = 4;
     loop {
         let mut store = Store::open(path.clone())?;
@@ -1707,6 +1736,9 @@ fn record_use(id: u64, target: &UsedConnection, time: u64) -> io::Result<Option<
                 store.record_used_at(id, time)
             }
             UsedConnection::Serial(profile) => store.record_serial_used_at(profile, time),
+            UsedConnection::Telnet(connection) => {
+                store.record_telnet_used_at(&connection.profile, time)
+            }
             UsedConnection::Local(profile) => store.record_local_used_at(profile, time),
         };
         match result {

@@ -24,6 +24,7 @@ pub(super) enum Origin {
     Local(TerminalProfile, Option<u8>, LocalSettings),
     Ssh(Box<ReopenSshOrigin>),
     Saved(u64),
+    Telnet(super::telnet::Connection, Option<u8>),
     Serial(
         TerminalProfile,
         Option<u8>,
@@ -50,6 +51,9 @@ impl Origin {
         if let Some(ssh) = ReopenSshOrigin::from_pane(pane) {
             return Some(Self::Ssh(Box::new(ssh)));
         }
+        if let Some(connection) = &pane.telnet {
+            return Some(Self::Telnet(connection.clone(), font));
+        }
         if let Some(serial) = &pane.frame.serial {
             return Some(Self::Serial(
                 profile,
@@ -73,6 +77,7 @@ impl Origin {
         match self {
             Self::Ssh(ssh) => ssh.saved_id(),
             Self::Saved(id) => Some(*id),
+            Self::Telnet(connection, _) => Some(connection.profile.id).filter(|id| *id != 0),
             _ => None,
         }
     }
@@ -134,6 +139,7 @@ pub(crate) enum Message {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Ready,
+    Direct,
     Ssh(ReopenToken),
     Serial(ReopenToken),
     Ibm(ReopenToken),
@@ -165,18 +171,37 @@ impl Workspace {
                 return;
             }
         };
+        self.load_closed_tabs_from_store(stored, &store);
+    }
+
+    fn load_closed_tabs_from_store(&mut self, stored: RecentlyClosed, store: &Store) {
         for entry in stored.entries {
             let tabs = entry
                 .tabs
                 .into_iter()
                 .filter_map(|tab| {
-                    let connection = store
-                        .get(tab.saved_id)
-                        .filter(|connection| !connection.incognito)?;
-                    let label =
-                        history_label(tab.custom_title.as_deref().unwrap_or(&connection.name));
+                    let (origin, name) = if tab.telnet {
+                        let profile = store.telnet(tab.saved_id)?.clone();
+                        let settings = store.editor_settings(tab.saved_id);
+                        if settings.is_some_and(|settings| settings.incognito) {
+                            return None;
+                        }
+                        let name = profile.terminal_label();
+                        let connection = super::telnet::Connection {
+                            profile,
+                            encoding: settings.and_then(|settings| settings.terminal.encoding),
+                            store: Some(store.path().to_owned()),
+                        };
+                        (Origin::Telnet(connection, None), name)
+                    } else {
+                        let connection = store
+                            .get(tab.saved_id)
+                            .filter(|connection| !connection.incognito)?;
+                        (Origin::Saved(tab.saved_id), connection.name.clone())
+                    };
+                    let label = history_label(tab.custom_title.as_deref().unwrap_or(&name));
                     Some(Remembered {
-                        origin: Origin::Saved(tab.saved_id),
+                        origin,
                         label,
                         custom_title: tab.custom_title,
                         group: tab.group,
@@ -212,6 +237,7 @@ impl Workspace {
                         .unwrap_or("Local Shell")
                         .into(),
                     Origin::Ssh(ssh) => ssh.label(),
+                    Origin::Telnet(connection, _) => connection.profile.terminal_label(),
                     Origin::Serial(_, _, connection, _) => connection.device.display().to_string(),
                     Origin::Ibm(origin, _) => origin.kind.label().into(),
                     Origin::Saved(_) => "SSH".into(),
@@ -269,6 +295,11 @@ impl Workspace {
     }
 
     fn persist_recently_closed(&self) {
+        self.session_restore
+            .save_recently_closed(self.closed_tabs_snapshot());
+    }
+
+    fn closed_tabs_snapshot(&self) -> RecentlyClosed {
         let entries = self
             .recently_closed
             .entries
@@ -280,6 +311,7 @@ impl Workspace {
                     .filter_map(|tab| {
                         Some(ClosedTab {
                             saved_id: tab.origin.saved_id()?,
+                            telnet: matches!(tab.origin, Origin::Telnet(..)),
                             custom_title: tab.custom_title.clone(),
                             group: tab.group.clone(),
                         })
@@ -292,8 +324,7 @@ impl Workspace {
                 })
             })
             .collect();
-        self.session_restore
-            .save_recently_closed(RecentlyClosed { entries });
+        RecentlyClosed { entries }
     }
 
     pub(super) fn has_recently_closed(&self) -> bool {
@@ -438,7 +469,8 @@ impl Workspace {
         let phase = match &member.origin {
             Origin::Ssh(_) | Origin::Saved(_) => Phase::Ssh(token),
             Origin::Ibm(..) => Phase::Ibm(token),
-            _ => Phase::Serial(token),
+            Origin::Serial(..) => Phase::Serial(token),
+            Origin::Local(..) | Origin::Telnet(..) => Phase::Direct,
         };
         if let Some(flight) = self.recently_closed.flight.as_mut() {
             flight.phase = phase;
@@ -448,7 +480,13 @@ impl Workspace {
             Origin::Saved(id) => self.reopen_saved_ssh(owner, token, id),
             Origin::Local(profile, font, settings) => {
                 let session = self.store_local_session(profile, font, Some(settings));
-                self.attach_reopened_session(owner, token, session)
+                self.attach_reopened_session(owner, phase, session)
+            }
+            Origin::Telnet(connection, font) => {
+                let session = self
+                    .store_telnet_from_origin(connection, false, font)
+                    .map_err(std::io::Error::other);
+                self.attach_reopened_session(owner, phase, session)
             }
             Origin::Serial(..) => Task::perform(
                 async move {
@@ -564,13 +602,13 @@ impl Workspace {
             }
             id
         });
-        self.attach_reopened_session(owner, token, session)
+        self.attach_reopened_session(owner, Phase::Serial(token), session)
     }
 
     fn attach_reopened_session(
         &mut self,
         owner: window::Id,
-        token: ReopenToken,
+        phase: Phase,
         session: std::io::Result<SessionId>,
     ) -> Task<Desktop> {
         let outcome = match session {
@@ -587,7 +625,7 @@ impl Workspace {
             }
         };
         Task::batch([
-            self.finish_reopen_member(owner, Phase::Serial(token), outcome),
+            self.finish_reopen_member(owner, phase, outcome),
             self.reconcile_journal_sources(),
         ])
     }

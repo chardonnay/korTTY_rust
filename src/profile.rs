@@ -219,6 +219,8 @@ pub enum PaneLayout {
         font: u8,
         focused: bool,
         profile: crate::connection_store::TelnetProfile,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        encoding: Option<kortty_terminal::TextEncoding>,
     },
     Ssh {
         font: u8,

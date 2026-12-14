@@ -52,6 +52,9 @@ const MENU_HOVER: Color = Color::from_rgb8(65, 65, 65);
 const FOREGROUND: Color = Color::from_rgb8(228, 232, 237);
 const MUTED: Color = Color::from_rgb8(155, 160, 165);
 const MENU_BAR_SHOWN: &str = "Menu bar shown";
+const ACTIVE_MENU_LIST: &str = "chrome-active-menu-list";
+const SELECTED_MENU_ROW: &str = "chrome-selected-menu-row";
+const MENU_ROW_PADDING: [u16; 2] = [3, 6];
 
 #[derive(Clone, Copy)]
 struct ChromeColors {
@@ -355,6 +358,7 @@ pub enum Action {
     SummarizeRecentTerminalOutput,
     SolveTerminalSelection,
     AskAboutTerminalSelection,
+    IncognitoQuickConnect,
 }
 
 #[derive(Clone, Copy)]
@@ -598,7 +602,7 @@ impl Category {
         match self {
             Self::File => &[
                 Item(QuickConnect),
-                Item(IncognitoShell),
+                Item(IncognitoQuickConnect),
                 Item(RenameTab),
                 Item(CloseTab),
                 Item(CloseOtherTabs),
@@ -649,6 +653,7 @@ impl Category {
                 Item(SendSerialBreak),
                 Separator,
                 Item(LocalShell),
+                Item(IncognitoShell),
                 Item(Ssh),
                 Item(IncognitoSsh),
                 Item(Serial),
@@ -876,6 +881,7 @@ impl Action {
     pub(super) fn title(self) -> &'static str {
         match self {
             QuickConnect => "New Tab",
+            IncognitoQuickConnect => "New Incognito Session…",
             LocalShell => "New Local Shell",
             PowerShell => "New PowerShell",
             CommandPrompt => "New Command Prompt",
@@ -1401,6 +1407,7 @@ impl Workspace {
             Navigation::Escape | Navigation::Left if menu.branch.is_some() => {
                 menu.return_to_parent();
                 self.chrome.menu = Some(menu);
+                return reveal_menu_selection();
             }
             Navigation::Escape => self.chrome.dismiss(id),
             Navigation::Right if menu.branch.is_some() => {}
@@ -1443,6 +1450,9 @@ impl Workspace {
                     matches!(navigation, Navigation::Next),
                 );
                 self.chrome.menu = Some(menu);
+                if menu.selected.is_some() {
+                    return reveal_menu_selection();
+                }
             }
         }
         Task::none()
@@ -1591,6 +1601,7 @@ impl Workspace {
             }
             AgentSpotlight => return self.open_agent_spotlight(id),
             QuickConnect => return self.show_quick_connect(id),
+            IncognitoQuickConnect => return self.show_incognito_quick_connect(id),
             QuickSelect => return self.start_quick_select(id),
             CodingAgentsLeft | CodingAgentsRight | ToggleCodingAgents => {
                 return match action {
@@ -1691,6 +1702,9 @@ impl Workspace {
 
             CustomizeToolbar | ToggleActionToolbar | ToggleConnectionToolbar => {
                 self.windows.contains_key(&id) && self.chrome.toolbar.can_edit(id)
+            }
+            IncognitoQuickConnect => {
+                self.windows.contains_key(&id) && self.incognito_quick_connect_allowed()
             }
             QuickConnect
             | Manual
@@ -2227,7 +2241,8 @@ impl Workspace {
                     }
                     Submenu(child) => {
                         let active = branch == Some(*child);
-                        let pointed = active || selected == Some(Choice::Branch(*child));
+                        let selection = level == branch && selected == Some(Choice::Branch(*child));
+                        let pointed = active || selection;
                         let enabled = self.menu_branch_enabled(id, *child);
                         let open = wrap(Message::OpenBranch(id, *child));
                         let trigger = button(
@@ -2235,24 +2250,25 @@ impl Workspace {
                                 space::horizontal().width(15),
                                 text(child.title()).size(13),
                                 space::horizontal(),
-                                text("›").size(15)
+                                text("›").size(13)
                             ]
                             .align_y(Alignment::Center),
                         )
                         .width(Length::Fill)
-                        .padding([5, 6])
+                        .padding(MENU_ROW_PADDING)
                         .style(move |_, status| {
                             button_style(status, colors.menu_hover, pointed, colors)
                         })
                         .on_press_maybe(enabled.then_some(open.clone()));
-                        let trigger = if enabled {
+                        let trigger: Element<'_, WorkspaceMessage> = if enabled {
                             mouse_area(trigger).on_enter(open).into()
                         } else {
                             trigger.into()
                         };
+                        let trigger = menu_row(trigger, selection);
                         if active {
                             rows.push(popup::submenu(
-                                trigger,
+                                trigger.into(),
                                 self.menu_items(window, menu, Some(*child)),
                             ))
                         } else {
@@ -2260,6 +2276,8 @@ impl Workspace {
                         }
                     }
                     Item(action) => {
+                        let selection =
+                            level == branch && selected == Some(Choice::Action(*action));
                         let restore = category == Category::StatusRecovery;
                         let checked = !restore && self.chrome_checked(id, window, *action);
                         let shortcut = (!restore)
@@ -2272,7 +2290,7 @@ impl Workspace {
                         };
                         let item = button(
                             row![
-                                text(if checked { "✓" } else { "" }).width(15),
+                                text(if checked { "✓" } else { "" }).size(13).width(15),
                                 text(action.label(category)).size(13),
                                 space::horizontal(),
                                 shortcut
@@ -2281,24 +2299,20 @@ impl Workspace {
                             .align_y(Alignment::Center),
                         )
                         .width(Length::Fill)
-                        .padding([5, 6])
+                        .padding(MENU_ROW_PADDING)
                         .style(move |_, status| {
-                            button_style(
-                                status,
-                                colors.menu_hover,
-                                level == branch && selected == Some(Choice::Action(*action)),
-                                colors,
-                            )
+                            button_style(status, colors.menu_hover, selection, colors)
                         })
                         .on_press_maybe(self.chrome_enabled(id, *action).then_some(wrap(invoke)));
                         if level.is_none() && branch.is_some() {
-                            rows.push(
+                            rows.push(menu_row(
                                 mouse_area(item).on_enter(wrap(Message::PointAtRootAction(
                                     id, category, *action,
                                 ))),
-                            )
+                                selection,
+                            ))
                         } else {
-                            rows.push(item)
+                            rows.push(menu_row(item, selection))
                         }
                     }
                 })
@@ -2310,7 +2324,7 @@ impl Workspace {
         {
             rows = rows.push(divider(colors.menu_hover)).push(speed);
         }
-        menu_popup(rows, colors)
+        menu_popup_content(rows, colors, level == branch)
     }
 
     fn recent_history_menu_rows(
@@ -2320,14 +2334,15 @@ impl Workspace {
     ) -> iced::widget::Column<'_, WorkspaceMessage> {
         let row = |title: String, choice: Option<Choice>, message: Option<Message>| {
             let selected = message.is_some() && menu.selected == choice;
-            button(
+            let item = button(
                 row![space::horizontal().width(15), text(title).size(13)]
                     .align_y(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding([5, 6])
+            .padding(MENU_ROW_PADDING)
             .style(move |_, status| button_style(status, colors.menu_hover, selected, colors))
-            .on_press_maybe(message.map(wrap))
+            .on_press_maybe(message.map(wrap));
+            menu_row(item, selected)
         };
         let entries = self.recently_closed_menu_rows();
         let can_reopen = self.has_recently_closed() && self.palette_can_open(menu.window);
@@ -2362,7 +2377,9 @@ impl Workspace {
 
     #[cfg(target_os = "macos")]
     fn native_window_fallback_enabled(&self, action: Action) -> bool {
-        native_can_open_window(action) && (action != SavedChats || self.ai_chat_enabled())
+        native_can_open_window(action)
+            && (action != SavedChats || self.ai_chat_enabled())
+            && (action != IncognitoQuickConnect || self.incognito_quick_connect_allowed())
     }
 
     #[cfg(target_os = "macos")]
@@ -3021,35 +3038,61 @@ fn menu_popup(
     rows: iced::widget::Column<'_, WorkspaceMessage>,
     colors: ChromeColors,
 ) -> Element<'_, WorkspaceMessage> {
+    menu_popup_content(rows, colors, false)
+}
+
+fn menu_row<'a>(
+    item: impl Into<Element<'a, WorkspaceMessage>>,
+    selected: bool,
+) -> iced::widget::Container<'a, WorkspaceMessage> {
+    let row = container(item);
+    if selected {
+        row.id(SELECTED_MENU_ROW)
+    } else {
+        row
+    }
+}
+
+fn reveal_menu_selection() -> Task<WorkspaceMessage> {
+    super::dialog_design::scroll::reveal_row(ACTIVE_MENU_LIST.into(), SELECTED_MENU_ROW.into())
+}
+
+fn menu_popup_content(
+    rows: iced::widget::Column<'_, WorkspaceMessage>,
+    colors: ChromeColors,
+    active_menu: bool,
+) -> Element<'_, WorkspaceMessage> {
     let scrollbar = scrollable::Scrollbar::new()
         .width(6)
         .scroller_width(6)
         .spacing(4);
-    container(
-        scrollable(rows)
-            .direction(scrollable::Direction::Vertical(scrollbar))
-            .height(Length::Shrink),
-    )
-    .padding(4)
-    .width(306)
-    .style(move |_| container::Style {
-        background: Some(colors.menu.into()),
-        text_color: Some(colors.foreground),
-        border: iced::Border {
-            color: colors.menu_hover,
-            width: 1.0,
-            radius: 3.0.into(),
-        },
-        // Tiny Skia paints shadows beyond the popup bounds used to compute damage.
-        #[cfg(not(target_os = "macos"))]
-        shadow: iced::Shadow {
-            color: Color::from_rgba8(0, 0, 0, 0.45),
-            offset: iced::Vector::new(0.0, 4.0),
-            blur_radius: 8.0,
-        },
-        ..container::Style::default()
-    })
-    .into()
+    let mut list = scrollable(rows)
+        .direction(scrollable::Direction::Vertical(scrollbar))
+        .height(Length::Shrink);
+    if active_menu {
+        list = list.id(ACTIVE_MENU_LIST);
+    }
+    container(list)
+        .padding(4)
+        .width(306)
+        .style(move |_| container::Style {
+            background: Some(colors.menu.into()),
+            text_color: Some(colors.foreground),
+            border: iced::Border {
+                color: colors.menu_hover,
+                width: 1.0,
+                radius: 3.0.into(),
+            },
+            // Tiny Skia paints shadows beyond the popup bounds used to compute damage.
+            #[cfg(not(target_os = "macos"))]
+            shadow: iced::Shadow {
+                color: Color::from_rgba8(0, 0, 0, 0.45),
+                offset: iced::Vector::new(0.0, 4.0),
+                blur_radius: 8.0,
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 fn divider<'a>(color: Color) -> Element<'a, WorkspaceMessage> {
@@ -3941,7 +3984,7 @@ mod menu_tests {
             file,
             [
                 Item(QuickConnect),
-                Item(IncognitoShell),
+                Item(IncognitoQuickConnect),
                 Item(RenameTab),
                 Item(CloseTab),
                 Item(CloseOtherTabs),

@@ -928,6 +928,8 @@ impl Workspace {
         }
         #[cfg(target_os = "macos")]
         {
+            let center_on_owner =
+                placement.kind == Kind::GlobalSettings && placement.restored_position.is_none();
             placement
                 .native_above_owner
                 .store(association.modal || !quit_review, Ordering::Relaxed);
@@ -947,6 +949,7 @@ impl Workspace {
                                 dialog,
                                 owner,
                                 above.load(Ordering::Relaxed),
+                                center_on_owner,
                             );
                         }
                     })

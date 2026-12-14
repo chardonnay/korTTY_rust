@@ -2383,7 +2383,7 @@ impl Workspace {
         if !sftp && self.project_ssh_target(window).is_none() {
             request.options = self
                 .window_settings
-                .interactive_ssh_options(request.options);
+                .interactive_dial_options(request.options);
         }
         let launch_name = current
             .as_ref()

@@ -185,6 +185,14 @@ pub(super) fn parse(root: Node<'_, '_>, source: Source) -> io::Result<Preview> {
                     &group,
                 )?;
                 row.profile.emulation = terminal_profile(entry)?.term_name().into();
+                let timeout = number::<i64>(entry, "connectionTimeoutSeconds")?
+                    .unwrap_or(15)
+                    .clamp(1, 300) as u16;
+                let attempts = number::<i64>(entry, "retryCount")?
+                    .filter(|&attempts| attempts > 0)
+                    .unwrap_or(4)
+                    .min(20) as u8;
+                row.profile.startup = ConnectOptions::new(timeout, attempts)?;
                 let (terminal, command_timestamps) =
                     terminal_overrides(entry, supports_own_settings, true)?;
                 row.settings.terminal = terminal;

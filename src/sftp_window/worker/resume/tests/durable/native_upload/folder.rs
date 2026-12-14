@@ -69,7 +69,7 @@ fn live_sftp_folder_retry_resumes_only_the_interrupted_child() {
     assert!(window.worker.is_none());
     let child_row = window.partial_row.unwrap();
     assert_ne!(child_row, parent_row);
-    assert_eq!(window.partial.as_ref().unwrap().offset, CUT_AT_READ);
+    assert_eq!(window.partial.as_ref().unwrap().offset, Some(CUT_AT_READ));
     let records = store.list().unwrap();
     let [receipt] = records.as_slice() else {
         panic!("expected the interrupted child's only receipt");

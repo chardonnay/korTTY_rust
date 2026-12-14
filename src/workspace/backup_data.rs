@@ -101,6 +101,8 @@ struct JavaDisplayPreferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     open_recent: Option<super::open_recent::Preferences>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    tab_grouping_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     connection_color_border_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     split_pane_focus_ring_enabled: Option<bool>,
@@ -1363,6 +1365,7 @@ pub(crate) fn portable_java_preferences(
         java_teamwork,
         java_swarm_journal,
         open_tool_windows_as_tabs: flag("openToolWindowsAsTabs"),
+        tab_grouping_enabled: flag("tabGroupingEnabled"),
         connection_color_border_enabled: flag("connectionColorBorderEnabled"),
         split_pane_focus_ring_enabled: flag("splitPaneFocusRingEnabled"),
         tab_switch_most_recent_first: flag("tabSwitchMostRecentFirst"),
@@ -2522,6 +2525,43 @@ mod tests {
         .unwrap();
         assert_eq!((invalid.count, invalid.omitted), (0, 1));
         assert!(invalid.contents.is_none());
+    }
+
+    #[test]
+    fn java_tab_grouping_fills_unset_window_preferences() {
+        assert!(WindowSettings::default().tab_grouping_enabled);
+        for enabled in [false, true] {
+            let xml = format!(
+                "<globalSettings><tabGroupingEnabled>{enabled}</tabGroupingEnabled></globalSettings>"
+            );
+            let import = portable_java_preferences(xml.as_bytes(), None).unwrap();
+            assert_eq!((import.count, import.omitted), (1, 0));
+            let incoming = import.contents.unwrap();
+            let local = br#"{"connection_color_border_enabled":false}"#;
+            let restored = merge_java_window_settings(Some(local), &incoming, &Default::default())
+                .unwrap()
+                .unwrap();
+            let settings = WindowSettings::decode(&restored).unwrap();
+            assert_eq!(settings.tab_grouping_enabled, enabled);
+            assert!(!settings.connection_color_border_enabled);
+
+            let explicit = format!(r#"{{"tab_grouping_enabled":{}}}"#, !enabled);
+            for existing in [restored.as_slice(), explicit.as_bytes()] {
+                assert!(
+                    merge_java_window_settings(Some(existing), &incoming, &Default::default())
+                        .unwrap()
+                        .is_none()
+                );
+            }
+        }
+
+        let invalid = br#"<globalSettings>
+            <tabGroupingEnabled>true</tabGroupingEnabled>
+            <tabGroupingEnabled>false</tabGroupingEnabled>
+        </globalSettings>"#;
+        let import = portable_java_preferences(invalid, None).unwrap();
+        assert_eq!((import.count, import.omitted), (0, 1));
+        assert!(import.contents.is_none());
     }
 
     #[test]

@@ -459,8 +459,13 @@ impl Workspace {
         let allowed = self.clipboard.policy.problem.is_none()
             && (!tab.incognito || self.clipboard.policy.incognito_allowed);
         let frame = pane.session.frame();
-        let local = pane.ssh.is_none() && frame.serial.is_none() && frame.ibm.is_none();
-        if allowed && (local || pane.ssh.is_some()) {
+        let can_duplicate = if let Some(telnet) = &pane.telnet {
+            self.telnet_block_reason(&telnet.profile.host, telnet.profile.port)
+                .is_none()
+        } else {
+            pane.ssh.is_some() || (frame.serial.is_none() && frame.ibm.is_none())
+        };
+        if allowed && can_duplicate {
             actions.push(Action::Duplicate);
         }
         if reconnect {
@@ -571,6 +576,15 @@ impl Workspace {
                 if let Some(ssh) = pane.ssh.clone() {
                     return self.duplicate_dashboard_ssh(
                         owner, target.tab, &ssh, profile, incognito, font,
+                    );
+                }
+                if let Some(connection) = &pane.telnet {
+                    return self.duplicate_telnet(
+                        owner,
+                        target.tab,
+                        connection.clone(),
+                        incognito,
+                        font,
                     );
                 }
                 let security = pane.local_security.clone();

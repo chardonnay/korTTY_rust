@@ -3,7 +3,10 @@
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -21,15 +24,20 @@ const SGA: u8 = 3;
 const TTYPE: u8 = 24;
 const NAWS: u8 = 31;
 
+#[cfg(windows)]
+const READ_SHUTDOWN_POLL: Duration = Duration::from_millis(500);
+
 pub(super) struct Transport {
     socket: TcpStream,
     output: Arc<Mutex<Output>>,
+    closed: Arc<AtomicBool>,
 }
 
 pub(super) struct Reader {
     socket: TcpStream,
     output: Arc<Mutex<Output>>,
     parser: Parser,
+    closed: Arc<AtomicBool>,
 }
 
 pub(super) struct Writer(Arc<Mutex<Output>>);
@@ -42,18 +50,31 @@ impl Transport {
     ) -> io::Result<(Self, Reader, Writer)> {
         socket.set_nodelay(true)?;
         socket.set_write_timeout(Some(Duration::from_secs(8)))?;
+        // Winsock shutdown may leave a receive on the cloned socket blocked.
+        #[cfg(windows)]
+        socket.set_read_timeout(Some(READ_SHUTDOWN_POLL))?;
         let mut output = Output::new(socket.try_clone()?, terminal, size);
         for (command, option) in [(DO, ECHO), (DO, SGA), (WILL, SGA), (WILL, NAWS)] {
             output.offer(command, option)?;
         }
         let output = Arc::new(Mutex::new(output));
+        let closed = Arc::new(AtomicBool::new(false));
         let reader = Reader {
             socket: socket.try_clone()?,
             output: Arc::clone(&output),
             parser: Parser::default(),
+            closed: Arc::clone(&closed),
         };
         let writer = Writer(Arc::clone(&output));
-        Ok((Self { socket, output }, reader, writer))
+        Ok((
+            Self {
+                socket,
+                output,
+                closed,
+            },
+            reader,
+            writer,
+        ))
     }
 
     pub(super) fn resize(&self, size: [u16; 2]) -> io::Result<()> {
@@ -69,6 +90,7 @@ impl Transport {
     }
 
     pub(super) fn close(&self) -> io::Result<()> {
+        self.closed.store(true, Ordering::Release);
         match self.socket.shutdown(Shutdown::Both) {
             Err(error) if error.kind() == io::ErrorKind::NotConnected => Ok(()),
             result => result,
@@ -78,8 +100,20 @@ impl Transport {
 
 impl Read for Reader {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let count = self.socket.read(buffer)?;
+        while !self.closed.load(Ordering::Acquire) {
+            let count = match self.socket.read(buffer) {
+                Err(_) if self.closed.load(Ordering::Acquire) => return Ok(0),
+                #[cfg(windows)]
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    continue;
+                }
+                result => result?,
+            };
             if count == 0 {
                 return Ok(0);
             }
@@ -94,6 +128,7 @@ impl Read for Reader {
                 return Ok(written);
             }
         }
+        Ok(0)
     }
 }
 
@@ -315,7 +350,7 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::TcpListener, thread};
+    use std::{net::TcpListener, sync::mpsc, thread};
 
     use super::*;
 
@@ -323,6 +358,32 @@ mod tests {
         let mut wire = vec![0; expected.len()];
         peer.read_exact(&mut wire).unwrap();
         assert_eq!(wire, expected);
+    }
+
+    #[test]
+    fn closing_transport_wakes_an_idle_reader_without_waiting_for_the_peer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (peer, _) = listener.accept().unwrap();
+        let (transport, mut reader, _writer) =
+            Transport::open(socket, "xterm-256color", [80, 24]).unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            started_tx.send(()).unwrap();
+            let _ = done_tx.send(reader.read(&mut [0; 32]));
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        // Let an idle receive cross the Windows polling interval before closing.
+        let idle = done_rx.recv_timeout(Duration::from_millis(650));
+        let closed = transport.close();
+        let stopped = done_rx.recv_timeout(Duration::from_secs(2));
+        drop(peer);
+        worker.join().unwrap();
+
+        assert!(matches!(idle, Err(mpsc::RecvTimeoutError::Timeout)));
+        closed.unwrap();
+        assert!(stopped.is_ok_and(|result| result.is_ok_and(|count| count == 0)));
     }
 
     #[test]

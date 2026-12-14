@@ -633,7 +633,6 @@ impl Draft {
             &edit,
             Edit::Login(..)
                 | Edit::UseJump(_)
-                | Edit::Startup(..)
                 | Edit::KeepAlive(_)
                 | Edit::EnableTunnels(_)
                 | Edit::RemoveSelectedTunnel
@@ -680,7 +679,16 @@ impl Draft {
                 self.isolation = level;
                 self.protocols.local.set_protocol_isolation(level.0);
             }
-            Edit::Startup(field, value) => self.startup.update(field, value),
+            Edit::Startup(field, value) => {
+                let protocol = self.protocol();
+                let startup = match protocol {
+                    ProtocolKind::Ssh => &mut self.startup,
+                    ProtocolKind::Telnet => &mut self.protocols.telnet_startup,
+                    _ => return,
+                };
+                startup.update(field, value);
+                self.protocols.dirty.insert(protocol);
+            }
             Edit::KeepAlive(edit) => self.startup.update_keepalive(edit),
             Edit::Logging(edit) => {
                 if !self.logging.accepts_editor_edit(!self.incognito, &edit) {
@@ -1242,10 +1250,11 @@ impl Draft {
                     .keyboard_navigation(self.ids.protocol.clone())
                 )
             ),
-            self.protocols
+            (self.protocol() != ProtocolKind::Telnet).then(|| self
+                .protocols
                 .local
                 .protocol_fields(self.protocol() == ProtocolKind::Local)
-                .map(Message::Local),
+                .map(Message::Local)),
             self.protocols
                 .serial
                 .protocol_fields(self.protocol() == ProtocolKind::Serial)
@@ -1305,28 +1314,32 @@ impl Draft {
                 .width(300),
             ),
             rule::horizontal(1),
-            self.startup
-                .editor_view(
-                    LOGIN_LABEL_WIDTH,
-                    Some(&self.ids.startup),
-                    self.protocol() == ProtocolKind::Ssh
-                )
-                .map(|(field, value)| Message::Edit(Edit::Startup(field, value))),
+            (if self.protocol() == ProtocolKind::Telnet {
+                &self.protocols.telnet_startup
+            } else {
+                &self.startup
+            })
+            .editor_view(
+                LOGIN_LABEL_WIDTH,
+                Some(&self.ids.startup),
+                matches!(self.protocol(), ProtocolKind::Ssh | ProtocolKind::Telnet)
+            )
+            .map(|(field, value)| Message::Edit(Edit::Startup(field, value))),
             (self.protocol() == ProtocolKind::Ssh).then(|| self
                 .startup
                 .keepalive_view(LOGIN_LABEL_WIDTH, &self.ids.startup)
                 .map(|edit| Message::Edit(Edit::KeepAlive(edit)))),
-            login_row(
+            (self.protocol() != ProtocolKind::Telnet).then(|| login_row(
                 "Host key check",
                 text("Verify before authentication").size(13)
-            ),
+            )),
             rule::horizontal(1),
-            self.login.authentication_fields(
+            (self.protocol() != ProtocolKind::Telnet).then(|| self.login.authentication_fields(
                 false,
                 choices,
                 self.protocol() == ProtocolKind::Ssh,
                 self.key_picker.is_none()
-            ),
+            )),
             (self.protocol() != ProtocolKind::Ssh
                 && !choices.vault_unlocked
                 && (!self.pending_inline_credentials().is_empty()

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use iced::{Size, Task, window};
 use kortty_pty::{LocalShell, validate_shell_integration};
 use kortty_ssh::ConnectOptions;
-use kortty_terminal::TerminalProfile;
+use kortty_terminal::{TerminalProfile, TextEncoding};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -19,7 +19,7 @@ use crate::connection_store::{
 use crate::profile;
 use crate::serial_dialog::{self, SerialDialog};
 use crate::session_security::LocalSettings;
-use crate::ssh_dialog::{self, SshDialog};
+use crate::ssh_dialog::{self, SshDialog, StartupField, StartupFields};
 use crate::terminal_effects::{Effect, Selection, Speed, editor::EffectDraft};
 use crate::workspace::dialog_placement::Kind as DialogKind;
 
@@ -105,6 +105,8 @@ pub enum Message {
     Navigate(bool),
     TelnetHost(String),
     TelnetPort(String),
+    TelnetEncoding(Option<TextEncoding>),
+    TelnetStartup(StartupField, String),
     FocusWidget(iced::widget::Id),
     Loaded(Result<Store, String>),
     Saved(Result<(Store, u64), String>),
@@ -184,6 +186,7 @@ pub(super) struct Dialog {
     id: window::Id,
     owner: window::Id,
     split: Option<SplitTarget>,
+    incognito: bool,
     store: Option<Store>,
     query: String,
     saved_search_selection: Option<usize>,
@@ -217,6 +220,8 @@ pub(super) struct Dialog {
     default_isolation: IsolationLevel,
     telnet: crate::connection_store::telnet::Draft,
     telnet_emulation: TerminalProfile,
+    telnet_encoding: Option<TextEncoding>,
+    telnet_startup: StartupFields,
     local_shell: LocalShell,
     local_emulation: TerminalProfile,
     local: local::Draft,
@@ -253,6 +258,7 @@ impl Dialog {
             id,
             owner,
             split,
+            incognito: false,
             store: None,
             query: String::new(),
             saved_search_selection: None,
@@ -286,6 +292,8 @@ impl Dialog {
             default_isolation: IsolationLevel::None,
             telnet: crate::connection_store::telnet::Draft::new(),
             telnet_emulation: profile,
+            telnet_encoding: None,
+            telnet_startup: StartupFields::new(ConnectOptions::QUICK),
             local_shell: LocalShell::default(),
             local_emulation: profile,
             local: local::Draft::default(),
@@ -334,6 +342,10 @@ impl Dialog {
             self.selected_telnet = Some(id);
             self.telnet = crate::connection_store::telnet::Draft::from_profile(saved);
             self.telnet_emulation = profile;
+            self.telnet_encoding = store
+                .editor_settings(id)
+                .and_then(|settings| settings.terminal.encoding);
+            self.telnet_startup = StartupFields::new(saved.startup);
             self.protocol = Protocol::Telnet;
         } else if let Some(saved) = store.local(id)
             && let Some(profile) = saved.profile()
@@ -470,7 +482,9 @@ impl Dialog {
                 .local_profile()
                 .is_some_and(|profile| profile.validate().is_ok()),
             Protocol::Serial => self.serial.validated().is_ok(),
-            Protocol::Telnet => self.telnet.endpoint().is_ok(),
+            Protocol::Telnet => {
+                self.telnet.endpoint().is_ok() && self.telnet_startup.options().is_ok()
+            }
             Protocol::Tn3270 | Protocol::Tn5250 => self.ibm.connection().is_some(),
         }
     }
@@ -569,12 +583,35 @@ impl Workspace {
         self.open_quick_connect(owner, None)
     }
 
+    pub(super) fn incognito_quick_connect_allowed(&self) -> bool {
+        self.clipboard.policy.problem.is_none() && self.clipboard.policy.incognito_allowed
+    }
+
+    pub(super) fn show_incognito_quick_connect(&mut self, owner: window::Id) -> Task<Desktop> {
+        if !self.incognito_quick_connect_allowed() {
+            return Task::none();
+        }
+        self.open_quick_connect_with_privacy(owner, None, true)
+    }
+
     pub(super) fn open_quick_connect(
         &mut self,
         owner: window::Id,
         split: Option<SplitTarget>,
     ) -> Task<Desktop> {
+        self.open_quick_connect_with_privacy(owner, split, false)
+    }
+
+    fn open_quick_connect_with_privacy(
+        &mut self,
+        owner: window::Id,
+        split: Option<SplitTarget>,
+        incognito: bool,
+    ) -> Task<Desktop> {
         if let Some(dialog) = &self.quick_connect {
+            if incognito && !dialog.incognito {
+                return Task::none();
+            }
             return window::gain_focus(dialog.id);
         }
         if let Some((_, focus)) = self.owner_dialog(owner) {
@@ -607,6 +644,7 @@ impl Workspace {
             profile,
             self.clipboard.policy.minimum_isolation,
         );
+        dialog.incognito = incognito;
         dialog.default_isolation = self
             .window_settings
             .default_session_isolation
@@ -656,8 +694,14 @@ impl Workspace {
     pub(super) fn quick_connect_title(&self, id: window::Id) -> Option<&'static str> {
         self.quick_connect
             .as_ref()
-            .is_some_and(|dialog| dialog.id == id)
-            .then_some(TITLE)
+            .filter(|dialog| dialog.id == id)
+            .map(|dialog| {
+                if dialog.incognito {
+                    "Incognito Quick Connect"
+                } else {
+                    TITLE
+                }
+            })
     }
 
     pub(super) fn quick_connect_for_owner(&self, owner: window::Id) -> Option<window::Id> {
@@ -700,7 +744,7 @@ impl Workspace {
         }
     }
 
-    fn quick_protocols(&self, split: bool) -> Vec<Protocol> {
+    fn quick_protocols(&self, dialog: &Dialog) -> Vec<Protocol> {
         if self.clipboard.policy.problem.is_some() {
             return Vec::new();
         }
@@ -711,8 +755,10 @@ impl Workspace {
         if self.telnet_profiles_allowed() {
             protocols.push(Protocol::Telnet);
         }
-        if !split {
-            protocols.push(Protocol::Sftp);
+        if dialog.split.is_none() {
+            if !dialog.incognito {
+                protocols.push(Protocol::Sftp);
+            }
             if !self.isolation_required() {
                 protocols.extend([Protocol::Tn3270, Protocol::Tn5250]);
             }
@@ -747,11 +793,12 @@ impl Workspace {
         id: window::Id,
         message: Message,
     ) -> Task<Desktop> {
-        let split = self
-            .quick_connect
-            .as_ref()
-            .is_some_and(|dialog| dialog.split.is_some());
-        let allowed = self.quick_protocols(split);
+        let Some(dialog) = self.quick_connect.as_ref().filter(|dialog| dialog.id == id) else {
+            return Task::none();
+        };
+        let split = dialog.split.is_some();
+        let standard_actions = !split && !dialog.incognito;
+        let allowed = self.quick_protocols(dialog);
         let temporary_key_enabled = self.quick_temporary_key_enabled();
         let internal_clipboard = self.clipboard.policy.internal;
         let effects_enabled = self.terminal_effects_enabled();
@@ -847,9 +894,9 @@ impl Workspace {
             {
                 return dialog.focus_selected();
             }
-            Message::Recent(connection) if split => {
+            Message::Recent(connection) if !standard_actions => {
                 if dialog.choose(connection, temporary_key_enabled) {
-                    if dialog.can_connect() {
+                    if split && dialog.can_connect() {
                         return self.quick_submit();
                     }
                     return dialog.focus_selected();
@@ -866,7 +913,7 @@ impl Workspace {
                     return Task::batch([close, self.open_recent_connection(owner, connection)]);
                 }
             }
-            Message::GroupTab(group) if !split => {
+            Message::GroupTab(group) if standard_actions => {
                 dialog.group_tab = group;
                 dialog.saved_search_selection = None;
                 if group {
@@ -880,12 +927,12 @@ impl Workspace {
                 }
             }
             Message::Group(group)
-                if !split && dialog.group_tab && dialog.group_members(&group) > 0 =>
+                if standard_actions && dialog.group_tab && dialog.group_members(&group) > 0 =>
             {
                 dialog.group = Some(group);
                 return dialog.reveal_group();
             }
-            Message::MoveGroup(movement) if !split && dialog.group_tab => {
+            Message::MoveGroup(movement) if standard_actions && dialog.group_tab => {
                 return dialog.move_group(movement);
             }
             Message::Protocol(protocol) if allowed.contains(&protocol) => {
@@ -931,6 +978,12 @@ impl Workspace {
             Message::TelnetPort(port) if dialog.protocol == Protocol::Telnet && port.len() <= 5 => {
                 dialog.telnet.port = port;
                 dialog.selected_telnet = None;
+            }
+            Message::TelnetEncoding(encoding) if dialog.protocol == Protocol::Telnet => {
+                dialog.telnet_encoding = encoding;
+            }
+            Message::TelnetStartup(field, value) if dialog.protocol == Protocol::Telnet => {
+                dialog.telnet_startup.update(field, value);
             }
             Message::Profile(profile) if dialog.protocol == Protocol::Telnet => {
                 dialog.telnet_emulation = profile;
@@ -1258,7 +1311,9 @@ impl Workspace {
             }
             Message::IbmPlaintext(allow) => dialog.ibm.plaintext = allow,
             Message::SaveConnection(save)
-                if dialog.protocol == Protocol::Telnet || !dialog.ssh.temporary_key_selected() =>
+                if !dialog.incognito
+                    && (dialog.protocol == Protocol::Telnet
+                        || !dialog.ssh.temporary_key_selected()) =>
             {
                 dialog.save = save;
             }
@@ -1268,7 +1323,7 @@ impl Workspace {
                 dialog.appearance_edited = true;
             }
             Message::Connect => return self.quick_submit(),
-            Message::LoadProject if !split => {
+            Message::LoadProject if standard_actions => {
                 let close = self.close_quick_connect(id).unwrap_or_else(Task::none);
                 return Task::batch([
                     close,
@@ -1339,14 +1394,15 @@ impl Workspace {
                 return Task::none();
             }
         }
-        let incognito = match dialog.protocol {
-            Protocol::Ssh => dialog.selected_ssh_incognito(),
-            Protocol::Local | Protocol::Serial | Protocol::Telnet => dialog
-                .selected_profile_id()
-                .and_then(|id| dialog.store.as_ref()?.editor_settings(id))
-                .is_some_and(|settings| settings.incognito),
-            _ => false,
-        };
+        let incognito = dialog.incognito
+            || match dialog.protocol {
+                Protocol::Ssh => dialog.selected_ssh_incognito(),
+                Protocol::Local | Protocol::Serial | Protocol::Telnet => dialog
+                    .selected_profile_id()
+                    .and_then(|id| dialog.store.as_ref()?.editor_settings(id))
+                    .is_some_and(|settings| settings.incognito),
+                _ => false,
+            };
         let incognito = if let Some(target) = dialog.split {
             match self.split_connection_privacy(owner, target, incognito) {
                 Ok(value) => value,
@@ -1360,7 +1416,7 @@ impl Workspace {
         } else {
             incognito
         };
-        let protocols = self.quick_protocols(dialog.split.is_some());
+        let protocols = self.quick_protocols(dialog);
         let style = dialog.appearance.style.clone();
         let launch_style = (dialog.section_visible(Section::Appearance)
             && (dialog.appearance_edited
@@ -1491,7 +1547,7 @@ impl Workspace {
                 dialog.status = Some("A private terminal cannot save a Telnet profile.".into());
                 return Task::none();
             }
-            let draft = match dialog
+            let mut draft = match dialog
                 .telnet
                 .profile(0, &dialog.name, dialog.telnet_emulation)
             {
@@ -1501,10 +1557,15 @@ impl Workspace {
                     return Task::none();
                 }
             };
+            draft.startup = dialog
+                .telnet_startup
+                .options()
+                .expect("validated Telnet startup");
             let mut common = crate::connection_store::protocol::EditorSettings {
                 terminal_effect: selected_effect,
                 ..Default::default()
             };
+            common.terminal.encoding = dialog.telnet_encoding;
             style.write_terminal(&mut common.terminal);
             if ai_enabled {
                 dialog.ai.write_terminal(&mut common.terminal);
@@ -1726,14 +1787,21 @@ impl Workspace {
                 let saved = dialog
                     .selected_telnet
                     .and_then(|id| dialog.store.as_ref().and_then(|store| store.telnet(id)));
-                let telnet = saved.cloned().unwrap_or_else(|| {
+                let mut telnet = saved.cloned().unwrap_or_else(|| {
                     dialog
                         .telnet
                         .profile(0, "", dialog.telnet_emulation)
                         .expect("validated Telnet endpoint")
                 });
+                telnet.startup = dialog
+                    .telnet_startup
+                    .options()
+                    .expect("validated Telnet startup");
                 let runtime = saved.zip(dialog.store.as_ref()).map(|(profile, store)| {
-                    super::profile_tools::RuntimePreferences::telnet(profile, store)
+                    let mut runtime =
+                        super::profile_tools::RuntimePreferences::telnet(profile, store);
+                    runtime.settings.terminal.encoding = dialog.telnet_encoding;
+                    runtime
                 });
                 self.open_telnet(
                     owner,
@@ -1746,6 +1814,10 @@ impl Workspace {
                         appearance: launch_style,
                         effect: effect_override,
                         ai,
+                        encoding: dialog.telnet_encoding,
+                        store: saved
+                            .zip(dialog.store.as_ref())
+                            .map(|(_, store)| store.path().to_owned()),
                     },
                 )
             }
@@ -1753,7 +1825,13 @@ impl Workspace {
                 if let Some(window) = self.windows.get_mut(&owner) {
                     window.pending_ibm = Some(PendingIbm { font, ..dialog.ibm });
                 }
-                self.connect_ibm_with_effect(owner, effect_override.flatten(), ai, launch_style)
+                self.connect_ibm_with_effect(
+                    owner,
+                    effect_override.flatten(),
+                    ai,
+                    launch_style,
+                    incognito,
+                )
             }
         };
         Task::batch([self.close_placed_dialog_and_focus(id, owner), start])
@@ -1943,10 +2021,85 @@ mod tests {
     use crate::ssh_dialog::{LoginMessage, Password};
 
     #[test]
-    fn quick_connect_telnet_opens_the_terminal_and_applies_policy_before_dialing() {
+    fn incognito_quick_connect_keeps_the_private_mode_with_a_saved_profile() {
+        use super::super::chrome::Action;
+
+        let scratch = tempfile::tempdir().unwrap();
+        let mut store = Store::open(scratch.path().join("connections.json")).unwrap();
+        let mut ssh = blank_ssh(TerminalProfile::Xterm, IsolationLevel::None);
+        ssh.update(ssh_dialog::Message::Target(LoginMessage::Host(
+            "private.test".into(),
+        )));
+        ssh.update(ssh_dialog::Message::Target(LoginMessage::Password(
+            Password::new("fixture".into()),
+        )));
+        let saved = store
+            .save(ssh.saved_draft("Ordinary profile").unwrap())
+            .unwrap();
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        workspace.clipboard.policy.incognito_allowed = false;
+        let _ = workspace.invoke_chrome(owner, Action::IncognitoQuickConnect);
+        assert!(workspace.quick_connect.is_none());
+
+        workspace.clipboard.policy.incognito_allowed = true;
+        let _ = workspace.invoke_chrome(owner, Action::IncognitoQuickConnect);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        assert_eq!(
+            workspace.quick_connect_title(id),
+            Some("Incognito Quick Connect")
+        );
+        let _ = workspace.update_quick_connect(id, Message::Loaded(Ok(store)));
+        for message in [
+            Message::Recent(saved),
+            Message::GroupTab(true),
+            Message::LoadProject,
+            Message::Protocol(Protocol::Sftp),
+            Message::SaveConnection(true),
+        ] {
+            let _ = workspace.update_quick_connect(id, message);
+        }
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(dialog.selected_profile_id(), Some(saved));
+        assert_eq!(dialog.protocol, Protocol::Ssh);
+        assert!(!dialog.group_tab && !dialog.save && dialog.selected_incognito());
+        assert!(!workspace.quick_logging_available(dialog));
+        assert!(!dialog.store.as_ref().unwrap().get(saved).unwrap().incognito);
+        assert!(workspace.windows[&owner].pending_ssh.is_none());
+    }
+
+    #[test]
+    fn incognito_quick_connect_rechecks_policy_before_opening_a_private_shell() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_incognito_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Local));
+        workspace.clipboard.policy.incognito_allowed = false;
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert_eq!(
+            dialog.status.as_deref(),
+            Some("Managed policy blocks this incognito connection.")
+        );
+        workspace.clipboard.policy.incognito_allowed = true;
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        assert!(workspace.quick_connect.is_none());
+        let tab = workspace.windows[&owner].tab().unwrap();
+        assert!(tab.incognito);
+        let session = tab.focused_session().unwrap();
+        workspace.stop_session(session);
+        for done in std::mem::take(&mut workspace.pending_shutdown) {
+            let _ = done.recv_blocking();
+        }
+    }
+
+    #[test]
+    fn quick_connect_telnet_reconnects_with_the_original_encoding_and_current_policy() {
         use std::{
             io::{Read, Write},
-            net::TcpListener,
+            net::{TcpListener, TcpStream},
             thread,
             time::{Duration, Instant},
         };
@@ -1978,6 +2131,21 @@ mod tests {
             ("127.0.0.1".into(), 23)
         );
         let _ = workspace.update_quick_connect(id, Message::TelnetPort(address.port().to_string()));
+        let _ = workspace.update_quick_connect(
+            id,
+            Message::TelnetStartup(StartupField::Timeout, "0".into()),
+        );
+        assert!(!workspace.quick_connect.as_ref().unwrap().can_connect());
+        for message in [
+            Message::TelnetStartup(StartupField::Timeout, "4".into()),
+            Message::TelnetStartup(StartupField::Attempts, "3".into()),
+            Message::TelnetEncoding(Some(TextEncoding::Latin9)),
+            Message::Protocol(Protocol::Ssh),
+            Message::TelnetEncoding(Some(TextEncoding::Utf8)),
+            Message::Protocol(Protocol::Telnet),
+        ] {
+            let _ = workspace.update_quick_connect(id, message);
+        }
         workspace.clipboard.policy.telnet_allowed = false;
         let _ = workspace.update_quick_connect(id, Message::Connect);
         assert!(workspace.quick_connect.as_ref().unwrap().status.is_some());
@@ -2004,46 +2172,89 @@ mod tests {
 
         workspace.clipboard.policy = Default::default();
         let _ = workspace.update_quick_connect(id, Message::Connect);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut peer = loop {
-            match listener.accept() {
-                Ok((socket, _)) => break socket,
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::WouldBlock
-                        && Instant::now() < deadline =>
-                {
-                    thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("Telnet did not connect: {error}"),
-            }
-        };
-        peer.set_nonblocking(false).unwrap();
-        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut peer = accept_telnet(&listener);
         let mut negotiation = [0; 12];
         peer.read_exact(&mut negotiation).unwrap();
         assert_eq!(
             &negotiation,
             b"\xff\xfd\x01\xff\xfd\x03\xff\xfb\x03\xff\xfb\x1f"
         );
-        peer.write_all(b"Login: ").unwrap();
+        peer.write_all(b"Login: \xa4").unwrap();
         let pane = workspace
             .sessions
             .values()
             .find(|pane| pane.telnet.is_some())
             .unwrap();
         assert_eq!(
-            pane.telnet.as_ref().unwrap().terminal_label(),
+            pane.telnet.as_ref().unwrap().profile.terminal_label(),
             format!("Telnet (plaintext) {address}")
+        );
+        assert_eq!(
+            pane.telnet.as_ref().unwrap().profile.startup,
+            ConnectOptions::new(4, 3).unwrap()
         );
         assert!(pane.ssh.is_none());
         assert!(pane.session.sftp_opener().is_none());
         assert!(pane.session.exec_opener().is_none());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let screen = loop {
+            let screen = pane.session.frame().screen.clone();
+            if screen.row(0).unwrap().iter().any(|cell| cell.text == "€") {
+                break screen;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Telnet output did not decode as Latin-9"
+            );
+            thread::sleep(Duration::from_millis(10));
+        };
+        let connected = pane.session.running_since().unwrap();
+        assert_eq!(
+            pane.telnet
+                .as_ref()
+                .unwrap()
+                .pane_status(&pane.session.frame()),
+            format!("Telnet (plaintext) {address} · Connected")
+        );
         pane.session
-            .send_user_input(b"operator\r".to_vec(), true)
+            .send_user_input(screen.encode_text("operator€\r"), true)
             .unwrap();
-        let mut login = [0; 10];
+        let mut login = [0; 11];
         peer.read_exact(&mut login).unwrap();
-        assert_eq!(&login, b"operator\r\n");
+        assert_eq!(&login, b"operator\xa4\r\n");
+        let tab = workspace.windows[&owner].tab().unwrap();
+        let (tab_id, primary) = (tab.id, tab.primary);
+        let source = *tab.grid.get(primary).unwrap();
+        drop(peer);
+        wait_until(|| pane.session.frame().status != crate::session::Status::Running);
+
+        assert!(workspace.can_reconnect_tab(owner, tab_id));
+        let _ = workspace.reconnect_tab(owner, tab_id);
+        let (&candidate, _) = workspace.pending_reconnects.iter().next().unwrap();
+        let mut peer = accept_telnet(&listener);
+        assert_eq!(
+            workspace.windows[&owner].tab().unwrap().grid.get(primary),
+            Some(&source)
+        );
+        workspace.wait_for_test_reconnect(candidate);
+        assert_eq!(
+            workspace.windows[&owner].tab().unwrap().grid.get(primary),
+            Some(&candidate)
+        );
+        let session = &workspace.sessions[&candidate].session;
+        assert!(session.running_since().unwrap() > connected);
+        assert!(session.frame().screen.scrollback_lines > 0);
+        peer.write_all(b"Reconnected: \xa4").unwrap();
+        wait_until(|| {
+            session
+                .frame()
+                .screen
+                .row(0)
+                .unwrap()
+                .iter()
+                .any(|cell| cell.text == "€")
+        });
+
         let layout = workspace.capture_layout_with_panes(None, |_| {}).unwrap();
         let serialized = serde_json::to_vec(&layout).unwrap();
         let recovered = serde_json::from_slice(&serialized).unwrap();
@@ -2055,18 +2266,106 @@ mod tests {
             .find(|pane| pane.telnet.is_some())
             .unwrap();
         assert_eq!(
-            pane.telnet.as_ref().unwrap().terminal_label(),
+            pane.telnet.as_ref().unwrap().profile.terminal_label(),
             format!("Telnet (plaintext) {address}")
         );
         assert_eq!(
             pane.session.frame().status,
             crate::session::Status::Disconnected
         );
+        assert!(pane.session.running_since().is_none());
+        assert_eq!(
+            pane.telnet
+                .as_ref()
+                .unwrap()
+                .pane_status(&pane.session.frame()),
+            format!("Telnet (plaintext) {address} · Disconnected")
+        );
         assert!(pane.session.sftp_opener().is_none());
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+
+        let (&owner, window) = restored.windows.iter().next().unwrap();
+        let tab = window.tab().unwrap();
+        let (tab_id, primary) = (tab.id, tab.primary);
+        let source = *tab.grid.get(primary).unwrap();
+        restored.clipboard.policy.telnet_allowed = false;
+        assert!(!restored.can_reconnect_tab(owner, tab_id));
+        let _ = restored.reconnect_tab(owner, tab_id);
+        assert!(restored.pending_reconnects.is_empty());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        restored.clipboard.policy.telnet_allowed = true;
+        let _ = restored.reconnect_tab(owner, tab_id);
+        let (&candidate, _) = restored.pending_reconnects.iter().next().unwrap();
+        let denied_peer = accept_telnet(&listener);
+        restored.clipboard.policy.telnet_allowed = false;
+        restored.wait_for_test_reconnect(candidate);
+        assert_eq!(
+            restored.windows[&owner].tab().unwrap().grid.get(primary),
+            Some(&source)
+        );
+        assert!(!restored.sessions.contains_key(&candidate));
+        drop(denied_peer);
+
+        restored.clipboard.policy.telnet_allowed = true;
+        let _ = restored.reconnect_tab(owner, tab_id);
+        let (&candidate, _) = restored.pending_reconnects.iter().next().unwrap();
+        let mut restored_peer = accept_telnet(&listener);
+        restored.wait_for_test_reconnect(candidate);
+        assert_eq!(
+            restored.windows[&owner].tab().unwrap().grid.get(primary),
+            Some(&candidate)
+        );
+        restored_peer.write_all(b"Restored: \xa4").unwrap();
+        let session = &restored.sessions[&candidate].session;
+        wait_until(|| {
+            session
+                .frame()
+                .screen
+                .row(0)
+                .unwrap()
+                .iter()
+                .any(|cell| cell.text == "€")
+        });
+
+        fn wait_until(mut condition: impl FnMut() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !condition() {
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out waiting for the Telnet session"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn accept_telnet(listener: &TcpListener) -> TcpStream {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                match listener.accept() {
+                    Ok((socket, _)) => {
+                        socket.set_nonblocking(false).unwrap();
+                        socket
+                            .set_read_timeout(Some(Duration::from_secs(5)))
+                            .unwrap();
+                        return socket;
+                    }
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("Telnet did not connect: {error}"),
+                }
+            }
+        }
     }
 
     #[test]

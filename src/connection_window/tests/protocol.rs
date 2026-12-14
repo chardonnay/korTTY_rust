@@ -1,7 +1,47 @@
+use kortty_ssh::ConnectOptions;
+
 use super::*;
 use crate::connection_store::protocol::{Kind, Profile as SavedProfile};
 use crate::connection_window::form::{Edit, LoginEdit};
 use crate::connection_window::local::Edit as Local;
+use crate::ssh_dialog::StartupField;
+
+#[test]
+fn connection_editor_persists_telnet_startup_without_altering_retained_ssh_options() {
+    let directory = Profile::new();
+    let mut store = Store::open(directory.path()).unwrap();
+    let mut ssh = connection("Shared profile", "");
+    ssh.startup = ConnectOptions::new(21, 3).unwrap();
+    let id = store.save(ssh).unwrap();
+    let mut manager = ConnectionWindow::open(directory.path()).unwrap();
+    let _ = manager.update(Message::Select(id));
+    let _ = manager.update(Message::EditSelected);
+    let _ = manager.update(Message::Protocol(Kind::Telnet));
+    for edit in [
+        Edit::TelnetHost("127.0.0.1".into()),
+        Edit::TelnetPort("2323".into()),
+        Edit::Startup(StartupField::Timeout, "6".into()),
+        Edit::Startup(StartupField::Attempts, "2".into()),
+    ] {
+        let _ = manager.update(Message::Edit(edit));
+    }
+    complete_persisted(&mut manager, Message::Save);
+
+    let store = Store::open(directory.path()).unwrap();
+    let telnet = store.telnet(id).unwrap();
+    assert_eq!(telnet.port, 2323);
+    assert_eq!(
+        (telnet.startup.seconds(), telnet.startup.attempts()),
+        (6, 2)
+    );
+    let [SavedProfile::Ssh(retained)] = store.retained_protocols(id) else {
+        panic!("expected the original SSH profile");
+    };
+    assert_eq!(
+        (retained.startup.seconds(), retained.startup.attempts()),
+        (21, 3)
+    );
+}
 
 #[test]
 fn new_connection_can_switch_before_entering_a_host_and_cancel_without_writing() {

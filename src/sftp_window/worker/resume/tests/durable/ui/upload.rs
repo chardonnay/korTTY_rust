@@ -131,7 +131,11 @@ fn sftp_window_reopens_an_upload_and_resolves_a_lost_publish_acknowledgement() {
             let offer = window.partial.as_ref().unwrap();
             assert!(offer.is_upload());
             assert_eq!(offer.offset, None);
-            assert!(offer.label().ends_with("Remote byte count checked on resume"));
+            assert!(
+                offer
+                    .label()
+                    .ends_with("Remote byte count checked on resume")
+            );
             assert!(store.uploads().unwrap().len() == 1);
         });
 

@@ -42,6 +42,38 @@ fn java_ssh_import_uses_jaxb_defaults_and_the_terminal_retry_fallback() {
 }
 
 #[test]
+fn java_telnet_import_preserves_startup_options_and_native_legacy_defaults() {
+    let rows = br#"<connections schemaVersion="2">
+        <connection><protocol>TELNET</protocol><name>Legacy</name><host>legacy.test</host></connection>
+        <connection><protocol>TELNET</protocol><name>Custom</name><host>custom.test</host>
+            <connectionTimeoutSeconds>25</connectionTimeoutSeconds><retryCount>3</retryCount>
+        </connection>
+    </connections>"#;
+    let preview = xml::parse(rows).unwrap();
+    assert_eq!(preview.invalid, 0);
+    let [legacy, custom] = preview.telnet_entries.as_slice() else {
+        panic!("expected both Telnet profiles");
+    };
+    assert_eq!(
+        legacy.profile.startup,
+        kortty_ssh::ConnectOptions::new(15, 4).unwrap()
+    );
+    assert_eq!(
+        custom.profile.startup,
+        kortty_ssh::ConnectOptions::new(25, 3).unwrap()
+    );
+
+    let mut stored = serde_json::to_value(&custom.profile).unwrap();
+    assert_eq!(
+        serde_json::from_value::<super::super::TelnetProfile>(stored.clone()).unwrap(),
+        custom.profile
+    );
+    stored.as_object_mut().unwrap().remove("startup");
+    let restored = serde_json::from_value::<super::super::TelnetProfile>(stored).unwrap();
+    assert_eq!(restored.startup, kortty_ssh::ConnectOptions::default());
+}
+
+#[test]
 fn java_log_blocks_use_jaxb_defaults_and_isolate_invalid_logging() {
     let rows = br#"<connections>
       <connection><name>Defaults</name><host>defaults.test</host><username>operator</username>

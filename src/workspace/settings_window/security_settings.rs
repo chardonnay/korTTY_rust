@@ -5,21 +5,11 @@ use iced::Font;
 use iced::widget::{column, row};
 
 fn heading(id: window::Id, label: &'static str, anchor: &'static str) -> Element<'static, Desktop> {
-    let guide = Desktop::Settings(Message::SecurityGuide(id, anchor));
     row![
         text(label)
             .size(14)
             .font(dialog_design::ui_font(iced::font::Weight::Normal)),
-        keyboard_table::action_with_id(
-            button(text("Open in manual").size(12).style(text::primary))
-                .padding([3, 6])
-                .style(button::text)
-                .on_press(guide.clone())
-                .into(),
-            Some(guide),
-            true,
-            Some(widget::Id::new(anchor)),
-        ),
+        frame::section_guide(id, Section::Security, anchor, "Open in manual"),
     ]
     .spacing(8)
     .align_y(Alignment::Center)

@@ -6,7 +6,7 @@ use iced::keyboard::{Key as KeyboardKey, Modifiers, key::Named};
 use iced::{Task, widget, window};
 
 use crate::clipboard_policy::ServerAccess;
-use crate::connection_store::{Connection, Store, teamwork};
+use crate::connection_store::{Connection, Store, TelnetProfile, teamwork};
 use crate::snippets::{self, Library, SnippetId};
 use crate::ssh_dialog::LoginTarget;
 
@@ -81,6 +81,7 @@ struct Picker {
     request: u64,
     snapshot: Snapshot,
     teamwork: Option<TeamworkSnapshot>,
+    telnet: Option<TelnetSnapshot>,
     snippet_target: Option<PaletteTarget>,
     field: widget::Id,
     list: widget::Id,
@@ -119,6 +120,7 @@ impl Picker {
 struct Libraries {
     connections: Vec<ConnectionRow>,
     teamwork: Option<TeamworkSnapshot>,
+    telnet: Option<TelnetSnapshot>,
     snippets: Vec<Entry>,
     problem: Option<&'static str>,
 }
@@ -143,6 +145,25 @@ impl TeamworkSnapshot {
     }
 }
 
+#[derive(Clone)]
+struct TelnetSnapshot {
+    profiles: HashMap<u64, TelnetProfile>,
+    store_path: PathBuf,
+}
+
+impl TelnetSnapshot {
+    fn from_store(store: &Store) -> Option<Self> {
+        (!store.telnet_profiles().is_empty()).then(|| Self {
+            profiles: store
+                .telnet_profiles()
+                .iter()
+                .map(|profile| (profile.id, profile.clone()))
+                .collect(),
+            store_path: store.path().to_owned(),
+        })
+    }
+}
+
 impl Libraries {
     fn load(catalog: teamwork::Catalog, access: &ServerAccess) -> Self {
         let connections = crate::profile::connections_path().and_then(Store::open);
@@ -153,6 +174,10 @@ impl Libraries {
             (false, true) => Some("Could not read saved snippets."),
             (false, false) => None,
         };
+        let telnet = connections
+            .as_ref()
+            .ok()
+            .and_then(TelnetSnapshot::from_store);
         let (connections, teamwork) = connections
             .as_ref()
             .map(|store| connection_rows(store, catalog, access))
@@ -160,6 +185,7 @@ impl Libraries {
         Self {
             connections,
             teamwork,
+            telnet,
             snippets: snippets.as_ref().map_or_else(|_| Vec::new(), snippet_rows),
             problem,
         }
@@ -288,6 +314,7 @@ impl Workspace {
             request,
             snapshot,
             teamwork: None,
+            telnet: None,
             snippet_target,
             field: widget::Id::unique(),
             list: widget::Id::unique(),
@@ -334,11 +361,13 @@ impl Workspace {
                     .teamwork
                     .take()
                     .filter(|_| self.teamwork_sync_allowed());
+                let telnet = libraries.telnet.take();
                 let snapshot =
                     self.palette_snapshot(owner, picker.snippet_target.as_ref(), libraries);
                 let picker = self.palette.open.as_mut().expect("current palette");
                 picker.snapshot = snapshot;
                 picker.teamwork = teamwork;
+                picker.telnet = telnet;
                 picker.loading = false;
                 picker.library_problem = problem;
                 let selected = picker.results.get(picker.selected).cloned();
@@ -475,6 +504,20 @@ impl Workspace {
                         None => Ok(Activation::Connection(Box::new(connection))),
                     }
                 }),
+            Key::Telnet(id) => picker
+                .telnet
+                .as_ref()
+                .and_then(|snapshot| {
+                    let profile = snapshot.profiles.get(&id)?;
+                    Some((profile, &snapshot.store_path))
+                })
+                .ok_or_else(|| "The saved Telnet connection no longer exists.".to_owned())
+                .and_then(|(profile, path)| {
+                    if let Some(reason) = self.telnet_block_reason(&profile.host, profile.port) {
+                        return Err(reason);
+                    }
+                    Ok(Activation::Telnet(Box::new(profile.clone()), path.clone()))
+                }),
             Key::Teamwork(_) if !self.teamwork_sync_allowed() => Err(TEAMWORK_DENIED.into()),
             Key::Teamwork(ref identity) => picker
                 .teamwork
@@ -517,6 +560,9 @@ impl Workspace {
                         self.show_saved_ssh(owner, *connection, false)
                     }
                     Activation::Local(profile) => self.open_saved_local(owner, *profile),
+                    Activation::Telnet(profile, path) => {
+                        self.open_saved_telnet(owner, &path, &profile, false)
+                    }
                     Activation::Teamwork(selection) => {
                         self.show_teamwork_ssh(owner, selection, false)
                     }
@@ -573,6 +619,8 @@ impl Workspace {
             .map(|ConnectionRow { mut row, incognito }| {
                 if let Some(reason) = self.palette_connection_reason(incognito) {
                     row.disabled_reason = Some(reason.into());
+                } else if matches!(row.key, Key::Telnet(_)) && !self.telnet_profiles_allowed() {
+                    row.disabled_reason = Some("Managed policy blocks Telnet connections.".into());
                 }
                 row.enabled = row.disabled_reason.is_none();
                 row
@@ -674,6 +722,7 @@ enum Activation {
     Tab(window::Id, u64),
     Connection(Box<Connection>),
     Local(Box<crate::connection_store::LocalProfile>),
+    Telnet(Box<TelnetProfile>, PathBuf),
     Teamwork(TeamworkSelection),
     Snippet(SnippetId, bool),
 }
@@ -737,6 +786,28 @@ fn connection_rows(
             "Local Shell",
         ),
         incognito: false,
+    }));
+    let mut telnet: Vec<_> = store.telnet_profiles().iter().collect();
+    telnet.sort_by_cached_key(|profile| {
+        (
+            Reverse(store.last_used_at(profile.id)),
+            profile.display_name().to_lowercase(),
+        )
+    });
+    rows.extend(telnet.into_iter().map(|profile| {
+        let settings = store.editor_settings(profile.id);
+        let detail = join_details([
+            &format!("{} · Port {}", profile.host, profile.port),
+            store.group_of(profile.id).unwrap_or(""),
+            settings.map_or("", |settings| settings.tag.as_str()),
+        ]);
+        let mut row = Entry::new(Key::Telnet(profile.id), profile.terminal_label(), detail);
+        row.disabled_reason = (!access.allows(&profile.host, profile.port))
+            .then(|| super::server_access::blocked_notice(&profile.host, profile.port));
+        ConnectionRow {
+            row,
+            incognito: settings.is_some_and(|settings| settings.incognito),
+        }
     }));
     let mut shared: Vec<_> = catalog
         .entries()
@@ -1241,6 +1312,110 @@ mod tests {
         teamwork::Catalog::default().refreshed(&settings.active_sources(true, &[]).unwrap())
     }
 
+    #[test]
+    fn telnet_palette_connects_the_displayed_profile_and_rechecks_policy_and_catalog() {
+        use crate::connection_store::protocol::Profile;
+        use std::{
+            net::TcpListener,
+            time::{Duration, Instant},
+        };
+
+        let original = TcpListener::bind("127.0.0.1:0").unwrap();
+        let replacement = TcpListener::bind("127.0.0.1:0").unwrap();
+        original.set_nonblocking(true).unwrap();
+        replacement.set_nonblocking(true).unwrap();
+
+        let scratch = tempfile::tempdir().unwrap();
+        let mut store = Store::open(scratch.path().join("connections.json")).unwrap();
+        let id = store
+            .save_protocol(
+                None,
+                Profile::Telnet(Box::new(TelnetProfile {
+                    id: 0,
+                    name: "Console".into(),
+                    host: "127.0.0.1".into(),
+                    port: original.local_addr().unwrap().port(),
+                    emulation: "xterm-256color".into(),
+                    startup: Default::default(),
+                })),
+                Vec::new(),
+                None,
+                None,
+            )
+            .unwrap();
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let request = populate_connection_palette(&mut workspace, owner, &store);
+        let key = Key::Telnet(id);
+        let picker = workspace.palette.open.as_ref().unwrap();
+        assert_eq!(picker.results.as_slice(), std::slice::from_ref(&key));
+        assert_eq!(
+            picker.snapshot.entry(&key).unwrap().title,
+            "Telnet (plaintext) Console"
+        );
+
+        let choose = |request| Message {
+            request,
+            event: Event::Choose(Some(key.clone()), false),
+        };
+        workspace.clipboard.policy.telnet_allowed = false;
+        let _ = workspace.update_palette(owner, choose(request));
+        assert!(
+            workspace
+                .palette
+                .open
+                .as_ref()
+                .unwrap()
+                .reason
+                .as_deref()
+                .is_some_and(|reason| reason.contains("blocks Telnet"))
+        );
+        assert!(workspace.windows[&owner].tab().is_none());
+
+        workspace.clipboard.policy.telnet_allowed = true;
+        let profile = store.telnet(id).unwrap().clone();
+        store
+            .save_protocol(
+                Some(&Profile::Telnet(Box::new(profile.clone()))),
+                Profile::Telnet(Box::new(TelnetProfile {
+                    port: replacement.local_addr().unwrap().port(),
+                    ..profile
+                })),
+                Vec::new(),
+                None,
+                None,
+            )
+            .unwrap();
+        let _ = workspace.update_palette(owner, choose(request));
+        assert!(workspace.windows[&owner].tab().is_none());
+        for listener in [&original, &replacement] {
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
+
+        let request = populate_connection_palette(&mut workspace, owner, &store);
+        let _ = workspace.update_palette(owner, choose(request));
+        let session = workspace.windows[&owner]
+            .tab()
+            .unwrap()
+            .focused_session()
+            .unwrap();
+        let pane = &workspace.sessions[&session];
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pane.session.frame().status != crate::session::Status::Running {
+            assert!(
+                Instant::now() < deadline,
+                "palette Telnet session did not start"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (_peer, _) = replacement.accept().unwrap();
+        assert_eq!(pane.telnet.as_ref().unwrap().profile.id, id);
+    }
+
     fn populate_connection_palette(
         workspace: &mut Workspace,
         owner: window::Id,
@@ -1260,6 +1435,7 @@ mod tests {
                 event: Event::Loaded(Libraries {
                     connections,
                     teamwork,
+                    telnet: TelnetSnapshot::from_store(store),
                     ..Libraries::default()
                 }),
             },

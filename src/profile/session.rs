@@ -126,6 +126,8 @@ pub(crate) struct ClosedEntry {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClosedTab {
     pub(crate) saved_id: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) telnet: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) custom_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -394,11 +396,13 @@ mod tests {
                     tabs: vec![
                         ClosedTab {
                             saved_id: 4,
+                            telnet: false,
                             custom_title: Some("Remote work".into()),
                             group: Some("Production".into()),
                         },
                         ClosedTab {
                             saved_id: 5,
+                            telnet: false,
                             custom_title: None,
                             group: None,
                         },
@@ -408,6 +412,7 @@ mod tests {
                     window: false,
                     tabs: vec![ClosedTab {
                         saved_id: 4,
+                        telnet: false,
                         custom_title: None,
                         group: None,
                     }],

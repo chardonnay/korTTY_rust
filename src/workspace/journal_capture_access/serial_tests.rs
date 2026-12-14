@@ -127,7 +127,8 @@ fn serial_journal_keeps_masked_output_across_a_same_device_reconnect() {
                 (CaptureKind::Note, "isolation: none"),
                 (CaptureKind::Output, "SERIAL MASKED AFTER"),
             ],
-            "{profile:?}, required={required}",
+            "{profile:?}, required={required}, capture status: {:?}",
+            capture.status(),
         );
         workspace.stop_session(other);
         let _ = workspace.reconcile_journal_sources();

@@ -60,7 +60,7 @@ mod tests {
     use iced_runtime::{UserInterface, user_interface::Cache};
 
     #[test]
-    fn quick_connect_only_lays_out_serial_input_for_the_serial_protocol() {
+    fn quick_connect_keeps_serial_input_and_validation_scoped_to_its_protocol() {
         use iced::advanced::widget::{Id, Operation, operation::TextInput};
 
         struct FindInput<'a> {
@@ -89,7 +89,7 @@ mod tests {
             Protocol::Serial,
             Protocol::Local,
             Protocol::Telnet,
-            Protocol::Ssh,
+            Protocol::Serial,
         ] {
             let _ = workspace.update_quick_connect(id, Message::Protocol(protocol));
             let serial = &workspace.quick_connect.as_ref().unwrap().serial;
@@ -106,6 +106,37 @@ mod tests {
             ui.operate(&renderer, &mut probe);
             assert_eq!(probe.found, protocol == Protocol::Serial, "{protocol:?}");
         }
+
+        let device = if cfg!(windows) {
+            "COM7"
+        } else {
+            "/dev/test-serial"
+        };
+        for message in [
+            Message::Serial(crate::serial_dialog::Message::Device(device.into())),
+            Message::Serial(crate::serial_dialog::Message::Baud("0".into())),
+            Message::Protocol(Protocol::Local),
+        ] {
+            let _ = workspace.update_quick_connect(id, message);
+        }
+        assert!(workspace.quick_connect.as_ref().unwrap().can_connect());
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Serial));
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        let dialog = workspace.quick_connect.as_ref().unwrap();
+        assert!(!dialog.can_connect());
+        let _ = workspace.update_quick_connect(
+            id,
+            Message::Serial(crate::serial_dialog::Message::Baud("19200".into())),
+        );
+        let (settings, _) = workspace
+            .quick_connect
+            .as_ref()
+            .unwrap()
+            .serial
+            .validated()
+            .unwrap();
+        assert_eq!(settings.device, std::path::Path::new(device));
+        assert_eq!(settings.settings.baud_rate, 19200);
     }
 
     #[test]

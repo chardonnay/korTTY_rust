@@ -204,6 +204,7 @@ fn init(kind: IbmKind, status: Status) -> (Actor, Arc<Shared>, Receiver<()>) {
         inline_updates: Mutex::default(),
         paste_cancellation: Mutex::default(),
         frame: Mutex::new(Arc::new(frame)),
+        running_since: Default::default(),
         logfile_warning: crate::terminal_logging::Warning::new(send.clone()),
         redraw: send,
         bell_events: Default::default(),

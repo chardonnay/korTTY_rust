@@ -46,7 +46,7 @@ pub(super) fn redact_metadata(
         if raw.len() > MAX_METADATA_BYTES {
             return None;
         }
-        let mut text = redact.journal_text(&raw, deadline)?;
+        let mut text = redact.journal_output_text(&raw, deadline)?;
         if text.len() > MAX_METADATA_BYTES {
             return None;
         }
@@ -360,6 +360,7 @@ struct Output {
     stopped: Option<Arc<AtomicBool>>,
     line: Zeroizing<String>,
     deadline: Instant,
+    renewed_deadline: bool,
     carriage_return: bool,
     skip_until_boundary: bool,
     last_blank: bool,
@@ -373,21 +374,38 @@ pub(crate) fn journal_output_observer(
     skip_until_boundary: bool,
     stopped: Option<Arc<AtomicBool>>,
 ) -> Box<dyn JournalObserver> {
-    Box::new(Output {
+    Box::new(Output::new(
         sink,
         redact,
         prefix,
-        stopped,
-        line: Zeroizing::default(),
-        deadline: Instant::now(),
-        carriage_return: false,
         skip_until_boundary,
-        last_blank: false,
-        failed: false,
-    })
+        stopped,
+    ))
 }
 
 impl Output {
+    fn new(
+        sink: Sink,
+        redact: Arc<Redactor>,
+        prefix: &'static str,
+        skip_until_boundary: bool,
+        stopped: Option<Arc<AtomicBool>>,
+    ) -> Self {
+        Self {
+            sink,
+            redact,
+            prefix,
+            stopped,
+            line: Zeroizing::default(),
+            deadline: Instant::now(),
+            renewed_deadline: false,
+            carriage_return: false,
+            skip_until_boundary,
+            last_blank: false,
+            failed: false,
+        }
+    }
+
     fn stopped(&self) -> bool {
         self.stopped
             .as_ref()
@@ -415,7 +433,7 @@ impl Output {
         }
     }
 
-    fn emit(&mut self, partial: bool) {
+    fn emit(&mut self, partial: bool, renewal_budget: Duration) {
         if self.stopped() {
             self.reset();
             return;
@@ -425,7 +443,18 @@ impl Output {
             self.reset();
             return;
         }
-        let Some(mut text) = self.redact.journal_output_text(line, self.deadline) else {
+        let text = self.redact.journal_output_text(line, self.deadline);
+        let text = text.or_else(|| {
+            if self.renewed_deadline || Instant::now() < self.deadline {
+                return None;
+            }
+            // Scheduling can consume a chunk's wall-clock budget. Allow one
+            // fresh attempt before truncating, with the same masking rules.
+            self.renewed_deadline = true;
+            self.deadline = Instant::now() + renewal_budget;
+            self.redact.journal_output_text(line, self.deadline)
+        });
+        let Some(mut text) = text else {
             self.truncate();
             return;
         };
@@ -451,6 +480,7 @@ impl JournalObserver for Output {
             return;
         }
         self.deadline = Instant::now() + OUTPUT_BUDGET;
+        self.renewed_deadline = false;
     }
 
     fn observe(&mut self, event: JournalEvent) {
@@ -466,7 +496,7 @@ impl JournalObserver for Output {
         match event {
             JournalEvent::Print(character) => self.print(character),
             JournalEvent::Tab => self.print('\t'),
-            JournalEvent::LineFeed => self.emit(false),
+            JournalEvent::LineFeed => self.emit(false, OUTPUT_BUDGET),
             JournalEvent::CarriageReturn => self.carriage_return = true,
             JournalEvent::Backspace => {
                 self.line.pop();
@@ -478,7 +508,7 @@ impl JournalObserver for Output {
     fn finish(&mut self) {
         if !self.failed && !self.line.is_empty() {
             self.begin_chunk();
-            self.emit(true);
+            self.emit(true, OUTPUT_BUDGET);
         }
     }
 }

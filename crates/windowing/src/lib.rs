@@ -234,9 +234,10 @@ pub fn show_appkit_owned_dialog(
     dialog: WindowHandle<'_>,
     owner: Option<NativeWindow>,
     above_owner: bool,
+    center_on_owner: bool,
 ) {
     let owner = owner.map(|NativeWindow(WindowId::Mac(number))| number);
-    kortty_macos::show_owned_dialog(dialog, owner, above_owner);
+    kortty_macos::show_owned_dialog(dialog, owner, above_owner, center_on_owner);
 }
 
 /// Releases the AppKit owner relationship on the main thread before closing.

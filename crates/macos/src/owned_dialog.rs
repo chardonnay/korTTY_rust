@@ -1,10 +1,15 @@
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowOrderingMode};
-use objc2_foundation::MainThreadMarker;
+use objc2_foundation::{MainThreadMarker, NSPoint};
 use raw_window_handle::{RawWindowHandle, WindowHandle};
 
 /// Shows the dialog in its current owner order, keeping below-owner opens out of focus.
-pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>, above_owner: bool) {
+pub fn show_owned_dialog(
+    handle: WindowHandle<'_>,
+    owner: Option<isize>,
+    above_owner: bool,
+    center_on_owner: bool,
+) {
     let Some(main) = MainThreadMarker::new() else {
         return;
     };
@@ -15,6 +20,9 @@ pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>, above_o
         let app = NSApplication::sharedApplication(main);
         // SAFETY: AppKit resolves the number to a retained window in this application.
         if let Some(owner) = unsafe { app.windowWithWindowNumber(number) } {
+            if center_on_owner {
+                center_over_owner(&dialog, &owner);
+            }
             attach(&dialog, &owner);
         }
     }
@@ -22,6 +30,38 @@ pub fn show_owned_dialog(handle: WindowHandle<'_>, owner: Option<isize>, above_o
     if !above_owner && let Some(parent) = order(&dialog, false) {
         parent.makeKeyAndOrderFront(None);
     }
+}
+
+fn center_over_owner(dialog: &NSWindow, owner: &NSWindow) {
+    let Some(screen) = owner.screen() else {
+        return;
+    };
+    let area = screen.visibleFrame();
+    let parent = owner.frame();
+    let mut child = dialog.frame();
+    child.size.width = child.size.width.min(area.size.width);
+    child.size.height = child.size.height.min(area.size.height);
+    let centered = |origin: f64, available: f64, owner_origin: f64, owner_size: f64, size: f64| {
+        let last = (origin + available - size).max(origin);
+        (owner_origin + (owner_size - size) / 2.0).clamp(origin, last)
+    };
+    child.origin = NSPoint::new(
+        centered(
+            area.origin.x,
+            area.size.width,
+            parent.origin.x,
+            parent.size.width,
+            child.size.width,
+        ),
+        centered(
+            area.origin.y,
+            area.size.height,
+            parent.origin.y,
+            parent.size.height,
+            child.size.height,
+        ),
+    );
+    dialog.setFrame_display(child, false);
 }
 
 /// Releases the native relationship before the dialog or its owner closes.

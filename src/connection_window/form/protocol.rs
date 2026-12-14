@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use kortty_ssh::ConnectOptions;
+
 use crate::connection_store::protocol::{EditorSettings, Kind, Profile};
 use crate::connection_store::{
     AiAssignments, LocalProfile, SerialProfile, Store, TelnetProfile, TerminalAppearance, telnet,
@@ -16,6 +18,7 @@ pub(super) struct State {
     pub(super) local: super::super::local::Draft,
     pub(super) serial: SerialDialog,
     pub(super) telnet: telnet::Draft,
+    pub(super) telnet_startup: StartupFields,
     visited: BTreeSet<Kind>,
     pub(super) dirty: BTreeSet<Kind>,
     originals: Vec<Profile>,
@@ -33,6 +36,9 @@ impl State {
                 TerminalProfile::Xterm,
             ),
             telnet: telnet::Draft::new(),
+            telnet_startup: StartupFields::new(
+                ConnectOptions::new(15, 4).expect("valid connection defaults"),
+            ),
             visited: BTreeSet::from([Kind::Ssh]),
             dirty: BTreeSet::new(),
             originals: vec![],
@@ -187,6 +193,7 @@ impl Draft {
                 }
                 Profile::Telnet(value) => {
                     draft.protocols.telnet = telnet::Draft::from_profile(value);
+                    draft.protocols.telnet_startup = StartupFields::new(value.startup);
                 }
                 _ => {}
             }
@@ -445,10 +452,17 @@ impl Draft {
     }
 
     fn telnet_profile(&self) -> Result<TelnetProfile, String> {
-        self.protocols
+        let mut profile = self
+            .protocols
             .telnet
             .profile(self.id, &self.name, self.profile)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        profile.startup = self
+            .protocols
+            .telnet_startup
+            .options()
+            .map_err(|error| error.to_string())?;
+        Ok(profile)
     }
 
     fn local_profile(&self, settings: &EditorSettings) -> Result<LocalProfile, String> {

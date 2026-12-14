@@ -327,3 +327,107 @@ fn native_file_action_with_no_open_window_reopens_the_entry_in_a_new_window() {
     );
     assert!(!workspace.has_recently_closed_entries());
 }
+
+#[test]
+fn recently_closed_telnet_reopens_a_saved_tab_after_history_reload() {
+    use crate::connection_store::{
+        TelnetProfile,
+        protocol::{EditorSettings, Profile},
+    };
+    use kortty_terminal::TextEncoding;
+    use std::{io::Write, net::TcpListener};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("connections.json");
+    let mut store = Store::open(path.clone()).unwrap();
+    let profile = TelnetProfile {
+        id: 0,
+        name: "Operations link".into(),
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        emulation: "xterm-256color".into(),
+        startup: Default::default(),
+    };
+    let mut settings = EditorSettings::default();
+    settings.terminal.encoding = Some(TextEncoding::Latin9);
+    let id = store
+        .save_protocol(
+            None,
+            Profile::Telnet(Box::new(profile.clone())),
+            Vec::new(),
+            None,
+            Some(settings),
+        )
+        .unwrap();
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_saved_telnet(owner, &path, store.telnet(id).unwrap(), false);
+    let tab = workspace.active_tab_mut(owner).unwrap();
+    tab.custom_title = Some("Console".into());
+    tab.group = Some("Operations".into());
+    let saved_tab = tab.id;
+    let original = tab.focused_session().unwrap();
+    wait_running(&workspace, original);
+    let (saved_peer, _) = listener.accept().unwrap();
+    let _ = workspace.update(Desktop::CloseTab(owner, saved_tab));
+    drop(saved_peer);
+
+    for incognito in [false, true] {
+        let _ = workspace.open_telnet(
+            owner,
+            profile.clone(),
+            crate::workspace::telnet::Options {
+                incognito,
+                ..Default::default()
+            },
+        );
+        let tab = workspace.windows[&owner].tab().unwrap();
+        let tab_id = tab.id;
+        wait_running(&workspace, tab.focused_session().unwrap());
+        let (peer, _) = listener.accept().unwrap();
+        let _ = workspace.update(Desktop::CloseTab(owner, tab_id));
+        drop(peer);
+    }
+    assert_eq!(workspace.recently_closed_menu_rows().len(), 2);
+
+    let snapshot = workspace.closed_tabs_snapshot();
+    assert_eq!(snapshot.entries.len(), 1);
+    assert_eq!(snapshot.entries[0].tabs.len(), 1);
+    assert!(snapshot.entries[0].tabs[0].telnet);
+    let encoded = serde_json::to_vec(&snapshot).unwrap();
+    let legacy: ClosedTab = serde_json::from_str(r#"{"saved_id":21}"#).unwrap();
+    assert!(!legacy.telnet);
+
+    let mut restored = Workspace::default();
+    let (owner, _) = restored.open_window(false);
+    restored.load_closed_tabs_from_store(serde_json::from_slice(&encoded).unwrap(), &store);
+    let rows = restored.recently_closed_menu_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, "Console");
+    let _ = restored.reopen_closed_tab(Some(owner), Some(rows[0].0));
+    run_immediate_members(&mut restored);
+    let tab = restored.windows[&owner].tab().unwrap();
+    assert_eq!(tab.custom_title.as_deref(), Some("Console"));
+    assert_eq!(tab.group.as_deref(), Some("Operations"));
+    let session = tab.focused_session().unwrap();
+    wait_running(&restored, session);
+    let (mut peer, _) = listener.accept().unwrap();
+    peer.write_all(b"Console: \xa4").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !restored.sessions[&session]
+        .session
+        .frame()
+        .screen
+        .cells
+        .iter()
+        .any(|cell| cell.text == "€")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "reopened Telnet did not decode its original encoding"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(restored.recently_closed_menu_rows().is_empty());
+}

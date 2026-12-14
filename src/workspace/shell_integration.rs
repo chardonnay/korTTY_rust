@@ -407,6 +407,148 @@ mod tests {
     use super::*;
 
     #[test]
+    fn prompt_keys_navigate_only_with_marks_on_the_normal_screen() {
+        use iced::keyboard::{Key, Location, Modifiers, key::Named};
+        use std::io::{ErrorKind, Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let profile = crate::connection_store::TelnetProfile {
+            id: 1,
+            name: "Prompt shortcut fixture".into(),
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            emulation: TerminalProfile::Xterm.term_name().into(),
+            startup: Default::default(),
+        };
+        let grid = crate::session::GridSize {
+            rows: 4,
+            ..Default::default()
+        };
+        let terminal = crate::session::Session::start_telnet(
+            &profile,
+            profile.startup,
+            grid,
+            TerminalProfile::Xterm,
+            Default::default(),
+            None,
+            Default::default(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut peer = loop {
+            match listener.accept() {
+                Ok((peer, _)) => break peer,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "terminal fixture did not connect"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("could not accept the terminal fixture: {error}"),
+            }
+        };
+        peer.set_read_timeout(Some(Duration::from_millis(450)))
+            .unwrap();
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let session = workspace.store_session(terminal, grid, 14);
+        workspace.add_tab(owner, session);
+        let wait_for = |workspace: &mut Workspace, matches: &dyn Fn(&Frame) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !matches(&workspace.sessions[&session].session.frame()) {
+                assert!(
+                    Instant::now() < deadline,
+                    "terminal fixture frame timed out"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = workspace.update(Desktop::SessionUpdate(session));
+        };
+        wait_for(&mut workspace, &|frame| {
+            frame.status == crate::session::Status::Running
+        });
+
+        let modifiers = Modifiers::COMMAND | Modifiers::SHIFT;
+        let press = |workspace: &mut Workspace, arrow| {
+            let _ = workspace.key(
+                owner,
+                Key::Named(arrow),
+                Location::Standard,
+                modifiers,
+                None,
+            );
+        };
+        let expect_normal_key = |workspace: &mut Workspace, peer: &mut std::net::TcpStream| {
+            let expected = crate::input::encode_stream_key(
+                &workspace.sessions[&session].frame.screen,
+                &Key::Named(Named::ArrowUp),
+                Location::Standard,
+                modifiers,
+                None,
+                false,
+            );
+            press(workspace, Named::ArrowUp);
+            if let Some(expected) = expected {
+                let mut received = vec![0; expected.len()];
+                peer.read_exact(&mut received).unwrap();
+                assert_eq!(received, expected);
+            } else {
+                let error = peer.read(&mut [0]).unwrap_err();
+                assert!(matches!(
+                    error.kind(),
+                    ErrorKind::TimedOut | ErrorKind::WouldBlock
+                ));
+            }
+        };
+        expect_normal_key(&mut workspace, &mut peer);
+
+        peer.write_all(b"\x1b]133;A\x07prompt-one\r\n\r\n\r\n\r\n\r\n\x1b]133;A\x07prompt-two\r\n\r\n\r\n\r\n\r\nlive")
+            .unwrap();
+        wait_for(&mut workspace, &|frame| {
+            frame.has_prompt_marks
+                && frame.screen.row(3).is_some_and(|cells| {
+                    cells
+                        .iter()
+                        .map(|cell| cell.text.as_str())
+                        .collect::<String>()
+                        .contains("live")
+                })
+        });
+        for expected in ["prompt-two", "prompt-one"] {
+            press(&mut workspace, Named::ArrowUp);
+            wait_for(&mut workspace, &|frame| {
+                frame.scroll_offset > 0
+                    && frame.screen.row(0).is_some_and(|cells| {
+                        cells
+                            .iter()
+                            .map(|cell| cell.text.as_str())
+                            .collect::<String>()
+                            .trim_end()
+                            == expected
+                    })
+            });
+        }
+        press(&mut workspace, Named::ArrowDown);
+        press(&mut workspace, Named::ArrowDown);
+        wait_for(&mut workspace, &|frame| frame.scroll_offset == 0);
+
+        peer.write_all(b"\x1b[?1049h").unwrap();
+        wait_for(&mut workspace, &|frame| frame.screen.alternate_screen);
+        expect_normal_key(&mut workspace, &mut peer);
+        peer.write_all(b"\x1b[?1049l").unwrap();
+        wait_for(&mut workspace, &|frame| !frame.screen.alternate_screen);
+
+        workspace.window_settings.prompt_navigation_enabled = false;
+        expect_normal_key(&mut workspace, &mut peer);
+        let _ = workspace.sessions[&session].session.stop().recv_blocking();
+    }
+
+    #[test]
     fn setup_is_modeless_remembers_shell_and_copies_only_through_policy() {
         let mut workspace = Workspace::default();
         workspace.clipboard.policy.internal = true;

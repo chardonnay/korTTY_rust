@@ -104,7 +104,11 @@ impl Offer {
     }
 
     pub(in crate::sftp_window) fn label(&self) -> String {
-        let direction = if self.is_upload() { "upload" } else { "download" };
+        let direction = if self.is_upload() {
+            "upload"
+        } else {
+            "download"
+        };
         let size = match self.offset {
             Some(offset) => format!("{offset}/{} bytes", self.total),
             None => "Remote byte count checked on resume".into(),

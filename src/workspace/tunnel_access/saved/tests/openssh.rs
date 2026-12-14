@@ -74,7 +74,30 @@ fn saves_replace_live_listeners_after_review_and_preserve_manual_forwards() {
     let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Start(window)));
     let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Close(window)));
     assert_eq!(forwarding_of(&workspace, session).active_count(), 2);
+    let status = forwarding_of(&workspace, session).pane_status().unwrap();
+    assert_eq!(status.summary, "Tunnels 2/2 active");
+    assert!(status.details.contains(&format!("{bind} → ")));
+    assert!(status.details.contains(&format!("{manual} → SOCKS")));
+    assert_eq!(status.details.matches("Listening").count(), 2);
     assert!(TcpStream::connect(manual).is_ok());
+
+    let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Show(window, session)));
+    let occupied = first_target.local_addr().unwrap().port();
+    for field in [
+        Field::Mode(Mode::Dynamic),
+        Field::BindPort(occupied.to_string()),
+    ] {
+        let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Edit(window, field)));
+    }
+    let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Start(window)));
+    let status = forwarding_of(&workspace, session).pane_status().unwrap();
+    assert_eq!(status.summary, "Tunnels 2/2 active · Tunnel setup warning");
+    assert!(status.details.contains("Could not start the SSH tunnel"));
+    let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Edit(
+        window,
+        Field::BindPort(String::new()),
+    )));
+    let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Close(window)));
 
     let first = forwarding_of(&workspace, session)
         .active
@@ -107,6 +130,8 @@ fn saves_replace_live_listeners_after_review_and_preserve_manual_forwards() {
         .unwrap()
         .clone();
     assert_eq!(forwarding_of(&workspace, session).active_count(), 1);
+    let status = forwarding_of(&workspace, session).pane_status().unwrap();
+    assert!(status.summary.contains("Saved tunnels await approval"));
     let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Review(
         window,
         review.clone(),
@@ -475,7 +500,8 @@ impl<'a> OpenSsh<'a> {
         fs::write(
             &config,
             format!(
-                "HostKey \"{}\"\nAuthorizedKeysFile \"{}\"\nAllowUsers {username}\n\
+                "HostKey \"{}\"\nAuthorizedKeysFile none\nAuthorizedKeysCommand /bin/cat \"{}\"\n\
+         AuthorizedKeysCommandUser {username}\nAllowUsers {username}\n\
          PasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n\
          UsePAM no\nStrictModes yes\nPermitTTY yes\nAllowTcpForwarding yes\n",
                 directory.join("host").display(),
@@ -510,7 +536,16 @@ impl<'a> OpenSsh<'a> {
 
     fn connect(&self) -> (Connected, thread::JoinHandle<Output>) {
         let (connected, sshd) = self.connect_with_trust(self.trust.clone());
-        (connected.unwrap(), sshd)
+        match connected {
+            Ok(connected) => (connected, sshd),
+            Err(error) => {
+                let output = sshd.join().unwrap();
+                panic!(
+                    "Private OpenSSH connection failed: {error}\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
     }
 
     fn connect_with_trust(

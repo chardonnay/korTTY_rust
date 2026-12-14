@@ -26,6 +26,48 @@ const JAVA_ENVIRONMENTS: &[u8] = br##"<environments>
 </environments>"##;
 
 #[test]
+fn java_global_preferences_review_reports_actual_omissions() {
+    use std::fs::File;
+    use std::io::Write;
+
+    use zip::write::SimpleFileOptions;
+    use zip::{AesMode, ZipWriter};
+
+    let source = Scratch::new();
+    let password = Secret::new("archive-password".into());
+    for (value, valid) in [("false", true), ("invalid", false)] {
+        let path = source.0.join(format!("global-settings-{value}.zip"));
+        let mut archive = ZipWriter::new(File::create(&path).unwrap());
+        archive
+            .start_file(
+                "global-settings.xml",
+                SimpleFileOptions::default()
+                    .with_aes_encryption_bytes(AesMode::Aes256, password.as_str().as_bytes()),
+            )
+            .unwrap();
+        write!(
+            archive,
+            "<globalSettings><tabGroupingEnabled>{value}</tabGroupingEnabled></globalSettings>"
+        )
+        .unwrap();
+        archive.finish().unwrap();
+
+        let preview = super::super::inspect_java_password(&path, &password).unwrap();
+        let (_, imported, omissions) = preview.java_review().unwrap();
+        if valid {
+            assert_eq!(imported, ["Global preferences for unset fields (1)"]);
+            assert!(omissions.is_empty(), "{omissions:?}");
+        } else {
+            assert!(imported.is_empty(), "{imported:?}");
+            assert_eq!(
+                omissions,
+                ["Invalid or unsupported Java global preferences omitted (1)"]
+            );
+        }
+    }
+}
+
+#[test]
 fn java_temporary_keys_restore_only_after_review_for_the_exact_account() {
     use crate::connection_store::{Auth, Store};
     use crate::profile_backup::java_temporary_key_fixture as fixture;

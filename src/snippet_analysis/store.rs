@@ -14,7 +14,7 @@ use super::model::{
     Purpose, Record, Subject, Verification, content_hash, now_millis, source_fits,
 };
 use crate::clipboard_policy::ClipboardPolicy;
-use crate::private_files::{Directory, FileStamp, require_single_link};
+use crate::private_files::{Directory, FileLock, FileStamp, require_single_link};
 use crate::session_journal::export_output::valid_component;
 use crate::snippets::{Library, SavedApply, Snippet, SnippetId};
 
@@ -750,7 +750,7 @@ impl Store {
         &self,
         subject: Subject,
         still_current: impl Fn() -> bool,
-        lock: fn(&Directory) -> io::Result<File>,
+        lock: fn(&Directory) -> io::Result<FileLock>,
         change: impl FnOnce(&mut History, usize) -> io::Result<bool>,
     ) -> io::Result<History> {
         let name = file_name(subject)?;
@@ -922,13 +922,13 @@ fn retention_removals(records: &[Record], next: Option<&Record>, limit: u8) -> H
         .collect()
 }
 
-fn lock_history(directory: &Directory) -> io::Result<File> {
+fn lock_history(directory: &Directory) -> io::Result<FileLock> {
     let lock = open_history_lock(directory)?;
     lock.lock()?;
-    Ok(lock)
+    Ok(FileLock::new(lock))
 }
 
-fn try_lock_history(directory: &Directory) -> io::Result<File> {
+fn try_lock_history(directory: &Directory) -> io::Result<FileLock> {
     let lock = open_history_lock(directory)?;
     lock.try_lock().map_err(|error| match error {
         std::fs::TryLockError::WouldBlock => {
@@ -936,7 +936,7 @@ fn try_lock_history(directory: &Directory) -> io::Result<File> {
         }
         std::fs::TryLockError::Error(error) => error,
     })?;
-    Ok(lock)
+    Ok(FileLock::new(lock))
 }
 
 fn open_history_lock(directory: &Directory) -> io::Result<File> {

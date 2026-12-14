@@ -8,8 +8,8 @@ use iced::{Alignment, Length, Task, window};
 use crate::scheduler_window::MenuStatus;
 
 use super::{
-    Action, Category, Choice, ChromeColors, Message, OpenMenu, Workspace, WorkspaceMessage,
-    button_style, divider, wrap,
+    Action, Category, Choice, ChromeColors, MENU_ROW_PADDING, Message, OpenMenu, Workspace,
+    WorkspaceMessage, button_style, divider, menu_row, wrap,
 };
 
 const NEXT_JOBS: usize = 5;
@@ -180,14 +180,15 @@ impl Workspace {
         };
         let row = |title: String, choice: Choice, message: Option<Message>| {
             let selected = message.is_some() && menu.selected == Some(choice);
-            button(
+            let item = button(
                 row![space::horizontal().width(15), text(title).size(13)]
                     .align_y(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding([5, 6])
+            .padding(MENU_ROW_PADDING)
             .style(move |_, status| button_style(status, colors.menu_hover, selected, colors))
-            .on_press_maybe(message.map(wrap))
+            .on_press_maybe(message.map(wrap));
+            menu_row(item, selected)
         };
         jobs.rows(menu.jobs_context)
             .into_iter()

@@ -98,6 +98,10 @@ impl Workspace {
         if pane.frame.serial.is_some()
             && (!self.clipboard.policy.serial_allowed || self.isolation_required())
             || pane.frame.ibm.is_some() && self.isolation_required()
+            || pane.telnet.as_ref().is_some_and(|connection| {
+                self.telnet_block_reason(&connection.profile.host, connection.profile.port)
+                    .is_some()
+            })
         {
             return None;
         }
@@ -121,7 +125,8 @@ impl Workspace {
                         && (pane.ssh.is_some()
                             || pane.local_security.is_some()
                             || pane.frame.serial.is_some()
-                            || pane.frame.ibm.is_some())
+                            || pane.frame.ibm.is_some()
+                            || pane.telnet.is_some())
                 })
     }
 
@@ -156,7 +161,7 @@ impl Workspace {
         let Some(target) = self.tab_reconnect_target(owner, tab) else {
             return Task::none();
         };
-        let Some((_, pane)) = self.reconnect_target(owner, target) else {
+        let Some((tab, pane)) = self.reconnect_target(owner, target) else {
             return Task::none();
         };
         if pane.ssh.is_some() {
@@ -167,6 +172,15 @@ impl Workspace {
         }
         if pane.frame.ibm.is_some() {
             return self.show_ibm_reconnect(owner, target);
+        }
+        if let Some(connection) = &pane.telnet {
+            return self.start_telnet_reconnect(
+                owner,
+                target,
+                connection.clone(),
+                tab.incognito,
+                pane.grid,
+            );
         }
         let profile = pane.frame.screen.profile;
         let font = pane.font_size_override();
@@ -381,6 +395,13 @@ impl Workspace {
             self.notice(owner, SFTP_BUSY.into());
             return Task::none();
         }
+        if let Some(connection) = &old.telnet
+            && let Err(reason) = self.telnet_reconnect_preferences(connection, tab.incognito)
+        {
+            self.stop_session(candidate);
+            self.notice(owner, reason);
+            return Task::none();
+        }
         let minimum = self.clipboard.policy.minimum_isolation;
         let pane = target.pane(tab).expect("validated reconnect pane");
         let primary = tab.primary == pane;
@@ -431,7 +452,8 @@ impl Workspace {
         next.quick_appearance = quick_appearance;
         next.project_initial_size = project_initial_size;
         next.project_terminal_appearance = project_terminal_appearance;
-        let styled = next.project_terminal_appearance.is_some();
+        let styled = next.project_terminal_appearance.is_some()
+            || (next.telnet.is_some() && next.quick_appearance.is_some());
         if next.frame.ibm.is_none() {
             next.grid = grid;
             next.session.resize(grid);

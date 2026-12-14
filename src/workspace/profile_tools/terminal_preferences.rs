@@ -104,29 +104,31 @@ impl RuntimePreferences {
 }
 
 struct Preferences {
+    name: String,
     login: LoginTarget,
     jump: Option<LoginTarget>,
     color: Option<(TabColor, Option<String>)>,
     paste_warning: Option<PasteWarningMode>,
-    terminal: TerminalOverrides,
+    terminal: Option<TerminalOverrides>,
 }
 
 impl Preferences {
-    fn from_saved(store: &Store, connection: &Connection) -> Option<Self> {
+    fn from_saved(store: &Store, connection: &Connection) -> Self {
         let color = store
             .effective_tab_color(connection)
             .map(|(color, group)| (color, group.map(str::to_owned)));
-        if color.is_none() && connection.paste_warning.is_none() && connection.terminal.is_default()
-        {
-            return None;
-        }
-        Some(Self {
+        let terminal = (color.is_some()
+            || connection.paste_warning.is_some()
+            || !connection.terminal.is_default())
+        .then(|| connection.terminal.clone());
+        Self {
+            name: connection.name.clone(),
             login: connection.login.endpoint.clone(),
             jump: connection.jump.as_ref().map(|hop| hop.endpoint.clone()),
             color,
             paste_warning: connection.paste_warning,
-            terminal: connection.terminal.clone(),
-        })
+            terminal,
+        }
     }
 }
 
@@ -144,9 +146,7 @@ impl SavedTerminalPreferences {
         self.ssh = store
             .connections()
             .iter()
-            .filter_map(|connection| {
-                Some((connection.id, Preferences::from_saved(store, connection)?))
-            })
+            .map(|connection| (connection.id, Preferences::from_saved(store, connection)))
             .collect();
         self.local = store
             .local_profiles()
@@ -179,7 +179,11 @@ impl SavedTerminalPreferences {
     }
 
     pub(super) fn remember(&mut self, id: u64, store: Option<&Store>) {
-        let preferences = store.and_then(|store| Preferences::from_saved(store, store.get(id)?));
+        let preferences = store.and_then(|store| {
+            store
+                .get(id)
+                .map(|connection| Preferences::from_saved(store, connection))
+        });
         if let Some(preferences) = preferences {
             self.ssh.insert(id, preferences);
         } else {
@@ -312,7 +316,12 @@ impl SavedTerminalPreferences {
     }
 
     pub(in crate::workspace) fn terminal(&self, target: &SshTarget) -> Option<&TerminalOverrides> {
-        Some(&self.get(target)?.terminal)
+        self.get(target)?.terminal.as_ref()
+    }
+
+    pub(in crate::workspace) fn ssh_name(&self, target: &SshTarget) -> Option<&str> {
+        let name = self.get(target)?.name.trim();
+        (!name.is_empty()).then_some(name)
     }
 
     pub(in crate::workspace) fn color(

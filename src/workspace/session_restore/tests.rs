@@ -623,10 +623,15 @@ fn local_file_tabs_survive_close(quit: bool) -> io::Result<()> {
             task = workspace.update(WorkspaceMessage::ExitPlacementChecked(vec![]));
         }
         assert!(workspace.exiting);
-        if !quit {
-            assert!(!workspace.windows.contains_key(&owner));
-            assert!(!workspace.project_files.contains_key(&editor.instance));
-        }
+        let closes_with_application = quit || cfg!(target_os = "windows");
+        assert_eq!(
+            workspace.windows.contains_key(&owner),
+            closes_with_application
+        );
+        assert_eq!(
+            workspace.project_files.contains_key(&editor.instance),
+            closes_with_application
+        );
         let mut actions = iced_runtime::task::into_stream(task).expect("quit task");
         let mut ready = false;
         while let Some(action) = block_on(actions.next()) {
@@ -795,6 +800,7 @@ fn writer_flushes_a_history_only_profile_and_clears_it_without_a_layout() -> io:
             window: true,
             tabs: vec![ClosedTab {
                 saved_id: 7,
+                telnet: false,
                 custom_title: Some("deploy".into()),
                 group: Some("Operations".into()),
             }],

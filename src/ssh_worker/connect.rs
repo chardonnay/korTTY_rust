@@ -26,30 +26,13 @@ pub fn connect_transport_with_options(
     options: ConnectOptions,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<TcpStream> {
-    let attempts = options.attempts().max(1);
-    for attempt in 1..=attempts {
-        check_cancelled(&cancelled)?;
-        let deadline = Instant::now() + options.timeout();
-        let result = resolve_until(&endpoint.wire_host(), endpoint.port(), deadline, &cancelled)
-            .and_then(|(address, additional)| {
-                connect_tcp_transport_until(address, &additional, deadline, &cancelled)
-            });
-        match result {
-            Err(error) if attempt < attempts && retryable(&error) => {
-                wait_before_retry(&cancelled)?;
-            }
-            result => {
-                check_cancelled(&cancelled)?;
-                let stream = result?;
-                if let Some(keepalive) = options.keepalive() {
-                    // A kernel that rejects the optional socket flag still uses the SSH heartbeat.
-                    let _ = kortty_pty::set_tcp_keepalive(&stream, keepalive.enabled());
-                }
-                return Ok(stream);
-            }
-        }
+    let stream =
+        connect_plain_tcp_with_options(&endpoint.wire_host(), endpoint.port(), options, cancelled)?;
+    if let Some(keepalive) = options.keepalive() {
+        // A kernel that rejects the optional socket flag still uses the SSH heartbeat.
+        let _ = kortty_pty::set_tcp_keepalive(&stream, keepalive.enabled());
     }
-    unreachable!("at least one connection attempt")
+    Ok(stream)
 }
 
 /// Connects a validated TCP endpoint without starting an SSH session.
@@ -58,10 +41,34 @@ pub fn connect_plain_tcp(
     port: u16,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<TcpStream> {
-    check_cancelled(&cancelled)?;
-    let deadline = Instant::now() + Duration::from_secs(8);
-    let (address, additional) = resolve_until(host, port, deadline, &cancelled)?;
-    connect_tcp_transport_until(address, &additional, deadline, &cancelled)
+    connect_plain_tcp_with_options(host, port, ConnectOptions::default(), cancelled)
+}
+
+pub fn connect_plain_tcp_with_options(
+    host: &str,
+    port: u16,
+    options: ConnectOptions,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<TcpStream> {
+    let attempts = options.attempts().max(1);
+    for attempt in 1..=attempts {
+        check_cancelled(&cancelled)?;
+        let deadline = Instant::now() + options.timeout();
+        let result =
+            resolve_until(host, port, deadline, &cancelled).and_then(|(address, additional)| {
+                connect_tcp_transport_until(address, &additional, deadline, &cancelled)
+            });
+        match result {
+            Err(error) if attempt < attempts && retryable(&error) => {
+                wait_before_retry(&cancelled)?;
+            }
+            result => {
+                check_cancelled(&cancelled)?;
+                return result;
+            }
+        }
+    }
+    unreachable!("at least one connection attempt")
 }
 
 fn retryable(error: &io::Error) -> bool {

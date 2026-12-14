@@ -32,11 +32,21 @@ Enable terminal recording after an app restart and choose whether new recordings
 
 ## Settings · Backup
 
-Set the automatic backup schedule, destination, retention and encryption options. Use **File → Create Backup…** for a manual backup and **File → Import Backup…** to review and restore one.
+Set the retention and encryption options before creating or scheduling a backup. Use **File → Create Backup…** for a manual backup and **File → Import Backup…** to review and restore one.
+
+### Automatic backup {#settings-automatic-backup}
+
+Choose a schedule and an existing destination folder. Automatic backups use the selected encryption. For ZIP with password, select a stored password credential and keep a copy of the password somewhere you can access without the archive. For OpenPGP, select a recipient. Save the settings to apply the schedule.
 
 ## Settings · Logging
 
-Choose a directory and retention period for the application log. Under **Session journal**, choose the storage folder and the capture log format for new journals.
+### Application log {#settings-application-log}
+
+Choose a directory and retention period for the application log. The log records application events for troubleshooting.
+
+### Terminal logging {#settings-terminal-logging}
+
+To record terminal output, open **Terminal Logging** in the saved connection's editor or use the terminal logging option in **Quick Connect**. Under **Session Journal**, choose the storage folder and the capture log format for new journals.
 
 Journal screenshot analysis uses a saved, enabled local model with image input allowed. **Automatically analyze screenshots with AI** applies to new screenshots. Each live recording can also opt out.
 

@@ -204,7 +204,10 @@ impl Application {
             State::Locked(gate) => {
                 let message = match message {
                     Message::Vault(id, VaultMessage::FocusUnlock) if id == gate.window => {
-                        return iced::widget::operation::focus(gate.prompt.input());
+                        return gate
+                            .prompt
+                            .focus_password()
+                            .map(move |message| Message::Vault(id, message));
                     }
                     Message::Vault(id, message) if id == gate.window => message,
                     Message::Window(id, window::Event::CloseRequested | window::Event::Closed)
@@ -234,7 +237,9 @@ impl Application {
                 let State::Locked(gate) = &self.0 else {
                     unreachable!("the password prompt remains active")
                 };
-                iced::widget::operation::focus(gate.prompt.input())
+                gate.prompt
+                    .focus_password()
+                    .map(move |message| Message::Vault(id, message))
             }
             StartupResult::Ready => {
                 let State::Locked(gate) = std::mem::replace(&mut self.0, State::Stopped) else {
@@ -353,7 +358,7 @@ fn startup_window(login: bool) -> (window::Id, Task<window::Id>) {
         size: if login {
             Size::new(1080.0, 560.0)
         } else {
-            Size::new(510.0, 285.0)
+            Size::new(780.0, 600.0)
         },
         min_size: Some(if login {
             Size::new(420.0, 320.0)

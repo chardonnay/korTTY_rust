@@ -96,6 +96,17 @@ impl SavedTunnels {
     pub(super) fn stop_rule(&mut self, index: usize) {
         self.stopped[index] = true;
     }
+
+    pub(super) fn pending_status(&self) -> Option<&'static str> {
+        if self.review.is_none() || self.attached {
+            return None;
+        }
+        Some(match self.phase {
+            Phase::Review | Phase::Approving => "Saved tunnels await approval",
+            Phase::Ready => "Saved tunnels are starting",
+            Phase::Evaluated => "Saved tunnels did not start",
+        })
+    }
 }
 
 impl Forwarding {

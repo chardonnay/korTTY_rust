@@ -1024,7 +1024,7 @@ mod tests {
     }
 
     #[test]
-    fn security_guides_open_their_exact_sections_and_ignore_an_inactive_page() {
+    fn settings_section_guides_open_exact_headings_and_ignore_an_inactive_page() {
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let _ = workspace.update_settings(SettingsMessage::OpenAt(owner, Section::Security));
@@ -1032,15 +1032,44 @@ mod tests {
         let _ = workspace.update_settings(SettingsMessage::Guide(dialog));
         let id = workspace.chrome.manual.window.as_ref().unwrap().id;
 
-        for (anchor, heading) in [
-            ("#settings-master-password", "Master password"),
-            ("#settings-temporary-ssh-keys", "Temporary SSH keys"),
-            ("#settings-session-isolation", "Session isolation"),
+        for (section, anchor, heading) in [
+            (
+                Section::Security,
+                "#settings-master-password",
+                "Master password",
+            ),
+            (
+                Section::Security,
+                "#settings-temporary-ssh-keys",
+                "Temporary SSH keys",
+            ),
+            (
+                Section::Security,
+                "#settings-session-isolation",
+                "Session isolation",
+            ),
+            (
+                Section::Backup,
+                "#settings-automatic-backup",
+                "Automatic backup",
+            ),
+            (
+                Section::Logging,
+                "#settings-application-log",
+                "Application log",
+            ),
+            (
+                Section::Logging,
+                "#settings-terminal-logging",
+                "Terminal logging",
+            ),
         ] {
-            let _ = workspace.update_settings(SettingsMessage::SecurityGuide(dialog, anchor));
+            let _ = workspace.update_settings(SettingsMessage::Section(dialog, section));
+            let _ =
+                workspace.update_settings(SettingsMessage::SectionGuide(dialog, section, anchor));
             let reader = workspace.chrome.manual.window.as_ref().unwrap();
             assert_eq!(reader.id, id);
-            assert_eq!(MANUAL[reader.selected].title, "Settings · Security");
+            assert_eq!(MANUAL[reader.selected].title, section.guide_chapter());
             assert_eq!(
                 reader.target.as_ref().unwrap().title(&MANUAL),
                 Some(heading)
@@ -1048,14 +1077,15 @@ mod tests {
         }
 
         let _ = workspace.update_settings(SettingsMessage::Section(dialog, Section::Window));
-        let _ = workspace.update_settings(SettingsMessage::SecurityGuide(
+        let _ = workspace.update_settings(SettingsMessage::SectionGuide(
             dialog,
+            Section::Security,
             "#settings-master-password",
         ));
         let reader = workspace.chrome.manual.window.as_ref().unwrap();
         assert_eq!(
             reader.target.as_ref().unwrap().title(&MANUAL),
-            Some("Session isolation")
+            Some("Terminal logging")
         );
     }
 

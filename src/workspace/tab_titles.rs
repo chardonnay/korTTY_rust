@@ -594,7 +594,7 @@ impl WindowSettings {
         Ok(())
     }
 
-    pub(super) fn interactive_ssh_options(
+    pub(super) fn interactive_dial_options(
         &self,
         options: kortty_ssh::ConnectOptions,
     ) -> kortty_ssh::ConnectOptions {
@@ -1255,10 +1255,16 @@ impl Workspace {
         else {
             return (DEFAULT_TERMINAL_TITLE.into(), None);
         };
+        let mut endpoint = None;
         let connection = if let Some(ssh) = &pane.ssh {
-            ssh.label()
+            if let Some(name) = self.saved_terminal_preferences.ssh_name(ssh) {
+                endpoint = Some(ssh.label());
+                name.to_owned()
+            } else {
+                ssh.label()
+            }
         } else if let Some(telnet) = &pane.telnet {
-            telnet.terminal_label()
+            telnet.profile.terminal_label()
         } else if let Some(serial) = &pane.saved_serial {
             serial.display_name()
         } else if let Some(local) = &pane.saved_local {
@@ -1288,9 +1294,9 @@ impl Workspace {
             && !shell_title.is_empty()
             && shell_title != DEFAULT_TERMINAL_TITLE
         {
-            (shell_title.clone(), Some(connection))
+            (shell_title.clone(), endpoint.or(Some(connection)))
         } else {
-            (connection, None)
+            (connection, endpoint)
         }
     }
 }
@@ -1327,6 +1333,68 @@ fn coding_agent_badge<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_title_uses_the_current_saved_ssh_name_for_the_matching_route() {
+        use crate::connection_store::Store;
+        use crate::session::{GridSize, Session};
+        use crate::ssh_dialog::{LoginMessage, Message as SshMessage, Password, SshDialog};
+        use crate::workspace::SshTarget;
+
+        let scratch = tempfile::tempdir().unwrap();
+        let mut store = Store::open(scratch.path().join("connections.json")).unwrap();
+        let mut dialog = SshDialog::new(TerminalProfile::Xterm);
+        dialog.update(SshMessage::Target(LoginMessage::Host(
+            "fixture.test".into(),
+        )));
+        dialog.update(SshMessage::Target(LoginMessage::Password(Password::new(
+            "fixture".into(),
+        ))));
+        let mut saved = dialog.saved_draft("Development server").unwrap();
+        saved.id = store.save(saved.clone()).unwrap();
+        let mut route = serde_json::to_value(&saved.login.endpoint).unwrap();
+        route["saved"] = saved.id.into();
+        let route: SshTarget = serde_json::from_value(route).unwrap();
+        let endpoint = route.label();
+
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let grid = GridSize::default();
+        let session = Session::ssh(None, grid, TerminalProfile::Xterm, true, None).unwrap();
+        let id = workspace.store_session(session, grid, 14);
+        workspace.sessions.get_mut(&id).unwrap().ssh = Some(route.clone());
+        workspace.add_tab(owner, id);
+        workspace.refresh_saved_terminal_preferences(&store);
+        let names =
+            |workspace: &Workspace| workspace.tab_names(workspace.windows[&owner].tab().unwrap());
+        assert_eq!(
+            names(&workspace),
+            ("Development server".into(), Some(endpoint.clone()))
+        );
+        assert!(
+            workspace
+                .saved_terminal_preferences
+                .terminal(&route)
+                .is_none()
+        );
+
+        saved.name = "Renamed server".into();
+        store.save(saved.clone()).unwrap();
+        workspace.refresh_saved_terminal_preferences(&store);
+        assert_eq!(
+            names(&workspace),
+            ("Renamed server".into(), Some(endpoint.clone()))
+        );
+
+        saved.login.endpoint.host = "other.test".into();
+        store.save(saved).unwrap();
+        workspace.refresh_saved_terminal_preferences(&store);
+        assert_eq!(names(&workspace), (endpoint, None));
+        workspace.stop_session(id);
+        for done in std::mem::take(&mut workspace.pending_shutdown) {
+            let _ = done.recv_blocking();
+        }
+    }
 
     #[test]
     fn sftp_preferences_default_off_and_round_trip_with_bounded_validation() {

@@ -443,6 +443,19 @@ fn connection_entries(store: &Connections, cutoff: u64) -> Vec<Entry> {
             )
         },
     ));
+    recent.extend(store.recent_telnet_since(cutoff).enumerate().map(
+        |(index, (profile, used_at))| {
+            (
+                used_at,
+                store.connections().len()
+                    + store.serial_profiles().len()
+                    + store.local_profiles().len()
+                    + index,
+                profile.id,
+                menu_label(&profile.terminal_label()),
+            )
+        },
+    ));
     recent.sort_by_key(|(used_at, order, ..)| (Reverse(*used_at), *order));
     recent
         .into_iter()
@@ -477,6 +490,80 @@ fn menu_label(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telnet_open_recent_persists_use_and_checks_current_route_privacy_and_cutoff() {
+        use crate::connection_store::{
+            TelnetProfile,
+            protocol::{EditorSettings, Profile},
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let mut writer = Connections::open(path.clone()).unwrap();
+        let id = writer
+            .save_protocol(
+                None,
+                Profile::Telnet(Box::new(TelnetProfile {
+                    id: 0,
+                    name: "Operations".into(),
+                    host: "127.0.0.1".into(),
+                    port: 23,
+                    emulation: "xterm-256color".into(),
+                    startup: Default::default(),
+                })),
+                Vec::new(),
+                None,
+                None,
+            )
+            .unwrap();
+        let launched = writer.telnet(id).unwrap().clone();
+        let mut reporting = Connections::open(path.clone()).unwrap();
+        reporting.record_telnet_used_at(&launched, 42).unwrap();
+        let reopened = Connections::open(path.clone()).unwrap();
+        assert_eq!(reopened.use_count(id), Some(1));
+        assert!(matches!(
+            connection_entries(&reopened, 41).as_slice(),
+            [Entry::Connection { id: recent, label, used_at: 42 }]
+                if *recent == id && label == "Telnet (plaintext) Operations"
+        ));
+        assert!(connection_entries(&reopened, 42).is_empty());
+
+        writer = reopened;
+        let original = Profile::Telnet(Box::new(launched.clone()));
+        writer
+            .save_protocol(
+                Some(&original),
+                original.clone(),
+                Vec::new(),
+                None,
+                Some(EditorSettings {
+                    incognito: true,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        reporting.record_telnet_used_at(&launched, 50).unwrap();
+        assert!(connection_entries(&reporting, 0).is_empty());
+        assert_eq!(reporting.use_count(id), Some(1));
+
+        writer
+            .save_protocol(
+                Some(&original),
+                Profile::Telnet(Box::new(TelnetProfile {
+                    port: 2323,
+                    ..launched.clone()
+                })),
+                Vec::new(),
+                None,
+                Some(EditorSettings::default()),
+            )
+            .unwrap();
+        reporting.record_telnet_used_at(&launched, 60).unwrap();
+        let reopened = Connections::open(path).unwrap();
+        assert_eq!(reopened.last_used_at(id), 42);
+        assert_eq!(reopened.use_count(id), Some(1));
+    }
 
     #[test]
     fn java_open_recent_restores_order_and_keeps_imported_paths_unprobed() {

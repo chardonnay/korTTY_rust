@@ -42,6 +42,25 @@ pub(super) fn divider<'a>() -> rule::Rule<'a> {
     })
 }
 
+pub(super) fn section_guide(
+    id: window::Id,
+    section: Section,
+    anchor: &'static str,
+    label: &'static str,
+) -> Element<'static, Desktop> {
+    let message = Desktop::Settings(Message::SectionGuide(id, section, anchor));
+    dialog_design::keyboard_table::action_with_id(
+        button(text(label).size(12).style(text::primary))
+            .padding([3, 6])
+            .style(button::text)
+            .on_press(message.clone())
+            .into(),
+        Some(message),
+        true,
+        Some(Id::new(anchor)),
+    )
+}
+
 pub(super) fn revealed_setting(theme: &Theme) -> container::Style {
     container::Style::default().background(theme.palette().primary.scale_alpha(0.10))
 }

@@ -217,6 +217,13 @@ impl ConnectionWindow {
             } else if let Some(profile) = self.store.serial(id) {
                 VisualRow::Serial(profile, 0)
             } else if let Some(profile) = self.store.telnet(id) {
+                if self
+                    .store
+                    .editor_settings(id)
+                    .is_some_and(|settings| settings.incognito)
+                {
+                    return None;
+                }
                 VisualRow::Telnet(profile, 0)
             } else {
                 VisualRow::Local(self.store.local(id)?, 0)

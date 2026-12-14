@@ -17,7 +17,9 @@ use crate::snippets::recipients::Choice as Recipient;
 use crate::vault_window::{Kind, VaultWindow};
 use crate::workspace::dialog_design::{self, keyboard_table};
 
-use super::{Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, highlighted};
+use super::{
+    Desktop, Dialog, Message, Section, Setting, Workspace, folder_picker, frame, highlighted,
+};
 
 const MAX_DIRECTORY_BYTES: usize = 4096;
 const DIRECTORY_ERROR: &str = "Enter an absolute backup folder without parent path components.";
@@ -307,7 +309,10 @@ impl Workspace {
             self.automatic_backup_status(draft, interval, &directory, credential_available)
         };
         let automatic: Element<'_, Desktop> = column![
-            heading("Automatic backup"),
+            row![
+                heading("Automatic backup"),
+                frame::section_guide(id, Section::Backup, "#settings-automatic-backup", "Open in manual"),
+            ].spacing(8).align_y(Alignment::Center).wrap(),
             text("kortty writes an encrypted backup on this schedule when the folder and selected encryption are available.").size(14),
             schedule,
             folder,

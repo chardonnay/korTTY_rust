@@ -9,7 +9,7 @@ use crate::connection_store::{MAX_TUNNELS, TunnelPlan};
 use crate::session::{SessionId, Status};
 use crate::ssh_connection::{DirectOpener, RemoteOpener};
 use crate::ssh_dialog::normalize_host;
-use crate::ssh_tunnel::{Capacity, Destination, Listener};
+use crate::ssh_tunnel::{Capacity, Destination, Listener, ListenerStatus};
 
 use super::{Message as WorkspaceMessage, Workspace};
 
@@ -164,6 +164,11 @@ struct ActiveListener {
     saved: Option<usize>,
 }
 
+pub(super) struct PaneStatus {
+    pub(super) summary: String,
+    pub(super) details: String,
+}
+
 impl Forwarding {
     pub(super) fn new(direct: DirectOpener, remote: RemoteOpener) -> Self {
         Self {
@@ -179,11 +184,60 @@ impl Forwarding {
         }
     }
 
-    pub(super) fn active_count(&self) -> usize {
+    #[cfg(all(test, unix))]
+    fn active_count(&self) -> usize {
         self.active
             .values()
             .filter(|entry| entry.listener.is_listening())
             .count()
+    }
+
+    pub(super) fn pane_status(&self) -> Option<PaneStatus> {
+        let pending = self.saved.as_ref().and_then(SavedTunnels::pending_status);
+        let total = self.active.len();
+        if total == 0 && pending.is_none() && self.notice.is_none() {
+            return None;
+        }
+
+        let mut listening = 0;
+        let mut failed = false;
+        let mut exposed = false;
+        let mut details = Vec::with_capacity(total + 2);
+        for entry in self.active.values() {
+            let listener = &entry.listener;
+            let status = listener.status();
+            match status {
+                ListenerStatus::Listening => {
+                    listening += 1;
+                    exposed |= listener.has_non_loopback_bind();
+                }
+                ListenerStatus::Failed(_) => failed = true,
+                _ => {}
+            }
+            details.push(format!("{} · {status}", listener.label()));
+        }
+        let mut summary = Vec::with_capacity(4);
+        if total != 0 {
+            summary.push(format!("Tunnels {listening}/{total} active"));
+        }
+        if failed {
+            summary.push("Listener failed".into());
+        }
+        if exposed {
+            summary.push("Non-loopback bind".into());
+        }
+        if let Some(pending) = pending {
+            summary.push(pending.into());
+            details.push(pending.into());
+        }
+        if let Some(notice) = &self.notice {
+            summary.push("Tunnel setup warning".into());
+            details.push(notice.clone());
+        }
+        Some(PaneStatus {
+            summary: summary.join(" · "),
+            details: details.join("\n"),
+        })
     }
 
     fn start(&mut self, session: SessionId) -> Task<WorkspaceMessage> {
@@ -462,7 +516,11 @@ impl Workspace {
             let listener = &entry.listener;
             content = content.push(
                 row![
-                    column![text(listener.label()), text(listener.status()).size(13)].spacing(2),
+                    column![
+                        text(listener.label()),
+                        text(listener.status().to_string()).size(13)
+                    ]
+                    .spacing(2),
                     iced::widget::space::horizontal(),
                     button(if listener.is_finished() {
                         "Remove"

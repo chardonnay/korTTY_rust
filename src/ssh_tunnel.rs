@@ -45,6 +45,26 @@ pub struct Listener {
     state: Arc<ListenerState>,
 }
 
+pub(crate) enum ListenerStatus {
+    Starting,
+    Listening,
+    Stopping,
+    Stopped,
+    Failed(String),
+}
+
+impl std::fmt::Display for ListenerStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Starting => formatter.write_str("Starting…"),
+            Self::Listening => formatter.write_str("Listening"),
+            Self::Stopping => formatter.write_str("Stopping…"),
+            Self::Stopped => formatter.write_str("Stopped"),
+            Self::Failed(error) => write!(formatter, "Listener failed ({error})"),
+        }
+    }
+}
+
 #[derive(Default)]
 struct ListenerState {
     listening: AtomicBool,
@@ -180,24 +200,28 @@ impl Listener {
         }
     }
 
-    pub fn status(&self) -> String {
+    pub(crate) fn status(&self) -> ListenerStatus {
         if let Some(error) = &*self
             .state
             .failure
             .lock()
             .unwrap_or_else(|error| error.into_inner())
         {
-            return format!("Listener failed ({error})");
+            return ListenerStatus::Failed(error.to_string());
         }
         if self.is_finished() {
-            "Stopped".into()
+            ListenerStatus::Stopped
         } else if self.is_stopping() {
-            "Stopping…".into()
+            ListenerStatus::Stopping
         } else if self.is_listening() {
-            "Listening".into()
+            ListenerStatus::Listening
         } else {
-            "Starting…".into()
+            ListenerStatus::Starting
         }
+    }
+
+    pub(crate) fn has_non_loopback_bind(&self) -> bool {
+        !self.address.ip().is_loopback()
     }
 
     pub fn is_listening(&self) -> bool {

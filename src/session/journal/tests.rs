@@ -14,6 +14,37 @@ use crate::terminal_logging::Secrets;
 use super::*;
 
 #[test]
+fn expired_output_budget_retries_masking_once_per_chunk() {
+    let profile = Profile::new();
+    let capture = Capture::start(profile.0.join("journals"), Metadata::default()).unwrap();
+    let secrets = Secrets::default().seal().unwrap();
+    let policy = crate::clipboard_policy::parse(
+        "[meta]\nschema-version = 1\n[[rule]]\n\
+         [[rule.session-journal.replace]]\npattern = 'private'\nreplacement = 'masked'",
+    )
+    .unwrap();
+    let redact = Arc::new(Redactor::for_journal(secrets, policy.terminal_logging));
+    let mut output = Output::new(capture.sink(), redact, "", false, None);
+    let renewal_budget = Duration::from_secs(30);
+
+    output.begin_chunk();
+    output.line.push_str("private first record");
+    output.deadline = Instant::now();
+    output.emit(false, renewal_budget);
+    assert!(!output.failed);
+
+    output.line.push_str("private second record");
+    output.deadline = Instant::now();
+    output.emit(false, renewal_budget);
+    assert!(output.failed);
+    assert!(capture.done().recv_blocking().is_err());
+
+    let page = capture_page(capture.directory(), None, None, None).unwrap();
+    assert_eq!(page.records.len(), 1);
+    assert_eq!(page.records[0].text, "masked first record");
+}
+
+#[test]
 fn reconnect_marker_precedes_live_output_without_seeding_history() {
     let profile = Profile::new();
     let capture = Capture::start(profile.0.join("journals"), Metadata::default()).unwrap();

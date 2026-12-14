@@ -959,3 +959,67 @@ fn serial_refresh_focus_reply_reaches_its_editor_and_ignores_another_protocol() 
         assert!(block_on(actions.next()).is_none());
     }
 }
+
+#[test]
+fn telnet_recent_use_is_queued_once_for_a_connected_public_saved_pane() {
+    use std::{
+        net::TcpListener,
+        time::{Duration, Instant},
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    // Keep queued receipts available for inspection without writing the user's catalog.
+    workspace.connection_usage.active = true;
+    let profile = crate::connection_store::TelnetProfile {
+        id: 21,
+        name: "Saved Telnet".into(),
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        emulation: "xterm-256color".into(),
+        startup: Default::default(),
+    };
+
+    for (profile, incognito, expected) in [
+        (profile.clone(), false, 1),
+        (profile.clone(), true, 1),
+        (
+            crate::connection_store::TelnetProfile { id: 0, ..profile },
+            false,
+            1,
+        ),
+    ] {
+        let _ = workspace.open_telnet(
+            owner,
+            profile,
+            crate::workspace::telnet::Options {
+                incognito,
+                ..Default::default()
+            },
+        );
+        let session = workspace
+            .active_tab_mut(owner)
+            .unwrap()
+            .focused_session()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while workspace.sessions[&session].session.frame().status != Status::Running {
+            assert!(
+                Instant::now() < deadline,
+                "Telnet loopback connection did not start"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (peer, _) = listener.accept().unwrap();
+        let _ = workspace.update(Message::SessionUpdate(session));
+        let _ = workspace.update(Message::SessionUpdate(session));
+        assert_eq!(workspace.connection_usage.pending.len(), expected);
+        drop(peer);
+    }
+
+    assert!(matches!(
+        workspace.connection_usage.pending.front(),
+        Some((21, UsedConnection::Telnet(connection), _)) if connection.profile.id == 21
+    ));
+}

@@ -238,7 +238,7 @@ fn sftp_file_link_resume_reopens_the_saved_canonical_source() {
         ));
         let _ = window.update(WindowMessage::Transfer(Side::Remote));
         drain(window, incoming, control, &mut client);
-        assert_eq!(window.partial.as_ref().unwrap().offset, 5);
+        assert_eq!(window.partial.as_ref().unwrap().offset, Some(5));
     });
     assert_missing(&destination);
     let records = store.list().unwrap();
@@ -257,7 +257,7 @@ fn sftp_file_link_resume_reopens_the_saved_canonical_source() {
     super::super::upload::window(&context, |window, incoming, control| {
         let _ = window.update(WindowMessage::FindInterruptedDownload);
         drain(window, incoming, control, &mut client);
-        assert_eq!(window.partial.as_ref().unwrap().offset, 5);
+        assert_eq!(window.partial.as_ref().unwrap().offset, Some(5));
         let _ = window.update(WindowMessage::ResumeDownload);
         drain(window, incoming, control, &mut client);
         assert!(window.partial.is_none());

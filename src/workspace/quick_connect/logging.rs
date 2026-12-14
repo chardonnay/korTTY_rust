@@ -26,13 +26,14 @@ impl Dialog {
     }
 
     pub(super) fn selected_incognito(&self) -> bool {
-        match self.protocol {
-            Protocol::Ssh | Protocol::Sftp => self.selected_ssh_incognito(),
-            _ => self
-                .selected_profile_id()
-                .and_then(|id| self.store.as_ref()?.editor_settings(id))
-                .is_some_and(|settings| settings.incognito),
-        }
+        self.incognito
+            || match self.protocol {
+                Protocol::Ssh | Protocol::Sftp => self.selected_ssh_incognito(),
+                _ => self
+                    .selected_profile_id()
+                    .and_then(|id| self.store.as_ref()?.editor_settings(id))
+                    .is_some_and(|settings| settings.incognito),
+            }
     }
 
     pub(super) fn native_editor_settings(&self) -> std::io::Result<EditorSettings> {

@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 mod password_command;
 mod startup;
 pub(crate) use password_command::CommandAuthority;
-pub(crate) use startup::{StartupPassword, StartupResult};
+pub(crate) use startup::{STARTUP_HEADING_FONT_BYTES, StartupPassword, StartupResult};
 
 pub(crate) const VAULT_LOCKED: &str = "Unlock the vault before connecting.";
 

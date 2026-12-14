@@ -324,6 +324,8 @@ impl Command {
             Action::CopySelection
                 | Action::Paste
                 | Action::Find
+                | Action::PreviousPrompt
+                | Action::NextPrompt
                 | Action::Quit
                 | Action::NextTab
                 | Action::PreviousTab
@@ -371,6 +373,14 @@ impl Command {
                 ];
             }
             QuickSelect => return [Some(Chord::primary_key(MainKey::Space, true, false)), None],
+            PreviousPrompt | NextPrompt => {
+                let key = if self.action == PreviousPrompt {
+                    MainKey::Up
+                } else {
+                    MainKey::Down
+                };
+                return [Some(Chord::primary_key(key, true, false)), None];
+            }
             ToggleCodingAgents | NextBlockedCodingAgent => {
                 let key = if self.action == ToggleCodingAgents {
                     'g'
@@ -772,6 +782,34 @@ impl Bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_shortcuts_are_fixed_primary_shift_arrows() {
+        let mut bindings = Bindings::default();
+        for (action, arrow) in [
+            (Action::PreviousPrompt, Named::ArrowUp),
+            (Action::NextPrompt, Named::ArrowDown),
+        ] {
+            let entry = command(action).unwrap();
+            assert!(entry.fixed());
+            for (platform, primary) in [
+                (Platform::Mac, Modifiers::LOGO),
+                (Platform::Linux, Modifiers::CTRL),
+                (Platform::Windows, Modifiers::CTRL),
+            ] {
+                let chord =
+                    Chord::from_event(&Key::Named(arrow), primary | Modifiers::SHIFT, platform)
+                        .unwrap();
+                assert_eq!(entry.defaults(platform), [Some(chord), None]);
+                assert!(Bindings::rejection(chord, platform).is_some());
+            }
+            assert!(bindings.update(action, None).is_err());
+            assert_eq!(
+                bindings.action_for(&Key::Named(arrow), Modifiers::COMMAND | Modifiers::SHIFT),
+                Some(action)
+            );
+        }
+    }
 
     #[test]
     fn project_file_shortcuts_use_the_exact_primary_chord() {

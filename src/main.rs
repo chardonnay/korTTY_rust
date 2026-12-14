@@ -118,6 +118,7 @@ fn main() -> iced::Result {
     .subscription(startup::Application::subscription)
     .theme(startup::Application::window_theme)
     .style(startup::Application::window_style)
+    .font(vault_window::STARTUP_HEADING_FONT_BYTES)
     .run();
     ai_manager::shutdown_skill_statistics();
     local_ai::runtime_package::shutdown();

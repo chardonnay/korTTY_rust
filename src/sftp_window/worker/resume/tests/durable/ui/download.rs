@@ -363,7 +363,7 @@ fn sftp_window_resumed_download_publishes_final_permissions_after_restart() {
                 &mut transport(replies(mode, false, false)),
             );
             assert!(window.partial.as_ref().is_some_and(Offer::available));
-            assert_eq!(window.partial.as_ref().unwrap().offset, 5);
+            assert_eq!(window.partial.as_ref().unwrap().offset, Some(5));
             assert_eq!(store.list().unwrap().len(), 1);
             let _ = window.stop_for_quit();
             assert!(window.partial.is_none());
@@ -405,7 +405,7 @@ fn sftp_window_resumed_download_publishes_final_permissions_after_restart() {
                 Operation::FindInterruptedDownload
             ));
             finish(window, control, command, &mut client(|_| {}));
-            assert_eq!(window.partial.as_ref().unwrap().offset, 5);
+            assert_eq!(window.partial.as_ref().unwrap().offset, Some(5));
             let _ = window.update(WindowMessage::ResumeDownload);
             let command = incoming.try_recv().unwrap();
             finish(

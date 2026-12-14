@@ -5,7 +5,10 @@ use iced::{Alignment, Length, Task, window};
 
 use crate::workspace::open_recent::Entry;
 
-use super::{Branch, Choice, ChromeColors, Message, OpenMenu, button_style, divider, wrap};
+use super::{
+    Branch, Choice, ChromeColors, MENU_ROW_PADDING, Message, OpenMenu, button_style, divider,
+    menu_row, wrap,
+};
 use super::{Workspace, WorkspaceMessage};
 
 const EMPTY: &str = "No recent connections or projects";
@@ -118,7 +121,7 @@ impl Workspace {
         let button_row = |title: &str, id: Option<u64>| {
             let action = id.filter(|_| enabled);
             let selected = action.is_some_and(|id| menu.selected == Some(Choice::OpenRecent(id)));
-            button(
+            let item = button(
                 row![
                     space::horizontal().width(15),
                     text(title.to_owned()).size(13)
@@ -126,9 +129,10 @@ impl Workspace {
                 .align_y(Alignment::Center),
             )
             .width(Length::Fill)
-            .padding([5, 6])
+            .padding(MENU_ROW_PADDING)
             .style(move |_, status| button_style(status, colors.menu_hover, selected, colors))
-            .on_press_maybe(action.map(|id| wrap(Message::OpenRecent(menu.window, id))))
+            .on_press_maybe(action.map(|id| wrap(Message::OpenRecent(menu.window, id))));
+            menu_row(item, selected)
         };
         self.open_recent_rows()
             .layout()

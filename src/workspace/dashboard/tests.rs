@@ -234,3 +234,107 @@ fn dashboard_footer_tracks_real_pty_exit_and_duplicate_uses_normal_close_path() 
     assert_eq!(workspace.windows[&owner].tabs.len(), 1);
     assert!(workspace.sessions.contains_key(&duplicate));
 }
+
+#[test]
+fn dashboard_duplicate_keeps_the_telnet_destination_privacy_and_group() {
+    use std::{io::Write, net::TcpListener};
+
+    use crate::connection_store::TelnetProfile;
+    use kortty_terminal::TextEncoding;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let mut workspace = Workspace::default();
+    let (owner, _) = workspace.open_window(false);
+    let _ = workspace.open_telnet(
+        owner,
+        TelnetProfile {
+            id: 0,
+            name: "Original link".into(),
+            host: "127.0.0.1".into(),
+            port,
+            emulation: "xterm-256color".into(),
+            startup: Default::default(),
+        },
+        super::super::telnet::Options {
+            incognito: true,
+            encoding: Some(TextEncoding::Latin9),
+            ..Default::default()
+        },
+    );
+    let (original, _) = accept(&listener);
+    let tab = workspace.windows[&owner].tab().unwrap();
+    let source = tab.focused_session().unwrap();
+    let target = Target::tab(tab.id);
+    workspace.set_tab_group(owner, target.tab, Some("Operations".into()));
+
+    workspace.clipboard.policy.telnet_allowed = false;
+    assert!(
+        !workspace
+            .dashboard_actions(owner, target)
+            .contains(&Action::Duplicate)
+    );
+    let _ = workspace.perform_dashboard_action(owner, target, Action::Duplicate);
+    assert_eq!(workspace.windows[&owner].terminal_tabs().count(), 1);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    workspace.clipboard.policy.telnet_allowed = true;
+    assert!(
+        workspace
+            .dashboard_actions(owner, target)
+            .contains(&Action::Duplicate)
+    );
+    let _ = workspace.perform_dashboard_action(owner, target, Action::Duplicate);
+    let (mut second, _) = accept(&listener);
+    let window = &workspace.windows[&owner];
+    let duplicate = window.tab().unwrap();
+    let id = duplicate.focused_session().unwrap();
+    assert_ne!(source, id);
+    assert!(duplicate.incognito);
+    assert_eq!(duplicate.group.as_deref(), Some("Operations"));
+    assert_eq!(
+        window.terminal_tabs().map(|tab| tab.id).collect::<Vec<_>>(),
+        [target.tab, duplicate.id]
+    );
+
+    let pane = &workspace.sessions[&id];
+    assert!(pane.local_security.is_none());
+    assert_eq!(pane.telnet.as_ref().unwrap().profile.port, port);
+    second.write_all(b"Copy: \xa4").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !pane
+        .session
+        .frame()
+        .screen
+        .cells
+        .iter()
+        .any(|cell| cell.text == "€")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "duplicate did not decode its Telnet output"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(original);
+
+    fn accept(listener: &TcpListener) -> (std::net::TcpStream, std::net::SocketAddr) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match listener.accept() {
+                Ok(pair) => return pair,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("duplicate Telnet connection did not open: {error}"),
+            }
+        }
+    }
+}

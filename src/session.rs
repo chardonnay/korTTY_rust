@@ -2,7 +2,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -15,7 +15,7 @@ use kortty_control::{
 use kortty_pty::{JobProcessProbe, LaunchOptions, Pty};
 use kortty_recording::CaptureOptions;
 use kortty_serial::SerialPort;
-use kortty_ssh::WindowSize;
+use kortty_ssh::{ConnectOptions, WindowSize};
 use kortty_terminal::ScrollbackConfig;
 use kortty_terminal::{
     Cell, CommandTimestamp, Hp2392Input, LastOutput, LastOutputRange, MAX_CLIPBOARD_TEXT_BYTES,
@@ -306,6 +306,7 @@ struct Shared {
     view: Mutex<ViewRequest>,
     inline_updates: Mutex<std::collections::VecDeque<inline_history::Update>>,
     frame: Mutex<Arc<Frame>>,
+    running_since: OnceLock<Instant>,
     redraw: Sender<()>,
     bell_events: AtomicU64,
     program_notifications: Mutex<std::collections::VecDeque<kortty_terminal::ProgramNotification>>,
@@ -451,6 +452,7 @@ enum StreamSource {
     Telnet {
         host: String,
         port: u16,
+        startup: ConnectOptions,
         grid: GridSize,
         logging: Option<Box<crate::terminal_logging::Prepared>>,
     },
@@ -992,16 +994,17 @@ impl Session {
     }
 
     pub(crate) fn start_telnet(
-        host: String,
-        port: u16,
+        connection: &crate::connection_store::TelnetProfile,
+        startup: ConnectOptions,
         grid: GridSize,
         profile: TerminalProfile,
         appearance: Appearance,
         logging: Option<Box<crate::terminal_logging::Prepared>>,
         stream: StreamOptions,
     ) -> io::Result<Self> {
-        let host = crate::ssh_dialog::normalize_host(&host)
+        let host = crate::ssh_dialog::normalize_host(&connection.host)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let port = connection.port;
         if port == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -1012,6 +1015,7 @@ impl Session {
             StreamSource::Telnet {
                 host,
                 port,
+                startup,
                 grid,
                 logging,
             },
@@ -1129,6 +1133,7 @@ impl Session {
             }),
             inline_updates: Mutex::default(),
             frame: Mutex::new(Arc::new(frame)),
+            running_since: OnceLock::new(),
             logfile_warning: crate::terminal_logging::Warning::new(redraw_send.clone()),
             redraw: redraw_send,
             bell_events: AtomicU64::new(0),
@@ -1486,6 +1491,10 @@ impl Session {
             return None;
         }
         *ssh_connected_at
+    }
+
+    pub(crate) fn running_since(&self) -> Option<Instant> {
+        self.shared.running_since.get().copied()
     }
 
     pub fn take_bell_events(&self) -> u64 {
@@ -2294,9 +2303,15 @@ impl StreamTransport {
             StreamSource::ClosedLocal(error) => Err(io::Error::other(error)),
             StreamSource::ClosedTelnet => Err(io::Error::other("Telnet session is disconnected")),
             StreamSource::Telnet {
-                host, port, grid, ..
+                host,
+                port,
+                startup,
+                grid,
+                ..
             } => {
-                let socket = kortty::ssh_runtime::connect_plain_tcp(&host, port, cancelled)?;
+                let socket = kortty::ssh_runtime::connect_plain_tcp_with_options(
+                    &host, port, startup, cancelled,
+                )?;
                 let (transport, reader, writer) = telnet::Transport::open(
                     socket,
                     profile.term_name(),
@@ -4188,6 +4203,9 @@ fn make_frame(
 }
 
 fn publish(shared: &Shared, mut frame: Frame) {
+    if frame.status == Status::Running {
+        shared.running_since.get_or_init(Instant::now);
+    }
     if let Some(activity) = &shared.shell_activity {
         frame.shell_activity = activity
             .lock()
@@ -4444,6 +4462,7 @@ mod search_tests {
         )
         .unwrap();
         wait_for_frame(&session, |frame| frame.status == Status::Running);
+        let started = session.running_since().unwrap();
         assert!(!session.navigate_prompt(PromptDirection::Previous));
         session
             .send(
@@ -4458,6 +4477,7 @@ mod search_tests {
             )
             .unwrap();
         wait_for_frame(&session, |frame| visible_text(frame, "native-prompt-live"));
+        assert_eq!(session.running_since(), Some(started));
         for name in ["native-prompt-two", "native-prompt-one"] {
             assert!(session.navigate_prompt(PromptDirection::Previous));
             wait_for_frame(&session, |frame| {
@@ -4782,6 +4802,7 @@ mod search_tests {
             }),
             inline_updates: Mutex::default(),
             frame: Mutex::new(Arc::new(frame)),
+            running_since: OnceLock::new(),
             logfile_warning: crate::terminal_logging::Warning::new(redraw.clone()),
             redraw,
             bell_events: AtomicU64::new(0),

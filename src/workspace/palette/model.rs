@@ -54,6 +54,7 @@ pub enum Key {
     Monitor(super::super::tab_watch::Kind),
     Tab(u64),
     Connection(u64),
+    Telnet(u64),
     Teamwork(teamwork::Identity),
     Snippet(SnippetId),
 }
@@ -63,7 +64,7 @@ impl Key {
         match self {
             Self::Action(_) | Self::ReconnectTab | Self::Monitor(_) => Kind::Action,
             Self::Tab(_) => Kind::Tab,
-            Self::Connection(_) | Self::Teamwork(_) => Kind::Connection,
+            Self::Connection(_) | Self::Telnet(_) | Self::Teamwork(_) => Kind::Connection,
             Self::Snippet(_) => Kind::Snippet,
         }
     }

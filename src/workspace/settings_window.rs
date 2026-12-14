@@ -527,7 +527,7 @@ impl Setting {
             Self::ScrollbackCompression => "Compress the scrollback in the background while idle",
             Self::SshKeepAlive => "Enable SSH keepalive",
             Self::SshKeepAliveInterval => "SSH keepalive interval",
-            Self::SshConnectionRetries => "Retry SSH connections",
+            Self::SshConnectionRetries => "Retry SSH and Telnet connections",
             Self::SshAutoReconnect => "Automatically reconnect SSH sessions",
             Self::CodingAgentDetection => "Detect coding agents in local shell tabs",
             Self::CodingAgentAppBadge => {
@@ -821,7 +821,7 @@ impl Setting {
             Self::ScrollbackCompression => "scrollback history memory compress idle background",
             Self::SshKeepAlive => "ssh keep-alive heartbeat idle connection network",
             Self::SshKeepAliveInterval => "ssh keep-alive heartbeat seconds interval",
-            Self::SshConnectionRetries => "ssh connection startup network retries attempts",
+            Self::SshConnectionRetries => "ssh telnet connection startup network retries attempts",
             Self::SshAutoReconnect => "ssh automatically reconnect lost connection transport",
             Self::CodingAgentDetection => {
                 "coding agents Claude Code Codex Gemini local status monitor tab badge"
@@ -961,7 +961,7 @@ pub enum Message {
     Focus(window::Id),
     Section(window::Id, Section),
     Guide(window::Id),
-    SecurityGuide(window::Id, &'static str),
+    SectionGuide(window::Id, Section, &'static str),
     Search(window::Id, String),
     SearchStep(window::Id, isize),
     SearchChoose(window::Id),
@@ -1932,12 +1932,12 @@ impl Workspace {
                     .map(|dialog| dialog.section.guide_chapter())
                     .map_or_else(Task::none, |chapter| self.show_manual_chapter(&chapter));
             }
-            Message::SecurityGuide(id, anchor) => {
+            Message::SectionGuide(id, section, anchor) => {
                 if self
                     .settings
                     .0
                     .as_ref()
-                    .is_some_and(|dialog| dialog.id == id && dialog.section == Section::Security)
+                    .is_some_and(|dialog| dialog.id == id && dialog.section == section)
                 {
                     return self.show_manual_section(anchor);
                 }
@@ -6984,7 +6984,7 @@ mod tests {
             .unwrap()
             .with_keepalive(Some(KeepAlive::new(true, 90).unwrap()));
         let legacy = WindowSettings::decode(b"{}").unwrap();
-        assert_eq!(legacy.interactive_ssh_options(options), options);
+        assert_eq!(legacy.interactive_dial_options(options), options);
 
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
@@ -6992,7 +6992,7 @@ mod tests {
         let id = workspace.settings.0.as_ref().unwrap().id;
         let _ = workspace.update_settings(Message::SshConnectionRetries(id, false));
         assert_eq!(
-            workspace.window_settings.interactive_ssh_options(options),
+            workspace.window_settings.interactive_dial_options(options),
             options
         );
 
@@ -7001,7 +7001,7 @@ mod tests {
         let _ = workspace.save_settings_to(id, |settings| settings.save(&path));
         let reloaded = WindowSettings::read(&path).unwrap();
         for settings in [&workspace.window_settings, &reloaded] {
-            let effective = settings.interactive_ssh_options(options);
+            let effective = settings.interactive_dial_options(options);
             assert_eq!(effective.attempts(), 1);
             assert_eq!(effective.timeout(), options.timeout());
             assert_eq!(effective.keepalive(), options.keepalive());

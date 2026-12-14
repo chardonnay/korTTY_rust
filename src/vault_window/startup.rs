@@ -1,12 +1,27 @@
 //! Vault authentication for the startup gate.
 
 use super::*;
-use iced::widget::{image, stack};
+use iced::widget::{column, image, progress_bar, responsive, stack};
 use iced::{Color, ContentFit, border, padding};
 
 mod animation;
 
 use animation::Animation;
+
+const LOGIN_SCOPE: &str = "startup-vault-login";
+const LOGIN_VIEWPORT: &str = "startup-vault-login-viewport";
+const CREATION_SCOPE: &str = "startup-vault-creation";
+const CREATION_VIEWPORT: &str = "startup-vault-creation-viewport";
+const LOGIN_CARD_WIDTH: f32 = 360.0;
+const LOGIN_INSET: f32 = 56.0;
+const LOGIN_MARGIN: f32 = 12.0;
+const LOGIN_HEADER: f32 = 36.0;
+pub(crate) const STARTUP_HEADING_FONT_BYTES: &[u8] =
+    include_bytes!("../session_journal/export/pdf/fonts/NotoSans-Bold.ttf");
+const HEADING_FONT: iced::Font = iced::Font {
+    weight: iced::font::Weight::Bold,
+    ..iced::Font::with_name("Noto Sans")
+};
 
 pub(crate) struct StartupPassword {
     vault: VaultWindow,
@@ -40,8 +55,18 @@ impl StartupPassword {
         })
     }
 
-    pub(crate) fn input(&self) -> iced::widget::Id {
-        self.input.clone()
+    pub(crate) fn focus_password(&self) -> Task<Message> {
+        let (scope, viewport) = if self.is_login() {
+            (LOGIN_SCOPE, LOGIN_VIEWPORT)
+        } else {
+            (CREATION_SCOPE, CREATION_VIEWPORT)
+        };
+        iced::widget::operation::focus(self.input.clone()).chain(
+            crate::workspace::dialog_design::scroll::reveal_focused(
+                iced::widget::Id::from(scope),
+                iced::widget::Id::from(viewport),
+            ),
+        )
     }
 
     pub(crate) fn is_login(&self) -> bool {
@@ -120,47 +145,85 @@ impl StartupPassword {
 
     pub(crate) fn view(&self) -> Element<'_, Message> {
         if let Some(animation) = &self.animation {
-            return self.login_view(animation);
+            return responsive(move |size| {
+                self.login_view(
+                    animation,
+                    size.width < LOGIN_INSET + LOGIN_CARD_WIDTH + LOGIN_MARGIN,
+                )
+            })
+            .into();
         }
+        responsive(|size| self.setup_view(size.width >= 700.0)).into()
+    }
+
+    fn setup_view(&self, wide: bool) -> Element<'_, Message> {
         let vault = &self.vault;
         let submit =
             (!vault.busy() && !self.cancelled && vault.can_open()).then_some(Message::Unlock);
         let mut contents = iced::widget::column![
-            text("Create a vault to start kortty").size(21),
+            text("Set Up Master Password").size(20).font(HEADING_FONT),
             text(if self.managed {
                 "Your organization requires a master password at startup."
             } else {
                 "kortty needs access to your credential vault."
             })
+            .center()
             .wrapping(text::Wrapping::WordOrGlyph),
         ]
-        .spacing(10)
-        .padding(16);
+        .spacing(15)
+        .align_x(Alignment::Center);
 
         if self.cancelled {
             contents = contents.push(text("Cancelling…"));
         } else if vault.busy() {
             contents = contents.push(text("Creating vault…"));
         } else {
-            contents = contents.push(
-                text_input("Master password", &vault.primary)
-                    .id(self.input.clone())
-                    .secure(true)
-                    .on_input(|value| Message::Primary(SecretEdit::new(value)))
-                    .on_submit_maybe(submit.clone()),
-            );
+            let password = text_input("Enter master password", &vault.primary)
+                .id(self.input.clone())
+                .secure(true)
+                .on_input(|value| Message::Primary(SecretEdit::new(value)))
+                .on_submit_maybe(submit.clone());
+            let confirm = text_input("Repeat master password", &vault.confirm)
+                .secure(true)
+                .on_input(|value| Message::Confirm(SecretEdit::new(value)))
+                .on_submit_maybe(submit.clone());
+            let fields = if wide {
+                column![
+                    row![text("Master password").width(150), password.width(200)]
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                    row![text("Confirm password").width(150), confirm.width(200)]
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                ]
+            } else {
+                column![
+                    text("Master password"),
+                    password,
+                    text("Confirm password"),
+                    confirm
+                ]
+            };
             contents = contents
+                .push(fields.spacing(10))
                 .push(
-                    text_input("Repeat master password", &vault.confirm)
-                        .secure(true)
-                        .on_input(|value| Message::Confirm(SecretEdit::new(value)))
-                        .on_submit_maybe(submit.clone()),
+                    row![
+                        text("Password length").size(13),
+                        progress_bar(
+                            0.0..=MIN_MASTER_PASSWORD_BYTES as f32,
+                            vault.primary.len().min(MIN_MASTER_PASSWORD_BYTES) as f32,
+                        )
+                        .girth(8),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
                 )
                 .push(
                     text(format!(
                         "Use at least {MIN_MASTER_PASSWORD_BYTES} UTF-8 bytes."
                     ))
-                    .size(13),
+                    .size(13)
+                    .wrapping(text::Wrapping::WordOrGlyph),
                 );
             if let Some(status) = &vault.status {
                 contents =
@@ -168,29 +231,45 @@ impl StartupPassword {
             }
         }
 
-        let scope = iced::widget::Id::from("startup-vault-creation");
-        let viewport = iced::widget::Id::from("startup-vault-creation-viewport");
-        let form = scrollable(
-            contents.push(
-                row![
-                    space::horizontal(),
-                    button("Create vault").on_press_maybe(submit),
-                    button("Cancel").on_press_maybe((!self.cancelled).then_some(Message::Close)),
-                ]
-                .spacing(8)
-                .wrap(),
-            ),
-        )
-        .id(viewport.clone());
+        let contents = contents.push(
+            row![
+                startup_action("Create vault", submit, true),
+                startup_action("Cancel", (!self.cancelled).then_some(Message::Close), false),
+            ]
+            .spacing(10)
+            .wrap(),
+        );
+        let scope = iced::widget::Id::from(CREATION_SCOPE);
+        let viewport = iced::widget::Id::from(CREATION_VIEWPORT);
+        let version = text(concat!("Version ", env!("CARGO_PKG_VERSION"))).size(12);
+        let form = if wide {
+            let brand = column![image(animation::static_logo()).width(190), version,]
+                .spacing(12)
+                .align_x(Alignment::Center);
+            row![
+                container(contents)
+                    .width(Length::Fill)
+                    .center_x(Length::Fill),
+                container(brand).center_x(220),
+            ]
+            .spacing(24)
+            .align_y(Alignment::Center)
+        } else {
+            row![contents.push(version)]
+        };
+        let form = scrollable(container(form).padding(24)).id(viewport.clone());
         crate::workspace::dialog_design::focus::on_tab_cycle(
-            container(form).id(scope.clone()).into(),
+            container(form)
+                .center(Length::Fill)
+                .id(scope.clone())
+                .into(),
             scope.clone(),
             scope,
             viewport,
         )
     }
 
-    fn login_view(&self, animation: &Animation) -> Element<'_, Message> {
+    fn login_view(&self, animation: &Animation, compact: bool) -> Element<'_, Message> {
         let vault = &self.vault;
         let editable = !self.cancelled && !vault.busy();
         let submit = editable.then_some(Message::Unlock);
@@ -199,7 +278,7 @@ impl StartupPassword {
             .secure(true)
             .padding([7, 12])
             .size(14)
-            .width(278)
+            .width(Length::Fill)
             .style(|theme, status| {
                 let mut style = text_input::default(theme, status);
                 let focused = matches!(status, text_input::Status::Focused { .. });
@@ -234,11 +313,8 @@ impl StartupPassword {
             text("Enter Master Password")
                 .size(16)
                 .color(Color::from_rgb8(162, 175, 190))
-                .font(iced::Font {
-                    weight: iced::font::Weight::Bold,
-                    ..iced::Font::DEFAULT
-                }),
-            password,
+                .font(HEADING_FONT),
+            container(password).width(Length::Fill).max_width(278),
             text(status)
                 .size(13)
                 .wrapping(text::Wrapping::WordOrGlyph)
@@ -248,18 +324,11 @@ impl StartupPassword {
                     Color::WHITE
                 }),
             row![
-                button(text("Login").center().size(13))
-                    .width(100)
-                    .padding([8, 12])
-                    .style(|theme, status| login_button(theme, status, true))
-                    .on_press_maybe(submit),
-                button(text("Cancel").center().size(13))
-                    .width(100)
-                    .padding([8, 12])
-                    .style(|theme, status| login_button(theme, status, false))
-                    .on_press_maybe((!self.cancelled).then_some(Message::Close)),
+                startup_action("Login", submit, true),
+                startup_action("Cancel", (!self.cancelled).then_some(Message::Close), false),
             ]
-            .spacing(10),
+            .spacing(10)
+            .wrap(),
         ]
         .spacing(15)
         .align_x(Alignment::Center);
@@ -273,7 +342,7 @@ impl StartupPassword {
         }
         let card = container(form)
             .width(Length::Fill)
-            .max_width(360)
+            .max_width(LOGIN_CARD_WIDTH)
             .align_x(Alignment::Center)
             .padding(padding::top(34).bottom(30).left(20).right(20))
             .style(|_| container::Style {
@@ -284,7 +353,22 @@ impl StartupPassword {
                     .width(1),
                 ..container::Style::default()
             });
-        stack![
+        let scope = iced::widget::Id::from(LOGIN_SCOPE);
+        let viewport = iced::widget::Id::from(LOGIN_VIEWPORT);
+        let form = container(scrollable(card).id(viewport.clone()))
+            .center_y(Length::Fill)
+            .padding(
+                padding::top(LOGIN_HEADER)
+                    .bottom(LOGIN_HEADER)
+                    .left(if compact { LOGIN_MARGIN } else { LOGIN_INSET })
+                    .right(LOGIN_MARGIN),
+            );
+        let form = if compact {
+            form.center_x(Length::Fill)
+        } else {
+            form
+        };
+        let content = stack![
             container(
                 image(animation.image())
                     .width(Length::Fill)
@@ -293,9 +377,7 @@ impl StartupPassword {
             )
             .clip(true)
             .style(|_| container::background(Color::BLACK)),
-            container(card)
-                .center_y(Length::Fill)
-                .padding(padding::left(56).right(12)),
+            form,
             container(
                 text(concat!("Version ", env!("CARGO_PKG_VERSION")))
                     .size(12)
@@ -305,9 +387,32 @@ impl StartupPassword {
         ]
         .width(Length::Fill)
         .height(Length::Fill)
-        .clip(true)
-        .into()
+        .clip(true);
+        crate::workspace::dialog_design::focus::on_tab_cycle(
+            container(content).id(scope.clone()).into(),
+            scope.clone(),
+            scope,
+            viewport,
+        )
     }
+}
+
+fn startup_action(
+    label: &'static str,
+    message: Option<Message>,
+    primary: bool,
+) -> Element<'static, Message> {
+    crate::workspace::dialog_design::keyboard_table::action_with_id(
+        button(text(label).center().size(13))
+            .width(100)
+            .padding([8, 12])
+            .style(move |theme, status| login_button(theme, status, primary))
+            .on_press_maybe(message.clone())
+            .into(),
+        message,
+        true,
+        Some(iced::widget::Id::from(label)),
+    )
 }
 
 fn login_button(theme: &iced::Theme, status: button::Status, primary: bool) -> button::Style {
@@ -374,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn vault_creation_tab_reaches_password_confirmation() {
+    fn vault_creation_tab_reaches_confirmation_and_cancel_at_both_widths() {
         use crate::settings_search::test_input;
         use iced::keyboard::{Key, key::Named};
         use iced::{Font, Renderer, Size};
@@ -383,34 +488,124 @@ mod tests {
         let profile = crate::snippets::tests::Profile::new();
         let prompt = StartupPassword::open(profile.0.join("test-vault.bin"), true).unwrap();
         let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
-        let mut ui = UserInterface::build(
-            prompt.view(),
-            Size::new(360.0, 170.0),
-            Cache::default(),
-            &mut renderer,
-        );
-        test_input::apply(
-            &mut ui,
-            &renderer,
-            iced::widget::operation::focus(prompt.input()),
-        );
+        for size in [Size::new(780.0, 600.0), Size::new(360.0, 170.0)] {
+            let mut ui = UserInterface::build(prompt.view(), size, Cache::default(), &mut renderer);
+            test_input::apply(&mut ui, &renderer, prompt.focus_password());
+            let typed = test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Character("x".into()),
+                Some("x"),
+            );
+            assert!(matches!(typed.as_slice(), [Message::Primary(_)]));
+            let tab = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
+            assert!(tab.is_empty());
+            let typed = test_input::press(
+                &mut ui,
+                &mut renderer,
+                Key::Character("x".into()),
+                Some("x"),
+            );
+            assert!(matches!(typed.as_slice(), [Message::Confirm(_)]));
+            let tab = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
+            assert!(tab.is_empty());
+            let cancel = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+            assert!(matches!(cancel.as_slice(), [Message::Close]));
+        }
+    }
 
-        let typed = test_input::press(
-            &mut ui,
-            &mut renderer,
-            Key::Character("x".into()),
-            Some("x"),
-        );
-        assert!(matches!(typed.as_slice(), [Message::Primary(_)]));
-        let tab = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None);
-        assert!(tab.is_empty());
-        let typed = test_input::press(
-            &mut ui,
-            &mut renderer,
-            Key::Character("x".into()),
-            Some("x"),
-        );
-        assert!(matches!(typed.as_slice(), [Message::Confirm(_)]));
+    #[test]
+    fn vault_login_reveals_password_and_actions_at_compact_height() {
+        use crate::settings_search::test_input;
+        use iced::advanced::widget::{Id, Operation, operation};
+        use iced::keyboard::{Key, key::Named};
+        use iced::{Font, Rectangle, Renderer, Size, Vector};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        #[derive(Default)]
+        struct VisibleFocus {
+            control: Option<(Id, Rectangle)>,
+            viewport: Option<Rectangle>,
+        }
+
+        impl Operation for VisibleFocus {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&Id>,
+                bounds: Rectangle,
+                state: &mut dyn operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.control = id.cloned().map(|id| (id, bounds));
+                }
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&Id>,
+                bounds: Rectangle,
+                _: Rectangle,
+                translation: Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&Id::from(LOGIN_VIEWPORT)) {
+                    self.viewport = Some(Rectangle {
+                        x: bounds.x + translation.x,
+                        y: bounds.y + translation.y,
+                        ..bounds
+                    });
+                }
+            }
+        }
+
+        let profile = crate::snippets::tests::Profile::new();
+        let path = profile.0.join("test-vault.bin");
+        drop(Vault::create(&path, MASTER.as_bytes()).unwrap());
+        let mut prompt = StartupPassword::open(path, true).unwrap();
+        primary(&mut prompt, MASTER);
+        prompt.vault.status =
+            Some("Automatic unlock was unavailable. Enter your master password.".into());
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        for size in [
+            Size::new(1080.0, 560.0),
+            Size::new(420.0, 320.0),
+            Size::new(360.0, 170.0),
+        ] {
+            let mut ui = UserInterface::build(prompt.view(), size, Cache::default(), &mut renderer);
+            let visible = |ui: &mut UserInterface<'_, Message, iced::Theme, Renderer>,
+                           renderer: &Renderer,
+                           expected: Id| {
+                let mut focus = VisibleFocus::default();
+                ui.operate(renderer, &mut focus);
+                let (id, control) = focus.control.expect("focused startup control");
+                let viewport = focus.viewport.expect("scrollable login card");
+                assert_eq!(id, expected);
+                assert!(control.x >= viewport.x - 1.0);
+                assert!(control.x + control.width <= viewport.x + viewport.width + 1.0);
+                assert!(control.y >= viewport.y - 1.0);
+                assert!(control.y + control.height <= viewport.y + viewport.height + 1.0);
+            };
+            test_input::apply(&mut ui, &renderer, prompt.focus_password());
+            visible(&mut ui, &renderer, prompt.input.clone());
+            assert!(
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None).is_empty()
+            );
+            visible(&mut ui, &renderer, Id::from("Login"));
+            let login = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+            assert!(matches!(login.as_slice(), [Message::Unlock]));
+            assert!(
+                test_input::press(&mut ui, &mut renderer, Key::Named(Named::Tab), None).is_empty()
+            );
+            visible(&mut ui, &renderer, Id::from("Cancel"));
+            let cancel = test_input::press(&mut ui, &mut renderer, Key::Named(Named::Enter), None);
+            assert!(matches!(cancel.as_slice(), [Message::Close]));
+            test_input::apply(&mut ui, &renderer, prompt.focus_password());
+            visible(&mut ui, &renderer, prompt.input.clone());
+        }
     }
 
     #[test]

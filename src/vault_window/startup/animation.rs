@@ -16,6 +16,10 @@ pub(super) struct Animation {
     image: Handle,
 }
 
+pub(super) fn static_logo() -> Handle {
+    Handle::from_bytes(LOGO)
+}
+
 impl Animation {
     pub(super) fn new() -> Self {
         let mut frames = frames(CLIP).unwrap_or_default();
@@ -24,7 +28,7 @@ impl Animation {
             .and_then(|frame| decode(frame))
             .unwrap_or_else(|| {
                 frames.clear();
-                Handle::from_bytes(LOGO)
+                static_logo()
             });
         Self {
             frames,
@@ -54,7 +58,7 @@ impl Animation {
         self.index = index;
         self.image = decode(self.frames[index]).unwrap_or_else(|| {
             self.frames.clear();
-            Handle::from_bytes(LOGO)
+            static_logo()
         });
     }
 }

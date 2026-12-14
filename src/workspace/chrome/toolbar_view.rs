@@ -13,7 +13,7 @@ use super::toolbar_settings::{
 };
 use super::{
     Action, Category, ChromeColors, Icon, Message, Navigation, OpenToolbarOverflow, ToolbarMessage,
-    Workspace, WorkspaceMessage, button_style, divider, menu_popup, next_item, popup,
+    Workspace, WorkspaceMessage, button_style, divider, menu_popup, mix, next_item, popup,
     settings_window, toolbar_drag, toolbar_strip, wrap,
 };
 
@@ -141,18 +141,28 @@ impl Workspace {
             button(
                 row![
                     Icon::Add.widget(true, layout.icon_size(), colors.icon),
-                    text("Add connection").size(12)
+                    text("Add connection").size(13)
                 ]
-                .spacing(6)
+                .spacing(8)
                 .align_y(Alignment::Center),
             )
+            .padding([5, 14])
             .on_press_maybe(
                 self.chrome
                     .toolbar
                     .can_edit(id)
                     .then_some(open(id, Catalog::Connections)),
             )
-            .style(move |_, status| button_style(status, colors.toolbar_hover, false, colors))
+            .style(move |_, status| {
+                let background = match status {
+                    button::Status::Active => colors.menu_hover,
+                    button::Status::Hovered | button::Status::Pressed => {
+                        mix(colors.menu_hover, colors.foreground, 0.12)
+                    }
+                    button::Status::Disabled => colors.menu,
+                };
+                button_style(status, background, true, colors)
+            })
             .into()
         } else {
             self.toolbar_strip(id, layout, group, items, colors)
@@ -828,10 +838,18 @@ impl Workspace {
                 let mut actions = vec![(Group::Terminal, Item::Action(LocalShell))];
                 for (action, _, _) in Action::shortcut_catalog() {
                     let group = match action {
-                        QuickConnect | LocalShell | PowerShell | CommandPrompt | GitBash
-                        | IncognitoShell | Ssh | IncognitoSsh | Serial | Tn3270 | Tn5250 => {
-                            Group::Terminal
-                        }
+                        QuickConnect
+                        | IncognitoQuickConnect
+                        | LocalShell
+                        | PowerShell
+                        | CommandPrompt
+                        | GitBash
+                        | IncognitoShell
+                        | Ssh
+                        | IncognitoSsh
+                        | Serial
+                        | Tn3270
+                        | Tn5250 => Group::Terminal,
                         Settings | FontSettings | WindowSettings | TerminalSettings | Clipboard
                         | Vault | Isolation | ControlApi => continue,
                         ShowMenuBar => Group::Settings,
@@ -852,7 +870,7 @@ impl Workspace {
         match item {
             Item::Action(action) => {
                 let icon = match action {
-                    QuickConnect => Icon::Tab,
+                    QuickConnect | IncognitoQuickConnect => Icon::Tab,
                     LocalShell | IncognitoShell | TerminalSettings => Icon::Shell,
                     PowerShell => Icon::PowerShell,
                     CommandPrompt => Icon::CommandPrompt,

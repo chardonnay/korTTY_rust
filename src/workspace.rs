@@ -738,7 +738,8 @@ struct PaneSession {
     ssh: Option<SshTarget>,
     ssh_reconnect_route: Option<Box<ssh_access::ReconnectRoute>>,
     saved_serial: Option<SerialProfile>,
-    telnet: Option<crate::connection_store::TelnetProfile>,
+    telnet: Option<telnet::Connection>,
+    telnet_use_pending: bool,
     serial_use_pending: bool,
     ibm_origin: Option<recently_closed::IbmOrigin>,
     credential_environment_source: Option<String>,
@@ -1322,8 +1323,7 @@ impl Workspace {
                 self.recording_subscription(),
                 self.tab_watch_subscription(),
                 if self.sessions.values().any(|pane| {
-                    pane.frame.status == Status::Running
-                        && pane.session.ssh_connected_at().is_some()
+                    pane.frame.status == Status::Running && pane.session.running_since().is_some()
                 }) {
                     Subscription::run(connection_time_clock)
                 } else {
@@ -2696,6 +2696,7 @@ impl Workspace {
                 let control_split = self.control_finish_split(id);
                 let serial_use = self.record_serial_session_used(id);
                 let local_use = self.record_local_session_used(id);
+                let telnet_use = self.record_telnet_session_used(id);
                 self.refresh_highlight(id);
                 let notifications = self.observe_terminal_notifications(id, bells);
                 #[cfg(target_os = "macos")]
@@ -2708,6 +2709,7 @@ impl Workspace {
                     control_split,
                     serial_use,
                     local_use,
+                    telnet_use,
                     notifications,
                     sidebar,
                     self.play_bell(id, bells),
@@ -3315,11 +3317,12 @@ impl Workspace {
                         connection: connection.as_ref().clone(),
                     });
                 }
-                if let Some(profile) = &session.telnet {
+                if let Some(connection) = &session.telnet {
                     return Some(PaneLayout::Telnet {
                         font: session.font,
                         focused: *pane == tab.focused,
-                        profile: profile.clone(),
+                        profile: connection.profile.clone(),
+                        encoding: connection.encoding,
                     });
                 }
                 Some(PaneLayout::Terminal {
@@ -3699,6 +3702,7 @@ impl Workspace {
                 font,
                 focused,
                 profile,
+                encoding,
             } => {
                 let emulation = profile
                     .profile()
@@ -3709,6 +3713,7 @@ impl Workspace {
                     emulation,
                     appearance.unwrap_or_else(|| self.window_settings.terminal_appearance()),
                     crate::session::StreamOptions {
+                        encoding: *encoding,
                         scrollback: self.window_settings.scrollback_config(),
                         ..Default::default()
                     },
@@ -3718,7 +3723,11 @@ impl Workspace {
                 self.sessions
                     .get_mut(&id)
                     .expect("stored Telnet pane")
-                    .telnet = Some(profile.clone());
+                    .telnet = Some(telnet::Connection {
+                    profile: profile.clone(),
+                    encoding: *encoding,
+                    store: None,
+                });
                 (id, *focused)
             }
             PaneLayout::Ssh {
@@ -4084,6 +4093,7 @@ impl Workspace {
                 ssh_reconnect_route: None,
                 saved_serial: None,
                 telnet: None,
+                telnet_use_pending: false,
                 serial_use_pending: false,
                 ibm_origin: None,
                 credential_environment_source: None,
@@ -4583,7 +4593,7 @@ impl Workspace {
     }
 
     fn connect_ibm(&mut self, window: window::Id) -> Task<Message> {
-        self.connect_ibm_with_effect(window, None, None, None)
+        self.connect_ibm_with_effect(window, None, None, None, false)
     }
 
     fn connect_ibm_with_effect(
@@ -4592,6 +4602,7 @@ impl Workspace {
         effect: Option<crate::terminal_effects::Selection>,
         ai: Option<crate::connection_store::AiAssignments>,
         style: Option<crate::connection_store::TerminalAppearance>,
+        incognito: bool,
     ) -> Task<Message> {
         if !self.allow_in_process_transport(window, "IBM") {
             return Task::none();
@@ -4713,7 +4724,7 @@ impl Workspace {
                 self.stop_session(session);
             }
         } else {
-            self.add_tab(window, session);
+            self.add_tab_with_privacy(window, session, incognito);
             if let Some(tab) = self.windows.get(&window).and_then(Window::tab) {
                 return self.finish_reopen_ibm(window, recently_closed::SshOutcome::Opened(tab.id));
             }
@@ -4920,6 +4931,15 @@ impl Workspace {
     }
 
     fn request_close(&mut self, id: window::Id, action: SerialClose) -> Task<Message> {
+        // Keep the final HWND alive while the Windows quit sequence drains its workers.
+        if cfg!(target_os = "windows")
+            && matches!(action, SerialClose::Window)
+            && self.windows.len() == 1
+            && self.windows.contains_key(&id)
+            && self.no_auxiliary_windows()
+        {
+            return self.quit();
+        }
         if self.windows.get(&id).is_some_and(|window| {
             matches!(window.pending_serial_close, Some((_, SerialClose::Quit)))
         }) {
@@ -5295,8 +5315,11 @@ impl Workspace {
     }
 
     fn no_windows(&self) -> bool {
-        self.windows.is_empty()
-            && !self.manual_open()
+        self.windows.is_empty() && self.no_auxiliary_windows()
+    }
+
+    fn no_auxiliary_windows(&self) -> bool {
+        !self.manual_open()
             && !self.highlight.is_open()
             && !self.connection_import_open()
             && !self.connection_export_open()
@@ -6532,12 +6555,27 @@ impl Workspace {
             && (!(action.is_split_navigation() || action.font_zoom().is_some())
                 || self.chrome_enabled(id, action))
         {
-            if action == chrome::Action::ReopenClosedTab {
-                return self.update(Message::RecentlyClosed(
-                    recently_closed::Message::ReopenLatest(id),
-                ));
+            let direction = match action {
+                chrome::Action::PreviousPrompt => Some(PromptDirection::Previous),
+                chrome::Action::NextPrompt => Some(PromptDirection::Next),
+                _ => None,
+            };
+            if let Some(direction) = direction {
+                if self.chrome_enabled(id, action)
+                    && self
+                        .focused_session(id)
+                        .is_some_and(|pane| pane.session.navigate_prompt(direction))
+                {
+                    return Task::none();
+                }
+            } else {
+                if action == chrome::Action::ReopenClosedTab {
+                    return self.update(Message::RecentlyClosed(
+                        recently_closed::Message::ReopenLatest(id),
+                    ));
+                }
+                return self.update_chrome(chrome::Message::Invoke(id, action));
             }
-            return self.update_chrome(chrome::Message::Invoke(id, action));
         }
         if let Some(number) = window_navigation::tab_number(&key, modifiers) {
             let window = &self.windows[&id];
@@ -6577,20 +6615,6 @@ impl Workspace {
                     .is_some_and(|tab| tab.grid.len() >= 2)
             {
                 return self.update_chrome(chrome::Message::Invoke(id, action));
-            }
-        }
-        if modifiers == Modifiers::COMMAND | Modifiers::SHIFT {
-            let direction = match key {
-                Key::Named(Named::ArrowUp) => Some(PromptDirection::Previous),
-                Key::Named(Named::ArrowDown) => Some(PromptDirection::Next),
-                _ => None,
-            };
-            if let Some(direction) = direction
-                && self
-                    .focused_session(id)
-                    .is_some_and(|pane| pane.session.navigate_prompt(direction))
-            {
-                return Task::none();
             }
         }
         if !focused_ibm
@@ -7341,7 +7365,7 @@ impl Workspace {
             let multi_exec = self.multi_exec_member(*session);
             let mirrored = multi_exec || broadcast;
             let frame = &session_state.frame;
-            let state = if let Some(ibm) = &frame.ibm {
+            let mut state = if let Some(ibm) = &frame.ibm {
                 let state = match &frame.status {
                     Status::Disconnected => "Disconnected".into(),
                     Status::Starting => "Connecting".into(),
@@ -7396,10 +7420,6 @@ impl Workspace {
                     Status::Error(error) | Status::SshTransportLost(error) => error.clone(),
                 };
                 let mut label = format!("SSH · {} · {status}", ssh.label());
-                if let Some((connected_at, _)) = session_state.session.ssh_connected_at() {
-                    label.push_str(" · ");
-                    label.push_str(&format_connection_duration(connected_at.elapsed()));
-                }
                 if let Some(reconnect) = self.ssh_auto_reconnect_status(*session) {
                     label.push_str(" · ");
                     label.push_str(&reconnect);
@@ -7409,6 +7429,8 @@ impl Workspace {
                     label.push_str(&notice);
                 }
                 label
+            } else if let Some(telnet) = &session_state.telnet {
+                telnet.pane_status(frame)
             } else {
                 match &frame.status {
                     Status::Disconnected => "Disconnected".into(),
@@ -7429,6 +7451,21 @@ impl Workspace {
                     }
                 }
             };
+            if frame.status == Status::Running
+                && let Some(since) = session_state.session.running_since()
+            {
+                state.push_str(" · ");
+                state.push_str(&format_connection_duration(since.elapsed()));
+            }
+            let tunnels = session_state
+                .forwarding
+                .as_ref()
+                .filter(|_| self.clipboard.policy.port_forwarding_allowed)
+                .and_then(tunnel_access::Forwarding::pane_status);
+            if let Some(tunnels) = &tunnels {
+                state.push_str(" · ");
+                state.push_str(&tunnels.summary);
+            }
             let label = if focus { format!("● {state}") } else { state };
             let label = if mirrored {
                 format!("{label} · ⇄")
@@ -7541,16 +7578,11 @@ impl Workspace {
                     Message::Ssh(ssh_access::Message::Show(id, Some(session_id))),
                 ));
             }
-            if let Some(forwarding) = &session_state.forwarding {
-                let count = forwarding.active_count();
+            if session_state.forwarding.is_some() {
                 let label = if self.clipboard.policy.port_forwarding_allowed {
-                    if count == 0 {
-                        "Tunnels…".into()
-                    } else {
-                        format!("Tunnels ({count})…")
-                    }
+                    "Tunnels…"
                 } else {
-                    "Tunnels disabled by policy".into()
+                    "Tunnels disabled by policy"
                 };
                 controls =
                     controls.push(
@@ -7572,12 +7604,22 @@ impl Workspace {
                         .style(button::text)
                         .on_press(Message::ClosePane(id, pane)),
                 );
-            let bar = pane_grid::TitleBar::new(
-                row![text(label).size(12), space::horizontal()].align_y(Alignment::Center),
-            )
-            .padding([3, 6])
-            .style(transparency::opaque_chrome)
-            .controls(pane_grid::Controls::new(controls));
+            let title = text(label).size(12);
+            let title: Element<'_, Message> = if let Some(tunnels) = tunnels {
+                iced::widget::tooltip(
+                    title,
+                    text(tunnels.details).size(12).width(340),
+                    iced::widget::tooltip::Position::Bottom,
+                )
+                .style(container::rounded_box)
+                .into()
+            } else {
+                title.into()
+            };
+            let bar = pane_grid::TitleBar::new(title)
+                .padding([3, 6])
+                .style(transparency::opaque_chrome)
+                .controls(pane_grid::Controls::new(controls));
             let effect = session_state
                 .effect
                 .filter(|active| self.allowed_terminal_effect(active.selection.effect));

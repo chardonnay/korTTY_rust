@@ -526,7 +526,7 @@ fn retry_interrupted_folder(scope: RetryScope) {
         assert!(window.worker.is_none());
         assert!(window.busy.is_none());
         assert!(window.partial.as_ref().is_some_and(Offer::available));
-        assert_eq!(window.partial.as_ref().unwrap().offset, 5);
+        assert_eq!(window.partial.as_ref().unwrap().offset, Some(5));
         let child = window.partial_row.unwrap();
         assert_ne!(child, parent);
         assert_eq!(fs::read(target.join("a.txt")).unwrap(), A_BYTES);

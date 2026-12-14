@@ -834,9 +834,6 @@ pub(super) fn convert(
                         }
                     }
                 }
-                report
-                    .omissions
-                    .push("Other Java global settings were omitted.".into());
             }
             Err(error) => report.omit("global-settings.xml", error),
         }
