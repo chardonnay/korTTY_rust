@@ -853,6 +853,68 @@ fn logfile_badges_selection_tracks_ranges_across_pages_and_prunes_hidden_or_repl
 }
 
 #[test]
+fn logfile_catalogue_sorts_typed_sizes_and_preserves_selection_across_refresh() {
+    use super::{CatalogSortColumn, Manager};
+    use iced::keyboard::Modifiers;
+
+    let fixture = Fixture::new();
+    let first = fixture.folder().join("2026-10-30-07-23-10-Alpha_1.log");
+    let middle = fixture.folder().join("2026-10-30-07-23-11-Beta_1.log");
+    let last = fixture.folder().join("2026-10-30-07-23-12-Gamma_1.log");
+    fs::write(&first, b"aa").unwrap();
+    fs::write(&middle, b"0123456789").unwrap();
+    fs::write(&last, b"gg").unwrap();
+    let entries = || catalog::scan(&fixture.0, || false).unwrap().entries;
+    let mut manager = Manager::default();
+    manager.receive_entries(entries());
+    let order = |manager: &Manager| {
+        manager
+            .filtered()
+            .map(|entry| entry.path.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        order(&manager),
+        [last.clone(), middle.clone(), first.clone()]
+    );
+    manager.select(middle.clone(), None);
+    manager.sort_by_column(CatalogSortColumn::Size);
+    assert_eq!(
+        order(&manager),
+        [last.clone(), first.clone(), middle.clone()]
+    );
+    manager.modifiers = Modifiers::SHIFT;
+    manager.sort_by_column(CatalogSortColumn::Connection);
+    assert_eq!(
+        order(&manager),
+        [first.clone(), last.clone(), middle.clone()]
+    );
+    manager.sort_by_column(CatalogSortColumn::Connection);
+    assert_eq!(
+        order(&manager),
+        [last.clone(), first.clone(), middle.clone()]
+    );
+    manager.receive_entries(entries());
+    assert_eq!(
+        order(&manager),
+        [last.clone(), first.clone(), middle.clone()]
+    );
+    assert_eq!(manager.selected().unwrap().path, middle);
+    manager.modifiers = Modifiers::empty();
+    manager.sort_by_column(CatalogSortColumn::Size);
+    assert_eq!(
+        order(&manager),
+        [middle.clone(), last.clone(), first.clone()]
+    );
+    manager.sort_by_column(CatalogSortColumn::Size);
+    assert_eq!(
+        order(&manager),
+        [last.clone(), middle.clone(), first.clone()]
+    );
+    assert_eq!(manager.selected().unwrap().path, middle);
+}
+
+#[test]
 fn logfile_batch_delete_keeps_protected_and_replaced_files_and_refreshes_the_manager() {
     use super::{Message, Mode, Prompt, Window};
 

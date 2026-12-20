@@ -12,6 +12,13 @@ static WORKERS: Mutex<BTreeMap<Id, Weak<Process>>> = Mutex::new(BTreeMap::new())
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Id(u64);
 
+#[cfg(test)]
+impl Id {
+    pub(crate) fn fixture(value: u64) -> Self {
+        Self(value)
+    }
+}
+
 pub(super) struct Registration {
     id: Id,
     pid: u32,

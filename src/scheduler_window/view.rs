@@ -28,6 +28,7 @@ use crate::diagram_window::Format;
 use crate::workspace::dialog_design::{
     self, accessibility,
     keyboard_table::{self, TableKey},
+    table_sort::SortColumns,
 };
 
 pub(super) mod action_controls;
@@ -130,7 +131,8 @@ pub(super) fn journal_detail_view<'a>(
             action_controls::Picker::JournalOutput.bind(
                 scope,
                 "Journal output",
-                pick_list(JournalDetail::ALL, Some(value), Message::JournalDetail),
+                pick_list(JournalDetail::ALL, Some(value), Message::JournalDetail)
+                    .width(Length::Fill),
             ),
             text(help).size(12),
         ]
@@ -138,7 +140,7 @@ pub(super) fn journal_detail_view<'a>(
         .into()
     };
     row![
-        container(text("Journal output").size(14))
+        container(text("Journal output").size(13))
             .padding([5, 0])
             .width(170),
         control,
@@ -194,7 +196,7 @@ pub(super) struct JournalSort {
 impl Default for JournalSort {
     fn default() -> Self {
         Self {
-            columns: SortColumns(vec![(JournalSortColumn::Started, true)]),
+            columns: SortColumns::descending(JournalSortColumn::Started),
         }
     }
 }
@@ -213,9 +215,11 @@ impl JournalSort {
         let label = column.label();
         let mut node = accessibility::named(Role::Button, &format!("Sort by {label}"));
         let content = row![
-            text(label).size(12),
+            text(label)
+                .size(12)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold)),
             self.columns
-                .indicator(column, &mut node)
+                .indicator(column, Some(&mut node))
                 .map(|indicator| text(indicator).size(12)),
         ]
         .spacing(4)
@@ -681,6 +685,8 @@ pub(super) struct Layout {
     compact_review_journal: pane_grid::State<bool>,
     scope: Id,
     job_table: Id,
+    job_table_scope: Id,
+    job_horizontal: Id,
     job_scroll: Id,
     action_scroll: Id,
     action_form_scope: Id,
@@ -693,6 +699,7 @@ pub(super) struct Layout {
     form_scroll: Id,
     journal_table: Id,
     journal_table_scope: Id,
+    journal_horizontal: Id,
     journal_rows: Id,
     journal_tools: Id,
     journal_actions: Id,
@@ -780,7 +787,7 @@ const JOURNAL_SEARCH_MODE_OPTIONS: NodeId = NodeId(1 << 49);
 const JOURNAL_RETENTION_INVALID: NodeId = NodeId(750);
 const JOURNAL_RETENTION_ERROR: NodeId = NodeId(751);
 const JOURNAL_SEARCH_COLUMNS: u64 = 760;
-const JOURNAL_ROW_REVEAL_MARGIN: f32 = 1.0;
+const JOURNAL_ROW_REVEAL_MARGIN: f32 = 9.0;
 
 pub(super) fn polite_status<'a, Message: 'a>(id: NodeId, value: &str) -> Element<'a, Message> {
     let mut node = accessibility::named(Role::Label, value);
@@ -806,6 +813,8 @@ impl Default for Layout {
             compact_review_journal: split(pane_grid::Axis::Horizontal, 0.40),
             scope: Id::unique(),
             job_table: Id::unique(),
+            job_table_scope: Id::unique(),
+            job_horizontal: Id::unique(),
             job_scroll: Id::unique(),
             action_scroll: Id::unique(),
             action_form_scope: Id::unique(),
@@ -818,6 +827,7 @@ impl Default for Layout {
             form_scroll: Id::unique(),
             journal_table: Id::unique(),
             journal_table_scope: Id::unique(),
+            journal_horizontal: Id::unique(),
             journal_rows: Id::unique(),
             journal_tools: Id::unique(),
             journal_actions: Id::unique(),
@@ -1253,6 +1263,10 @@ impl SchedulerView {
             iced_runtime::Action::widget(scope(root.clone(), focusable::focus_next()))
         };
         iced_runtime::task::effect(traversal)
+            .chain(dialog_design::scroll::reveal_focused_in_table(
+                self.layout.job_table_scope.clone(),
+                self.layout.job_horizontal.clone(),
+            ))
             .chain(dialog_design::scroll::reveal_focused(
                 self.layout.scope.clone(),
                 self.layout.action_scroll.clone(),
@@ -1272,6 +1286,10 @@ impl SchedulerView {
             .chain(dialog_design::scroll::reveal_focused(
                 self.layout.scope.clone(),
                 self.layout.journal_actions.clone(),
+            ))
+            .chain(dialog_design::scroll::reveal_focused_in_table(
+                self.layout.journal_table_scope.clone(),
+                self.layout.journal_horizontal.clone(),
             ))
             .chain(dialog_design::scroll::reveal_focused(
                 self.layout.journal_table_scope.clone(),
@@ -1434,27 +1452,24 @@ impl SchedulerView {
         .on_resize(6, Message::ResizeJobs);
         let body = column![
             container(text("Scheduled background automation").size(14))
-                .padding([11, 12])
+                .padding([10, 12])
                 .width(Length::Fill)
-                .style(dialog_design::sidebar),
-            contents,
-            rule::horizontal(1),
+                .style(dialog_design::header),
+            container(contents).padding([10, 12]).height(Length::Fill),
             row![
                 iced::widget::space::horizontal(),
                 Control::Close.button(
                     &self.layout,
                     "Close",
-                    button("Close")
-                        .style(dialog_design::form_button)
-                        .padding([8, 12])
+                    dialog_design::secondary_action("Close")
+                        .width(70)
                         .on_press(Message::Close)
                         .into(),
                     Some(Message::Close),
                 ),
-            ],
+            ]
+            .padding([8, 12]),
         ]
-        .spacing(10)
-        .padding(12)
         .height(Length::Fill);
         let transfer_review = self.transfer_review_id();
         let editor = dialog_design::on_key_press(
@@ -1660,7 +1675,8 @@ impl SchedulerView {
             .collect::<Vec<_>>();
         self.job_sort.order(&mut rows);
         let job_ids = rows.iter().map(|(job, _)| job.id()).collect::<Vec<_>>();
-        let widths = job_column_widths(available.width, rows.iter().map(|(_, cells)| cells));
+        let table_width = available.width.max(MIN_JOB_TABLE_WIDTH);
+        let widths = job_column_widths(table_width, rows.iter().map(|(_, cells)| cells));
         let mut entries = column![].spacing(1);
         for (job, cells) in rows {
             let selected = self.draft.id.as_ref() == Some(job.id());
@@ -1706,7 +1722,11 @@ impl SchedulerView {
         let body: Element<'_, Message> = if graph.jobs().is_empty() {
             stack![
                 body,
-                container(text("No scheduled jobs").size(14)).center(Length::Fill),
+                container(text("No scheduled jobs").size(13))
+                    .width(available.width)
+                    .height(Length::Fill)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
             ]
             .into()
         } else {
@@ -1721,11 +1741,26 @@ impl SchedulerView {
             true,
         );
         let table = keyboard_table::view_with_id(
-            container(column![
-                container(header).style(dialog_design::header),
-                rule::horizontal(1).style(job_table_rule),
-                body,
-            ])
+            container(
+                scrollable(
+                    column![
+                        container(header).style(dialog_design::header),
+                        rule::horizontal(1).style(job_table_rule),
+                        body,
+                    ]
+                    .height(Length::Fill)
+                    .width(table_width),
+                )
+                .id(self.layout.job_horizontal.clone())
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new()
+                        .width(8)
+                        .scroller_width(8)
+                        .spacing(3),
+                ))
+                .height(Length::Fill)
+                .width(Length::Fill),
+            )
             .style(|theme| {
                 iced::widget::container::Style::default().border(
                     iced::Border::default()
@@ -1765,7 +1800,9 @@ impl SchedulerView {
         let mut job_list = accessibility::named(Role::ListBox, "Scheduled jobs");
         job_list.add_action(Action::Focus);
         let table = native::control(
-            table,
+            container(table)
+                .id(self.layout.job_table_scope.clone())
+                .into(),
             JOB_LIST,
             job_list,
             Some(self.layout.job_table.clone()),
@@ -1781,14 +1818,14 @@ impl SchedulerView {
                     container(
                         button(
                             row![
-                                text(symbol.to_owned()).size(16),
-                                text(label).wrapping(text::Wrapping::WordOrGlyph),
+                                text(symbol.to_owned()).size(14),
+                                text(label).size(13).wrapping(text::Wrapping::WordOrGlyph),
                             ]
                             .align_y(Alignment::Center)
                             .spacing(6),
                         )
-                        .style(dialog_design::form_button)
-                        .padding([9, 12])
+                        .style(dialog_design::secondary_button)
+                        .padding([7, 9])
                         .on_press_maybe(message.clone()),
                     )
                     .max_width(available.width)
@@ -1796,62 +1833,77 @@ impl SchedulerView {
                     message,
                 )
             };
-        let toolbar = row![
-            action(Control::New, "➕", "New", Some(Message::New)),
-            action(
-                Control::Save,
-                "✓",
-                "Save",
-                runtime.can_edit().then_some(Message::Save)
-            ),
-            action(
-                Control::Delete,
-                "✕",
-                "Delete",
-                (runtime.can_edit() && selected.is_some()).then_some(Message::Delete)
-            ),
-            action(
-                Control::Run,
-                "▶",
-                "Run now",
-                runnable.then_some(Message::Run(false))
-            ),
-            action(
-                Control::RunSuccessors,
-                "⏩",
-                "Run with successors",
-                runnable.then_some(Message::Run(true))
-            ),
-            action(
-                Control::Chain,
-                "⏻",
-                if selected.is_some_and(|job| job.enabled()) {
-                    "Disable chain"
-                } else {
-                    "Enable chain"
-                },
-                (runtime.can_edit() && selected.is_some()).then_some(Message::SwitchChain)
-            ),
-            action(
-                Control::Diagram,
-                "🔀",
-                "Dependency diagram",
-                Some(Message::Page(Page::Diagram))
-            ),
-            action(
+        let toolbar = column![
+            row![
+                action(Control::New, "➕", "New", Some(Message::New)),
+                action(
+                    Control::Save,
+                    "✓",
+                    "Save",
+                    runtime.can_edit().then_some(Message::Save)
+                ),
+                action(
+                    Control::Delete,
+                    "✕",
+                    "Delete",
+                    (runtime.can_edit() && selected.is_some()).then_some(Message::Delete)
+                ),
+            ]
+            .spacing(6)
+            .wrap(),
+            row![
+                action(
+                    Control::Run,
+                    "▶",
+                    "Run now",
+                    runnable.then_some(Message::Run(false))
+                ),
+                action(
+                    Control::RunSuccessors,
+                    "⏩",
+                    "Run with successors",
+                    runnable.then_some(Message::Run(true))
+                ),
+            ]
+            .spacing(6)
+            .wrap(),
+            row![
+                action(
+                    Control::Chain,
+                    "⏻",
+                    if selected.is_some_and(|job| job.enabled()) {
+                        "Disable chain"
+                    } else {
+                        "Enable chain"
+                    },
+                    (runtime.can_edit() && selected.is_some()).then_some(Message::SwitchChain)
+                ),
+                action(
+                    Control::Diagram,
+                    "🔀",
+                    "Dependency diagram",
+                    Some(Message::Page(Page::Diagram))
+                ),
+            ]
+            .spacing(6)
+            .wrap(),
+            row![action(
                 Control::WebhookTargets,
                 "🔔",
                 "Webhook targets…",
                 Some(Message::OpenWebhookTargets),
-            ),
+            ),]
+            .spacing(6)
+            .wrap()
         ]
-        .spacing(8)
-        .wrap();
+        .spacing(5);
         let mut panel = column![
             toolbar,
             accessibility::keyboard_press(
                 checkbox(menu_status_visible)
                     .label("Show Jobs status in menu bar")
+                    .size(16)
+                    .text_size(13)
                     .style(dialog_design::form_checkbox)
                     .width(Length::Fill)
                     .text_wrapping(text::Wrapping::Word)
@@ -1896,6 +1948,8 @@ impl SchedulerView {
         }
         if let Some(status) = &runtime.status {
             panel = panel.push(polite_status(JOB_STATUS, status));
+        } else if runtime.execution_allowed && !runtime.has_active_runs() {
+            panel = panel.push(text("No background jobs running.").size(13));
         }
         // Keep draft feedback visible and share the footer height with the action controls.
         let footer_height = available.height * 0.45;
@@ -1940,7 +1994,11 @@ impl SchedulerView {
             let focus = control.focus(&self.layout);
             let message = Some(Message::Page(page));
             let content = keyboard_table::action_with_id(
-                dialog_design::primary_tab(label, selected, Message::Page(page)),
+                button(text(label).size(13))
+                    .style(move |theme, status| dialog_design::tab(theme, status, selected))
+                    .padding([7, 13])
+                    .on_press(Message::Page(page))
+                    .into(),
                 message.clone(),
                 true,
                 Some(focus.clone()),
@@ -2068,8 +2126,7 @@ impl SchedulerView {
                 .height(Length::Fill)
                 .into(),
         };
-        let tab_bar = column![tabs, rule::horizontal(1)];
-        let mut body = column![tab_bar].spacing(8);
+        let mut body = column![tabs];
         if self.page == Page::Action
             && self.agent_review.is_none()
             && let Some(review) = privileged_allowed
@@ -2083,10 +2140,19 @@ impl SchedulerView {
         {
             body = body.push(review);
         }
-        container(body.push(content).height(Length::Fill))
-            .padding(8)
-            .height(Length::Fill)
-            .into()
+        container(
+            body.push(
+                container(content)
+                    .style(dialog_design::page)
+                    .padding(6)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            )
+            .height(Length::Fill),
+        )
+        .padding([0, 8])
+        .height(Length::Fill)
+        .into()
     }
 
     fn delete_journal_button<'a>(&'a self, runtime: &SchedulerWindow) -> Element<'a, Message> {
@@ -2100,8 +2166,8 @@ impl SchedulerView {
         Control::DeleteJournal.button(
             &self.layout,
             &label,
-            button(text(format!("✕  {label}")))
-                .style(button::secondary)
+            button(text(format!("✕  {label}")).size(13))
+                .style(dialog_design::secondary_button)
                 .on_press_maybe(action.clone())
                 .into(),
             action,
@@ -2170,7 +2236,7 @@ impl SchedulerView {
             // Both states use the same pane identities so resizing retains focus.
             let panes = pane_grid(state, |_, first, _| {
                 pane_grid::Content::new(if *first {
-                    self.journal_table(runtime, &records)
+                    self.journal_table(runtime, &records, space.width)
                 } else {
                     self.journal_detail(runtime, selected, session_journal_root.as_deref())
                 })
@@ -2190,8 +2256,9 @@ impl SchedulerView {
         });
         // A short hosted pane has room for one toolbar row above the runs.
         let compact_toolbar = !reviewing && height < 200.0 && size.width >= 480.0;
-        let retention = self.journal_retention_view(runtime, compact_toolbar);
-        let search = self.journal_search_view(compact_toolbar);
+        let compact_controls = compact_toolbar || size.width < 650.0 || height < 360.0;
+        let retention = self.journal_retention_view(runtime, compact_controls);
+        let search = self.journal_search_view(compact_controls);
         let controls: Element<'_, Message> = if compact_toolbar {
             row![retention, search].spacing(10).into()
         } else {
@@ -2209,9 +2276,13 @@ impl SchedulerView {
         ]
         .spacing(6);
         let panel = |content: Element<'a, Message>, id: &Id, limit| {
-            let area = container(scrollable(content).id(id.clone()).height(Length::Shrink))
-                .max_height(limit)
-                .width(Length::Fill);
+            let area = container(
+                scrollable(container(content).padding(iced::padding::right(12)))
+                    .id(id.clone())
+                    .height(Length::Shrink),
+            )
+            .max_height(limit)
+            .width(Length::Fill);
             dialog_design::focus::reveal_native_focus(
                 area.into(),
                 self.layout.scope.clone(),
@@ -2359,7 +2430,7 @@ impl SchedulerView {
         });
         dialog_design::focus::reveal_native_focus(
             container(
-                scrollable(detail)
+                scrollable(container(detail).padding(iced::padding::right(12)))
                     .id(self.layout.journal_detail.clone())
                     .height(Length::Fill),
             )
@@ -2393,12 +2464,13 @@ impl SchedulerView {
             .id(id.clone())
             .on_input_maybe(edit)
             .on_submit_maybe(apply.clone())
+            .style(dialog_design::form_input)
             .width(if compact { 42 } else { 66 });
-        let apply_button = button(text("Apply")).on_press_maybe(apply.clone());
+        let apply_button = dialog_design::secondary_action("Apply").on_press_maybe(apply.clone());
         let (label, field, apply_button) = if compact {
             (
-                text("Retention").size(14),
-                field.size(14).padding([3, 5]),
+                text("Retention").size(13),
+                field.size(13).padding([3, 5]),
                 apply_button.padding([3, 6]),
             )
         } else {
@@ -2462,6 +2534,7 @@ impl SchedulerView {
             search.text(),
         )
         .id(focus.clone())
+        .style(dialog_design::form_input)
         .on_input(Message::JournalSearch);
         let columns =
             (mode == JournalSearchMode::SelectedColumns).then_some(Message::JournalColumns);
@@ -2474,19 +2547,23 @@ impl SchedulerView {
             JournalSearchMode::ALL,
             Some(mode),
             Message::JournalSearchMode,
-        );
-        let columns_button = button(text(if columns.is_some() {
-            format!("Columns ({})", search.column_count())
-        } else {
-            "Columns".into()
-        }))
-        .style(button::secondary)
+        )
+        .style(dialog_design::form_select);
+        let columns_button = button(
+            text(if columns.is_some() {
+                format!("Columns ({})", search.column_count())
+            } else {
+                "Columns".into()
+            })
+            .size(13),
+        )
+        .style(dialog_design::secondary_button)
         .on_press_maybe(columns.clone());
         let (label, input, mode_picker, columns_button) = if compact {
             (
-                text("Search").size(14),
-                input.size(14).padding([3, 5]),
-                mode_picker.text_size(14).padding([3, 5]),
+                text("Search").size(13),
+                input.size(13).padding([3, 5]),
+                mode_picker.text_size(13).padding([3, 5]),
                 columns_button.padding([3, 6]),
             )
         } else {
@@ -2534,6 +2611,9 @@ impl SchedulerView {
                     row.push(accessibility::keyboard_press(
                         checkbox(checked)
                             .label(column.label())
+                            .size(16)
+                            .text_size(13)
+                            .style(dialog_design::form_checkbox)
                             .on_toggle(move |enabled| Message::JournalColumn(column, enabled))
                             .into(),
                         id,
@@ -2658,7 +2738,9 @@ impl SchedulerView {
         &'a self,
         runtime: &'a SchedulerWindow,
         records: &[&'a RunRecord],
+        width: f32,
     ) -> Element<'a, Message> {
+        let horizontal = width < MIN_JOURNAL_TABLE_WIDTH;
         // The scroll offset is rounded to pixels, so leave a margin at the last row.
         let mut entries = column![].spacing(1).padding(iced::Padding {
             bottom: JOURNAL_ROW_REVEAL_MARGIN,
@@ -2776,7 +2858,7 @@ impl SchedulerView {
             entries = entries.push(accessibility::press_in(
                 container(entry)
                     .id(self.journal_row_id(id))
-                    .padding([5, 7])
+                    .padding([if horizontal { 3 } else { 5 }, 7])
                     .into(),
                 node_id.0,
                 node,
@@ -2796,6 +2878,22 @@ impl SchedulerView {
             entries.into(),
             Some(self.layout.journal_rows.clone()),
         );
+        let table = if horizontal {
+            scrollable(
+                container(table)
+                    .width(MIN_JOURNAL_TABLE_WIDTH)
+                    .height(Length::Fill),
+            )
+            .id(self.layout.journal_horizontal.clone())
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new().width(8).scroller_width(8),
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        } else {
+            table
+        };
         let table = keyboard_table::view_with_id(
             table,
             self.layout.journal_table.clone(),
@@ -3273,6 +3371,7 @@ fn job_table_rule(theme: &iced::Theme) -> rule::Style {
     }
 }
 
+const MIN_JOB_TABLE_WIDTH: f32 = 580.0;
 const JOB_COLUMN_HEADINGS: [&str; 5] = ["Job", "Enabled", "Next run", "Depends on", "Journal AI"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3306,65 +3405,6 @@ impl JobSortColumn {
 
 type JobRow<'a> = (&'a Job<SshCommand>, [Cow<'a, str>; 5]);
 
-struct SortColumns<Column>(Vec<(Column, bool)>);
-
-impl<Column: Copy + Eq> SortColumns<Column> {
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    fn select(&mut self, column: Column, additive: bool) {
-        let current = self.0.iter().position(|&(key, _)| key == column);
-        match (current, additive) {
-            (Some(index), true) if self.0[index].1 => {
-                self.0.remove(index);
-            }
-            (Some(index), true) => self.0[index].1 = true,
-            (None, true) => self.0.push((column, false)),
-            (Some(index), false) => {
-                let descending = self.0[index].1;
-                let only_column = self.0.len() == 1;
-                self.0.clear();
-                if !descending || !only_column {
-                    self.0.push((column, !descending));
-                }
-            }
-            (None, false) => {
-                self.0.clear();
-                self.0.push((column, false));
-            }
-        }
-    }
-
-    fn compare(&self, compare_column: impl Fn(Column) -> std::cmp::Ordering) -> std::cmp::Ordering {
-        for &(column, descending) in &self.0 {
-            let order = compare_column(column);
-            if !order.is_eq() {
-                return if descending { order.reverse() } else { order };
-            }
-        }
-        std::cmp::Ordering::Equal
-    }
-
-    fn indicator(&self, column: Column, node: &mut native::Node) -> Option<String> {
-        let index = self.0.iter().position(|&(key, _)| key == column)?;
-        let descending = self.0[index].1;
-        let direction = if descending {
-            "Descending"
-        } else {
-            "Ascending"
-        };
-        let arrow = if descending { '▾' } else { '▴' };
-        Some(if self.0.len() == 1 {
-            node.set_description(direction);
-            arrow.to_string()
-        } else {
-            node.set_description(format!("{direction}, priority {}", index + 1));
-            format!("{arrow}{}", index + 1)
-        })
-    }
-}
-
 pub(super) struct JobSort {
     columns: SortColumns<JobSortColumn>,
     previous_order: RefCell<BTreeMap<JobId, usize>>,
@@ -3373,7 +3413,7 @@ pub(super) struct JobSort {
 impl Default for JobSort {
     fn default() -> Self {
         Self {
-            columns: SortColumns(Vec::new()),
+            columns: SortColumns::empty(),
             previous_order: RefCell::default(),
         }
     }
@@ -3417,7 +3457,7 @@ impl JobSort {
         let label = JOB_COLUMN_HEADINGS[column as usize];
         let mut node = accessibility::named(Role::Button, &format!("Sort by {label}"));
         let font = dialog_design::ui_font(Weight::Bold);
-        let content = match self.columns.indicator(column, &mut node) {
+        let content = match self.columns.indicator(column, Some(&mut node)) {
             None => job_caption(Cow::Borrowed(label), font),
             Some(indicator) => {
                 let inline_width = dialog_design::label_width(label, font)
@@ -3440,7 +3480,7 @@ impl JobSort {
             }
         };
         let button = button(content)
-            .style(button::subtle)
+            .style(button::text)
             .padding(0)
             .height(Length::Fill)
             .width(Length::Fill);
@@ -3491,12 +3531,13 @@ fn job_column_widths<'a, 'b: 'a>(
     let available = (width - 4.0).max(0.0);
     let even = available / 5.0;
     let minimum = even.min(32.0);
-    if rows.len() == 0 || even <= minimum {
+    if even <= minimum || (rows.len() == 0 && width < MIN_JOB_TABLE_WIDTH) {
         return [even; 5];
     }
     let bold = dialog_design::ui_font(Weight::Bold);
     let font = dialog_design::ui_font(Weight::Normal);
-    let mut desired = JOB_COLUMN_HEADINGS.map(|heading| dialog_design::label_width(heading, bold));
+    let headings = JOB_COLUMN_HEADINGS.map(|heading| dialog_design::label_width(heading, bold));
+    let mut desired = headings;
     for row in rows {
         for (desired, value) in desired.iter_mut().zip(row) {
             if !value.is_empty() {
@@ -3511,6 +3552,12 @@ fn job_column_widths<'a, 'b: 'a>(
     let flexible = available - 5.0 * minimum;
     let name_budget = minimum + flexible * (2.0 / 3.0);
     minimums[0] = desired[0].min(name_budget).max(minimum);
+    // A horizontally scrollable table can reserve room for every full heading,
+    // including the sort indicator, before allocating space to longer values.
+    let heading_minimums = headings.map(|width| width + 34.0);
+    if heading_minimums.iter().sum::<f32>() <= available {
+        minimums = heading_minimums;
+    }
 
     let demand: [f32; 5] = std::array::from_fn(|index| (desired[index] - minimums[index]).max(0.0));
     let total_demand = demand.iter().sum::<f32>();
@@ -3555,7 +3602,7 @@ fn job_cells(
                 .clip(true),
         );
     }
-    row.height(if header { 38 } else { 32 })
+    row.height(if header { 32 } else { 28 })
         .width(Length::Fill)
         .into()
 }
@@ -3586,6 +3633,8 @@ fn job_caption(label: Cow<'_, str>, font: iced::Font) -> Element<'_, Message> {
     })
     .into()
 }
+
+const MIN_JOURNAL_TABLE_WIDTH: f32 = 720.0;
 
 fn journal_cells(cells: [Element<'_, Message>; 5]) -> Element<'_, Message> {
     columns(
@@ -3647,7 +3696,7 @@ fn table_with_scroll<'a>(
         column![
             container(header)
                 .padding([5, 7])
-                .style(container::secondary),
+                .style(dialog_design::header),
             body,
         ]
         .height(Length::Fill),
@@ -3658,11 +3707,19 @@ fn table_with_scroll<'a>(
     .into()
 }
 
-fn table_row_style(active: bool) -> fn(&iced::Theme, button::Status) -> button::Style {
-    if active {
-        button::primary
-    } else {
-        button::subtle
+fn table_row_style(active: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        if dialog_design::is_normal(theme) {
+            let mut style = button::text(theme, status);
+            if active {
+                style.background = dialog_design::table_row(theme, true, false).background;
+            }
+            style
+        } else if active {
+            button::primary(theme, status)
+        } else {
+            button::subtle(theme, status)
+        }
     }
 }
 
@@ -3704,6 +3761,22 @@ mod tests {
         ]
         .map(Cow::Borrowed);
         assert_eq!(job_column_widths(324.0, std::iter::empty()), [64.0; 5]);
+        let headings = JOB_COLUMN_HEADINGS.map(|heading| {
+            dialog_design::label_width(heading, dialog_design::ui_font(iced::font::Weight::Bold))
+                + 34.0
+        });
+        for columns in [
+            job_column_widths(MIN_JOB_TABLE_WIDTH, std::iter::empty()),
+            job_column_widths(MIN_JOB_TABLE_WIDTH, [&row].into_iter()),
+        ] {
+            assert!((columns.iter().sum::<f32>() + 4.0 - MIN_JOB_TABLE_WIDTH).abs() < 0.01);
+            assert!(
+                columns
+                    .iter()
+                    .zip(headings)
+                    .all(|(width, heading)| *width >= heading)
+            );
+        }
         for width in [164.0, 218.0, 342.0, 640.0] {
             let columns = job_column_widths(width, [&row].into_iter());
             assert!((columns.iter().sum::<f32>() + 4.0 - width).abs() < 0.01);

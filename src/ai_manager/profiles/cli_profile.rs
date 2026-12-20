@@ -10,6 +10,7 @@ use crate::ai_manager::child_navigation::action as keyboard_action;
 use crate::ai_manager::search::{ProfileSetting, Reveal, Setting};
 use crate::local_ai::{self, cli};
 use crate::ssh_dialog::unsafe_text;
+use crate::workspace::dialog_design;
 
 use super::{Editor, Field, Message, Profile, ProfileId, Reasoning};
 
@@ -539,19 +540,25 @@ impl Editor {
         let wrap = |setting, content: Element<'a, Message>| {
             reveal.wrap(Setting::Profile(setting), content)
         };
-        let input = |setting, input| {
-            wrap(
+        let input = |setting, input: iced::widget::TextInput<'a, Message>| {
+            super::view::field(
+                reveal,
                 setting,
-                reveal
-                    .input(Setting::Profile(setting), enabled, input)
-                    .into(),
+                reveal.input(
+                    Setting::Profile(setting),
+                    enabled,
+                    input.size(13).style(dialog_design::form_input),
+                ),
             )
         };
         let mut arguments = column![].spacing(6);
         for (index, argument) in settings.arguments.iter().enumerate() {
-            let argument = text_input("CLI argument", argument).on_input_maybe(
-                enabled.then_some(move |value| Message::Cli(Action::Argument(index, value))),
-            );
+            let argument = text_input("CLI argument", argument)
+                .size(13)
+                .style(dialog_design::form_input)
+                .on_input_maybe(
+                    enabled.then_some(move |value| Message::Cli(Action::Argument(index, value))),
+                );
             arguments = arguments.push(
                 row![
                     reveal.input(
@@ -560,7 +567,7 @@ impl Editor {
                         argument
                     ),
                     keyboard_action(
-                        button("Remove").style(button::secondary),
+                        dialog_design::secondary_action("Remove"),
                         enabled.then_some(Message::Cli(Action::RemoveArgument(index)))
                     ),
                 ]
@@ -600,23 +607,23 @@ impl Editor {
                 row![
                     reveal.keyboard_action(
                         Setting::Profile(ProfileSetting::CliPresets),
-                        button("LM Studio with model ID").style(button::secondary),
+                        dialog_design::secondary_action("LM Studio with model ID"),
                         enabled.then_some(Message::Cli(Action::LmStudioPreset {
                             loaded_model: false
                         })),
                         true
                     ),
                     keyboard_action(
-                        button("LM Studio with loaded model").style(button::secondary),
+                        dialog_design::secondary_action("LM Studio with loaded model"),
                         enabled
                             .then_some(Message::Cli(Action::LmStudioPreset { loaded_model: true }))
                     ),
                     keyboard_action(
-                        button("Codex read-only stdin").style(button::secondary),
+                        dialog_design::secondary_action("Codex read-only stdin"),
                         enabled.then_some(Message::Cli(Action::CodexPreset))
                     ),
                     keyboard_action(
-                        button("MiniMax CLI").style(button::secondary),
+                        dialog_design::secondary_action("MiniMax CLI"),
                         enabled.then_some(Message::Cli(Action::MiniMaxPreset))
                     ),
                 ]
@@ -647,8 +654,8 @@ impl Editor {
                     text("The Codex preset replaces the arguments and clears the model identifier. It requires an approved native Codex executable and an existing Codex sign-in. Review the OpenAI destination before sending each request.").size(13),
                     self.cli_discovery_view(profile, enabled && review.is_none()),
                 ].spacing(8),
-                wrap(ProfileSetting::CliArguments, arguments.into()),
-                reveal.button(Setting::Profile(ProfileSetting::CliAddArgument), button("Add argument").style(button::secondary),
+                super::view::field(reveal, ProfileSetting::CliArguments, arguments),
+                reveal.button(Setting::Profile(ProfileSetting::CliAddArgument), dialog_design::secondary_action("Add argument"),
                     (enabled && settings.arguments.len() < cli::MAX_ARGS).then_some(Message::Cli(Action::AddArgument))
                 ),
                 settings.uses_reasoning().then(|| wrap(ProfileSetting::CliReasoning, row![

@@ -98,21 +98,28 @@ fn deliver(workspace: &mut Workspace, id: window::Id, revision: u64, query: &str
 fn journal_thumbnail_rows_preserve_reveal_and_fractional_viewport_after_zoom_and_refresh() {
     let fixture = Fixture::new();
     let xml_path = fixture.0.join("journal.xml");
-    let xml = fs::read_to_string(&xml_path).unwrap().replacen(
-        "<id>1</id>",
-        "<id>1</id><kind>SCREENSHOT</kind><screenshotFile>screenshots/one.png</screenshotFile>",
-        1,
-    );
+    let xml = fs::read_to_string(&xml_path).unwrap()
+        .replacen("</text></entry>", "</text><inputExcerpt><line>printf marker</line></inputExcerpt><outputExcerpt><line>marker</line></outputExcerpt></entry>", 1)
+        .replacen(
+            "<id>1</id>",
+            "<id>1</id><kind>SCREENSHOT</kind><screenshotFile>screenshots/one.png</screenshotFile>",
+            1,
+        );
     fs::write(&xml_path, &xml).unwrap();
-    let (mut workspace, id, _) = fixture.open();
+    let (mut workspace, id, document) = fixture.open();
     let _ = viewer_mut(&mut workspace, id).reveal_timeline(Some(3), true);
     let state = &viewer(&workspace, id).navigation;
     let plain = state.row_step();
     let thumbnail = state.thumbnail_height();
-    assert_eq!(state.offset_at(0), 2.0 * plain + thumbnail);
+    let preview = state.preview_height(&document.timeline[0]);
+    let fields = Projection::preview_fields(&document.timeline[0]);
+    assert_eq!(fields[2], Some("printf marker"));
+    assert_eq!(fields[3], Some("marker"));
+    assert_eq!(preview, 3.0 * state.preview_line_height());
+    assert_eq!(state.offset_at(0), 2.0 * plain + thumbnail + preview);
 
     // Test double for Iced's report halfway down the real screenshot row.
-    let offset = plain + (plain + thumbnail) / 2.0;
+    let offset = plain + preview + (plain + thumbnail) / 2.0;
     let scroll = state.scroll_stamp(0, offset);
     dispatch(&mut workspace, id, Event::Scrolled(scroll));
     let _ = viewer_mut(&mut workspace, id).resize_timeline(200);

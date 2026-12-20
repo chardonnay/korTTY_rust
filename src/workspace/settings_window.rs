@@ -267,10 +267,14 @@ pub enum Setting {
     LogDirectory,
     LogRetention,
     JournalDirectory,
+    JournalLogFormat,
     JournalClickableLinks,
     JournalAiProfile,
     JournalAiSummaries,
     JournalSummaryInterval,
+    JournalSummaryMaxLines,
+    JournalSummaryFullOutput,
+    JournalSummaryAutomaticTitle,
     JournalRecordingProfile,
     JournalAutomationProfile,
     JournalScreenshotAnalysis,
@@ -401,10 +405,14 @@ impl Setting {
         Self::LogDirectory,
         Self::LogRetention,
         Self::JournalDirectory,
+        Self::JournalLogFormat,
         Self::JournalClickableLinks,
         Self::JournalAiProfile,
         Self::JournalAiSummaries,
         Self::JournalSummaryInterval,
+        Self::JournalSummaryMaxLines,
+        Self::JournalSummaryFullOutput,
+        Self::JournalSummaryAutomaticTitle,
         Self::JournalRecordingProfile,
         Self::JournalAutomationProfile,
         Self::JournalScreenshotAnalysis,
@@ -549,10 +557,16 @@ impl Setting {
             Self::LogDirectory => "Application log directory",
             Self::LogRetention => "Keep application logs",
             Self::JournalDirectory => "Session journal storage folder",
+            Self::JournalLogFormat => "Session journal capture log format",
             Self::JournalClickableLinks => "Make web addresses in journals clickable",
             Self::JournalAiProfile => "Enable local journal AI profile",
             Self::JournalAiSummaries => "Allow journal AI summaries",
             Self::JournalSummaryInterval => "Default summary interval",
+            Self::JournalSummaryMaxLines => "Maximum terminal lines per AI evaluation",
+            Self::JournalSummaryFullOutput => "Read long commands in full in several prompts",
+            Self::JournalSummaryAutomaticTitle => {
+                "Let local AI title the journal when the session ends"
+            }
             Self::JournalRecordingProfile => "AI profile for summaries",
             Self::JournalAutomationProfile => "AI profile for automation journals",
             Self::JournalScreenshotAnalysis => "Allow journal screenshot analysis",
@@ -684,10 +698,14 @@ impl Setting {
             Self::LogDirectory
             | Self::LogRetention
             | Self::JournalDirectory
+            | Self::JournalLogFormat
             | Self::JournalClickableLinks
             | Self::JournalAiProfile
             | Self::JournalAiSummaries
             | Self::JournalSummaryInterval
+            | Self::JournalSummaryMaxLines
+            | Self::JournalSummaryFullOutput
+            | Self::JournalSummaryAutomaticTitle
             | Self::JournalRecordingProfile
             | Self::JournalAutomationProfile
             | Self::JournalScreenshotAnalysis
@@ -859,6 +877,7 @@ impl Setting {
             Self::JournalDirectory => {
                 "logging session journal storage directory path folder recording notes screenshots"
             }
+            Self::JournalLogFormat => "session journal capture recording format XML JSON YAML",
             Self::JournalClickableLinks => {
                 "session journal links hyperlink URL browser notes AI summaries"
             }
@@ -868,6 +887,15 @@ impl Setting {
             Self::JournalVision => "session journal screenshot image vision consent local AI model",
             Self::JournalAiSummaries => "session journal summary generation AI",
             Self::JournalSummaryInterval => "session journal recording summary interval minutes",
+            Self::JournalSummaryMaxLines => {
+                "session journal AI summary evidence line limit context"
+            }
+            Self::JournalSummaryFullOutput => {
+                "session journal AI summary chunking full terminal output"
+            }
+            Self::JournalSummaryAutomaticTitle => {
+                "session journal AI automatic rename title summary"
+            }
             Self::JournalRecordingProfile => {
                 "session journal terminal recording summary model provider"
             }
@@ -1413,6 +1441,7 @@ struct Dialog {
     id: window::Id,
     owner: window::Id,
     standalone_agent_design: bool,
+    journal_options: bool,
     initial: Draft,
     draft: Draft,
     sandbox_availability: Option<String>,
@@ -1748,7 +1777,11 @@ impl Settings {
         {
             Some(agent_design_name::TITLE)
         } else {
-            (dialog.id == id).then_some(TITLE)
+            (dialog.id == id).then_some(if dialog.journal_options {
+                "Session Journal Options"
+            } else {
+                TITLE
+            })
         }
     }
 
@@ -2177,6 +2210,19 @@ impl Workspace {
         let Some(dialog) = self.settings.dialog_mut(id) else {
             return Task::none();
         };
+        if dialog.journal_options
+            && matches!(
+                message,
+                Message::Section(..)
+                    | Message::Search(..)
+                    | Message::SearchStep(..)
+                    | Message::SearchChoose(..)
+                    | Message::SearchClear(..)
+                    | Message::Reveal(..)
+            )
+        {
+            return Task::none();
+        }
         match message {
             Message::Section(_, section) => {
                 dialog.select_section(section);
@@ -2915,6 +2961,15 @@ impl Workspace {
     }
 
     fn open_settings(&mut self, owner: window::Id, section: Option<Section>) -> Task<Desktop> {
+        self.open_settings_surface(owner, section, false)
+    }
+
+    fn open_settings_surface(
+        &mut self,
+        owner: window::Id,
+        section: Option<Section>,
+        journal_options: bool,
+    ) -> Task<Desktop> {
         if !self.windows.contains_key(&owner) {
             return Task::none();
         }
@@ -2938,7 +2993,7 @@ impl Workspace {
             }
             let id = dialog.id;
             let reveal = section
-                .filter(|_| !dialog.standalone_agent_design)
+                .filter(|_| !dialog.standalone_agent_design && !dialog.journal_options)
                 .map_or_else(Task::none, |section| {
                     dialog.select_section(section);
                     dialog.search.clear();
@@ -2968,9 +3023,15 @@ impl Workspace {
         }
         let (id, opened) = self.open_owned_placed_dialog(
             owner,
-            DialogKind::GlobalSettings,
+            if journal_options {
+                DialogKind::JournalOptions
+            } else {
+                DialogKind::GlobalSettings
+            },
             window::Settings {
-                size: if standalone_agent_design {
+                size: if journal_options {
+                    Size::new(700.0, 590.0)
+                } else if standalone_agent_design {
                     agent_design_size
                 } else {
                     super::ui_font_scale::dialog_size(
@@ -2982,7 +3043,9 @@ impl Workspace {
                         self.ui_display_size,
                     )
                 },
-                min_size: Some(if standalone_agent_design {
+                min_size: Some(if journal_options {
+                    Size::new(560.0, 400.0)
+                } else if standalone_agent_design {
                     agent_design_minimum
                 } else {
                     Size::new(620.0, 450.0)
@@ -2997,6 +3060,7 @@ impl Workspace {
             id,
             owner,
             standalone_agent_design,
+            journal_options,
             initial: draft.clone(),
             draft,
             sandbox_availability: None,
@@ -3081,7 +3145,7 @@ impl Workspace {
         } else {
             reveal
         };
-        if standalone_agent_design {
+        if standalone_agent_design || journal_options {
             reveal
         } else {
             Task::batch([
@@ -3105,8 +3169,13 @@ impl Workspace {
         {
             return self.update(focus);
         }
-        let open = self.update_settings(Message::OpenAt(owner, Section::Logging));
-        if let Some(dialog) = self.settings.0.as_mut().filter(|dialog| !dialog.saving()) {
+        if let Some(dialog) = self.settings.0.as_ref().filter(|dialog| dialog.saving()) {
+            return window::gain_focus(dialog.id);
+        }
+        let open = self.open_settings_surface(owner, Some(Section::Logging), true);
+        if let Some(dialog) = self.settings.0.as_mut().filter(|dialog| {
+            !dialog.saving() && !dialog.journal_options && !dialog.standalone_agent_design
+        }) {
             return open.chain(dialog.reveal(Setting::JournalAutomaticVision));
         }
         open
@@ -3592,6 +3661,16 @@ impl Workspace {
                         super::journal_access::summaries::summary_interval(value).is_none()
                     }) {
                     dialog.reveal_result(Setting::JournalSummaryInterval)
+                } else if dialog
+                    .logging
+                    .summary
+                    .max_lines
+                    .as_deref()
+                    .is_some_and(|value| {
+                        super::journal_access::summaries::summary_max_lines(value).is_none()
+                    })
+                {
+                    dialog.reveal_result(Setting::JournalSummaryMaxLines)
                 } else {
                     dialog.select_section(Section::Logging);
                     Task::none()
@@ -3936,6 +4015,59 @@ impl Workspace {
                 .center_y(Length::Fill)
                 .into(),
             );
+        }
+        if dialog.journal_options {
+            let save = dialog
+                .folder_picker
+                .is_none()
+                .then_some(Desktop::Settings(Message::Save(id)));
+            let cancel = Desktop::Settings(Message::Cancel(id));
+            let body = container(
+                scrollable(
+                    container(self.journal_settings(dialog)).padding(iced::padding::right(14)),
+                )
+                .id(dialog.page_scroll.clone())
+                .translate_cursor_moves(true)
+                .height(Length::Fill),
+            )
+            .id(dialog.page_focus_scope.clone());
+            let content = container(
+                column![
+                    body,
+                    dialog
+                        .problem
+                        .as_deref()
+                        .map(|error| text(error).size(13).style(text::danger)),
+                    row![
+                        space::horizontal(),
+                        dialog_design::keyboard_table::action_with_id(
+                            dialog_design::secondary_action("Cancel")
+                                .on_press(cancel.clone())
+                                .into(),
+                            Some(cancel),
+                            true,
+                            Some(widget::Id::new("settings-cancel")),
+                        ),
+                        dialog_design::keyboard_table::action_with_id(
+                            button(text("OK").size(13))
+                                .padding([7, 24])
+                                .on_press_maybe(save.clone())
+                                .into(),
+                            save,
+                            true,
+                            Some(widget::Id::new("settings-save")),
+                        ),
+                    ]
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                ]
+                .spacing(10)
+                .padding(12)
+                .height(Length::Fill),
+            )
+            .id(dialog.focus_scope.clone())
+            .into();
+            return Some(on_escape(content, Desktop::Settings(Message::Escape(id))));
         }
         let msg = Desktop::Settings;
         let transparency = self
@@ -4648,7 +4780,7 @@ fn terminal_size_and_scrollback(dialog: &Dialog) -> Element<'_, Desktop> {
             ),
         ),
     ]
-    .spacing(8)
+    .spacing(5)
     .into()
 }
 
@@ -5000,10 +5132,17 @@ fn highlighted<'a>(
     setting: Setting,
     content: impl Into<Element<'a, Desktop>>,
 ) -> Element<'a, Desktop> {
+    // Both pages contain long runs of individually highlighted rows.
+    // Keep their vertical insets small while retaining the search highlight.
+    let padding = if matches!(dialog.section, Section::Terminal | Section::SnippetEditor) {
+        [2, 4]
+    } else {
+        [4, 4]
+    };
     highlight_setting(
         dialog,
         setting,
-        container(content).width(Length::Fill).padding(4),
+        container(content).width(Length::Fill).padding(padding),
     )
     .into()
 }

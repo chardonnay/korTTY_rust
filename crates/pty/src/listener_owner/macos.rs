@@ -99,6 +99,13 @@ pub(super) fn owns_loopback_connection(
 }
 
 fn owns_socket(pid: u32, local: SocketAddrV4, remote: Option<SocketAddrV4>) -> io::Result<bool> {
+    match inspect_socket(pid, local, remote) {
+        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(false),
+        result => result,
+    }
+}
+
+fn inspect_socket(pid: u32, local: SocketAddrV4, remote: Option<SocketAddrV4>) -> io::Result<bool> {
     let pid = i32::try_from(pid)
         .ok()
         .filter(|pid| *pid > 0)

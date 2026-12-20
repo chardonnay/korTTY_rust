@@ -610,6 +610,7 @@ impl Dialog {
             Name,
             can_rename,
             text_input("Knowledge store name", &store.name)
+                .size(13)
                 .style(dialog_design::form_input)
                 .on_input_maybe(can_rename.then_some(move |name| action(Action::Name(name)))),
         );
@@ -637,7 +638,12 @@ impl Dialog {
                     Setting::Knowledge(setting),
                     reveal.keyboard_action(
                         Setting::Knowledge(setting),
-                        checkbox(selected).label(label).on_toggle_maybe(on_toggle),
+                        checkbox(selected)
+                            .label(label)
+                            .size(16)
+                            .text_size(13)
+                            .style(dialog_design::form_checkbox)
+                            .on_toggle_maybe(on_toggle),
                         message,
                         false,
                     ),
@@ -662,6 +668,9 @@ impl Dialog {
                     Setting::Knowledge(AgentKnowledge),
                     checkbox(store.autonomous_enabled)
                         .label("Agents and scheduled AI")
+                        .size(16)
+                        .text_size(13)
+                        .style(dialog_design::form_checkbox)
                         .on_toggle_maybe(can_edit.then_some(move |enabled| {
                             Message::EnableAutonomousKnowledge {
                                 store: index,
@@ -694,9 +703,13 @@ impl Dialog {
             (draft.advanced && managed.is_none()).then(|| column![
                 settings_field("Local model endpoint", reveal.knowledge_input(EmbeddingEndpoint, can_embed,
                     text_input("Numeric loopback address and port", endpoint)
+                        .size(13)
+                        .style(dialog_design::form_input)
                         .on_input_maybe(can_embed.then_some(|value| Message::ConfigureStore(EmbeddingField::Endpoint, value))))),
                 settings_field("Local model name", reveal.knowledge_input(EmbeddingModel, can_embed,
                     text_input("Installed embedding model", model)
+                        .size(13)
+                        .style(dialog_design::form_input)
                         .on_input_maybe(can_embed.then_some(|value| Message::ConfigureStore(EmbeddingField::Model, value))))),
             ].spacing(8)),
         ].spacing(9);

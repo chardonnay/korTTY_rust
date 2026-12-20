@@ -15,6 +15,8 @@ use iced::{Color, Element, Font, Length, Point, Task};
 
 use crate::profile;
 use crate::terminal_theme::Rgb;
+use crate::workspace::dialog_design;
+use crate::workspace::dialog_design::table_sort::SortColumns;
 
 mod badge_editor;
 #[cfg(test)]
@@ -97,6 +99,60 @@ impl DateRange {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CatalogSortColumn {
+    File,
+    Connection,
+    Started,
+    Size,
+    Format,
+    Compression,
+    Deletable,
+    Folder,
+}
+
+impl CatalogSortColumn {
+    fn compare(self, left: &Entry, right: &Entry) -> std::cmp::Ordering {
+        let format_rank = |format| match format {
+            Format::Text => 0,
+            Format::Xml => 1,
+            Format::Json => 2,
+        };
+        let compression_rank = |compression| match compression {
+            Compression::None => 0,
+            Compression::Gzip => 1,
+            Compression::Zstd => 2,
+            Compression::Bzip2 => 3,
+        };
+        let deletion_rank = |entry: &Entry| {
+            if entry.live {
+                2
+            } else {
+                match entry.hold() {
+                    Some(false) => 0,
+                    Some(true) => 1,
+                    None => 3,
+                }
+            }
+        };
+        match self {
+            Self::File => left
+                .filename()
+                .to_lowercase()
+                .cmp(&right.filename().to_lowercase()),
+            Self::Connection => left.connection().cmp(right.connection()),
+            Self::Started => left.started_at().cmp(&right.started_at()),
+            Self::Size => left.size().cmp(&right.size()),
+            Self::Format => format_rank(left.format()).cmp(&format_rank(right.format())),
+            Self::Compression => {
+                compression_rank(left.compression()).cmp(&compression_rank(right.compression()))
+            }
+            Self::Deletable => deletion_rank(left).cmp(&deletion_rank(right)),
+            Self::Folder => left.folder().cmp(&right.folder()),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Message {
     Close,
@@ -114,6 +170,7 @@ pub enum Message {
     Date(DateRange),
     DateField(range::Field, String),
     ClearFilters,
+    SortCatalog(CatalogSortColumn),
     CatalogPage(bool),
     AddFolder,
     OpenFolder,
@@ -186,6 +243,7 @@ struct Manager {
     packing: Packing,
     date: Option<DateRange>,
     range: range::Fields,
+    sort: SortColumns<CatalogSortColumn>,
     page: usize,
 }
 
@@ -202,12 +260,33 @@ impl Default for Manager {
             packing: Packing::Any,
             date: None,
             range: range::Fields::default(),
+            sort: SortColumns::descending(CatalogSortColumn::Started),
             page: 0,
         }
     }
 }
 
 impl Manager {
+    fn order_entries(&mut self) {
+        let sort = &self.sort;
+        self.entries.sort_by(|left, right| {
+            sort.compare(|column| column.compare(left, right))
+                .then_with(|| right.started_at().cmp(&left.started_at()))
+                .then_with(|| right.path.cmp(&left.path))
+        });
+    }
+
+    fn sort_by_column(&mut self, column: CatalogSortColumn) {
+        self.sort.select(column, self.modifiers.shift());
+        self.order_entries();
+        self.page = self
+            .lead
+            .as_ref()
+            .and_then(|path| self.filtered().position(|entry| &entry.path == path))
+            .unwrap_or_default()
+            / CATALOG_PAGE;
+    }
+
     fn filtered(&self) -> impl Iterator<Item = &Entry> {
         let query = self.filter.trim().to_lowercase();
         let range = self.range.evaluate().catalog();
@@ -315,6 +394,7 @@ impl Manager {
 
     fn receive_entries(&mut self, entries: Vec<Entry>) {
         let previous = std::mem::replace(&mut self.entries, entries);
+        self.order_entries();
         let prior: BTreeMap<_, _> = previous.iter().map(|entry| (&entry.path, entry)).collect();
         let keep = self
             .filtered()
@@ -934,6 +1014,10 @@ impl Window {
                         manager.range = range::Fields::default();
                         manager.reset_filter_page();
                     }
+                    Message::SortCatalog(column) => {
+                        manager.sort_by_column(column);
+                        return self.navigation.reveal_lead();
+                    }
                     Message::CatalogPage(true)
                         if (manager.page + 1) * CATALOG_PAGE < manager.filtered().count() =>
                     {
@@ -1320,7 +1404,19 @@ impl Window {
         if !idle {
             footer = footer.push(self.navigation.action("Cancel", Message::CancelWork, true));
         }
-        let content = column![body, footer].spacing(12).padding(14);
+        let body = column![body, footer].spacing(8).padding(12);
+        let content = if self.is_manager() {
+            column![
+                container(text("Log files written by korTTY's terminal logging").size(14))
+                    .width(Length::Fill)
+                    .padding([10, 12])
+                    .style(dialog_design::header),
+                body,
+            ]
+            .height(Length::Fill)
+        } else {
+            body
+        };
         let view = container(if idle && let Some(prompt) = &self.prompt {
             content.push(
                 self.navigation
@@ -1413,9 +1509,11 @@ fn date_bound<'a>(
         let invalid = enabled && evaluation.invalid(kind);
         text_input(prompt, fields.text(kind))
             .on_input_maybe(enabled.then_some(move |value| edit(kind, value)))
+            .size(13)
+            .padding([5, 6])
             .width(width)
             .style(move |theme, status| {
-                let mut style = text_input::default(theme, status);
+                let mut style = dialog_design::form_input(theme, status);
                 if invalid {
                     style.border.color = Color::from_rgb8(239, 68, 68);
                 }
@@ -1424,8 +1522,8 @@ fn date_bound<'a>(
     };
     row![
         text(title).size(13),
-        field(date, "YYYY-MM-DD", 112.0),
-        field(time, "HH:MM", 74.0),
+        field(date, "YYYY-MM-DD", 108.0),
+        field(time, "HH:MM", 62.0),
     ]
     .spacing(5)
     .align_y(iced::Alignment::Center)
@@ -1491,7 +1589,10 @@ fn manager_view<'a>(
         ],
         Some(manager.file_type),
         Message::FileType,
-    );
+    )
+    .text_size(13)
+    .padding([5, 8])
+    .style(dialog_design::form_select);
     let file_type = if usable {
         file_type.keyboard_navigation(navigation.selectors[0].clone())
     } else {
@@ -1507,7 +1608,10 @@ fn manager_view<'a>(
         ],
         Some(manager.packing),
         Message::Packing,
-    );
+    )
+    .text_size(13)
+    .padding([5, 8])
+    .style(dialog_design::form_select);
     let packing = if usable {
         packing.keyboard_navigation(navigation.selectors[1].clone())
     } else {
@@ -1523,17 +1627,28 @@ fn manager_view<'a>(
         manager.date,
         Message::Date,
     )
-    .placeholder("Quick range");
+    .placeholder("Quick range")
+    .text_size(13)
+    .padding([5, 8])
+    .style(dialog_design::form_select);
     let date = if usable {
         date.keyboard_navigation(navigation.selectors[2].clone())
     } else {
         date.option_enabled(|_| false)
     };
     let filters = row![
-        text_input("Search file, connection, badge, or folder", &manager.filter)
-            .id(navigation.filter.clone())
-            .on_input_maybe(usable.then_some(Message::Filter))
-            .width(235),
+        row![
+            text("Search").size(13),
+            text_input("File, connection, badge, or folder", &manager.filter)
+                .id(navigation.filter.clone())
+                .on_input_maybe(usable.then_some(Message::Filter))
+                .size(13)
+                .padding([5, 6])
+                .style(dialog_design::form_input)
+                .width(210)
+        ]
+        .spacing(5)
+        .align_y(iced::Alignment::Center),
         date_bound(&manager.range, &dates, true, usable, Message::DateField),
         date_bound(&manager.range, &dates, false, usable, Message::DateField),
         file_type,
@@ -1545,24 +1660,19 @@ fn manager_view<'a>(
     .spacing(8)
     .wrap();
 
-    let fields = [
-        "File",
-        "Connection",
-        "Badges",
-        "Started",
-        "Size",
-        "Type",
-        "Compression",
-        "Deletable from",
-        "Folder",
-    ];
     let header = row![
         space::horizontal().width(22),
-        table_row(fields.map(str::to_owned), None)
+        catalog_header(manager, usable, navigation)
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center);
-    let mut rows = column![header].spacing(2).padding(iced::Padding {
+    let mut rows = column![
+        container(header)
+            .style(dialog_design::header)
+            .padding([4, 6])
+    ]
+    .spacing(2)
+    .padding(iced::Padding {
         // The horizontal scrollbar overlays the last row unless the content can scroll past it.
         bottom: 12.0,
         ..iced::Padding::default()
@@ -1570,7 +1680,7 @@ fn manager_view<'a>(
     let total = manager.filtered().count();
     for entry in manager.page_entries() {
         let selected = manager.selected.contains(&entry.path);
-        let mut item = button(table_row(
+        let item = button(table_row(
             [
                 entry.filename().into(),
                 entry.connection().into(),
@@ -1588,14 +1698,15 @@ fn manager_view<'a>(
             Some(badge_cell(entry, foreground)),
         ))
         .on_press_maybe(usable.then(|| Message::Select(entry.path.clone())))
-        .padding([4, 6]);
-        if !selected {
-            item = item.style(button::text);
-        }
+        .padding([4, 6])
+        .style(move |theme, status| dialog_design::table_button(theme, status, selected));
         let path = entry.path.clone();
-        let check = checkbox(selected).on_toggle_maybe(
-            usable.then_some(move |selected| Message::ToggleSelection(path.clone(), selected)),
-        );
+        let check = checkbox(selected)
+            .size(14)
+            .style(dialog_design::form_checkbox)
+            .on_toggle_maybe(
+                usable.then_some(move |selected| Message::ToggleSelection(path.clone(), selected)),
+            );
         let row = container(
             row![container(check).width(22), item]
                 .spacing(6)
@@ -1609,7 +1720,17 @@ fn manager_view<'a>(
         });
     }
     if total == 0 {
-        rows = rows.push(text("No matching terminal logfiles.").size(14));
+        rows = rows.push(
+            container(
+                text(if manager.entries.is_empty() {
+                    "No terminal log files found. Turn on logging for a connection to create them."
+                } else {
+                    "No matching terminal logfiles."
+                })
+                .size(13),
+            )
+            .padding([10, 6]),
+        );
     }
     let table = scrollable(rows)
         .id(navigation.table.clone())
@@ -1650,7 +1771,7 @@ fn manager_view<'a>(
     ]
     .align_y(iced::Alignment::Center)
     .spacing(8);
-    let mut body = column![commands, filters].spacing(10).height(Length::Fill);
+    let mut body = column![commands, filters].spacing(8).height(Length::Fill);
     if let Some(problem) = dates.problem() {
         body = body.push(text(problem).size(13));
     }
@@ -1661,23 +1782,85 @@ fn manager_view<'a>(
     .into()
 }
 
+const CATALOG_COLUMN_WIDTHS: [f32; 9] =
+    [224.0, 142.0, 140.0, 136.0, 82.0, 70.0, 100.0, 132.0, 220.0];
+
+fn catalog_header<'a>(
+    manager: &Manager,
+    usable: bool,
+    navigation: &navigation::Navigation,
+) -> iced::widget::Row<'a, Message> {
+    use CatalogSortColumn::*;
+
+    let columns = [
+        ("File name", Some(File)),
+        ("Connection name", Some(Connection)),
+        ("Badges", None),
+        ("Started", Some(Started)),
+        ("Size", Some(Size)),
+        ("Type", Some(Format)),
+        ("Compression", Some(Compression)),
+        ("Deletable from", Some(Deletable)),
+        ("Folder", Some(Folder)),
+    ];
+    columns.into_iter().zip(CATALOG_COLUMN_WIDTHS).fold(
+        row![].spacing(8).align_y(iced::Alignment::Center),
+        |row, ((label, column), width)| {
+            let title = text(label)
+                .wrapping(text::Wrapping::None)
+                .size(13)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold));
+            let cell = if let Some(column) = column {
+                let message = usable.then_some(Message::SortCatalog(column));
+                let content = row![
+                    title,
+                    space::horizontal(),
+                    manager
+                        .sort
+                        .indicator(column, None)
+                        .map(|arrow| text(arrow).size(12)),
+                ]
+                .spacing(3)
+                .align_y(iced::Alignment::Center);
+                dialog_design::keyboard_table::action_with_id(
+                    button(content)
+                        .width(Length::Fill)
+                        .padding(0)
+                        .style(button::text)
+                        .on_press_maybe(message.clone())
+                        .into(),
+                    message,
+                    true,
+                    Some(navigation.action_id(label)),
+                )
+            } else {
+                title.into()
+            };
+            row.push(container(cell).width(width).clip(true))
+        },
+    )
+}
+
 fn table_row(
     fields: [String; 9],
     mut badges: Option<Element<'static, Message>>,
 ) -> iced::widget::Row<'static, Message> {
-    let widths = [280.0, 142.0, 200.0, 150.0, 82.0, 86.0, 100.0, 144.0, 310.0];
-    fields.into_iter().zip(widths).enumerate().fold(
-        row![].spacing(8).align_y(iced::Alignment::Center),
-        |row, (index, (field, width))| {
-            let label = || text(field).wrapping(text::Wrapping::None).size(13).into();
-            let field = if index == 2 {
-                badges.take().unwrap_or_else(label)
-            } else {
-                label()
-            };
-            row.push(container(field).width(width).clip(true))
-        },
-    )
+    fields
+        .into_iter()
+        .zip(CATALOG_COLUMN_WIDTHS)
+        .enumerate()
+        .fold(
+            row![].spacing(8).align_y(iced::Alignment::Center),
+            |row, (index, (field, width))| {
+                let label = || text(field).wrapping(text::Wrapping::None).size(13).into();
+                let field = if index == 2 {
+                    badges.take().unwrap_or_else(label)
+                } else {
+                    label()
+                };
+                row.push(container(field).width(width).clip(true))
+            },
+        )
 }
 
 fn badge_cell(entry: &Entry, foreground: Rgb) -> Element<'static, Message> {
@@ -1737,6 +1920,8 @@ fn viewer_view<'a>(
     let find = row![
         text_input("Find text", &viewer.query)
             .id(navigation.viewer_find.clone())
+            .size(13)
+            .style(dialog_design::form_input)
             .on_input_maybe(usable.then_some(Message::FindText))
             .on_submit_maybe((usable && total > 0).then_some(Message::Find(false)))
             .width(Length::Fill),
@@ -1752,12 +1937,15 @@ fn viewer_view<'a>(
         ),
         text_input("Line number", &viewer.go_line)
             .id(navigation.viewer_line.clone())
+            .size(13)
+            .style(dialog_design::form_input)
             .on_input_maybe(usable.then_some(Message::GoLine))
             .on_submit_maybe((usable && total > 0).then_some(Message::Jump))
             .width(100),
         action("Go", Message::Jump, usable && total > 0),
     ]
-    .spacing(7);
+    .spacing(7)
+    .align_y(iced::Alignment::Center);
     let mut lines = column![].spacing(2).padding(6);
     if let Some(page) = &viewer.page {
         let mut cache = viewer.styling.borrow_mut();
@@ -1815,7 +2003,7 @@ fn viewer_view<'a>(
                     .context
                     .filter(|(row, _)| *row == index)
                     .map(|(_, point)| {
-                        let item = button(text("Export Selected Lines…"))
+                        let item = dialog_design::secondary_action("Export Selected Lines…")
                             .on_press(Message::ExportSelection);
                         let menu = container(item)
                             .padding(6)
@@ -1865,7 +2053,7 @@ fn viewer_view<'a>(
         )
     };
     let buttons = row![
-        text(info).width(Length::Fill),
+        text(info).size(13).width(Length::Fill),
         action(
             "Previous Page",
             Message::PageTurn(false),
@@ -1890,7 +2078,8 @@ fn viewer_view<'a>(
         ),
     ]
     .spacing(7)
-    .align_y(iced::Alignment::Center);
+    .align_y(iced::Alignment::Center)
+    .wrap();
     let choices: Vec<_> = styling
         .options
         .iter()
@@ -1911,6 +2100,8 @@ fn viewer_view<'a>(
     let keyword_set: Element<'_, Message> = if usable && styling.preferences.keywords {
         pick_list(choices, selected, Message::KeywordSet)
             .keyboard_navigation(navigation.viewer_style.clone())
+            .text_size(13)
+            .style(dialog_design::form_select)
             .into()
     } else {
         text(selected.map(|choice| choice.name).unwrap_or_default()).into()
@@ -1920,6 +2111,9 @@ fn viewer_view<'a>(
             "Highlight links",
             checkbox(styling.preferences.links)
                 .label("Highlight links")
+                .size(14)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(usable.then_some(Message::HighlightLinks))
                 .into(),
             usable.then_some(Message::HighlightLinks(!styling.preferences.links))
@@ -1928,6 +2122,9 @@ fn viewer_view<'a>(
             "Highlight keywords",
             checkbox(styling.preferences.keywords)
                 .label("Highlight keywords")
+                .size(14)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(usable.then_some(Message::HighlightKeywords))
                 .into(),
             usable.then_some(Message::HighlightKeywords(!styling.preferences.keywords))
@@ -1935,7 +2132,8 @@ fn viewer_view<'a>(
         keyword_set,
     ]
     .spacing(12)
-    .align_y(iced::Alignment::Center);
+    .align_y(iced::Alignment::Center)
+    .wrap();
     column![
         text(viewer.entry.path.display().to_string()).size(13),
         find,

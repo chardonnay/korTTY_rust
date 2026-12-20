@@ -570,6 +570,21 @@ fn ansi_graphic_designations_cover_the_printable_range() {
 }
 
 #[test]
+fn unknown_graphic_designations_restore_ascii_in_their_own_slot() {
+    for line in include_str!("fixtures/sithtermfx/ansi-unknown-charset.tsv").lines() {
+        let [label, slot, hex, expected] = line.split('\t').collect::<Vec<_>>().try_into().unwrap();
+        let input = decode_fixture_hex(hex);
+        for profile in ANSI_PROFILES {
+            if matches!(slot, "0" | "1")
+                || !matches!(profile, TerminalProfile::Vt100 | TerminalProfile::Vt102)
+            {
+                assert_graphic_text(profile, &input, expected, label);
+            }
+        }
+    }
+}
+
+#[test]
 fn dec_supplemental_designation_uses_the_selected_slot_at_level_three_and_later() {
     let cases: &[(&str, &[u8], &str, &str)] = &[
         ("G0", b"\x1b(0q\x1b(%5q", "─ñ", "──"),

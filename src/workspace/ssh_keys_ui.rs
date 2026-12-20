@@ -5,10 +5,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::java_pattern::Pattern;
 use iced::widget::text_editor;
 use iced::{Size, Task, window};
 use kortty_vault::{Secret, Vault};
-use regex::{Regex, RegexBuilder};
 
 use crate::sftp_window::{Directory, EntryKind, EntryName, Location, list_local};
 use crate::ssh_dialog::Password;
@@ -203,7 +203,7 @@ enum Matcher {
     #[default]
     All,
     Text(String),
-    Glob(Regex),
+    Glob(Pattern),
 }
 
 impl Filter {
@@ -217,9 +217,8 @@ impl Filter {
                 .map(regex::escape)
                 .collect::<Vec<_>>()
                 .join(".*");
-            RegexBuilder::new(&format!(r"\A{pattern}\z"))
-                .case_insensitive(true)
-                .build()
+            // Java's SSH key manager uses a full-field glob with ASCII case folding.
+            Pattern::java(&format!(r"(?i)\A{pattern}\z"), false, 256 * 1024, 64)
                 .map_or_else(|_| Matcher::Text(value.to_lowercase()), Matcher::Glob)
         } else {
             Matcher::Text(value.to_lowercase())
@@ -562,12 +561,14 @@ impl Workspace {
             return Task::none();
         };
         owner_state.cancel_paste();
-        let (id, opened) = self.open_placed_dialog(
+        let (id, opened) = self.open_owned_placed_dialog(
+            owner,
             DialogKind::SshKeyManager,
-            dialog_settings(Size::new(820.0, 650.0), Size::new(580.0, 420.0)),
+            dialog_settings(Size::new(800.0, 686.0), Size::new(580.0, 420.0)),
+            None,
         );
         self.ssh_keys.native = Some(Manager::new(id, Placement::Native { owner }));
-        Task::batch([opened.map(|_| Desktop::Noop), load_task(id)])
+        Task::batch([opened, load_task(id)])
     }
 
     pub(super) fn ssh_keys_title(&self, id: window::Id) -> Option<&'static str> {
@@ -657,12 +658,11 @@ impl Workspace {
         };
         let focus = manager
             .native_owner()
-            .filter(|owner| refocus && self.windows.contains_key(owner))
-            .map_or_else(Task::none, window::gain_focus);
+            .filter(|owner| refocus && self.windows.contains_key(owner));
         let child = manager
             .child
             .map_or_else(Task::none, |child| self.close_placed_dialog(child.id));
-        let close = Task::batch([child, self.close_placed_dialog(manager.id), focus]);
+        let close = child.chain(self.close_placed_dialog_with_focus(manager.id, focus));
         if manager.discard == Some(Discard::Quit) || self.should_exit_after_window_close() {
             Task::batch([close, self.quit()])
         } else {
@@ -708,7 +708,7 @@ impl Workspace {
         child: Option<window::Id>,
     ) -> Task<Desktop> {
         child.map_or_else(Task::none, |child| {
-            Task::batch([self.close_placed_dialog(child), window::gain_focus(manager)])
+            self.close_placed_dialog_with_focus(child, Some(manager))
         })
     }
 
@@ -784,9 +784,12 @@ impl Workspace {
                 ChildKind::Edit(_) => (DialogKind::SshKeyEdit, Size::new(690.0, 420.0)),
                 ChildKind::Delete { .. } => (DialogKind::SshKeyDelete, Size::new(480.0, 235.0)),
             };
-            let (id, opened) = self
-                .open_placed_dialog(dialog_kind, dialog_settings(size, Size::new(420.0, 225.0)));
-            (id, opened.map(|_| Desktop::Noop))
+            self.open_owned_placed_dialog(
+                manager_id,
+                dialog_kind,
+                dialog_settings(size, Size::new(420.0, 225.0)),
+                None,
+            )
         };
         if let Some(manager) = self.ssh_keys.instance_mut(manager_id) {
             manager.child = Some(Child { id, kind });

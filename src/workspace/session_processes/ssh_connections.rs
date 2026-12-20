@@ -1,11 +1,11 @@
 use std::time::{Instant, SystemTime};
 
-use iced::widget::{button, column, container, row, rule, scrollable, space, text};
+use iced::widget::{column, container, row, rule, scrollable, space, text};
 use iced::{Element, Length};
 
 use crate::session::{SessionId, Status};
 
-use super::{Desktop, Dialog, Message, Workspace, duration};
+use super::{Desktop, Dialog, Message, Workspace, dialog_design, duration};
 
 pub(in crate::workspace) struct Connection {
     pub(in crate::workspace) session: SessionId,
@@ -61,9 +61,18 @@ pub(super) fn view<'a>(dialog: &'a Dialog, workspace: &'a Workspace) -> Element<
     let connections = workspace.live_ssh_connections();
     let count = connections.len();
     let heading = row![
-        text("Connection").width(Length::FillPortion(4)),
-        text("Isolation").width(Length::FillPortion(2)),
-        text("Connected at").width(Length::FillPortion(3)),
+        text("Connection")
+            .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+            .width(Length::FillPortion(4)),
+        text("Isolation")
+            .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+            .width(Length::FillPortion(2)),
+        text("Connected at")
+            .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+            .width(Length::FillPortion(3)),
     ]
     .spacing(8);
     let mut list = column![].spacing(8).width(Length::Fill);
@@ -105,10 +114,12 @@ pub(super) fn view<'a>(dialog: &'a Dialog, workspace: &'a Workspace) -> Element<
         |bytes| format!("{:.0} MiB", bytes as f64 / 1_048_576.0),
     );
     column![
-        text(format!("Active SSH connections · {count}")).size(18),
+        text(format!("Active SSH connections · {count}")).size(15),
         text("Shows each live, non-private terminal connection.").size(13),
-        heading,
-        rule::horizontal(1),
+        container(heading)
+            .width(Length::Fill)
+            .padding([6, 8])
+            .style(dialog_design::header),
         list,
         rule::horizontal(1),
         text(format!(
@@ -120,7 +131,8 @@ pub(super) fn view<'a>(dialog: &'a Dialog, workspace: &'a Workspace) -> Element<
         .size(13),
         row![
             space::horizontal(),
-            button("Close").on_press(Desktop::SessionProcesses(dialog.id, Message::Close))
+            dialog_design::secondary_action("Close")
+                .on_press(Desktop::SessionProcesses(dialog.id, Message::Close))
         ],
     ]
     .padding(12)

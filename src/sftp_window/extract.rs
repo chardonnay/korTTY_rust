@@ -124,7 +124,7 @@ fn member_label(member: &Member) -> String {
 impl SftpWindow {
     pub(super) fn extract_action(&self) -> Element<'_, Message> {
         tooltip(
-            button("Extract here…").on_press_maybe(
+            super::browser_action("Extract here…").on_press_maybe(
                 self.extract_candidate()
                     .is_some()
                     .then_some(Message::ExtractHere),

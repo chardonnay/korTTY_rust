@@ -117,7 +117,7 @@ pub(super) fn breadcrumbs_view(
     }
     scrollable(links)
         .direction(scrollable::Direction::Horizontal(
-            scrollable::Scrollbar::new(),
+            scrollable::Scrollbar::new().width(5).scroller_width(5),
         ))
         .into()
 }

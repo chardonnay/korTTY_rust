@@ -88,3 +88,39 @@ fn snippet_reason_jump_requires_one_changed_block_and_opens_its_page() {
         "Proposed line 1"
     );
 }
+
+#[test]
+fn compact_file_comparison_keeps_diff_and_close_visible_in_short_hosted_view() {
+    use iced::advanced::widget::Tree;
+    use iced::advanced::{Layout, layout::Limits};
+    use iced::{Renderer, Size};
+
+    let comparison = Request::texts(
+        (
+            "Local · /private/fixture/".to_owned() + &"long-directory/".repeat(5) + "shared.txt",
+            "Local marker\n".repeat(12),
+        ),
+        (
+            "Server · /private/fixture/".to_owned() + &"long-directory/".repeat(5) + "shared.txt",
+            "Remote marker\n".repeat(12),
+        ),
+    )
+    .compare()
+    .unwrap();
+    let diff = View::from_comparison(Arc::new(comparison));
+    let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
+    for size in [Size::new(740.0, 235.0), Size::new(1140.0, 480.0)] {
+        let mut view = diff.compact_view();
+        let mut tree = Tree::new(view.as_widget());
+        let node =
+            view.as_widget_mut()
+                .layout(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+        let children: Vec<_> = Layout::new(&node).children().collect();
+        let listing = children[2].bounds();
+        let footer = children[3].bounds();
+        assert!(listing.height >= 120.0, "{size:?}: {listing:?}");
+        assert!(listing.y + listing.height <= footer.y);
+        assert!(footer.y + footer.height <= size.height);
+        assert_eq!(children[3].children().count(), 5);
+    }
+}

@@ -450,7 +450,24 @@ fn parent_tab_actions_wrap_without_connecting_and_find_consumes_text_in_prompts(
     let mut window = ConnectionWindow::open(profile.path()).unwrap();
     let mut ui = Ui::new();
     ui.press(&mut window, Named::Tab, Modifiers::SHIFT);
-    let close = ui.focused(&window).unwrap();
+    let connect = ui.focused(&window).unwrap();
+    assert!(matches!(
+        ui.key(
+            &window,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+            None
+        )
+        .as_slice(),
+        [Message::Connect(false)]
+    ));
+    ui.press(&mut window, Named::Tab, Modifiers::empty());
+    let first = ui.focused(&window).unwrap();
+    assert_ne!(first, connect);
+    ui.press(&mut window, Named::Tab, Modifiers::SHIFT);
+    assert_eq!(ui.focused(&window), Some(connect));
+    ui.press(&mut window, Named::Tab, Modifiers::SHIFT);
     assert!(matches!(
         ui.key(
             &window,
@@ -462,11 +479,6 @@ fn parent_tab_actions_wrap_without_connecting_and_find_consumes_text_in_prompts(
         .as_slice(),
         [Message::Close]
     ));
-    ui.press(&mut window, Named::Tab, Modifiers::empty());
-    let first = ui.focused(&window).unwrap();
-    assert_ne!(first, close);
-    ui.press(&mut window, Named::Tab, Modifiers::SHIFT);
-    assert_eq!(ui.focused(&window), Some(close));
     ui.focus(&window, window.navigation.search.clone());
     ui.press(&mut window, Named::Enter, Modifiers::empty());
     assert_ne!(ui.focused(&window), Some(window.navigation.search.clone()));

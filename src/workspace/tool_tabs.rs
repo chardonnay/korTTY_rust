@@ -182,7 +182,7 @@ impl Workspace {
     }
 
     pub(super) fn hosted_tool_view(&self, tool: &HostedTab) -> Option<Element<'_, Message>> {
-        match tool.kind {
+        let body = match tool.kind {
             Kind::OpenPgp => self.openpgp_view(tool.instance),
             Kind::KnownHosts => self.known_hosts_view(tool.instance),
             Kind::SshKeys => self.hosted_ssh_keys_view(tool.instance),
@@ -205,6 +205,29 @@ impl Workspace {
             Kind::SessionJournalManager | Kind::SessionJournalViewer => {
                 self.journal_view(tool.instance)
             }
+        }?;
+        if matches!(
+            tool.kind,
+            Kind::LogfileManager
+                | Kind::LogfileViewer
+                | Kind::Snippets
+                | Kind::RecordingManager
+                | Kind::SshKeys
+                | Kind::KnownHosts
+                | Kind::OpenPgp
+                | Kind::TerminalEffects
+                | Kind::SavedChats
+                | Kind::SessionProcesses
+        ) && self.window_settings.appearance.design().palette().is_none()
+        {
+            Some(
+                iced::widget::themer(Some(super::dialog_design::normal_theme()), body)
+                    .background(|theme| theme.palette().background.into())
+                    .text_color(|theme| theme.palette().text)
+                    .into(),
+            )
+        } else {
+            Some(body)
         }
     }
 

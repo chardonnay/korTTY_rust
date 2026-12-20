@@ -5,6 +5,3716 @@ The current remaining-feature audit and implementation sequence are in
 historical baseline and chronological verification evidence; baseline-only
 missing items must be reconciled with that plan and the later entries below.
 Links under `target/verification/` point to the checkout that ran the tests.
+The superseded December 19 Apple Silicon archives have retained checksum
+files and verification records. The latest verified package is retained in
+`target/dist/` for the next install and upgrade checks.
+
+## December 19 secondary tool window comparison
+
+The installed-bundle comparison used the compact Journal and Skills
+development package and the signed Java v2.27.0 Apple Silicon disk image
+on the same 2,056 × 1,290 point display at 2× and with private profiles.
+Command-Shift-X, S, V and A opened Logfile Manager, Snippet Manager,
+Video Manager and ASCII Art from the restored local terminal in each app.
+All eight tool windows were resized using their native window border and
+closed with the native close control. The recorded natural and compact
+frames differ slightly because the resize gestures and application
+minimums produced different effective sizes. Both owned app processes
+exited, the Java disk image was detached and the private scratch was
+removed. This comparison uses empty catalogues and the initial banner
+page; populated rows and the conditional forms still need verification.
+
+The shared tool decorations still use the terminal palette in the Rust
+Normal design. Java uses its dark dialog surfaces, gray secondary actions,
+compact form controls and bold table headings. The Rust Logfile Manager
+also lacks the reference explanatory header, has duplicate empty status
+and uses fixed column widths that require horizontal scrolling at its
+natural width. The Snippet Manager retains the native editable untitled
+preview and additional library and source actions. Its compact actions
+remain scrollable; the next styling work should preserve those workflows.
+The Video Manager stores FFmpeg authority through explicit path approval,
+and the native form places Close after Save rather than before it. The
+ASCII Art source preserves multiline input, but its source and controls
+take additional vertical space and Close occupies the copy-action row.
+These observations establish the next normal-dialog styling and compact
+layout cases.
+
+The pinned Java `SnippetLibraryPane` also has a distinct case-insensitive
+category predicate and a search mode that interprets `*` and `?` when an
+asterisk occurs in the query. Rust currently only searches substrings.
+The two Java pattern conversion and matching methods were extracted from
+tag v2.27.0 and run on the native Java VM with 15 cases, including regex
+punctuation, supplementary characters, each Java line terminator, bare
+question marks and the backslash behavior. The native follow-up should
+use the existing bounded Java pattern matcher, preserving the additional
+Rust searchable metadata fields and the current folder and analysis
+filters.
+[Tagged glob results](target/verification/20261219-secondary-tool-comparison/java-snippet-glob-reference.tsv)
+
+The working follow-up uses the shared Normal dialog theme for the four
+native tools and the hosted Logfile, Snippet and Video surfaces. It centers
+new modeless Logfile, Video and ASCII Art tools over their invoking window,
+including the existing ASCII Art geometry fallback. The Logfile catalogue
+uses the native title surface, compact toolbar and date fields, bold
+headings, and a column budget that fits the natural client width. Its
+additional Hold, Forget Folder and paginated selection actions remain
+available. The viewer keeps its formatting and selection logic with
+compact controls. The Snippet Manager moves folder preferences above the
+tree, places Analysis next to Name, and adds a case-insensitive category
+picker and the tagged wildcard semantics through the bounded Java pattern
+matcher. The category picker derives its choices from the saved snippets;
+existing search fields, analysis and folder filters remain composable.
+The native untitled preview behavior remains supported. Video Manager uses
+compact form styling, a bounded idle-threshold spinner, a compact scroll
+inset, and the Close/Save order. FFmpeg still requires an explicitly
+approved executable. ASCII Art has the compact secondary actions, tab and
+preview surfaces, its separate Close footer and a multiline banner source.
+
+The populated Scheduler native comparison also revealed clipped long
+timestamps and names in its narrow run table. The working follow-up
+adds a horizontal viewport below 720 points with separate vertical row
+navigation and the existing focused-control reveal operations. The first
+focused run found that an embedded horizontal scrollbar reduced the very
+short hosted run-row viewport to 25 points. The follow-up floats the
+horizontal scrollbar above compact rows with a smaller vertical inset
+and a bottom reveal margin. The
+virtual serial Journal regression now waits for both port release and
+the disconnected session presentation before expecting the journal
+source retirement event. Missing lifecycle event diagnostics identify
+the start or retire phase.
+
+The tagged Java Logfile Manager sorts on typed column values and defaults
+to descending start time. The working catalogue now uses the Scheduler's
+existing multi-column sort cycle and header indicators. File name,
+connection, timestamp, byte size, format, compression, deletion state and
+folder have typed ordering. The native deletion-state ordering reflects
+the existing live/hold policy. Selection and filtering retain their path
+identities through sorting and refresh, with the lead page kept visible
+when the sort selection changes.
+Badges remain unsortable, like the Java reference.
+
+The earlier working source patch SHA-256 was
+`a9f17f5138a2f9cf245da12b33a1e67debfedfd7ea3a9b946ec2a9fe6ea9ab8a`.
+The first all-target type check passed, and the subsequent check of the
+ASCII Art ownership and picker widths passed. The staged development
+provider graph, all-target check and formatting passed for that source.
+The first focused run passed 367 application tests including both new
+snippet library cases and the virtual serial Journal test, and failed
+the short hosted Scheduler run viewport assertion. The latest source
+patch SHA-256 is
+`226e4f6555379033436052b3218579034624d3c4cb65c6ecb5beca3b327c6018`.
+It includes the row viewport correction and Logfile sort implementation.
+The exact staged provider dependency preflight passed. The focused retry
+passed all 369 selected functional tests, including the typed Logfile sort
+case and the corrected short hosted Scheduler viewport. Six opt-in tests
+were ignored. The full Apple Silicon workspace run with the standard
+functional wrapper and two test threads passed 5,737 tests across 75
+targets, including 4,976 application tests in 592.12 seconds, with zero
+failures, 263 opt-in tests ignored and 37 excluded accessibility tests.
+The two nested process-level `umask` test reports are excluded from the
+workspace total. This run passed the preceding serial Journal and CLI
+question retry cases. No release compilation ran concurrently. Formatting,
+strict Clippy for all targets and workspace documentation tests passed.
+The private native release build took 16 minutes and 5 seconds and used the
+staged OpenPGP review input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`,
+producing lockfile SHA-256
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The tracked provider selection remains subject to independent review.
+The ad hoc signed development ZIP and DMG passed strict native payload
+verification, fresh delivery, replacement of the preceding development
+bundle and removal with the private profile marker intact. The ZIP hash
+is `3fd40d1803390e9d6d8fdc407722c9e6a6f1bc4e69ec47e7876c6237f7b1a1c7`,
+the DMG hash is
+`8aed9ce29e00bb590c983c184b709a4765c3b59ef01de53d11e3ca633ae90476`,
+and the executable hash is
+`139c604b8ff07f4e8a06eb9a5a8f7156f7bb926a19120534810fe99c47c4ba3c`.
+All five packaged SSH Sandbox tests passed in 9.48 seconds.
+
+Native installed-bundle verification used separate private profiles and
+the Normal design. The Snippet Manager displayed three saved fixtures.
+Selecting Operations and entering `Bash*back?p` left one matching row.
+The normal editor renamed it to `Bash renamed backup`, preserving its
+ID, exact content and the two other entries. The compact reopened manager
+showed the saved name and the same category and wildcard filtering.
+Editing a new name and choosing Discard all preserved the complete
+saved library file. Its normal and compact frames were 1,270 × 846 and
+760 × 512 points.
+
+The owner-centered Logfile Manager at 1,400 × 652 and 760 × 452 points
+showed two private plain-text files, 13 and 36 bytes. Clicking Size ordered
+the files ascending, then descending. Compact horizontal scrolling made
+the remaining headings and their sort indicator reachable. Searching for
+Beta left one row. The viewer at 1,100 × 732 and 700 × 472 points found
+`Beta marker` at line 2. Closing both windows preserved the exact bytes
+of both files.
+
+The Video Manager at 760 × 652 and 620 × 492 points verified the idle
+threshold spinner, session capture option, Save and Close. The normal
+window saved 21 seconds; the reopened compact window displayed 21 and
+discarded a draft of 22. Actual native local PTY capture created a complete
+19-frame replay with an exact `ReplayMarker` output row. The replay viewer
+played the capture in both runs, including after process restart. The
+compact recording list and its View action were reached by scrolling;
+the capture remained byte-identical across viewing. No FFmpeg invocation
+was needed for native replay.
+
+ASCII Art opened over its owner at 780 × 652 and 690 × 472 points. Native
+keyboard input generated the two-line KorTTY/Native banner, changing
+Standard to Slant updated the preview, and the gap and zoom preferences
+persisted as 2 and 108 percent after restart. The AI Picture and Image
+File panels opened in both sizes without issuing a model request or
+loading a file. The compact banner uses its existing vertical preview
+scrolling for longer output.
+
+The compact populated Scheduler Journal at 700 × 472 points now displays
+complete start dates and job names. Horizontal scrolling exposed the
+full Summary value. A search for Slate selected the failed history entry,
+and the separate detail viewport displayed Exit status 7. Invalid retention
+3651 left the original 14-day setting intact; Apply saved 21. The three
+historical records and disabled job definitions were byte-identical after
+the check. All owned applications and the private package, source and
+fixture scratch directories were removed.
+The preceding Scheduler development ZIP and DMG were checksum-verified
+and removed after the successful upgrade. Their checksum records remain.
+The private release profile was cleaned after package verification, and
+the working-tree development profile was cleaned after the native tests.
+The final disk-use check reported 5.3 GiB for the checkout, 5.1 GiB for
+`target` and 126 MiB for the retained package directory. The private
+`kortty.*` test directory inventory was empty.
+[Exact working source](target/verification/20261219-secondary-tool-comparison/source.patch) ·
+[Preceding type check](target/verification/20261219-secondary-tool-comparison/compile-before-journal-table.log) ·
+[First focused run](target/verification/20261219-secondary-tool-comparison/focused-functional-first-attempt.log) ·
+[Focused retry](target/verification/20261219-secondary-tool-comparison/focused-functional.log) ·
+[Full macOS workspace run](target/verification/20261219-secondary-tool-comparison/functional.log) ·
+[Strict Clippy](target/verification/20261219-secondary-tool-comparison/clippy.log) ·
+[Documentation tests](target/verification/20261219-secondary-tool-comparison/documentation.log) ·
+[Staged provider preflight](target/verification/20261219-secondary-tool-comparison/development-preflight.log) ·
+[Package build](target/verification/20261219-secondary-tool-comparison/package-build.log) ·
+[Package payload](target/verification/20261219-secondary-tool-comparison/package-payload.log) ·
+[Package installation](target/verification/20261219-secondary-tool-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-secondary-tool-comparison/sandbox-worker.log) ·
+[Cleanup](target/verification/20261219-secondary-tool-comparison/cleanup.log) ·
+[Superseded archive checksums](target/verification/20261219-secondary-tool-comparison/superseded-development-archives.log) ·
+[Development ZIP](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-secondary-tools-617932cd/kortty-0.1.0-aarch64-apple-darwin.zip) ·
+[Development DMG](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-secondary-tools-617932cd/kortty-0.1.0-aarch64-apple-darwin.dmg)
+
+[Snippet desktop run](target/verification/20261219-secondary-tool-comparison/native-snippets/run.log) ·
+[Normal wildcard selection](target/verification/20261219-secondary-tool-comparison/native-snippets/normal-glob-filtered.png) ·
+[Compact wildcard selection](target/verification/20261219-secondary-tool-comparison/native-snippets/compact-glob-filtered.png) ·
+[Logfile desktop run](target/verification/20261219-secondary-tool-comparison/native-logfiles/run.log) ·
+[Normal ascending size](target/verification/20261219-secondary-tool-comparison/native-logfiles/normal-logfile-size-ascending.png) ·
+[Compact descending size](target/verification/20261219-secondary-tool-comparison/native-logfiles/compact-logfile-size-descending.png) ·
+[Compact viewer match](target/verification/20261219-secondary-tool-comparison/native-logfiles/compact-logfile-match.png) ·
+[Native capture and replay](target/verification/20261219-secondary-tool-comparison/native-video/run.log) ·
+[Replayed output](target/verification/20261219-secondary-tool-comparison/native-video/compact-replay-playing.png) ·
+[ASCII Art desktop run](target/verification/20261219-secondary-tool-comparison/native-ascii/run.log) ·
+[Multiline banner](target/verification/20261219-secondary-tool-comparison/native-ascii/normal-ascii-format.png) ·
+[Compact AI Picture](target/verification/20261219-secondary-tool-comparison/native-ascii/compact-ascii-ai-panel.png) ·
+[Compact Image File](target/verification/20261219-secondary-tool-comparison/native-ascii/compact-ascii-image-panel.png) ·
+[Scheduler desktop run](target/verification/20261219-secondary-tool-comparison/native-scheduler-journal/run.log) ·
+[Full summary column](target/verification/20261219-secondary-tool-comparison/native-scheduler-journal/compact-scroll-columns-scrolled.png) ·
+[Run exit code](target/verification/20261219-secondary-tool-comparison/native-scheduler-journal/compact-exit-status.png)
+
+[Native comparison log](target/verification/20261219-secondary-tool-comparison/run.log) ·
+[Java Logfile Manager](target/verification/20261219-secondary-tool-comparison/java-logfile-natural.png) ·
+[Rust Logfile Manager](target/verification/20261219-secondary-tool-comparison/rust-logfile-natural.png) ·
+[Java Snippet Manager](target/verification/20261219-secondary-tool-comparison/java-snippets-natural.png) ·
+[Rust Snippet Manager](target/verification/20261219-secondary-tool-comparison/rust-snippets-natural.png) ·
+[Java Video Manager](target/verification/20261219-secondary-tool-comparison/java-recordings-natural.png) ·
+[Rust Video Manager](target/verification/20261219-secondary-tool-comparison/rust-recordings-natural.png) ·
+[Java ASCII Art](target/verification/20261219-secondary-tool-comparison/java-ascii-art-natural.png) ·
+[Rust ASCII Art](target/verification/20261219-secondary-tool-comparison/rust-ascii-art-natural.png)
+
+## December 19 macOS Scheduler Webhook targets
+
+The refreshed secondary-tools development ZIP also passed a private
+native Webhook targets workflow in the detached Scheduler and the hosted
+Scheduler tab. The first two fixture driver attempts omitted the absolute
+unused key path required by the disabled manual SSH job definitions. A
+third attempt created the vault successfully but looked for it in the
+wrong directory. The corrected driver used the production profile path
+`vault/vault.bin` and the disabled jobs' unused private-profile key path.
+
+The detached owner displayed two disabled jobs. Its toolbar opened the
+Webhook targets window at 760 × 540 points. The driver created a private
+vault, filled a new target using a reserved invalid destination, reached
+Save by scrolling, and observed the saved label and Generic JSON metadata.
+The saved encrypted file did not contain the plaintext destination string.
+The edit form omitted the saved destination field. Renaming a draft and
+then choosing Discard and close preserved the encrypted file byte for byte.
+After a new process started with hosted tools, the toolbar's scrolled
+Webhook targets action reopened the locked vault. Unlock showed the
+original saved label. Closing returned to the hosted Scheduler. The two
+disabled job definitions remained byte-identical across both runs. No
+test delivery or job execution was requested. All owned applications and
+private run directories were removed.
+
+This native check identified the next visual follow-up: the Normal
+Webhook targets and credential surfaces still use the terminal palette,
+and the 760 × 540 window is centered on the display in both cases instead
+of its native invoking window. The draft's controls need compact native
+styling and a scroll inset that keeps Save reachable. The tagged Java
+`WebhookTargetsDialog` has a 760 × 480 preferred client with the target
+list on the left and labeled fields and actions on the right. Preserve
+the Rust Vault unlock and immutable saved-destination workflow when
+adjusting its appearance.
+[Native desktop run](target/verification/20261219-webhook-targets-macos/run.log) ·
+[Detached saved target](target/verification/20261219-webhook-targets-macos/detached-saved.png) ·
+[Draft Close review](target/verification/20261219-webhook-targets-macos/detached-review.png) ·
+[Hosted restart](target/verification/20261219-webhook-targets-macos/hosted-vault-unlocked.png)
+
+The signed Java v2.27.0 disk image was then opened on the same desktop
+with a private restored local terminal and empty Scheduler. Its Webhook
+Targets dialog opened from the toolbar at `(300, 230, 760, 508)` over
+the Java Scheduler at `(0, 56, 1360, 828)`. Its header describes the
+receivers, the Add action sits below the left list, and the right draft
+lists the name, format and URL before the enabled and masked-summary
+checks. The reference application's URL field is visibly labeled through
+its placeholder; the narrow Java grid clipped its other short labels.
+The owned Java process and the mounted reference disk image were removed.
+[Native Java reference log](target/verification/20261219-webhook-targets-macos/java-reference/run.log) ·
+[Java Webhook Targets](target/verification/20261219-webhook-targets-macos/java-reference/java-webhook-targets.png)
+
+The working native follow-up applies the shared Normal dialog theme to
+the Vault surfaces, the compact secondary actions and form controls,
+a header and fixed Close footer, and a padded scrollable detail pane.
+The general credential workflow retains its existing modeless behavior.
+The owned Scheduler Webhook target dialog uses the native owner-centering
+path and the reference 760 × 508 outer dimensions for fresh placement.
+Its Add action is below the target list. The scoped editor omits the
+single-choice credential kind picker and groups the labeled name, message
+format and masked HTTPS URL before the existing policy checkboxes and
+approval controls. The general credential editor retains the kind picker
+and credential-specific fields. The saved URL is still immutable and
+the URL field only appears for a new webhook. No encryption or delivery
+logic changed. The initial working source passed the all-target type
+check. Its focused compile was interrupted before execution to incorporate
+the native Java comparison. The current source patch SHA-256 is
+`b4d1e9a049eca50cfd3823753aecd524dde681734d699657d5c2f978b0df1468`.
+The focused functional retry passed all 34 selected application tests,
+including the Vault startup and stored-credential cases, immutable
+webhook destination, scope filtering, detached and hosted native owner
+gating, and remembered dialog geometry. The staged provider dependency
+preflight and formatting check passed for this exact source. The complete
+Apple Silicon workspace run with two test threads passed 5,737 functional
+tests across 75 targets, including 4,976 application tests in 591.25
+seconds, with zero failures, 263 opt-in tests ignored and 37 excluded
+accessibility tests. The two nested `umask` child reports are excluded
+from the totals. No release compilation or GUI verification ran during
+the full test run. Strict workspace Clippy and the workspace documentation
+tests passed. The private Apple Silicon release build took 15 minutes
+and 46 seconds and used the staged OpenPGP review input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`,
+producing lockfile SHA-256
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The tracked provider selection remains subject to independent review.
+The refreshed ad hoc signed development packages passed native payload,
+strict signature verification, fresh installation, replacement of the
+secondary-tools bundle and removal with the private profile marker intact.
+The ZIP SHA-256 is
+`1f3fe38d9e4b3d97c0d8ad35f01b8cce15dd7f7528fd353247063bc16840d597`,
+the DMG SHA-256 is
+`d88adebd9052ff18d2679f67fae65e515cef7a5bf998671993dbb6596962bb83`,
+and the executable SHA-256 is
+`6d1ae0aeb84a23e850708223c4e6b830e32a86d9415befd6e29e368675ab5493`.
+All five packaged SSH Sandbox tests passed in 9.56 seconds. Both opt-in
+live SSH reconnect tests passed in 3.67 seconds against the private
+pinned loopback peer, verifying the exact password and interactive
+challenge sequences.
+
+Native installed-bundle verification confirmed the new detached Webhook
+targets frame `(300, 202, 760, 508)` centered over its Scheduler. The
+private vault was created through the new compact normal form. Add below
+the list, the labeled name, message format and masked HTTPS URL, and
+the scrolled Save action worked. The saved URL remained absent from the
+edit form and the plaintext URL was absent from the saved encrypted file.
+A changed draft was discarded through the separate Close review with the
+encrypted file byte-identical. The restarted hosted Scheduler used a
+private imported compact geometry and its Webhook dialog centered at
+`(305, 235, 690, 442)`. Unlock restored the saved target; selecting it,
+editing the name and discarding the compact draft preserved the encrypted
+file. The general Credential Vault opened through Configuration, Security,
+Credentials from the same hosted owner with the compact 690 × 442 frame.
+It retained the webhook and added a private SSH password fixture through
+the scrolled form, where the secret was masked and the saved vault omitted
+its plaintext string. Both disabled job definitions remained byte-identical.
+No job execution or webhook delivery was requested. All owned GUI and
+peer processes, test profiles, package extracts and private release source
+directories were removed.
+The preceding secondary-tools ZIP and DMG were checksum-verified and
+removed after the upgrade, retaining their checksum records. The private
+release and working-tree development profiles were cleaned after their
+respective verification series. The final disk-use check reported 5.3 GiB
+for the checkout, 5.1 GiB for `target` and 127 MiB for the retained package
+directory. The private `kortty.*` test directory inventory was empty.
+[Exact working source](target/verification/20261219-webhook-targets-macos/source.patch) ·
+[Initial type check](target/verification/20261219-webhook-targets-macos/vault-styling-check.log) ·
+[Interrupted compile](target/verification/20261219-webhook-targets-macos/vault-styling-focused-interrupted.log) ·
+[Focused tests](target/verification/20261219-webhook-targets-macos/vault-styling-focused.log) ·
+[Full macOS workspace run](target/verification/20261219-webhook-targets-macos/functional.log) ·
+[Strict Clippy](target/verification/20261219-webhook-targets-macos/clippy.log) ·
+[Documentation tests](target/verification/20261219-webhook-targets-macos/documentation.log) ·
+[Staged provider preflight](target/verification/20261219-webhook-targets-macos/development-preflight.log) ·
+[Package build](target/verification/20261219-webhook-targets-macos/package-build.log) ·
+[Package payload](target/verification/20261219-webhook-targets-macos/package-payload.log) ·
+[Package installation](target/verification/20261219-webhook-targets-macos/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-webhook-targets-macos/sandbox-worker.log) ·
+[Pinned SSH reconnect](target/verification/20261219-webhook-targets-macos/reconnect-password.log) ·
+[Live peer events](target/verification/20261219-webhook-targets-macos/reconnect-peer.log) ·
+[Cleanup](target/verification/20261219-webhook-targets-macos/cleanup.log) ·
+[Superseded archive checksums](target/verification/20261219-webhook-targets-macos/superseded-development-archives.log) ·
+[Development ZIP](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-vault-styling-617932cd/kortty-0.1.0-aarch64-apple-darwin.zip) ·
+[Development DMG](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-vault-styling-617932cd/kortty-0.1.0-aarch64-apple-darwin.dmg)
+
+[Native styled workflow](target/verification/20261219-webhook-targets-macos/native-styled/run.log) ·
+[Normal Webhook draft](target/verification/20261219-webhook-targets-macos/native-styled/detached-new-draft.png) ·
+[Normal scrolled Save](target/verification/20261219-webhook-targets-macos/native-styled/detached-save-scrolled.png) ·
+[Compact restored target](target/verification/20261219-webhook-targets-macos/native-styled/hosted-vault-unlocked.png) ·
+[Compact discarded draft](target/verification/20261219-webhook-targets-macos/native-styled/hosted-review.png) ·
+[Compact Credential Vault](target/verification/20261219-webhook-targets-macos/native-styled/credentials-saved.png)
+
+## December 19 security tool window comparison
+
+The signed Java v2.27.0 Apple Silicon disk image and the verified Vault
+styling development bundle were opened on the same display with private
+profiles, an idle local terminal and empty security catalogues. Java
+opened SSH Key Management at `(250, 111, 800, 718)` and GPG Key Management
+at `(300, 161, 700, 618)`; their resizing gestures left their natural
+dimensions unchanged. The Java Known Hosts dialog loaded at
+`(120, 216, 1060, 508)` and resized to 690 × 330 points. The Rust SSH Key
+Management, OpenPGP Recipients and Known Hosts windows opened at
+`(618, 320, 820, 682)`, `(663, 373, 730, 577)` and
+`(498, 405, 1060, 512)` and resized to 580 × 479, 589 × 466 and
+850 × 372 points. The series required separate Java retries for menu
+activation and submenu hover. All owned applications, reference images
+and private scratch directories were removed. The final Java run captured
+Known Hosts, retaining the SSH and OpenPGP captures from the preceding
+successful openings.
+
+Rust's security tool surfaces still use the terminal palette and center
+on the display. Java uses an owner-centered dialog frame, header, compact
+gray actions and a separately placed footer. The Rust Known Hosts table
+keeps extra Reload and exact import-review actions but has regular-weight
+headings, a fixed wide minimum and no typed sorting. The Java key search
+glob is a whole-field match with ASCII-only case-insensitive wildcard
+matching. The prior Rust matcher used Unicode case folding and treated
+some Java line terminators as ordinary wildcard text. Six native Java
+reference cases established the expected distinction from literal search.
+[SSH Key Management](target/verification/20261219-security-tool-comparison/java-ssh-keys-natural.png) ·
+[Rust SSH keys](target/verification/20261219-security-tool-comparison/rust-ssh-keys-natural.png) ·
+[Java GPG Keys](target/verification/20261219-security-tool-comparison/java-openpgp-natural.png) ·
+[Rust OpenPGP](target/verification/20261219-security-tool-comparison/rust-openpgp-natural.png) ·
+[Java Known Hosts](target/verification/20261219-security-tool-comparison/java-known-hosts-natural.png) ·
+[Rust Known Hosts](target/verification/20261219-security-tool-comparison/rust-known-hosts-natural.png) ·
+[Native comparison](target/verification/20261219-security-tool-comparison/run.log) ·
+[Tagged Java SSH key glob cases](target/verification/20261219-security-tool-comparison/java-ssh-key-glob-reference.tsv)
+
+The working source gives SSH Key Management, OpenPGP Recipients and Known
+Hosts their shared Normal dialog surface in detached and hosted modes.
+It uses the native owned-window placement for the SSH manager, its native
+child dialogs and OpenPGP manager while preserving their existing close
+and draft decisions. Known Hosts uses the existing modal owner association
+with the reference natural size. The SSH manager has its separate reference
+header, compact search, list actions and Cancel/OK order. Its child editor
+scrolls the fields separately from its fixed actions. The SSH wildcard
+matcher uses the bounded Java pattern engine and tests the six additional
+reference cases. OpenPGP preserves the reviewed public-certificate and
+fingerprint enrollment process, displays compact recipient actions, and
+keeps Cancel and Save Recipient at the bottom of its scrollable form.
+Known Hosts has compact form and review actions, a horizontal viewport
+below 1,000 points to preserve full fingerprints, and typed sorting for
+the five table headings with the shared sort cycle and Shift combination.
+Selection and removal review keep the exact trusted pin across sorting,
+reload and filtering; no pin import or removal authority changed.
+
+The exact working source SHA-256 is
+`570d01688dcc1dedaf2ba8ecb38ab61e313ef5c780d12e054510665338f44d1b`.
+The native all-target type check and exact staged OpenPGP dependency
+preflight passed. All 30 focused native application tests passed in 2.15
+seconds, including the tagged wildcard semantics, exact Known Hosts pin
+selection after typed sorting and reload, reviewed certificate and
+fingerprint enrollment, native ownership, hosted draft transfers and
+dirty-close behavior. The complete native macOS workspace run passed
+5,738 functional tests across 75 targets with zero failures (4,977 in the
+application target, 263 ignored cases and 37 excluded accessibility tests).
+The count excludes the nested child reports for two umask tests.
+[Full functional tests](target/verification/20261219-security-tool-comparison/functional.log) ·
+[Exact source](target/verification/20261219-security-tool-comparison/source.patch) ·
+[Type check](target/verification/20261219-security-tool-comparison/security-tools-check.log) ·
+[Focused tests](target/verification/20261219-security-tool-comparison/security-tools-focused.log) ·
+[Staged provider preflight](target/verification/20261219-security-tool-comparison/development-preflight.log)
+
+Strict workspace Clippy, formatting and documentation tests passed. A
+private native Apple Silicon source copy applied the exact working patch
+and the separately staged OpenPGP development input `617932cd6839…`,
+with lockfile `6ccb80838a0e…`. The release workspace built in 16m28s.
+The ZIP and DMG passed signature and payload checks, fresh delivery,
+replacement of the preceding Vault styling package and removal while
+preserving the private profile marker. All five packaged SSH Sandbox
+cases passed in 4.67 seconds. The private release build and extraction
+were cleaned. These are development packages pending independent review
+and publisher signing.
+
+| Retained package or executable | SHA-256 |
+| --- | --- |
+| ZIP | `236f61eabd5838233cf66dcd6d95408b5b2d1a3fa696732200870fbb430a8082` |
+| DMG | `0e7043d02bba8d2684b8bcc7700e7c6928b99e3eed3d9a88367d9118bcf8b414` |
+| Application executable | `14ad9cadcfd8f6ea39a37fcd33f0dd24e62287a82c53c551c8137dcfcba00905` |
+
+[Package build](target/verification/20261219-security-tool-comparison/package-build.log) ·
+[Payload](target/verification/20261219-security-tool-comparison/package-payload.log) ·
+[Installation](target/verification/20261219-security-tool-comparison/package-installation.log) ·
+[Sandbox worker](target/verification/20261219-security-tool-comparison/sandbox-worker.log) ·
+[Strict Clippy](target/verification/20261219-security-tool-comparison/clippy.log) ·
+[Documentation tests](target/verification/20261219-security-tool-comparison/documentation-tests.log)
+
+The native packaged SSH Key Management window centered exactly over its
+1000 × 672 point owner at `(250, 97, 800, 718)`. Its nested Add SSH Key
+window centered over the manager at `(305, 230, 690, 452)`. The private
+Ed25519 file was selected in the form. Child OK staged the entry, and
+Copy to User Directory staged the managed file without writing the
+catalogue until parent OK. The stored managed source was byte-identical
+to the original test key. The restarted compact manager `(360, 230, 580,
+452)` and editor `(370, 290, 560, 332)` restored the key and showed a
+matching `Native*fixture` search result. An edited name remained a draft;
+parent Cancel preserved the saved catalogue and original key bytes.
+Both owned applications and the private profile were removed.
+[SSH key native workflow](target/verification/20261219-security-tool-comparison/native-ssh-keys/run.log) ·
+[Copy pending](target/verification/20261219-security-tool-comparison/native-ssh-keys/normal-copy-staged.png) ·
+[Compact wildcard filter](target/verification/20261219-security-tool-comparison/native-ssh-keys/compact-filtered.png)
+
+The native OpenPGP manager centered at `(300, 147, 700, 618)` and the
+compact restart at `(372, 240, 555, 432)`. The initial driver used an older
+Java backup key, which the certificate inspector rejected under the
+existing supported-primary-key requirement. The retry generated the same
+strong V4 Ed25519/ECDH test certificate form as the native regression,
+with fingerprint `8EFB5AABAAA50C07A5F1C11754ACD08AA6833CCC` and the public
+armor SHA-256 `4cb0666dddcdd4a431364ae447c61987dffe3c5b6211084cbd7e72b356fc21a1`.
+The actual dialog displayed the certificate and fingerprint. Entering
+`0000` kept Save disabled and left the catalogue unchanged. Independently
+entering the complete fixture fingerprint enabled Save and stored the
+exact reviewed choice. Compact restart restored the enrolled fingerprint;
+renaming the recipient in the draft and Cancel preserved the catalogue
+and public certificate bytes. The owned applications and private profiles
+from both attempts were removed.
+[OpenPGP native workflow](target/verification/20261219-security-tool-comparison/native-openpgp/run.log) ·
+[First attempt](target/verification/20261219-security-tool-comparison/native-openpgp/first-attempt.log) ·
+[Invalid fingerprint](target/verification/20261219-security-tool-comparison/native-openpgp/normal-invalid-fingerprint.png) ·
+[Reviewed fingerprint](target/verification/20261219-security-tool-comparison/native-openpgp/normal-reviewed.png)
+
+The populated native Known Hosts window opened at `(120, 202, 1060, 508)`
+and compact restart centered at `(305, 270, 690, 372)`. The import review
+listed two private Ed25519 host keys, `alpha.fixture.invalid` on port 22
+and `beta.fixture.invalid` on port 2222, with their full SHA-256 fingerprints.
+Review left the trust store unchanged until Import verified keys. The
+summary reported both additions. The normal and compact table sorted
+numeric ports in both directions. The compact horizontal viewport showed
+both complete fingerprints and their Trust Since values, then returned to
+the host columns. The beta filter and selection opened the exact port
+2222 removal confirmation displaying the same fingerprint. Cancel and
+Close retained both trusted pins byte-for-byte, and the original source
+file was unchanged. No connection to those fixture endpoints was attempted.
+All security tool application processes and their private profiles exited.
+The superseded Vault styling ZIP and DMG checksums were verified before
+the two archives were removed; their checksum files and evidence remain.
+The development build profile remains available for the immediately
+following highlighting and tool verification series.
+[Known Hosts native workflow](target/verification/20261219-security-tool-comparison/native-known-hosts/run.log) ·
+[Import review](target/verification/20261219-security-tool-comparison/native-known-hosts/normal-reviewed.png) ·
+[Compact fingerprints](target/verification/20261219-security-tool-comparison/native-known-hosts/compact-fingerprints-right.png) ·
+[Compact removal review](target/verification/20261219-security-tool-comparison/native-known-hosts/compact-remove-review.png) ·
+[Superseded archive checksums](target/verification/20261219-security-tool-comparison/superseded-development-archives.log)
+
+## December 19 highlighting, terminal effects and Saved Chats comparison
+
+On the designated Apple Silicon display, the signed Java v2.27.0 app and
+the verified Vault styling development package opened the same private,
+restored local terminal at `(150, 120, 1000, 1060)`. The taller owner let
+the complete Java View menu and Highlighting submenu stay visible.
+The first shorter-owner attempt was stopped before the dialog could open;
+its two owned processes were terminated, and its read-only disk image
+was explicitly detached before removing the scratch directory.
+
+| Tool | Java natural and compact outer sizes | Rust natural and compact outer sizes |
+| --- | --- | --- |
+| Highlight rule sets | 980 × 897, 502 × 460 | 920 × 812, 571 × 504 |
+| Terminal Effects | 916 × 528, 710 × 409 | 930 × 512, 760 × 406 |
+| Saved Chats | 860 × 588, 696 × 476 | 860 × 592, 693 × 477 |
+
+Java's Highlighting menu offers the currently shown set, a runtime-only
+None choice, the built-in sets and Manage Rule Sets. The Rust View menu
+exposed the toggle and manager but required opening the editor to change
+sets. Java's rule editor presents the rule-set library beside its table and
+form and shows the test text and styled preview side by side. Rust used a
+single scrolling column, and the compact selection actions were clipped.
+Terminal Effects showed larger rows, fewer visible effects and no compact
+description column in Rust. The native built-in effects intentionally avoid
+Java's external plugin execution path. Saved Chats used the terminal theme,
+repeated its heading, placed the connection column before the update time,
+and used a single action row for its footer. Java uses the separate Close
+footer, compact tabs and a centered empty inventory. Rust retains its
+reviewed Java XML import and export actions.
+
+[Java highlight editor](target/verification/20261219-remaining-tool-comparison/java-highlight-natural.png) ·
+[Rust highlight editor](target/verification/20261219-remaining-tool-comparison/rust-highlight-natural.png) ·
+[Java Highlighting menu](target/verification/20261219-remaining-tool-comparison/java-highlight-submenu.png) ·
+[Rust View menu](target/verification/20261219-remaining-tool-comparison/rust-highlight-menu-open.png) ·
+[Java effects](target/verification/20261219-remaining-tool-comparison/java-effects-natural.png) ·
+[Rust effects](target/verification/20261219-remaining-tool-comparison/rust-effects-natural.png) ·
+[Java Saved Chats](target/verification/20261219-remaining-tool-comparison/java-saved-chats-natural.png) ·
+[Rust Saved Chats](target/verification/20261219-remaining-tool-comparison/rust-saved-chats-natural.png) ·
+[Native comparison and actual window frames](target/verification/20261219-remaining-tool-comparison/run.log)
+
+The working follow-up adds the focused-pane Highlighting submenu to the
+window, native macOS system and terminal context menus. It uses session-only
+choices from the existing compiled rule sets, refuses retired rule-set tokens,
+recovers the previous and inherited choices on toggle, and opens the editor
+on the effective set. The editor uses a split Normal rule library and form,
+compact scrollable layouts, a shared local test preview and a separate
+preferences and interchange page. Its sample text is retained for the session.
+Terminal Effects and Saved Chats use the Normal theme, fresh owner placement,
+compact controls and reference column labels, while retaining native effects,
+reviewed chat transfers, saved conversations and persisted effect preferences.
+The current working source patch SHA-256 is
+`6868086db61adb68148c42ca1c739769a788dd6d347af49544d033875a8962a7`.
+The native all-target type check, formatting and staged development provider
+preflight passed. All 98 focused functional cases passed across 75 native
+targets, including the new session-only focus, toggle, inheritance and retired
+token regression. The complete native macOS workspace run passed 5,739
+functional tests across 75 targets with zero failures (4,978 application
+cases, 263 ignored and 37 excluded accessibility tests), omitting the two
+nested umask test-process reports from the total. Strict Clippy and the
+workspace documentation tests passed. The verified development ZIP SHA-256
+is `2dd95ca08defdef606ab2692bc54260891a289c8e947a0faa6293f018bd1189d`,
+the DMG SHA-256 is
+`b5552e3a900ca4b726067d3195da5f0ef42ae0cc149e0785fe00baa7ef6e0d7e`,
+and the packaged application SHA-256 is
+`089b05a35518dc87630354af039f11189fc65346b19b2a77e57c60898934d2b1`.
+The private staged provider input and lock are the same as the previous
+security-tool package. Archive payload, signatures, fresh installation,
+upgrade and removal preserving the private profile passed, as did all five
+packaged native SSH Sandbox cases (9.53 seconds).
+
+The installed bundle exercised all three Highlighting choice surfaces. In
+the window View menu, Network addresses rendered `192.0.2.17` cyan and
+underlined. The system View menu changed to Errors and warnings, displaying
+`WARNING` in yellow and `ERROR` in red and removing the IP style from the
+existing screen. The terminal context menu selected None and removed all
+three styles. None of the runtime choices wrote a persistent rule-set
+file. The reference-size rule editor opened at `(160, 202, 980, 897)` and
+the compact restart at `(310, 414, 680, 472)`. Duplicating the built-in set,
+renaming it `Native highlight fixture` and saving wrote one custom set with
+its original rules. The compact dropdown restored that name, and a renamed
+compact draft was discarded with the stored file byte-identical. The
+screenshots exposed a long pattern extending into later columns. The
+following working source clips the pattern cell while retaining the complete
+pattern in its edit field; the correction awaits its own native check.
+
+Terminal Effects opened centered at `(192, 192, 916, 528)` and
+`(295, 270, 710, 372)`. Selecting Amber CRT '90 displayed the actual animated
+preview. The normal window disabled the individual effect, the compact
+restart restored that preference, and the same effect could still be
+previewed and re-enabled. Compact horizontal scrolling reached the
+Description column. The following working source adds a hover tooltip for
+long clipped descriptions. Saved Chats opened centered at
+`(220, 162, 860, 588)` and `(305, 230, 690, 452)` and imported all three
+conversations from the private Java XML fixture. Renaming `Unanswered question`
+to `Native saved chat fixture` preserved every turn and record count. The
+compact restart restored the changed title, discarded a new title without
+altering any stored record, and exported all conversations with the saved
+title to private XML. Both sizes opened the separate Swarm Chats library.
+The original fixture stayed byte-identical. The six owned processes and
+private directories were removed. The preceding security-tool archives
+were checksum-verified and removed after successful upgrade; their checksum
+records remain.
+
+A separate idle-machine Typeahead test launched a private raw PTY fixture
+from the installed application's actual local shell. After two authoritative
+900-ms echoes, the enabled prediction showed `c` in muted gray in a capture
+that completed 488.6 ms before the fixture's recorded authoritative echo.
+The following capture showed confirmed white `c`. With Typeahead disabled,
+`d` was absent from the capture that completed 491.1 ms before its echo, and
+appeared in the next capture. After re-enabling, the fixture's no-echo prompt
+received all 14 synthetic bytes of `privatefixture` without showing them in
+the terminal. The test stopped the owned peer and app and removed its private
+profile. The timing uses screenshot and peer timestamps on the controlled local PTY
+fixture. Frame-presentation timestamps were unavailable.
+[Highlighting native workflow](target/verification/20261219-remaining-tool-comparison/native-highlight/run.log) ·
+[Runtime highlight menu output](target/verification/20261219-remaining-tool-comparison/native-highlight/normal-network-output.png) ·
+[Native system menu output](target/verification/20261219-remaining-tool-comparison/native-highlight/normal-native-output.png) ·
+[Context None result](target/verification/20261219-remaining-tool-comparison/native-highlight/normal-context-output.png) ·
+[Effects native workflow](target/verification/20261219-remaining-tool-comparison/native-effects/run.log) ·
+[Effects compact preview](target/verification/20261219-remaining-tool-comparison/native-effects/compact-selected-preview.png) ·
+[Saved Chats native workflow](target/verification/20261219-remaining-tool-comparison/native-saved-chats/run.log) ·
+[Saved Chats compact restart](target/verification/20261219-remaining-tool-comparison/native-saved-chats/compact-manager.png) ·
+[Typeahead native workflow](target/verification/20261219-native-typeahead/run.log) ·
+[Peer trace](target/verification/20261219-native-typeahead/peer.jsonl) ·
+[Predicted before peer echo](target/verification/20261219-native-typeahead/04-predicted-before-peer-echo.png) ·
+[Confirmed after peer echo](target/verification/20261219-native-typeahead/05-confirmed-after-peer-echo.png) ·
+[Non-echo prompt](target/verification/20261219-native-typeahead/10-non-echo-input-hidden.png) ·
+[Superseded archive records](target/verification/20261219-remaining-tool-comparison/superseded-development-archives.log)
+[Package build](target/verification/20261219-remaining-tool-comparison/package-build.log) ·
+[Payload verification](target/verification/20261219-remaining-tool-comparison/package-payload.log) ·
+[Installation](target/verification/20261219-remaining-tool-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-remaining-tool-comparison/sandbox-worker.log)
+[Focused tests](target/verification/20261219-remaining-tool-comparison/focused-functional.log) ·
+[Full functional tests](target/verification/20261219-remaining-tool-comparison/functional.log) ·
+[Working source](target/verification/20261219-remaining-tool-comparison/source.patch) ·
+[Type check](target/verification/20261219-remaining-tool-comparison/check-final.log) ·
+[Staged provider preflight](target/verification/20261219-remaining-tool-comparison/development-preflight.log)
+
+## December 19 Teamwork settings and session process comparison
+
+The signed Java reference and the verified security-tool development ZIP
+opened fresh private profiles on the same display. Both restored an idle
+local terminal in a 1000 × 672 point owner. The Java Teamwork Settings
+window measured `(348, 223, 604, 495)` and stayed at that fixed size during
+the compact resize gesture. Java Session Processes measured
+`(228, 221, 844, 499)` and resized to 727 × 465 points. Rust opened Teamwork
+at `(663, 430, 730, 462)` and Session Processes at `(600, 209, 855, 462)`,
+resizing to 713 × 460 and 728 × 460 points respectively. The second Java
+run also opened its nested Add source at `(352, 345, 597, 251)`, with Git
+selected, an empty location, a 15-minute spinner and Enabled checked.
+Cancel closed it without adding a source. The local terminal needed no SSH
+worker, so both monitor tables correctly reported an empty worker list.
+No external Teamwork source was contacted. The owned reference and native
+apps, disk images and scratch directories were removed.
+
+Java presents an owner-centered source catalogue, with Type, Location,
+Interval and Enabled columns, selected-row Add/Edit/Delete/Enable actions,
+and a separate default interval below the table. Rust used an inline
+editor for every source and placed the default interval above the list.
+The Session Processes reference has a compact header, bold columns and a
+separate Close footer. Rust's additional Live SSH connections page remains
+part of the native monitor. Both Rust tools used the terminal theme.
+
+[Java Teamwork](target/verification/20261219-teamwork-process-comparison/java-teamwork-natural.png) ·
+[Java Add source](target/verification/20261219-teamwork-process-comparison/java-teamwork-source-add.png) ·
+[Rust Teamwork](target/verification/20261219-teamwork-process-comparison/rust-teamwork-natural.png) ·
+[Java Session Processes](target/verification/20261219-teamwork-process-comparison/java-processes-natural.png) ·
+[Rust Session Processes](target/verification/20261219-teamwork-process-comparison/rust-processes-natural.png) ·
+[Native comparison](target/verification/20261219-teamwork-process-comparison/run.log) ·
+[Java child reference](target/verification/20261219-teamwork-process-comparison/java-child-run.log)
+
+The working follow-up uses Normal surfaces and fresh owner placement.
+Teamwork has a compact horizontally scrollable source inventory, selected
+row controls, a new nested source editor and a fixed parent OK/Cancel
+footer. The nested form follows the tagged Git default, individual
+interval and enabled fields, validates a source before adopting its edits
+in the parent draft, and retains independent parent save and imported
+source review. The native Git integration continues to require the
+explicit supported remote URL schemes documented in README; the local
+file picker is offered for a shared XML source. The native Session
+Processes inventory uses reference headings, typed sorting and exact
+worker identity across new samples, and keeps the separate Live SSH
+connections view and existing worker-termination operation. The same source
+clips long highlighting patterns and Teamwork locations to their own table
+cells and makes complete effect descriptions available on hover. The
+frozen working patch SHA-256 is
+`b369e6e9bf5b6c9b5e6e0f69507435844fc5cc80f03afdedfb3d29c85f97cbb7`.
+The preceding all-target native type check passed, and the final exact patch
+passed formatting, the staged development provider preflight and all 15
+focused cases across 75 native targets. These include the separate child
+source draft and stale-child-picker checks, typed worker sorting and exact
+identity across samples, compact footer reachability and highlight/effect
+behavior. The complete native macOS workspace run passed 5,740 functional
+tests across 75 actual targets (4,979 application tests in 687.36 seconds),
+with zero failures, 263 ignored and 37 excluded accessibility tests. The
+total excludes the two nested umask child-process reports. Strict Clippy
+(3 minutes 40 seconds), formatting and workspace documentation tests passed.
+The private staged development build completed in 19 minutes 1 second.
+The ZIP SHA-256 is
+`21decd05cd7e315ff2635979ce4297d67089fbe0dd22ce2d84b4c19600ce05d0`,
+the DMG SHA-256 is
+`587d0ac4ea3364355203d02b6295e223b3fbc94507e452bd446665ac219bb23f`,
+and the application SHA-256 is
+`fd3ac01cd0e3765628cc768c0ad761f773542407b6fe4bd65143c6dda1360f73`.
+The staged provider input and lock matched the preceding candidate. Archive
+payload and signatures, fresh installation, upgrade and removal preserving
+private profile data passed. All five packaged native SSH Sandbox tests
+passed (5.00 seconds). The private release target and build directory were
+removed. The frozen package precedes the separate Ask persistence correction.
+
+The native Teamwork workflow opened a 604 × 495 point settings window at
+`(348, 609)` centered over its 1000 × 672 point owner, and a 597 × 251 point
+Add source at `(351, 731)` centered over that parent. After explicitly
+selecting Shared file, the test entered a private XML path, set 20 minutes
+and cleared Enabled. Child OK staged precisely that source without writing
+`teamwork.json`. A duplicate of the same location stayed in the nested
+editor with the visible error `This Teamwork source is already in the list.`
+Cancel kept the existing draft. Parent OK saved the single disabled source
+and the 30-minute default interval. Compact restart opened at
+`(400, 666, 500, 380)`, exposed the full Enabled column by horizontal scroll,
+and retained the 20-minute interval and disabled state. The compact child
+opened at `(420, 730, 460, 252)`, and its 43-minute draft was canceled.
+Enable/Disable then showed Yes in the parent draft. Parent Cancel and
+Discard kept the settings file byte-identical and the source disabled.
+The private XML source was never changed or contacted by a network client.
+[Teamwork native workflow](target/verification/20261219-teamwork-process-comparison/native-teamwork/run.log) ·
+[Duplicate source review](target/verification/20261219-teamwork-process-comparison/native-teamwork/normal-duplicate-review.png) ·
+[Compact source draft](target/verification/20261219-teamwork-process-comparison/native-teamwork/compact-parent-cancel-scrolled.png)
+
+The native Session Processes test ran a disposable, loopback-only OpenSSH
+server with a freshly generated Ed25519 host and client key in a private
+scratch directory. It restored two private saved routes in disconnected
+panes, explicitly reconnected both routes using the pinned fixture host and
+key and observed the peer's shell marker. The first driver attempt connected
+one real worker but only counted binaries named `kortty-ssh-worker`; the
+ordinary own-process worker uses `kortty --internal-ssh-worker`. The revised
+driver counted this exact descendant command and completed both sizes.
+The normal monitor at `(228, 607, 844, 499)` and compact at
+`(295, 670, 710, 372)` were centered over their owner and showed both live
+workers. PID ascending and descending sorts retained their exact values,
+including 46960 and 46977 in the compact restart. Both sizes showed two live
+SSH connections in the separate inventory. After sorting descending, the
+compact test selected Slate's PID 46977 and pressed End Process. Only that
+process and its SSH session ended. Amber's PID 46960 remained live and the
+next sample displayed one worker. The peer recorded exactly four fixture
+public-key authentications across the two successful runs. All owned
+applications, workers, SSH peers and scratch directories were removed.
+[Session Processes native workflow](target/verification/20261219-teamwork-process-comparison/native-processes/run.log) ·
+[Loopback OpenSSH log](target/verification/20261219-teamwork-process-comparison/native-processes/peer.log) ·
+[Compact descending sort](target/verification/20261219-teamwork-process-comparison/native-processes/compact-sorted-pid-second.png) ·
+[Remaining worker](target/verification/20261219-teamwork-process-comparison/native-processes/compact-one-worker.png)
+The normal and compact rule-editor follow-up confirmed the long highlighted
+pattern is clipped at its own table cell and the Match, Action, Hits and
+Check values are readable. The private rule editor was moved sideways for
+these captures so the outstanding macOS system prompt did not obscure the
+columns. The effect-description tooltip displayed the complete text at both
+sizes, but the default tooltip background was transparent and the text
+overlapped the next row. The next source uses the existing rounded-box
+tooltip surface. The previous Highlighting/Effects/Chats archives were
+checksum-verified and removed after successful upgrade; their checksum
+records remain.
+[Normal clipped pattern](target/verification/20261219-teamwork-process-comparison/visual-highlight/normal-manager.png) ·
+[Compact clipped pattern](target/verification/20261219-teamwork-process-comparison/visual-highlight/compact-manager.png) ·
+[Previous transparent tooltip](target/verification/20261219-teamwork-process-comparison/visual-effects/compact-description-tooltip.png) ·
+[Superseded archive records](target/verification/20261219-teamwork-process-comparison/superseded-development-archives.log)
+[Package build](target/verification/20261219-teamwork-process-comparison/package-build.log) ·
+[Payload verification](target/verification/20261219-teamwork-process-comparison/package-payload.log) ·
+[Installation](target/verification/20261219-teamwork-process-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-teamwork-process-comparison/sandbox-worker.log)
+[Full functional tests](target/verification/20261219-teamwork-process-comparison/functional.log)
+[Focused macOS tests](target/verification/20261219-teamwork-process-comparison/focused-functional.log) ·
+[Frozen source](target/verification/20261219-teamwork-process-comparison/source.patch) ·
+[Provider preflight](target/verification/20261219-teamwork-process-comparison/development-preflight.log)
+
+## December 20 general Credential Vault comparison
+
+The Apple Silicon desktop compared Java v2.27.0, pinned DMG SHA-256
+`c1f1ab93cac5df60ba63e5cb4ccc51f183cc4d63525705494fcc4e162493b886`,
+with the verified environment/symbol development bundle, executable
+SHA-256 `70a0b74cc019292bd60444043a3d592f40beb171c6ecd40ac84890d9ec2460ef`.
+Both private terminal owners occupied 1,000 × 672 logical points at
+(150, 520). The unrelated system permission prompt stayed visible off
+the tested owner; no permission decision was made.
+
+Java opened its manager at (275, 536, 750, 668) with a full-width dark
+list, Add/Edit/Delete/Environments under the list and a separate footer.
+The Add child was (333, 667, 634, 435), with labeled Name, Username,
+password type, password, environment, server pattern, multiline description
+and Cancel/OK. Switching to External Command exposed Java's command and
+Test controls. No executable or password command was entered or run.
+The previous Rust bundle opened its general vault at (563, 170, 930, 617),
+then the private window was moved below the system prompt. It used a narrow
+list and inline form, with the credential kind, user, pattern, environment,
+description and secret in a single column. Switching to SSH password command
+exposed the reviewed absolute executable and JSON arguments. Both test
+profiles were private and neither credential was saved.
+
+The follow-up gives the general vault the reference preferred client
+size, a modeless owner association, full-width dark credential catalogue,
+secondary action rows and separate Close. The general Add, Edit and Delete
+reviews are individual native windows with modal ownership and fixed
+footers. The credential form has labeled compact inputs, an initially
+focused name, native credential-kind choices, masked secret entry, and
+multiline description. The SSH password command retains the exact account
+scope, absolute executable inspection and JSON argument review. Scoped
+Webhook targets retain their existing inline review and delivery authority.
+The general native form persists an entry on its explicit child OK, as the
+previous native Save credential action did. The parent Close preserves that
+committed entry; Java stages its entries for the parent OK. The native
+review never preloads a stored secret when editing metadata. Cancel and
+stale child messages leave the encrypted file unchanged. General owner
+shutdown is guarded during an active form, child or operation, and a
+completion survives an unexpected native parent close while a mutation is
+in progress.
+
+The final frozen source patch SHA-256 is
+`71a30b4c77a0d71d42f8a0bd45f749744f1886c41d8ade24d28077c729a3a6bc`.
+The exact Apple Silicon all-target check passed in 1m 38s. The staged
+provider preflight passed. All 25 focused tests passed, including the
+separate native child identity, ignored stale messages, explicit save,
+reopen, multiline description, rename with unchanged secret, and confirmed
+or canceled deletion. The complete standard macOS functional wrapper
+passed 5,744 distinct tests across 75 targets (4,983 application tests in
+654.96 seconds, zero failures, 263 ignored and 37 excluded). The two
+nested umask test reports explain the 77 raw result lines. The two opt-in
+native live reconnect tests passed in 5.64 seconds, with a private
+Paramiko 4.0.0 peer confirming the two password attempts and the separate
+new challenge after explicit reconnect. The tracked Cargo.lock remains
+`ad7d1b966eacb2ec1f7ee8381af0379b6ee715c82463f43c93da6c1704f9d537`.
+
+[Java catalogue](target/verification/20261220-credential-manager-comparison/java-catalog.png) ·
+[Java child](target/verification/20261220-credential-manager-comparison/java-add.png) ·
+[Java external command](target/verification/20261220-credential-manager-comparison/java-command.png) ·
+[Previous Rust catalogue](target/verification/20261220-credential-manager-comparison/rust-catalog.png) ·
+[Previous Rust inline form](target/verification/20261220-credential-manager-comparison/rust-add.png) ·
+[Previous Rust password command](target/verification/20261220-credential-manager-comparison/rust-command.png) ·
+[Comparison observations](target/verification/20261220-credential-manager-comparison/run.log) ·
+[Frozen source](target/verification/20261220-credential-manager-comparison/source.patch) ·
+[All-target check](target/verification/20261220-credential-manager-comparison/check-final.log) ·
+[Focused tests](target/verification/20261220-credential-manager-comparison/focused-functional.log) ·
+[Functional tests](target/verification/20261220-credential-manager-comparison/functional.log) ·
+[Real reconnect](target/verification/20261220-credential-manager-comparison/reconnect-password.log)
+
+The final strict workspace Clippy run passed (2m 55s), as did formatting
+and documentation tests. The private Apple Silicon release build completed
+in 18m 19s using the staged OpenPGP review input SHA-256
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and staged lock SHA-256
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The tracked lock was left intact. The development ZIP SHA-256 is
+`5528e79a9b49b1ce32c5ea14680965c61615c3e993fbf202beb09be835957fee`,
+the DMG SHA-256 is
+`8e0c6430345ca51e21cfd252baae5fe76f9ef8367a68063d486db9f3e80e4287`,
+and the application executable SHA-256 is
+`4933b65a9d9e54810f563d117e3eecbd2c11bea21fb2226568476c53f24bc17d`.
+The payloads, nested signatures, private fresh installation, upgrade over
+the environment/symbol bundle and removal with the profile marker intact
+passed. The five packaged SSH Sandbox tests passed in 4.18 seconds.
+The private release source and release target were removed.
+
+The native package normal vault measured (275, 522, 750, 668), centered
+over the 1,000 × 672 terminal owner. The environment manager measured
+(347, 557, 606, 598) and returned on Cancel. Add and Edit both opened their
+native child at (333, 639, 634, 435), with initial focus in Name. The
+private Add typed a name, username, masked synthetic password, Production,
+server pattern, and two description lines. The encrypted file was byte
+identical to the empty state before OK. OK produced one saved row with the
+exact scope and two-line description. Edit reopened with the password
+field blank and preserved the original secret by saving only the renamed
+label. The ten-kind menu exposed the SSH password command form with its
+exact SSH endpoint, executable and JSON argument fields. Cancel left the
+renamed encrypted vault identical; no command was entered or run. The
+native Delete dialog at (425, 750, 450, 212) displayed the exact selected
+name, and Cancel retained the saved vault. Change master password and
+Encrypted backup were both reachable and canceled without writing. Lock
+returned to the password form. The normal application exited through its
+explicit native Quit review.
+
+A clean restart unlocked the same vault with the private master password
+and restored the renamed credential, username, host pattern, environment
+and both description lines. The parent resized to (275, 522, 540, 438).
+The remembered Edit placement reopened at (333, 639, 634, 435) and was
+resized to (333, 639, 482, 326). Its fixed Cancel/OK controls remained
+visible, and scrolling exposed the original two-line description. A typed
+rename remained a draft; clicking the native close button showed the
+unsaved-credential review. Keep editing restored the draft, and repeating
+the close followed by Discard and close retained the encrypted vault's
+exact renamed bytes. The compact Delete review at (320, 635, 450, 212)
+was centered over its compact parent. Explicit confirmation deleted the
+private test credential and returned to the empty catalogue. The native
+verification checked all four encrypted file hashes and absence of the
+synthetic plaintext password; all cancel checks matched the preceding
+saved SHA-256. Both owned app PIDs 85480 and 86026 exited through approved
+Quit. Scratch `/private/tmp/kortty.BsxwQndG` was removed. The prior dated
+ZIP and DMG were checksum-verified and removed while retaining their
+checksum records. The remaining development profile was cleaned after
+all tests.
+
+[Normal full-width catalogue](target/verification/20261220-credential-manager-comparison/native/normal-catalog-empty.png) ·
+[Native Add draft](target/verification/20261220-credential-manager-comparison/native/normal-add-draft.png) ·
+[Native Edit with blank secret](target/verification/20261220-credential-manager-comparison/native/normal-edit.png) ·
+[Password command form](target/verification/20261220-credential-manager-comparison/native/normal-password-command.png) ·
+[Normal saved label and scope](target/verification/20261220-credential-manager-comparison/native/normal-catalog-renamed.png) ·
+[Restart compact catalogue](target/verification/20261220-credential-manager-comparison/native/restart-compact-selected.png) ·
+[Compact scroll and description](target/verification/20261220-credential-manager-comparison/native/restart-compact-description.png) ·
+[Compact dirty close review](target/verification/20261220-credential-manager-comparison/native/restart-discard-review.png) ·
+[Confirmed private deletion](target/verification/20261220-credential-manager-comparison/native/restart-deleted.png) ·
+[Native steps and encrypted file assertions](target/verification/20261220-credential-manager-comparison/native/run.log) ·
+[Release build](target/verification/20261220-credential-manager-comparison/package-build.log) ·
+[Payload verification](target/verification/20261220-credential-manager-comparison/package-payload.log) ·
+[Installation](target/verification/20261220-credential-manager-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261220-credential-manager-comparison/sandbox-worker.log) ·
+[Clippy](target/verification/20261220-credential-manager-comparison/clippy.log) ·
+[Documentation](target/verification/20261220-credential-manager-comparison/documentation-tests.log) ·
+[Cleanup](target/verification/20261220-credential-manager-comparison/cleanup.log)
+
+## December 20 native Qdrant live contract on Apple Silicon
+
+The exact credential-manager source patch
+`71a30b4c77a0d71d42f8a0bd45f749744f1886c41d8ade24d28077c729a3a6bc`
+compiled the application test executable with SHA-256
+`cf9e3731b7b1b64999d9746e5d0cfbe467b606b273ee80614b452fac8ed692d2`.
+The disposable service used the upstream Qdrant v1.18.2 Mach-O arm64
+binary, commit `44ad62f8cd69642be5afa6441612525e24a0d063`. Its release
+archive matched the published SHA-256
+`859f487e316ae1bda3b5d7c1e129a0a7344424d992503c188979ca6ac1b47253`;
+the executable SHA-256 was
+`835a9fd475f70c674df61bd5f453fb976e17cb35e3d827296db895ba92f4a3f5`.
+The private configuration disabled telemetry, CORS, clustering and gRPC,
+and restricted the only TCP listener to 127.0.0.1. A request to list
+collections without the synthetic API key received HTTP 401.
+
+The explicitly ignored live contract passed in all three configurations:
+ordinary environment-key authentication (0.27 s), strict filters with a
+Vault-held key (2.47 s), and strict filters with a Vault-held key and
+2,048 synthetic points at 768 dimensions (3.60 s). The strict cases
+verified refusal before staging until the required generation and source
+payload indexes exist; each then staged, queried, filtered and deleted its
+owned generation and collection. The service returned an empty collection
+list after every variant. PID 83043 exited, the observed listener at
+127.0.0.1:53346 closed, and `/private/tmp/kortty.VHUhOhwm` was removed.
+No external configured deployment or macOS TLS trust change was involved;
+those acceptance cases remain open.
+
+[Publisher release](https://github.com/qdrant/qdrant/releases/tag/v1.18.2) ·
+[Configuration](https://qdrant.tech/documentation/ops-configuration/configuration/) ·
+[Exact native live results](target/verification/20261220-credential-manager-comparison/qdrant-native/run.log) ·
+[Service identity](target/verification/20261220-credential-manager-comparison/qdrant-native/version.json) ·
+[Listener](target/verification/20261220-credential-manager-comparison/qdrant-native/listener.log)
+
+## December 20 connection transfer dialog baseline
+
+The Apple Silicon desktop compared the tagged Java v2.27.0 release with the
+verified credential-environment/OS-symbol package (application SHA-256
+`70a0b74cc019292bd60444043a3d592f40beb171c6ecd40ac84890d9ec2460ef`). Both
+private local terminal owners occupied 1,000 × 672 points at (150, 520),
+with one saved fixture connection. The reference DMG checksum matched
+`c1f1ab93cac5df60ba63e5cb4ccc51f183cc4d63525705494fcc4e162493b886`.
+The earlier system permission dialog remained visible; no decision was made.
+
+The Java main-window Import action first opens the system file chooser.
+A private XML fixture was selected and this entry point reported an
+unsupported file format. No import was confirmed. The native chooser
+initially displayed its remembered Documents location; captures of that
+listing were removed from the evidence. The first comparison attempt
+stopped because a menu closed before the next synthetic hover; its private
+process and scratch were removed. The second attempt used a longer settle
+period and opened all three Java dialogs through the Connection Manager.
+The Import button required a focused Space after pointer selection.
+
+| Workflow | Java natural frame | Rust natural frame | Rust resized frame |
+| --- | --- | --- | --- |
+| Connection Import | (368, 395, 564, 810) | (648, 383, 760, 557) | (298, 512, 559, 435) |
+| Connection Export | (381, 590, 538, 471) | (698, 290, 660, 742) | (293, 417, 511, 460) |
+| Server overview | (270, 495, 760, 660) | (638, 295, 780, 732) | (288, 427, 605, 477) |
+
+All three Java resize attempts retained the original size. The Rust
+windows were moved privately before resizing to expose the controls away
+from the system prompt. The initial Rust Import presents the path and
+explicit Preview with its actions near the top. Java presents a labeled
+path, group filter, import fields, replacement credentials and target group,
+with Cancel and Import at the bottom. The Rust private XML preview reported
+one ready profile, zero invalid, unsupported or duplicate rows. At the
+compact size the summary and first field were immediately visible, and the
+other options and selected profile remained in the scrollable body. Cancel
+returned to the manager. The Rust export retains its reviewed destination
+selection and excludes passwords, stored credentials and private keys by
+policy. Java displays a path field beside Browse and includes a password
+checkbox. The Rust overview keeps an independent scrollable preview and
+fixed footer, but the normal window still uses terminal-purple controls
+and more vertical spacing than the reference; at compact size, scrolling
+is required to reach the preview. Neither export was confirmed. The
+private managers displayed the original single saved connection after
+Cancel. A byte-level catalogue comparison was attempted after the driver
+had already removed the private profiles and is therefore unverified.
+All owned app processes exited; the Java image detached and both run
+scratch directories were removed. A second tagged-Java native comparison
+used the Connection Manager Import entry and selected a private XML fixture
+containing one SSH profile in the Imported folder. The loaded reference
+showed that folder while filtering was off. Enabling the filter and selecting
+Imported produced an active Import action and the existing authentication
+and target-folder controls. Cancel preserved the private catalogue by
+SHA-256 and XML parsing. The file picker was directed to the private fixture
+folder; captures of the system listing were removed and its initial column
+view was restored. Java PID 88790 exited and the private image and run
+directory were removed. Continue with the Normal dialog theme,
+owner placement, compact groups, footer alignment and explicit reviewed
+preview and destination workflows.
+
+[Java Import](target/verification/20261220-connection-transfer-comparison/java-import-natural.png) ·
+[Java populated Import](target/verification/20261220-connection-transfer-comparison/java-populated/java-import-populated.png) ·
+[Java selected source folder](target/verification/20261220-connection-transfer-comparison/java-populated/java-import-filtered.png) ·
+[Java Cancel verification](target/verification/20261220-connection-transfer-comparison/java-populated/assertions.log) ·
+[Java Export](target/verification/20261220-connection-transfer-comparison/java-export-natural.png) ·
+[Java overview](target/verification/20261220-connection-transfer-comparison/java-overview-natural.png) ·
+[Rust Import](target/verification/20261220-connection-transfer-comparison/rust-import-natural.png) ·
+[Rust populated compact Import](target/verification/20261220-connection-transfer-comparison/rust-import-compact-scrolled.png) ·
+[Rust compact Export](target/verification/20261220-connection-transfer-comparison/rust-export-compact.png) ·
+[Rust normal overview](target/verification/20261220-connection-transfer-comparison/rust-overview-natural.png) ·
+[Rust compact overview](target/verification/20261220-connection-transfer-comparison/rust-overview-compact-scrolled.png) ·
+[Native geometry and cleanup](target/verification/20261220-connection-transfer-comparison/run.log)
+
+### Native transfer follow-up
+
+The subsequent source adds owner-centered Normal dialogs with fixed
+action footers and compact field groups. It retains explicit import
+Preview and a reviewed export destination. The server overview captures
+saved SSH, serial, Telnet and local shell profiles and visible Teamwork
+SSH entries. Selection uses source-scoped identities so a shared record
+cannot collide with a saved record or the same external ID from another
+source. All four output formats include an optional usage section and
+retain the incognito exclusion. Local shell command arguments remain
+distinguishable and the UI warns before sharing local paths and commands.
+
+Source patch `1fd4dd5acf17ad0b5e19ef844a6a917db57be75379bd9ebd0c04a9a9de27225a`
+passed 43 focused and 5,745 distinct standard functional macOS tests in
+75 targets with zero failures, 263 ignored and 37 excluded cases. The
+application target passed 4,984 functional cases. Strict Clippy, formatting
+and documentation tests passed. The private Apple Silicon release build
+used the staged OpenPGP development input and verified dependency graph.
+Its ZIP SHA-256 was
+`92d01e7694bdbed67fa400fa7ac45197223998de606766c14ef224fc71ec58cc`,
+DMG SHA-256 was
+`772b183452e16f340ea775813a231c803dfc6488eb798c0420e51c969c4d650e`,
+and application SHA-256 was
+`0f2a11d3d8bdc2a728ec9290eb1ee202717f3b42b3759cffb10af302f0581063`.
+Payload signatures, local installation, upgrade and removal (with a
+private profile marker retained) and all five packaged SSH Sandbox tests
+passed. The independent provider approval remains open.
+
+The installed-bundle owner was (30, 413, 1240, 792) with four saved
+profiles and a private Teamwork file containing one SSH profile. The
+normal server overview was (270, 479, 760, 660) and resized to
+(270, 479, 611, 476). All five sources were selected and Usage enabled.
+The scrolled preview and Export footer remained reachable. The private
+JSON contained the exact five expected names, protocols and usage counts
+2, 1, 3, 4 and 6, the Teamwork source path, the serial port, the Telnet
+port and the local command and working directory. The private connection
+catalogue was unchanged. The selected Mixed folder contained four saved
+profiles. The Export dialog was (381, 574, 538, 471), resized to
+(381, 574, 496, 418), and exported all four exact profiles to private XML,
+including Telnet, serial and the quoted local shell command. No Teamwork
+record was included and the catalogue was byte-identical. The receipt
+incorrectly reported three exported connections because the count omitted
+Telnet. The next source corrects the count and requires a native rerun.
+
+Import opened at (368, 395, 564, 810). The same private XML fixture used
+with tagged Java previewed one ready profile and zero invalid, unsupported
+or duplicate rows. Enabling the source filter selected the Imported
+folder. After the private window was moved to avoid the unrelated macOS
+permission prompt, it resized to (213, 245, 539, 548). The scrollable
+selected-profile preview showed the exact name, SSH endpoint and folder.
+Cancel preserved the catalogue byte for byte. Reopening the dialog
+retained its compact geometry. The same Preview and Import action saved
+exactly one reviewed SSH profile, and the other three protocol lists
+remained unchanged. No connection to any fixture endpoint was made.
+Application PID 94112 exited after the explicit Quit review and the
+private run directory was removed. The final receipt correction changes
+only the exported count. Its source patch is
+`a002d7950799acabe480b872584f8a0eb9bec7769a29afe11f9910c833f5d079`.
+
+[Initial source](target/verification/20261220-connection-transfer-comparison/source-before-export-receipt.patch) ·
+[Functional suite](target/verification/20261220-connection-transfer-comparison/functional-before-export-receipt.log) ·
+[Initial package](target/verification/20261220-connection-transfer-comparison/package-build-before-export-receipt.log) ·
+[Native overview](target/verification/20261220-connection-transfer-comparison/native/exported-overview.png) ·
+[Compact usage](target/verification/20261220-connection-transfer-comparison/native/compact-overview-usage.png) ·
+[Overview verification](target/verification/20261220-connection-transfer-comparison/native/overview-verified.json) ·
+[Profile export verification](target/verification/20261220-connection-transfer-comparison/native/connection-export-verified.json) ·
+[Initial receipt](target/verification/20261220-connection-transfer-comparison/native/incorrect-export-receipt.png) ·
+[Compact Import](target/verification/20261220-connection-transfer-comparison/native/compact-import-selected.png) ·
+[Imported catalogue](target/verification/20261220-connection-transfer-comparison/native/imported-catalogue.png) ·
+[Native actions and assertions](target/verification/20261220-connection-transfer-comparison/native/run.log)
+
+### Corrected native connection export receipt
+
+Source patch `a002d7950799acabe480b872584f8a0eb9bec7769a29afe11f9910c833f5d079`
+adds Telnet to the published receipt count. The exact compiled standard
+macOS test suite passed 5,745 distinct functional cases across 75 targets
+with zero failures, 263 ignored and 37 excluded, including 4,984 application
+cases. Strict Clippy, documentation tests and formatting passed. The
+subsequent SFTP-only source work began after compilation and these checks;
+the running test executables and privately staged receipt package still
+contained the frozen receipt source.
+
+The private staged Apple Silicon 29m 59s release build verified the
+development provider input and dependency graph, and produced the ZIP
+SHA-256 `dda84c63e58856e3406998c81c4ee78cd7fdcd85bb49148c36c3447587825149`,
+DMG SHA-256 `88edc1f569fa57b0f162edddbd84f4370fcce695dbea124c9ff327a8db349caa`,
+and executable SHA-256 `c30a012f56a22a990a3a21358f04f56e33a759c0e2d14711c4d4520db54f9a4b`.
+Nested signatures, archive contents, fresh installation, upgrade from
+the first Connection Transfer package and removal with the retained
+private marker passed. All five packaged SSH Sandbox tests passed in
+8.97 seconds. The private source and release profile were removed.
+
+The newly installed bundle repeated the four-profile Mixed folder
+export at the normal owner-centered dialog frame (381, 574, 538, 471)
+and compact frame (381, 574, 496, 418). The native receipt and screenshot
+OCR both reported `4 connections exported`. XML assertions verified
+all four saved names, the Telnet port, serial device, quoted local shell
+arguments and omission of the shared Teamwork profile. The original
+private catalogue remained byte-identical. PID 125 exited after the
+explicit Quit review and the private test directory was removed. The
+superseded Credential Manager and first Connection Transfer archives
+were checksum-verified and removed while their checksum records were
+retained. The shared development profile remained in use for the
+following SFTP layout verification.
+
+[Exact source](target/verification/20261220-connection-transfer-comparison/source.patch) ·
+[Functional suite](target/verification/20261220-connection-transfer-comparison/functional.log) ·
+[Strict Clippy](target/verification/20261220-connection-transfer-comparison/clippy.log) ·
+[Package build](target/verification/20261220-connection-transfer-comparison/package-build.log) ·
+[Package worker tests](target/verification/20261220-connection-transfer-comparison/sandbox-worker.log) ·
+[Corrected native receipt](target/verification/20261220-connection-transfer-comparison/native-receipt/correct-export-receipt.png) ·
+[Receipt OCR](target/verification/20261220-connection-transfer-comparison/native-receipt/receipt-ocr.log) ·
+[Native assertions and exit](target/verification/20261220-connection-transfer-comparison/native-receipt/run.log)
+
+## December 20 native hosted SFTP browser and comparison reference
+
+The paired Apple Silicon run compared the signed tagged Java v2.27.0
+bundle (DMG SHA-256
+`c1f1ab93cac5df60ba63e5cb4ccc51f183cc4d63525705494fcc4e162493b886`)
+and the first connection-transfer development package (application SHA-256
+`0f2a11d3d8bdc2a728ec9290eb1ee202717f3b42b3759cffb10af302f0581063`).
+Both used a private OpenSSH loopback server with a newly generated pinned
+host key, a test-only client key and a forced SFTP subsystem rooted in
+its private fixture directory. The private local file contained
+`Local marker` and the private remote file contained `Remote marker`.
+The existing unrelated macOS permission prompt stayed open and no
+permission choice was made.
+
+The Java Connection Manager's SFTP action opened a hosted tab and
+authenticated to the pinned route. Rust presented the reviewed SFTP
+connection form with the saved host, port, user and private key, then
+connected after the explicit Connect action. The server recorded two
+successful public-key authentications and SFTP sessions. Both browsers
+displayed the private local and remote directories and the fixture rows.
+At 1,000 × 672 points the Java browser showed several complete file rows,
+two compact dark pane tables and small navigation and operation bars.
+The Rust browser showed larger purple action controls, light gray file
+rows and only three complete rows in its shorter table viewport. At the
+compact dimensions, Java retained several complete rows while Rust
+required outer scrolling for the entries and actions; its remote filter
+actions additionally wrapped beneath the local row.
+
+Java selected both `shared.txt` files and opened a separate comparison
+window at (14, 417, 1272, 788). After moving the private window it resized
+to (14, 227, 807, 494), where Java switched to a unified colored diff.
+Rust selected the same two private names and displayed both exact lines
+in its hosted comparison, with the existing explicit AI review actions.
+Resizing the main window to (40, 330, 816, 548) left the first difference
+visible and Close reachable, but reduced the scrollable diff to a short
+viewport. Returning to the browser preserved both selections. The Java
+compact main window was (150, 330, 820, 551). Both private local files
+and the remote file retained their exact bytes. No upload, overwrite,
+AI provider request or other external operation was performed. Both apps
+(PIDs 96537 and 96805), their owned SSH sessions, the loopback test peer
+and the comparison driver exited. The reference DMG was detached and
+the private run directory was removed.
+
+Use the shared Normal dialog presentation, compact browser controls and
+dark file rows while preserving existing keyboard selection, transfer,
+connection review and SFTP authority. Improve the visible list height and
+comparison viewport under the hosted main-window chrome. Recheck both
+native sizes with the same private differing files.
+
+[Java normal](target/verification/20261220-sftp-browser-comparison/java-normal.png) ·
+[Java compact](target/verification/20261220-sftp-browser-comparison/java-compact.png) ·
+[Java normal comparison](target/verification/20261220-sftp-browser-comparison/java-compare-normal.png) ·
+[Java compact comparison](target/verification/20261220-sftp-browser-comparison/java-compare-compact.png) ·
+[Rust normal](target/verification/20261220-sftp-browser-comparison/rust-normal.png) ·
+[Rust compact](target/verification/20261220-sftp-browser-comparison/rust-compact.png) ·
+[Rust compact actions](target/verification/20261220-sftp-browser-comparison/rust-compact-actions.png) ·
+[Rust normal comparison](target/verification/20261220-sftp-browser-comparison/rust-compare-normal.png) ·
+[Rust compact comparison](target/verification/20261220-sftp-browser-comparison/rust-compare-compact.png) ·
+[Native actions](target/verification/20261220-sftp-browser-comparison/run.log) ·
+[Private bytes](target/verification/20261220-sftp-browser-comparison/assertions.log) ·
+[Pinned SSH peer](target/verification/20261220-sftp-browser-comparison/peer.log)
+
+### Working macOS SFTP layout follow-up
+
+The next source gives detached and hosted SFTP surfaces the shared
+Normal dialog theme when the application uses the Normal design. The
+browser navigation, filter, actions and conflict-default controls use
+compact forms; file-list headers use bold labels and the file rows use
+the dark shared table presentation. The transfer and file comparison
+actions are earlier in each horizontal action strip, and the paths,
+filters, ownership and subfolder-search controls no longer need to wrap
+the action row differently in the two panes. The listing-height budget
+reserves less vertical chrome. The shared read-only diff now has a
+compact SFTP presentation with the Previous, Next and Close actions in
+one footer. The operations, selected-file identity, drag surface,
+reviewed transfer and AI authority remain on their existing paths.
+
+Exact source patch `9b39d0a31b889dcf8aff48435ccafc15d5fea955a3822f0a6fb281f53f19fc6e`
+passed the native workspace all-target check and staged development
+provider dependency preflight. Three focused functional tests passed,
+including the browser list viewport at 700 × 330 points, the compact
+diff viewport and Close footer, and the existing scoped conflict layout.
+The entire Apple Silicon functional suite passed 5,746 distinct cases
+in 75 targets with zero failures, 263 ignored and 37 excluded, including
+4,985 application cases. Strict Clippy, formatting and documentation
+tests passed. The two opt-in reconnect cases also passed with the
+private Paramiko loopback peer and the expected recorded password and
+interactive challenge sequence. The native Keychain fixture passed as
+recorded below.
+
+The private staged native Apple Silicon 18m 34s release build verified
+the development OpenPGP input and dependency graph. Its ZIP SHA-256 is
+`16e39174a962aa8eead048d43a6129b5eb7f199f64f6b18acb500054a686e210`,
+DMG SHA-256 is
+`b21e8d134d468bb6feea6728f807392ae00a756294cf80240a22764a0ae0e8b3`,
+and the executable SHA-256 is
+`8f418f79b3eb0ad8e979c8659a4743f6ebe4a103c61ffb5aaa6e2fc1f578260f`.
+Archive payload signatures, fresh local installation, replacement of
+the prior Transfer Receipt development bundle and removal with the
+private profile marker retained passed. All five packaged SSH Sandbox
+tests passed in 9.46 seconds. The private release source and build
+profile were removed. Publisher signing and the independent review gate
+are still separate acceptance requirements.
+
+In the installed bundle the saved SFTP route again required its explicit
+connection review and authenticated to the pinned disposable OpenSSH
+fixture. At the original 1,000 × 672 point owner size, the Normal browser
+showed all four private local file/directory entries and both remote
+files. Both file tables, sort headers and selected rows used the revised
+dark presentation; the two panes' filter controls were aligned. Selecting
+the two `shared.txt` files opened the comparison showing the exact red
+and green `Local marker` and `Remote marker` lines. At (40, 330, 816, 548),
+the comparison's source labels, complete changed and trailing empty lines,
+larger diff viewport and fixed Close footer remained visible. Closing the
+comparison returned to the compact browser with both selections intact.
+Outer scrolling reached the operation strip. Choosing only the new remote
+`remote-only.txt` and Download produced exactly `Remote only\n` in the
+private local directory. Choosing the private local `local-only.txt` and
+Upload produced exactly `Local only\n` in the private remote directory.
+Both originally compared files remained byte-identical. The app closed
+the SFTP tab, leaving the local terminal running, then exited on its
+explicit Quit review. PID 5091, the owned SSH session and the disposable
+peer exited, and all private file and package-extraction copies were
+removed. The preceding Transfer Receipt development ZIP and DMG were
+checksum-verified and removed while their checksum records were retained.
+The shared development profile was cleaned (3.1 GiB removed). Final
+checkout and target usage were 5.6 GiB and 5.5 GiB, the retained package
+pair was 129 MiB, and no private scratch directories remained under
+either inspected temporary parent.
+
+[Exact source](target/verification/20261220-sftp-browser-comparison/source.patch) ·
+[All-target check](target/verification/20261220-sftp-browser-comparison/check.log) ·
+[Focused layout tests](target/verification/20261220-sftp-browser-comparison/focused-functional.log) ·
+[Full functional suite](target/verification/20261220-sftp-browser-comparison/functional.log) ·
+[Strict Clippy](target/verification/20261220-sftp-browser-comparison/clippy.log) ·
+[Native reconnect cases](target/verification/20261220-sftp-browser-comparison/reconnect-password.log) ·
+[Package build](target/verification/20261220-sftp-browser-comparison/package-build.log) ·
+[Package payload](target/verification/20261220-sftp-browser-comparison/package-payload.log) ·
+[Package installation](target/verification/20261220-sftp-browser-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261220-sftp-browser-comparison/sandbox-worker.log) ·
+[Normal browser](target/verification/20261220-sftp-browser-comparison/native/normal-browser.png) ·
+[Compact browser](target/verification/20261220-sftp-browser-comparison/native/compact-browser.png) ·
+[Normal comparison](target/verification/20261220-sftp-browser-comparison/native/normal-comparison.png) ·
+[Compact comparison](target/verification/20261220-sftp-browser-comparison/native/compact-comparison.png) ·
+[Compact Download](target/verification/20261220-sftp-browser-comparison/native/compact-downloaded.png) ·
+[Compact Upload](target/verification/20261220-sftp-browser-comparison/native/compact-uploaded.png) ·
+[Native transfer and cleanup](target/verification/20261220-sftp-browser-comparison/native/run.log) ·
+[Cleanup](target/verification/20261220-sftp-browser-comparison/cleanup.log)
+
+## December 20 Apple Silicon Keychain round trip
+
+The current native macOS desktop provides a user default login keychain.
+The exact compiled native Vault crate ran its opt-in synthetic
+`startup_unlock::tests::native_credential_store_round_trip` case. It
+created a private Vault, enrolled the device credential, reopened it,
+rotated the master password, refreshed the device credential and reopened
+the Vault in a new process. It then disabled automatic unlock and
+verified the removed record and refusal to unlock automatically. The
+parent case passed in 8.83 seconds and its nested fresh-process case
+passed in 0.02 seconds. The driver additionally checked the unique
+private test account's absence through the system credential store.
+The private process and scratch directory were removed. No existing
+credential or keychain setting was changed.
+
+The installed corrected Connection Transfer development bundle
+(application SHA-256
+`c30a012f56a22a990a3a21358f04f56e33a759c0e2d14711c4d4520db54f9a4b`)
+also created a private empty Vault and opened Settings → Security by
+searching `automatic unlock`. The personal startup password requirement
+was off. Selecting Configure automatic unlock opened the separate Vault
+review explaining the device credential storage. The explicit Enable
+action created an intermediate marker, but the marker and credential
+assertion did not confirm successful activation. The owned application
+then lost frontmost focus before the next driver action. No system
+permission or credential-store decision was made. The driver terminated
+the private process on the focus guard, and the cleanup independently
+confirmed that the unique private Keychain account was absent. The
+private profile and package extraction were removed. The installed-bundle
+automatic-unlock restart and Disable flow remains open. This test does
+not establish access for a publisher-signed application.
+
+[Native crate round trip and cleanup](target/verification/20261220-sftp-browser-comparison/keychain-native/run.log) ·
+[Security Settings review](target/verification/20261220-sftp-browser-comparison/keychain-desktop/normal-step14-6054.png) ·
+[Explicit Vault review](target/verification/20261220-sftp-browser-comparison/keychain-desktop/normal-step15-6062.png) ·
+[Installed-bundle attempt and cleanup](target/verification/20261220-sftp-browser-comparison/keychain-desktop/run.log)
+
+## December 20 native Snippet Editor history and Structure workflow
+
+The verified Apple Silicon SFTP-browser development bundle (application
+SHA-256 `8f418f79b3eb0ad8e979c8659a4743f6ebe4a103c61ffb5aaa6e2fc1f578260f`)
+opened a private two-snippet library. The Bash fixture contained two
+functions, a deliberately long token and two exact historical sources.
+The natural manager frame was (388, 111, 1280, 852). The private window
+was moved to (108, 353, 1280, 852) to keep its controls outside the
+unrelated existing macOS permission prompt. No permission decision was
+made and neither script was executed.
+
+The normal editor initially showed logical line numbers and wrapped the
+long token. Turning both preferences off removed the gutter and exposed
+horizontal scrolling, and dragging the scrollbar reached the far end of
+the long token. Re-enabling only line numbers kept the gutter at the
+left edge while the source scrolled horizontally. Re-enabling Word wrap
+restored the wrapped view. The persisted settings were verified after
+both changes. The Structure panel parsed the two exact functions,
+and the native divider drag changed its requested width from 260 to
+363 logical pixels. Double-clicking the `beta` outline entry selected
+the exact function name in the editor and focused it. Typing `BetaDraft`
+created a third version after the debounce, with the original library
+byte-identical. Selecting the first version restored `PreviousAlpha` in
+the unsaved draft and the original library still matched byte for byte.
+Explicit Save retained both original sources, the new edited version and
+the restored first source as version four. The unrelated snippet and
+both snippet identities were preserved.
+
+The first compact native manager frame was (40, 200, 856, 566), with its
+stored 363-point Structure panel leaving approximately 220 points for
+the visible source editor. After a clean Quit and restart the manager
+reopened at exactly that compact frame with the four-version source,
+both display preferences and the requested Structure width intact.
+The second snippet accepted a custom `fixture-lang` language label.
+Remember language immediately persisted the label, and selecting it
+from the scrolled language menu and explicitly saving preserved the
+second snippet's exact source and the first snippet's complete history.
+Hiding Structure gave the source the full editor width. Closing and
+reopening the manager preserved the custom language and the hidden
+panel. Moving the second saved tab to a new native manager window
+preserved the custom selection, source, line numbers and wrap. Closing
+that window left the original editor with the four saved versions.
+After the synthetic shortcut, the first slider clicks did not select a
+version; typing a search query without a modifier and clicking the
+slider selected version two successfully. The temporary source draft
+was then explicitly discarded. The final library was byte-identical to
+the two explicit saves (SHA-256
+`ed9a49500d22cbc9398af904c5cbd70c534347b58e1abd270561f1ded5d8e808`).
+Both app processes (5535 and 5784) exited after their Quit reviews and
+their private profile and package extraction were removed.
+
+The tagged Java `SnippetStructureRow` uses `SnippetEditorWorkbench`'s
+280-logical-pixel minimum for the code column, whereas the Rust panel
+reserved 180. The visible compact source confirms the gap. Increase the
+native minimum to 280 and keep a sufficient scrollable content height
+when a narrow editor places the Structure panel above the code. The
+requested larger width must remain stored for a later wider window.
+
+A separate actual Java v2.27.0 run used the same private Bash content,
+two history entries, enabled line numbers and wrap, and a requested
+363-point Structure panel. The signed reference DMG matched SHA-256
+`c1f1ab93cac5df60ba63e5cb4ccc51f183cc4d63525705494fcc4e162493b886`.
+The normal Snippet Manager opened at (388, 337, 1280, 848) and the
+private fixture was opened by selecting its library row and Enter.
+The Java panel showed both functions and the exact `CurrentAlpha` text.
+After moving the private window and requesting a compact size, Java
+stopped at (40, 200, 980, 587). Its approximately 274-point Structure
+panel left 280 points for the code viewport, confirming the tagged
+minimum in the running product. The Rust manager can shrink to a
+smaller overall frame and will retain the same source minimum whenever
+the panel fits beside it. The Java source and historical timestamps
+remained unchanged; no Save or AI request was made. PID 6883 and the
+private shell exited, the reference image detached and private scratch
+was removed.
+
+[Normal wrap and gutter](target/verification/20261220-snippet-editor-interaction/normal-wrap-on.png) ·
+[Unwrapped with fixed gutter](target/verification/20261220-snippet-editor-interaction/normal-unwrapped-fixed-gutter.png) ·
+[Outline source selection](target/verification/20261220-snippet-editor-interaction/normal-structure-source-jump.png) ·
+[Third source version](target/verification/20261220-snippet-editor-interaction/normal-third-version.png) ·
+[Explicit Save](target/verification/20261220-snippet-editor-interaction/normal-history-saved.png) ·
+[Compact prior layout](target/verification/20261220-snippet-editor-interaction/compact-structure.png) ·
+[Java normal Structure panel](target/verification/20261220-snippet-editor-interaction/java-reference/java-normal-structure.png) ·
+[Java compact Structure panel](target/verification/20261220-snippet-editor-interaction/java-reference/java-compact-structure.png) ·
+[Java private source verification](target/verification/20261220-snippet-editor-interaction/java-reference/assertions.log) ·
+[Compact restart](target/verification/20261220-snippet-editor-interaction/restart-compact-library.png) ·
+[Custom language detached window](target/verification/20261220-snippet-editor-interaction/custom-language-detached-window.png) ·
+[Discard review](target/verification/20261220-snippet-editor-interaction/history-discard-review.png) ·
+[Native actions and assertions](target/verification/20261220-snippet-editor-interaction/run.log) ·
+[Final private library verification](target/verification/20261220-snippet-editor-interaction/final-assertions.log)
+
+### Native analysis retention preview
+
+The same verified SFTP-browser bundle opened a separate private profile
+with three snippet reports (including one pinned report), two folder
+reports and two reports for an orphaned subject. Settings search reached
+the saved analysis report limit. Reducing the limit from five to two
+displayed the removal preview for exactly three reports across the two
+existing subjects when their next analyses are saved. Setting stored
+source per field to zero and cancelling retained the original settings
+and all seven report records byte for byte. Repeating the changes and
+explicitly saving persisted both limits without modifying any existing
+report or source snapshot. A new process restored both values in the
+native Settings page. The two successful app processes (9264 and 10767)
+exited after their Quit reviews. The initial driver attempt timed out
+waiting for its next input and its private profile was also removed.
+No analysis request was sent. The test did not change the existing
+unrelated macOS permission prompt.
+[Removal preview](target/verification/20261220-snippet-editor-interaction/retention-desktop/normal-retention-preview.png) ·
+[Draft before Save](target/verification/20261220-snippet-editor-interaction/retention-desktop/normal-retention-save-draft.png) ·
+[Restored limits](target/verification/20261220-snippet-editor-interaction/retention-desktop/restart-retention-saved.png) ·
+[Native actions and byte-level assertions](target/verification/20261220-snippet-editor-interaction/retention-desktop/run.log)
+
+### Working macOS Snippet Structure layout follow-up
+
+The focused source raises the minimum code column to 280 logical points,
+reduces the adjacent Structure column when needed without overwriting
+its preferred width, and uses a 360-point scrollable content area when
+the compact editor stacks Structure above the source. Its exact source
+patch SHA-256 is
+`cf38c6726066638451ea9159590c9d71b840408b72a1e047c3d186aa569450b7`.
+Seven focused layout tests passed. The full Apple Silicon functional
+suite passed 5,746 distinct cases across 75 targets (4,985 application
+cases), zero failures, 263 ignored and 37 excluded accessibility cases.
+The raw test output includes two nested successful umask subprocess
+reports. Strict workspace Clippy, formatting and documentation tests
+passed. Both opt-in native SSH password and keyboard-interactive
+reconnect tests passed with the expected private peer event sequence.
+[Source patch checksum](target/verification/20261220-snippet-editor-interaction/source.patch.sha256) ·
+[Focused tests](target/verification/20261220-snippet-editor-interaction/focused-functional.log) ·
+[Full functional suite](target/verification/20261220-snippet-editor-interaction/functional.log) ·
+[Clippy](target/verification/20261220-snippet-editor-interaction/clippy.log) ·
+[Documentation tests](target/verification/20261220-snippet-editor-interaction/doc-tests.log) ·
+[Live reconnect record](target/verification/20261220-snippet-editor-interaction/reconnect-password.log)
+
+The refreshed Apple Silicon development ZIP SHA-256 is
+`e5d3ec5e77b5efcf5c8102afc3a10e3fe43dbbbd52cb7e9e05cdd1a7943b8f38`
+and DMG SHA-256 is
+`f03dd61bf2605d3aa346c1a9a704542479107bb6aa80f4d06772fb94927d6150`.
+The application SHA-256 is
+`39a5865caaf40493c21a87b8b36822ef71249cce645b9066cb8e02afe49ef2c1`.
+The native release build used the same staged provider review input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and private lock `6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The tracked lock was preserved. The signed payloads matched; fresh
+delivery, replacement of the prior development bundle and removal with
+profile marker preservation passed. All five packaged SSH Sandbox tests
+passed. The private source and release artifacts were removed.
+
+The installed-bundle test opened the same private Bash fixture with two
+history versions and the requested 363-point Structure panel. The natural
+1,280 × 852-point manager showed both functions and the full source
+column. At (40, 200, 853, 568) the side-by-side code viewport measured
+approximately 280 points, up from around 220 at a nearly matched compact
+size in the previous bundle. At (40, 200, 675, 449) the Structure outline
+appeared above the source. Scrolling the outer body exposed the roughly
+200-point-high source viewport with the fixed Save and Close footer still
+visible. Widening to 1,204 × 801 restored the 363-point preferred panel.
+The test verified the preference and original library bytes before and
+after each resize, after closing the manager, and without saving or
+executing the script. The owned process 13790 quit and its private
+profile and package extraction were removed. The existing OS permission
+prompt remained untouched.
+[Retained development packages](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261220-snippet-structure-617932cd) ·
+[Package build](target/verification/20261220-snippet-editor-interaction/package-build.log) ·
+[Payload](target/verification/20261220-snippet-editor-interaction/package-payload.log) ·
+[Installation](target/verification/20261220-snippet-editor-interaction/package-installation.log) ·
+[Packaged SSH checks](target/verification/20261220-snippet-editor-interaction/sandbox-worker.log) ·
+[Normal Structure](target/verification/20261220-snippet-editor-interaction/native-layout/normal-structure.png) ·
+[Compact side-by-side](target/verification/20261220-snippet-editor-interaction/native-layout/compact-structure.png) ·
+[Stacked outline](target/verification/20261220-snippet-editor-interaction/native-layout/minimum-stacked-outline.png) ·
+[Stacked source](target/verification/20261220-snippet-editor-interaction/native-layout/minimum-stacked-source.png) ·
+[Restored panel](target/verification/20261220-snippet-editor-interaction/native-layout/widened-structure.png) ·
+[Native actions and assertions](target/verification/20261220-snippet-editor-interaction/native-layout/run.log)
+
+The superseded SFTP-browser ZIP and DMG checksums matched before their
+archives were removed. Both checksum records remain. Development cleanup
+removed 3.2 GiB and private scratch inventories were empty. The checkout
+occupied 5.7 GiB, its target directory 5.5 GiB and the retained verified
+package directory 129 MiB. The exact working source was reconstructed and
+matched the recorded patch checksum after the tests.
+[Cleanup record](target/verification/20261220-snippet-editor-interaction/cleanup.log) ·
+[Superseded archive verification](target/verification/20261220-snippet-editor-interaction/superseded-development-archives.log)
+
+## December 20 credential environment and OS symbol dialog comparison
+
+The same Apple Silicon desktop opened Java v2.27.0 from the signed pinned
+DMG (SHA-256 `c1f1ab93cac5df60ba63e5cb4ccc51f183cc4d63525705494fcc4e162493b886`)
+and the verified Ask persistence development bundle (application SHA-256
+`add7ffc2ecd47a9697ccdc4cf11f4ef2b44f412808aa78083927c9387fd79cb6`). Both
+private local terminal owners occupied 1,000 × 672 logical points at
+(150, 520). The separate macOS permission request from an earlier stopped
+fixture remained at the right edge; no permission decision was made.
+
+Java opened Connection Manager (30, 417, 1240, 788), selected the private
+saved connection and opened OS symbol → Your own symbols from the row
+context menu. Its actual dialog was (363, 580, 574, 490), with a full-width
+dark list, centered empty message, secondary actions and separate Close.
+The normal resize gesture left the Java dialog at its original size.
+Two attempts to click the inspector's small image-management button did
+not open the dialog; the context-menu path succeeded. The Rust inspector
+opened its OS symbols manager at (758, 410, 540, 502). After recording the
+natural geometry, the private window was moved below the OS request for
+an unobstructed capture and resized to 418 × 356. In both sizes the list
+only occupied the width of its empty caption and the default buttons were
+purple. The current source gives the manager the Java preferred outer
+size, uses owner placement, Normal controls, a full-width and centered
+inventory, and wrapping action controls. Existing Java image reattachment,
+name, deletion and import authority remains unchanged.
+[Java OS symbol manager](target/verification/20261220-environment-badge-comparison/interactive/java-badge-natural.png) ·
+[Existing Rust manager](target/verification/20261220-environment-badge-comparison/interactive/rust-badge-unobstructed.png) ·
+[Compact Rust manager](target/verification/20261220-environment-badge-comparison/interactive/rust-badge-compact.png)
+
+Java then opened Configuration → Security → Credentials and Environments
+from the private credential manager. The parent was (275, 536, 750, 668)
+and Environments was (347, 585, 606, 598), with all four built-ins in a
+full-width list, Add/Rename/Delete beneath, tab color controls, and a
+Cancel/OK footer. Production could be selected and colored but not renamed
+or deleted. Add opened a separate 246 × 198 point native text prompt;
+Escape dismissed it. The environment window did not resize with the
+ordinary compact resize gesture. The corresponding Rust private vault
+was created with a disposable password and its environment manager opened
+at (643, 420, 770, 482). The private windows were moved below the system
+request for unobstructed screenshots. At its actual 600 × 428 compact
+size, Add placed the name prompt below the selected environment's color
+controls, partly outside the scrolling viewport. Both private applications
+and their local PTYs were stopped. The readonly Java DMG was detached and
+the private profiles and extracted bundles were cleaned.
+[Java environment manager](target/verification/20261220-environment-badge-comparison/interactive/java-environment-natural.png) ·
+[Java selected Production](target/verification/20261220-environment-badge-comparison/interactive/java-environment-selected.png) ·
+[Java Add prompt](target/verification/20261220-environment-badge-comparison/interactive/java-environment-add.png) ·
+[Existing Rust selected environment](target/verification/20261220-environment-badge-comparison/interactive/rust-environment-selected.png) ·
+[Existing Rust compact Add](target/verification/20261220-environment-badge-comparison/interactive/rust-environment-add.png) ·
+[Native comparison run](target/verification/20261220-environment-badge-comparison/interactive/run.log)
+
+The revision replaces the environment split layout with a vertically
+stacked, responsive inventory and color form. Name and deletion prompts
+are separate native owner-associated children, with unique event identity
+and both prompt and parent Cancel. The existing vault lock, immutable
+built-ins, credential-use checks, color validation and reviewed persistence
+remain authoritative. A focused regression exercises full-width empty OS
+symbol lists in normal and compact surfaces. The environment lifecycle
+regression now includes real child routing, stale parent and child messages,
+child cancellation and the existing explicit parent Save. The final source
+SHA-256 is `981786e6c711c10f3bc5a01a1a084a9f0f3a50d055745ec8e9756a7a26b82a57`.
+The all-target macOS type check passed in 3m 03s and the exact staged provider
+preflight passed. The focused run passed 11 application cases, including
+full-width symbol inventory in normal and compact windows and the native
+owned environment prompt lifecycle. The complete standard macOS workspace
+run passed 5,743 distinct functional tests across 75 actual targets (4,982
+application cases in 651.14 s), with zero failures, 263 opt-in cases and
+37 excluded accessibility cases. The 77 raw result lines include two nested
+one-test umask children, excluded from the distinct functional count.
+Strict Clippy with `-D warnings` (3m 32s), documentation tests and formatting
+passed. The private release build with the previously staged provider input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8` and
+lock SHA-256 `6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`
+completed in 17m 33s. The optimized application SHA-256 is
+`70a0b74cc019292bd60444043a3d592f40beb171c6ecd40ac84890d9ec2460ef`, ZIP
+SHA-256 `dc45631426856af7e22644f2f2ebe24025f3cd5543d0bc05e34e71a11fb68677` and
+DMG SHA-256 `8fd322b31719356f335e621f0d6b5127fcbdfda3b93daa46c5cefae05b828dbd`.
+Both archives passed payload, ad hoc signature and checksum verification,
+fresh private installation, upgrade from the previous Ask persistence
+archive and removal preserving its private profile marker. All five packaged
+SSH Sandbox tests passed in 9.50 s. The independent provider decision remains
+open for release.
+[Clippy](target/verification/20261220-environment-badge-comparison/clippy.log) ·
+[Documentation tests](target/verification/20261220-environment-badge-comparison/documentation-tests.log) ·
+[Package build](target/verification/20261220-environment-badge-comparison/package-build.log) ·
+[Package installation](target/verification/20261220-environment-badge-comparison/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261220-environment-badge-comparison/sandbox-worker.log)
+
+The installed bundle naturally opened OS symbols at (363, 564, 574, 490)
+over its Connection Manager at (30, 413, 1240, 792), with an unobstructed
+full-width dark list and centered empty message. The fixture generated a
+private synthetic two-color PNG, imported it with the visible browser,
+and saved `Native symbol fixture`. The native rename saved
+`Native renamed symbol` and retained the exact identifier and image bytes.
+The driver used direct text selection after its first synthetic Command-A
+input did not select the whole field. A compact resize to 422 × 354
+kept the list and actions reachable. The clean restart restored both the
+compact geometry and the saved symbol. Selecting its deletion review and
+Cancel retained the exact manifest and image hashes.
+[Normal OS symbol manager](target/verification/20261220-environment-badge-comparison/native/normal-badge-manager.png) ·
+[Compact populated manager](target/verification/20261220-environment-badge-comparison/native/normal-badge-compact.png) ·
+[Restored compact symbols](target/verification/20261220-environment-badge-comparison/native/restart-badge-manager.png) ·
+[Symbol receipt](target/verification/20261220-environment-badge-comparison/native/badge-saved.json)
+
+The fresh private vault was created through the native password form.
+After moving the independent vault below the existing system request, its
+Environments child opened exactly at (375, 524, 606, 598) over the vault
+at (213, 514, 930, 617). The normal Add child opened at (503, 717, 350, 212)
+with its text field focused. Applying `Native environment fixture` staged
+the entry without creating the environment catalogue on disk. The blue
+preset changed the draft to `#1976D2`; the parent OK persisted the exact
+custom ID, name and color. The private application closed through Quit and
+its terminal-close confirmation. On restart the vault was unlocked and
+the environment manager restored the saved row and color, including after
+resize to 496 × 444. The compact Rename child was centered at (448, 640,
+350, 212), changed its name draft and canceled without applying. The
+separate compact Add child staged `Discarded parent fixture`; scrolling
+revealed the additional draft row. Parent Cancel discarded it. Exact
+private-file comparisons before and after each relevant step verified
+that the saved environment catalogue, symbol manifest and PNG stayed
+byte-identical. Both owned app processes closed through the normal quit
+workflow, and the private profile was removed.
+[Normal environment manager](target/verification/20261220-environment-badge-comparison/native/normal-environment-manager.png) ·
+[Native Add child](target/verification/20261220-environment-badge-comparison/native/normal-environment-child.png) ·
+[Saved blue color](target/verification/20261220-environment-badge-comparison/native/normal-environment-blue.png) ·
+[Restored compact color](target/verification/20261220-environment-badge-comparison/native/restart-environment-blue.png) ·
+[Compact Rename child](target/verification/20261220-environment-badge-comparison/native/restart-environment-rename.png) ·
+[Staged compact parent draft](target/verification/20261220-environment-badge-comparison/native/restart-parent-staged.png) ·
+[Environment receipt](target/verification/20261220-environment-badge-comparison/native/environment-saved.json) ·
+[Storage assertions](target/verification/20261220-environment-badge-comparison/native/assertions.log) ·
+[Native package run](target/verification/20261220-environment-badge-comparison/native/run.log)
+
+The older Ask persistence ZIP/DMG were checksum-verified and removed while
+retaining their checksums and test receipts. The latest pair and checksums
+occupy 127 MiB. The private release cache and the native test data were
+removed. Development cleanup removed 8,691 files (3.2 GiB), generated
+preview copies were discarded and original captures retained. Both scratch
+parents were empty of `kortty.*` test folders. Checkout and target usage
+were 5.5 GiB and 5.3 GiB respectively. Windows and Linux remain deferred.
+Independent SSH/cryptography review, release signing, configured external
+services and the exact approved display-performance gate remain open.
+[Cleanup](target/verification/20261220-environment-badge-comparison/cleanup.log) ·
+[Latest development archives](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261220-environment-badge-617932cd)
+
+[Focused results](target/verification/20261220-environment-badge-comparison/focused-functional.log) ·
+[Complete functional results](target/verification/20261220-environment-badge-comparison/functional.log)
+[Source](target/verification/20261220-environment-badge-comparison/source.patch) ·
+[Native type check](target/verification/20261220-environment-badge-comparison/check.log) ·
+[Staged provider preflight](target/verification/20261220-environment-badge-comparison/development-preflight.log)
+
+## December 20 native Agent status and Ask continuation
+
+The verified Highlighting, Effects and Saved Chats package (application
+SHA-256 `089b05a35518dc87630354af039f11189fc65346b19b2a77e57c60898934d2b1`)
+ran separate private local shell profiles with four custom Agent layout
+combinations. A local OpenAI-compatible test endpoint bound to `127.0.0.1`
+returned a distinct synthetic answer to each explicitly reviewed Ask request.
+Spotlight, Orbit, the Minimap rail and the toast badge each opened their
+native run menu and copied their own exact answer. The toast menu remained
+visible and its action succeeded after 66 seconds, beyond the configured
+60-second hide delay. A separate Spotlight run completed two reviewed
+questions, copied the later answer, selected the earlier run from its menu
+and copied the earlier answer. Both private clipboard values matched the
+selected run. The test driver restored prior clipboard representations when
+its own synthetic result remained current. The loopback peer retained only
+synthetic prompt markers and no personal data.
+
+The first Python peer did not publish its port before the driver started.
+The next Python process posted a macOS local-network permission request and
+was stopped, with no permission decision made. The subsequent loopback-only
+fixture used Node. The spotlight screenshot shows the OS request at the
+right edge; the other private owner windows were placed below it. All
+owned peer and application processes and their scratch profiles were removed.
+[Spotlight run](target/verification/20261220-native-agent-status/spotlight/run.log) ·
+[Orbit run](target/verification/20261220-native-agent-status/orbit/run.log) ·
+[Minimap run](target/verification/20261220-native-agent-status/minimap/run.log) ·
+[Toast run](target/verification/20261220-native-agent-status/toast/run.log) ·
+[Toast open past the hide delay](target/verification/20261220-native-agent-status/toast/toast-status-menu-after-auto-hide.png) ·
+[Earlier run chooser](target/verification/20261220-native-agent-status/history/history-earlier-list.png) ·
+[Earlier and latest answer checks](target/verification/20261220-native-agent-status/history/run.log)
+
+The separate split-terminal fixture opened two local shells in the same
+window, reviewed one distinct Ask question for each, and copied the right
+and left answers from their separate native Spotlight menus. The first
+attempt's left status expired before opening Chat. A second driver attempt
+missed the right Ask menu. The following attempts used the persistent-status
+option and confirmed that Continue in AI Chat from the left pane's footer
+replaced the intended Ask tab, showing only `Explain fixture split-left` and
+`Private model answer split-left`. An explicit Save then exposed a local
+persistence defect: the saved chat store rejected its metadata or conversation
+text. The captured review showed an empty terminal context as intended for
+this text-only Ask. The live Ask path produces a valid question-only first
+turn, while both saved native record validation and reopen still demanded a
+terminal context. The working follow-up accepts valid native question-answer
+pairs without invented context and retains the context requirement for
+linked Agent records. Regression coverage exercises reviewed contextless Ask,
+manual Save, restart/reopen and a subsequent reviewed follow-up, along with
+rejection of a linked Agent seed without its required context. Verification of
+this follow-up remains in progress. The preceding all-target native type
+check passed. The first focused test reached a non-authorized history recall
+in its follow-up fixture; a newly typed question must use the normal text
+edit entry point. The corrected test uses that input operation. The final
+combined source also sets the existing opaque rounded-box surface on the
+Terminal Effects tooltip after the desktop exposed the transparent default.
+Its frozen source SHA-256 is
+`1f48bb67b47b924fece236b1d9f7c064a5c788cd2dc32f11496b9199aa277504`.
+The final focused run passed all five selected cases, including the
+contextless Ask save/reopen/follow-up, the linked Agent seed invariant,
+existing context-based Ask continuation, explicit saved-chat Save and effect
+selection. The standard Apple Silicon functional suite completed with 5,742
+passes across 75 actual targets (4,981 in the application suite, 655.21 s),
+zero failures, 263 opt-in cases and 37 excluded accessibility cases. The
+77 raw result lines include two nested one-test umask child runs; these are
+excluded from the distinct functional count. Strict Clippy with
+`-D warnings`, documentation tests and formatting passed. The private
+release build completed in 18m 02s using the existing staged OpenPGP
+review input `617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and lock SHA-256 `6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The optimized application SHA-256 is
+`add7ffc2ecd47a9697ccdc4cf11f4ef2b44f412808aa78083927c9387fd79cb6`, the ZIP
+SHA-256 is `d0c49e61aa561ab14b84626c41224cc726aa5f586e04d7ee3b05dbd9cdf1ef47`
+and the DMG SHA-256 is
+`f3566bbf2130681e812c030192f2314db0338163f0672d84302860d2d9b7377b`.
+Both development archives passed checksum, payload and signature checks,
+fresh installation, upgrade from the Teamwork/Session Processes package,
+and removal while preserving the private profile marker. The private
+release build and extracted payloads were removed. The staged provider
+input still requires independent security approval for release.
+[Clippy](target/verification/20261220-ask-chat-persistence/clippy.log) ·
+[Documentation tests](target/verification/20261220-ask-chat-persistence/documentation-tests.log) ·
+[Package build](target/verification/20261220-ask-chat-persistence/package-build.log) ·
+[Package payload](target/verification/20261220-ask-chat-persistence/package-payload.log) ·
+[Package installation](target/verification/20261220-ask-chat-persistence/package-installation.log)
+
+The installed package completed two independent reviewed Ask requests in
+one split local terminal window. Both native status menus copied their own
+exact answer. The left continuation opened the expected question and answer;
+Save produced a single native chat containing the left answer and no right
+answer. A clean application Quit confirmed closure of the two private shells.
+After relaunch, Saved Chats showed the saved title and opened its exact left
+answer. A screenshot OCR check verified the left answer was visible without
+the right answer, the stored record remained byte-identical, and the loopback
+request trace contained exactly the two initial synthetic questions. Two
+initial driver attempts had already saved correctly; their restart checks
+needed the explicit quit confirmation and closing the still-visible modeless
+Saved Chats library after Open. The final driver completed those steps with
+no source changes. The first-save and final-restart records are retained.
+All owned peer and application processes stopped and their temporary profiles
+were removed.
+[First native Save](target/verification/20261220-ask-chat-persistence/native-split-chat/run.log) ·
+[Final native Save and restart](target/verification/20261220-ask-chat-persistence/native-split-chat-final/run.log) ·
+[Native reopened Chat](target/verification/20261220-ask-chat-persistence/native-split-chat-final/restart-reopened-chat.png) ·
+[Exact loopback requests](target/verification/20261220-ask-chat-persistence/native-split-chat-final/requests.jsonl)
+
+The current installed bundle also verified the Effects tooltip with the
+normal owner-centered 916 × 528 point window and compact 710 × 372 point
+window. Both screenshots show the full Amber CRT description inside an
+opaque rounded surface without underlying glyphs showing through. The
+private normal and compact windows closed successfully.
+[Normal tooltip](target/verification/20261220-ask-chat-persistence/native-effects-tooltip/normal-description-tooltip.png) ·
+[Compact tooltip](target/verification/20261220-ask-chat-persistence/native-effects-tooltip/compact-description-tooltip.png) ·
+[Native Effects run](target/verification/20261220-ask-chat-persistence/native-effects-tooltip/run.log)
+
+The exact-source signed MLX lifecycle test passed on the idle Apple Silicon
+Mac using the previously qualified Qwen3-0.6B-4bit revision
+`73e3e38d981303bc594367cd910ea6eb48349da8`. All nine public model assets were
+verified against the pinned Git/LFS identities, including the weights SHA-256
+`392e8d466d56100ada00eb82031fb854297fc9e389b7d303eba3af114e87bce2`. The real
+signed `mlx-0.31.3-kortty2-macos-aarch64` runtime cancelled a stream after
+emitting text, refused removal while an active lease was held, stopped after
+60 seconds idle, restarted and answered the fixed capital question, removed
+without losing the model registration, and reinstalled the same release for
+another successful inference. The test stopped and removed the model and
+its scratch directory was deleted. The first attempt used SmolLM2, which
+has no explicit Qwen reasoning mode; the existing lifecycle fixture requests
+`None` as an explicit reasoning setting. That attempt reached the no-text
+assertion. The exact error was not printed by the fixture. The qualified
+Qwen3 retry passed in 254.29 s without source changes.
+[First MLX attempt](target/verification/20261220-ask-chat-persistence/mlx-lifecycle/run.log) ·
+[Verified Qwen model identities](target/verification/20261220-ask-chat-persistence/mlx-lifecycle-qwen/model-identity.json) ·
+[Signed MLX lifecycle retry](target/verification/20261220-ask-chat-persistence/mlx-lifecycle-qwen/run.log)
+
+The installed application also passed the five packaged SSH Sandbox tests
+in 4.02 s, including pinned jump, cancellation, protected helper tampering,
+SFTP and the shared forwarding transport.
+[Packaged SSH Sandbox](target/verification/20261220-ask-chat-persistence/sandbox-worker.log)
+
+The expanded opt-in native OpenSSH run selected 99 local cases in three
+native test executables. Its first run passed 90 and failed nine. One
+rsync fixture lacked its explicit executable and bridge, and two SFTP
+fixtures lacked `SFTP_SERVER`. Three Remote Dock tests rejected the
+world-writable `/private/tmp` ancestry under OpenSSH StrictModes, and the
+remote editor correctly rejected that same ancestry. The four exact-binary
+retries passed when the existing scratch wrapper used the private macOS
+`$TMPDIR`; no host-key or remote-directory security checks were disabled.
+The remaining first-run failures were a mode fixture which inherited group
+0 outside the test user's memberships, and a live tunnel handoff fixture
+which predated the normal Close Pane confirmation. The SFTP fixture now
+sets the synthetic source's effective group before its requested access
+mode, after configuring timestamps. The tunnel fixture now verifies the
+exact tab, pane and session in its confirmation and explicitly approves
+that close. The rsync download fixture's opt-in prerequisite now names
+rsync 3.4.1 or later and the current bridge. These last changes are test-only;
+the verified application package and its production source are unchanged.
+The final test-source SHA-256 is
+`3f2dc598d02392f4b01bd27bcb8c66ca8bfef243ded77382913e1f7bf330db28`.
+[Initial OpenSSH suite](target/verification/20261220-ask-chat-persistence/openssh-local/run.log) ·
+[Application initial results](target/verification/20261220-ask-chat-persistence/openssh-local/group-1.log) ·
+[Transport initial results](target/verification/20261220-ask-chat-persistence/openssh-local/group-2.log) ·
+[Owner-controlled path retries](target/verification/20261220-ask-chat-persistence/openssh-local/retry-owner-path/run.log) ·
+[Final test-only source](target/verification/20261220-ask-chat-persistence/source-final-opt-in-fixtures.patch)
+
+All ten native rsync fixture cases passed in 19.73 s with a private native
+ARM64 build of rsync 3.5.2, protocol 33. The source archive from the
+[official release](https://lists.samba.org/archive/rsync/2026-November/033404.html)
+matched SHA-256 `a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8`,
+which is also independently recorded in the
+[Homebrew formula](https://github.com/Homebrew/homebrew-core/blob/main/Formula/r/rsync.rb)
+and [Buildroot release record](https://lists.buildroot.org/pipermail/buildroot/2026-November/816097.html).
+The first private configure run needed `--disable-idn` for the unavailable
+optional library. The subsequent build used included popt and disabled
+optional OpenSSL, IDN, xxhash, zstd and lz4 support. The private rsync
+executable SHA-256 was
+`0696e748120c8341c5383a39dca32bb4f49bbc22e86df423c0665ed3c6594093`.
+The tests used the exact installed development application as the rsync
+bridge and the native server helper, with disposable pinned local OpenSSH
+listeners. File and directory batches, upload/download, merge/mirror,
+recurring file review, multiple routes and temporary SSH keys all passed.
+The native rsync build, source archive, extracted bundle and private
+profiles were removed without a global installation.
+[Native rsync build and identities](target/verification/20261220-ask-chat-persistence/rsync-native/run.log) ·
+[Ten native rsync tests](target/verification/20261220-ask-chat-persistence/rsync-native/functional.log)
+
+The extended SFTP series used `/usr/libexec/sftp-server` and existing
+supplementary group 12. It passed 19 of 20 selected cases on its first
+configured run, including the corrected tunnel handoff. The remaining
+folder permissions case passed immediately with the owner-controlled scratch
+parent. All 122 distinct selected local OpenSSH/SFTP/rsync cases have now
+passed across the recorded runs. The final portability correction sets
+the test file's effective group directly so the regular private scratch
+parent also works. The final test-only source compiled all native targets
+in 5m 30s and the full 20-case extension/tunnel series passed with the
+regular private scratch parent (18 application cases, 1.89 s, and two
+low-level cases, 0.03 s). No production source changed after the verified
+package. The 122 distinct cases include the initial 99, 14 additional SFTP
+extension cases and nine additional rsync cases. The five packaged SSH
+Sandbox cases and real signed MLX lifecycle are separate native checks.
+[Final native test build](target/verification/20261220-ask-chat-persistence/openssh-local/test-fixtures-final-build.log) ·
+[Final native SFTP and tunnel results](target/verification/20261220-ask-chat-persistence/openssh-local/sftp-extensions-final/run.log)
+
+The final test-source strict Clippy and formatting checks passed (Clippy
+1m 40s). The package and both frozen source checksums were reverified. The
+preceding verified Teamwork/Processes package archives were removed after
+checking their checksums, retaining the checksum and verification records.
+The current development ZIP/DMG and checksums occupy 128 MiB. Development
+cleanup removed 8,721 files (3.2 GiB), and the private release profile had
+already been cleaned. Both the shared and per-user macOS scratch parents
+contained no remaining `kortty.*` test directories. The checkout occupied
+5.4 GiB and `target` 5.2 GiB. Generated preview copies were removed; original
+native screenshots and compact verification records remain. Other
+platforms are deferred. The release acceptance gates for independent
+SSH/cryptography review, configured external services, publisher signing
+and exact 5,120 × 2,160 frame-presentation measurements remain open.
+[Final Clippy](target/verification/20261220-ask-chat-persistence/openssh-local/final-fixture-clippy.log) ·
+[Final cleanup](target/verification/20261220-ask-chat-persistence/cleanup.log) ·
+[Verified archive checksums](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261220-ask-chat-persistence-617932cd)
+[Extended native SFTP](target/verification/20261220-ask-chat-persistence/openssh-local/sftp-extensions/run.log) ·
+[Application extension cases](target/verification/20261220-ask-chat-persistence/openssh-local/sftp-extensions/group-1.log) ·
+[Low-level extension cases](target/verification/20261220-ask-chat-persistence/openssh-local/sftp-extensions/group-2.log) ·
+[Owner-group mode retry](target/verification/20261220-ask-chat-persistence/openssh-local/sftp-extensions/owner-mode-retry.log)
+[Focused results](target/verification/20261220-ask-chat-persistence/focused-functional.log) ·
+[Full functional results](target/verification/20261220-ask-chat-persistence/functional.log)
+[First focused test log](target/verification/20261220-ask-chat-persistence/focused-before-follow-up-fixture.log) ·
+[Isolated fixture failure](target/verification/20261220-ask-chat-persistence/isolated-backtrace.log) ·
+[Final frozen source](target/verification/20261220-ask-chat-persistence/source.patch)
+[Split answer checks](target/verification/20261220-native-agent-status/split/run.log) ·
+[Left Chat handoff](target/verification/20261220-native-agent-status/split/split-left-chat.png) ·
+[Actual Save rejection](target/verification/20261220-native-agent-status/split/split-chat-after-confirm.png) ·
+[Reviewed loopback requests](target/verification/20261220-native-agent-status/split/requests.jsonl)
+
+## December 19 populated Scheduler table and Knowledge Store controls
+
+The next working source gives the Scheduler's job inventory a horizontal
+viewport with an explicit minimum table width. All five headings receive
+space for their captions and sort indicators, with the remaining width
+assigned to longer values. The vertical row viewport and selection reveal
+remain inside that table. Keyboard traversal reveals focused table controls
+through the existing two-axis operation. Compact journal retention and
+search controls use the common form sizes and styles; the short hosted
+toolbar keeps its existing side-by-side arrangement. Java XML retention
+interchange, journal footer actions and the retained detail viewport use
+the compact control surface.
+
+The Knowledge Store settings child uses owner placement for its first
+usable position. Its editable role, name, model, backend, endpoint and
+credential controls use the shared compact font and form styles. The
+existing separate Qdrant Vault and environment-variable authority paths
+remain in use. Editor tool discovery distinguishes a candidate that
+could not be reviewed from an absent native executable. This follows the
+owner-controlled path rejection observed with the installed Homebrew
+tools during the native Lua editor test. The loopback scheduled script
+fixture uses OpenSSH VERBOSE logging for its exact stderr assertion.
+
+The working source patch SHA-256 is
+`61b620fa5d3efef5df5e2381b04c220f2854053a252197024732d9a7906bc2a1`.
+The preceding source passed the native all-target type check and 401
+focused functional tests across 75 targets (397 application tests),
+zero failures and ten ignored cases. The exact staged development
+provider graph passed. The inline/linked script retry passed with its
+exact stderr assertion in VERBOSE mode. The compact Skills desktop
+check on the preceding package found that the left settings stack could
+consume the full result list height. The working revision moves the four
+library preferences into a wrapped row above the split editor at short
+heights and adds a functional viewport assertion for at least one full
+selectable result row. The exact focused functional retry passed 417 tests
+across 75 targets (413 application tests), zero failures and ten ignored
+cases. The first complete native attempt passed 4,972 application tests
+with one failure in the virtual serial Journal test while waiting for a
+lifecycle event. The exact isolated retry passed all twelve profile and
+policy combinations. The remaining 74 frozen test binaries passed 761
+tests with zero failures. The full frozen application retry passed the
+serial Journal test and all other application tests except the CLI
+Journal question case. That retry invoked the binary directly instead
+of through `rustup run stable`; its private-home child therefore could
+not resolve the Rust toolchain for its CLI fixture. The exact isolated
+retry through `rustup run stable` passed. Across the completed runs all
+5,734 distinct functional cases passed, with 263 ignored cases and 37
+excluded accessibility tests. There was no uninterrupted zero-failure
+full-suite run of this source. Strict Clippy and documentation checks
+passed. The private development
+package built in 19m 55s with the same staged provider input and lock as
+the previous package. Its ZIP SHA-256 is
+`8b2c08ebdf501f0f4986dc56e3bc151b4d5b6857037b2a56d9f9cf4b0c85a05a`,
+its DMG SHA-256 is
+`3971d045b60e4963c421c2ab76fd19d49d9782d2f33b25b1e64f85870f35be8e`,
+and its executable SHA-256 is
+`596e9293b4411d174499172b8a346449edce3e57a04dd6b486b578337d12ce8e`.
+Both archives passed native signature and payload checks, fresh delivery,
+replacement of the preceding bundle and removal with the profile marker
+intact. All five packaged SSH Sandbox tests passed. The private release
+profile and scratch were removed.
+A private disabled three-job
+fixture with synthetic successful, failed and cancelled history is available
+for the next GUI run. The same fixture records the original action and source
+identity without starting an SSH connection.
+[Exact source](target/verification/20261219-scheduler-populated/source.patch) ·
+[Private fixture](target/verification/20261219-scheduler-populated/native/fixture.rs) ·
+[Preceding focused results](target/verification/20261219-scheduler-populated/focused-before-compact-skills.log) ·
+[Exact focused results](target/verification/20261219-scheduler-populated/focused-functional.log) ·
+[Inline script retry](target/verification/20261219-scheduler-populated/openssh-inline-retry.log)
+
+Both separately enabled native password/keyboard-interactive reconnect
+tests passed on the same frozen application test binary. A private
+Paramiko 4.0 loopback peer recorded two password attempts and the three
+challenge attempts. The second challenge received no response, and the
+first and third responses were accepted. The tests verified replacement
+of the same pane after a TCP cut, automatic password recovery and the
+required explicit reconnect for a fresh interactive challenge. The
+temporary peer, Python packages, key and private profiles were removed.
+[Initial application run](target/verification/20261219-scheduler-populated/functional-first-attempt.log) ·
+[Isolated serial Journal retry](target/verification/20261219-scheduler-populated/serial-journal-isolated.log) ·
+[Other frozen targets](target/verification/20261219-scheduler-populated/remaining-functional-retry.log) ·
+[Application retry](target/verification/20261219-scheduler-populated/app-functional-retry.log) ·
+[CLI toolchain retry](target/verification/20261219-scheduler-populated/cli-question-isolated-retry.log) ·
+[Live reconnects](target/verification/20261219-scheduler-populated/reconnect-password.log) ·
+[Peer events](target/verification/20261219-scheduler-populated/reconnect-peer.log)
+
+The installed-bundle Scheduler check passed in normal and compact owner
+placement. In both sizes the three disabled job definitions were visible
+and sort by name reordered the rows. Horizontal scrolling exposed the
+remaining job columns, including the two dependency names. The normal
+window saved the selected job's renamed draft, and a fresh process
+reopened it with the original history. The compact window discarded its
+separate renamed draft and preserved the definition file byte for byte.
+The historical Journal filter found the failed Slate backup record.
+Both normal and compact details scrolled to exit status 7 and the
+retained run text. Both forms rejected retention 3,651, saved 21 days
+and preserved the three historical records and all disabled action
+definitions. The normal restart also displayed the saved retention.
+All three owned app processes exited and the private scratch was removed.
+
+The same package's normal Skills workflow saved a private skill and
+verified its fields after restart and discard. At a compact 760 × 512
+point outer window, all four library preferences occupied one wrapped
+row, leaving the first library row visible. The Bash filter showed one
+complete row, and clicking it replaced the right-hand Ansible selection
+with the Bash fields. A renamed Bash draft was discarded after visiting
+the Agent Design sample and scrolling to its preview controls. The
+normal and compact configuration files retained their intended bytes,
+all owned processes exited, and the private scratch was removed.
+[Package build](target/verification/20261219-scheduler-populated/package-build.log) ·
+[Package installation](target/verification/20261219-scheduler-populated/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-scheduler-populated/sandbox-worker.log) ·
+[Native Scheduler run](target/verification/20261219-scheduler-populated/native/run.log) ·
+[Compact dependencies](target/verification/20261219-scheduler-populated/native/compact-job-columns-dependencies.png) ·
+[Reopened retained run](target/verification/20261219-scheduler-populated/native/restart-close-scrolled.png) ·
+[Compact retained exit status](target/verification/20261219-scheduler-populated/native/compact-close-scrolled.png) ·
+[Native Skills run](target/verification/20261219-scheduler-populated/skills-native/run.log) ·
+[Compact Bash selection](target/verification/20261219-scheduler-populated/skills-native/compact-selected-skill.png)
+
+The refreshed Knowledge Store check centered all three initial child
+windows at 316 × 301 with a 668 × 310 point outer frame over the normal
+AI Manager. The expanded form remained 668 × 502 with compact active
+fields. The populated source correctly prevented changing its backend and
+dimensions. The child rename and source-disable drafts did not write the
+configuration until the parent Save. The empty store's Qdrant menu was
+first seen still open after the keyboard attempt; pointer selection then
+showed Qdrant, 768 dimensions and the aligned endpoint, collection and
+credential mode fields. Cancel preserved the empty store's local backend.
+The private restart verified the renamed store, disabled source and
+unchanged source file. Both owned app processes exited and all private
+assets were removed. The previous dated Journal/Skills ZIP and DMG were
+removed after their checksum verification. The refreshed Scheduler
+package and its checksum files remain retained.
+[Native Knowledge Store run](target/verification/20261219-scheduler-populated/knowledge-native/run.log) ·
+[Normal centered child](target/verification/20261219-scheduler-populated/knowledge-native/normal-configure-form.png) ·
+[Qdrant selected](target/verification/20261219-scheduler-populated/knowledge-native/normal-qdrant-selected.png) ·
+[Superseded archive cleanup](target/verification/20261219-scheduler-populated/superseded-development-archives.log)
+
+The refreshed package also reopened the private hosted Lua editor with
+the Finder-style reduced PATH. It found the installed StyLua executable
+and explicitly reported that its path could not be reviewed, including
+the owner-controlled executable and parent-directory requirement. The
+native fallback Cancel preserved the Lua source byte for byte. There was
+no AI request and no external tool execution. The owned editor process
+and private scratch were removed.
+[Native editor discovery](target/verification/20261219-scheduler-populated/editor-native/run.log) ·
+[Unreviewable candidate message](target/verification/20261219-scheduler-populated/editor-native/02-tool-review-unavailable.png)
+
+## December 19 compact Journal controls, Skills and Agent Design
+
+The next working revision makes compact Session Journal catalogues scroll
+their table vertically and horizontally with stable column widths. The first
+row retains an explicit table height in small windows, and Export occupies the
+same width before and after selection. The filter, export, capture-format and
+entry marker pickers have keyboard selection. The journal page title and
+table headings use the native UI font for bold text, the page controls use
+the journal palette's secondary surface, and the raw capture placeholder
+uses the muted page color. The entry editor and Options reserve space beside
+their scrollbars.
+
+The dedicated Options surface exposes the existing summary evidence line
+limit, full-output chunking and local automatic-title preference in its
+isolated draft. A zero line limit retains the context token budget and
+application bounds. Changing evidence limits or chunking for a reviewed
+outbound provider requires the existing explicit provider review before
+committing the new authority. The advanced review retains its separate
+outbound title and per-source approval controls. Local summary preferences
+are saved through the existing queue and Settings write path.
+
+On the first explicit AI Skills page entry the first visible skill is
+selected for inspection. This leaves its definition and the library draft
+unchanged. The library displays target, status and provenance for each row.
+The form uses smaller aligned controls, a scrollable editor and the common
+Normal selection surface. Agent Design has the common bold header font,
+compact checkbox styling and a more balanced table/preview width.
+
+The Ask selected-file PTY fixture now waits for an actual shell command
+result, in addition to the verified original directory, before opening
+its existing attachment review. This addresses the startup race seen in
+the previous full-suite attempt without relaxing the production shell
+verification.
+
+The signed Metal runtime's real-model retry on the preceding revision
+returned authenticated completions and reached its explicit Stop check,
+where macOS returned ESRCH for the reaped process. The listener ownership
+probe now returns false for that specific absent-process result, preserving
+the existing error handling for all other process inspection failures.
+The PTY listener test checks both listener and exact connection ownership
+after a private non-owner child has been reaped.
+
+The current working source patch SHA-256 is
+`8d68ea56d7f3516c8bc6c1a648eb5a7ec16df7ae6d6860bf3849d53dcb9f6161`.
+The first all-target type check rejected four-element numeric padding
+arrays. After using typed native padding values, the locked all-target
+workspace type check passed on Apple Silicon before the listener correction.
+The two focused native Apple Silicon listener ownership tests passed,
+including the reaped-process listener and connection assertions. The
+first focused application run passed 718 cases and failed two layout
+assertions that still assumed the old widget hierarchy. The updated
+assertions measure the padded Skills form and the table inside the new
+horizontal viewport, including the fixed header and remaining body
+height at 900 and 640 points. Strict Clippy passed before that test-only
+adjustment. The focused retry passed 735 tests across 75 targets (720
+application tests), zero failures and 18 ignored cases. The complete
+macOS functional workspace suite with two test threads passed 5,732
+tests across 75 targets (4,971 application tests), zero failures, 263
+ignored cases and 37 excluded accessibility tests. The final strict
+Clippy, documentation and formatting checks passed. The refreshed private
+macOS development ZIP and DMG built from that exact source and the staged
+OpenPGP review input. The ZIP SHA-256 is
+`2a3e829b20dcf00716bc0aa1cbca2251f892bec5c8daf6e6c837055e5f6f0e23`,
+the DMG SHA-256 is
+`1c0e90603178054240098e73ed0efbaff34290a3b37afffd69eec62263b30eb2`,
+and the executable SHA-256 is
+`174ae7dc2570f6bed914e8f54d0ec84c9fd50ccf9764533221a773c7eab80faa`.
+The native archives passed signature and payload checks, fresh delivery,
+upgrade, profile-marker retention and removal. The private release build
+and extraction directories were removed. All five packaged SSH Sandbox
+tests passed, including the side-channel transport case.
+
+A separate idle native Apple Silicon run of the real signed-runtime
+round-trip passed after the listener correction. The script verified the
+detached Ed25519 publisher signature using the embedded trust key, the
+Metal runtime ZIP and the pinned TinyStories GGUF model. The real model
+test and shared client lease cancellation succeeded, two models served
+independently, and explicit Stop passed the final listener ownership
+checks. All owned runtime processes and the private scratch directory
+were removed. No configured external AI provider was used.
+
+The installed-bundle Local Models desktop workflow also verified the
+private import of the signed Metal index, its detached signature and the
+runtime ZIP. First launch was pending after installation. Importing the
+pinned TinyStories GGUF made a byte-identical private model copy. The
+native Test model action produced a successful reply and the model row
+showed READY with the authenticated runtime listening on loopback. Stop
+selected changed the row and runtime status to STOPPED, reaped the owned
+llama-server process and removed its loopback listener. Closing the
+manager ended the private app run, and the scratch directory and both
+downloaded assets were removed.
+[Native managed model results](target/verification/20261219-native-managed-model/native/run.log) ·
+[Verified runtime and model metadata](target/verification/20261219-native-managed-model/native/publisher-package.json) ·
+[Successful test reply](target/verification/20261219-native-managed-model/native/09-model-test-final.png) ·
+[Explicit Stop](target/verification/20261219-native-managed-model/native/10-model-stop.png)
+
+[Exact source](target/verification/20261219-journal-compact-controls/source.patch) ·
+[Type check](target/verification/20261219-journal-compact-controls/compile-preflight.log) ·
+[Initial type check](target/verification/20261219-journal-compact-controls/compile-first-attempt.log) ·
+[Listener ownership tests](target/verification/20261219-journal-compact-controls/listener-owner-functional.log) ·
+[Initial focused results](target/verification/20261219-journal-compact-controls/focused-functional-first-attempt.log) ·
+[Focused retry](target/verification/20261219-journal-compact-controls/focused-functional.log) ·
+[Complete functional suite](target/verification/20261219-journal-compact-controls/functional.log) ·
+[Strict Clippy](target/verification/20261219-journal-compact-controls/clippy.log) ·
+[Documentation tests](target/verification/20261219-journal-compact-controls/documentation.log) ·
+[Package build](target/verification/20261219-journal-compact-controls/package-build.log) ·
+[Installation](target/verification/20261219-journal-compact-controls/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-journal-compact-controls/sandbox-worker.log) ·
+[Signed-runtime retry](target/verification/20261219-journal-compact-controls/runtime-smoke/run.log)
+
+The installed-bundle normal and compact Journal checks passed exact
+owner placement. All full-width headings were visible in the normal
+catalogue; the compact catalogue showed a complete first row and
+horizontal scrolling revealed the remaining Server, Entries, AI tokens
+and Deleted on columns. Both Options forms selected YAML through End
+and Enter, cancelled a 27-line evidence draft, then saved 37 lines,
+full-output and local automatic-title settings. The compact cancellation
+also toggled automatic title before cancelling. The normal case explicitly
+rejected 1,000,001 lines and left the saved queue and format intact.
+Reopening showed the persisted settings, and cancellation preserved the
+queue. The normal and compact viewers showed the native title font,
+secondary controls, both chronological entries and all three capture
+records. The original XML and capture files remained byte-identical.
+Both owned app processes exited and the private scratch was removed.
+[Native desktop results](target/verification/20261219-journal-compact-controls/native/run.log) ·
+[Compact right-hand columns](target/verification/20261219-journal-compact-controls/native/compact-columns-right.png) ·
+[Invalid evidence](target/verification/20261219-journal-compact-controls/native/normal-invalid-lines.png) ·
+[Reopened compact Options](target/verification/20261219-journal-compact-controls/native/compact-options-reopen.png) ·
+[Compact capture](target/verification/20261219-journal-compact-controls/native/compact-raw-capture.png)
+
+The same package's normal AI Manager opened Skills with Ansible selected
+for inspection, left the original configuration unchanged, added a private
+skill, staged its name, description and Markdown through Apply, and wrote
+the exact saved definition only through the AI Manager Save. A fresh process
+filtered and selected that skill, displayed its saved fields and content,
+and discarded a renamed draft after viewing the Agent Design sample.
+Normal and compact owner placement passed; the compact Agent Design table,
+sample status and footer were reachable by scrolling. The compact Skills
+filter reported one Bash match, but the result viewport had zero visible
+rows. The compact case therefore edited the initially selected skill and
+verified discard instead of selecting the filtered Bash match. Correct the
+library layout before claiming compact result selection. The three owned
+processes and scratch were removed. The previous dated AI local/general
+archives were removed only after validating their recorded checksums; the
+checksum and verification records remain.
+[Native Skills run](target/verification/20261219-skills-and-agent-design/native/run.log) ·
+[Saved skill](target/verification/20261219-skills-and-agent-design/native/restart-selected-skill.png) ·
+[Compact list issue](target/verification/20261219-skills-and-agent-design/native/compact-filtered.png) ·
+[Compact Agent Design sample](target/verification/20261219-skills-and-agent-design/native/compact-preview-footer.png) ·
+[Superseded archive cleanup](target/verification/20261219-journal-compact-controls/superseded-development-archives.log)
+
+The installed-bundle Memory page was also exercised with a private global
+Markdown document containing two user paragraphs. Entries and Markdown
+showed the original text; editing in Markdown left the file unchanged
+until Save Markdown. A German keyboard layout produced `z` from the
+fixture's initial physical Y key; the input was corrected before Save.
+Save published the exact new text and retained one history version with
+the exact original bytes. The history comparison displayed both versions
+and the separate Restore review. Cancel left the saved Markdown and
+history intact. A fresh process repeated the history review and Cancel
+with the saved document visible. The AI settings file was byte-identical
+throughout. Both owned app processes exited, and all private data and
+extracted package copies were removed.
+[Native Memory results](target/verification/20261219-memory-populated/native/run.log) ·
+[Original entries](target/verification/20261219-memory-populated/native/normal-entries.png) ·
+[Restore review](target/verification/20261219-memory-populated/native/normal-restore-preview.png) ·
+[Reloaded Markdown](target/verification/20261219-memory-populated/native/restart-markdown.png)
+
+Eleven separately enabled native OpenSSH loopback Scheduler checks also
+passed against the same application test binary: reopening per-target
+recordings and journals, cancelling the current target without starting
+the next, a reviewed copy waiting for its Gate predecessor, strict-key
+SFTP metadata actions, masked Swarm diagnostics and exact one-use Swarm
+proposal execution with a local fixture provider, file upload/download,
+ZIP creation and local copy, authenticated encrypted ZIP, cancellation of
+a stalled SFTP subsystem, and confirmed private-tree deletion. The inline
+and linked script check reached execution and exact argument verification
+but its stderr assertion included an OpenSSH DEBUG2 message about inherited
+TMPDIR on macOS. Use the existing VERBOSE fixture mode, as the batch
+stdout/stderr test does, and repeat that assertion. These are additional
+ignored-test opt-ins, outside the 5,732-test functional total.
+[Batch and Gate checks](target/verification/20261219-scheduler-populated/openssh-other-functional.log) ·
+[Extended Scheduler checks](target/verification/20261219-scheduler-populated/openssh-extended-functional.log) ·
+[Inline script first attempt](target/verification/20261219-scheduler-populated/openssh-functional.log)
+
+### Native Lua editor tool review
+
+While the next source revision was being compiled, the previously verified
+AI local/general development ZIP was exercised with a private restored Lua
+file in the ordinary hosted Editor. The executable SHA-256 was
+`92ae454a25315ba31fc781a780f83b5d075cbcd1a5129cac69609263d4850b80`.
+With a Finder-style process PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), the
+application correctly rejected the installed StyLua under group-writable
+Homebrew ancestors. The unavailable-tool surface offered Cancel and AI
+fallback. Cancel left the source bytes intact. The same private run then
+copied the installed StyLua 2.6.0 and luac 5.5.1 binaries byte-for-byte to
+its owner-controlled `.local/bin` directory. No installation or permissions
+outside the private test home were changed.
+
+The subsequent native tool review displayed the private executable path,
+SHA-256 and exact arguments. Approval ran StyLua on the editor buffer;
+the result preview and Apply both left the source file unchanged. Save
+published the exact formatted two-line fixture. The real luac check passed
+on that buffer and correctly reported a line-one syntax error for an
+unsaved `local =` draft. Discard and close preserved the formatted file.
+The owned app exited and the private copy and scratch directory were
+removed. This verifies the actual native tool discovery and approval
+surface with the existing owner-controlled path requirement.
+
+[Driver and result](target/verification/20261219-editor-native-lua/native/run.log) ·
+[Unavailable-tool surface](target/verification/20261219-editor-native-lua/native/02-format-review.png) ·
+[Tool review](target/verification/20261219-editor-native-lua/native/03-format-review-again.png) ·
+[Preview](target/verification/20261219-editor-native-lua/native/apply-format-scrolled.png) ·
+[Syntax error](target/verification/20261219-editor-native-lua/native/11-invalid-diagnostic.png) ·
+[Discard review](target/verification/20261219-editor-native-lua/native/12-discard-review.png)
+
+### Native populated Knowledge Store configuration
+
+The same previous AI local/general development ZIP was exercised with
+two private Knowledge Stores, one containing an unindexed local text
+source. The native inventory displayed both definitions, backend type,
+source count and the file's Pending status. The owned configuration form
+opened at 668 by 310 points and expanded to 668 by 502 points. The existing
+source correctly disabled backend and embedding-dimension editing. The
+store was renamed and its source disabled in the parent draft. Both edits
+left the saved configuration byte-identical until the final AI Manager
+Save. In the separate empty store, the backend picker selected Qdrant
+using End and Enter, showed 768 dimensions and the endpoint, collection
+and credential controls. Cancel discarded that backend draft.
+
+Save and a fresh native process confirmed the renamed store, the disabled
+source, the retained local backend for the second store and byte-identical
+source text. No indexing, retrieval or provider request was started. Two
+initial driver attempts needed the correct resized table coordinate and
+the collapsed 310-point child-window filter. A Unicode-event rename
+typed only its first three characters, which was corrected with physical
+key input before the parent Save. The successful run removed both owned
+processes and the private scratch directory. The observed child starts
+centered on the display rather than over its AI Manager, and the active
+advanced fields use larger text than the inactive controls. These remain
+layout follow-up items.
+
+[Driver and result](target/verification/20261219-knowledge-populated/native/run.log) ·
+[Populated form](target/verification/20261219-knowledge-populated/native/normal-advanced-form.png) ·
+[Renamed store and disabled source](target/verification/20261219-knowledge-populated/native/normal-disabled-source.png) ·
+[Qdrant draft](target/verification/20261219-knowledge-populated/native/normal-qdrant-draft.png) ·
+[Restart](target/verification/20261219-knowledge-populated/native/restart-populated.png)
+
+## December 19 AI Manager local and general preference forms
+
+The next working revision adds a visible error border and reset guidance
+for invalid quota drafts. A malformed anchor or reset length, or a date
+whose next reset exceeds the supported calendar, suppresses the recorded
+period preview and its refresh action. The same period validation gates
+queued usage reads. Correcting the draft restores the usage read path.
+The existing private ledger, valid budget persistence and profile review
+remain in use.
+
+The Local AI page has a distinct selected tab surface, compact runtime
+and embedding controls, smaller Hugging Face selection and profile-role
+hints. An unset text/translation, coding, agent, or journal role continues
+to follow the native fallback logic, including the terminal agent's
+Coding fallback and the separately reviewed recording or automation
+summary providers. The offline runtime update policy remains unchanged.
+
+The General page aligns the feature and confirmation controls and their
+help text with the common input column. Terminal Agent execution,
+confirmation, setup and complexity controls precede shell integration
+and history controls. Defaults includes the profile-role navigation hint,
+validated timeout spinner, compact language and snippet controls and
+semantic ranking permission. The Internet access page shows the provider
+credential rows first, with their corresponding Clear controls and
+explicit Vault Save/Discard actions. Endpoint and plugin defaults and
+Agent research controls follow. The existing managed policy, encrypted
+credential drafts and exact provider request review remain enforced.
+
+The in-progress source patch SHA-256 is
+`f510e548485068f7d40a17b6d5da064ff9308bb389d448cd059a0d86c083d793`.
+The locked all-target workspace type check, formatting, strict Clippy and
+documentation tests passed on Apple Silicon. All 616 focused AI Manager
+tests across 75 native targets passed, with zero failures and 12 ignored.
+The first complete workspace run reached 4,969 passing application
+tests and one failure. The selected-file Ask fixture reported that its
+original local shell could not verify the current directory. The same
+fixture passed in the previous Journal suite and in an isolated retry
+on this exact new revision. The complete retry with two test threads
+passed 5,731 functional tests across 75 native Apple Silicon targets,
+including 4,970 application tests. Zero tests failed, 263 were ignored
+and 37 excluded.
+
+The isolated Apple Silicon development release used the exact source
+patch, the same staged provider review patch
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and lock
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The native ZIP and DMG passed local code signature and payload comparison,
+fresh installation, replacement of the Journal bundle, removal preserving
+the private profile marker and five packaged SSH Sandbox tests. The
+verified ZIP SHA-256 is
+`a5695f362e1e634f165ffb2ef1878af002e12851caa4180a1fd7e99a4db7e72d`
+and the DMG SHA-256 is
+`32ae31b466488ec9b3518e3c405fc8ab40ebf2282665303f65f4968f3a4932bd`.
+The extracted executable SHA-256 was
+`92ae454a25315ba31fc781a780f83b5d075cbcd1a5129cac69609263d4850b80`.
+
+The native normal AI Manager saved a 37-minute global timeout, the
+second fixture profile as Text and translation, and CPU as the preferred
+runtime backend with updates Off. Both profile and backend selections
+used keyboard picker actions. The fresh process reopened the recorded
+preferences and captured the General, Local AI, runtime and Hugging Face
+forms. Its Vault-locked Internet credential controls remained unavailable.
+A changed Tavily server label was explicitly discarded. In a separate
+760 × 512-point compact launch the saved profile's budget displayed
+2028-02-29 and the 7-day period. Entering 2027-02-29 produced the red
+field and validation message. Attempted Save and explicit discard
+retained the original configuration bytes. Both normal owners and the
+compact owner matched their expected centered positions. No provider
+requests, CLI commands or runtime installation were initiated from these
+GUI drafts. The release source, private bundles, fixtures and owned
+GUI processes were removed.
+
+The optional managed-runtime check obtained the current publisher index,
+verified its detached application-key signature, and checked the signed
+macOS Metal archive and pinned TinyStories GGUF file by SHA-256.
+The first run during compilation timed out during the model test. The
+isolated retry completed the model test, shared-session requests and the
+second managed model, then exposed the post-Stop macOS listener ESRCH
+error. Both owned test model processes exited and their private runtime
+directories were removed. The next revision corrects the listener result
+and will repeat the same signed-model test.
+
+A separate screenshot-observation smoke test overcame the continuous
+ScreenCaptureKit sampling problem recorded in the earlier performance
+comparison. It observed all four alternating terminal color markers in
+both Java v2.27.0 and the Journal package. The method records time to a
+completed screenshot, including capture and decoding time, and has no
+frame-presentation timestamp. The smoke ran during native builds and
+tests, so its timings are diagnostic. The subsequent paired run without
+concurrent builds measured 120 color transitions per app on the available
+2,056 × 1,290-point display, using the same 600 × 400-point screenshot
+region. Java's median observed latency was 281.6 ms and its nearest-rank
+p95 was 415.2 ms. Rust's median was 278.0 ms and its p95 was 286.9 ms.
+The median duration of the final capture and decode was 141.1 ms for
+Java and 141.0 ms for Rust. The paired maximized-window startup medians
+were 3,580.7 ms and 1,464.5 ms, and the respective median application
+tree physical footprints were 693.3 MiB and 201.4 MiB. Java opened at
+2,056 × 1,175 points and Rust at 2,047 × 1,172 and 2,050 × 1,173 points.
+These are observed screenshot-delivery timings, which include collection
+overhead. The exact 5,120 × 2,160 display and presentation-timestamp gate
+remain open. A subsequent read-only Core Graphics mode inventory on the
+designated desktop confirmed that the current display has no 5,120 × 2,160
+logical or physical mode. Its active raster is 4,112 × 2,580 pixels at 60 Hz,
+and the available 5,120-pixel-wide raster is 5,120 × 3,212. The display
+configuration was left as found.
+[Native display modes](target/verification/20261219-secondary-tool-comparison/native-display-modes.log)
+The private images, application profiles, mounted reference
+and owned benchmark processes were removed.
+
+[Exact source](target/verification/20261219-ai-local-and-general-forms/source.patch) ·
+[Type check](target/verification/20261219-ai-local-and-general-forms/compile-preflight.log) ·
+[Focused AI Manager tests](target/verification/20261219-ai-local-and-general-forms/focused-functional.log) ·
+[First workspace run](target/verification/20261219-ai-local-and-general-forms/functional-first-attempt.log) ·
+[Selected-file retry](target/verification/20261219-ai-local-and-general-forms/selected-file-retry.log) ·
+[Complete workspace retry](target/verification/20261219-ai-local-and-general-forms/functional.log) ·
+[Development archives](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-ai-local-and-general-forms-617932cd/) ·
+[Package build](target/verification/20261219-ai-local-and-general-forms/development-package.log) ·
+[Installation and removal](target/verification/20261219-ai-local-and-general-forms/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-ai-local-and-general-forms/sandbox-worker.log) ·
+[Native Save/restart/discard](target/verification/20261219-ai-local-and-general-forms/native/run.log) ·
+[Visible invalid quota draft](target/verification/20261219-ai-local-and-general-forms/native/compact-invalid-anchor.png) ·
+[Performance capture smoke](target/verification/20261219-ai-local-and-general-forms/performance-observed/smoke.log) ·
+[Idle paired observed-latency summary](target/verification/20261219-ai-local-and-general-forms/performance-observed/paired/summary.json) ·
+[Signed runtime package provenance](target/verification/20261219-ai-local-and-general-forms/runtime-smoke/publisher-package.json) ·
+[Runtime inference first attempt](target/verification/20261219-ai-local-and-general-forms/runtime-smoke/first-attempt.log) ·
+[Runtime inference isolated retry](target/verification/20261219-ai-local-and-general-forms/runtime-smoke/run.log) ·
+[Clippy](target/verification/20261219-ai-local-and-general-forms/clippy.log) ·
+[Documentation tests](target/verification/20261219-ai-local-and-general-forms/documentation.log)
+
+## December 19 Session Journals layout and Options follow-up
+
+The working revision gives the native manager and viewer modeless owner
+placement and the common Normal dialog theme, including the hosted tool
+surface. The manager uses a compact filter and action area, a shared
+header and selected-row style, and a separate Close row. The viewer
+uses compact actions and a persistent Close row, shows the journal
+description and local calendar timestamps, and presents the timeline
+as selectable cards. Each card displays bounded text, note, input and
+output excerpts. The existing selected-entry detail, links, screenshot
+previews, edit actions, export ranges and search remain available.
+The row geometry uses the same excerpt projection as the view so reveal,
+thumbnail visibility, zoom and refresh calculations account for the
+additional lines.
+
+The manager's Options action now opens a journal-specific settings
+surface with its own placement and the shared settings draft, validation,
+policy handling, persistence and Cancel behavior. The full Logging page
+remains accessible through general Settings. The advanced summary
+review remains available from the Options surface, using the existing
+provider approval and evidence review controls.
+
+The in-progress source patch SHA-256 is
+`4455be80618c504384613ead00e0a7c0595051a54a980c1403fe2683afce3711`.
+The 681 focused Journal tests across 75 native Apple Silicon targets
+passed with zero failures and 17 ignored. The owner/theme regression,
+three-excerpt-plus-thumbnail scroll and zoom regression, and dedicated
+Options Save/Cancel regression passed. The native source formatting,
+strict workspace Clippy and documentation tests also passed. The complete
+functional suite passed 5,731 tests across 75 native Apple Silicon targets,
+including 4,970 application tests. Zero tests failed, 263 were ignored and
+37 excluded. The isolated development provider preflight accepted the exact
+source patch and the same staged review lock.
+
+The refreshed native development ZIP and DMG passed local code signature
+and payload comparison, fresh installation, replacement of the prior AI
+budget bundle, removal preserving a private profile marker and five
+packaged SSH Sandbox tests. The verified archive SHA-256 values are ZIP
+`18342eea4522e775b46add5042d5929f27ae591b75e32f3b1782e3e73eb462f9`
+and DMG
+`5ed6ba8727818add2017547e2628be621bfad81dd662828d5bb31940ba3cd642`.
+The extracted executable SHA-256 was
+`574948514e60e1dd24697510af1a9d7b4cff3e1657183c696efe8965884d99de`.
+The release build used the same staged provider input and review lock
+recorded in the preceding budget checkpoint.
+
+The private native bundle fixture verified the normal manager (940 ×
+652 points), Options (700 × 622) and viewer (1000 × 712), and compact
+manager (660 × 432), Options (560 × 432) and viewer (660 × 432).
+All six windows matched their expected owner-centered bounds. In both
+sizes a YAML capture-format draft was canceled with JSON retained,
+then saved as YAML. The timeline showed the journal description and
+selected entry, and the raw capture showed the three fixture records.
+In the compact viewer scrolling exposed the final note. Returning to the
+timeline and closing both windows preserved the journal document and
+capture byte for byte. The first compact run timed out waiting for a
+coordinate after the Options checks; a separate fresh compact run
+completed the workflow. In an earlier attempt the Export control's
+width changed after selection and the old Options coordinate opened
+a Delete review. No deletion was confirmed. The format picker required
+a mouse selection, as Home/End and Enter did not select the value.
+
+A separate normal native entry-edit workflow selected the fixture's user
+note, entered a new title, confirmed Discard and verified the journal
+document byte for byte. It reopened the original draft, changed the title
+to `Saved review fixture`, scrolled to Save and verified the persisted
+title, both entry identities and the original note and summary text.
+A fresh process restored the saved title in both timeline and editor.
+The raw capture stayed byte-identical across both launches. The private
+fixture and both owned processes were removed.
+
+The actual compact manager has insufficient table height and clipped
+column labels. The Options scrollbar encroaches on the right edge of
+some controls. The viewer title uses a monospaced bold fallback, page
+controls use bright primary buttons and the raw capture placeholder
+has low contrast. These differences and the export control width and
+format-picker keyboard behavior remain actionable. The private source,
+extracted bundles and test profiles were removed, and the owned native
+processes exited.
+
+[Exact source](target/verification/20261219-journal-forms/source.patch) ·
+[Focused Journal tests](target/verification/20261219-journal-forms/focused-functional.log) ·
+[Functional suite](target/verification/20261219-journal-forms/functional.log) ·
+[Clippy](target/verification/20261219-journal-forms/clippy.log) ·
+[Documentation tests](target/verification/20261219-journal-forms/documentation.log) ·
+[Development provider preflight](target/verification/20261219-journal-forms/development-preflight.log) ·
+[Development package](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-journal-forms-617932cd/) ·
+[Package build](target/verification/20261219-journal-forms/development-package.log) ·
+[Installation and removal](target/verification/20261219-journal-forms/package-installation.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-journal-forms/sandbox-worker.log) ·
+[Normal native workflow](target/verification/20261219-journal-forms/native/normal-and-compact-first-pass.log) ·
+[Compact native workflow](target/verification/20261219-journal-forms/native/compact-completion.log) ·
+[Normal timeline](target/verification/20261219-journal-forms/native/normal-timeline.png) ·
+[Compact capture](target/verification/20261219-journal-forms/native/compact-timeline-return-scrolled.png) ·
+[Superseded archive cleanup](target/verification/20261219-journal-forms/superseded-development-archives.log) ·
+[Entry edit and restart receipt](target/verification/20261219-journal-forms/native-edit/run.log) ·
+[Discard review](target/verification/20261219-journal-forms/native-edit/discard-review.png) ·
+[Saved entry after restart](target/verification/20261219-journal-forms/native-edit/restart-editor.png)
+
+## December 19 AI profile budget anchor and profile forms
+
+The next working source has an optional ISO local calendar date in the
+AI profile budget. The usage account computes its active cycle from that
+date when supplied and retains the original ledger anchor as the default.
+Already published cycle totals and reservations retain their original
+cycle keys, including when a new explicit date predates the original
+first-use anchor. The profile editor validates date drafts and clears the
+override when the field is empty. The recorded-usage preview binds to
+the selected profile, reset length and anchor, so a result from a
+previous date cannot be presented for the new draft. The private ledger
+retains its first-use date and the preview does not rewrite it.
+
+Java profile import now retains valid token amounts and units, reset
+length, warning thresholds and `tokenResetAnchorDate` as reviewable
+profile settings. Invalid quota metadata is reported separately from
+invalid prices. Java's aggregate token history does not identify native
+request reservations, so the import reports omitted usage totals and
+leaves the native request ledger to actual recorded requests. The
+optional date is omitted from serialization when unset, preserving the
+previous definition and usage behavior for profiles without one.
+
+The profile list is wider with smaller labels and the Normal gray
+selection surface. Default and override checkboxes use common dialog
+styles. The bounded profile limits, quota reset length and warning
+percentages have native numeric spinners. CLI profile provider, executable,
+model and argument fields use consistent labeled form rows, with smaller
+presets and action buttons. The existing provider and executable review
+routes are retained.
+
+The source patch SHA-256 for the in-progress checkpoint is
+`37ce261626079c69f0db3280a177880f112bbf4e61d3f4965e50f2db270a7db7`.
+The 27 focused native Apple Silicon tests matching `anchor` passed,
+including the new leap-day date draft, Java quota import and original
+ledger reservation regression. The complete native workspace run then
+passed 5,729 functional tests across 75 Apple Silicon targets, including
+4,968 application tests. Zero tests failed, 263 were ignored and 37
+excluded. Formatting, strict workspace Clippy and documentation tests
+also passed. The private Apple Silicon release build used the exact
+source patch above, staged provider review input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and locked graph
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The tracked dependency lock remains the source-test graph. Independent
+provider approval and public signing remain open.
+
+The development ZIP and DMG passed local code signature and payload
+comparison, fresh installation, replacement of the prior mixed-library
+and Scheduler bundle, removal preserving a private profile marker, and
+five packaged SSH Sandbox tests. The verified archive SHA-256 values are
+ZIP `fb6c2e0ff7479278b2d9315fa28f058b859ec3af14461b7831a56d264df950db`
+and DMG `98ee2265a0c2c7fb0c34d2d60fdd903d6dc312a1135bb8281d0c0bdccfdbae13`.
+The native release source copy and extracted test bundles were removed.
+
+The installed-bundle fixture displayed the legacy ledger period starting
+2026-12-19, the next reset on 2027-01-18, and 100 input plus 200 output
+tokens. The normal AI Manager saved an explicit 2028-02-29 anchor and
+7-day reset length, previewing the next reset on 2028-03-07 with no
+reported tokens in the new period. Restart restored both saved fields.
+The fixture edited the restart draft to 2028-03-01 and explicitly
+discarded it. The compact 760 × 512-point window reopened the saved data,
+scrolled to the quota values and recorded usage, entered the invalid
+2027-02-29 date and discarded the draft. The compact field retained the
+invalid input for editing; additional visible validation feedback is
+still desirable. A separate normal profile draft selected Configured
+local CLI using the keyboard picker, displayed the revised provider,
+executable and model rows and four presets, then discarded it. The
+private ledger remained byte-identical across all four modes. The
+saved configuration remained byte-identical after all three discard
+modes. All four native windows were centered over their owning main
+window. No provider, external service, or CLI executable was invoked.
+The initial GUI fixture used a physical US keyboard code for the hyphen
+on the German layout, yielding an invalid draft and a rejected save.
+The corrected Unicode keystrokes verified the actual ISO date and the
+original fixture exited and removed its private data. All four corrected
+GUI processes exited and their extracted bundle and private profile were
+removed. The previous mixed-library and Scheduler development archive
+remains the upgrade comparison baseline.
+
+[Exact source](target/verification/20261219-ai-budget-and-profile-forms/source.patch) ·
+[Focused anchor tests](target/verification/20261219-ai-budget-and-profile-forms/anchor-functional.log) ·
+[Functional suite](target/verification/20261219-ai-budget-and-profile-forms/functional.log) ·
+[Clippy](target/verification/20261219-ai-budget-and-profile-forms/clippy.log) ·
+[Documentation tests](target/verification/20261219-ai-budget-and-profile-forms/documentation.log) ·
+[Staged development provider preflight](target/verification/20261219-ai-budget-and-profile-forms/development-preflight.log) ·
+[Development build](target/verification/20261219-ai-budget-and-profile-forms/development-package.log) ·
+[Development archives](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-ai-budget-and-profile-617932cd) ·
+[Installation](target/verification/20261219-ai-budget-and-profile-forms/package-installation.log) ·
+[SSH sandbox](target/verification/20261219-ai-budget-and-profile-forms/sandbox-worker.log) ·
+[Native profile workflow](target/verification/20261219-ai-budget-and-profile-forms/native/run.log) ·
+[Native captures](target/verification/20261219-ai-budget-and-profile-forms/native)
+
+## December 19 mixed-protocol library and Scheduler forms
+
+The saved-profile catalogue now shares the same membership projection
+for SSH, serial, Telnet and local shell. All, Open now, Favorites and
+folder badge totals include the saved Telnet rows. Telnet and local
+shell tags participate in the manager and Quick Connect searches,
+tag scopes, folder tag actions and the selected-row inspector. Tag
+mutations preserve the other protocol editor settings. Local tags also
+round-trip through Java-compatible connection XML and native backup
+merge. Group export includes all four protocols. Mixed SSH and Telnet
+selections expose supported catalogue operations and preserve single
+local-shell selection. Connection-only commands reject a mixed
+selection, including stale OS-symbol actions. A concurrent Telnet
+editor-settings change invalidates a prior deletion confirmation.
+
+The Scheduler now receives the normal-dialog theme in detached windows
+and hosted tabs. The form controls share the revised dialog field,
+picker, checkbox and secondary-action styling. The grouped job actions
+wrap in the compact layout, with the primary form and footer available.
+The 24 native action variants follow the order of the 15 tagged Java
+actions, with the native transfer subtypes adjacent. The action picker
+uses the available viewport instead of the previous fixed menu height.
+The job list, tab strip, journal output selector and target summary use
+the corresponding compact control sizes. Existing execution, approval
+and draft handling continue to use their existing routes.
+
+This source checkpoint (base `184eda5c`, including the ANSI fixture
+and usage module, patch SHA-256
+`2433f7df3d26a70df71b4051f00b9c4e4254572314e9f78d70c77519b533ad60`)
+passed 5,726 functional tests across 75 native Apple Silicon targets.
+The application passed 4,965 tests. No tests failed, 263 were ignored
+and 37 excluded across the workspace. The new mixed-profile regression
+checks counts, mixed selection and export, tag assignment and removal,
+local tag selection, tag and open scopes, preservation of editor data
+and stale deletion review. The initial fixture inaccurately attempted
+multiple local-shell selection and then used the Remove Tag menu
+position for Assign Tag on a local shell. The final focused and full
+test runs passed using the actual selection and menu behavior.
+Formatting, strict workspace Clippy and documentation tests passed.
+
+The Apple Silicon development package was built from the exact patch
+above with the independently staged OpenPGP review input
+`617932cd68398a3e21c9ba4e3a9318b3028a1c12c6990065a747d84b47a7d3a8`
+and the resulting locked graph
+`6ccb80838a0e6c697311edccf40a6187c28bc5ded6141d9049fcd13f4cb531c1`.
+The private native release build, signed payload comparison, ZIP and
+DMG verification, fresh delivery, upgrade from the Quick Connect
+package, and removal all passed. All five live packaged macOS SSH
+Sandbox tests passed, including a pinned jump, helper modification
+rejection, cancellation and approved shell/SFTP/tunnel transport.
+Signing is the local development signature. The independent provider
+review and release signing remain pending.
+
+- [Development ZIP checksum](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-scheduler-and-library-617932cd/kortty-0.1.0-aarch64-apple-darwin.zip.sha256), SHA-256 `818e312b715afb287a4facf24edacc4fa378cf2a2ac872b91c713ca3fcaf5fa2`.
+- [Development DMG checksum](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-scheduler-and-library-617932cd/kortty-0.1.0-aarch64-apple-darwin.dmg.sha256), SHA-256 `dd5c0a75b81575c5aeb0b554e5f20e4f25f4acec9a50f3534d726da73f5e3d0f`.
+
+The installed-bundle fixture showed all four saved protocols, a folder
+count of two and two Bench-tagged profiles (Telnet and local shell). The
+Telnet row was visibly selected with the private loopback port before
+Connect. The sole accepted peer connection recorded one saved use.
+Reopening the manager showed All 4, Recently used 1, Open now 1 and
+the Telnet row's open indicator. The Open now scope showed only Telnet.
+The compact and normal Scheduler opened at their expected owner-centered
+bounds (300, 220, 700 × 472 and 0, 40, 1,360 × 832 points). The normal
+action picker displayed all 24 actions at once; each selection was
+captured with its active conditional form and its label was checked
+visually or with offline screenshot text recognition. Home and End
+selected the first Command and last rsync download-folder forms at the
+compact size. Both drafts closed through their explicit discard review.
+The hosted Scheduler remained in one main native window, showed the
+normal tool surface in Job, Action and Journal, and closed back to the
+terminal tab. No scheduler job or AI request was executed.
+
+The compact job table headers still truncate to ellipses and the
+tool action rows require scrolling. The Journal's retention toolbar and
+lower actions also require scrolling in the compact and hosted layouts;
+its table header and larger controls need the same Normal design
+treatment. Continue these remaining presentation checks with populated
+jobs and journal entries. The reference captures are in the preceding
+Scheduler and journal comparison sections. All owned applications, the
+loopback peer, extracted bundles and scratch source were removed, and
+the dev profile was cleaned after the packaged worker checks.
+
+[Exact source](target/verification/20261219-scheduler-and-mixed-library/source.patch) ·
+[Final focused regression](target/verification/20261219-scheduler-and-mixed-library/mixed-library-regression-final.log) ·
+[Functional suite](target/verification/20261219-scheduler-and-mixed-library/functional.log) ·
+[Clippy](target/verification/20261219-scheduler-and-mixed-library/clippy.log) ·
+[Documentation tests](target/verification/20261219-scheduler-and-mixed-library/documentation.log) ·
+[Staged development provider preflight](target/verification/20261219-scheduler-and-mixed-library/development-preflight-final.log) ·
+[Release build](target/verification/20261219-scheduler-and-mixed-library/development-package.log) ·
+[Installation](target/verification/20261219-scheduler-and-mixed-library/package-installation.log) ·
+[Payload](target/verification/20261219-scheduler-and-mixed-library/package-payload.log) ·
+[Packaged SSH Sandbox](target/verification/20261219-scheduler-and-mixed-library/sandbox-worker.log) ·
+[Native desktop receipt](target/verification/20261219-scheduler-and-mixed-library/native/run.log) ·
+[Mixed library](target/verification/20261219-scheduler-and-mixed-library/native/catalog-all.png) ·
+[Tag scope](target/verification/20261219-scheduler-and-mixed-library/native/catalog-tag-filter.png) ·
+[Open now](target/verification/20261219-scheduler-and-mixed-library/native/catalog-open-filter.png) ·
+[Normal Scheduler actions](target/verification/20261219-scheduler-and-mixed-library/native/normal-action-menu.png) ·
+[Selected action labels](target/verification/20261219-scheduler-and-mixed-library/native/normal-action-labels.tsv) ·
+[Compact last action](target/verification/20261219-scheduler-and-mixed-library/native/compact-last-action.png) ·
+[Hosted Scheduler](target/verification/20261219-scheduler-and-mixed-library/native/hosted-job.png)
+
+## December 19 Session Journals comparison
+
+Both the official Java v2.27.0 Apple Silicon package and the December 19
+Quick Connect Rust package read the same private JAXB v1 journal fixture.
+It contained a two-minute interactive journal with its description, two
+keywords, an AI summary with an input and output excerpt, a user note,
+and three records in a native-readable XML capture part. The actual
+manager row, selected description, viewer, selected editor entry and
+appearance controls were captured on both applications. Java's AI
+search and viewer Q&A panels were also opened and closed. The Rust
+viewer displayed all three raw capture records. It reported one
+malformed line and one incomplete part ending for the hand-authored
+XML fixture, whose final closing tag had no terminating newline. This
+capture was a layout comparison with a partial-capture indicator.
+Java's manager Options dialog
+and Rust's Logging settings route were opened and canceled. Both
+managers closed and the fixture, processes and reference mount were
+removed. No AI request or terminal command was issued.
+
+The Java manager opened at (180, 146), 940 × 648 points, over the owner.
+Rust recovered to 940 × 652 points at (558, 161), after its first
+clipped 924 × 642 point frame. The Java viewer opened at (150, 116),
+1,000 × 708 points, with the native viewer at (528, 146),
+1,000 × 712 points. The normal design is missing from the manager and
+viewer shell in the Rust package. Its large AI action rows and separate
+directory row consume the manager's upper space, and the viewer's
+toolbar wraps, moving Close toward the upper left. Java's normal
+viewer presents dated, expandable-looking summary and note cards with
+visible content and excerpts. Rust initially presents the entries in a
+single-line list and shows the selected content below the list. The
+native preview needs the reference's chronological content projection
+while retaining the bounded raw-capture and editor paths. The selected
+editor split needs compact form controls and table header styling.
+The manager and timeline also need consistent local date-time display.
+The fixture's UTC timestamps appeared as local wall time in the Java
+manager and timeline, while the Rust manager and timeline show UTC.
+Java's Appearance popup also has a white background with unreadable
+labels in the captured dark design; the native popup already has a
+readable theme. Match the control spacing while preserving this legibility.
+The Java Options dialog supplies journal-specific controls, whereas the
+native Options entry opens the general Logging settings page. Add a
+compact journal-specific entry point backed by the existing settings
+draft and policy validation. The native AI actions were disabled with
+the fresh profile, as expected with no configured eligible provider.
+
+[Comparison receipt](target/verification/20261219-journal-comparison/run.log) ·
+[Java manager](target/verification/20261219-journal-comparison/java-selected.png) ·
+[Rust manager](target/verification/20261219-journal-comparison/rust-selected.png) ·
+[Java viewer](target/verification/20261219-journal-comparison/java-viewer.png) ·
+[Rust viewer](target/verification/20261219-journal-comparison/rust-viewer.png) ·
+[Java editor](target/verification/20261219-journal-comparison/java-entry-selected.png) ·
+[Rust editor](target/verification/20261219-journal-comparison/rust-viewer-edit.png) ·
+[Rust raw capture](target/verification/20261219-journal-comparison/rust-viewer-capture.png) ·
+[Java Options](target/verification/20261219-journal-comparison/java-manager-options.png) ·
+[Rust Options](target/verification/20261219-journal-comparison/rust-manager-options.png)
+
+## December 19 conditional AI Manager comparison
+
+The official Java v2.27.0 Apple Silicon package and the verified December
+19 Quick Connect Rust development package were opened with fresh private
+profiles on the same display. The captures cover all three Local AI
+subpages and all four Profiles subpages, before adding a profile and with
+a private draft. The conditional forms include HTTP API, Local CLI,
+integrated llama.cpp and integrated MLX in Java and the corresponding
+local and remote HTTPS APIs, configured CLI, managed llama.cpp and
+managed MLX in Rust. Both AI Managers closed. The Rust draft was
+explicitly discarded via its close review. No connection test, CLI
+execution, external AI request, model download or credential entry was
+performed. The two processes and private reference mount were removed.
+
+The paired forms show the remaining layout work: the Java Profiles list
+uses a wider left pane, a gray selection and a usage summary. Java's
+conditional CLI rows have consistent horizontal labels and more compact
+controls, while the Rust presets and review controls need vertical
+scrolling even in the normal window. Limits and Budget use aligned
+numeric spinners in Java, and the budget period shows an editable anchor
+date and a quota meter. The Rust ledger anchors its period internally,
+and the native budget editor exposes the exact token count and reset
+length. The editable period anchor needs implementation across the
+stored budget, ledger, import and form, including existing ledgers and
+pending reservations. The Local AI runtime section needs consistent
+row labels, subpage backgrounds and picker sizes. Native runtime update
+approval, backend selection, typed Vault tokens, separate API provider
+policies, CLI executable review and additional role assignments are
+intentional native behavior to retain. Verify the revised controls with
+normal and compact drafts, explicit save and discard, and private model
+or provider fixtures.
+
+[Native comparison receipt](target/verification/20261219-ai-manager-conditional/run.log) ·
+[Java limits](target/verification/20261219-ai-manager-conditional/java-active-limits.png) ·
+[Rust limits](target/verification/20261219-ai-manager-conditional/rust-active-limits.png) ·
+[Java budget](target/verification/20261219-ai-manager-conditional/java-active-budget.png) ·
+[Rust budget](target/verification/20261219-ai-manager-conditional/rust-active-budget.png) ·
+[Java CLI](target/verification/20261219-ai-manager-conditional/java-connection-cli.png) ·
+[Rust CLI](target/verification/20261219-ai-manager-conditional/rust-connection-cli.png) ·
+[Java local runtime](target/verification/20261219-ai-manager-conditional/java-local-runtime.png) ·
+[Rust local runtime](target/verification/20261219-ai-manager-conditional/rust-local-runtime.png) ·
+[Rust draft review](target/verification/20261219-ai-manager-conditional/rust-close-review.png)
+
+## December 19 connection usage history and tool window ownership
+
+Java v2.27.0 retains daily connection counts in the `usageHistory` field
+for a 30-day span and renders the most recent 14 calendar days in the
+Connection Manager inspector. The official Apple Silicon reference was
+seeded with four populated days and a lifetime count of 12. Its native
+inspector displayed the expected four bars and last-use summary.
+
+The working Rust source now records daily totals through the existing
+successful saved-connection write path. The catalogue retains last-use
+timestamps beyond the 15-entry recent list, preserves the usage records
+when a concurrent catalogue editor saves, and removes all associated
+history when a profile is deleted. Existing profiles without daily data
+retain their lifetime totals and available timestamps. Private and stale
+connection results follow the existing eligibility checks. The Java
+profile-backup importer restores the daily counts for newly inserted
+profiles, skips malformed entries and private histories, and preserves
+native usage on repeated imports. Ordinary connection interchange
+continues to omit usage. Teamwork source statistics are shown as source
+data and persist with the read-only source cache.
+
+The inspector shows the oldest-to-newest 14-day chart, per-day tooltip,
+lifetime summary and relative last-use time for SSH, local shell, serial
+and Telnet profiles. AI Manager and Job Scheduler now use owner-centered
+initial positioning, with Scheduler using the existing modeless owner
+association. Usable remembered geometry has precedence.
+
+[Java usage reference](target/verification/20261219-connection-usage-history/java-reference/java-selected.png) ·
+[Reference receipt](target/verification/20261219-connection-usage-history/java-reference/run.log)
+
+The final working source (base `184eda5c`, including the ANSI fixture
+and the new usage module, patch SHA-256
+`a73a474a7d2e48588dec5896873cf4b7984314f4edbee75f452f9b4ae4bc85de`)
+passed 5,725 functional tests across 75 native Apple Silicon targets.
+The application passed 4,964 tests, with zero failures. Across the
+workspace, 263 tests were ignored and 37 excluded. Strict workspace
+Clippy, formatting and documentation tests passed. The history tests
+cover leap-day retention, malformed Java entries, old catalogue loading,
+concurrent edits, eviction from the recent list, private and changed
+routes, profile deletion, backup replay and the offline Teamwork cache.
+
+The native desktop run used the current-source debug executable in a
+private ad hoc re-signed copy of the preceding bundle. The fixture
+started with the same four daily values as the Java reference and the
+inspector displayed the four bars and total of 12. It launched a saved
+local shell, a public saved Telnet connection and an incognito saved
+Telnet connection against the private local loopback peer. Each ordinary
+launch recorded exactly one lifetime and daily use with a last-use
+timestamp. The peer accepted both Telnet connections; the incognito
+entry retained no lifetime total, timestamp or daily history. A new
+process reopened the catalogue, verified both persisted totals and
+displayed one populated day for each ordinary profile. Compact selection
+also showed the empty local and Telnet charts without crowding the footer.
+The final run used the in-window toolbar following synthetic shortcut
+modifier and row selection issues during the earlier fixture attempts.
+The visible selection was checked before each connection launch.
+
+The AI Manager and Scheduler opened at (160, 120), 980 × 672 points,
+and (0, 40), 1,360 × 832 points, over the 1,000 × 672 point owner. The
+compact imported off-screen geometries recovered at (270, 200),
+760 × 512 points, and (300, 220), 700 × 472 points. Both tools closed
+from both sizes. All processes, the loopback peer and scratch profiles
+were removed. The preceding verified ZIP and DMG remain the latest
+packaged artifacts; this checkpoint is a current-source desktop run.
+
+The mixed-protocol fixture exposed an additional existing catalogue
+discrepancy: the sidebar counted two profiles while the central list
+correctly showed all four. Telnet profiles are omitted from the All,
+Open now and folder badge totals. The Telnet tag search and tag chip
+projection also need to include the saved editor tag. Carry this through
+the next connection-library update, including count and filter tests.
+
+[Exact source](target/verification/20261219-connection-usage-history/source.patch) ·
+[Functional suite](target/verification/20261219-connection-usage-history/functional.log) ·
+[Clippy](target/verification/20261219-connection-usage-history/clippy.log) ·
+[Native desktop receipt](target/verification/20261219-connection-usage-history/native/run.log) ·
+[Native four-day history](target/verification/20261219-connection-usage-history/native/fresh-ssh-usage.png) ·
+[Local usage after restart](target/verification/20261219-connection-usage-history/native/restart-local-usage.png) ·
+[Public Telnet usage after restart](target/verification/20261219-connection-usage-history/native/restart-public-usage.png) ·
+[Private Telnet after connection](target/verification/20261219-connection-usage-history/native/fresh-private-after.png) ·
+[Compact AI Manager](target/verification/20261219-connection-usage-history/native/compact-ai-manager.png) ·
+[Compact Scheduler](target/verification/20261219-connection-usage-history/native/compact-scheduler.png)
+
+### Tagged Scheduler Action reference
+
+During the source build, the official Java v2.27.0 Apple Silicon
+package opened its scheduler on a private profile. The native action
+picker exposed every item in the 15-action enum. The capture driver
+selected each item in turn and captured the resulting form. All 15
+action names and conditional form headers were visible, from Command
+and Snippet script through AI agent, AI swarm, all SFTP actions and
+Rsync synchronization. The Journal was also captured. The private
+draft had no server target, was not executed, and the scheduler closed.
+The reference captures provide the visual baseline for the next native
+Scheduler form work, including ordering, picker reachability and the
+virtual-terminal, archive and transfer controls.
+
+[Action picker](target/verification/20261219-connection-usage-history/java-scheduler-actions/java-action-menu.png) ·
+[AI agent](target/verification/20261219-connection-usage-history/java-scheduler-actions/java-ai-agent.png) ·
+[SFTP synchronization](target/verification/20261219-connection-usage-history/java-scheduler-actions/java-sftp-sync.png) ·
+[SFTP archive](target/verification/20261219-connection-usage-history/java-scheduler-actions/java-sftp-archive.png) ·
+[Rsync synchronization](target/verification/20261219-connection-usage-history/java-scheduler-actions/java-rsync-sync.png) ·
+[Native capture receipt](target/verification/20261219-connection-usage-history/java-scheduler-actions/run.log)
+
+## December 19 Connection Manager and Editor follow-up
+
+The paired manager comparison below identified a fresh macOS ownership
+placement difference, footer order, heading weight and Map toolbar
+layout. The source now centers both the manager and its editor over
+their respective owners when there is no usable remembered position.
+The manager places Close before Connect, uses the shared segmented
+controls with the pinned Java List and Map glyphs, and presents the
+catalogue and inspector headings in the smaller bold style. The Map
+toolbar fits on a single row when room permits and wraps on a compact
+window. The background follows the surrounding page. The inspector
+keeps the existing OS symbol tools below the common quick-edit fields.
+
+The missing Java editor reference was recovered using the tagged
+`ConnectionEditorOwnerSmoke` fixture with the official v2.27.0 ARM64
+package's classes. The fixture created a private catalogue and master
+password, invoked the manager's actual new and existing connection
+actions, and captured each editor after its window settled. Deferred
+startup and polling for the shown editor permit the capture during the
+nested dialog event loop. The four new/existing Cancel/Save cases
+passed, including the manager ownership and saved catalogue checks.
+
+The settled Java editor measured 1,044 × 1,109 points including its
+native title bar, or 1,044 × 1,081 points of content. A second sequence
+resized the native Java stage programmatically to 860 × 718 points,
+capturing 860 × 690 point content for comparison with the preceding
+Rust editor. The shared fields and tabs followed the same order and
+the Rust editor's initial fields were aligned with the Java form.
+The source now adopts the measured Java preferred content dimensions,
+retains the native compact minimum and remembered window sizes, and
+uses the native form input and secondary-button styles for the local
+shell, serial Refresh, and editor Cancel controls. Quick Connect also
+uses the same preferred host field width for Telnet as for SSH.
+
+[Java natural editor](target/verification/20261219-connection-manager-layout/java-editor/native-editor-first.png) ·
+[Matched Java editor](target/verification/20261219-connection-manager-layout/java-editor/matched/new-connection-cancel.png) ·
+[Java native ownership and Save/Cancel result](target/verification/20261219-connection-manager-layout/java-editor/matched/run.log) ·
+[Preceding Rust editor](target/verification/20261219-connection-manager-comparison/rust-editor.png)
+
+The final working source (base `184eda5c`, including the ANSI fixture,
+patch SHA-256 `683bf8135d67daa840c24eb9f8acdb1b5541dc76c2eb023456e983b632972c02`)
+passed 5,724 functional tests across 75 native Apple Silicon targets,
+with zero failures, 263 ignored and 37 excluded. The application target
+passed all 4,963 functional tests. Strict workspace Clippy, formatting
+and documentation tests passed. The intermediate suite identified the
+old footer keyboard expectation; the revised test checks that reverse
+navigation reaches Connect without activating it and then reaches Close.
+
+The direct native desktop run used the current-source debug executable
+in a private ad hoc re-signed copy of the preceding bundle. The fresh
+manager opened at (30, 60), measuring 1,240 × 792 points, and the editor
+opened at (128, 30), measuring 1,044 × 1,113 points, matching the expected
+owner-centered positions and work-area clamp. Both native positions were
+moved and stored. The editor's horizontal drag was used after a diagonal
+drag was vertically constrained at the top of the desktop. Two fresh
+processes restored the observed manager (139, 124) and editor (187, 30)
+positions. The first restart saved a changed name and preserved the
+fixture's endpoint; the second restart verified the saved name and
+Cancel left the catalogue unchanged. Imported off-screen compact
+positions recovered to (180, 180) at 940 × 552 points and (330, 225) at
+640 × 462 points, respectively. Their Cancel and Close checks passed.
+The normal Map toolbar used a single row and the compact toolbar
+wrapped to two visible rows. The normal and compact Quick Connect
+captures confirmed matching SSH and Telnet host and port alignment and
+both dialogs closed with Cancel. All owned processes and scratch
+profiles were removed. The preceding verified development ZIP and DMG
+remain the latest packaged artifacts; this checkpoint is a current-source
+desktop verification.
+
+The updated inspector comparison also identified a remaining feature
+gap. Java retains 30 days of connection use in `usageHistory` and displays
+a 14-day chart and a last-use summary. Rust currently retains lifetime
+counts and recent timestamps. Port the daily history and Java import,
+integrate the chart with the existing inspector and preserve the native
+privacy, route-change and catalogue-write rules.
+
+[Exact source](target/verification/20261219-connection-manager-layout/source.patch) ·
+[Functional suite](target/verification/20261219-connection-manager-layout/functional.log) ·
+[Clippy](target/verification/20261219-connection-manager-layout/clippy.log) ·
+[Native desktop receipt](target/verification/20261219-connection-manager-layout/native-layout/run.log) ·
+[Normal manager](target/verification/20261219-connection-manager-layout/native-layout/fresh-manager.png) ·
+[Normal editor](target/verification/20261219-connection-manager-layout/native-layout/fresh-editor.png) ·
+[Normal Map](target/verification/20261219-connection-manager-layout/native-layout/fresh-map.png) ·
+[Compact Map](target/verification/20261219-connection-manager-layout/native-layout/compact-map.png) ·
+[Compact editor](target/verification/20261219-connection-manager-layout/native-layout/compact-editor.png) ·
+[Compact Telnet](target/verification/20261219-connection-manager-layout/native-layout/quick-connect/compact-telnet.png)
+
+## December 19 preliminary Job Scheduler comparison
+
+The official Java v2.27.0 ARM64 DMG and the preceding Quick Connect
+development ZIP opened the Job Scheduler with Cmd+Shift+J on the same
+1,000 × 672 point owner. Java's 1,360 × 828 point scheduler opened at
+(0, 56), clamped to the owner display. Rust's 1,360 × 832 point scheduler
+opened at (348, 116). The Java form uses a darker page, compact tab and
+footer controls, and a single visible action-type menu. The Rust form
+uses a scrolling action menu and exposes additional native scheduling
+and redaction controls. Compare the shared controls and owner placement
+while retaining those workflows. The screenshots cover the catalogue,
+new job, Action controls, action-type menu and Journal tab. No job was
+executed. The private Java scheduler closed with Cancel. The Rust
+capture driver timed out waiting for its final input file and its
+private process was stopped by the scratch wrapper.
+
+The Journal showed 14 days in Java and 0 days in the seeded Rust profile.
+Rust already initializes a genuinely new profile with 14 days, while
+missing preferences in existing profiles retain journal history. The
+comparison seeded an existing preferences file for the Default design,
+so this result is consistent with the migration policy. Repeat with an
+explicit 14-day setting when comparing Journal layout.
+
+[Java scheduler](target/verification/20261219-scheduler-comparison/java-first.png) ·
+[Rust scheduler](target/verification/20261219-scheduler-comparison/rust-first.png) ·
+[Java Action](target/verification/20261219-scheduler-comparison/java-action.png) ·
+[Rust Action](target/verification/20261219-scheduler-comparison/rust-action.png) ·
+[Desktop capture receipt](target/verification/20261219-scheduler-comparison/run.log)
+
+## December 19 preliminary AI Manager comparison
+
+The official Java v2.27.0 ARM64 DMG and the preceding Quick Connect
+development ZIP opened the AI Manager from the in-window AI menu and
+the native toolbar, respectively, in separate private profiles. The
+keyboard activation attempt did not open either manager in this
+fixture; the visible menu and toolbar worked. Java opened at
+(160, 136), with a 980 × 668 point outer frame; Rust opened at
+(538, 325), with a 980 × 672 point frame. Both had the same
+1,000 × 672 point owner. The difference is owner placement rather
+than preferred content size.
+
+The paired captures cover all eight primary pages and all four General
+subpages. The General, Profiles, Local Models, Knowledge Stores, Skills,
+Memory, Local AI and Agent Design controls are present in both. The
+remaining layout differences include the General checkbox alignment and
+form spacing, the Profiles footer and segmented controls, Local Models
+table and lower action reachability, Skills initial selection and form
+layout, and the Agent Design table/preview proportions. The Rust
+provider fields, native review controls and local-only settings need to
+be evaluated alongside the Java fields, including differing defaults
+and credential handling. The remaining Profiles and Local AI subpages,
+conditional forms, compact and hosted layouts, and Save/Cancel/restart
+checks remain open. No configured-model requests or job executions were
+performed. Both managers closed, and the owned processes exited.
+
+[Java General](target/verification/20261219-ai-manager-comparison/java-first.png) ·
+[Rust General](target/verification/20261219-ai-manager-comparison/rust-first.png) ·
+[Java Profiles](target/verification/20261219-ai-manager-comparison/java-profiles.png) ·
+[Rust Profiles](target/verification/20261219-ai-manager-comparison/rust-profiles.png) ·
+[Java Agent Design](target/verification/20261219-ai-manager-comparison/java-agent-design.png) ·
+[Rust Agent Design](target/verification/20261219-ai-manager-comparison/rust-agent-design.png) ·
+[Desktop capture receipt](target/verification/20261219-ai-manager-comparison/run.log)
+
+## December 19 Quick Connect and Telnet logging
+
+The official Java v2.27.0 Apple Silicon DMG and the December 19
+charset-settings Rust ZIP opened Quick Connect with Cmd+T in fresh private
+profiles, using the Default design, 100 percent UI font scale and a
+1,000 × 672 point owner. The outer dialogs were 750 × 761 and 750 × 762
+points, respectively. Java centered the dialog over the owner, while
+the Rust package centered it on the display. Java omitted the saved
+connection controls when there were no saved profiles. Rust displayed
+the empty search and selector, which displaced the remaining SSH fields.
+The group tab also used the lighter dialog background in Rust.
+
+The source update centers a fresh macOS Quick Connect over its owner and
+uses the owner display when a remembered position is on a removed screen.
+It retains Manage Connections in the tab strip while the catalogue is
+empty, shows the search and selector when profiles exist, and keeps the
+search available when a query has no matches. The group tab uses the
+shared form surface. Telnet uses an editable port spinner and the same
+Connection Timeout section heading as SSH. The plaintext notice and
+native SSH authentication options retain their existing behavior.
+
+The Java Telnet form also exposes Terminal log. Rust already supported
+Telnet output capture through the shared terminal writer and saved
+editor settings, but Quick Connect omitted the logging controls. The
+source now keeps an independent Telnet logging draft, loads it from
+saved profiles, saves it with a new Telnet profile, and passes the
+current draft to the native stream. A public ad hoc connection keeps
+its logging configuration for reconnect and in-memory duplication.
+The existing incognito and managed logging eligibility checks also
+apply to Telnet.
+
+[Paired desktop receipt](target/verification/20261219-quick-connect-comparison/run.log) ·
+[Java SSH](target/verification/20261219-quick-connect-comparison/java-first.png) ·
+[Rust SSH before the update](target/verification/20261219-quick-connect-comparison/rust-first.png) ·
+[Java Telnet timeout](target/verification/20261219-quick-connect-comparison/java-telnet-timeout.png) ·
+[Rust Telnet before the update](target/verification/20261219-quick-connect-comparison/rust-telnet-timeout.png)
+
+The seven focused navigation tests passed on Apple Silicon before the
+logging follow-up. The combined source (base `184eda5c`, patch SHA-256
+`b62b085eb6a0`, including the ANSI replay fixture) then passed 5,724
+functional tests across 75 native macOS targets, with zero failures,
+263 ignored and 37 excluded. The application target passed all 4,963
+functional tests. The new loopback test captured the first Telnet output
+in a private log folder and checked ad hoc reconnect preferences. The
+existing protocol-draft test also covered independent Telnet logging,
+and the private-profile test verified that logging edits and profile
+saving are refused for a private Telnet profile.
+Workspace formatting, strict Clippy and the documentation tests passed.
+[Source patch digest](target/verification/20261219-quick-connect-comparison/source.sha256) ·
+[Focused navigation](target/verification/20261219-quick-connect-comparison/navigation-tests.log) ·
+[Functional recheck](target/verification/20261219-quick-connect-comparison/functional.log) ·
+[Formatting](target/verification/20261219-quick-connect-comparison/fmt.log) ·
+[Strict Clippy](target/verification/20261219-quick-connect-comparison/clippy.log) ·
+[Documentation tests](target/verification/20261219-quick-connect-comparison/doc-tests.log)
+
+The refreshed Apple Silicon ZIP and DMG use the staged OpenPGP review
+patch `617932cd6839` and lockfile `6ccb80838a0e`. Their SHA-256 digests
+begin `f882d751b3bd` and `e583040e21c4`. The native package check verified
+both archives, the identical application, CLI and SSH-worker payloads,
+fresh DMG delivery, replacement of the preceding charset-settings
+bundle, removal and private-profile retention. The five live packaged
+SSH Sandbox tests were last exercised with the preceding development
+package and remain in the final combined package acceptance.
+
+In the updated ZIP, the fresh Quick Connect window centered at (275, 75)
+with 750 × 762 point bounds over the shared owner. The new connection
+name and Save Connection controls were visible without the empty search.
+The group surface, protocol picker, Connection Timeout section and
+Terminal log controls were opened through the native interface. The
+imported compact window with a removed-monitor position centered at
+(290, 240) with 720 × 432 point bounds. A loopback host with port zero
+disabled Connect. Typing 23 and pressing Up produced port 24 and enabled
+Connect. Keyboard selection switched to the separate SSH draft with
+port 22, then returned to the Telnet draft with its host and port 24
+intact. Scrolling exposed the entire Terminal log section while the
+footer remained available. Cancel closed both windows. The Telnet host
+field still fills the available row in the native design, whereas the
+Java reference uses a narrower preferred field.
+
+A separate native loopback launch created a new saved Telnet connection
+through the Quick Connect form, enabled Terminal log, selected plain
+text, and cleared compression. The saved profile retained the loopback
+endpoint and logging configuration. The peer's marker was both shown
+on the terminal and found in the private log file. The fixture retained
+an exact receipt and removed its test profile and log directory.
+
+[Development package build](target/verification/20261219-quick-connect-comparison/development-package.log) ·
+[Package payload](target/verification/20261219-quick-connect-comparison/package-payload.log) ·
+[Package installation](target/verification/20261219-quick-connect-comparison/package-installation.log) ·
+[Native layout receipt](target/verification/20261219-quick-connect-comparison/native-layout/run.log) ·
+[Updated normal SSH](target/verification/20261219-quick-connect-comparison/native-layout/normal-first.png) ·
+[Compact invalid port](target/verification/20261219-quick-connect-comparison/native-layout/compact-invalid-port.png) ·
+[Compact valid port](target/verification/20261219-quick-connect-comparison/native-layout/compact-valid-port.png) ·
+[Retained Telnet draft](target/verification/20261219-quick-connect-comparison/native-layout/compact-telnet-retained.png) ·
+[Compact logging](target/verification/20261219-quick-connect-comparison/native-layout/compact-logging-compact.png) ·
+[Native log setup](target/verification/20261219-quick-connect-comparison/native-layout/logging-ready.png) ·
+[Native log receipt](target/verification/20261219-quick-connect-comparison/native-layout/logging-receipt.json) ·
+[Cleanup](target/verification/20261219-quick-connect-comparison/cleanup.log)
+
+## December 19 Connection Manager comparison
+
+The official Java v2.27.0 Apple Silicon DMG and the charset-settings
+Rust ZIP opened Connection Manager using Cmd+M from matching private
+workspaces with an empty catalogue. The owner was 1,000 × 672 points,
+the UI scale was 100 percent, and the Normal design was selected. Java
+opened at (30, 76) with 1,240 × 788 point bounds. Rust opened at
+(408, 126) with 1,240 × 792 point bounds. The pane widths, Library and
+Teamwork scope order, toolbar groups and search entry follow the same
+overall layout. Rust retains its additional connection, folder, Reload
+and Vault actions and its explicit empty-state explanation.
+
+The remaining observed layout differences are the owner centering, the
+Close and Connect action order, the weight of the catalogue heading,
+and the List/Map control styling. The manager and its child editor use
+separate window geometry keys and need a fresh and remembered-position
+check when the placement is adjusted. The native Rust editor opened at
+860 × 722 points and Cancel returned to the manager. The Rust Map tab
+opened and Close exited the manager.
+
+The Java Add action did not leave a visible Connection Editor in the
+initial run. A separate attempt with the JavaFX software-renderer option
+also returned to the manager without an editor capture. Both Java
+manager runs closed with Escape. The paired editor visual comparison
+remains open; the tagged Java editor source is available for field and
+control inspection.
+
+A third paired run seeded one matching SSH profile in the two private
+catalogues. Java initially left the entry unselected, while Rust
+selected its only entry and populated the inspector. Java displayed
+the name and tag quick edits in the initial inspector viewport. Rust's
+additional terminal, OS symbol, open-tab and new-window controls pushed
+these fields below the fold. The Java Map displayed the source and
+profile in one row with a compact toolbar. Rust displayed the same
+nodes and grouping, with two toolbar rows and a filled map surface.
+The saved Rust editor opened with the expected name, host, user and
+port and closed with Cancel. The Java toolbar and inspector Edit
+attempts still did not yield an editor capture. The Java Map was
+activated with Space after focusing its button. Both managers closed
+normally.
+
+[Java manager](target/verification/20261219-connection-manager-comparison/java-first.png) ·
+[Rust manager](target/verification/20261219-connection-manager-comparison/rust-first.png) ·
+[Rust editor](target/verification/20261219-connection-manager-comparison/rust-editor.png) ·
+[Rust Map](target/verification/20261219-connection-manager-comparison/rust-map.png) ·
+[Paired receipt](target/verification/20261219-connection-manager-comparison/run.log) ·
+[Java retry receipt](target/verification/20261219-connection-manager-comparison/java-software/run.log) ·
+[Java selected profile](target/verification/20261219-connection-manager-comparison/saved/java-selected.png) ·
+[Rust selected profile](target/verification/20261219-connection-manager-comparison/saved/rust-first.png) ·
+[Java saved Map](target/verification/20261219-connection-manager-comparison/saved/java-map-space.png) ·
+[Rust saved Map](target/verification/20261219-connection-manager-comparison/saved/rust-map.png)
+
+## December 19 unknown ANSI character set designations
+
+An isolated native Apple Silicon replay against pinned SithTermFX v1.2.7
+(`8b02de38b7c6396f1af2558b0b00477cfb9a2871`) records nine cases of unknown
+94-character selectors after a previously designated graphic or national
+set. Java falls back to ASCII in the selected slot. The G1 captures use
+the Shift Out opt-in from the upstream character-set test. The regression
+covers G0 and G1 on ten ANSI profiles and G2 and G3 on eight. Rust failed
+the first G0 case before the change, retaining the line-drawing glyph
+instead of the ASCII `q`. Rust now resets only the affected slot and
+preserves the prior conformance limits for supported supplemental sets
+and four-set terminals. Cursor information restoration retains its
+validation of reported designations.
+
+On macOS, all 363 terminal-crate tests passed, including 63 reference
+replay tests, with no failures. The pinned Java core's 57 reference
+tests passed, as did workspace formatting and strict terminal-crate Clippy.
+The subsequent December 19 development package passed the native PTY
+replay of all 80 applicable cases, including exact cursor reply bytes and
+the corresponding visible text. The ten restored local terminals each
+used the expected terminal type. The initial attempt matched every case
+but the native keyboard Quit fixture could not activate the test app.
+The corrected fixture requested normal termination through Launch
+Services, received exit code zero, verified the clean session snapshot
+and confirmed the private control endpoint was removed.
+[Shared capture](crates/terminal/tests/fixtures/sithtermfx/ansi-unknown-charset.tsv) ·
+[Java capture](target/verification/20261219-ansi-character-sets/java-shift-out-record.log) ·
+[Rust reproduction](target/verification/20261219-ansi-character-sets/rust-before.log) ·
+[Rust terminal suite](target/verification/20261219-ansi-character-sets/rust-after.log) ·
+[Java reference replay](target/verification/20261219-ansi-character-sets/java-replay.log) ·
+[Clippy](target/verification/20261219-ansi-character-sets/clippy.log) ·
+[Packaged native PTY matrix](target/verification/20261219-settings-remaining/native-charset/verified.json) ·
+[Native repeat and quit](target/verification/20261219-settings-remaining/native-charset/retry.log)
+
+## December 19 remaining Apple Silicon Settings comparison
+
+The December 19 login-style Apple Silicon ZIP and official Java v2.27.0
+ARM64 DMG opened Settings through Cmd+, from equivalent private workspaces.
+The Default design, 100 percent UI font scale and 1,000 × 672 point owner
+were shared. The dialogs opened at (90, 30) with 1,120 point width, and
+outer heights of 1,108 points in Java and 1,112 points in Rust.
+
+| Page | Compared result |
+| --- | --- |
+| Font | The font-family and size fields and preview follow the same order. The preview typography differs between the native and Java font renderers. |
+| Security | The master-password, temporary SSH-key and isolation sections follow the same order. Java displays a locked-vault warning for its seeded master key. The fresh Rust profile offers Vault creation and displays separate local and SSH Sandbox availability. The Java headings are bold, while the development Rust package still shows normal-weight headings. |
+| SFTP | Both display idle timeout, transfer preferences, external editor, ZIP and rsync groups in the same order. Rust retains the per-destination transfer boundaries, explicit executable review and native empty remote-path option. |
+| Editor | Both present the inherited appearance explanation before the cursor shape and color. Rust adds exact hex entry and Reset color. |
+| Snippet Editor | Font, color, cursor, completion and analysis retention controls follow the shared order. Rust retains its exact source-byte limit and native history/preview controls, and omits the Java-only Monaco prewarming option. Rust has larger gaps between the repeated shared rows. |
+
+The working changes use bold Security headings and shorten the Snippet
+Editor row spacing and vertical highlight insets to follow the reference
+more closely. The compared package predates those changes. Java Settings
+closed with Escape and Rust Settings closed with Cancel. Both processes
+and the private stage were removed.
+
+The combined tracked-source update (patch SHA-256 `c7c5c9994b49`, including
+the new ANSI fixture) passed 5,722 functional tests across the same 75
+top-level native macOS targets, with zero failures, 263 ignored and 37
+excluded. The application target passed all 4,961 functional tests.
+Workspace formatting, strict workspace Clippy and the documentation
+suite also passed.
+[Desktop receipt](target/verification/20261219-settings-remaining/run.log) ·
+[Java Security](target/verification/20261219-settings-remaining/java-security-selected.png) ·
+[Rust Security](target/verification/20261219-settings-remaining/rust-security.png) ·
+[Java SFTP](target/verification/20261219-settings-remaining/java-sftp.png) ·
+[Rust SFTP](target/verification/20261219-settings-remaining/rust-sftp.png) ·
+[Java Editor](target/verification/20261219-settings-remaining/java-editor.png) ·
+[Rust Editor](target/verification/20261219-settings-remaining/rust-editor.png) ·
+[Java Snippet Editor](target/verification/20261219-settings-remaining/java-snippet-editor.png) ·
+[Rust Snippet Editor](target/verification/20261219-settings-remaining/rust-snippet-editor.png) ·
+[Source patch digest](target/verification/20261219-settings-remaining/source.sha256) ·
+[Functional recheck](target/verification/20261219-settings-remaining/functional.log) ·
+[Formatting](target/verification/20261219-settings-remaining/fmt.log) ·
+[Strict Clippy](target/verification/20261219-settings-remaining/clippy.log) ·
+[Documentation tests](target/verification/20261219-settings-remaining/doc-tests.log)
+
+The refreshed development ZIP and DMG used staged provider patch
+`617932cd6839` and lockfile `6ccb80838a0e`. Their SHA-256 digests begin
+`538536398e6d` and `20af0e035147`, respectively. The native installation
+test verified archive signatures and payloads, fresh DMG delivery, replacement
+of the previous December 19 app, removal and retained profile data. The
+private release build cache was removed. All five packaged SSH Sandbox
+tests passed, including jump-host authentication, shell and SFTP, pinned
+host keys, forwarding, cancellation and tampered-helper refusal.
+
+The packaged Settings follow-up verified the bold Security headings and
+the tighter Snippet Editor layout at 1,120 × 1,112 points. At the 680 × 532
+point compact size the tab overflow menu reached the Snippet Editor by
+keyboard. A search for `source` selected the stored source byte field and
+scrolled it into view with focus. The invalid value `1` prevented Save
+and displayed the permitted range. Correcting it to `0` cleared the error
+and Cancel closed Settings. Both ordinary and compact dialogs closed
+and the owned processes and profiles were removed.
+[Package build](target/verification/20261219-settings-remaining/development-package.log) ·
+[Installation](target/verification/20261219-settings-remaining/package-installation.log) ·
+[SSH Sandbox checks](target/verification/20261219-settings-remaining/sandbox-worker.log) ·
+[Latest development packages](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-charset-settings-617932cd) ·
+[Layout acceptance](target/verification/20261219-settings-remaining/native-layout/run.log) ·
+[Normal Security](target/verification/20261219-settings-remaining/native-layout/normal-security.png) ·
+[Normal Snippet Editor](target/verification/20261219-settings-remaining/native-layout/normal-snippet-clean.png) ·
+[Compact invalid source field](target/verification/20261219-settings-remaining/native-layout/compact-save-invalid.png) ·
+[Compact corrected source field](target/verification/20261219-settings-remaining/native-layout/compact-valid-source.png)
+
+The maximized-window latency comparison remains open on the current
+2,056 × 1,290 logical-pixel display. Two additional paired smoke tests used
+the new package. The first sampled the owned window through native
+ScreenCaptureKit one-shot sample buffers. Java returned the expected
+changes, with no presentation timestamp attached to those buffers. Rust
+timed out on the first green transition. The second captured the display
+compositor, restricted to the test application's maximized window bounds.
+It also recorded Java's transitions and timed out on the Rust transition.
+A native screenshot after the timeout showed the updated green marker.
+Neither run yielded a complete paired presentation-time matrix, so no
+new p95 result is reported. The approved 5,120 × 2,160 display qualification
+is still open.
+[One-shot capture receipt](target/verification/20261219-settings-remaining/latency-snapshot/smoke.log) ·
+[Compositor capture receipt](target/verification/20261219-settings-remaining/latency-display/smoke.log) ·
+[Rust marker after timeout](target/verification/20261219-settings-remaining/latency-display/missing-marker-32646.png)
+
+The private release checkout and shared development profile were cleaned
+after the package and native desktop checks. Final inspection found no
+owned scratch directories, disk-image mounts or test processes. The
+latest package checksums passed again. The earlier December 19 packages
+remain available to reproduce the UI baselines and their independently
+recorded startup and broader desktop workflows. The checkout occupied
+5.4 GiB, including 5.2 GiB under `target` with historical archives.
+[Cleanup and checksum receipt](target/verification/20261219-settings-remaining/cleanup.log)
+
+## December 19 Apple Silicon Settings and prompt navigation continuation
+
+Native validation in this cycle is on macOS 27.3, `aarch64-apple-darwin`,
+Rust 1.99.0, with a 2,056 × 1,290 logical-pixel desktop at 2× backing
+scale. The base is `184eda5c`. The development binary used the tracked
+OpenPGP provider. The staged provider patch still applies unchanged and
+remains subject to independent review.
+
+The first functional application run passed 4,958 tests, with 232 ignored
+and 37 excluded by the repository functional-test policy. Two prompt
+navigation regressions failed. The Telnet fixture now consumes the initial
+option negotiation before checking key bytes, explicitly enables prompt
+navigation and supplies the OSC 133 output markers corresponding to its
+expected navigation sequence. The local PTY test also exposed reliance on
+the cached workspace display frame for navigation. Shortcut dispatch now
+checks the global preference and uses the focused session's current
+prompt layout, which already handles absent marks and the alternate
+screen. The second application run passed 4,960 tests, including the
+corrected local-PTY broadcast case and imported-geometry regression. The
+remaining failure was in the Telnet fixture before all its corrections.
+All five final focused tests passed, including the corrected Telnet
+fixture. The final functional workspace run passed 5,721 tests across 75
+top-level test targets, with zero failures, 263 ignored and 37 excluded.
+The count excludes the nested process-test summaries. The full application
+target passed 4,961 tests. Strict workspace Clippy, formatting and the
+workspace documentation suite passed. A private native credential-store test also passed remembered
+unlock, password rotation, process restart, and removal of the test key.
+
+The development desktop checks opened four independent private profiles
+from an owner at (150, 120), 1,000 × 672 points. The normal Settings window
+opened at (90, 30), 1,120 × 1,112 including its title bar. The compact
+import with an off-screen position opened centered over its owner at
+(310, 190), 680 × 532. A stored 125 percent Java font scale and current
+100 percent scale restored the default 1,120 × 1,112 outer size at the
+usable imported position (300, 80). A native placement took precedence
+over the imported bounds at (400, 130), 820 × 642. The same normal and
+compact Terminal pages showed the inline numeric error for columns `2`,
+then the accepted value `120`. The compact search matched the separate
+serial encoding control with the footer visible. The normal terminal
+page now shows the quick-select label field and the beginning of its
+patterns field at the comparison size. The native and tagged Java pages
+still differ in the extra encoding and close-confirmation controls.
+
+These desktop checks used the development binary built before the
+prompt-routing correction. A subsequent Keyboard capture displayed
+Previous Prompt and Next Prompt as fixed Cmd+Shift+Up and Cmd+Shift+Down.
+The normal Settings Save button persisted 120 columns, which reopened
+at the same value in a new app process and in the private settings file.
+The other profile and encoding persistence checks and candidate
+packaging remain open. The private GUI processes and scratch profiles
+were removed after the walkthroughs.
+
+Separate loopback OpenSSH tests passed the saved tunnel review and
+replacement, an independent same-server split, both saved and Quick
+Connect transport-loss recovery, standalone and attached SFTP workers,
+and the native SFTP byte and mutation checks. The SSH library also passed
+encrypted idle keepalive, independent SFTP leases and rejection of a
+changed key before user authentication. The Reopen Closed Tab
+fixture initially waited for the server to exit while the new busy-shell
+close review remained pending. The fixture now confirms that review and
+asserts that the source session was removed before joining the server.
+Its isolated retry passed host-key rejection and fresh-session reopening.
+The hung private process group was terminated.
+[Initial functional test](target/verification/20261219-macos-porting/functional.log) ·
+[Prompt fixture reproduction](target/verification/20261219-macos-porting/prompt-repro.log) ·
+[Clippy](target/verification/20261219-macos-porting/clippy.log) ·
+[Documentation tests](target/verification/20261219-macos-porting/doc-tests.log) ·
+[Development binary hash](target/verification/20261219-macos-porting/development-binary.sha256) ·
+[Desktop positions](target/verification/20261219-macos-porting/gui.log) ·
+[Normal invalid input](target/verification/20261219-macos-porting/normal-invalid-columns.png) ·
+[Compact valid input](target/verification/20261219-macos-porting/compact-valid-columns.png) ·
+[Compact encoding search](target/verification/20261219-macos-porting/compact-search.png) ·
+[Fixed Keyboard entries](target/verification/20261219-macos-porting/keyboard-only-table.png) ·
+[Persisted columns after restart](target/verification/20261219-macos-porting/restart-persisted.png) ·
+[Second application run](target/verification/20261219-macos-porting/functional-retry.log) ·
+[Final focused run](target/verification/20261219-macos-porting/focused-combined.log) ·
+[Final functional workspace run](target/verification/20261219-macos-porting/functional-final.log) ·
+[Final test binary hash](target/verification/20261219-macos-porting/final-test-binary.sha256) ·
+[Strict Clippy](target/verification/20261219-macos-porting/clippy-final.log) ·
+[Final source patch and lockfile hashes](target/verification/20261219-macos-porting/source.sha256) ·
+[Functional library tests](target/verification/20261219-macos-porting/library-tests.log) ·
+[Native credential store](target/verification/20261219-macos-porting/native-startup-credential.log) ·
+[Live tunnel](target/verification/20261219-macos-porting/live-tunnel.log) ·
+[Live SSH split](target/verification/20261219-macos-porting/live-ssh-split.log) ·
+[Live reconnect](target/verification/20261219-macos-porting/live-ssh-reconnect.log) ·
+[Live closed-tab reopen](target/verification/20261219-macos-porting/live-ssh-reopen.log) ·
+[Live SFTP workers](target/verification/20261219-macos-porting/live-sftp.log) ·
+[Live SSH library](target/verification/20261219-macos-porting/live-ssh-library.log) ·
+[Live SFTP library](target/verification/20261219-macos-porting/live-sftp-library.log) ·
+[Staged patch applicability](target/verification/20261219-macos-porting/openpgp-patch-applicability.log)
+
+### December 19 macOS development package and Vault startup
+
+The private native release build used the tracked source patch
+`6dcb4d081eab` with the staged OpenPGP provider patch `617932cd6839` and
+lockfile `6ccb80838a0e`. The inspected Apple Silicon workspace dependency
+graph places SSH and OpenPGP on `crypto-bigint 0.7.11` and has no active
+`0.5.5` entry. The local package build completed in 10 minutes 30 seconds.
+The retained development ZIP and DMG have SHA-256 digests beginning with
+`0169fb93115c` and `979675168525`, respectively. The strict bundle signature
+checks, private fresh DMG delivery, replacement of the previous development
+bundle, removal and retained profile marker all passed. The ZIP and DMG
+contained byte-identical desktop, CLI and SSH worker executables.
+
+A private installation of the DMG then created a managed Vault using Tab
+and Return, showed changing login artwork beyond the full 20-second loop,
+and resized the login to an outer 420 × 352 points. It rejected an invalid
+password, accepted a corrected keyboard retry, and exited with code zero
+on Escape from locked startup. A separately signed disposable app copy
+with the first embedded JPEG frame deliberately corrupted showed the static
+artwork across repeated captures and still accepted the Vault password.
+Both private installed App Sandbox worker tests passed shell, attached
+SFTP, host-key pins and forwarded-channel ownership. The development
+package uses ad hoc signatures; independent provider and public signing
+approval remain open.
+
+A separate comparison launched the checksum-verified official Java
+v2.27.0 ARM64 DMG and the refreshed Rust ZIP on the same display. Both
+showed four distinct captured frame regions across 23 seconds and exited
+on Escape. The Rust and Java outer frames were 1,082 × 592 and
+1,080 × 579 points, respectively. Their branded card placement, video
+coverage and version position were comparable. The Rust capture includes
+the managed-password explanation and uses a filled primary action and
+dark focused field, while the Java capture has the reference focused-field
+fill and outlined primary action. The title-bar heights also differ.
+Retain the managed status and verify remaining control styling in a
+matched dialog configuration.
+
+In the packaged Settings workflow, Save independently persisted 120
+columns, ISO-8859-1 for SSH, ISO-8859-15 for serial and the built-in Default
+theme. A new process displayed the saved selections. After a different
+columns draft was canceled, the full settings document matched its saved
+SHA-256. A separate profile saved the unassigned theme and retained the
+absence of a selected theme ID. The comparison therefore confirms the
+observable persistence difference between the two native choices.
+
+[Build and archive verification](target/verification/20261219-macos-porting/development-package.log) ·
+[Native provider graph](target/verification/20261219-macos-porting/development-provider-paths.log) ·
+[Payload hashes](target/verification/20261219-macos-porting/package-payload.log) ·
+[Private installation lifecycle](target/verification/20261219-macos-porting/package-installation.log) ·
+[Vault and fallback receipt](target/verification/20261219-macos-porting/packaged-vault.log) ·
+[Animation after a full loop](target/verification/20261219-macos-porting/packaged-vault/normal-login-loop.png) ·
+[Compact rejection](target/verification/20261219-macos-porting/packaged-vault/compact-rejected.png) ·
+[Static fallback](target/verification/20261219-macos-porting/packaged-vault/fallback-later.png) ·
+[Packaged SSH worker](target/verification/20261219-macos-porting/packaged-ssh-sandbox.log) ·
+[Paired tagged Java playback](target/verification/20261219-macos-porting/packaged-java-reference.log) ·
+[Rust login](target/verification/20261219-macos-porting/packaged-java-reference/Rust-1.png) ·
+[Java login](target/verification/20261219-macos-porting/packaged-java-reference/Java-1.png) ·
+[Packaged Settings persistence](target/verification/20261219-macos-porting/packaged-settings/retry.log) ·
+[Independent encodings after restart](target/verification/20261219-macos-porting/packaged-settings/restart-encodings-persisted.png) ·
+[Built-in Default after restart](target/verification/20261219-macos-porting/packaged-settings/restart-theme-persisted.png) ·
+[Unassigned theme](target/verification/20261219-macos-porting/packaged-settings/custom-theme-unassigned.png) ·
+[Development packages and checksums](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-macos-settings-617932cd)
+
+### December 19 packaged macOS saved SSH and attached SFTP
+
+The refreshed ZIP was launched directly in a disposable profile. The
+Connection Manager created the private saved SSH key-file profile,
+reopened and renamed it, and supplied the saved endpoint and login to
+Quick Connect. Rejecting the first host-key prompt prevented
+authentication. A new review trusted the correct fingerprint and the
+private OpenSSH peer recorded exactly one successful key authentication.
+The original terminal accepted input and the application exited normally.
+
+A separate attached SFTP session uploaded 4,374 bytes with SHA-256
+`31cc8356929c` and downloaded 3,840 bytes with SHA-256 `c2004d8828f9`.
+Both files matched the original bytes. Closing the browser preserved the
+SSH tab ID and the remote shell responded to the next native keyboard
+command. Another attached SFTP session was canceled during the paused
+subsystem handshake in 2.67 seconds. The same pinned SSH shell remained
+usable, SFTP reopened after the server was released, and the app quit
+normally. All private fixtures and app processes were removed.
+[Connection Manager and host-key review](target/verification/20261219-macos-porting/packaged-connection-manager/run.log) ·
+[SFTP byte-verified round trip](target/verification/20261219-macos-porting/packaged-sftp-round-trip/run.log) ·
+[SFTP handshake cancellation](target/verification/20261219-macos-porting/packaged-sftp-opening/run.log)
+
+The independent SFTP queue check connected two private SSH peers and
+paused an upload on the first peer while the second SFTP subsystem was
+opening. Closing the second browser took 2.82 seconds. Neither queued
+destination had been published at that point. Releasing both servers
+allowed the original queue to publish its two files, 71,520 and 28,776
+bytes, with matching SHA-256 digests and no remaining remote stages.
+Closing the browser preserved both original SSH terminals, which
+responded to native keyboard input. The first attempt placed a browser
+over the workspace tab and timed out before opening the second browser;
+the corrected desktop fixture moved it clear of the tab on this display.
+[Independent queue receipt](target/verification/20261219-macos-porting/packaged-sftp-independent-queue/retry.log)
+
+### December 19 packaged macOS Quick Connect and local terminal
+
+The refreshed ZIP displayed its normal 750 × 762 Quick Connect window
+with the protocol menu. Serial controls appeared for Serial and were
+absent for SSH, Local Shell and Telnet. Local Shell enabled the shell
+choice and Connect without a host. Telnet showed port 23 and its
+plaintext notice. Returning to Serial retained the draft port `COM42`.
+Cancel created no saved connection and the application exited normally.
+[Quick Connect receipt](target/verification/20261219-macos-porting/packaged-quick-connect/run.log) ·
+[SSH](target/verification/20261219-macos-porting/packaged-quick-connect/desktop/ssh-589.png) ·
+[Local shell](target/verification/20261219-macos-porting/packaged-quick-connect/desktop/local-589.png) ·
+[Telnet](target/verification/20261219-macos-porting/packaged-quick-connect/desktop/telnet-589.png) ·
+[Retained serial draft](target/verification/20261219-macos-porting/packaged-quick-connect/desktop/serial-reopened-589.png)
+
+The packaged nested workspace check created three local shell processes,
+recorded distinct markers, quit normally and restarted. The restored
+two-level split tree matched both ratios and middle-pane focus. Three
+new shell processes accepted distinct new markers. A separate native
+desktop check selected a complete shell-output marker by dragging,
+copied and pasted its exact text through the managed internal clipboard,
+and preserved the original pane and output when resizing the window from
+1,000 × 672 to 791 × 566 points. The active terminal grid changed from
+112 × 22 to 88 × 16 and accepted a new command before clean exit.
+[Nested workspace receipt](target/verification/20261219-macos-porting/packaged-workspace-reopen/run.log) ·
+[Native terminal receipt](target/verification/20261219-macos-porting/packaged-terminal-navigation/run.log) ·
+[Selected marker](target/verification/20261219-macos-porting/packaged-terminal-navigation/desktop/selected-610.png) ·
+[Input after resizing](target/verification/20261219-macos-porting/packaged-terminal-navigation/desktop/resized-input-610.png)
+
+A separate package run restored eight terminal tabs across two visible
+workspaces with two named groups and an ordinary ungrouped tab in each.
+The tab-strip context action disabled grouping across both windows and
+the change survived normal exit and restart. Re-enabling restored both
+group brackets. All eight running tab IDs survived the live toggle and
+both clean snapshots retained their original group assignments.
+[Grouping receipt](target/verification/20261219-macos-porting/packaged-tab-grouping/run.log) ·
+[Grouped](target/verification/20261219-macos-porting/packaged-tab-grouping/desktop/enabled-841.png) ·
+[Disabled](target/verification/20261219-macos-porting/packaged-tab-grouping/desktop/disabled-841.png) ·
+[Reenabled](target/verification/20261219-macos-porting/packaged-tab-grouping/desktop/reenabled-854.png)
+
+The packaged Incognito Quick Connect check opened a private SSH session
+from an existing ordinary saved profile and a private local shell. Both
+accepted fresh input. Quit persisted only the initial ordinary terminal.
+Restart restored it, and the original saved SSH profile retained its
+exact bytes and SHA-256 digest. The owned application and SSH peer exited
+and their private profiles were removed.
+[Incognito receipt](target/verification/20261219-macos-porting/packaged-incognito/run.log) ·
+[Private tabs](target/verification/20261219-macos-porting/packaged-incognito/terminal-with-private-tabs-864.png) ·
+[Ordinary terminal after restart](target/verification/20261219-macos-porting/packaged-incognito/after-restart-884.png)
+
+The directly launched packaged app also passed repeated Cmd+Q across two
+workspace windows. Escape preserved both original terminals. Confirming
+the first review opened the other review while both terminals still
+existed, and the final approval exited the app. File → Close All Tabs
+also preserved both terminals on Cancel, then closed only the addressed
+terminal on approval. The detached scratch Editor kept its unsaved draft
+and original terminal after Keep editing, and quit after a renewed
+request and Discard and close. The close-all and Editor fixtures needed
+their earlier menu-row coordinates updated for the current desktop.
+[Repeated quit](target/verification/20261219-macos-porting/packaged-quit-review/run.log) ·
+[Close All Tabs](target/verification/20261219-macos-porting/packaged-quit-review/close-all-retry.log) ·
+[Unsaved Editor veto](target/verification/20261219-macos-porting/packaged-quit-review/editor-veto-retry.log)
+
+A same-host benchmark on the available 2,056 × 1,290 logical-pixel
+display measured startup to the 1,000 × 672 main window in six retained
+runs per app, after an initial warm-up pair. The physical-footprint
+medians include the application process tree.
+
+| Application | Median startup | Median idle footprint |
+| --- | ---: | ---: |
+| Java v2.27.0 ARM64 DMG | 2,858.5 ms | 368.8 MiB |
+| Rust December 19 ARM64 ZIP | 529.7 ms | 71.7 MiB |
+
+[Startup measurement](target/verification/20261219-macos-porting/packaged-performance/startup.json) ·
+[Paired measurement log](target/verification/20261219-macos-porting/packaged-performance/run.log)
+
+The maximized input-latency comparison remains open. On the available
+display the Java sampler captured its 60 measured color changes, but the
+Rust stream captured only the initial magenta marker and timed out on the
+first green transition. A native window screenshot immediately after the
+timeout showed the green marker. Explicit terminal focus, a wider green
+color threshold and an alternate display-filtered capture restricted to
+the private window did not resolve the continuous-capture failure. No
+paired p95 is reported from this incomplete run. The previously approved
+5,120 × 2,160 display qualification and the frozen signed package still
+require a repeat.
+[Window-capture retry](target/verification/20261219-macos-porting/packaged-performance/latency-color-retry.log) ·
+[Display-filtered retry](target/verification/20261219-macos-porting/packaged-performance/latency-display-retry.log) ·
+[Observed Rust green marker](target/verification/20261219-macos-porting/packaged-performance/missing-marker-18029.png)
+
+### December 19 startup control styling follow-up
+
+The paired startup captures and tagged Java source established the
+default blue password field, light compact heading, bold outlined
+primary action and dark secondary action. The Rust startup form now
+uses those colors and heading size while preserving its masked field,
+focus indicator, managed-password message and the existing authentication
+paths. The shared startup actions also use the updated colors in the Vault
+creation form. Verification of this follow-up uses source patch
+`da7d1bdcdded` and replaces the earlier development package only after
+its own native checks.
+The updated tracked-source functional workspace suite again passed 5,721
+tests across 75 top-level targets, with zero failures, 263 ignored and
+37 excluded. The application target passed all 4,961 functional cases.
+Formatting, strict workspace Clippy and the workspace documentation
+suite also passed.
+[Tagged Java startup controls](https://github.com/chardonnay/korTTY/blob/8654e8149f823285b9649e22cb0a8226e6c5a1d7/src/main/java/de/kortty/ui/MasterPasswordDialog.java#L1308-L1373) ·
+[Updated Rust form](src/vault_window/startup.rs) ·
+[Follow-up source digest](target/verification/20261219-macos-porting/source-login-style.sha256) ·
+[Full functional recheck](target/verification/20261219-macos-porting/functional-login-style.log) ·
+[Formatting receipt](target/verification/20261219-macos-porting/login-style/fmt.log) ·
+[Strict Clippy receipt](target/verification/20261219-macos-porting/login-style/clippy.log) ·
+[Documentation tests](target/verification/20261219-macos-porting/login-style/doc-tests.log)
+
+The follow-up development ZIP and DMG used the unchanged staged provider
+patch `617932cd6839` and lockfile `6ccb80838a0e`. Their SHA-256 digests
+begin `c73814531747` and `ff689a8ecce5`, respectively. Both archives
+passed signature and payload verification and the private DMG installation,
+replacement of the earlier December 19 app, removal and profile-preservation
+checks. All five packaged App Sandbox SSH tests passed, including jump-host
+authentication, a modified-helper refusal before dialing, startup
+cancellation, standalone and attached SFTP, and forwarded channels on the
+approved transport. The local release build cache was removed.
+[Build receipt](target/verification/20261219-macos-porting/login-style/development-package.log) ·
+[Install receipt](target/verification/20261219-macos-porting/login-style/package-installation.log) ·
+[Packaged SSH checks](target/verification/20261219-macos-porting/login-style/sandbox-worker.log) ·
+[Updated development packages and checksums](target/dist/kortty-0.1.0-aarch64-apple-darwin-20261219-login-style-617932cd)
+
+The installed follow-up DMG also passed managed Vault creation using
+Tab and Return, animation beyond one complete loop, password rejection
+and corrected retry in the measured 445 × 352-point compact native
+window, and a clean Escape exit. Corrupting the first embedded JPEG in a
+disposable re-signed copy produced a stable logo while password
+authentication continued working. The normal login screenshot shows the
+updated blue field and outlined Login action.
+[Managed startup receipt](target/verification/20261219-macos-porting/login-style/managed-vault.log) ·
+[Updated login](target/verification/20261219-macos-porting/login-style/managed-vault/normal-login.png) ·
+[Compact rejection](target/verification/20261219-macos-porting/login-style/managed-vault/compact-rejected.png)
+
+A separate paired comparison set a personal startup-password requirement
+in both profiles. Rust and tagged Java showed four distinct animation
+regions over 23.6 and 24.3 seconds, respectively, and both exited on Escape.
+The paired normal screenshots show the matching left card, compact
+heading, blue field and outlined primary action. Both use the same
+reference full-bleed composition. Native title bars and the heading font
+rendering still differ. The exact window bounds were 1,082 × 592 in Rust
+and 1,080 × 579 in Java, including their different title bars.
+[Personal-profile reference receipt](target/verification/20261219-macos-porting/login-style/personal-reference.log) ·
+[Rust personal login](target/verification/20261219-macos-porting/login-style/personal-reference/Rust-1.png) ·
+[Java personal login](target/verification/20261219-macos-porting/login-style/personal-reference/Java-1.png)
+
+Both the shared development profile and private release profile were
+cleaned. The two retained December 19 package pairs identify the exact
+executables used for the broad desktop comparison and its later startup
+styling correction and SSH recheck. Their checksums remain available;
+the styling follow-up is the current development package. Final inspection
+found no private test processes, scratch directories or mounted disk images.
+The two failed early desktop interactions had left detached app processes,
+which were identified, terminated with their own shells and removed along
+with the recreated private profile. The private fixture now uses canonical
+executable paths for that cleanup. The checkout occupied 5.2 GiB and
+`target` 5.1 GiB after cleaning, including retained historical artifacts.
+[Process cleanup](target/verification/20261219-macos-porting/private-process-cleanup.log) ·
+[Final cache, checksum and cleanup receipt](target/verification/20261219-macos-porting/login-style/cleanup.log)
 
 ## December 14 packaged macOS tab grouping
 

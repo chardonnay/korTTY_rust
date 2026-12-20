@@ -58,6 +58,8 @@ pub(crate) fn take_notice(root: &Path) -> bool {
 pub(crate) struct Budget {
     pub(crate) token_limit: Option<u64>,
     pub(crate) reset_days: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reset_anchor: Option<jiff::civil::Date>,
     pub(crate) yellow_percent: u8,
     pub(crate) red_percent: u8,
     pub(crate) input_micros_per_million: Option<u64>,
@@ -70,6 +72,7 @@ impl Default for Budget {
         Self {
             token_limit: None,
             reset_days: 30,
+            reset_anchor: None,
             yellow_percent: 75,
             red_percent: 90,
             input_micros_per_million: None,
@@ -80,6 +83,14 @@ impl Default for Budget {
 }
 
 impl Budget {
+    pub(crate) fn parse_reset_anchor(value: &str) -> Option<Option<jiff::civil::Date>> {
+        if value.is_empty() {
+            return Some(None);
+        }
+        let date = value.parse::<jiff::civil::Date>().ok()?;
+        (date.to_string() == value).then_some(Some(date))
+    }
+
     pub(crate) fn price_micros_per_million(units: f64) -> Option<u64> {
         let micros = units * 1_000_000.0;
         if !(0.0..=MAX_RATE as f64).contains(&micros) {
@@ -90,9 +101,17 @@ impl Budget {
         (units == 0.0 || rounded > 0).then_some(rounded)
     }
 
+    pub(crate) fn valid_reset_period(&self) -> bool {
+        (1..=3660).contains(&self.reset_days)
+            && self.reset_anchor.is_none_or(|date| {
+                date.checked_add(jiff::Span::new().days(i64::from(self.reset_days)))
+                    .is_ok()
+            })
+    }
+
     pub(crate) fn validate(&self) -> Result<(), String> {
         if self.token_limit == Some(0)
-            || !(1..=3660).contains(&self.reset_days)
+            || !self.valid_reset_period()
             || self.yellow_percent > self.red_percent
             || self.red_percent > 100
             || [
@@ -345,7 +364,7 @@ impl Account {
         }
         .unwrap_or_else(|| Ledger::new(now.day));
         ledger.expire(now.seconds)?;
-        let mut snapshot = ledger.snapshot(self.budget.reset_days, now.day);
+        let mut snapshot = ledger.snapshot(&self.budget, now.day);
         snapshot.recording_issue = ISSUES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -369,7 +388,7 @@ impl Account {
             {
                 return Err(invalid("Too many AI usage reservations are open."));
             }
-            let day = ledger.start(self.budget.reset_days, now.day);
+            let day = ledger.start(&self.budget, now.day);
             let id = nonce()?;
             ledger.cycles.entry(day).or_default().pending.insert(
                 id.clone(),
@@ -584,7 +603,7 @@ impl Account {
         );
         ledger.expire(now.seconds)?;
         let value = update(&mut ledger)?;
-        ledger.prune(ledger.start(self.budget.reset_days, now.day));
+        ledger.prune(ledger.start(&self.budget, now.day));
         ledger.validate()?;
         if let Some(id) = target.policy {
             write_policy_record(
@@ -895,7 +914,6 @@ impl Ledger {
                 > MAX_PENDING
             || self.cycles.iter().any(|(&day, cycle)| {
                 !valid_day(day)
-                    || day < self.anchor
                     || [
                         cycle.counts.interrupted,
                         cycle.counts.missing_input,
@@ -913,18 +931,24 @@ impl Ledger {
         Ok(())
     }
 
-    fn start(&self, period: u16, today: i32) -> i32 {
-        let period = i32::from(period);
-        self.anchor + (today - self.anchor).max(0) / period * period
+    fn start(&self, budget: &Budget, today: i32) -> i32 {
+        // The ledger's original first-use anchor remains available if an
+        // explicit calendar date is removed. Historical cycles and pending
+        // reservations may predate that original anchor after an edit.
+        let anchor = budget.reset_anchor.map_or(self.anchor, |date| {
+            (date - jiff::civil::date(1970, 1, 1)).get_days()
+        });
+        let period = i32::from(budget.reset_days);
+        anchor + (today - anchor).max(0) / period * period
     }
 
-    fn snapshot(&self, period: u16, today: i32) -> Snapshot {
-        let start_day = self.start(period, today);
+    fn snapshot(&self, budget: &Budget, today: i32) -> Snapshot {
+        let start_day = self.start(budget, today);
         let cycle = self.cycles.get(&start_day);
         Snapshot {
             counts: cycle.map_or(Counters::default(), |cycle| cycle.counts),
             start_day,
-            next_day: start_day + i32::from(period),
+            next_day: start_day + i32::from(budget.reset_days),
             in_flight: cycle.map_or(0, |cycle| cycle.pending.len()),
             reserved_output: cycle.map_or(0, |cycle| {
                 cycle
@@ -1309,6 +1333,75 @@ mod tests {
         assert_eq!(expired.counts.interrupted, 1);
         assert_eq!(expired.counts.missing_input, 1);
         assert_eq!(expired.counts.missing_output, 1);
+    }
+
+    #[test]
+    fn explicit_anchor_preserves_legacy_cycle_and_reservation_across_edits() {
+        let root = crate::snippets::tests::Profile::new();
+        let legacy = account(&root, 9);
+        let day = |date: jiff::civil::Date| (date - jiff::civil::date(1970, 1, 1)).get_days();
+        let now = Clock {
+            seconds: 1,
+            day: day(jiff::civil::date(2028, 3, 1)),
+        };
+        let first = legacy.reserve_at(10, now).unwrap();
+        let configured = Account::new(
+            root.0.clone(),
+            9,
+            Budget {
+                reset_days: 3,
+                reset_anchor: Some(jiff::civil::date(2028, 2, 28)),
+                ..test_budget()
+            },
+        )
+        .unwrap();
+        let snapshot = configured.snapshot_at(now).unwrap();
+        assert_eq!(snapshot.start_day, day(jiff::civil::date(2028, 2, 28)));
+        assert_eq!(snapshot.next_day, day(jiff::civil::date(2028, 3, 2)));
+        let next = configured.reserve_at(20, now).unwrap();
+        let usage = Usage {
+            input_tokens: Some(5),
+            output_tokens: Some(7),
+            ..Usage::default()
+        };
+        configured
+            .settle_at(&first, Outcome::Complete, Some(&usage), now)
+            .unwrap();
+        assert_eq!(legacy.snapshot_at(now).unwrap().reported_tokens(), 12);
+        assert_eq!(configured.snapshot_at(now).unwrap().reserved_output, 20);
+        assert_eq!(configured.snapshot_at(now).unwrap().reported_tokens(), 0);
+
+        let future = Account::new(
+            root.0.clone(),
+            9,
+            Budget {
+                reset_days: 3,
+                reset_anchor: Some(jiff::civil::date(2028, 3, 5)),
+                ..test_budget()
+            },
+        )
+        .unwrap();
+        let snapshot = future.snapshot_at(now).unwrap();
+        assert_eq!(snapshot.start_day, day(jiff::civil::date(2028, 3, 5)));
+        assert_eq!(snapshot.next_day, day(jiff::civil::date(2028, 3, 8)));
+        future
+            .settle_at(&next, Outcome::Complete, Some(&usage), now)
+            .unwrap();
+        assert_eq!(configured.snapshot_at(now).unwrap().reported_tokens(), 12);
+        assert_eq!(future.snapshot_at(now).unwrap().reported_tokens(), 0);
+
+        // Clearing the override restores the original first-use period.
+        let reopened = account(&root, 9);
+        assert_eq!(reopened.snapshot_at(now).unwrap().start_day, now.day);
+        assert_eq!(reopened.snapshot_at(now).unwrap().reported_tokens(), 12);
+        assert_eq!(reopened.snapshot_at(now).unwrap().in_flight, 0);
+        assert!(
+            !serde_json::to_value(Budget::default())
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("reset_anchor")
+        );
     }
 
     #[test]

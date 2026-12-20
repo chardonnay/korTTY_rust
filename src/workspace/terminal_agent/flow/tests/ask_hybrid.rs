@@ -108,9 +108,29 @@ fn ask_selected_file_uses_the_live_local_directory_and_rechecks_the_reviewed_byt
         None,
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !session.local_shell_running() {
+        assert!(Instant::now() < deadline, "the fixture shell did not start");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A verified directory alone can precede completion of interactive shell startup.
+    // Wait for a command result before testing attachment resolution at the live prompt.
+    session
+        .send(b"printf '\\n%s%s\\n' 'kortty-fixture-' 'shell-ready'\r".to_vec())
+        .unwrap();
     loop {
-        if session.local_shell_running()
+        let frame = session.frame();
+        let ready = (0..frame.screen.rows).any(|row| {
+            frame.screen.row(row).is_some_and(|cells| {
+                cells
+                    .iter()
+                    .map(|cell| cell.text.as_str())
+                    .collect::<String>()
+                    .contains("kortty-fixture-shell-ready")
+            })
+        });
+        if ready
+            && session.local_shell_running()
             && session.local_shell_directory().is_ok_and(|reply| {
                 reply
                     .recv_blocking()
@@ -227,23 +247,26 @@ fn ask_selected_file_uses_the_live_local_directory_and_rechecks_the_reviewed_byt
         .recv_blocking();
 }
 
-#[test]
-fn ask_follow_up_keeps_the_original_tab_and_sends_only_reviewed_context() {
-    use crate::workspace::{terminal_ai, tool_tabs};
+fn complete_chat(workspace: &mut Workspace, first: Task<Desktop>) {
     use iced::futures::{StreamExt as _, executor::block_on};
 
-    let complete_chat = |workspace: &mut Workspace, first| {
-        let mut tasks = vec![first];
-        while let Some(task) = tasks.pop() {
-            if let Some(mut stream) = iced_runtime::task::into_stream(task) {
-                while let Some(action) = block_on(stream.next()) {
-                    if let iced_runtime::Action::Output(Desktop::TerminalAi(id, message)) = action {
-                        tasks.push(workspace.update_terminal_ai(id, message));
-                    }
+    let mut tasks = vec![first];
+    while let Some(task) = tasks.pop() {
+        if let Some(mut stream) = iced_runtime::task::into_stream(task) {
+            while let Some(action) = block_on(stream.next()) {
+                if let iced_runtime::Action::Output(message) = action
+                    && matches!(message, Desktop::TerminalAi(..) | Desktop::SavedChats(..))
+                {
+                    tasks.push(workspace.update(message));
                 }
             }
         }
-    };
+    }
+}
+
+#[test]
+fn ask_follow_up_keeps_the_original_tab_and_sends_only_reviewed_context() {
+    use crate::workspace::{terminal_ai, tool_tabs};
     let (model, _) = listener();
     let mut fixture =
         Fixture::with_endpoint(false, false, &model.local_addr().unwrap().to_string());
@@ -342,6 +365,111 @@ fn ask_follow_up_keeps_the_original_tab_and_sends_only_reviewed_context() {
             .workspace
             .update_terminal_ai(id, terminal_ai::Message::Send),
     );
+    no_request(&model);
+}
+
+#[test]
+fn ask_without_terminal_context_can_be_saved_reopened_and_continued() {
+    use crate::workspace::{saved_chats, terminal_ai, tool_tabs};
+
+    let (model, _) = listener();
+    let mut fixture =
+        Fixture::with_endpoint(false, false, &model.local_addr().unwrap().to_string());
+    let root = fixture.profile.0.canonicalize().unwrap();
+    let id = fixture.open(Mode::Ask);
+    let question = "Explain the fixture";
+    let answer = "The fixture is ready.";
+    no_task(fixture.send(id, Message::Goal(question.into())));
+    dispatch(&mut fixture, id, Message::Start);
+    let epoch = fixture.run(id).epoch;
+    no_request(&model);
+    let task = fixture.send(id, Message::ReviewModel(Ask::Send(epoch)));
+    let mut socket = accept(&model);
+    let wire = request(&mut socket);
+    let prompt: Value =
+        serde_json::from_str(wire["messages"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(prompt["goal"], question);
+    assert_eq!(prompt["context"], "");
+    reply(
+        &mut socket,
+        &json!({"status":"done","summary":"Complete","userMessage":answer}).to_string(),
+    );
+    drop(socket);
+    finish_agent_task(&mut fixture, task);
+    assert!(fixture.run(id).phase == Phase::Finished);
+    let epoch = fixture.run(id).epoch;
+    drop(fixture.send(id, Message::ContinueInChat(epoch)));
+    assert_eq!(
+        fixture
+            .workspace
+            .active_hosted_tab(fixture.owner)
+            .unwrap()
+            .kind,
+        tool_tabs::Kind::AiChat
+    );
+    let directory = root.join(saved_chats::backup::CHAT_DIRECTORY);
+    assert!(!directory.exists());
+    let _ = fixture
+        .workspace
+        .update_terminal_ai(id, terminal_ai::Message::Save);
+    let task = fixture
+        .workspace
+        .update_terminal_ai(id, terminal_ai::Message::ConfirmSave);
+    complete_chat(&mut fixture.workspace, task);
+    let records = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 1);
+    let saved_id = records[0].file_stem().unwrap().to_str().unwrap();
+    let saved = saved_chats::store::load_by_id(&root, saved_id).unwrap();
+    assert_eq!(saved.summary.title, question);
+    assert_eq!(saved.turns.len(), 1);
+    assert_eq!(saved.turns[0].question(), question);
+    assert_eq!(saved.turns[0].answer(), answer);
+    assert_eq!(saved.turns[0].context(), None);
+    assert!(saved.attachment.is_none());
+    no_request(&model);
+
+    let mut restarted = Workspace::default();
+    restarted.window_settings.open_tool_windows_as_tabs = true;
+    restarted.set_test_ai_configuration(Configuration::load_fixture_from(&root).unwrap());
+    let (owner, _) = restarted.open_window(false);
+    let task = restarted.install_saved_chats(owner, root.clone());
+    complete_chat(&mut restarted, task);
+    let browser = restarted
+        .hosted_tool_in(owner, tool_tabs::Kind::SavedChats)
+        .unwrap();
+    let _ = restarted.update_saved_chats(browser, saved_chats::Message::Select(saved_id.into()));
+    let task = restarted.update_saved_chats(browser, saved_chats::Message::OpenSelected);
+    complete_chat(&mut restarted, task);
+    let chat = restarted
+        .hosted_tool_in(owner, tool_tabs::Kind::AiChat)
+        .unwrap();
+    assert_eq!(restarted.terminal_chat_title(chat), question);
+    let follow_up = "What comes next?";
+    let question_edit = iced::widget::text_editor::Action::Edit(
+        iced::widget::text_editor::Edit::Paste(Arc::new(follow_up.into())),
+    );
+    let _ = restarted.update_terminal_ai(chat, terminal_ai::Message::Question(question_edit));
+    let task = restarted.update_terminal_ai(chat, terminal_ai::Message::Review);
+    complete_chat(&mut restarted, task);
+    no_request(&model);
+    let task = restarted.update_terminal_ai(chat, terminal_ai::Message::Send);
+    let mut socket = accept(&model);
+    let wire = request(&mut socket);
+    assert_eq!(wire["messages"][1]["content"], question);
+    assert_eq!(wire["messages"][2]["content"], answer);
+    assert_eq!(wire["messages"][3]["content"], follow_up);
+    reply(&mut socket, "Continue with the fixture.");
+    drop(socket);
+    complete_chat(&mut restarted, task);
+    let latest = saved_chats::store::load_by_id(&root, saved_id).unwrap();
+    assert_eq!(latest.turns.len(), 2);
+    assert_eq!(latest.turns[0].context(), None);
+    assert_eq!(latest.turns[1].question(), follow_up);
+    assert_eq!(latest.turns[1].answer(), "Continue with the fixture.");
     no_request(&model);
 }
 

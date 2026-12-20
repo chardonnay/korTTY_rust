@@ -23,6 +23,7 @@ use super::{
 mod about;
 pub(super) mod connection_export;
 pub(super) mod connection_import;
+mod highlighting_menu;
 mod icons;
 mod jobs_menu;
 mod manual;
@@ -381,6 +382,7 @@ pub enum Branch {
     RecentlyClosed,
     OpenRecent,
     TerminalEffects,
+    Highlighting,
     LiveJournal,
     MultiExec,
     CodingAgents,
@@ -389,7 +391,7 @@ pub enum Branch {
 
 impl Branch {
     #[cfg(target_os = "macos")]
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::AgentPanel,
         Self::Security,
         Self::FileBrowser,
@@ -398,6 +400,7 @@ impl Branch {
         Self::RecentlyClosed,
         Self::OpenRecent,
         Self::TerminalEffects,
+        Self::Highlighting,
         Self::LiveJournal,
         Self::MultiExec,
         Self::CodingAgents,
@@ -412,6 +415,7 @@ impl Branch {
             Self::RecentlyClosed => "Recently Closed",
             Self::OpenRecent => "Open Recent",
             Self::TerminalEffects => "Terminal Effect",
+            Self::Highlighting => "Highlighting",
             Self::LiveJournal => "Live Journal",
             Self::MultiExec => "Multi-exec",
             Self::CodingAgents => "Coding Agents",
@@ -428,6 +432,7 @@ impl Branch {
             Self::RecentlyClosed => "File › Recently Closed",
             Self::OpenRecent => "File › Open Recent",
             Self::TerminalEffects => "View › Terminal Effect",
+            Self::Highlighting => "View › Highlighting",
             Self::LiveJournal => "View › Live Journal",
             Self::MultiExec => "View › Multi-exec",
             Self::CodingAgents => "View › Coding Agents",
@@ -443,6 +448,7 @@ impl Branch {
             | Self::Panes
             | Self::RemoteSidebar
             | Self::TerminalEffects
+            | Self::Highlighting
             | Self::LiveJournal
             | Self::MultiExec
             | Self::CodingAgents
@@ -495,6 +501,7 @@ impl Branch {
                 Item(ToggleCodingAgents),
                 Item(NextBlockedCodingAgent),
             ],
+            Self::Highlighting => &[Item(HighlightToggle), Separator, Item(HighlightRules)],
             Self::TerminalEffects => &[
                 Item(EffectNone),
                 Separator,
@@ -544,6 +551,7 @@ enum Choice {
     Branch(Branch),
     RecentlyClosed(u64),
     ClearRecentHistory,
+    HighlightSet(u64),
     OpenRecent(u64),
     CancelJob(u64),
 }
@@ -722,9 +730,8 @@ impl Category {
                 Item(AudibleBell),
                 Item(TabTitles),
                 Item(PromptJumps),
+                Submenu(Branch::Highlighting),
                 Submenu(Branch::TerminalEffects),
-                Item(HighlightToggle),
-                Item(HighlightRules),
                 Separator,
                 Item(Fullscreen),
                 Item(TerminalOnlyFullscreen),
@@ -1115,6 +1122,9 @@ pub enum Message {
     RestoreStatus(window::Id, Action),
     ReopenRecent(window::Id, u64),
     ClearRecentHistory(window::Id),
+    ChooseHighlightSet(window::Id, u64),
+    #[cfg(target_os = "macos")]
+    ChooseNativeHighlightSet(u64),
     OpenRecent(window::Id, u64),
     CancelJob(window::Id, u64),
     #[cfg(target_os = "macos")]
@@ -1272,6 +1282,9 @@ impl Workspace {
             Message::RestoreStatus(id, action) => return self.restore_status_chrome(id, action),
             Message::ReopenRecent(id, entry) => return self.invoke_recent_history(id, Some(entry)),
             Message::ClearRecentHistory(id) => return self.invoke_recent_history(id, None),
+            Message::ChooseHighlightSet(id, token) => return self.invoke_highlight_menu(id, token),
+            #[cfg(target_os = "macos")]
+            Message::ChooseNativeHighlightSet(token) => return self.native_highlight_menu(token),
             Message::OpenRecent(id, entry) => return self.invoke_open_recent(id, entry),
             Message::CancelJob(owner, id) => return self.cancel_job_from_menu(owner, id),
             #[cfg(target_os = "macos")]
@@ -1400,6 +1413,7 @@ impl Workspace {
                     return self.invoke_recent_history(id, Some(entry));
                 }
                 Some(Choice::ClearRecentHistory) => return self.invoke_recent_history(id, None),
+                Some(Choice::HighlightSet(token)) => return self.invoke_highlight_menu(id, token),
                 Some(Choice::OpenRecent(entry)) => return self.invoke_open_recent(id, entry),
                 Some(Choice::CancelJob(run)) => return self.cancel_job_from_menu(id, run),
                 None => {}
@@ -1461,6 +1475,9 @@ impl Workspace {
     fn menu_choices(&self, menu: OpenMenu) -> Vec<Choice> {
         if menu.category == Category::Jobs {
             return self.job_menu_choices(menu);
+        }
+        if menu.branch == Some(Branch::Highlighting) {
+            return self.highlighting_menu_choices(menu.window);
         }
         if menu.branch == Some(Branch::OpenRecent) {
             return self.open_recent_choices(menu.window);
@@ -1758,7 +1775,7 @@ impl Workspace {
             HighlightRules => {
                 self.windows.contains_key(&id) && self.clipboard.policy.problem.is_none()
             }
-            HighlightToggle => self.windows.get(&id).and_then(Window::tab).is_some(),
+            HighlightToggle => self.highlight_menu_enabled(id),
             action if action.effect_choice().is_some() => {
                 self.effect_menu_target(id).is_some()
                     && self.terminal_effects_enabled()
@@ -2049,10 +2066,7 @@ impl Workspace {
             ToggleConnectionToolbar => self.chrome.toolbar.layout(id).visible(Group::Connections),
             ShowMenuBar => !self.menu_bar_hidden(id),
             AudibleBell => self.bell.enabled,
-            HighlightToggle => window
-                .tab()
-                .and_then(|tab| tab.focused_session())
-                .is_some_and(|session| self.highlight.enabled_for(session)),
+            HighlightToggle => self.highlight_menu_checked(id),
             TabTitles => self.window_settings.tab_title_from_shell_enabled,
             PromptJumps => self.window_settings.prompt_navigation_enabled,
             Broadcast => window.tab().is_some_and(|tab| tab.broadcast),
@@ -2221,6 +2235,8 @@ impl Workspace {
             self.open_recent_menu_rows(menu, colors)
         } else if level == Some(Branch::RecentlyClosed) {
             self.recent_history_menu_rows(menu, colors)
+        } else if level == Some(Branch::Highlighting) {
+            self.highlighting_menu_rows(menu, colors)
         } else {
             level
                 .map_or_else(|| category.entries(), Branch::entries)
@@ -2542,6 +2558,7 @@ impl Workspace {
         );
         self.sync_native_open_recent(!modal_blocks && self.native_open_recent_available(active));
         self.sync_native_jobs_menu();
+        self.sync_native_highlighting_menu();
         kortty_macos::sync_application_menu_items(|key| {
             let action = Action::from_native(key)?;
             if action == PreventSystemSleep {
@@ -2974,6 +2991,9 @@ pub(super) fn install_native_menus() {
                     }),
                     Submenu(Branch::OpenRecent) => Some(ApplicationMenuEntry::OpenRecent {
                         title: Branch::OpenRecent.title(),
+                    }),
+                    Submenu(Branch::Highlighting) => Some(ApplicationMenuEntry::Highlighting {
+                        title: Branch::Highlighting.title(),
                     }),
                     Submenu(Branch::RemoteSidebar) => {
                         Some(ApplicationMenuEntry::ConditionalSubmenu {

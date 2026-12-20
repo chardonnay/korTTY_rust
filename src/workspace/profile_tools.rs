@@ -32,6 +32,8 @@ mod runtime_tests;
 pub(super) mod teamwork_restore;
 mod terminal_preferences;
 mod tunnel_editor;
+#[cfg(test)]
+mod vault_editor_tests;
 pub(super) mod vault_modal;
 pub(super) use terminal_preferences::{RuntimePreferences, SavedTerminalPreferences};
 
@@ -281,7 +283,9 @@ impl Workspace {
             id,
             DialogKind::ConnectionEditor,
             window::Settings {
-                size: Size::new(860.0, 690.0),
+                // Preferred content bounds from the tagged Java editor. Native placement
+                // fits a smaller work area and retains the user's remembered dimensions.
+                size: Size::new(1044.0, 1081.0),
                 min_size: Some(Size::new(640.0, 430.0)),
                 exit_on_close_request: false,
                 ..window::Settings::default()
@@ -374,12 +378,13 @@ impl Workspace {
     ) -> Task<Message> {
         if let Some(id) = self.vault_id {
             if self.environment_for_vault(id).is_none()
-                && self.placed_dialog_owner(id).is_none()
+                && self.placed_dialog_modal_owner(id).is_none()
+                && self.vault_editor_id.is_none()
                 && let Some(vault) = &mut self.vault
             {
                 vault.set_scope(scope);
             }
-            return window::gain_focus(self.environment_for_vault(id).unwrap_or(id));
+            return window::gain_focus(self.vault_focus_target(id));
         }
         if self.vault.is_none() {
             match profile::vault_path()
@@ -418,16 +423,22 @@ impl Workspace {
         let webhook_targets = scope == vault_window::Scope::WebhookTargets;
         let settings = window::Settings {
             size: if webhook_targets {
-                Size::new(760.0, 508.0)
+                Size::new(760.0, 476.0)
             } else {
-                Size::new(930.0, 585.0)
+                Size::new(750.0, 636.0)
             },
-            min_size: Some(Size::new(690.0, 410.0)),
+            min_size: Some(if webhook_targets {
+                Size::new(690.0, 410.0)
+            } else {
+                Size::new(500.0, 340.0)
+            }),
             exit_on_close_request: false,
             ..window::Settings::default()
         };
         let (id, opened) = if webhook_targets {
             self.open_owned_placed_dialog(source, DialogKind::CredentialVault, settings, None)
+        } else if self.windows.contains_key(&source) || self.has_live_dialog_placement(source) {
+            self.open_modeless_placed_dialog(source, DialogKind::CredentialVault, settings)
         } else {
             let (id, opened) = self.open_placed_dialog(DialogKind::CredentialVault, settings);
             (id, opened.map(|_| Message::Noop))
@@ -466,7 +477,7 @@ impl Workspace {
             return Task::none();
         }
         if let Some(id) = self.vault_id {
-            return window::gain_focus(id);
+            return window::gain_focus(self.vault_focus_target(id));
         }
         let Some(vault) = self.vault.as_mut() else {
             return Task::none();
@@ -514,6 +525,7 @@ impl Workspace {
             || self.connection_memory.contains_key(&id)
             || self.teamwork_restore.contains_key(&id)
             || self.vault_id == Some(id)
+            || self.vault_editor_id == Some(id)
     }
 
     pub(super) fn connection_manager_modal(
@@ -680,14 +692,25 @@ impl Workspace {
                 self.connection_manager_modal(id).map(|(_, focus)| focus),
             ));
         }
-        if self.vault_id == Some(id) {
+        if self.vault_editor_id == Some(id) {
             return self.vault.as_ref().map(|vault| {
                 vault
-                    .view(
+                    .credential_editor_view(
                         self.environments.catalog(),
                         self.clipboard.policy.job_webhooks_allowed,
                     )
                     .map(move |message| Message::Vault(id, message))
+            });
+        }
+        if self.vault_id == Some(id) {
+            return self.vault.as_ref().map(|vault| {
+                let content = vault
+                    .view(
+                        self.environments.catalog(),
+                        self.clipboard.policy.job_webhooks_allowed,
+                    )
+                    .map(move |message| Message::Vault(id, message));
+                vault_modal::gate(content, self.vault_editor_modal(id).map(|(_, focus)| focus))
             });
         }
         None
@@ -1452,18 +1475,171 @@ impl Workspace {
         Task::batch([task, self.sync_connection_editor(id)])
     }
 
+    fn vault_focus_target(&self, parent: window::Id) -> window::Id {
+        self.environment_focus_for_vault(parent)
+            .or(self.vault_editor_id)
+            .unwrap_or(parent)
+    }
+
+    pub(super) fn vault_editor_title(&self, id: window::Id) -> Option<&'static str> {
+        (self.vault_editor_id == Some(id)).then(|| {
+            self.vault
+                .as_ref()
+                .and_then(VaultWindow::credential_editor_title)
+                .unwrap_or("Credential operation")
+        })
+    }
+
+    pub(super) fn vault_editor_modal(&self, owner: window::Id) -> Option<(window::Id, Message)> {
+        let child = self.vault_editor_id?;
+        (self.vault_id == Some(owner))
+            .then_some((child, Message::Vault(child, vault_window::Message::Focus)))
+    }
+
+    fn sync_vault_editor(&mut self, parent: window::Id) -> Task<Message> {
+        if self.vault_id != Some(parent) {
+            return Task::none();
+        }
+        let Some(vault) = self.vault.as_ref() else {
+            return Task::none();
+        };
+        if vault.busy() {
+            return Task::none();
+        }
+        match (self.vault_editor_id, vault.credential_editor_title()) {
+            (None, Some(_)) => {
+                let delete = vault.deleting_credential();
+                let input = vault.credential_name_input();
+                let (child, opened) = self.open_owned_placed_dialog(
+                    parent,
+                    if delete {
+                        DialogKind::CredentialDelete
+                    } else {
+                        DialogKind::CredentialEditor
+                    },
+                    window::Settings {
+                        size: if delete {
+                            Size::new(450.0, 180.0)
+                        } else {
+                            Size::new(634.0, 403.0)
+                        },
+                        min_size: Some(if delete {
+                            Size::new(360.0, 165.0)
+                        } else {
+                            Size::new(460.0, 280.0)
+                        }),
+                        exit_on_close_request: false,
+                        ..window::Settings::default()
+                    },
+                    None,
+                );
+                self.vault_editor_id = Some(child);
+                opened.chain(input.map_or_else(Task::none, iced::widget::operation::focus))
+            }
+            (Some(child), None) => {
+                self.vault_editor_id = None;
+                self.close_placed_dialog_and_focus(child, parent)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn close_vault_editor(&mut self, child: window::Id, discard: bool) -> Task<Message> {
+        let Some(parent) = self
+            .vault_id
+            .filter(|_| self.vault_editor_id == Some(child))
+        else {
+            return Task::none();
+        };
+        let Some(vault) = self.vault.as_mut() else {
+            return Task::none();
+        };
+        if vault.busy() || (!discard && !vault.request_close()) {
+            return Task::none();
+        }
+        vault.clear_form();
+        if self.quit_waiting_profile == Some(parent) {
+            return self.close_profile_tool(parent, true);
+        }
+        self.sync_vault_editor(parent)
+    }
+
+    pub(super) fn vault_editor_window_closed(&mut self, id: window::Id) -> Task<Message> {
+        if self.vault_editor_id == Some(id) {
+            self.vault_editor_id = None;
+            if let Some(vault) = self.vault.as_mut().filter(|vault| !vault.busy()) {
+                vault.clear_form();
+            }
+            if let Some(parent) = self.vault_id {
+                self.cancel_profile_quit(parent);
+            }
+        } else if self.vault_id == Some(id) {
+            // A native owner can close an associated modeless vault after its
+            // close guard has admitted the owner shutdown.
+            if let Some(vault) = &mut self.vault {
+                if vault.busy() {
+                    self.vault_closed_while_busy = true;
+                } else {
+                    vault.close_form();
+                    self.vault_id = None;
+                }
+            }
+            if let Some(child) = self.vault_editor_id.take() {
+                return self.close_placed_dialog(child);
+            }
+        }
+        Task::none()
+    }
+
     pub(super) fn update_vault(
         &mut self,
         id: window::Id,
         message: vault_window::Message,
     ) -> Task<Message> {
         use vault_window::Message as VaultMessage;
-        if self.vault_id != Some(id) {
+        let Some(parent) = self.vault_id else {
+            return Task::none();
+        };
+        let child = self.vault_editor_id == Some(id);
+        if self.vault_closed_while_busy
+            && !matches!(
+                message,
+                VaultMessage::Completed(_) | VaultMessage::WebhookTestFinished(..)
+            )
+        {
             return Task::none();
         }
+        if parent != id && !child {
+            return Task::none();
+        }
+        if child {
+            match message {
+                VaultMessage::Close => return self.close_vault_editor(id, false),
+                VaultMessage::DiscardAndClose => return self.close_vault_editor(id, true),
+                VaultMessage::Focus
+                | VaultMessage::Field(_)
+                | VaultMessage::SaveEntry
+                | VaultMessage::CancelEdit
+                | VaultMessage::ConfirmDelete
+                | VaultMessage::KeepEditing
+                | VaultMessage::TestWebhook(vault_window::WebhookTestSource::Draft(_)) => {}
+                _ => return Task::none(),
+            }
+        } else if let Some(editor) = self.vault_editor_id
+            && !matches!(
+                message,
+                VaultMessage::Focus
+                    | VaultMessage::Completed(_)
+                    | VaultMessage::PasswordCommandInspected(_)
+                    | VaultMessage::WebhookTestFinished(..)
+            )
+        {
+            return window::gain_focus(editor);
+        }
+        let id = parent;
         let message = match message {
             VaultMessage::Focus => {
-                let target = self.environment_for_vault(id).unwrap_or(id);
+                let target = self.vault_focus_target(id);
                 return self.placed_dialog_owner(id).map_or_else(
                     || window::gain_focus(target),
                     |owner| iced_runtime::window::gain_focus_from(target, owner),
@@ -1484,7 +1660,7 @@ impl Workspace {
             }
             message => message,
         };
-        if let Some(dialog) = self.environment_for_vault(id)
+        if let Some(dialog) = self.environment_focus_for_vault(id)
             && !matches!(
                 message,
                 VaultMessage::Close
@@ -1529,6 +1705,17 @@ impl Workspace {
         if credentials_changed {
             self.refresh_vault_authority();
         }
+        if completed
+            && self.vault_closed_while_busy
+            && self.vault.as_ref().is_some_and(|vault| !vault.busy())
+        {
+            if let Some(vault) = &mut self.vault {
+                vault.close_form();
+            }
+            self.vault_id = None;
+            self.vault_closed_while_busy = false;
+            return task;
+        }
         if completed && self.vault_unlock_prompt_owner(id).is_some() {
             if self
                 .vault
@@ -1539,7 +1726,7 @@ impl Workspace {
             }
             return Task::batch([task, self.focus_vault_unlock(id)]);
         }
-        task
+        Task::batch([task, self.sync_vault_editor(id)])
     }
 
     fn focus_vault_unlock(&self, id: window::Id) -> Task<Message> {
@@ -1623,7 +1810,11 @@ impl Workspace {
                     }),
             )
         } else {
-            window::gain_focus(id)
+            window::gain_focus(if self.vault_id == Some(id) {
+                self.vault_focus_target(id)
+            } else {
+                id
+            })
         }
     }
 
@@ -1666,6 +1857,9 @@ impl Workspace {
     }
 
     pub(super) fn close_profile_tool(&mut self, id: window::Id, discard: bool) -> Task<Message> {
+        if self.vault_editor_id == Some(id) {
+            return self.close_vault_editor(id, discard);
+        }
         if self.tunnel_editor_manager(id).is_some() {
             return self.update_tunnel_editor(id, connection_window::tunnels::Event::Cancel);
         }
@@ -1688,6 +1882,9 @@ impl Workspace {
         if self.vault_id != Some(id) {
             return Task::none();
         }
+        if !discard && let Some(child) = self.vault_editor_id {
+            return window::gain_focus(child);
+        }
         let unlock = self.vault_unlock_prompt_owner(id);
         let focus = unlock
             .filter(|owner| self.windows.contains_key(owner))
@@ -1699,13 +1896,17 @@ impl Workspace {
             vault.close_form();
         }
         self.vault_id = None;
+        let editor = self
+            .vault_editor_id
+            .take()
+            .map_or_else(Task::none, |child| self.close_placed_dialog(child));
         let environment = self.close_environment_owner(id);
         let close = if unlock.is_some() {
             window::close(id)
         } else {
             self.close_placed_dialog_with_focus(id, self.placed_dialog_owner(id))
         };
-        let close = Task::batch([close, environment]).chain(focus);
+        let close = Task::batch([close, environment, editor]).chain(focus);
         if self.quit_waiting_profile == Some(id) || self.should_exit_after_window_close() {
             self.quit_waiting_profile = None;
             Task::batch([close, self.quit()])

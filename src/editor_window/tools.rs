@@ -749,6 +749,7 @@ fn inspect_paths(tool: Tool, search: &[PathBuf], cancel: &AtomicBool) -> Result<
         Tool::External(tool) => tool,
     };
     let filename = format!("{}{}", tool.name, std::env::consts::EXE_SUFFIX);
+    let mut found = false;
     for directory in search {
         if cancel.load(Ordering::Acquire) {
             return Err("The editor tool review was cancelled.".into());
@@ -757,6 +758,7 @@ fn inspect_paths(tool: Tool, search: &[PathBuf], cancel: &AtomicBool) -> Result<
         if let Ok(plan) = inspect_executable(tool, &candidate, cancel) {
             return Ok(plan);
         }
+        found |= candidate.symlink_metadata().is_ok();
     }
     if let Some(interpreter) = tool.launcher {
         if let Some(plan) = scripts::inspect(tool, interpreter, search, cancel) {
@@ -765,6 +767,12 @@ fn inspect_paths(tool: Tool, search: &[PathBuf], cancel: &AtomicBool) -> Result<
         return Err(format!(
             "Install {} and {} in trusted PATH directories, then try again.",
             interpreter.name(),
+            tool.name
+        ));
+    }
+    if found {
+        return Err(format!(
+            "The native {} executable was found but could not be reviewed. Use an owner-controlled executable and parent directories.",
             tool.name
         ));
     }
@@ -955,6 +963,31 @@ mod tests {
         assert_eq!(
             external(Language::Lua.tool(Action::CheckSyntax).unwrap()).arguments,
             ["-p", "-"]
+        );
+    }
+
+    #[test]
+    fn editor_tool_discovery_distinguishes_unavailable_and_unreviewable_candidates() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = Language::Lua.tool(Action::Format).unwrap();
+        let search = [root.path().to_path_buf()];
+        let stop = AtomicBool::new(false);
+        let error = |result: Result<Plan, String>| match result {
+            Err(error) => error,
+            Ok(_) => panic!("unexpected reviewed tool"),
+        };
+        assert!(
+            error(inspect_paths(tool, &search, &stop)).starts_with("Install the native stylua")
+        );
+        std::fs::write(
+            root.path()
+                .join(format!("stylua{}", std::env::consts::EXE_SUFFIX)),
+            b"invalid fixture",
+        )
+        .unwrap();
+        assert!(
+            error(inspect_paths(tool, &search, &stop))
+                .contains("was found but could not be reviewed")
         );
     }
 

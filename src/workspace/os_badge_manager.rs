@@ -549,7 +549,7 @@ impl Workspace {
             owner,
             Kind::OsBadgeManager,
             window::Settings {
-                size: Size::new(540.0, 470.0),
+                size: Size::new(574.0, 458.0),
                 min_size: Some(Size::new(360.0, 300.0)),
                 position: window::Position::Centered,
                 exit_on_close_request: false,
@@ -728,6 +728,37 @@ mod tests {
         assert!(workspace.os_badge_manager_for_owner(owner).is_none());
         assert!(workspace.connection_managers.contains_key(&owner));
         assert!(workspace.windows.contains_key(&main));
+    }
+
+    #[test]
+    fn empty_symbol_catalog_fills_the_normal_and_compact_list() {
+        use iced::advanced::{Layout, layout, widget::Tree};
+        use iced::{Font, Renderer};
+
+        let catalog = Arc::new(Catalog::empty(Path::new("unused-in-memory-catalog")));
+        let mut dialog = Dialog::new(window::Id::unique(), window::Id::unique(), catalog);
+        dialog.catalog_state = CatalogState::Ready;
+        let renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        for size in [Size::new(574.0, 458.0), Size::new(360.0, 300.0)] {
+            let mut view = dialog.view();
+            let mut tree = Tree::new(view.as_widget());
+            let node = view.as_widget_mut().layout(
+                &mut tree,
+                &renderer,
+                &layout::Limits::new(Size::ZERO, size),
+            );
+            let column = Layout::new(&node).children().next().unwrap();
+            let body = column.children().nth(2).unwrap();
+            let list = body.children().next().unwrap().children().next().unwrap();
+            let footer = column.children().last().unwrap();
+            assert!(
+                list.bounds().width >= size.width - 30.0,
+                "{:?}",
+                list.bounds()
+            );
+            assert!(list.bounds().height >= 64.0, "{:?}", list.bounds());
+            assert!(footer.bounds().y + footer.bounds().height <= size.height);
+        }
     }
 
     #[test]

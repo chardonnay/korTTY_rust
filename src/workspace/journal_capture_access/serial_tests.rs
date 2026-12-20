@@ -54,7 +54,9 @@ fn serial_journal_keeps_masked_output_across_a_same_device_reconnect() {
         let shell = &workspace.sessions[&source].session;
         wait(|| shell.journal_available() && shell.frame().status == SessionStatus::Running);
         let start = Task::batch([connect, workspace.update(Desktop::SessionUpdate(source))]);
-        let started = journal_event(start, |event| matches!(event, Message::Started(..)));
+        let started = journal_event(start, "start serial capture", |event| {
+            matches!(event, Message::Started(..))
+        });
         let attach = workspace.update_journal_capture(started);
         deliver_journal_attachment(&mut workspace, attach);
         assert!(!workspace.journal_captures[&tab].capture_input);
@@ -139,10 +141,17 @@ fn serial_journal_keeps_masked_output_across_a_same_device_reconnect() {
 }
 
 fn disconnect(workspace: &mut Workspace, id: SessionId) {
-    let released = workspace.sessions[&id].session.disconnect_serial().unwrap();
-    wait(|| released.is_closed());
+    let session = &workspace.sessions[&id].session;
+    let released = session.disconnect_serial().unwrap();
+    wait(|| {
+        released.is_closed()
+            && !session.journal_available()
+            && session.frame().status != SessionStatus::Running
+    });
     let retire = workspace.update(Desktop::SessionUpdate(id));
-    let retired = journal_event(retire, |event| matches!(event, Message::SourceRetired(..)));
+    let retired = journal_event(retire, "retire serial capture source", |event| {
+        matches!(event, Message::SourceRetired(..))
+    });
     let _ = workspace.update_journal_capture(retired);
 }
 
@@ -168,11 +177,15 @@ fn connect_from_pane(
     }
 }
 
-fn journal_event(source: Task<Desktop>, expected: impl Fn(&Message) -> bool) -> Message {
+fn journal_event(
+    source: Task<Desktop>,
+    phase: &str,
+    expected: impl Fn(&Message) -> bool,
+) -> Message {
     let mut events = task::into_stream(source).unwrap();
     loop {
         if let Action::Output(Desktop::JournalCapture(event)) =
-            block_on(events.next()).expect("serial journal lifecycle event")
+            block_on(events.next()).unwrap_or_else(|| panic!("Missing journal event to {phase}"))
             && expected(&event)
         {
             return event;

@@ -346,6 +346,8 @@ pub(crate) struct Entry {
     pub(crate) badge: Option<String>,
     pub(crate) default_auth_eligible: bool,
     pub(crate) last_used_at: Option<u64>,
+    pub(crate) use_count: u64,
+    pub(crate) usage_history: super::UsageHistory,
 }
 
 impl Entry {
@@ -368,6 +370,8 @@ impl Entry {
             badge: entry.badge,
             default_auth_eligible: entry.default_auth_eligible,
             last_used_at: entry.last_used_at,
+            use_count: entry.use_count,
+            usage_history: entry.usage_history,
         }
     }
 }

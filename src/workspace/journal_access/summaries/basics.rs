@@ -1,6 +1,6 @@
 use super::{
-    AutomaticApproval, AutomationChoice, AutomationProfile, Choice, EvidenceDraft, ProfileChoice,
-    Review, Workspace,
+    AutomaticApproval, AutomationChoice, AutomationProfile, Choice, EvidenceDraft, EvidenceLimits,
+    ProfileChoice, Review, Workspace,
 };
 use crate::session_journal::{MAX_SUMMARY_MINUTES, summary_queue::Preferences};
 use iced::window;
@@ -10,6 +10,9 @@ use std::io;
 #[derive(Clone, Debug, Default)]
 pub(in crate::workspace) struct BasicsDraft {
     pub interval: Option<String>,
+    pub max_lines: Option<String>,
+    pub full_output: Option<bool>,
+    pub automatic_title: Option<bool>,
     pub recording: Option<Choice>,
     pub automation: Option<AutomationChoice>,
 }
@@ -59,6 +62,42 @@ fn automation_matches(choice: &AutomationChoice, settings: &Preferences) -> bool
     }
 }
 
+pub(in crate::workspace) fn max_lines(value: &str) -> Option<u32> {
+    value
+        .trim()
+        .parse()
+        .ok()
+        .filter(|lines| *lines <= 1_000_000)
+}
+
+impl BasicsDraft {
+    fn evidence_limits(
+        &self,
+        saved: Option<EvidenceLimits>,
+    ) -> Result<Option<EvidenceLimits>, &'static str> {
+        let Some(value) = &self.max_lines else {
+            return Ok(saved);
+        };
+        let mut limits = saved.unwrap_or_default();
+        limits.max_lines_per_direction =
+            max_lines(value).ok_or("Enter a line limit from 0 to 1,000,000.")?;
+        Ok(if saved.is_none() && limits == EvidenceLimits::default() {
+            None
+        } else {
+            Some(limits)
+        })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.interval.is_none()
+            && self.recording.is_none()
+            && self.automation.is_none()
+            && self.max_lines.is_none()
+            && self.full_output.is_none()
+            && self.automatic_title.is_none()
+    }
+}
+
 pub(in crate::workspace) fn interval(value: &str) -> Option<u16> {
     value
         .trim()
@@ -72,6 +111,10 @@ impl Workspace {
         crate::session_journal::topic_ai_settings::allowed(&self.clipboard.policy)
             && self.ai_features_enabled()
             && !self.exiting
+    }
+
+    pub(in crate::workspace) fn journal_summary_basic_preferences(&self) -> &Preferences {
+        self.journal_summaries.queue.preferences()
     }
 
     pub(in crate::workspace) fn journal_summary_catalog(&self, editable: bool) -> Catalog {
@@ -133,9 +176,7 @@ impl Workspace {
         &self,
         draft: &BasicsDraft,
     ) -> Result<BasicsSave, &'static str> {
-        if (draft.interval.is_none() && draft.recording.is_none() && draft.automation.is_none())
-            || !self.journal_summary_basics_allowed()
-        {
+        if draft.is_empty() || !self.journal_summary_basics_allowed() {
             return Ok(BasicsSave::None);
         }
         let saved = self.journal_summaries.queue.preferences();
@@ -144,6 +185,19 @@ impl Workspace {
             next.interval_minutes =
                 interval(value).ok_or("Enter a valid default summary interval.")?;
         }
+        next.evidence_limits = draft.evidence_limits(saved.evidence_limits)?;
+        if let Some(full_output) = draft.full_output {
+            next.full_output = full_output;
+        }
+        if let Some(automatic_title) = draft.automatic_title
+            && self.journal_rename_allowed()
+        {
+            next.automatic_title = automatic_title;
+        }
+        let evidence_changed =
+            next.evidence_limits != saved.evidence_limits || next.full_output != saved.full_output;
+        let has_reviewed_profile =
+            saved.reviewed_grant().is_some() || saved.automation_grant().is_some();
         let recording = draft
             .recording
             .as_ref()
@@ -161,7 +215,8 @@ impl Workspace {
                 return Err("The automation journal profile changed. Select it again.");
             }
         }
-        if recording.is_some_and(|choice| choice.reviewed().is_some())
+        if (evidence_changed && has_reviewed_profile)
+            || recording.is_some_and(|choice| choice.reviewed().is_some())
             || automation.is_some_and(|choice| match choice {
                 AutomationChoice::Profile(choice) => choice.reviewed().is_some(),
                 AutomationChoice::Inherit => {
@@ -216,6 +271,9 @@ impl Workspace {
             recording = suggested.clone();
         }
         let mut interval = settings.interval_minutes.to_string();
+        let mut full_output = settings.full_output;
+        let mut automatic_title = settings.automatic_title;
+        let mut evidence_limits = settings.evidence_limits;
         let mut recording_title_request = settings
             .reviewed_grant()
             .is_some_and(|grant| grant.title_since.is_some());
@@ -227,6 +285,13 @@ impl Workspace {
         if let Some(draft) = draft {
             if let Some(value) = &draft.interval {
                 interval.clone_from(value);
+            }
+            if let Ok(limits) = draft.evidence_limits(evidence_limits) {
+                evidence_limits = limits;
+            }
+            full_output = draft.full_output.unwrap_or(full_output);
+            if self.journal_rename_allowed() {
+                automatic_title = draft.automatic_title.unwrap_or(automatic_title);
             }
             if let Some(choice) = &draft.recording {
                 recording_title_request &= recording == *choice;
@@ -245,11 +310,11 @@ impl Workspace {
                 enabled: settings.enabled,
                 interval,
                 imported_preferences: None,
-                automatic_title: settings.automatic_title,
+                automatic_title,
                 recording_title_request,
                 automation_title_request,
-                full_output: settings.full_output,
-                evidence_limits: EvidenceDraft::new(settings.evidence_limits),
+                full_output,
+                evidence_limits: EvidenceDraft::new(evidence_limits),
                 choices: recording_choices,
                 selected: recording,
                 automation_choices,

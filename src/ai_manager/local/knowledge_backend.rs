@@ -120,12 +120,14 @@ impl Editor {
             pick_list(Backend::ALL, Some(backend), move |backend| {
                 message(Edit::Backend(backend))
             })
+            .text_size(13)
+            .style(dialog_design::form_select)
             .keyboard_navigation(
                 reveal.control_id(Setting::Knowledge(KnowledgeSetting::VectorStorage)),
             )
             .dismiss_on_escape()
         } else {
-            text(backend.to_string()).into()
+            text(backend.to_string()).size(13).into()
         };
         let settings: Element<'_, Message> = if let Some(settings) = &store.qdrant {
             let vault_key = settings.vault_key.as_deref().unwrap_or_default();
@@ -150,12 +152,16 @@ impl Editor {
                 pick_list(choices, selected, move |choice: CredentialChoice| {
                     message(Edit::VaultKey((!choice.id.is_empty()).then_some(choice.id)))
                 })
+                .text_size(13)
+                .style(dialog_design::form_select)
                 .keyboard_navigation(
                     reveal.control_id(Setting::Knowledge(KnowledgeSetting::QdrantAuthentication)),
                 )
                 .dismiss_on_escape()
             } else {
-                text(selected.map_or_else(String::new, |choice| choice.label)).into()
+                text(selected.map_or_else(String::new, |choice| choice.label))
+                    .size(13)
+                    .into()
             };
             column![
                 field(
@@ -164,6 +170,7 @@ impl Editor {
                         KnowledgeSetting::QdrantEndpoint,
                         can_edit,
                         text_input("HTTPS URL or loopback HTTP URL", &settings.endpoint)
+                            .size(13)
                             .style(dialog_design::form_input)
                             .on_input_maybe(
                                 can_edit.then_some(move |value| message(Edit::Endpoint(value)))
@@ -176,6 +183,7 @@ impl Editor {
                         KnowledgeSetting::QdrantCollection,
                         can_edit,
                         text_input("Collection name", &settings.collection)
+                            .size(13)
                             .style(dialog_design::form_input)
                             .on_input_maybe(
                                 can_edit.then_some(move |value| message(Edit::Collection(value)))
@@ -195,6 +203,7 @@ impl Editor {
                             "Optional environment variable name",
                             &settings.credential_env
                         )
+                        .size(13)
                         .style(dialog_design::form_input)
                         .on_input_maybe(
                             idle.then_some(move |value| message(Edit::CredentialVariable(value)))

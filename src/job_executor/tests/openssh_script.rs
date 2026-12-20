@@ -1465,7 +1465,8 @@ fn openssh_scheduler_uses_a_saved_jump_and_vault_key_without_bypassing_pins() {
 #[test]
 #[ignore = "requires installed OpenSSH sshd and ssh-keygen and a local account"]
 fn openssh_executes_inline_and_linked_scripts_with_literal_argv() {
-    let fixture = Sshd::new();
+    // Inherited TMPDIR is reported to the remote stderr by DEBUG2 on macOS.
+    let fixture = Sshd::with_log_level("VERBOSE");
     let Sshd {
         profile,
         user_key,
@@ -2576,7 +2577,7 @@ fn openssh_scheduled_swarm_executes_only_the_exact_proposal_once() {
 }
 
 #[test]
-#[ignore = "requires installed OpenSSH sshd and ssh-keygen and a local account"]
+#[ignore = "requires native OpenSSH, rsync 3.4.1 or later, and the current korTTY bridge"]
 fn openssh_scheduled_rsync_download_publishes_verified_new_file() {
     openssh_rsync_verified_transfer(false, false, false);
 }

@@ -22,6 +22,8 @@ pub(crate) mod custom_os_badges;
 pub(crate) mod import;
 mod library;
 pub(crate) use library::{JavaGroupColor, JavaGroupIsolation};
+mod usage;
+pub(crate) use usage::UsageHistory;
 mod local;
 mod os_badge;
 pub(crate) mod protocol;
@@ -842,6 +844,27 @@ impl Store {
         &self.document.connections
     }
 
+    pub(crate) fn profile_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.connections()
+            .iter()
+            .map(|entry| entry.id)
+            .chain(self.serial_profiles().iter().map(|entry| entry.id))
+            .chain(self.telnet_profiles().iter().map(|entry| entry.id))
+            .chain(self.local_profiles().iter().map(|entry| entry.id))
+    }
+
+    pub(crate) fn profile_tag(&self, id: u64) -> Option<&str> {
+        self.get(id)
+            .map(|entry| entry.tag.as_str())
+            .or_else(|| self.serial(id).map(|entry| entry.tag.as_str()))
+            .or_else(|| {
+                (self.telnet(id).is_some() || self.local(id).is_some()).then(|| {
+                    self.editor_settings(id)
+                        .map_or("", |settings| settings.tag.as_str())
+                })
+            })
+    }
+
     pub fn get(&self, id: u64) -> Option<&Connection> {
         self.connections()
             .iter()
@@ -1152,6 +1175,10 @@ impl Store {
         self.document.library.use_counts.get(&id).copied()
     }
 
+    pub(crate) fn usage_history(&self, id: u64) -> Option<&UsageHistory> {
+        self.document.library.usage_history.get(&id)
+    }
+
     pub(crate) fn recent_serial_since(
         &self,
         cutoff: u64,
@@ -1296,6 +1323,25 @@ impl Store {
         for entry in &mut candidate.serial_profiles {
             if ids.contains(&entry.id) {
                 tag.clone_into(&mut entry.tag);
+            }
+        }
+        for id in candidate
+            .telnet_profiles
+            .iter()
+            .map(|entry| entry.id)
+            .chain(candidate.local_profiles.iter().map(|entry| entry.id))
+            .filter(|id| ids.contains(id))
+        {
+            if let Some(history) = candidate.protocol_history.get_mut(&id) {
+                history.set_tag(tag);
+            } else if !tag.is_empty() {
+                candidate.protocol_history.insert(
+                    id,
+                    protocol::History::settings_only(protocol::EditorSettings {
+                        tag: tag.to_owned(),
+                        ..Default::default()
+                    }),
+                );
             }
         }
         self.commit(candidate)
@@ -1518,9 +1564,7 @@ impl Store {
     }
 
     fn require_tagged_profiles(&self, ids: &[u64]) -> io::Result<BTreeSet<u64>> {
-        require_ids(ids, |id| {
-            self.get(id).is_some() || self.serial(id).is_some()
-        })
+        require_ids(ids, |id| self.profile_tag(id).is_some())
     }
 
     pub fn approve(&mut self, id: u64, plan: TunnelPlan) -> io::Result<()> {
@@ -1547,6 +1591,10 @@ impl Store {
             &mut disk.library.use_counts,
             self.document.library.use_counts.clone(),
         );
+        let usage_history = std::mem::replace(
+            &mut disk.library.usage_history,
+            self.document.library.usage_history.clone(),
+        );
         if disk != self.document {
             return Err(io::Error::other(
                 "saved connections changed in another instance; reload before retrying",
@@ -1563,9 +1611,13 @@ impl Store {
         candidate.library.recent = recent.into_iter().filter(|id| ids.contains(id)).collect();
         candidate.library.used_at = used_at
             .into_iter()
-            .filter(|(id, _)| candidate.library.recent.contains(id))
+            .filter(|(id, _)| ids.contains(id))
             .collect();
         candidate.library.use_counts = use_counts
+            .into_iter()
+            .filter(|(id, _)| ids.contains(id))
+            .collect();
+        candidate.library.usage_history = usage_history
             .into_iter()
             .filter(|(id, _)| ids.contains(id))
             .collect();

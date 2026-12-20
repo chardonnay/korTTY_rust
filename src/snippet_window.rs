@@ -21,6 +21,7 @@ use crate::editor_window::{Appearance, caret, lua, tools};
 use crate::snippet_analysis::model::Subject as AnalysisSubject;
 use crate::snippet_analysis::store::overview::{Filter as AnalysisFilter, Overview};
 use crate::snippets::{self, Library, Snippet, SnippetId};
+use crate::workspace::dialog_design;
 
 pub(crate) mod ai_assist;
 pub(crate) mod analysis;
@@ -37,6 +38,7 @@ pub(crate) mod folders;
 pub(crate) mod json_schema;
 pub(crate) mod languages;
 pub(crate) mod library_columns;
+mod library_filter;
 mod managed_headers;
 pub(crate) mod recovery;
 pub(crate) mod session;
@@ -92,6 +94,7 @@ pub enum Message {
     ResizeLibraryColumn(library_columns::Column, f32),
     FinishLibraryColumnResize(library_columns::Column),
     SortLibrary(library_columns::Column),
+    FilterLibraryCategory(library_filter::Category),
     FilterLibraryAnalysis(AnalysisFilter),
     ToggleFavorite(SnippetId),
     ToggleSelectedFavorites(Option<SnippetId>),
@@ -526,11 +529,14 @@ pub(crate) struct SnippetWindow {
     query: String,
     library_selection: Option<SnippetId>,
     search_input: widget::Id,
+    category_input: widget::Id,
+    analysis_filter_input: widget::Id,
     library_scroll: widget::Id,
     library_divider_drag: Option<u16>,
     library_column_drag: Option<(library_columns::Column, u16)>,
     library_sort: library_columns::Sort,
     library_analysis: Arc<Overview>,
+    library_category: library_filter::Category,
     library_analysis_filter: AnalysisFilter,
     library_line_counts: RefCell<HashMap<SnippetId, usize>>,
     matches: Vec<usize>,
@@ -621,11 +627,14 @@ impl SnippetWindow {
             query: String::new(),
             library_selection,
             search_input: widget::Id::unique(),
+            category_input: widget::Id::unique(),
+            analysis_filter_input: widget::Id::unique(),
             library_scroll: widget::Id::unique(),
             library_divider_drag: None,
             library_column_drag: None,
             library_sort: library_columns::Sort::Default,
             library_analysis: Arc::default(),
+            library_category: library_filter::Category::default(),
             library_analysis_filter: AnalysisFilter::All,
             library_line_counts: RefCell::default(),
             matches: Vec::new(),
@@ -1559,6 +1568,10 @@ impl SnippetWindow {
                 self.library_sort = self.library_sort.next(column);
                 self.search();
             }
+            Message::FilterLibraryCategory(category) => {
+                self.library_category = category;
+                self.search();
+            }
             Message::FilterLibraryAnalysis(filter) => {
                 self.library_analysis_filter = filter;
                 self.search();
@@ -2120,8 +2133,9 @@ impl SnippetWindow {
         self.library_line_counts.get_mut().clear();
         self.folders.refresh(&self.library);
         let scope = self.folders.scope(&self.library);
-        let query = self.query.trim().to_lowercase();
+        let query = library_filter::Query::new(&self.query);
         let entries = self.library.entries();
+        self.library_category.reconcile(entries);
         self.matches.clear();
         self.matches
             .extend(entries.iter().enumerate().filter_map(|(index, entry)| {
@@ -2131,6 +2145,9 @@ impl SnippetWindow {
                 {
                     return None;
                 }
+                if !self.library_category.matches(entry.category()) {
+                    return None;
+                }
                 if self.library_analysis_filter != AnalysisFilter::All
                     && !self
                         .library_analysis_filter
@@ -2138,22 +2155,17 @@ impl SnippetWindow {
                 {
                     return None;
                 }
-                (query.is_empty()
-                    || [
-                        entry.name(),
-                        entry.category(),
-                        entry.language(),
-                        &entry.metadata().description,
-                        &entry.metadata().folder_path,
-                        entry.content(),
-                    ]
-                    .iter()
-                    .any(|value| value.to_lowercase().contains(&query))
-                    || entry
-                        .metadata()
-                        .tags
-                        .iter()
-                        .any(|tag| tag.to_lowercase().contains(&query)))
+                ([
+                    entry.name(),
+                    entry.category(),
+                    entry.language(),
+                    &entry.metadata().description,
+                    &entry.metadata().folder_path,
+                    entry.content(),
+                ]
+                .iter()
+                .any(|value| query.matches(value))
+                    || entry.metadata().tags.iter().any(|tag| query.matches(tag)))
                 .then_some(index)
             }));
         self.library_sort.apply(
@@ -2234,10 +2246,15 @@ impl SnippetWindow {
                     ))
                     .height(32)
                     .clip(true)
-                    .style(if self.library_selection == Some(id) {
-                        widget::container::primary
-                    } else {
-                        widget::container::bordered_box
+                    .style(move |theme| {
+                        let selected = self.library_selection == Some(id);
+                        if dialog_design::is_normal(theme) {
+                            dialog_design::table_row(theme, selected, false)
+                        } else if selected {
+                            widget::container::primary(theme)
+                        } else {
+                            widget::container::bordered_box(theme)
+                        }
                     }),
                 )
                 .on_press(Message::Select(id))
@@ -2252,6 +2269,8 @@ impl SnippetWindow {
                     row![
                         widget::container(tooltip(
                             checkbox(self.marked_snippets.contains(&id))
+                                .size(14)
+                                .style(dialog_design::form_checkbox)
                                 .on_toggle(move |marked| Message::MarkSnippet(id, marked)),
                             "Select snippet for comparison, moving, or copying to a terminal",
                             tooltip::Position::Top,
@@ -2414,35 +2433,36 @@ impl SnippetWindow {
                 .or(self.search_target());
             let actions = column![
                 row![
-                    button("New").on_press(Message::New),
-                    button("Reload").on_press(Message::Reload),
-                    button("Variables").on_press(Message::ShowVariables),
+                    dialog_design::secondary_action("New").on_press(Message::New),
+                    dialog_design::secondary_action("Reload").on_press(Message::Reload),
+                    dialog_design::secondary_action("Variables").on_press(Message::ShowVariables),
                 ]
                 .spacing(6)
                 .wrap(),
-                (!self.managed_script_headers().is_empty())
-                    .then(
-                        || button("Managed script headers…").on_press(Message::ShowManagedHeaders)
-                    ),
+                (!self.managed_script_headers().is_empty()).then(|| {
+                    dialog_design::secondary_action("Managed script headers…")
+                        .on_press(Message::ShowManagedHeaders)
+                }),
                 row![
-                    button("Import snippets").on_press(Message::Import),
-                    button("Export snippets").on_press_maybe(
+                    dialog_design::secondary_action("Import snippets").on_press(Message::Import),
+                    dialog_design::secondary_action("Export snippets").on_press_maybe(
                         (!self.library.entries().is_empty()).then_some(Message::Export)
                     ),
                 ]
                 .spacing(6)
                 .wrap(),
-                button("OpenPGP recipients").on_press(Message::ShowRecipients),
+                dialog_design::secondary_action("OpenPGP recipients")
+                    .on_press(Message::ShowRecipients),
                 row![
-                    button("Toggle favorite").on_press_maybe(
+                    dialog_design::secondary_action("Toggle favorite").on_press_maybe(
                         move_snippet
                             .is_some()
                             .then_some(Message::ToggleSelectedFavorites(None))
                     ),
-                    button("Compare snippets…").on_press_maybe(
+                    dialog_design::secondary_action("Compare snippets…").on_press_maybe(
                         self.comparison_pair().is_some().then_some(Message::Compare)
                     ),
-                    button("Move to folder…").on_press_maybe(
+                    dialog_design::secondary_action("Move to folder…").on_press_maybe(
                         move_snippet.map(|id| Message::Folders(folders::Message::MoveSnippets(id)))
                     ),
                 ]
@@ -2458,16 +2478,38 @@ impl SnippetWindow {
                 actions.into()
             };
             column![
-                text("Snippet library").size(20),
                 text_input("Search snippets", &self.query)
                     .id(self.search_input.clone())
+                    .size(13)
+                    .padding([6, 8])
+                    .style(dialog_design::form_input)
                     .on_input(Message::Search)
                     .on_submit_maybe(self.search_target().map(Message::Open)),
-                pick_list(
-                    AnalysisFilter::ALL,
-                    Some(self.library_analysis_filter),
-                    Message::FilterLibraryAnalysis
-                ),
+                row![
+                    pick_list(
+                        library_filter::Category::choices(self.library.entries()),
+                        Some(self.library_category.clone()),
+                        Message::FilterLibraryCategory,
+                    )
+                    .keyboard_navigation(self.category_input.clone())
+                    .width(Length::FillPortion(1))
+                    .menu_width(260)
+                    .text_size(13)
+                    .padding([6, 8])
+                    .style(dialog_design::form_select),
+                    pick_list(
+                        AnalysisFilter::ALL,
+                        Some(self.library_analysis_filter),
+                        Message::FilterLibraryAnalysis
+                    )
+                    .keyboard_navigation(self.analysis_filter_input.clone())
+                    .width(Length::FillPortion(1))
+                    .menu_width(210)
+                    .text_size(13)
+                    .padding([6, 8])
+                    .style(dialog_design::form_select),
+                ]
+                .spacing(6),
                 split,
                 actions,
             ]
@@ -2512,10 +2554,9 @@ impl SnippetWindow {
                     );
                     let trigger: Element<'_, Message> = row![
                         button(text(label).size(13))
-                            .style(if tab.active && analysis.active.is_none() {
-                                button::primary
-                            } else {
-                                button::secondary
+                            .style(move |theme, status| {
+                                let active = tab.active && analysis.active.is_none();
+                                dialog_design::table_button(theme, status, active)
                             })
                             .on_press(Message::SelectTab(tab.id)),
                         button("×")
@@ -2535,11 +2576,9 @@ impl SnippetWindow {
             tab_strip = tab_strip.push(
                 row![
                     button(text(format!("Analysis · {name}")).size(13))
-                        .style(if selected {
-                            button::primary
-                        } else {
-                            button::secondary
-                        })
+                        .style(move |theme, status| dialog_design::table_button(
+                            theme, status, selected
+                        ))
                         .on_press(Message::Analysis(analysis::Message::Tab(subject))),
                     selected.then(|| button("×")
                         .style(button::text)
@@ -2577,7 +2616,7 @@ impl SnippetWindow {
                 .align_y(Alignment::Center);
             if let Some(id) = self.draft.id {
                 notice = notice.push(
-                    button(if open_elsewhere {
+                    dialog_design::secondary_action(if open_elsewhere {
                         "Go to editor"
                     } else {
                         "Edit"
@@ -2650,34 +2689,37 @@ impl SnippetWindow {
         let can_complete = !self.tabs.is_empty();
         let mut source_tools = row![];
         if can_complete {
-            source_tools = source_tools.push(button("Complete…").on_press(Message::Complete));
+            source_tools = source_tools
+                .push(dialog_design::secondary_action("Complete…").on_press(Message::Complete));
             if ai_inline_enabled {
-                source_tools =
-                    source_tools
-                        .push(button("Turn off inline AI").on_press(Message::Assist(
-                            ai_assist::Message::DisableInlineCompletion,
-                        )));
+                source_tools = source_tools.push(
+                    dialog_design::secondary_action("Turn off inline AI")
+                        .on_press(Message::Assist(ai_assist::Message::DisableInlineCompletion)),
+                );
             } else if ai_completion_available {
                 source_tools = source_tools.push(
-                    button("Inline AI…")
+                    dialog_design::secondary_action("Inline AI…")
                         .on_press(Message::Assist(ai_assist::Message::OpenInlineCompletion)),
                 );
             }
             if ai_inline_running {
                 source_tools = source_tools.push(
-                    button("Stop inline suggestion")
+                    dialog_design::secondary_action("Stop inline suggestion")
                         .on_press(Message::Assist(ai_assist::Message::StopInlineCompletion)),
                 );
             }
         }
         for button in self.tools.actions(tool_context) {
-            source_tools = source_tools.push(Element::new(button).map(Message::Tools));
+            source_tools = source_tools.push(
+                Element::new(button.style(dialog_design::secondary_button)).map(Message::Tools),
+            );
         }
         let language = languages::normalize(&self.draft.language);
         let json = language.as_deref() == Some("json");
         if json {
             source_tools = source_tools.push(
-                button("JSON schema…").on_press(Message::JsonSchema(json_schema::Message::Show)),
+                dialog_design::secondary_action("JSON schema…")
+                    .on_press(Message::JsonSchema(json_schema::Message::Show)),
             );
         }
         let remember_language = language.clone().filter(|token| {
@@ -2690,18 +2732,26 @@ impl SnippetWindow {
         let editor_width = available - side_width.unwrap_or_default();
         let compact_actions = short_viewport || (viewport.height < 620.0 && editor_width < 530.0);
         let save = || {
-            button("Save").on_press_maybe(
-                (!self.custom_header_save_blocked(self.draft.id)).then_some(Message::Save),
-            )
+            button(text("Save").size(13))
+                .padding([6, 10])
+                .on_press_maybe(
+                    (!self.custom_header_save_blocked(self.draft.id)).then_some(Message::Save),
+                )
         };
-        let close = || button("Close").on_press(Message::Close);
+        let close = || dialog_design::secondary_action("Close").on_press(Message::Close);
         let source = if structure_visible {
             self.structure_view(code)
         } else {
             code()
         };
         let source = if compact_actions {
-            widget::container(source).height(200).into()
+            // Stacked outline and code need enough height for both scrollable panes.
+            let height = if structure_visible && editor_width < structure::STACK_WIDTH {
+                360
+            } else {
+                200
+            };
+            widget::container(source).height(height).into()
         } else {
             source
         };
@@ -2738,9 +2788,18 @@ impl SnippetWindow {
             tab_strip,
             preview,
             row![
-                text_input("Name", &self.draft.name).on_input(Message::Name),
-                text_input("Language", &self.draft.language).on_input(Message::Language),
-                text_input("Category", &self.draft.category).on_input(Message::Category)
+                text_input("Name", &self.draft.name)
+                    .size(13)
+                    .style(dialog_design::form_input)
+                    .on_input(Message::Name),
+                text_input("Language", &self.draft.language)
+                    .size(13)
+                    .style(dialog_design::form_input)
+                    .on_input(Message::Language),
+                text_input("Category", &self.draft.category)
+                    .size(13)
+                    .style(dialog_design::form_input)
+                    .on_input(Message::Category)
             ]
             .spacing(6),
             row![
@@ -2749,14 +2808,22 @@ impl SnippetWindow {
                     selected_language,
                     Message::Language
                 )
-                .placeholder("Code languages"),
-                button("Remember language")
+                .placeholder("Code languages")
+                .text_size(13)
+                .style(dialog_design::form_select),
+                dialog_design::secondary_action("Remember language")
                     .on_press_maybe(remember_language.map(Message::RememberLanguage)),
                 checkbox(line_numbers)
                     .label("Line numbers")
+                    .size(14)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle(Message::LineNumbers),
                 checkbox(word_wrap)
                     .label("Word wrap")
+                    .size(14)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle(Message::WordWrap),
             ]
             .spacing(6)
@@ -2776,8 +2843,8 @@ impl SnippetWindow {
             source,
             row![
                 (!compact_actions).then(save),
-                button("Details").on_press(Message::ShowDetails),
-                button(if structure_visible {
+                dialog_design::secondary_action("Details").on_press(Message::ShowDetails),
+                dialog_design::secondary_action(if structure_visible {
                     "Hide structure"
                 } else {
                     "Structure"
@@ -2785,53 +2852,54 @@ impl SnippetWindow {
                 .on_press_maybe(
                     structure_available.then_some(Message::Structure(structure::Message::Toggle))
                 ),
-                button("Save as new").on_press_maybe(
+                dialog_design::secondary_action("Save as new").on_press_maybe(
                     (self.draft.id.is_some() && !self.custom_header_save_blocked(None))
                         .then_some(Message::SaveAsNew)
                 ),
-                button("Delete").on_press_maybe(
+                dialog_design::secondary_action("Delete").on_press_maybe(
                     (self.draft.id.is_some() && !self.draft.dirty).then_some(Message::Delete)
                 ),
-                button("Copy resolved").on_press_maybe(
+                dialog_design::secondary_action("Copy resolved").on_press_maybe(
                     (self.draft.id.is_some() && !self.draft.dirty)
                         .then_some(Message::Copy(copy::Message::Begin))
                 ),
-                button("Insert into editor…").on_press_maybe(
+                dialog_design::secondary_action("Insert into editor…").on_press_maybe(
                     self.draft
                         .id
                         .filter(|_| !self.draft.dirty)
                         .map(Message::InsertInEditor)
                 ),
-                button("Send to terminal with parameters…").on_press_maybe(
-                    self.draft
-                        .id
-                        .filter(|_| !self.draft.dirty)
-                        .map(|id| Message::RunInTerminal(id, true))
-                ),
-                button("Copy compact command").on_press_maybe(
+                dialog_design::secondary_action("Send to terminal with parameters…")
+                    .on_press_maybe(
+                        self.draft
+                            .id
+                            .filter(|_| !self.draft.dirty)
+                            .map(|id| Message::RunInTerminal(id, true))
+                    ),
+                dialog_design::secondary_action("Copy compact command").on_press_maybe(
                     (snippets::one_liner::supported(&self.draft.language)
                         || self.can_open_assist())
                     .then_some(Message::CopyCommand(snippets::one_liner::Mode::Compact))
                 ),
-                button("Copy embedded command").on_press_maybe(
+                dialog_design::secondary_action("Copy embedded command").on_press_maybe(
                     snippets::one_liner::supported(&self.draft.language)
                         .then_some(Message::CopyCommand(snippets::one_liner::Mode::Embedded))
                 ),
-                button("Open diagram").on_press_maybe(
+                dialog_design::secondary_action("Open diagram").on_press_maybe(
                     (self.draft.id.is_some() || self.draft.content_changed)
                         .then_some(Message::OpenDiagram)
                 ),
-                button("Saved diagrams…").on_press_maybe(
+                dialog_design::secondary_action("Saved diagrams…").on_press_maybe(
                     self.draft
                         .id
                         .map(|_| Message::DiagramLibrary(diagrams::Message::Toggle))
                 ),
-                button("Full-code analysis…").on_press_maybe(
+                dialog_design::secondary_action("Full-code analysis…").on_press_maybe(
                     self.draft
                         .id
                         .map(|id| Message::Analyze(AnalysisSubject::Snippet(id)))
                 ),
-                button("AI assist…").on_press_maybe(
+                dialog_design::secondary_action("AI assist…").on_press_maybe(
                     self.can_open_assist()
                         .then_some(Message::Assist(ai_assist::Message::Open))
                 ),

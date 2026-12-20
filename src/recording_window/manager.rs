@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::workspace::dialog_design;
 use iced::widget::{
     button, checkbox, column, container, pick_list, responsive, row, rule, scrollable, space, text,
     text_input,
@@ -563,42 +564,64 @@ impl Manager {
     fn catalog_view(&self, compact: bool) -> Element<'_, Message> {
         let ready = self.ready();
         let selected = ready && self.selected.is_some();
-        let enable =
-            checkbox(self.draft.enabled).label("Enable terminal recording for this app session");
+        let enable = checkbox(self.draft.enabled)
+            .label("Enable terminal recording for this app session")
+            .size(15)
+            .text_size(13)
+            .style(dialog_design::form_checkbox);
         let enable = if ready && self.allowed {
             enable.on_toggle(Message::Enable)
         } else {
             enable
         };
-        let color =
-            checkbox(self.draft.include_color).label("Capture terminal colors in new recordings");
+        let color = checkbox(self.draft.include_color)
+            .label("Capture terminal colors in new recordings")
+            .size(15)
+            .text_size(13)
+            .style(dialog_design::form_checkbox);
         let color = if ready {
             color.on_toggle(Message::CaptureColor)
         } else {
             color
         };
-        let pause = checkbox(self.draft.auto_pause).label("Auto-pause when the terminal is idle");
+        let pause = checkbox(self.draft.auto_pause)
+            .label("Auto-pause when the terminal is idle")
+            .size(15)
+            .text_size(13)
+            .style(dialog_design::form_checkbox);
         let pause = if ready {
             pause.on_toggle(Message::AutoPause)
         } else {
             pause
         };
-        let path = text_input("Use the default recording folder", &self.draft.directory);
+        let path = text_input("Use the default recording folder", &self.draft.directory)
+            .size(13)
+            .style(dialog_design::form_input);
         let path = if ready {
             path.on_input(Message::Directory)
         } else {
             path
         };
-        let idle = text_input("20", &self.draft.idle_seconds).width(80);
+        let idle = text_input("20", &self.draft.idle_seconds);
         let idle = if ready && self.draft.auto_pause {
             idle.on_input(Message::IdleSeconds)
         } else {
             idle
         };
+        let idle = dialog_design::number_input(
+            idle,
+            &self.draft.idle_seconds,
+            1..=i64::from(super::preferences::MAX_IDLE),
+            1,
+            (ready && self.draft.auto_pause).then_some(Message::IdleSeconds),
+            112.0,
+        );
         let ffmpeg = text_input(
             "Absolute path · blank disables video export",
             &self.draft.ffmpeg,
-        );
+        )
+        .size(13)
+        .style(dialog_design::form_input);
         let ffmpeg = if ready && self.allowed {
             ffmpeg.on_input(Message::EncoderPath)
         } else {
@@ -611,32 +634,34 @@ impl Manager {
                 Some(self.draft.scope),
                 Message::Scope,
             )
+            .text_size(13)
+            .style(dialog_design::form_select)
             .into()
         } else {
-            text(self.draft.scope.to_string()).into()
+            text(self.draft.scope.to_string()).size(13).into()
         };
         let form = column![
             row![space::horizontal().width(label_width), enable].spacing(7),
             row![
-                text("Storage path").width(label_width),
+                text("Storage path").size(13).width(label_width),
                 path,
                 Icon::Browse.button(
                     "Browse…",
                     (ready && self.directory.is_some()).then_some(Message::Browse)
                 ),
-                button("Use default").on_press_maybe(ready.then_some(Message::DefaultDirectory)),
+                dialog_design::secondary_action("Use default").on_press_maybe(ready.then_some(Message::DefaultDirectory)),
             ]
             .spacing(7)
             .align_y(Alignment::Center),
-            row![text("Recording scope").width(label_width), scope]
+            row![text("Default scope").size(13).width(label_width), scope]
                 .spacing(7)
                 .align_y(Alignment::Center),
             row![space::horizontal().width(label_width), color].spacing(7),
             row![space::horizontal().width(label_width), pause].spacing(7),
-            row![text("Idle threshold (seconds)").width(label_width), idle]
+            row![text("Idle threshold (seconds)").size(13).width(label_width), idle]
                 .spacing(7)
                 .align_y(Alignment::Center),
-            row![text("FFmpeg executable").width(label_width), ffmpeg]
+            row![text("FFmpeg executable").size(13).width(label_width), ffmpeg]
                 .spacing(7)
                 .align_y(Alignment::Center),
             text("Enter and save the FFmpeg path to approve it. Re-enter the path after replacing FFmpeg.").size(12),
@@ -660,7 +685,9 @@ impl Manager {
             Icon::Export.button("Export…", selected.then_some(Message::Export)),
         ]
         .spacing(7);
-        let other = text_input("Absolute recording path", &self.other_path);
+        let other = text_input("Absolute recording path", &self.other_path)
+            .size(13)
+            .style(dialog_design::form_input);
         let java = absolute(&self.other_path).is_some_and(|path| java_import::supports(&path));
         let other = if ready {
             let input = other.on_input(Message::OtherPath);
@@ -676,6 +703,7 @@ impl Manager {
         };
         let footer = row![
             space::horizontal(),
+            dialog_design::secondary_action("Close").on_press(Message::Close),
             Icon::Save.button(
                 if self.job == Some(Job::Save) {
                     "Saving…"
@@ -684,9 +712,6 @@ impl Manager {
                 },
                 ready.then_some(Message::Save)
             ),
-            button("Close")
-                .style(button::secondary)
-                .on_press(Message::Close),
         ]
         .spacing(7);
         let mut content = column![
@@ -704,7 +729,7 @@ impl Manager {
         if self.last_page() > 0 {
             content = content.push(
                 row![
-                    button("Previous").on_press_maybe(
+                    dialog_design::secondary_action("Previous").on_press_maybe(
                         (ready && self.page > 0).then(|| Message::Page(self.page - 1))
                     ),
                     text(format!(
@@ -713,7 +738,7 @@ impl Manager {
                         self.last_page() + 1
                     ))
                     .size(12),
-                    button("Next").on_press_maybe(
+                    dialog_design::secondary_action("Next").on_press_maybe(
                         (ready && self.page < self.last_page())
                             .then_some(Message::Page(self.page + 1))
                     ),
@@ -728,8 +753,9 @@ impl Manager {
         content = content.push(
             row![
                 other,
-                button("Open file…").on_press_maybe((ready && !java).then_some(Message::OpenOther)),
-                button("Import Java…")
+                dialog_design::secondary_action("Open file…")
+                    .on_press_maybe((ready && !java).then_some(Message::OpenOther)),
+                dialog_design::secondary_action("Import Java…")
                     .on_press_maybe((ready && self.allowed && java).then_some(Message::ImportJava)),
             ]
             .spacing(7),
@@ -744,7 +770,7 @@ impl Manager {
                         "Canceling Java recording import…".into()
                     })
                     .size(13),
-                    button("Cancel import").on_press_maybe(
+                    dialog_design::secondary_action("Cancel import").on_press_maybe(
                         importing
                             .cancel
                             .is_some()
@@ -756,15 +782,25 @@ impl Manager {
             );
         }
         let body = if compact {
-            column![scrollable(content).height(Length::Fill), footer].spacing(9)
+            column![
+                scrollable(container(content).padding(iced::Padding {
+                    right: 12.0,
+                    ..iced::Padding::default()
+                }))
+                .height(Length::Fill),
+                footer
+            ]
+            .spacing(9)
         } else {
             content.push(footer).height(Length::Fill)
         };
         column![
-            container(text("Manage terminal replay recordings").size(19))
-                .width(Length::Fill)
-                .padding([12, 14])
-                .style(container::secondary),
+            container(
+                text("Manage terminal replay recordings and optional video export.").size(14)
+            )
+            .width(Length::Fill)
+            .padding([12, 14])
+            .style(dialog_design::header),
             container(body).padding(15).height(Length::Fill),
         ]
         .height(Length::Fill)
@@ -791,10 +827,8 @@ impl Manager {
                         let active = self.selected.as_ref() == Some(path);
                         button(text(display_name(path)).size(13))
                             .width(Length::Fill)
-                            .style(if active {
-                                button::primary
-                            } else {
-                                button::text
+                            .style(move |theme, status| {
+                                dialog_design::table_button(theme, status, active)
                             })
                             .on_press_maybe(self.ready().then(|| Message::Select(path.clone())))
                             .into()
@@ -807,7 +841,7 @@ impl Manager {
             .padding(6)
             .width(Length::Fill)
             .height(height)
-            .style(container::bordered_box)
+            .style(dialog_design::page)
             .into()
     }
 }

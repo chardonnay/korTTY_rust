@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{
-    button, checkbox, column, container, mouse_area, pick_list, row, rule, scrollable, slider,
-    space, text, text_editor, tooltip,
+    button, checkbox, column, container, mouse_area, pick_list, row, scrollable, slider, space,
+    text, text_editor, tooltip,
 };
 use iced::{Alignment, Element, Font, Length, Size, Task, window};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::profile::{self, SavedPosition, WindowPlacement};
 use crate::sftp_window::{Directory, EntryKind, list_local};
 
-use super::{Message as Desktop, Workspace, dialog_placement::Kind as DialogKind};
+use super::{Message as Desktop, Workspace, dialog_design, dialog_placement::Kind as DialogKind};
 
 mod ai;
 mod browser;
@@ -476,23 +476,30 @@ impl Dialog {
         };
         let format = self.preferences.format;
         let copy_controls = row![
-            text("Copy as"),
+            text("Copy as").size(13),
             text("Comment").size(13),
-            pick_list(Comment::ALL, Some(format.comment), Message::Comment).width(Length::Fill),
+            pick_list(Comment::ALL, Some(format.comment), Message::Comment)
+                .width(Length::Fill)
+                .text_size(13)
+                .style(dialog_design::form_select),
             text("Output code").size(13),
-            pick_list(Output::ALL, Some(format.output), Message::Output).width(Length::Fill),
+            pick_list(Output::ALL, Some(format.output), Message::Output)
+                .width(Length::Fill)
+                .text_size(13)
+                .style(dialog_design::form_select),
             text("Gap").size(13),
-            button("−").on_press_maybe(
+            dialog_design::secondary_action("−").on_press_maybe(
                 (format.gap > 0).then_some(Message::Gap(format.gap.saturating_sub(1)))
             ),
-            text(format.gap).width(22),
-            button("+").on_press_maybe((format.gap < 20).then_some(Message::Gap(format.gap + 1))),
+            text(format.gap).size(13).width(18),
+            dialog_design::secondary_action("+")
+                .on_press_maybe((format.gap < 20).then_some(Message::Gap(format.gap + 1))),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         let zoom = self.preferences.zoom();
         let copy = tooltip(
-            button("Copy to Clipboard")
+            dialog_design::secondary_action("Copy to Clipboard")
                 .on_press_maybe(self.can_copy(ai_allowed).then_some(Message::Copy)),
             text(format.sample(if self.tab == Tab::Ai && !ai_allowed {
                 ""
@@ -503,27 +510,40 @@ impl Dialog {
             tooltip::Position::Top,
         );
         let bottom = row![
-            text("Zoom"),
-            button("−").on_press_maybe((zoom > FONT_MIN).then_some(Message::Zoom(-1))),
-            text(format!("{:.0} %", (zoom * 100.0 / FONT_SIZE).round())).width(46),
-            button("+").on_press_maybe((zoom < FONT_MAX).then_some(Message::Zoom(1))),
-            button("⟲").on_press(Message::Zoom(0)),
+            text("Zoom").size(13),
+            dialog_design::secondary_action("−")
+                .on_press_maybe((zoom > FONT_MIN).then_some(Message::Zoom(-1))),
+            text(format!("{:.0} %", (zoom * 100.0 / FONT_SIZE).round()))
+                .size(13)
+                .width(46),
+            dialog_design::secondary_action("+")
+                .on_press_maybe((zoom < FONT_MAX).then_some(Message::Zoom(1))),
+            dialog_design::secondary_action("⟲").on_press(Message::Zoom(0)),
             space::horizontal(),
             copy,
-            button("Close").on_press(Message::Close),
         ]
         .spacing(7)
         .align_y(Alignment::Center);
-        let mut content = column![tabs, rule::horizontal(1), body];
+        let mut content = column![
+            tabs,
+            container(body)
+                .style(dialog_design::page)
+                .padding(12)
+                .height(Length::Fill),
+        ];
         if let Some(status) = &self.status {
             content = content.push(text(status).size(13));
         }
         content
             .push(copy_controls)
             .push(bottom)
+            .push(row![
+                space::horizontal(),
+                dialog_design::secondary_action("Close").on_press(Message::Close)
+            ])
             .height(Length::Fill)
-            .padding(14)
-            .spacing(10)
+            .padding(12)
+            .spacing(8)
             .into()
     }
 
@@ -531,7 +551,8 @@ impl Dialog {
         let field = text_editor(&self.source)
             .placeholder("Enter text to turn into a banner")
             .on_action(Message::Edit)
-            .height(74)
+            .size(13)
+            .height(46)
             .key_binding(|event| {
                 key_message(&event.key, event.modifiers)
                     .map(text_editor::Binding::Custom)
@@ -539,17 +560,23 @@ impl Dialog {
             });
         let style = row![
             label("Style"),
-            button("◀").on_press(Message::StepStyle(false)),
-            pick_list(Style::ALL, Some(self.style), Message::Style).width(190),
-            button("▶").on_press(Message::StepStyle(true)),
+            dialog_design::secondary_action("◀").on_press(Message::StepStyle(false)),
+            pick_list(Style::ALL, Some(self.style), Message::Style)
+                .width(200)
+                .text_size(13)
+                .style(dialog_design::form_select),
+            dialog_design::secondary_action("▶").on_press(Message::StepStyle(true)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         column![
             style,
-            row![label("Text"), field].spacing(6),
+            row![label("Text"), field]
+                .spacing(6)
+                .align_y(Alignment::Center),
             row![label("Preview"), self.preview_view()]
                 .spacing(6)
+                .align_y(Alignment::Center)
                 .height(Length::Fill),
         ]
         .spacing(10)
@@ -562,14 +589,17 @@ impl Dialog {
         let adjustments = self.adjustments;
         let source = self.image_name.as_deref().unwrap_or("No image selected");
         let controls = row![
-            button("Open image…").on_press_maybe(self.loading.is_none().then_some(Message::Browse)),
-            text(source).width(Length::Fill),
-            text("Size"),
+            dialog_design::secondary_action("Open image…")
+                .on_press_maybe(self.loading.is_none().then_some(Message::Browse)),
+            text(source).size(13).width(Length::Fill),
+            text("Size").size(13),
             pick_list(
                 picture::Size::ALL,
                 Some(self.preferences.image_size),
                 Message::ImageSize
-            ),
+            )
+            .text_size(13)
+            .style(dialog_design::form_select),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -586,8 +616,12 @@ impl Dialog {
             .width(Length::Fill),
             checkbox(adjustments.invert)
                 .label("Invert")
+                .size(14)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(loaded.then_some(Message::Invert)),
-            button("Reset").on_press_maybe(loaded.then_some(Message::ResetAdjustments)),
+            dialog_design::secondary_action("Reset")
+                .on_press_maybe(loaded.then_some(Message::ResetAdjustments)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -647,7 +681,13 @@ impl Dialog {
                 .width(Length::Fill)
                 .height(Length::Fill),
         )
-        .style(container::bordered_box)
+        .style(|theme| {
+            if dialog_design::is_normal(theme) {
+                container::Style::default().background(theme.palette().background)
+            } else {
+                container::bordered_box(theme)
+            }
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -661,7 +701,7 @@ impl Dialog {
 }
 
 fn label(title: &'static str) -> iced::widget::Text<'static> {
-    text(title).width(66)
+    text(title).size(13).width(56)
 }
 
 fn tab_button(
@@ -669,12 +709,9 @@ fn tab_button(
     tab: Tab,
     current: Tab,
 ) -> iced::widget::Button<'static, Message> {
-    button(title)
-        .style(if tab == current {
-            button::primary
-        } else {
-            button::secondary
-        })
+    button(text(title).size(13))
+        .padding([9, 15])
+        .style(move |theme, status| dialog_design::tab(theme, status, tab == current))
         .on_press(Message::Tab(tab))
 }
 
@@ -728,7 +765,8 @@ impl Workspace {
         let saved = Preferences::read_saved().unwrap_or_default();
         let mut preferences = Preferences::decode(&saved, self.window_settings.ascii_art_java);
         preferences.apply_imported_zoom(self.window_settings.ascii_art_preview_font_size);
-        let (id, open) = self.open_placed_dialog_with_fallback(
+        let (id, open) = self.open_modeless_placed_dialog_with_fallback(
+            owner,
             DialogKind::AsciiArt,
             window::Settings {
                 size: Size::new(DEFAULT_PLACEMENT.width, DEFAULT_PLACEMENT.height),
@@ -741,7 +779,7 @@ impl Workspace {
         let mut dialog = Dialog::new(owner, preferences);
         dialog.ai.configure(self.ai_configuration());
         self.ascii_art.insert(id, dialog);
-        open.map(|_| Desktop::Noop)
+        open
     }
 
     pub(super) fn ascii_art_for_owner(&self, owner: window::Id) -> Option<window::Id> {

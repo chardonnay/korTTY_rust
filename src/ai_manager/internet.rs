@@ -1,12 +1,13 @@
 //! Saved General defaults for the existing reviewed MCP integrations.
 
-use iced::widget::{button, checkbox, column, row, text, text_input};
+use iced::widget::{checkbox, column, row, rule, text, text_input};
 use iced::{Alignment, Element, Length};
 use kortty_vault::{WebCredentialChange, WebProvider};
 
 use super::{Dialog, Message, Page, search::Setting};
 use crate::local_ai::web_search::McpDefaults;
 use crate::vault_window::{SecretEdit, VaultWindow};
+use crate::workspace::dialog_design;
 
 #[cfg(test)]
 mod tests;
@@ -224,28 +225,35 @@ impl Dialog {
             setting,
             checkbox(always)
                 .label(setting.title())
+                .size(18)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(enabled.then_some(Message::AgentAlwaysOfferWebTools)),
             enabled.then_some(Message::AgentAlwaysOfferWebTools(!always)),
             false,
         );
         let fields = Field::ALL.into_iter().fold(column![
-            self.revealed.wrap(setting, offer_tools),
-            text("Agents with direct Tavily can propose web research even when the task does not mention it. Each request and its returned excerpts still require approval.").size(13),
-            text("Select an Internet integration in Profiles to use these defaults. A blank profile plugin ID follows its global ID; an explicit profile ID keeps its own value. Each request retains its usual review.").size(13),
-            text("Tavily and Bright Data labels apply to per-request LM Studio MCPs. Brave Search uses its installed LM Studio plugin.").size(13),
-            text("SearXNG requires its global URL and a plugin ID. Configure the matching server in LM Studio. This URL records the server setup; page reads use the separate profile MCP endpoint.").size(13),
-        ].spacing(12), |fields, field| {
+            text("Configure the credentials and endpoints used by Internet integrations selected in Profiles. Each request retains its review.").size(12),
+            self.web_credential_view(vault),
+            rule::horizontal(1),
+        ].spacing(10), |fields, field| {
             let setting = Setting::Internet(field);
             let input = text_input(field.placeholder(), field.value(&self.general.internet))
+                .size(13)
+                .style(dialog_design::form_input)
                 .on_input_maybe(enabled.then_some(move |value| Message::Internet(field, value)))
                 .width(Length::Fill);
             fields.push(self.revealed.wrap(setting, row![
-                text(field.title()).size(13).width(212),
+                text(field.title()).size(13).width(190),
                 self.revealed.input(setting, enabled, input),
-            ].spacing(12).align_y(Alignment::Center)))
+            ].spacing(8).align_y(Alignment::Center)))
         });
         fields
-            .push(self.web_credential_view(vault))
+            .push(text("A blank profile plugin ID follows its global ID. Tavily and Bright Data labels apply to per-request LM Studio MCPs. Brave Search uses its installed LM Studio plugin.").size(12))
+            .push(text("SearXNG requires its global URL and a plugin ID. Configure the matching server in LM Studio. The URL records the server setup; page reads use the separate profile MCP endpoint.").size(12))
+            .push(rule::horizontal(1))
+            .push(self.revealed.wrap(setting, offer_tools))
+            .push(text("Agents with direct Tavily can propose web research even when the task does not mention it. Each request and its returned excerpts still require approval.").size(12))
             .push(
                 self.general
                     .internet
@@ -258,8 +266,7 @@ impl Dialog {
                     .size(13)
             }))
             .push(
-                button("Open Profiles")
-                    .style(button::secondary)
+                dialog_design::secondary_action("Open Profiles")
                     .on_press(Message::Page(Page::Profiles)),
             )
             .into()
@@ -267,7 +274,7 @@ impl Dialog {
 
     fn web_credential_view(&self, vault: Option<&VaultWindow>) -> Element<'_, Message> {
         let enabled = self.editable_web_revision(vault).is_some();
-        let mut fields = column![text("Provider credentials").size(16)].spacing(8);
+        let mut fields = column![text("Provider credentials").size(14)].spacing(8);
         for provider in WebProvider::ALL {
             let field = Setting::WebCredential(provider);
             let clear = Setting::ClearWebCredential(provider);
@@ -284,16 +291,21 @@ impl Dialog {
             } else {
                 ""
             };
-            let input = text_input(placeholder, value).secure(true).on_input_maybe(
-                input_enabled.then_some(move |value| {
+            let input = text_input(placeholder, value)
+                .size(13)
+                .style(dialog_design::form_input)
+                .secure(true)
+                .on_input_maybe(input_enabled.then_some(move |value| {
                     Message::WebCredential(provider, SecretEdit::new(value))
-                }),
-            );
+                }));
             let can_clear = enabled && (stored || edit.value.is_some() || edit.clear);
             let toggle = self.revealed.keyboard_action(
                 clear,
                 checkbox(edit.clear)
-                    .label(clear_label(provider))
+                    .label("Clear")
+                    .size(18)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle_maybe(
                         can_clear
                             .then_some(move |clear| Message::ClearWebCredential(provider, clear)),
@@ -301,19 +313,16 @@ impl Dialog {
                 can_clear.then_some(Message::ClearWebCredential(provider, !edit.clear)),
                 false,
             );
-            fields = fields
-                .push(
-                    self.revealed.wrap(
-                        field,
-                        row![
-                            text(provider.label()).size(13).width(212),
-                            self.revealed.input(field, input_enabled, input),
-                        ]
-                        .spacing(12)
-                        .align_y(Alignment::Center),
-                    ),
-                )
-                .push(self.revealed.wrap(clear, toggle));
+            fields = fields.push(
+                row![
+                    text(provider.label()).size(13).width(190),
+                    self.revealed
+                        .wrap(field, self.revealed.input(field, input_enabled, input)),
+                    self.revealed.action(clear, toggle),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
         }
         let dirty = self.web_credentials.dirty();
         fields
@@ -326,9 +335,9 @@ impl Dialog {
                 }).size(13)
             }))
             .push(row![
-                button("Save credentials").on_press_maybe((enabled && dirty).then_some(Message::SaveWebCredentials)),
-                button("Discard credential edits").on_press_maybe((self.editable() && dirty).then_some(Message::DiscardWebCredentials)),
-                (!enabled && self.profiles.web_search_allowed()).then(|| button("Open Vault…").on_press(Message::OpenCredentialVault)),
+                dialog_design::secondary_action("Save credentials").on_press_maybe((enabled && dirty).then_some(Message::SaveWebCredentials)),
+                dialog_design::secondary_action("Discard credential edits").on_press_maybe((self.editable() && dirty).then_some(Message::DiscardWebCredentials)),
+                (!enabled && self.profiles.web_search_allowed()).then(|| dialog_design::secondary_action("Open Vault…").on_press(Message::OpenCredentialVault)),
             ].spacing(8).wrap())
             .into()
     }

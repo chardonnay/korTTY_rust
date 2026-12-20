@@ -1212,7 +1212,7 @@ impl Workspace {
                 .ok()
                 .and_then(|root| self.question_scope(id, &root))
                 .is_some();
-        button(if across {
+        crate::workspace::dialog_design::secondary_action(if across {
             "Ask across journals…"
         } else {
             "Ask journal…"

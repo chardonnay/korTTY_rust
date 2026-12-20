@@ -23,6 +23,13 @@ use super::{Desktop, Message as JournalMessage, summaries::RowStatus};
 
 const ROW_HEIGHT: f32 = 36.0;
 const OVERSCAN: usize = 2;
+const MIN_TABLE_WIDTH: f32 = 900.0;
+const TABLE_PADDING: iced::Padding = iced::Padding {
+    top: 3.0,
+    right: 12.0,
+    bottom: 3.0,
+    left: 5.0,
+};
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -715,29 +722,45 @@ impl State {
         enabled: bool,
         summary_statuses: Vec<Option<RowStatus>>,
     ) -> Element<'a, Event> {
-        let header = container(cells(
-            [
-                "Title",
-                "Started",
-                "Duration",
-                "Connection",
-                "Server",
-                "Entries",
-                "AI tokens",
-                "Deleted on",
-            ]
-            .map(str::to_owned),
-        ))
-        .height(26);
-        let body = responsive(move |size| {
-            self.rows(
-                catalog,
-                enabled && self.ready,
-                size.height,
-                &summary_statuses,
-            )
-        });
-        column![header, body].spacing(4).height(Length::Fill).into()
+        responsive(move |size| {
+            let header = container(cells(
+                [
+                    "Title",
+                    "Started",
+                    "Duration",
+                    "Connection",
+                    "Server",
+                    "Entries",
+                    "AI tokens",
+                    "Deleted on",
+                ]
+                .map(str::to_owned),
+            ))
+            .height(26)
+            .padding(TABLE_PADDING)
+            .style(super::dialog_design::header);
+            let summary_statuses = summary_statuses.clone();
+            let body = responsive(move |size| {
+                self.rows(
+                    catalog,
+                    enabled && self.ready,
+                    size.height,
+                    &summary_statuses,
+                )
+            });
+            let table = column![header, body]
+                .spacing(4)
+                .width(size.width.max(MIN_TABLE_WIDTH))
+                .height(Length::Fill);
+            scrollable(table)
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().spacing(3),
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        })
+        .into()
     }
 
     fn rows<'a>(
@@ -789,10 +812,7 @@ impl State {
                         .font(if node.children.is_empty() {
                             Font::DEFAULT
                         } else {
-                            Font {
-                                weight: iced::font::Weight::Bold,
-                                ..Font::DEFAULT
-                            }
+                            super::dialog_design::ui_font(iced::font::Weight::Bold)
                         })
                         .wrapping(text::Wrapping::None)
                 )
@@ -810,15 +830,10 @@ impl State {
             let row = container(cells)
                 .height(ROW_HEIGHT)
                 .width(Length::Fill)
-                .padding([3, 5])
+                .padding(TABLE_PADDING)
                 .style(move |theme: &Theme| {
                     let palette = theme.extended_palette();
-                    let mut style = container::Style::default();
-                    if selected {
-                        style = style
-                            .background(palette.primary.weak.color)
-                            .color(palette.primary.weak.text);
-                    }
+                    let mut style = super::dialog_design::table_row(theme, selected, false);
                     if focused {
                         style.border = iced::Border {
                             color: palette.primary.strong.color,
@@ -919,11 +934,12 @@ fn row_cells<'a>(
     title: Option<Element<'a, Event>>,
     usage: Option<String>,
 ) -> Element<'a, Event> {
+    let header = title.is_none();
     let mut title = title;
     let mut usage = usage;
     row(labels
         .into_iter()
-        .zip([6, 3, 2, 5, 4, 2, 3, 3])
+        .zip([8, 4, 2, 4, 4, 2, 3, 3])
         .enumerate()
         .map(|(index, (label, weight))| {
             let value = title.take().filter(|_| index == 0).unwrap_or_else(|| {
@@ -935,6 +951,9 @@ fn row_cells<'a>(
                 tooltip(
                     text(super::label(&label, 100))
                         .size(12)
+                        .font_maybe(
+                            header.then(|| super::dialog_design::ui_font(iced::font::Weight::Bold)),
+                        )
                         .wrapping(text::Wrapping::None),
                     text(details.unwrap_or(label)).size(13),
                     tooltip::Position::Top,
@@ -1696,13 +1715,22 @@ mod tests {
         let renderer = Renderer::new(Font::DEFAULT, Pixels(13.0));
         let mut view = state.view(&catalog, true, Vec::new());
         let mut tree = Tree::new(view.as_widget());
-        let node = view.as_widget_mut().layout(
-            &mut tree,
-            &renderer,
-            &layout::Limits::new(Size::new(900.0, 400.0), Size::new(900.0, 400.0)),
-        );
-        assert_eq!(node.children()[0].size().height, 26.0);
-        assert_eq!(node.children()[1].size().height, 370.0);
+        for width in [900.0, 640.0] {
+            let size = Size::new(width, 400.0);
+            let node =
+                view.as_widget_mut()
+                    .layout(&mut tree, &renderer, &layout::Limits::new(size, size));
+            let viewport = &node.children()[0];
+            let table = &viewport.children()[0];
+            assert_eq!(viewport.size().width, width);
+            assert_eq!(table.size().width, MIN_TABLE_WIDTH);
+            assert_eq!(table.children()[0].size().height, 26.0);
+            assert_eq!(
+                table.children()[1].size().height,
+                table.size().height - 30.0
+            );
+            assert!(table.size().height >= 380.0);
+        }
     }
 
     #[test]

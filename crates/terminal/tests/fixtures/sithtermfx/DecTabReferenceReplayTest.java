@@ -394,6 +394,37 @@ class DecTabReferenceReplayTest {
     }
 
     @Test
+    void unknownGraphicDesignationsRestoreAsciiInTheirOwnSlot() throws IOException {
+        var fixture = Path.of(System.getProperty("dec.reference.fixtures"), "ansi-unknown-charset.tsv");
+        var record = Boolean.getBoolean("dec.reference.record");
+        var results = new ArrayList<String>();
+        // Match the upstream character-set test's Shift Out configuration.
+        var shiftOutProperty = "jediterm.enable.shift_out.character.support";
+        var previousShiftOut = System.setProperty(shiftOutProperty, "true");
+        try {
+            for (var line : Files.readAllLines(fixture)) {
+                var fields = line.split("\t", -1);
+                int slot = Integer.parseInt(fields[1]);
+                var input = new String(HexFormat.of().parseHex(fields[2]), StandardCharsets.US_ASCII);
+                var baseline = record ? graphicText(EmulationType.VT220, input) : fields[3];
+                for (var profile : PROFILES) {
+                    if (slot < 2 || (profile != EmulationType.VT100 && profile != EmulationType.VT102)) {
+                        assertEquals(baseline, graphicText(profile, input), profile + " " + fields[0]);
+                    }
+                }
+                results.add(String.join("\t", fields[0], fields[1], fields[2], baseline));
+            }
+        } finally {
+            if (previousShiftOut == null) {
+                System.clearProperty(shiftOutProperty);
+            } else {
+                System.setProperty(shiftOutProperty, previousShiftOut);
+            }
+        }
+        if (record) Files.write(fixture, results);
+    }
+
+    @Test
     void singleShiftsAndCursorRestoreMatchTheReferenceRecord() throws IOException {
         var fixtures = Path.of(System.getProperty("dec.reference.fixtures"));
         var path = fixtures.resolve("ansi-single-shifts.tsv");

@@ -137,7 +137,7 @@ impl Viewer {
                 .width(15)
                 .height(15)
                 .style(move |theme: &Theme, _| {
-                    let mut color = theme.extended_palette().primary.base.text;
+                    let mut color = theme.palette().text;
                     if !enabled {
                         color.a *= 0.5;
                     }
@@ -151,10 +151,13 @@ impl Viewer {
                 } else {
                     "Refresh"
                 })
+                .size(13)
             ]
             .align_y(Alignment::Center)
             .spacing(6),
         )
+        .padding([6, 10])
+        .style(crate::workspace::dialog_design::secondary_button)
         .on_press_maybe(enabled.then_some(Message::ViewerRefresh(Event::Request)))
         .into()
     }

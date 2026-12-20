@@ -383,6 +383,7 @@ impl SerialDialog {
                         })
                         .size(13)
                     )
+                    .style(crate::workspace::dialog_design::secondary_button)
                     .on_press_maybe(refresh_action.clone())
                     .into(),
                     refresh_action.clone(),

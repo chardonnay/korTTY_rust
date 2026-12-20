@@ -2314,6 +2314,7 @@ impl Editor {
         self.selected().filter(|profile| {
             self.wizard.is_none()
                 && !profile.is_cli()
+                && self.usage.valid_period(profile)
                 && (self.section == Section::Budget || profile.policy_definition().is_some())
         })
     }

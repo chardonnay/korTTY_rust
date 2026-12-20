@@ -36,7 +36,10 @@ impl Dialog {
             .label(setting.label())
             .style(dialog_design::form_checkbox)
             .on_toggle_maybe(on_toggle);
-        if let Some(size) = text_size {
+        if self.journal_options {
+            input = input.size(16);
+        }
+        if let Some(size) = text_size.or(self.journal_options.then_some(13)) {
             input = input.text_size(f32::from(size));
         }
         dialog_design::keyboard_table::action_with_id(input.into(), action, false, Some(id))

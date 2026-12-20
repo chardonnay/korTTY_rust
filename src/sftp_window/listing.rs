@@ -10,6 +10,8 @@ use iced::{Alignment, Element, Length};
 use jiff::{Timestamp, tz::TimeZone};
 use kortty::ssh_runtime::account_lookup::DisplayNames;
 
+use crate::workspace::dialog_design;
+
 use super::{Directory, Entry, EntryKind, EntryName, Message, Side, local_accounts};
 
 mod type_icon;
@@ -149,11 +151,13 @@ impl Sort {
                 };
                 button(
                     text(format!("{title}{arrow}"))
+                        .font(dialog_design::ui_font(iced::font::Weight::Bold))
                         .size(12)
                         .wrapping(text::Wrapping::WordOrGlyph),
                 )
                 .width(Length::FillPortion(width))
                 .padding([2, 3])
+                .style(button::text)
                 .on_press_maybe(enabled.then_some(Message::Sort(side, column)))
                 .into()
             }))
@@ -237,7 +241,7 @@ pub(super) fn columns<'a>(
                 .into();
             }
             text(label)
-                .size(if index == 0 { 14 } else { 12 })
+                .size(if index == 0 { 13 } else { 12 })
                 .width(Length::FillPortion(width))
                 .align_x(if index == 2 {
                     Alignment::End

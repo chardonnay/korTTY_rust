@@ -564,6 +564,8 @@ pub struct Workspace {
     vault: Option<crate::vault_window::VaultWindow>,
     vault_change_revision: Arc<()>,
     vault_id: Option<window::Id>,
+    vault_editor_id: Option<window::Id>,
+    vault_closed_while_busy: bool,
     teamwork_unlock: Option<ssh_access::TeamworkUnlock>,
     ssh_keys: ssh_keys_ui::Tool,
     backup: backup_ui::Tool,
@@ -1248,6 +1250,9 @@ impl Workspace {
         if self.connection_managers.contains_key(&id) {
             return "Connection Manager".into();
         }
+        if let Some(title) = self.vault_editor_title(id) {
+            return title.into();
+        }
         if self.vault_id == Some(id) {
             return if self.vault_unlock_prompt_owner(id).is_some() {
                 "Unlock Vault".into()
@@ -1499,6 +1504,9 @@ impl Workspace {
                     | Message::ConnectIbm(_)
                     | Message::CancelIbm(_)
                     | Message::Chrome(_)
+                    | Message::Highlight(
+                        highlight::Message::Toggle(_) | highlight::Message::Edit(..)
+                    )
                     | Message::WindowGeometryChecked(..)
                     | Message::TerminalOnlyInspected(..)
                     | Message::TerminalOnlyDeadline(..)
@@ -2054,6 +2062,8 @@ impl Workspace {
                 }
                 self.highlight_window_closed(id);
                 self.teamwork_settings_closed(id);
+                let environment = self.environment_window_closed(id);
+                let credential = self.vault_editor_window_closed(id);
                 self.teamwork_restore_closed(id);
                 self.remove_coding_agent_alias_dialogs(id);
                 self.journal_summary_progress_closed(id);
@@ -2066,6 +2076,8 @@ impl Workspace {
                 let teamwork = self.resume_teamwork_after_vault(id);
                 let control = self.resume_control_ssh_after_vault(id);
                 return Task::batch([
+                    environment,
+                    credential,
                     placed,
                     manager,
                     memory,
@@ -2256,6 +2268,8 @@ impl Workspace {
                     self.scheduler_view_modifiers(id, *modifiers);
                     self.ascii_art_modifiers(id, *modifiers);
                     self.logfile_modifiers(id, *modifiers);
+                    self.known_hosts_modifiers(id, *modifiers);
+                    self.session_process_modifiers(id, *modifiers);
                     self.journal_modifiers(id, *modifiers);
                     self.ai_manager_modifiers(id, *modifiers);
                     if let Some(manager) = self.connection_managers.get_mut(&id) {
@@ -3727,6 +3741,7 @@ impl Workspace {
                     profile: profile.clone(),
                     encoding: *encoding,
                     store: None,
+                    ad_hoc_logging: None,
                 });
                 (id, *focused)
             }
@@ -6561,7 +6576,9 @@ impl Workspace {
                 _ => None,
             };
             if let Some(direction) = direction {
-                if self.chrome_enabled(id, action)
+                // The PTY may have published a prompt or changed screens since
+                // the workspace last refreshed the pane's display frame.
+                if self.window_settings.prompt_navigation_enabled
                     && self
                         .focused_session(id)
                         .is_some_and(|pane| pane.session.navigate_prompt(direction))
@@ -6721,11 +6738,20 @@ impl Workspace {
 
     fn native_application_modal(&self, surface: window::Id) -> Option<(window::Id, Message)> {
         self.terminal_effect_modal(surface)
+            .or_else(|| self.environment_modal(surface))
+            .or_else(|| self.vault_editor_modal(surface))
             .or_else(|| self.about_modal(surface))
             .or_else(|| {
                 let id = self.vault_id?;
-                (self.placed_dialog_owner(id) == Some(surface))
-                    .then_some((id, Message::Vault(id, crate::vault_window::Message::Focus)))
+                (self.placed_dialog_modal_owner(id) == Some(surface)
+                    || (self.placed_dialog_owner(id) == Some(surface)
+                        && (self.vault_editor_id.is_some()
+                            || self.environment_for_vault(id).is_some()
+                            || self
+                                .vault
+                                .as_ref()
+                                .is_some_and(VaultWindow::requires_owner_attention))))
+                .then_some((id, Message::Vault(id, crate::vault_window::Message::Focus)))
             })
     }
 

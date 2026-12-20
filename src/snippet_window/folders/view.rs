@@ -12,6 +12,7 @@ use crate::horizontal_divider::{self, Grow};
 use crate::snippet_window::Message as WindowMessage;
 use crate::snippets::Library;
 use crate::snippets::folders::{Folder, Id};
+use crate::workspace::dialog_design;
 
 use super::{MenuTarget, Message, Selection, State, drag};
 
@@ -211,6 +212,7 @@ impl<'a> Tree<'a> {
                     .label("Include sub-folders")
                     .size(14)
                     .text_size(12)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle(|include| wrap(Message::IncludeSubfolders(include))),
                 "Include snippets from sub-folders of the selected folder",
                 tooltip::Position::Top,
@@ -218,11 +220,13 @@ impl<'a> Tree<'a> {
             space::horizontal(),
             button(text("New folder…").size(12))
                 .padding([4, 6])
+                .style(dialog_design::secondary_button)
                 .on_press(wrap(Message::NewFolder(state.selection))),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
         column![
+            footer,
             keyboard::tree(
                 scrollable(rows)
                     .height(Length::Fill)
@@ -231,8 +235,7 @@ impl<'a> Tree<'a> {
                 keyboard_rows,
                 state.selection,
                 state.menu_open(),
-            ),
-            footer
+            )
         ]
         .spacing(4)
         .height(Length::Fill)
@@ -263,10 +266,8 @@ fn entry<'a>(
     .width(Length::Fill)
     .padding([3, 5])
     .clip(true)
-    .style(if state.selection == selection {
-        button::primary
-    } else {
-        button::text
+    .style(move |theme, status| {
+        dialog_design::table_button(theme, status, state.selection == selection)
     })
     .on_press(wrap(Message::Select(selection)));
     let (source, folder) = match selection {

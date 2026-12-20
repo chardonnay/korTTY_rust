@@ -7,7 +7,9 @@ use iced::widget::{Id, PickList, button, checkbox, text_editor, text_input};
 use iced_runtime::accessibility::{self as native, Action, NodeId, Role};
 
 use super::Message;
-use crate::workspace::dialog_design::{accessibility, form_checkbox, form_select, number_input};
+use crate::workspace::dialog_design::{
+    accessibility, form_checkbox, form_outline, form_select, number_input, secondary_action,
+};
 
 #[derive(Clone, Copy)]
 pub(in crate::scheduler_window) enum Picker {
@@ -52,6 +54,8 @@ impl Picker {
         let id = self.node();
         picker
             .style(form_select)
+            .text_size(13)
+            .padding([5, 8])
             .keyboard_navigation(self.focus(scope))
             .accessibility(id, label, NodeId(id.0 + 1), NodeId(id.0 + 2))
     }
@@ -129,7 +133,20 @@ impl Control {
         node.set_value(content.text());
         node.add_action(Action::Focus);
         native::control(
-            editor.id(focus.clone()).into(),
+            editor
+                .id(focus.clone())
+                .size(13)
+                .style(|theme, status| {
+                    let mut style = text_editor::default(theme, status);
+                    if matches!(
+                        status,
+                        text_editor::Status::Active | text_editor::Status::Disabled
+                    ) {
+                        style.border.color = form_outline(theme);
+                    }
+                    style
+                })
+                .into(),
             NodeId(id),
             node,
             Some(focus),
@@ -143,7 +160,7 @@ impl Control {
         label: &'static str,
         message: Option<Message>,
     ) -> Element<'a, Message> {
-        self.button_content(scope, label, button(label), message)
+        self.button_content(scope, label, secondary_action(label), message)
     }
 
     pub(in crate::scheduler_window) fn button_content<'a>(
@@ -185,6 +202,8 @@ impl Control {
         accessibility::keyboard_press(
             checkbox(value)
                 .label(label)
+                .size(16)
+                .text_size(13)
                 .style(form_checkbox)
                 .on_toggle_maybe(edit)
                 .into(),

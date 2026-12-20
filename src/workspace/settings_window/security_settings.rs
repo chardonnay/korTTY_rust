@@ -8,7 +8,7 @@ fn heading(id: window::Id, label: &'static str, anchor: &'static str) -> Element
     row![
         text(label)
             .size(14)
-            .font(dialog_design::ui_font(iced::font::Weight::Normal)),
+            .font(dialog_design::ui_font(iced::font::Weight::Bold)),
         frame::section_guide(id, Section::Security, anchor, "Open in manual"),
     ]
     .spacing(8)

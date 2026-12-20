@@ -11,12 +11,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, scrollable, space, text, text_input};
 use iced::{Element, Length, Size, Task, window};
 
 use crate::terminal_logging::{Policy as RedactionPolicy, Redactor, Secrets};
 
-use super::{Message as Desktop, Workspace, dialog_placement, tool_tabs};
+use super::{Message as Desktop, Workspace, dialog_design, dialog_placement, tool_tabs};
 use store::{Key, Listing, Record, Summary};
 
 pub(super) const TITLE: &str = "Saved Chats";
@@ -153,10 +153,10 @@ impl Browser {
         let normal = editable && self.decision.is_none();
         let selected = normal && self.selected.is_some() && !saving_chat;
         let header = row![
-            cell("Title", 4),
-            cell("Profile", 3),
-            cell("Connection", 3),
-            cell("Updated", 3)
+            heading("Title", 4),
+            heading("Active Profile", 3),
+            heading("Last Updated", 3),
+            heading("Connection", 3)
         ]
         .spacing(8);
         let rows = column(self.rows.iter().map(|entry| {
@@ -165,16 +165,19 @@ impl Browser {
                 row![
                     cell(&entry.title, 4),
                     cell(&entry.profile_name, 3),
-                    cell(&entry.connection, 3),
                     cell(display, 3),
+                    cell(&entry.connection, 3),
                 ]
                 .spacing(8),
             )
             .width(Length::Fill)
-            .style(if self.selected.as_ref() == Some(&entry.key) {
-                button::primary
-            } else {
-                button::secondary
+            .padding([6, 8])
+            .style(move |theme, state| {
+                dialog_design::table_button(
+                    theme,
+                    state,
+                    self.selected.as_ref() == Some(&entry.key),
+                )
             })
             .on_press_maybe(normal.then(|| Message::Select(entry.key.id.clone())))
             .into()
@@ -184,7 +187,13 @@ impl Browser {
             let (prompt, field, confirm, valid) = match decision {
                 Decision::Rename(_, title) => (
                     text("Rename saved chat"),
-                    Some(text_input("Chat title", title).on_input(Message::Title)),
+                    Some(
+                        text_input("Chat title", title)
+                            .size(13)
+                            .padding([5, 8])
+                            .style(dialog_design::form_input)
+                            .on_input(Message::Title),
+                    ),
                     button("Rename"),
                     store::valid_title(title.trim()),
                 ),
@@ -209,6 +218,9 @@ impl Browser {
                     };
                     let valid = xml_path(path).is_some();
                     let field = text_input(placeholder, path)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .on_input_maybe(editable.then_some(Message::XmlPath))
                         .on_submit_maybe((editable && valid).then_some(Message::Confirm));
                     (text(description), Some(field), button(action), valid)
@@ -218,10 +230,11 @@ impl Browser {
                 prompt,
                 field,
                 row![
+                    space::horizontal(),
+                    dialog_design::secondary_action("Cancel").on_press(Message::Cancel),
                     confirm.on_press_maybe(
                         (editable && valid && !saving_chat).then_some(Message::Confirm)
                     ),
-                    button("Cancel").on_press(Message::Cancel),
                 ]
                 .spacing(8)
             ]
@@ -229,33 +242,41 @@ impl Browser {
         } else {
             column![
                 row![
-                    button("Open").on_press_maybe(selected.then_some(Message::OpenSelected)),
-                    button("Rename…").on_press_maybe(selected.then_some(Message::Rename)),
-                    button("Delete…").on_press_maybe(selected.then_some(Message::Delete)),
-                    button("Refresh").on_press_maybe(normal.then_some(Message::Refresh)),
-                    button("Import XML…").on_press_maybe(normal.then_some(Message::ImportXml)),
-                    button("Export XML…").on_press_maybe(normal.then_some(Message::ExportXml)),
-                    button("Close")
-                        .style(button::secondary)
-                        .on_press(Message::Close),
+                    dialog_design::secondary_action("Open")
+                        .on_press_maybe(selected.then_some(Message::OpenSelected)),
+                    dialog_design::secondary_action("Rename…")
+                        .on_press_maybe(selected.then_some(Message::Rename)),
+                    dialog_design::secondary_action("Delete…")
+                        .on_press_maybe(selected.then_some(Message::Delete)),
+                    dialog_design::secondary_action("Refresh")
+                        .on_press_maybe(normal.then_some(Message::Refresh)),
+                    dialog_design::secondary_action("Import XML…")
+                        .on_press_maybe(normal.then_some(Message::ImportXml)),
+                    dialog_design::secondary_action("Export XML…")
+                        .on_press_maybe(normal.then_some(Message::ExportXml)),
                 ]
                 .spacing(8)
                 .wrap()
             ]
         };
+        let body: Element<'_, Message> = if self.rows.is_empty() && self.pending.is_none() {
+            container(text("No saved AI chats available.").size(13))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into()
+        } else {
+            scrollable(rows)
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .into()
+        };
         column![
-            text(TITLE).size(19),
             library_buttons(false, normal),
-            container(header).padding([0, 6]),
-            scrollable(
-                column![
-                    (self.rows.is_empty() && self.pending.is_none())
-                        .then(|| text("No saved conversations.")),
-                    rows,
-                ]
-                .spacing(8)
-            )
-            .height(Length::Fill),
+            container(header)
+                .padding([6, 8])
+                .width(Length::Fill)
+                .style(dialog_design::header),
+            body,
             (!enabled).then(|| text("AI is disabled under the current settings.")),
             saving_chat.then(|| text("The selected conversation is being saved.")),
             (self.pending.is_some()).then(|| text("Working…")),
@@ -266,6 +287,10 @@ impl Browser {
             .size(13)),
             (!self.notice.is_empty()).then(|| text(&self.notice).size(13)),
             toolbar,
+            row![
+                space::horizontal(),
+                dialog_design::secondary_action("Close").on_press(Message::Close)
+            ],
         ]
         .spacing(10)
         .padding(14)
@@ -329,23 +354,25 @@ impl Browser {
 
 fn library_buttons(showing_swarm: bool, enabled: bool) -> Element<'static, Message> {
     row![
-        button("Terminal chats")
-            .style(if showing_swarm {
-                button::secondary
-            } else {
-                button::primary
-            })
+        button(text("Chats").size(13))
+            .padding([9, 15])
+            .style(move |theme, status| dialog_design::tab(theme, status, !showing_swarm))
             .on_press_maybe((showing_swarm && enabled).then_some(Message::SwarmLibrary(false))),
-        button("Swarm chats")
-            .style(if showing_swarm {
-                button::primary
-            } else {
-                button::secondary
-            })
+        button(text("Swarm Chats").size(13))
+            .padding([9, 15])
+            .style(move |theme, status| dialog_design::tab(theme, status, showing_swarm))
             .on_press_maybe((!showing_swarm && enabled).then_some(Message::SwarmLibrary(true))),
     ]
-    .spacing(8)
+    .spacing(3)
     .into()
+}
+
+fn heading(label: &'static str, portion: u16) -> Element<'static, Message> {
+    text(label)
+        .size(13)
+        .font(dialog_design::ui_font(iced::font::Weight::Bold))
+        .width(Length::FillPortion(portion))
+        .into()
 }
 
 fn cell<'a>(
@@ -353,7 +380,7 @@ fn cell<'a>(
     portion: u16,
 ) -> Element<'a, Message> {
     text(label)
-        .size(14)
+        .size(13)
         .width(Length::FillPortion(portion))
         .into()
 }
@@ -496,7 +523,7 @@ impl Workspace {
                 owner,
                 dialog_placement::Kind::SavedChats,
                 window::Settings {
-                    size: Size::new(860.0, 560.0),
+                    size: Size::new(860.0, 556.0),
                     min_size: Some(Size::new(620.0, 420.0)),
                     position: window::Position::Centered,
                     exit_on_close_request: false,

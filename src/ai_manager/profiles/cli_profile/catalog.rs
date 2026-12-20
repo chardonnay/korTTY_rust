@@ -2,10 +2,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use iced::widget::{button, column, pick_list, row, text};
-use iced::{Element, Task};
+use iced::{Alignment, Element, Task};
 
 use super::keyboard_action;
 use crate::ai_manager::search::{ProfileSetting, Reveal, Setting};
+use crate::workspace::dialog_design;
 
 use crate::local_ai::cli::{
     self,
@@ -253,14 +254,22 @@ impl Editor {
             pick_list(Provider::ALL, Some(provider), |provider| {
                 message(Action::Provider(provider))
             })
+            .text_size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_select)
             .keyboard_navigation(reveal.control_id(Setting::Profile(ProfileSetting::CliProvider))),
         );
         let field: Element<'a, Message> = if enabled {
             provider_picker
         } else {
-            text(provider.to_string()).into()
+            text(provider.to_string()).size(13).into()
         };
-        let mut content = column![text("CLI provider").size(13), field].spacing(6);
+        let mut content = column![
+            row![text("CLI provider").width(116).size(13), field]
+                .spacing(8)
+                .align_y(Alignment::Center)
+        ]
+        .spacing(6);
         let state = self
             .cli_catalog
             .as_ref()
@@ -277,21 +286,19 @@ impl Editor {
             content = content.push(
                 row![
                     keyboard_action(
-                        button(if searching {
+                        dialog_design::secondary_action(if searching {
                             "Searching for an installation…"
                         } else {
                             "Find installation"
-                        })
-                        .style(button::secondary),
+                        }),
                         (enabled && !searching).then_some(message(Action::Search))
                     ),
                     state.map(|state| keyboard_action(
-                        button(if searching {
+                        dialog_design::secondary_action(if searching {
                             "Cancel search"
                         } else {
                             "Clear suggestions"
-                        })
-                        .style(button::secondary),
+                        }),
                         enabled.then(|| message(Action::Cancel(state.ticket.clone())))
                     )),
                 ]

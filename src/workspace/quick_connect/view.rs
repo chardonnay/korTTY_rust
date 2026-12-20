@@ -167,6 +167,13 @@ impl Workspace {
                 dialog.group_tab,
                 Message::GroupTab(true)
             ),
+            (!dialog.group_tab && !dialog.has_saved_connections()).then(space::horizontal),
+            (!dialog.group_tab && !dialog.has_saved_connections()).then(|| action(
+                Control::Manage,
+                "Manage Connections…",
+                (!dialog.saving).then_some(Message::Manage),
+                false
+            )),
         ]
         .spacing(4);
         let standard_actions = dialog.split.is_none() && !dialog.incognito;
@@ -264,7 +271,16 @@ impl Workspace {
                 (header, expanded)
             };
         let active = dialog.protocol.is_ssh();
-        let mut body = column![dialog.saved_view()].spacing(10);
+        let mut body =
+            column![dialog.has_saved_connections().then(|| dialog.saved_view())].spacing(10);
+        if dialog.incognito && !dialog.has_saved_connections() && dialog.split.is_none() {
+            body = body.push(action(
+                Control::Manage,
+                "Manage Connections…",
+                (!dialog.saving).then_some(Message::Manage),
+                false,
+            ));
+        }
         if dialog.protocol == Protocol::Telnet {
             let submit = dialog.can_connect().then_some(Message::Connect);
             let host = text_input("Hostname or IP address", &dialog.telnet.host)
@@ -273,14 +289,18 @@ impl Workspace {
                 .on_input(Message::TelnetHost)
                 .on_submit_maybe(submit.clone())
                 .size(13)
-                .width(Length::Fill);
-            let port = text_input("23", &dialog.telnet.port)
-                .id(Control::TelnetPort.widget())
-                .style(crate::workspace::dialog_design::form_input)
-                .on_input(Message::TelnetPort)
-                .on_submit_maybe(submit)
-                .size(13)
-                .width(80);
+                .width(250);
+            let port = crate::workspace::dialog_design::number_input(
+                text_input("23", &dialog.telnet.port)
+                    .id(Control::TelnetPort.widget())
+                    .on_input(Message::TelnetPort)
+                    .on_submit_maybe(submit),
+                &dialog.telnet.port,
+                1..=65535,
+                1,
+                Some(Message::TelnetPort),
+                54.0,
+            );
             body = body.push(labeled(
                 "Host",
                 row![host, text("Port").size(13), port]
@@ -468,6 +488,7 @@ impl Workspace {
                         "Name",
                         accessibility::text_value(
                             text_input("Connection name (optional)", &dialog.name)
+                                .style(crate::workspace::dialog_design::form_input)
                                 .size(13)
                                 .id(Control::Name.widget())
                                 .on_input_maybe(
@@ -484,8 +505,7 @@ impl Workspace {
                     ));
             }
             if dialog.protocol == Protocol::Telnet {
-                let (header, expanded) =
-                    section(Section::ConnectionSettings, "Connection Settings");
+                let (header, expanded) = section(Section::ConnectionSettings, "Connection Timeout");
                 body = body.push(header);
                 if expanded {
                     body = body.push(
@@ -608,6 +628,15 @@ impl Workspace {
 }
 
 impl Dialog {
+    fn has_saved_connections(&self) -> bool {
+        self.store.as_ref().is_some_and(|store| {
+            !store.connections().is_empty()
+                || !store.local_profiles().is_empty()
+                || !store.serial_profiles().is_empty()
+                || !store.telnet_profiles().is_empty()
+        })
+    }
+
     fn recent_button(&self, store: &Store, id: u64) -> Option<Element<'static, Message>> {
         let (label, endpoint, tag) = if let Some(connection) = store.get(id) {
             if connection.incognito {
@@ -744,18 +773,10 @@ impl Dialog {
                     .map(serial_choice)
                     .chain(store.search(&self.query).map(SavedChoice::from))
                     .chain(serials.into_iter().map(serial_choice))
-                    .chain(
-                        store
-                            .telnet_profiles()
-                            .iter()
-                            .filter(|profile| {
-                                crate::connection_store::Search::new(&self.query).telnet(profile)
-                            })
-                            .map(|profile| SavedChoice {
-                                id: profile.id,
-                                label: profile.terminal_label(),
-                            }),
-                    )
+                    .chain(store.search_telnet(&self.query).map(|profile| SavedChoice {
+                        id: profile.id,
+                        label: profile.terminal_label(),
+                    }))
                     .chain(store.search_local(&self.query).map(|profile| SavedChoice {
                         id: profile.id,
                         label: format!("{} (Local Shell)", profile.display_name()),
@@ -958,9 +979,10 @@ impl Dialog {
                 },
             )
         };
-        column![text("Select a connection group").size(15), body]
-            .spacing(8)
-            .padding(10)
+        container(column![text("Select a connection group").size(13), body].spacing(8))
+            .style(form_panel)
+            .padding(15)
+            .width(Length::Fill)
             .height(Length::Fill)
             .into()
     }

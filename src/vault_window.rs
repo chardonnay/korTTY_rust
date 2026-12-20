@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use iced::widget::{
-    button, checkbox, column, container, pick_list, row, scrollable, space, text, text_input,
+    button, checkbox, column, container, pick_list, row, scrollable, space, text, text_editor,
+    text_input,
 };
 
 use iced::{Alignment, Element, Length, Task};
@@ -24,6 +25,7 @@ use crate::connection_window::CredentialChoice;
 use crate::scheduler_window::webhooks;
 use crate::ssh_dialog::LoginTarget;
 use crate::terminal_logging::{RedactionSecrets, Secrets};
+use crate::workspace::dialog_design;
 use crate::workspace::environment_access::{self, Catalog, DEFAULT_ENVIRONMENT};
 use zeroize::Zeroizing;
 
@@ -107,7 +109,7 @@ pub enum Field {
     Username(String),
     HostPattern(String),
     Environment(String),
-    Description(String),
+    Description(text_editor::Action),
     Kind(Kind),
     WebhookEnabled(bool),
     WebhookFormat(WebhookFormat),
@@ -371,11 +373,12 @@ enum Operation {
 
 struct EntryDraft {
     id: Option<String>,
+    name_input: iced::widget::Id,
     label: String,
     username: String,
     host_pattern: String,
     environment: String,
-    description: String,
+    description: text_editor::Content,
     kind: Kind,
     webhook: WebhookSettings,
     webhook_revision: Arc<()>,
@@ -938,6 +941,10 @@ impl VaultWindow {
         self.busy
     }
 
+    pub(crate) fn requires_owner_attention(&self) -> bool {
+        self.busy || self.confirming_close || self.operation.is_some() || self.draft.is_some()
+    }
+
     pub(crate) fn can_manage_environments(&self) -> bool {
         self.vault.is_some()
             && !self.busy
@@ -1237,6 +1244,7 @@ impl VaultWindow {
             Message::NewEntry if self.operation.is_none() && self.draft.is_none() => {
                 if self.vault.is_some() {
                     self.revoke_webhook_test();
+                    self.status = None;
                     let mut draft = EntryDraft::new();
                     if self.scope == Scope::WebhookTargets {
                         draft.kind = Kind::JobWebhookUrl;
@@ -1260,6 +1268,7 @@ impl VaultWindow {
             }
             Message::EditSelected if self.draft.is_none() && self.operation.is_none() => {
                 self.revoke_webhook_test();
+                self.status = None;
                 self.draft = self
                     .selected_entry()
                     .filter(|entry| entry.kind != CredentialKind::TemporarySshKey)
@@ -1269,9 +1278,13 @@ impl VaultWindow {
                 if self.scope == Scope::Credentials || !matches!(field, Field::Kind(_)) =>
             {
                 if let Some(draft) = &mut self.draft {
+                    let cursor_only =
+                        matches!(&field, Field::Description(action) if !action.is_edit());
                     draft.update(field);
-                    draft.webhook_revision = Arc::new(());
-                    self.revoke_webhook_test();
+                    if !cursor_only {
+                        draft.webhook_revision = Arc::new(());
+                        self.revoke_webhook_test();
+                    }
                 }
             }
             Message::SaveEntry => {
@@ -1311,6 +1324,7 @@ impl VaultWindow {
             }
             Message::DeleteEntry if self.selected_entry().is_some() && self.draft.is_none() => {
                 self.revoke_webhook_test();
+                self.status = None;
                 self.operation = Some(Operation::Delete);
             }
             Message::ConfirmDelete if self.operation == Some(Operation::Delete) => {
@@ -1455,22 +1469,42 @@ impl VaultWindow {
             return self.unlock_prompt_view(prompt);
         }
         let webhook_targets = self.shows_webhook_targets();
-        let mut contents = column![
-            row![
+        column![
+            container(
                 text(if webhook_targets {
-                    "Webhook targets"
+                    "Job notification receivers for Slack, Microsoft Teams, and HTTPS endpoints"
+                } else if self.vault.is_some() {
+                    "Manage environment-specific credentials"
                 } else {
                     "Credential vault"
                 })
-                .size(23),
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(15)
+            )
+            .padding([10, 14])
+            .style(dialog_design::header)
+            .width(Length::Fill),
+            container(self.management_view(environments, webhook_test_allowed, webhook_targets))
+                .padding(12)
+                .height(Length::Fill)
+                .width(Length::Fill),
+            row![
                 space::horizontal(),
-                button("Close").on_press(Message::Close)
+                dialog_design::secondary_action("Close").on_press(Message::Close),
             ]
-            .align_y(Alignment::Center),
+            .padding([8, 12])
         ]
-        .padding(14)
-        .spacing(10)
-        .height(Length::Fill);
+        .height(Length::Fill)
+        .into()
+    }
+
+    fn management_view<'a>(
+        &'a self,
+        environments: &'a Catalog,
+        webhook_test_allowed: bool,
+        webhook_targets: bool,
+    ) -> Element<'a, Message> {
+        let mut contents = column![].spacing(8).height(Length::Fill);
         if let Some(status) = &self.status {
             contents = contents.push(text(status).size(13));
         }
@@ -1482,44 +1516,37 @@ impl VaultWindow {
                 .push(
                     row![
                         text("Discard the unsaved credential changes?"),
-                        button("Keep editing").on_press(Message::KeepEditing),
-                        button("Discard and close")
+                        dialog_design::secondary_action("Keep editing")
+                            .on_press(Message::KeepEditing),
+                        button(text("Discard and close").size(13))
+                            .padding([6, 10])
                             .style(button::danger)
                             .on_press(Message::DiscardAndClose),
                     ]
                     .spacing(8)
-                    .align_y(Alignment::Center),
+                    .align_y(Alignment::Center)
+                    .wrap(),
                 )
                 .into();
         }
         if let Some(vault) = &self.vault {
+            if !webhook_targets {
+                return contents
+                    .push(self.credentials_catalog(vault, environments, webhook_test_allowed))
+                    .into();
+            }
             let editing = self.operation.is_some() || self.draft.is_some();
             let entry = self.selected_entry().filter(|_| !editing);
             contents = contents.push(
                 row![
-                    button(if webhook_targets {
-                        "New webhook target"
-                    } else {
-                        "New credential"
-                    })
-                    .on_press_maybe((!editing).then_some(Message::NewEntry)),
-                    button("Edit").on_press_maybe(
-                        entry
-                            .is_some_and(|entry| entry.kind != CredentialKind::TemporarySshKey)
-                            .then_some(Message::EditSelected)
-                    ),
-                    button("Delete")
+                    dialog_design::secondary_action("Edit")
+                        .on_press_maybe(entry.is_some().then_some(Message::EditSelected)),
+                    button(text("Delete").size(13))
+                        .padding([6, 10])
                         .style(button::danger)
                         .on_press_maybe(entry.is_some().then_some(Message::DeleteEntry)),
-                    (!webhook_targets).then(|| button("Change master password")
-                        .on_press_maybe((!editing).then_some(Message::ChangeMaster))),
-                    (!webhook_targets).then(|| button("Encrypted backup")
-                        .on_press_maybe((!editing).then_some(Message::Backup))),
-                    (!webhook_targets).then(|| button("Manage Environments…").on_press_maybe(
-                        self.can_manage_environments()
-                            .then_some(Message::ManageEnvironments)
-                    )),
-                    button("Lock").on_press_maybe((!editing).then_some(Message::Lock)),
+                    dialog_design::secondary_action("Lock")
+                        .on_press_maybe((!editing).then_some(Message::Lock)),
                 ]
                 .spacing(6)
                 .wrap(),
@@ -1533,7 +1560,7 @@ impl VaultWindow {
                 entries = entries.push(
                     button(
                         column![
-                            text(&entry.label),
+                            text(&entry.label).size(13),
                             row![
                                 (!entry.username.is_empty())
                                     .then(|| text(&entry.username).size(12)),
@@ -1543,21 +1570,35 @@ impl VaultWindow {
                         ]
                         .spacing(3),
                     )
-                    .style(if self.selected.as_deref() == Some(&entry.id) {
-                        button::primary
-                    } else {
-                        button::secondary
+                    .padding([6, 8])
+                    .style(move |theme, status| {
+                        dialog_design::table_button(
+                            theme,
+                            status,
+                            self.selected.as_deref() == Some(&entry.id),
+                        )
                     })
                     .width(Length::Fill)
                     .on_press_maybe((!editing).then(|| Message::Select(entry.id.clone()))),
                 );
             }
             let right = self.unlocked_details(environments, webhook_test_allowed);
+            let library = column![
+                container(scrollable(entries).height(Length::Fill))
+                    .style(dialog_design::sidebar)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                dialog_design::secondary_action("Add")
+                    .on_press_maybe((!editing).then_some(Message::NewEntry)),
+            ]
+            .spacing(8)
+            .height(Length::Fill)
+            .width(Length::FillPortion(1));
             return contents
                 .push(
                     row![
-                        scrollable(entries).width(Length::FillPortion(1)),
-                        scrollable(container(right).width(Length::Fill))
+                        library,
+                        scrollable(container(right).padding([0, 8]).width(Length::Fill))
                             .spacing(6)
                             .width(Length::FillPortion(2)),
                     ]
@@ -1569,21 +1610,29 @@ impl VaultWindow {
         let submit = self.can_open().then_some(Message::Unlock);
         if !self.exists && self.operation == Some(Operation::Restore) {
             return contents
-                .push(text("Restore an encrypted vault backup").size(18))
+                .push(text("Restore an encrypted vault backup").size(15))
                 .push(
                     text_input("Absolute path to the backup file", &self.backup_path)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .on_input(Message::BackupPath),
                 )
                 .push(
                     text_input("Backup master password", &self.primary)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|value| Message::Primary(SecretEdit::new(value)))
                         .on_submit_maybe(submit.clone()),
                 )
                 .push(
                     row![
-                        button("Restore vault").on_press_maybe(submit),
-                        button("Cancel").on_press(Message::CancelEdit),
+                        button(text("Restore vault").size(13))
+                            .padding([6, 10])
+                            .on_press_maybe(submit),
+                        dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
                     ]
                     .spacing(8),
                 )
@@ -1600,10 +1649,13 @@ impl VaultWindow {
                 } else {
                     "Create a new vault"
                 })
-                .size(18),
+                .size(15),
             )
             .push(
                 text_input("Master password", &self.primary)
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
                     .secure(true)
                     .on_input(|value| Message::Primary(SecretEdit::new(value)))
                     .on_submit_maybe(submit.clone()),
@@ -1612,6 +1664,9 @@ impl VaultWindow {
             contents = contents
                 .push(
                     text_input("Repeat master password", &self.confirm)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|value| Message::Confirm(SecretEdit::new(value)))
                         .on_submit_maybe(submit.clone()),
@@ -1624,30 +1679,41 @@ impl VaultWindow {
                 );
         }
         let mut actions = row![
-            button(if self.exists {
-                "Unlock"
-            } else {
-                "Create vault"
-            })
+            button(
+                text(if self.exists {
+                    "Unlock"
+                } else {
+                    "Create vault"
+                })
+                .size(13)
+            )
+            .padding([6, 10])
             .on_press_maybe(submit)
         ]
         .spacing(8);
         if !self.exists {
-            actions = actions.push(button("Restore encrypted backup").on_press(Message::Restore));
+            actions = actions.push(
+                dialog_design::secondary_action("Restore encrypted backup")
+                    .on_press(Message::Restore),
+            );
         } else if self.operation == Some(Operation::StartupUnlock) {
-            actions = actions.push(button("Cancel").on_press(Message::CancelEdit));
+            actions = actions
+                .push(dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit));
         }
         contents.push(actions).into()
     }
 
     fn unlock_prompt_view<'a>(&'a self, prompt: &'a UnlockPrompt) -> Element<'a, Message> {
         let submit = (self.can_unlock_existing() && self.can_open()).then_some(Message::Unlock);
-        let mut contents = column![text("Enter the master password to unlock the vault").size(18)];
+        let mut contents = column![text("Enter the master password to unlock the vault").size(15)];
         if self.busy {
             contents = contents.push(text("Unlocking…"));
         } else {
             contents = contents.push(
                 text_input("Master password", &self.primary)
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
                     .id(prompt.input.clone())
                     .secure(true)
                     .on_input(|value| Message::Primary(SecretEdit::new(value)))
@@ -1663,14 +1729,256 @@ impl VaultWindow {
             .push(
                 row![
                     space::horizontal(),
-                    button("Unlock").on_press_maybe(submit),
-                    button("Cancel").on_press_maybe((!self.busy).then_some(Message::Close)),
+                    button(text("Unlock").size(13))
+                        .padding([6, 10])
+                        .on_press_maybe(submit),
+                    dialog_design::secondary_action("Cancel")
+                        .on_press_maybe((!self.busy).then_some(Message::Close)),
                 ]
                 .spacing(8),
             )
             .padding(14)
             .spacing(10)
             .into()
+    }
+
+    pub(crate) fn credential_editor_title(&self) -> Option<&'static str> {
+        if self.scope != Scope::Credentials {
+            return None;
+        }
+        if self.deleting_credential() {
+            Some("Delete Credential")
+        } else {
+            self.draft.as_ref().map(|draft| {
+                if draft.id.is_some() {
+                    "Edit Credentials"
+                } else {
+                    "Add Credentials"
+                }
+            })
+        }
+    }
+
+    pub(crate) fn credential_name_input(&self) -> Option<iced::widget::Id> {
+        self.draft.as_ref().map(|draft| draft.name_input.clone())
+    }
+
+    pub(crate) fn deleting_credential(&self) -> bool {
+        self.operation == Some(Operation::Delete)
+    }
+
+    fn credentials_catalog<'a>(
+        &'a self,
+        vault: &'a Vault,
+        environments: &'a Catalog,
+        webhook_test_allowed: bool,
+    ) -> Element<'a, Message> {
+        if self.operation.is_some() && !self.deleting_credential() {
+            return scrollable(
+                container(self.unlocked_details(environments, webhook_test_allowed))
+                    .padding([0, 8]),
+            )
+            .height(Length::Fill)
+            .into();
+        }
+        let editing = self.operation.is_some() || self.draft.is_some();
+        let entry = self.selected_entry().filter(|_| !editing);
+        let mut entries = column![].spacing(3);
+        let mut has_entries = false;
+        for credential in vault
+            .entries()
+            .filter(|entry| self.scope.includes(entry.kind))
+        {
+            has_entries = true;
+            let kind = Kind::from_native(credential.kind).expect("visible credential kind");
+            let environment = environments.display_label(&credential.environment);
+            let metadata = row![
+                text(kind.to_string()).size(12),
+                (!credential.username.is_empty()).then(|| text(&credential.username).size(12)),
+                (!credential.server_pattern.is_empty())
+                    .then(|| text(&credential.server_pattern).size(12)),
+                (kind.has_environment() && !environment.is_empty())
+                    .then(|| text(environment).size(12)),
+            ]
+            .spacing(8)
+            .wrap();
+            entries = entries.push(
+                button(column![text(&credential.label).size(13), metadata,].spacing(3))
+                    .padding([6, 8])
+                    .style(move |theme, status| {
+                        dialog_design::table_button(
+                            theme,
+                            status,
+                            self.selected.as_deref() == Some(&credential.id),
+                        )
+                    })
+                    .width(Length::Fill)
+                    .on_press_maybe((!editing).then(|| Message::Select(credential.id.clone()))),
+            );
+        }
+        let library: Element<'_, Message> = if !has_entries {
+            container(text("No stored credentials.").size(13))
+                .center(Length::Fill)
+                .into()
+        } else {
+            scrollable(entries).height(Length::Fill).into()
+        };
+        let details = if entry.is_some_and(|entry| entry.webhook_settings().is_some()) {
+            Some(self.unlocked_details(environments, webhook_test_allowed))
+        } else {
+            entry
+                .filter(|entry| !entry.description.is_empty())
+                .map(|entry| text(&entry.description).size(13).into())
+        };
+        column![
+            text("Stored credentials:").size(13),
+            container(library)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(dialog_design::sidebar),
+            row![
+                dialog_design::secondary_action("Add")
+                    .on_press_maybe((!editing).then_some(Message::NewEntry)),
+                dialog_design::secondary_action("Edit").on_press_maybe(
+                    entry
+                        .is_some_and(|entry| entry.kind != CredentialKind::TemporarySshKey)
+                        .then_some(Message::EditSelected)
+                ),
+                button(text("Delete").size(13))
+                    .padding([6, 10])
+                    .style(button::danger)
+                    .on_press_maybe(entry.is_some().then_some(Message::DeleteEntry)),
+                dialog_design::secondary_action("Manage Environments…").on_press_maybe(
+                    self.can_manage_environments()
+                        .then_some(Message::ManageEnvironments)
+                ),
+            ]
+            .spacing(6)
+            .wrap(),
+            details.map(
+                |details| scrollable(container(details).padding([0, 8])).height(
+                    if entry.is_some_and(|entry| entry.webhook_settings().is_some()) {
+                        130
+                    } else {
+                        42
+                    }
+                )
+            ),
+            row![
+                dialog_design::secondary_action("Change master password")
+                    .on_press_maybe((!editing).then_some(Message::ChangeMaster)),
+                dialog_design::secondary_action("Encrypted backup")
+                    .on_press_maybe((!editing).then_some(Message::Backup)),
+                dialog_design::secondary_action("Lock")
+                    .on_press_maybe((!editing).then_some(Message::Lock)),
+            ]
+            .spacing(6)
+            .wrap(),
+        ]
+        .spacing(8)
+        .height(Length::Fill)
+        .into()
+    }
+
+    pub(crate) fn credential_editor_view<'a>(
+        &'a self,
+        environments: &'a Catalog,
+        webhook_test_allowed: bool,
+    ) -> Element<'a, Message> {
+        let title = self
+            .credential_editor_title()
+            .unwrap_or("Credential operation");
+        let header = container(
+            text(title)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(15),
+        )
+        .padding([10, 14])
+        .style(dialog_design::header)
+        .width(Length::Fill);
+        let (body, footer): (Element<'_, Message>, Element<'_, Message>) = if self.busy {
+            (
+                text("Vault operation in progress…").into(),
+                space::horizontal().into(),
+            )
+        } else if self.confirming_close {
+            (
+                text("Discard the unsaved credential changes?").into(),
+                row![
+                    space::horizontal(),
+                    dialog_design::secondary_action("Keep editing").on_press(Message::KeepEditing),
+                    button(text("Discard and close").size(13))
+                        .padding([6, 10])
+                        .style(button::danger)
+                        .on_press(Message::DiscardAndClose),
+                ]
+                .spacing(8)
+                .wrap()
+                .into(),
+            )
+        } else if self.deleting_credential() {
+            (
+                column![
+                    text("Delete this credential from the vault?"),
+                    self.selected_entry().map(|entry| text(&entry.label)
+                        .font(dialog_design::ui_font(iced::font::Weight::Bold))),
+                    text("Connections that refer to it will need a different credential.").size(13),
+                ]
+                .spacing(8)
+                .into(),
+                row![
+                    space::horizontal(),
+                    dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
+                    button(text("Delete credential").size(13))
+                        .padding([6, 10])
+                        .style(button::danger)
+                        .on_press(Message::ConfirmDelete),
+                ]
+                .spacing(8)
+                .into(),
+            )
+        } else if let Some(draft) = &self.draft {
+            let webhook_test = (draft.kind == Kind::JobWebhookUrl).then(|| {
+                self.webhook_test_control(
+                    (draft.id.is_some() || !draft.secret.is_empty())
+                        .then(|| WebhookTestSource::Draft(Arc::clone(&draft.webhook_revision))),
+                    webhook_test_allowed,
+                    "Sends sample data using these draft settings.",
+                )
+            });
+            (
+                draft.view(environments, &self.sudo_groups, webhook_test, self.scope),
+                row![
+                    space::horizontal(),
+                    dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
+                    button(text("OK").size(13))
+                        .padding([6, 16])
+                        .on_press_maybe(draft.valid().then_some(Message::SaveEntry)),
+                ]
+                .spacing(8)
+                .into(),
+            )
+        } else {
+            (text("Closing…").into(), space::horizontal().into())
+        };
+        column![
+            header,
+            scrollable(
+                container(
+                    column![
+                        self.status.as_ref().map(|status| text(status).size(13)),
+                        body,
+                    ]
+                    .spacing(8)
+                )
+                .padding([10, 14])
+                .width(Length::Fill)
+            )
+            .height(Length::Fill),
+            container(footer).padding([8, 12]).width(Length::Fill),
+        ]
+        .height(Length::Fill)
+        .into()
     }
 
     fn unlocked_details<'a>(
@@ -1693,8 +2001,9 @@ impl VaultWindow {
                     })
                     .size(13),
                     row![
-                        button("Cancel").on_press(Message::CancelEdit),
-                        button("Delete credential")
+                        dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
+                        button(text("Delete credential").size(13))
+                            .padding([6, 10])
                             .style(button::danger)
                             .on_press(Message::ConfirmDelete),
                     ]
@@ -1706,12 +2015,21 @@ impl VaultWindow {
             Some(Operation::ChangeMaster) => {
                 return column![
                     text_input("Current master password", &self.primary)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|value| Message::Primary(SecretEdit::new(value))),
                     text_input("New master password", &self.next_master)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|value| Message::NewMaster(SecretEdit::new(value))),
                     text_input("Repeat new master password", &self.confirm)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|value| Message::Confirm(SecretEdit::new(value))),
                     text(format!(
@@ -1719,11 +2037,14 @@ impl VaultWindow {
                     ))
                     .size(13),
                     row![
-                        button("Change password").on_press_maybe(
-                            (!self.primary.is_empty() && self.master_confirmed(&self.next_master))
+                        button(text("Change password").size(13))
+                            .padding([6, 10])
+                            .on_press_maybe(
+                                (!self.primary.is_empty()
+                                    && self.master_confirmed(&self.next_master))
                                 .then_some(Message::SubmitMaster)
-                        ),
-                        button("Cancel").on_press(Message::CancelEdit)
+                            ),
+                        dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit)
                     ]
                     .spacing(8),
                 ]
@@ -1732,14 +2053,16 @@ impl VaultWindow {
             }
             Some(Operation::StartupUnlock) => {
                 return column![
-                    text("Automatically unlock the vault on this device?").size(18),
+                    text("Automatically unlock the vault on this device?").size(15),
                     text(
                         "kortty will store the vault unlock key in this device’s credential store."
                     )
                     .wrapping(text::Wrapping::WordOrGlyph),
                     row![
-                        button("Enable automatic unlock").on_press(Message::RememberStartupUnlock),
-                        button("Cancel").on_press(Message::CancelEdit),
+                        button(text("Enable automatic unlock").size(13))
+                            .padding([6, 10])
+                            .on_press(Message::RememberStartupUnlock),
+                        dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
                     ]
                     .spacing(8)
                     .wrap(),
@@ -1750,14 +2073,19 @@ impl VaultWindow {
             Some(Operation::Backup) => {
                 return column![
                     text_input("Absolute path to a new backup file", &self.backup_path)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .on_input(Message::BackupPath),
                     row![
-                        button("Save encrypted backup").on_press_maybe(
-                            Path::new(self.backup_path.trim())
-                                .is_absolute()
-                                .then_some(Message::SubmitBackup)
-                        ),
-                        button("Cancel").on_press(Message::CancelEdit),
+                        button(text("Save encrypted backup").size(13))
+                            .padding([6, 10])
+                            .on_press_maybe(
+                                Path::new(self.backup_path.trim())
+                                    .is_absolute()
+                                    .then_some(Message::SubmitBackup)
+                            ),
+                        dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
                     ]
                     .spacing(8),
                 ]
@@ -1792,8 +2120,10 @@ impl VaultWindow {
                 &entry.server_pattern
             };
             return column![
-                text(&entry.label).size(20),
-                text(kind.to_string()),
+                text(&entry.label)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .size(15),
+                text(kind.to_string()).size(13),
                 kind.has_login_scope()
                     .then(|| text(format!("Username  {}", entry.username))),
                 kind.has_login_scope()
@@ -1823,7 +2153,7 @@ impl VaultWindow {
                         "Sends sample data to this saved destination.",
                     )
                 }),
-                text(&entry.description),
+                text(&entry.description).size(13),
             ]
             .spacing(8)
             .into();
@@ -1833,6 +2163,7 @@ impl VaultWindow {
         } else {
             "Select a credential or create one."
         })
+        .size(13)
         .into()
     }
 
@@ -1845,7 +2176,7 @@ impl VaultWindow {
         let pending = self.webhook_test_pending();
         column![
             row![
-                button(if pending {
+                dialog_design::secondary_action(if pending {
                     "Sending test…"
                 } else {
                     "Send test"
@@ -1964,15 +2295,29 @@ fn exact_sudo_entry<'a>(
     Ok(entry)
 }
 
+fn credential_field<'a>(
+    label: &'static str,
+    field: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    row![
+        text(label).size(13).width(116),
+        container(field).width(Length::Fill)
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()
+}
+
 impl EntryDraft {
     fn new() -> Self {
         Self {
             id: None,
+            name_input: iced::widget::Id::unique(),
             label: String::new(),
             username: String::new(),
             host_pattern: String::new(),
             environment: DEFAULT_ENVIRONMENT.to_owned(),
-            description: String::new(),
+            description: text_editor::Content::new(),
             kind: Kind::Password,
             webhook: WebhookSettings {
                 format: WebhookFormat::GenericJson,
@@ -1994,7 +2339,7 @@ impl EntryDraft {
             username: entry.username.clone(),
             host_pattern: entry.server_pattern.clone(),
             environment: entry.environment.clone(),
-            description: entry.description.clone(),
+            description: text_editor::Content::with_text(&entry.description),
             kind: Kind::from_native(entry.kind).expect("editable credential kind"),
             webhook: entry.webhook_settings().unwrap_or_default(),
             ..Self::new()
@@ -2039,6 +2384,12 @@ impl EntryDraft {
     }
 
     fn update(&mut self, field: Field) {
+        if let Field::Description(action) = &field
+            && !action.is_edit()
+        {
+            self.description.perform(action.clone());
+            return;
+        }
         self.password_inspection = None;
         match field {
             Field::Label(value) => self.label = bound(value, 160),
@@ -2052,7 +2403,14 @@ impl EntryDraft {
                 self.host_pattern = bound(value, limit);
             }
             Field::Environment(value) => self.environment = bound(value, 128),
-            Field::Description(value) => self.description = bound(value, 1024),
+            Field::Description(action) => {
+                let before = self.description.text();
+                self.description.perform(action);
+                if self.description.text().len() > 1024 {
+                    self.description = text_editor::Content::with_text(&before);
+                    return;
+                }
+            }
             Field::WebhookEnabled(enabled) => self.webhook.enabled = enabled,
             Field::WebhookFormat(format) => self.webhook.format = format,
             Field::WebhookSummary(include) => self.webhook.include_summary = include,
@@ -2124,7 +2482,7 @@ impl EntryDraft {
             } else {
                 String::new()
             },
-            description: self.description.trim().to_owned(),
+            description: self.description.text().trim().to_owned(),
         }
     }
 
@@ -2135,7 +2493,8 @@ impl EntryDraft {
         webhook_test: Option<Element<'a, Message>>,
         view_scope: Scope,
     ) -> Element<'a, Message> {
-        let kinds: &[Kind] = if view_scope == Scope::WebhookTargets {
+        let webhook_scope = view_scope == Scope::WebhookTargets;
+        let kinds: &[Kind] = if webhook_scope {
             &[Kind::JobWebhookUrl]
         } else if self.id.is_none() {
             &[
@@ -2155,154 +2514,285 @@ impl EntryDraft {
         } else {
             &[Kind::Password, Kind::KeyPassphrase]
         };
-        let scope: Element<'_, Message> = if self.kind == Kind::ArchivePassword {
-            text("Used by encrypted ZIP jobs while the vault is unlocked.")
+        let required_account = matches!(
+            self.kind,
+            Kind::SudoPassword | Kind::SudoGroupPassword | Kind::PasswordCommand
+        );
+        let username = self.kind.has_login_scope().then(|| {
+            credential_field(
+                "Username",
+                text_input(
+                    if required_account {
+                        "SSH username (required)"
+                    } else {
+                        "Optional username"
+                    },
+                    &self.username,
+                )
                 .size(13)
-                .into()
-        } else if self.kind == Kind::HuggingFaceToken {
-            text("Used for reviewed Hugging Face requests while the vault is unlocked.")
-                .size(13)
-                .into()
-        } else if self.kind == Kind::QdrantApiKey {
-            text("Use an ASCII key without spaces, up to 4096 bytes. Reviewed Qdrant requests require the vault to be unlocked.")
-                .size(13)
-                .into()
-        } else if self.kind == Kind::SkillProviderCredential {
-            text("Store a token or HTTP Basic password for an external skill provider.")
-                .size(13)
-                .into()
-        } else if self.kind == Kind::JobWebhookUrl {
-            text("Used by assigned scheduler jobs while the vault is unlocked. Create a new credential to change the destination.")
-                .size(13)
-                .into()
-        } else if matches!(self.kind, Kind::SudoPassword | Kind::PasswordCommand) {
-            column![
-                text_input("SSH username (required)", &self.username)
-                    .on_input(|value| Message::Field(Field::Username(value))),
-                text_input("Exact SSH host and port (server:22)", &self.host_pattern)
-                    .on_input(|value| Message::Field(Field::HostPattern(value))),
-                text(if self.kind == Kind::PasswordCommand {
-                    "Review and run the program when signing in to this account. Its first output line is the password."
-                } else {
-                    "Available only to sudo jobs for this SSH account while the vault is unlocked."
-                })
-                .size(13)
-            ]
-            .spacing(6)
-            .into()
-        } else if self.kind == Kind::SudoGroupPassword {
+                .padding([5, 8])
+                .style(dialog_design::form_input)
+                .on_input(|value| Message::Field(Field::Username(value))),
+            )
+        });
+        let host_scope = if self.kind == Kind::SudoGroupPassword {
             let group = groups
                 .iter()
                 .find(|group| *group == &self.host_pattern)
                 .cloned();
             let missing = group.is_none() && !self.host_pattern.is_empty();
-            column![
-                text_input("SSH username (required)", &self.username)
-                    .on_input(|value| Message::Field(Field::Username(value))),
-                pick_list(groups, group, |value| Message::Field(Field::HostPattern(value)))
-                    .placeholder("Choose the exact connection group")
-                    .width(Length::Fill),
-                missing.then(|| text(format!("Saved group is unavailable · {}", self.host_pattern)).size(12)),
-                text("This fallback can be used by matching scheduler jobs in this exact group. An endpoint-specific password takes precedence.").size(13),
-            ]
-            .spacing(6)
-            .into()
+            Some(
+                column![
+                    credential_field(
+                        "Connection group",
+                        pick_list(groups, group, |value| Message::Field(Field::HostPattern(
+                            value
+                        )))
+                        .text_size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_select)
+                        .placeholder("Choose the exact connection group")
+                        .width(Length::Fill)
+                    ),
+                    missing.then(|| text(format!(
+                        "Saved group is unavailable · {}",
+                        self.host_pattern
+                    ))
+                    .size(12)),
+                ]
+                .spacing(6)
+                .into(),
+            )
+        } else if self.kind.has_login_scope() {
+            let exact = matches!(self.kind, Kind::SudoPassword | Kind::PasswordCommand);
+            Some(credential_field(
+                if exact {
+                    "SSH endpoint"
+                } else {
+                    "Server pattern"
+                },
+                text_input(
+                    if exact {
+                        "Exact SSH host and port (server:22)"
+                    } else {
+                        "Optional pattern (* wildcard)"
+                    },
+                    &self.host_pattern,
+                )
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
+                .on_input(|value| Message::Field(Field::HostPattern(value))),
+            ))
         } else {
-            column![
-                text_input("Username (optional scope)", &self.username)
-                    .on_input(|value| Message::Field(Field::Username(value))),
-                text_input("Host pattern (optional, * wildcard)", &self.host_pattern)
-                    .on_input(|value| Message::Field(Field::HostPattern(value))),
-            ]
-            .spacing(6)
-            .into()
+            None
+        };
+        let hint = match self.kind {
+            Kind::ArchivePassword => {
+                Some("Used by encrypted ZIP jobs while the vault is unlocked.")
+            }
+            Kind::HuggingFaceToken => {
+                Some("Used for reviewed Hugging Face requests while the vault is unlocked.")
+            }
+            Kind::QdrantApiKey => Some(
+                "Use an ASCII key without spaces, up to 4096 bytes. Reviewed Qdrant requests require the vault to be unlocked.",
+            ),
+            Kind::SkillProviderCredential => {
+                Some("Store a token or HTTP Basic password for an external skill provider.")
+            }
+            Kind::JobWebhookUrl => Some(
+                "Used by assigned scheduler jobs while the vault is unlocked. Create a new credential to change the destination.",
+            ),
+            Kind::PasswordCommand => Some(
+                "Review and run the program when signing in to this account. Its first output line is the password.",
+            ),
+            Kind::SudoPassword => Some(
+                "Available only to sudo jobs for this SSH account while the vault is unlocked.",
+            ),
+            Kind::SudoGroupPassword => Some(
+                "This fallback can be used by matching scheduler jobs in this exact group. An endpoint-specific password takes precedence.",
+            ),
+            _ => None,
         };
         let choices = environments.choices(&self.environment);
         let selection = environments.selection(&choices, &self.environment);
-        column![
-            pick_list(kinds, Some(self.kind), |value| Message::Field(Field::Kind(
-                value
-            ))),
-            text_input("Credential name", &self.label)
-                .on_input(|value| Message::Field(Field::Label(value))),
-            scope,
-            self.kind.has_environment().then(|| row![
-                text("Environment").width(92),
-                pick_list(choices, selection, |choice| {
-                    Message::Field(Field::Environment(choice.id))
-                })
+        let name_field = text_input("Credential name", &self.label)
+            .id(self.name_input.clone())
+            .size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_input)
+            .on_input(|value| Message::Field(Field::Label(value)));
+        let description = text_editor(&self.description)
+            .placeholder("Description (optional)")
+            .size(13)
+            .padding([5, 8])
+            .height(if webhook_scope { 38 } else { 64 })
+            .on_action(|action| Message::Field(Field::Description(action)));
+        let secret = (self.kind != Kind::PasswordCommand
+            && (self.id.is_none() || self.kind != Kind::JobWebhookUrl))
+            .then(|| {
+                let prompt = match (self.kind, self.id.is_some()) {
+                    (Kind::JobWebhookUrl, _) => "HTTPS webhook URL",
+                    (Kind::QdrantApiKey, false) => "Qdrant API key",
+                    (Kind::SkillProviderCredential, false) => "Token or password",
+                    (_, true) => "New secret (blank keeps the stored value)",
+                    _ => "Secret",
+                };
+                let field = text_input(prompt, &self.secret)
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
+                    .secure(true)
+                    .on_input(|value| Message::Field(Field::Secret(SecretEdit::new(value))));
+                if webhook_scope {
+                    row![text("HTTPS URL").size(13).width(92), field]
+                        .spacing(6)
+                        .align_y(Alignment::Center)
+                        .into()
+                } else {
+                    credential_field(
+                        match self.kind {
+                            Kind::Password
+                            | Kind::ArchivePassword
+                            | Kind::SudoPassword
+                            | Kind::SudoGroupPassword => "Password",
+                            Kind::KeyPassphrase => "Passphrase",
+                            Kind::JobWebhookUrl => "HTTPS URL",
+                            _ => "Secret",
+                        },
+                        field,
+                    )
+                }
+            });
+        if webhook_scope {
+            return column![
+                row![text("Name").size(13).width(92), name_field]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                hint.map(|hint| text(hint).size(13)),
+                description,
+                self.webhook_format_row(),
+                secret,
+                self.webhook_view(),
+                webhook_test,
+                row![
+                    button(text("Save credential").size(13))
+                        .padding([6, 10])
+                        .on_press_maybe(self.valid().then_some(Message::SaveEntry)),
+                    dialog_design::secondary_action("Cancel").on_press(Message::CancelEdit),
+                ]
+                .spacing(8),
             ]
             .spacing(6)
-            .align_y(Alignment::Center)),
-            text_input("Description (optional)", &self.description)
-                .on_input(|value| Message::Field(Field::Description(value))),
-            (self.kind == Kind::JobWebhookUrl).then(|| self.webhook_view()),
+            .into();
+        }
+        column![
+            credential_field("Name", name_field),
+            username,
+            credential_field(
+                "Credential type",
+                pick_list(kinds, Some(self.kind), |value| Message::Field(Field::Kind(
+                    value
+                )))
+                .text_size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_select)
+                .width(Length::Fill)
+            ),
+            secret,
             (self.kind == Kind::PasswordCommand).then(|| column![
-                text_input(
-                    if self.id.is_some() {
-                        "New absolute executable path (blank keeps saved command)"
-                    } else {
-                        "Absolute native executable path"
-                    },
-                    &self.password_program
-                )
-                .on_input(|value| Message::Field(Field::PasswordProgram(SecretEdit::new(value)))),
-                text_input(
-                    "Arguments as a JSON array of strings (optional)",
-                    &self.password_arguments
-                )
-                .secure(true)
-                .on_input(|value| Message::Field(Field::PasswordArguments(SecretEdit::new(value)))),
+                credential_field(
+                    "Executable",
+                    text_input(
+                        if self.id.is_some() {
+                            "New absolute executable path (blank keeps saved command)"
+                        } else {
+                            "Absolute native executable path"
+                        },
+                        &self.password_program,
+                    )
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
+                    .on_input(
+                        |value| Message::Field(Field::PasswordProgram(SecretEdit::new(value)))
+                    )
+                ),
+                credential_field(
+                    "Arguments",
+                    text_input(
+                        "Arguments as a JSON array of strings (optional)",
+                        &self.password_arguments
+                    )
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
+                    .secure(true)
+                    .on_input(|value| Message::Field(
+                        Field::PasswordArguments(SecretEdit::new(value))
+                    ))
+                ),
                 self.password_inspection
                     .is_some()
                     .then(|| text("Checking the executable…").size(13)),
             ]
             .spacing(6)),
-            (self.kind != Kind::PasswordCommand
-                && (self.id.is_none() || self.kind != Kind::JobWebhookUrl))
-                .then(|| {
-                    let prompt = match (self.kind, self.id.is_some()) {
-                        (Kind::JobWebhookUrl, _) => "HTTPS webhook URL",
-                        (Kind::QdrantApiKey, false) => "Qdrant API key",
-                        (Kind::SkillProviderCredential, false) => "Token or password",
-                        (_, true) => "New secret (blank keeps the stored value)",
-                        _ => "Secret",
-                    };
-                    text_input(prompt, &self.secret)
-                        .secure(true)
-                        .on_input(|value| Message::Field(Field::Secret(SecretEdit::new(value))))
-                }),
+            self.kind.has_environment().then(|| credential_field(
+                "Environment",
+                pick_list(choices, selection, |choice| Message::Field(
+                    Field::Environment(choice.id)
+                ))
+                .text_size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_select)
+                .width(Length::Fill)
+            )),
+            host_scope,
+            credential_field("Description", description),
+            hint.map(|hint| text(hint).size(13)),
+            (self.kind == Kind::JobWebhookUrl).then(|| self.webhook_format_row()),
+            (self.kind == Kind::JobWebhookUrl).then(|| self.webhook_view()),
             webhook_test,
-            row![
-                button("Save credential")
-                    .on_press_maybe(self.valid().then_some(Message::SaveEntry)),
-                button("Cancel").on_press(Message::CancelEdit),
-            ]
-            .spacing(8),
         ]
         .spacing(8)
         .into()
     }
 
-    fn webhook_view(&self) -> Element<'static, Message> {
+    fn webhook_format_row(&self) -> Element<'static, Message> {
         let formats = [
             WebhookFormat::JobDefault,
             WebhookFormat::GenericJson,
             WebhookFormat::Slack,
             WebhookFormat::Teams,
         ];
+        row![
+            text("Message format").size(13).width(92),
+            pick_list(formats, Some(self.webhook.format), |format| {
+                Message::Field(Field::WebhookFormat(format))
+            })
+            .text_size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_select)
+            .width(Length::Fill),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    fn webhook_view(&self) -> Element<'static, Message> {
         column![
             checkbox(self.webhook.enabled)
                 .label("Enable this destination for assigned jobs")
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle(|enabled| Message::Field(Field::WebhookEnabled(enabled))),
-            row![
-                text("Message format"),
-                pick_list(formats, Some(self.webhook.format), |format| {
-                    Message::Field(Field::WebhookFormat(format))
-                }),
-            ].spacing(6).align_y(Alignment::Center),
             checkbox(self.webhook.include_summary)
                 .label("Send the masked job summary")
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle(|include| Message::Field(Field::WebhookSummary(include))),
             text("The summary can include target identifiers and reasons for the outcome. Command output and recordings stay in kortty.").size(13),
         ]

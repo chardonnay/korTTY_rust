@@ -16,6 +16,7 @@ pub(crate) enum Icon {
     Undo,
     Search,
     ViewList,
+    ViewMap,
     Star,
     Clock,
     Tab,
@@ -36,7 +37,7 @@ pub(crate) enum Icon {
 }
 
 impl Icon {
-    const ALL: [Self; 27] = [
+    const ALL: [Self; 28] = [
         Self::AddServer,
         Self::Edit,
         Self::Duplicate,
@@ -47,6 +48,7 @@ impl Icon {
         Self::Undo,
         Self::Search,
         Self::ViewList,
+        Self::ViewMap,
         Self::Star,
         Self::Clock,
         Self::Tab,
@@ -155,6 +157,11 @@ impl Icon {
             Self::ViewList => (
                 "M8.5 6 H21 M8.5 12 H21 M8.5 18 H21",
                 "M3.5 6 H4.5 M3.5 12 H4.5 M3.5 18 H4.5",
+                "#368af5",
+            ),
+            Self::ViewMap => (
+                "M6 3.5 A2.5 2.5 0 1 0 6.01 3.5 M18 9.5 A2.5 2.5 0 1 0 18.01 9.5 M7 15.5 A2.5 2.5 0 1 0 7.01 15.5",
+                "M8.3 7.1 L15.7 10.9 M15.8 13.1 L9.3 16.9 M6.2 8.5 L6.8 15.5",
                 "#368af5",
             ),
             Self::Star => (

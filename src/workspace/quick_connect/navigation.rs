@@ -170,6 +170,20 @@ mod tests {
                 [Desktop::QuickConnect(_, Message::Navigate(false))]
             ));
             test_input::apply(&mut interface, &renderer, dialog.navigate(false));
+            let step = test_input::press(
+                &mut interface,
+                &mut renderer,
+                Key::Named(Named::ArrowUp),
+                None,
+            );
+            if port == "2323" {
+                assert!(matches!(
+                    step.as_slice(),
+                    [Desktop::QuickConnect(_, Message::TelnetPort(value))] if value == "2324"
+                ));
+            } else {
+                assert!(step.is_empty());
+            }
             let typed = test_input::press(
                 &mut interface,
                 &mut renderer,
@@ -218,6 +232,61 @@ mod tests {
                 Some(group),
             )
             .unwrap()
+    }
+
+    #[test]
+    fn saved_search_appears_only_when_profiles_exist_and_remains_for_unmatched_queries() {
+        use iced::advanced::widget::{Id, Operation, operation::TextInput};
+
+        struct FindSearch(bool);
+        impl Operation for FindSearch {
+            fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+                visit(self);
+            }
+
+            fn text_input(&mut self, id: Option<&Id>, _: iced::Rectangle, _: &mut dyn TextInput) {
+                self.0 |= id == Some(&Control::SavedSearch.widget());
+            }
+        }
+
+        let fixture = crate::snippets::tests::Profile::new();
+        let mut store = Store::open(fixture.0.join("connections.json")).unwrap();
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.show_quick_connect(owner);
+        let id = workspace.quick_connect_for_owner(owner).unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Loaded(Ok(store.clone())));
+        let mut renderer = Renderer::new(Font::DEFAULT, 13.0.into());
+        let search_visible = |workspace: &Workspace, renderer: &mut Renderer| {
+            let mut probe = FindSearch(false);
+            UserInterface::build(
+                workspace.quick_connect_view(id).unwrap(),
+                Size::new(700.0, 400.0),
+                Cache::default(),
+                renderer,
+            )
+            .operate(renderer, &mut probe);
+            probe.0
+        };
+        assert!(!search_visible(&workspace, &mut renderer));
+
+        let saved = save_group_member(&mut store, "Atlas");
+        workspace.refresh_quick_connect(&store);
+        assert!(search_visible(&workspace, &mut renderer));
+        let _ = workspace.update_quick_connect(id, Message::Query("unmatched".into()));
+        assert!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .saved_choices()
+                .is_empty()
+        );
+        assert!(search_visible(&workspace, &mut renderer));
+
+        store.delete(saved).unwrap();
+        workspace.refresh_quick_connect(&store);
+        assert!(!search_visible(&workspace, &mut renderer));
     }
 
     #[test]

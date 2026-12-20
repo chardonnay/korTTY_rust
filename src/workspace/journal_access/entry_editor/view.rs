@@ -4,6 +4,7 @@ use iced::{Alignment, Color, Element, Length, Size, Theme};
 use jiff::tz::TimeZone;
 
 use crate::session_journal::Journal;
+use crate::workspace::dialog_design;
 use crate::workspace::local_dock::{self, Side};
 
 use super::super::{Message, body_height, journal_scrollable, label, screenshot_access};
@@ -95,20 +96,10 @@ impl State {
             let select = (enabled && !entry.id.is_empty())
                 .then(|| message(Event::Select(index, entry.id.clone())));
             let control = if let Some(row) = screenshot_access::Row::new(index, entry) {
-                let cells = container(cells).width(Length::Fill).padding([5, 10]).style(
-                    move |theme: &Theme| {
-                        if selected {
-                            let colour = theme.extended_palette().primary.base;
-                            container::Style {
-                                text_color: Some(colour.text),
-                                background: Some(colour.color.into()),
-                                ..container::Style::default()
-                            }
-                        } else {
-                            container::Style::default()
-                        }
-                    },
-                );
+                let cells = container(cells)
+                    .width(Length::Fill)
+                    .padding([5, 10])
+                    .style(move |theme: &Theme| dialog_design::table_row(theme, selected, false));
                 let mut trigger = mouse_area(cells).on_double_click(Message::ScreenshotAction(
                     screenshot_access::Event::DoubleClick(row.clone()),
                 ));
@@ -149,7 +140,7 @@ impl State {
                 button(cells)
                     .width(Length::Fill)
                     .style(if selected {
-                        button::primary
+                        dialog_design::secondary_button
                     } else {
                         button::text
                     })
@@ -166,11 +157,14 @@ impl State {
             row![
                 text("Entries").size(14),
                 space::horizontal(),
-                button("Replace…").on_press_maybe(enabled.then_some(message(Event::Replace))),
+                dialog_design::secondary_action("Replace…")
+                    .on_press_maybe(enabled.then_some(message(Event::Replace))),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
-            container(table_row("Time", "Type", None, "Marker", "Content")).padding(5),
+            container(table_row("Time", "Type", None, "Marker", "Content"))
+                .padding(5)
+                .style(dialog_design::header),
             rule::horizontal(1),
             journal_scrollable(entries).height(if compact {
                 150.0
@@ -190,7 +184,9 @@ impl State {
         if compact {
             body.into()
         } else {
-            journal_scrollable(body).height(Length::Fill).into()
+            journal_scrollable(container(body).padding(iced::padding::right(14)))
+                .height(Length::Fill)
+                .into()
         }
     }
 }
@@ -201,14 +197,19 @@ impl Selected {
         let translate = move |event| message(Event::Translate(generation, event));
         let input = move |input| message(Event::Change(generation, input));
         let marker_available = self.base.markers().contains(&self.marker);
-        let mut title = text_input("Title", &self.fields.title);
-        let mut summary = text_editor(&self.summary).height(93);
-        let mut note = text_editor(&self.note).height(72);
+        let mut title = text_input("Title", &self.fields.title)
+            .size(13)
+            .style(dialog_design::form_input);
+        let mut summary = text_editor(&self.summary).height(93).size(13);
+        let mut note = text_editor(&self.note).height(72).size(13);
         let marker: Element<'_, Message> = if enabled {
             pick_list(self.base.markers(), Some(&self.marker), move |choice| {
                 input(Input::Marker(choice))
             })
             .width(Length::Fill)
+            .text_size(13)
+            .style(dialog_design::form_select)
+            .keyboard_navigation(iced::widget::Id::new("journal-entry-marker"))
             .into()
         } else {
             text(self.marker.to_string()).size(13).into()
@@ -241,7 +242,7 @@ impl Selected {
                 button("Save").on_press_maybe(
                     (enabled && marker_available).then_some(message(Event::Save(generation)))
                 ),
-                button("Revert")
+                dialog_design::secondary_action("Revert")
                     .on_press_maybe(enabled.then_some(message(Event::Revert(generation)))),
                 button("Delete entry").style(button::danger).on_press_maybe(
                     (enabled && controls.delete_allowed)
@@ -258,7 +259,7 @@ impl Selected {
 }
 
 fn manage_markers<'a>(enabled: bool) -> iced::widget::Button<'a, Message> {
-    button("Manage markers…").on_press_maybe(
+    dialog_design::secondary_action("Manage markers…").on_press_maybe(
         enabled.then_some(Message::Markers(super::super::marker_dialog::Event::Open)),
     )
 }

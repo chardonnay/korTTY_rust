@@ -4,6 +4,465 @@
 
 ## First ARM64 release
 
+**December 19 continuation.** Native verification currently targets Apple
+Silicon macOS. The Windows and Fedora desktop checks remain in the backlog
+for a later verification cycle. Start with the Settings checks below and
+record results against the actual source revision in PORTING-PARITY.
+[Current macOS checkpoint](PORTING-PARITY.md#working-macos-snippet-structure-layout-follow-up)
+The December 20 general Credential Vault comparison now covers Java's
+natural catalogue and the separate Add and External Command forms. The
+native follow-up uses the centered catalogue and owned credential child
+forms with labeled fields, multiline description and fixed action footers.
+The native explicit entry-save semantics and external-command review are
+preserved. The exact working source passed 25 focused and 5,744 distinct
+functional macOS tests with zero failures, plus both live reconnect cases.
+Formatting, strict Clippy and documentation tests passed. The refreshed
+Apple Silicon development ZIP and DMG passed local delivery, replacement,
+removal and five packaged SSH Sandbox tests. The installed-bundle normal
+and compact credential workflows verified explicit Add/Save, rename with
+an empty secret field, command-form Cancel, master/backup Cancel, Lock,
+restart, multiline description, dirty-close Keep editing and discard, and
+confirmed private deletion. The preceding development archives are removed
+with their checksum records retained.
+[General Credential Vault comparison](PORTING-PARITY.md#december-20-general-credential-vault-comparison)
+The December 20 Connection Manager transfer comparison is implemented in
+the Normal dialog style with owner placement, denser groups, explicit
+import Preview and reviewed export destinations. The server overview
+includes SSH, Telnet, serial, local shell and visible Teamwork profiles
+with source-scoped identities and an optional usage section. The first
+exact source passed 43 focused and 5,745 distinct functional macOS tests.
+Its development package passed local installation, replacement, removal
+and five packaged SSH Sandbox tests. Native compact and normal transfer
+forms exported all five overview entries with their exact usage counts,
+exported the four saved profiles to XML, and verified the explicit
+import and Cancel against a byte-level private catalogue. The XML receipt
+reported three instead of four because its count omitted Telnet. The
+correction passed the complete 5,745-case native macOS functional suite
+again, strict Clippy, formatting and documentation tests. The refreshed
+development ZIP and DMG passed local delivery, installation replacement,
+removal and five packaged SSH Sandbox tests. The native compact Export
+dialog reported exactly four connections and the resulting XML contained
+all four saved protocol profiles, with the original catalogue unchanged.
+[Connection transfer dialog baseline](PORTING-PARITY.md#december-20-connection-transfer-dialog-baseline)
+The next paired native comparison covers the hosted SFTP browser and
+local/server file comparison. Both applications authenticated to the same
+disposable pinned OpenSSH peer and displayed the exact differing private
+text files without modifying either. At matched normal and compact main
+window sizes the Rust browser leaves less room for file rows and its
+hosted comparison has a shorter diff viewport. Use the existing Normal
+dialog controls and compact pane layout, and repeat the private comparison
+and selection flows. The next source uses the shared Normal tool theme,
+more compact navigation and actions, dark file rows, a taller listing
+viewport and a compact comparison footer. The exact Apple Silicon source
+passed the all-target check, three focused layout tests and all 5,746
+distinct functional cases with zero failures. Strict Clippy, formatting,
+documentation and both live SSH reconnect cases passed. The refreshed
+development ZIP and DMG passed local installation, replacement, removal
+and five packaged SSH Sandbox tests. The installed bundle verified the
+normal and compact SFTP browser and comparison, exact selected local and
+remote text, retained selections, byte-identical compact download and
+upload, and Close and Quit. The superseded development archive was removed
+with its checksum record retained.
+[Hosted SFTP comparison reference](PORTING-PARITY.md#december-20-native-hosted-sftp-browser-and-comparison-reference)
+The current Apple Silicon desktop now has a default login keychain. The
+native Vault crate's synthetic credential-store round trip passed,
+including password rotation, a new process, disabling automatic unlock
+and credential cleanup. The corrected Connection Transfer bundle reached
+the Settings Security and separate Vault enrollment review. Its activation
+did not establish a successful marker and credential assertion before
+the app lost focus. The private test item and profile were removed.
+Publisher-signed interactive enrollment and the installed automatic
+unlock restart remain open.
+[Native Keychain round trip](PORTING-PARITY.md#december-20-apple-silicon-keychain-round-trip)
+The current installed bundle also passed the normal and compact Snippet
+Editor display preference toggles, horizontal scroll and fixed gutter,
+Structure divider and exact outline selection, source-history debounce,
+explicit Save of an earlier version, restart, custom language selection,
+tab transfer into a new native window, and discard without additional
+library writes. The tagged Java code-column minimum of 280 logical
+pixels is wider than the Rust minimum of 180; the native compact
+comparison showed the resulting short source width. The updated source
+aligns the minimum and gives stacked compact Structure and source panes
+more usable scrollable height. Seven focused tests, the complete
+5,746-case native macOS functional run, strict Clippy, formatting,
+documentation tests and both live reconnect cases passed. The refreshed
+development ZIP and DMG passed local delivery, replacement, removal
+and five packaged SSH Sandbox tests. The native installed-bundle test
+verified the 280-point code viewport at 853 × 568, the stacked outline
+and source at 675 × 449, the fixed footer and restoration of the 363-point
+preferred panel when widened. The library bytes and stored preference
+remained unchanged.
+The separate populated retention Settings verification displayed the
+expected three-report removal preview across two existing subjects.
+Cancel kept both settings and all seven fixture reports unchanged.
+Explicit Save and restart restored the report limit of two and zero
+stored source bytes for new analyses, preserving all existing reports.
+[Native Snippet Editor history and Structure workflow](PORTING-PARITY.md#december-20-native-snippet-editor-history-and-structure-workflow)
+The exact credential-manager application test executable also passed the
+three native Qdrant 1.18.2 loopback variants, including authenticated strict
+filtering with a Vault key and a 2,048-point, 768-dimension collection.
+The disposable service removed each owned collection and stopped its only
+listener. The native macOS-trusted HTTPS and configured-deployment cases
+remain open.
+[Native Qdrant live contract](PORTING-PARITY.md#december-20-native-qdrant-live-contract-on-apple-silicon)
+The December 19 tracked-source workspace run passed 5,721 functional tests
+with zero failures, and the final strict Clippy and formatting checks passed.
+The refreshed Apple Silicon development ZIP and DMG passed local delivery,
+replacement, removal, managed Vault startup, compact password retry,
+animation fallback and packaged SSH-worker checks. The matching package
+also passed Settings preference persistence and cancellation, saved SSH
+host-key review, attached upload/download, cancellation during a paused
+SFTP handshake, an independent transfer queue, Quick Connect protocol
+draft navigation, nested local workspace restart, and native terminal
+selection, internal clipboard and resizing. Continue the remaining
+main-window workflows and paired Java comparisons. The independent
+provider review and remaining native platforms remain open.
+[December 19 development package](PORTING-PARITY.md#december-19-macos-development-package-and-vault-startup)
+[December 19 saved SSH and SFTP](PORTING-PARITY.md#december-19-packaged-macos-saved-ssh-and-attached-sftp)
+[December 19 Quick Connect and terminal](PORTING-PARITY.md#december-19-packaged-macos-quick-connect-and-local-terminal)
+The paired startup comparison also identified a control styling difference.
+The follow-up uses the tagged Java password-field and action colors and
+qualified the updated tracked source against the full macOS suite again.
+Its refreshed native development ZIP and DMG passed local installation,
+replacement, removal, five packaged SSH Sandbox checks and managed Vault
+startup including animation, compact retry and static fallback.
+[December 19 startup styling follow-up](PORTING-PARITY.md#december-19-startup-control-styling-follow-up)
+
+A later December 19 source comparison corrected ASCII fallback for unknown
+ANSI graphic-set designations. The remaining Font, Security, SFTP, Editor
+and Snippet Editor pages were compared with Java v2.27.0 on the same Mac.
+Security headings and Snippet Editor row spacing were adjusted. The
+combined source passed 5,722 functional tests, strict Clippy, formatting
+and documentation tests on Apple Silicon. The refreshed development ZIP
+and DMG passed local installation, replacement and removal, all 80 native
+PTY charset cases, the revised normal and compact Settings layout, and
+the five packaged SSH Sandbox tests.
+[Unknown ANSI designations](PORTING-PARITY.md#december-19-unknown-ansi-character-set-designations)
+[Remaining Settings pages](PORTING-PARITY.md#december-19-remaining-apple-silicon-settings-comparison)
+
+The next December 19 comparison covered Quick Connect in Java v2.27.0
+and the charset-settings development ZIP. The working source centers
+the macOS dialog over its owner, removes empty saved-connection search
+controls, matches the group surface and Telnet port control, and exposes
+the existing native terminal logger for Telnet quick connections.
+The updated source passed 5,724 functional tests, strict Clippy and
+documentation tests on Apple Silicon. The refreshed ZIP and DMG passed
+local installation, replacement and removal. Native normal and compact
+Quick Connect verified owner placement, port validation and stepping,
+protocol draft retention, scrolling and Cancel. A saved Telnet loopback
+connection captured the peer's marker in its configured plain-text log.
+[Quick Connect comparison](PORTING-PARITY.md#december-19-quick-connect-and-telnet-logging)
+
+The paired Connection Manager comparison identified fresh macOS owner
+placement, footer action order, heading weight and List/Map styling.
+The follow-up adjusts these controls and uses the tagged Java editor
+fixture to recover both natural and matched-size editor references.
+The fixture passed all four new/existing Cancel/Save cases. The native
+source now matches the editor's preferred content size and shared
+form styles. The working source passed 5,724 functional macOS tests,
+strict Clippy, formatting and documentation tests. A direct native
+current-source desktop run verified fresh normal and compact owner
+placement, moved position persistence, Save, Cancel, restart, the Map
+toolbar and the revised Quick Connect host alignment. The next
+connection-library follow-up implements Java's 30-day usage history,
+its 14-day inspector chart and safe import into the native catalogue.
+The working source passed 5,725 functional macOS tests, strict Clippy,
+formatting and documentation tests. Native saved local and Telnet
+launches recorded and restored the expected counts and a private Telnet
+launch recorded no usage. The next revision corrects the mixed-protocol
+sidebar and folder totals, includes Telnet and local shell tags across
+catalogue search, filters, editing and interchange, and preserves the
+other saved protocol settings. The updated source passed 5,726
+functional tests on Apple Silicon with zero failures.
+[Connection Manager comparison](PORTING-PARITY.md#december-19-connection-manager-comparison)
+[Connection Manager and Editor follow-up](PORTING-PARITY.md#december-19-connection-manager-and-editor-follow-up)
+[Connection usage history and tool window ownership](PORTING-PARITY.md#december-19-connection-usage-history-and-tool-window-ownership)
+[Mixed-protocol library and Scheduler forms](PORTING-PARITY.md#december-19-mixed-protocol-library-and-scheduler-forms)
+
+The preliminary Job Scheduler comparison identified owner placement,
+form styling and action menu presentation as the next layout work.
+The preliminary AI Manager series captured all eight primary pages and
+four General subpages and identified owner placement, form alignment,
+table/action reachability, Skills selection and Agent Design layout.
+The AI Manager and Scheduler ownership follow-up passed normal and
+compact macOS placement and Close. The tagged Java reference now covers
+all 15 Scheduler Action forms. The next Rust source gives detached and
+hosted Scheduler windows the shared normal dialog controls, more compact
+job actions and a viewport-sized action picker with the 24 native
+variants in reference order. Compare the updated Apple Silicon forms.
+The refreshed development ZIP and DMG passed local delivery, upgrade,
+removal and five packaged SSH Sandbox tests. The native installed-bundle
+comparison confirmed all four library rows, two tag matches, the open
+Telnet count and filter, all 24 normal action selections, compact menu
+Home/End, discard review and the hosted tool tab. The remaining small
+Scheduler table headers and Journal controls require further layout
+work with populated data.
+The paired conditional AI Manager capture now covers all Profiles and
+Local AI subpages, including HTTP API, CLI and integrated llama.cpp and
+MLX drafts. The working follow-up adjusts the selected profile list,
+the CLI form rows and numeric controls. Continue the local-runtime
+tab surface and the remaining AI settings after native verification.
+The follow-up implements the editable quota period anchor, including Java
+profile import and consistent native ledger periods for existing profiles
+and outstanding reservations. The tagged Java field is
+`tokenResetAnchorDate` (ISO local calendar date). The native
+[budget editor](src/ai_manager/profiles/usage_view.rs),
+[profile import](src/ai_manager/profiles/java_backup.rs) and
+[usage ledger](src/local_ai/usage_store.rs) need to agree on the active
+period. The ledger currently keys records and reservations by cycle
+start and persists its original anchor. Retain the original anchor for
+profiles without an explicit date and preserve reservation settlement
+against its original cycle when the period settings are edited. Verify
+past and future anchors, leap days, imported date validation, period
+changes during an active request and reopen of pre-change ledger files.
+The 27 focused Apple Silicon anchor tests and the complete 5,729-test
+functional workspace run passed, with zero failures. Formatting, strict
+Clippy and documentation tests passed. The refreshed development ZIP and
+DMG passed local installation, replacement, removal and five packaged SSH
+Sandbox tests. The installed-bundle normal and compact profile verification
+passed the saved leap-day anchor and 7-day reset, restart, prior ledger
+preview, three draft discard modes and the revised CLI form. Improve
+visible validation feedback for invalid date drafts and continue other
+AI settings. The next working revision marks invalid budget fields,
+suppresses the stale period preview while the reset draft is invalid,
+and gates usage reads on the same validation. Local AI and General now
+use the more compact aligned forms and the Internet credential rows
+precede endpoint controls. The 616 focused AI Manager tests, native
+all-target type check, formatting, strict Clippy and documentation tests
+passed. The retried complete 5,731-test Apple Silicon workspace
+suite passed with no failures. The refreshed development ZIP and DMG
+passed local delivery, upgrade, removal and five SSH Sandbox checks.
+The normal native Manager saved the timeout, role and preferred runtime,
+restored them on restart and discarded an Internet label draft. The
+compact Manager visibly rejected an invalid quota date and retained the
+saved file. The next revision brings summary evidence limits, full-output
+and local auto-title into Journal Options and improves compact table and
+picker reach, Skills initial selection and Agent Design headers. Keep the existing
+provider review and Vault-token requirements. A real release-signed Metal
+runtime round-trip exposed an absent-process listener check on macOS.
+The next revision handles the specific ESRCH error after process exit.
+The two focused listener checks and a fresh signed Metal/GGUF runtime
+round-trip passed, including concurrent model leases and explicit Stop.
+The focused Journal, Skills and Agent Design retry passed 735 tests and
+the complete macOS suite passed 5,732 functional tests with zero failures.
+The refreshed development package passed the normal and compact Journal
+checks, evidence settings and the native Memory save and restore review.
+The installed-bundle Local Models interface passed the signed Metal
+runtime installation, private TinyStories GGUF import, actual completion
+and explicit Stop, with the owned process and listener gone. The previous
+package also passed the populated Knowledge Store rename, source disable,
+Qdrant draft cancellation and restart. The next revision improves the
+Knowledge Store child placement and active controls, adds scrollable
+Scheduler job columns and compact retention forms, and rearranges the
+compact Skills preferences to preserve selectable result rows. Its 417
+focused functional tests passed. The full native suite and refreshed
+development package passed payload, fresh delivery, upgrade, removal and
+the five packaged SSH Sandbox checks. The first complete application
+run exposed a virtual serial Journal test failure, which passed in its
+isolated retry. All 74 remaining native test targets passed. Both live
+pinned password and fresh
+keyboard-interactive reconnect tests passed. The refreshed package passed
+populated Scheduler normal/compact sorting and retention, definition
+Save/discard and restart, compact Bash selection and discard, and the
+centered Knowledge Store child Save/Cancel and restart workflows.
+The frozen application retry passed its serial Journal case. The one CLI
+question failure in that run was caused by the direct test harness's
+missing stable toolchain selection in its private-home child, and the
+isolated `rustup run stable` retry passed. All 5,734 distinct functional
+cases passed across the runs. Qualify the next source through one full
+macOS workspace run with the standard functional test wrapper.
+The paired native Logfile Manager, Snippet Manager, Video Manager and
+ASCII Art captures now cover their natural and compact initial windows.
+The next working source applies the shared Normal dialog palette and
+compact controls to these secondary tools, preserving the existing
+authority reviews, snippet editor workflow and additional native actions.
+It also implements the category filter and tagged wildcard search in the
+Snippet Manager and horizontal scrolling in the compact Scheduler run
+table. The Logfile catalogue also supports typed column sorting. All
+369 focused functional cases passed, including 15 tagged-Java wildcard
+comparisons within the snippet matcher test and the short hosted Scheduler
+viewport. The complete Apple Silicon workspace run passed 5,737
+functional tests across 75 targets with zero failures, including the
+previous serial Journal and CLI question cases under the standard test
+wrapper. Strict Clippy, formatting and workspace documentation tests
+passed. The refreshed development ZIP and DMG passed native payload,
+installation, upgrade, removal and five packaged SSH Sandbox checks.
+Native populated normal and compact libraries verified Snippet category
+and wildcard selection, Save, restart and Discard; Logfile typed sorting,
+filtering and viewer search; native local PTY recording, replay and
+preference persistence; and ASCII Art multiline banners and both
+conditional panels. The compact Scheduler Journal exposed complete date,
+job and summary values through its horizontal viewport and preserved the
+historical records and definitions while saving the validated retention.
+The paired Session Journals manager, viewer, editor
+and Options comparison now uses a shared private JAXB v1 fixture with
+summary, note, keywords and XML capture. Add normal-dialog styling and
+owner placement to the native manager and viewer, compact their action
+bars and expose the chronological content and excerpts in the viewer.
+The working follow-up now provides owner placement, Normal styling,
+compact toolbars, bounded chronological excerpts, local display dates
+and a journal-specific Options surface backed by the existing settings
+draft. The 681 focused Journal tests and the complete 5,731-test Apple
+Silicon functional suite passed. Formatting, strict Clippy and documentation
+tests passed. The refreshed development ZIP and DMG passed delivery,
+upgrade, removal and five packaged SSH Sandbox tests. Native normal and
+compact workflows passed owner placement, capture format Save/Cancel,
+timeline selection, raw capture, return and Close without altering the
+fixture. The normal entry editor passed discard, save, and restart
+with the capture unchanged. Improve compact table height and horizontal reach, stable Export
+width, Options scrolling and keyboard selection, and the journal page
+title and controls.
+[Job Scheduler comparison](PORTING-PARITY.md#december-19-preliminary-job-scheduler-comparison)
+[Tagged action reference](PORTING-PARITY.md#tagged-scheduler-action-reference)
+[AI Manager comparison](PORTING-PARITY.md#december-19-preliminary-ai-manager-comparison)
+[Conditional AI Manager comparison](PORTING-PARITY.md#december-19-conditional-ai-manager-comparison)
+[AI profile budget anchor and forms](PORTING-PARITY.md#december-19-ai-profile-budget-anchor-and-profile-forms)
+[AI local and general preference forms](PORTING-PARITY.md#december-19-ai-manager-local-and-general-preference-forms)
+[Session Journals comparison](PORTING-PARITY.md#december-19-session-journals-comparison)
+[Session Journals layout and Options follow-up](PORTING-PARITY.md#december-19-session-journals-layout-and-options-follow-up)
+[Compact Journal controls, Skills and Agent Design](PORTING-PARITY.md#december-19-compact-journal-controls-skills-and-agent-design)
+[Populated Scheduler and Knowledge Store controls](PORTING-PARITY.md#december-19-populated-scheduler-table-and-knowledge-store-controls)
+[Secondary tool comparison](PORTING-PARITY.md#december-19-secondary-tool-window-comparison)
+
+The December 19 macOS development checkpoint retains the most recent
+verified Apple Silicon ZIP and DMG with their checksums. The current
+source, tests, package hashes, desktop captures and cleanup receipt are
+recorded in the linked parity section. The remaining release prerequisites
+are the independent SSH and OpenPGP approval, publisher signing and
+notarization, the exact approved display and presentation measurement,
+and configured-provider acceptance, including macOS-trusted Qdrant HTTPS.
+Windows and Fedora verification has been deferred by the maintainer to a
+later cycle. The implementation and acceptance history on those targets is
+retained for that work.
+
+The same native macOS bundle passed the detached and hosted Scheduler
+Webhook targets create, Save, draft discard, restart and unlock sequence
+without sending any request to the reserved fixture destination. The
+encrypted vault and the two disabled jobs retained the expected bytes.
+The Java reference capture confirms the receiver header, list Add
+action, labeled draft order and 760 × 508 outer size. The working
+follow-up applies the shared Normal surfaces, form controls and fixed
+Close footer to the Vault, matches fresh Webhook window size and modal
+owner placement, and aligns the scoped draft controls while retaining
+the immutable saved URL and general credential workflows. All 34 focused
+macOS application functional tests passed, including the native owner
+gate regression. The complete macOS workspace run passed 5,737 functional
+tests across 75 targets with zero failures. Strict Clippy, formatting and
+documentation tests passed. The refreshed development ZIP and DMG passed
+native delivery, upgrade, removal, five packaged SSH Sandbox tests and
+both opt-in live SSH reconnect cases. Native normal detached and compact
+hosted Webhook targets verified owner-centering, creation, immutable
+destination, Save, draft discard, restart and Unlock. The compact general
+Credential Vault retained the webhook and saved a separate private SSH
+password fixture. The disabled jobs remained unchanged.
+[macOS Webhook targets](PORTING-PARITY.md#december-19-macos-scheduler-webhook-targets)
+
+The next same-host comparison covered Java and Rust SSH Key Management,
+OpenPGP/GPG Key Management and Known Hosts at their natural and compact
+sizes. The working follow-up uses the native Normal theme and owner
+placement, compact library and draft controls, reference wildcard
+semantics, a fixed OpenPGP Save/Cancel footer and a horizontal Known Hosts
+viewport with typed sorting and exact pin selection. The all-target type
+check and staged provider preflight passed. All 30 focused native
+application functional tests passed. The complete native macOS workspace
+run passed 5,738 functional tests across 75 targets with zero failures.
+Strict Clippy, formatting and documentation tests passed. The refreshed ZIP
+and DMG passed native installation, upgrade, removal and five packaged SSH
+Sandbox tests. Native normal and compact SSH keys and OpenPGP recipients
+verified owner placement, staging or independent fingerprint review, Save,
+restart and draft Cancel. The populated Known Hosts workflow verified
+explicit two-key import review, numeric port sorting, complete compact
+fingerprints and exact selected-pin removal review with cancellation.
+Both pins and the source file remained unchanged after the review.
+[Security tool comparison](PORTING-PARITY.md#december-19-security-tool-window-comparison)
+
+The following macOS comparison covers the Highlight Rule Sets, Terminal
+Effects and Saved Chats windows and the View → Highlighting menu. The
+working follow-up provides session-only rule-set selection from both menu
+surfaces and the terminal context menu, reference toggle behavior, a split
+rule editor with shared test preview, owner-centered Normal tools and
+compact effect and conversation tables. The 98 focused native cases and
+the complete 5,739-test macOS workspace run passed with zero failures.
+Strict Clippy, documentation tests, development ZIP/DMG installation and
+all five packaged SSH Sandbox tests passed. The private installed-bundle
+checks verified all three Highlighting choices and their actual terminal
+styles, rule-set save/restart/cancel, animated Terminal Effects preview and
+individual activation persistence, and Java saved-chat import/rename/
+restart/cancel/export. The idle local PTY Typeahead check observed an enabled
+prediction 488.6 ms before authoritative echo, an absent disabled prediction
+491.1 ms before peer echo and a hidden synthetic non-echo input. The following
+source addresses a clipped highlighting table cell and adds full effect
+hover descriptions; these changes still require native verification.
+[Highlighting and remaining tools comparison](PORTING-PARITY.md#december-19-highlighting-terminal-effects-and-saved-chats-comparison)
+
+The following comparison covers Teamwork Settings, its nested Add
+source and Session Processes. The working follow-up uses the reference
+source catalogue, its separate reviewed editor and compact footer,
+Normal surfaces and owner placement, and typed worker sorting while
+retaining native Teamwork URL policy and process identities. The same source
+clips long table cells and adds complete effect hover descriptions. All 15
+focused native cases and the staged provider preflight passed. The full
+5,740-test macOS functional suite passed with zero failures. Strict Clippy,
+formatting and documentation tests passed. The development ZIP/DMG build,
+installation/upgrade/removal and five packaged SSH Sandbox tests passed.
+Native Teamwork verified a separate source editor, duplicate rejection,
+explicit parent Save, compact scrolling and both levels of Cancel. Native
+Session Processes verified normal and compact live two-worker inventories,
+PID sorting, the live SSH view and ending only the selected worker. The
+following native screenshots verified normal and compact highlighting table
+clipping. Effect hover text was visible but needed an opaque background;
+the next working source uses the existing rounded-box surface.
+[Teamwork and process comparison](PORTING-PARITY.md#december-19-teamwork-settings-and-session-process-comparison)
+
+The December 20 native Agent status review verified Spotlight, Orbit, Minimap
+and Toasts, distinct earlier-run selection and correct per-pane answer copy.
+The left split's footer opened the correct Chat, but explicit Save exposed a
+question-only Ask persistence defect. The follow-up accepts a valid native
+first question-answer pair without terminal context and retains the context
+requirement for linked Agent records. All five focused regression checks
+passed, including save, reopen and a reviewed follow-up. The final tracked
+source passed all 5,742 functional macOS tests across 75 targets with zero
+failures. Strict Clippy, formatting and documentation tests passed. The
+refreshed Apple Silicon development ZIP and DMG passed local installation,
+replacement and removal. The installed-bundle test saved the exact left-pane
+Ask answer, reopened it after a clean desktop restart, retained its bytes
+and sent no further model request. The normal and compact Effects tooltip
+renders on an opaque surface. A real signed MLX lifecycle run with the pinned
+Qwen3 model passed cancellation, lease protection, idle stop, restart,
+removal and reinstall. The opt-in macOS series exercised 122 distinct
+local OpenSSH, SFTP and rsync functional cases across the initial and
+corrected runs, including the ten native rsync cases. The final test-only
+fixture revision built all native targets and passed the complete 20-case
+SFTP extension and tunnel series with zero failures, and the final strict
+Clippy and formatting passed. The verified development archives and checksums
+remain in `target/dist/`. The private fixture files, superseded archives
+and development/release build caches were cleaned. The remaining release
+qualification requires the independent SSH/cryptography decision, configured
+external services and exact display-performance setup. The other desktop
+platforms remain deferred to the next verification cycle.
+[Agent status and Ask continuation](PORTING-PARITY.md#december-20-native-agent-status-and-ask-continuation)
+
+The next December 20 macOS comparison opened the OS symbols and credential
+Environments dialogs from their actual Connection Manager and credential
+workflows in Java v2.27.0 and in the latest verified development package.
+The reference uses full-width inventories and a stacked environment color
+form, with separate name entry. The working revision matches the native
+owner placement, Normal control colors, full-width symbol inventory and
+centered empty message, and moves environment name and deletion prompts
+into owned native child windows. The child changes only the environment
+catalogue draft; the explicit parent OK remains the persistence boundary.
+The revised source passed the native all-target type check, exact
+staged provider preflight, 11 focused tests and all 5,743 regular macOS
+functional tests with zero failures, strict Clippy, formatting and
+documentation tests. The refreshed development ZIP/DMG passed installation,
+replacement, removal and five packaged SSH Sandbox tests. Native normal and
+compact checks verified the imported and renamed OS symbol, the environment
+child, staged Save, exact blue color, clean restart, symbol deletion review
+Cancel and both levels of environment Cancel. The stored entries and image
+bytes remained exact after reopening and cancellation. The private test and
+build caches were cleaned.
+[Environment and OS symbol comparison](PORTING-PARITY.md#december-20-credential-environment-and-os-symbol-dialog-comparison)
+
 **Reviewed 2026-12-15.** The first public ARM64 release and full Java
 parity are both open. The next local work is to verify the prompt
 shortcuts and compare the Terminal page in Settings. The latest six
@@ -42,12 +501,16 @@ retain the hardware deferrals and Mosh exclusions.
 1. **Keyboard (D4, V2).** Java fixes Previous Prompt and Next Prompt to
    Cmd+Shift+Up/Down on macOS and Ctrl+Shift+Up/Down on Linux and Windows.
    The earlier Rust pane handled the keys, but Settings showed **None**.
-   The working tree adds both fixed entries to the [shortcut catalog](src/workspace/key_bindings.rs)
-   and routes them through the [focused pane](src/workspace.rs). The Apple
-   Silicon run stopped during compilation, before any test result. Run
-   the key binding, [shell integration](src/workspace/shell_integration.rs)
-   and local PTY tests and strict Clippy. Verify both entries, rejection of
-   conflicts and preservation of unrelated overrides on each desktop.
+   Both actions now have fixed entries in the [shortcut catalog](src/workspace/key_bindings.rs)
+   and route through the [focused pane](src/workspace.rs). The December 19
+   run passed the shortcut catalog test and exposed a cached-frame routing
+   regression and a Telnet fixture issue. Both corrections passed the
+   final focused Apple Silicon run, including return to live output and
+   fallback key handling. The full Apple Silicon suite covered the key
+   binding, [shell integration](src/workspace/shell_integration.rs)
+   and local PTY tests, conflict rejection and unrelated overrides. Strict
+   Clippy passed. Both fixed entries appeared in the macOS Settings list.
+   Repeat the corresponding checks on the deferred desktops.
    Check navigation between OSC 133 marks and return to live output.
    Without marks, on the alternate screen or with navigation disabled,
    the terminal must retain its normal key handling.
@@ -56,15 +519,28 @@ retain the hardware deferrals and Mosh exclusions.
 2. **Terminal and Themes (D4, V2).** The [Apple Silicon comparison](PORTING-PARITY.md#december-15-apple-silicon-core-settings-comparison)
    showed the shared Terminal controls and Links lower in Rust. Compare
    row spacing at normal and compact sizes with valid and invalid input.
+   The December 19 working changes reduce the vertical padding of Terminal
+   search rows and the gaps between dimension controls.
    Check inline errors, search focus, separate SSH and serial encodings,
-   footer reachability and persistence after restart. On Themes, compare
-   Java's initial Default selection with Rust's unassigned profile and
-   determine whether they produce different saved values.
+   footer reachability and persistence after restart. The tagged Java
+   Themes list selects its first entry when no theme ID is stored, then
+   saves that ID. Rust's unassigned selection preserves its independent
+   base colors and cursor; selecting Default uses the built-in black
+   background instead of the native base background (`#1E1E1E`). Preserve
+   the unassigned option for existing and imported native color settings.
+   Both selections passed packaged macOS persistence checks. SSH and serial
+   encoding edits were saved independently, the saved values reopened in a
+   fresh process, and the canceled columns draft left the settings file
+   byte-identical. Continue the corresponding checks on the deferred
+   desktops.
 3. **Window placement (V2).** Extend the [macOS placement checks](PORTING-PARITY.md#global-settings-pages-on-apple-silicon)
    to [imported Settings geometry](src/workspace/dialog_placement.rs).
    Center the dialog over its owner when no usable position remains.
    With a different UI font scale, expect the [default size](src/workspace/journal_access/dialog_geometry.rs)
    and retain a usable position. Native saved bounds take precedence.
+   The December 19 macOS change leaves an off-screen Settings position to
+   the native owner-centering path, with regressions for usable coordinates
+   and imported Settings font-scale matching.
    Keep the [Wayland scale changes and compact map checks](#gui-dialog-design-parity)
    as regressions on their recorded platforms.
 
@@ -73,8 +549,9 @@ retain the hardware deferrals and Mosh exclusions.
 The December 15 review used Rust base `4ca373c74dcd` plus working changes.
 The SHA-256 of `git diff --binary HEAD -- src crates packaging README.md`
 was `1becca191ffe5178e3fa16ff6e150470f51446708ab87de01a6ff6bd3c8ab0f1`.
-This combined state still needs a native test and package run. The review
-rechecked the 18 retained packages from the three sets below against
+The December 19 macOS cycle superseded the December 15 worktree and
+qualified its successor locally. The December 15 review rechecked the
+18 retained packages from the three sets below against
 their inventories and SHA-256 files.
 
 The table identifies earlier source archives by SHA-256 prefix. The
@@ -84,6 +561,10 @@ tracked lockfile `ad7d1b966eac`.
 
 | Source archive | Verified scope |
 | --- | --- |
+| [`184eda5c` + `b62b085eb6a0`](PORTING-PARITY.md#december-19-quick-connect-and-telnet-logging) | Latest Apple Silicon development ZIP and DMG. The tracked-source functional suite passed 5,724 tests. The archives passed installation, upgrade and removal, native normal and compact Quick Connect, and saved Telnet terminal logging. The full packaged security-worker and presentation-time acceptance remains open. |
+| [`184eda5c` + `c7c5c9994b49`](PORTING-PARITY.md#december-19-remaining-apple-silicon-settings-comparison) | Preceding Apple Silicon development ZIP and DMG. The tracked-source functional suite passed 5,722 tests. The archives passed installation, upgrade and removal, five packaged SSH Sandbox tests, all 80 native PTY unknown-designation cases and the revised normal and compact Settings layout. The current maximized presentation-time comparison remains open. |
+| [`184eda5c` + `da7d1bdcdded`](PORTING-PARITY.md#december-19-startup-control-styling-follow-up) | Latest Apple Silicon development ZIP and DMG. The full tracked-source suite again passed 5,721 tests. Both packages passed installation, upgrade and removal, five packaged SSH Sandbox tests, and the managed Vault startup and fallback cases. |
+| [`184eda5c` + `6dcb4d081eab`](PORTING-PARITY.md#december-19-macos-development-package-and-vault-startup) | Apple Silicon tracked-source functional suite passed 5,721 tests. The development ZIP and DMG used the staged provider patch, passed the private installation lifecycle and core desktop checks, and reached the main window in a median of 529.7 ms with 71.7 MiB idle footprint. The maximized input-latency comparison remains open. Fedora and Windows were deferred for this cycle. |
 | [`457ab91451eb`](PORTING-PARITY.md#december-14-refreshed-arm64-development-package-set) | Functional workspace tests passed on Apple Silicon (5,713), Fedora ARM64 (5,735 on retry) and Windows ARM64 (5,560). All three passed documentation tests. The six packages covered Vault startup, private installation, replacement, removal and installed SSH workers. |
 | [`b6c3e91b9921`](PORTING-PARITY.md#incognito-arm64-development-package-set) | File → New Incognito Session opened private SSH and local terminals through Quick Connect on all four desktop configurations. The private launcher disables connection saving and terminal logging. Restart restored only the ordinary tab and preserved the saved profile. [Desktop evidence](PORTING-PARITY.md#december-14-packaged-incognito-quick-connect) |
 | [`4ad8d78fefce`](PORTING-PARITY.md#refreshed-desktop-chrome-development-candidate) | Latest six packages, including the menu, toolbar, saved SSH titles and Settings changes. ZIP/DMG, TAR.GZ/RPM and ZIP/MSI passed checksum checks. Private installation, same-version replacement, removal, profile retention and installed SSH isolation passed on the three platforms. |
@@ -5170,6 +5651,12 @@ two missing shortcut labels. The working tree now declares both fixed
 bindings. [Verification is pending](#open-settings-checks).
 [Core Settings comparison](PORTING-PARITY.md#december-15-apple-silicon-core-settings-comparison)
 
+The December 19 Apple Silicon comparison also covered the default Font,
+Security, SFTP, Editor and Snippet Editor pages at matching owner sizes.
+The shared field order was retained. The working change adjusts the
+Security heading weight and repeated Snippet Editor row spacing.
+[Remaining Settings comparison](PORTING-PARITY.md#december-19-remaining-apple-silicon-settings-comparison)
+
 The Fedora ARM64 development package verified Quick Connect, Global
 Settings and AI Manager on native Wayland through a large, small and
 large output sequence at 100, 125 and 100 percent. Each dialog fit the
@@ -6833,7 +7320,13 @@ coverage is tracked in the [search inventory](#settings-implementation-and-searc
   detection are available in the snippet and file editors. Reviewed tool
   actions use installed StyLua and `luac -p`. Tool discovery includes the usual
   macOS locations for Finder and Dock launches. Verify the native UI and actual
-  macOS launch environment. The reviewed tool menu covers Lua, shell, Rust,
+  macOS launch environment. The December 19 hosted Editor run used a reduced
+  Finder-style PATH and confirmed the expected rejection of the group-writable
+  Homebrew tree. Identical native binaries in the private owner-controlled home
+  were discovered and reviewed successfully. StyLua preview, Apply, Save,
+  valid and invalid luac checks, and discard preserved the expected file bytes.
+  [Native Lua tool review](PORTING-PARITY.md#native-lua-editor-tool-review)
+  The reviewed tool menu covers Lua, shell, Rust,
   Go, Python Black and Ruby RuboCop. Native editors also offer built-in
   JSON, INI/Properties and Groovy indentation and reviewed installed tools for XML,
   YAML, TOML, HTML, CSS, JavaScript, TypeScript, Java, Perl, SQL and Terraform.
@@ -7234,6 +7727,13 @@ used 36.2 MiB of idle physical footprint versus 287.6 MiB. Both apps
 maximized to a 5,120 × 2,045 capture surface. The p95 key-down-to-marker
 latency there was 249.0 ms for Rust and 296.2 ms for Java.
 [Current same-host comparison](PORTING-PARITY.md#december-8-apple-silicon-comparison-at-5120--2160)
+
+The December 19 display inventory confirmed that the current desktop
+offers no 5,120 × 2,160 logical or physical mode. The latest paired
+screenshot observation used the available 2,056 × 1,290-point display
+with an active 4,112 × 2,580 raster. The approved exact-raster and
+presentation-timestamp repeat remains pending.
+[December 19 display modes](target/verification/20261219-secondary-tool-comparison/native-display-modes.log)
 
 The December 3 display preflight confirmed the active 5,120 × 2,160
 raster. The December 4 keychain recheck found zero Developer ID Application
@@ -11849,6 +12349,15 @@ G0 through G3 at conformance level three and higher. Focused replay covers
 locking shifts, single shifts and transition through VT100 conformance.
 Apple Silicon verified the glyphs and cursor replies in ten native PTYs.
 [Designation capture](crates/terminal/tests/fixtures/sithtermfx/ansi-charset-designations.tsv) · [DEC VT330/340 Programmer Pocket Guide](https://vt100.net/dec/ek-vt3xx-hr-002.pdf) · [DEC VT520 character set designators](https://vt100.net/dec/ek-vt520-rm.pdf#page=352) · [Native designation verification](PORTING-PARITY.md#december-6-ansi-graphic-set-selection)
+
+The December 19 follow-up compared unknown 94-character designation
+selectors after a valid national or DEC graphic set. Rust now resets the
+designated slot to ASCII while preserving other slots and the existing
+profile conformance limits. All nine cases passed on the applicable ANSI
+profiles at each chunk size. The native macOS terminal suite and the
+pinned Java core reference replay passed. Repeat the focused cases in
+the next packaged native PTY cycle.
+[Unknown designation capture](crates/terminal/tests/fixtures/sithtermfx/ansi-unknown-charset.tsv) · [December 19 regression](PORTING-PARITY.md#december-19-unknown-ansi-character-set-designations)
 
 Seven cases on the eight ANSI profiles with four graphic sets compare locking
 shifts, single shifts and saved designations. Rust now saves the pending

@@ -391,6 +391,62 @@ fn library_headers_cycle_sort_and_usage_refresh_keeps_default_row_positions() {
 }
 
 #[test]
+fn library_category_and_wildcard_filters_compose_and_clear_stale_marks() {
+    use library_filter::Category;
+
+    let profile = Profile::new();
+    let mut library = Library::open(profile.path()).unwrap();
+    let mut save = |name: &str, category: &str| {
+        library
+            .save(
+                None,
+                snippets::Input {
+                    name: name.into(),
+                    language: "bash".into(),
+                    category: category.into(),
+                    content: "echo fixture".into(),
+                },
+            )
+            .unwrap()
+    };
+    let backup = save("Bash database backup", "Operations");
+    let restore = save("Bash database restore", "operations");
+    let other = save("Bash document backup", "Documentation");
+    let mut window = SnippetWindow::open(profile.path()).unwrap();
+    let visible = |window: &SnippetWindow| {
+        window
+            .matches
+            .iter()
+            .map(|&index| window.library.entries()[index].id())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        Category::choices(window.library.entries()),
+        [
+            Category::All,
+            Category::Named("Documentation".into()),
+            Category::Named("Operations".into())
+        ]
+    );
+    window.update(Message::MarkSnippet(other, true));
+    window.update(Message::FilterLibraryCategory(Category::Named(
+        "operations".into(),
+    )));
+    assert_eq!(visible(&window), [backup, restore]);
+    assert!(window.marked_snippets.is_empty());
+    window.update(Message::Search("BASH*back?p".into()));
+    assert_eq!(visible(&window), [backup]);
+    window.update(Message::FilterLibraryAnalysis(AnalysisFilter::Stale));
+    assert!(visible(&window).is_empty());
+    window.update(Message::FilterLibraryAnalysis(AnalysisFilter::All));
+    window.update(Message::FilterLibraryCategory(Category::All));
+    assert_eq!(visible(&window), [backup, other]);
+    window.update(Message::Search("restore".into()));
+    assert_eq!(visible(&window), [restore]);
+    assert_eq!(Library::open(profile.path()).unwrap().entries().len(), 3);
+}
+
+#[test]
 fn snippet_library_column_drag_commits_only_the_matching_column() {
     use library_columns::Column;
 

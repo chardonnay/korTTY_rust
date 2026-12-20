@@ -23,6 +23,9 @@ const CARET_DELAY: Duration = Duration::from_millis(150);
 const DEFAULT_WIDTH: u16 = 340;
 pub(crate) const MIN_WIDTH: u16 = 160;
 pub(crate) const MAX_WIDTH: u16 = 1600;
+const MIN_EDITOR_WIDTH: f32 = 280.0;
+pub(super) const STACK_WIDTH: f32 =
+    MIN_WIDTH as f32 + MIN_EDITOR_WIDTH + crate::horizontal_divider::WIDTH;
 static NEXT_SOURCE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

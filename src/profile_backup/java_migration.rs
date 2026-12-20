@@ -497,6 +497,14 @@ pub(super) fn convert(
                     "Invalid or unsupported Java AI token pricing omitted from profiles",
                 );
                 report.note_count(
+                    imported.quota_omitted,
+                    "Invalid or unsupported Java AI token budget settings omitted from profiles",
+                );
+                report.note_count(
+                    imported.usage_history_omitted,
+                    "Java AI token usage totals omitted from the native request ledger",
+                );
+                report.note_count(
                     imported.default_reasoning_omitted,
                     "Java reasoning overrides omitted for server-selected models",
                 );

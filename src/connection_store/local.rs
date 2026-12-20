@@ -125,9 +125,9 @@ impl Store {
         query: &str,
     ) -> impl Iterator<Item = &'a LocalProfile> + use<'a> {
         let query = Search::new(query);
-        self.local_profiles()
-            .iter()
-            .filter(move |profile| query.local(profile))
+        self.local_profiles().iter().filter(move |profile| {
+            query.local(profile, self.profile_tag(profile.id).unwrap_or_default())
+        })
     }
 
     pub(crate) fn recent_local_since(

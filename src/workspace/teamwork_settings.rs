@@ -1,8 +1,12 @@
 //! Owned editor for Teamwork connection sources.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, Row, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+    Column, Row, button, checkbox, column, container, pick_list, row, rule, scrollable, space,
+    text, text_input,
 };
 use iced::{Alignment, Element, Length, Size, Task, alignment, window};
 
@@ -13,7 +17,7 @@ use crate::connection_store::teamwork::{
 
 use super::backup_data::teamwork::{Proposals, SourceProposal};
 use super::dialog_placement::{Kind, escape};
-use super::{Message as Desktop, Workspace};
+use super::{Message as Desktop, Workspace, dialog_design};
 
 const TITLE: &str = "Teamwork Settings";
 const INTERVAL_STEP: u16 = 5;
@@ -26,12 +30,18 @@ pub enum Message {
     Retry,
     Loaded(Result<Settings, String>),
     Add,
+    Select(usize),
+    EditSource,
+    ApplySource,
+    BrowseSource,
+    SourcePicked(Arc<()>, Option<PathBuf>),
+    SourceEnabled(bool),
     AddJavaSource(usize),
     UseJavaInterval,
     DefaultInterval(String),
-    SourceType(usize, SourceKind),
-    Location(usize, String),
-    Interval(usize, String),
+    SourceType(SourceKind),
+    Location(String),
+    Interval(String),
     Enable(usize, bool),
     Remove(usize),
     Save,
@@ -48,6 +58,8 @@ struct Dialog {
     id: window::Id,
     owner: window::Id,
     phase: Phase,
+    selected: Option<usize>,
+    child: Option<SourceEditor>,
 }
 
 enum Phase {
@@ -73,6 +85,37 @@ struct SourceDraft {
     location: String,
     enabled: bool,
     interval: String,
+}
+
+struct SourceEditor {
+    id: window::Id,
+    index: Option<usize>,
+    value: SourceDraft,
+    picker: Option<Arc<()>>,
+    problem: Option<String>,
+}
+
+impl SourceDraft {
+    fn new() -> Self {
+        Self {
+            kind: SourceKind::Git,
+            location: String::new(),
+            enabled: true,
+            interval: DEFAULT_CHECK_INTERVAL_MINUTES.to_string(),
+        }
+    }
+
+    fn candidate(&self) -> Result<Source, String> {
+        let source = Source {
+            kind: self.kind,
+            location: self.location.trim().to_owned(),
+            enabled: self.enabled,
+            check_interval_minutes: minutes(&self.interval)
+                .ok_or("Enter a check interval between 1 and 1440 minutes.")?,
+        };
+        source.validate().map_err(|error| error.to_string())?;
+        Ok(source)
+    }
 }
 
 impl Draft {
@@ -233,7 +276,28 @@ impl Workspace {
         match message {
             Message::Open => return self.open_teamwork_settings(id),
             Message::Close => return self.close_teamwork_settings(id).unwrap_or_else(Task::none),
+            Message::Add => return self.open_teamwork_source(id, None),
+            Message::EditSource => {
+                let selected = self
+                    .teamwork_settings
+                    .0
+                    .as_ref()
+                    .filter(|dialog| dialog.id == id)
+                    .and_then(|dialog| dialog.selected);
+                return selected.map_or_else(Task::none, |index| {
+                    self.open_teamwork_source(id, Some(index))
+                });
+            }
             _ => {}
+        }
+        if self
+            .teamwork_settings
+            .0
+            .as_ref()
+            .and_then(|dialog| dialog.child.as_ref())
+            .is_some_and(|child| child.id == id)
+        {
+            return self.update_teamwork_source(id, message);
         }
         let allowed = self.teamwork_sync_allowed();
         let custom = self.custom_teamwork_sources_allowed();
@@ -246,6 +310,13 @@ impl Workspace {
         else {
             return Task::none();
         };
+        if let Some(child) = &dialog.child {
+            return if matches!(message, Message::Focus) {
+                window::gain_focus(child.id)
+            } else {
+                Task::none()
+            };
+        }
         match message {
             Message::Focus => return window::gain_focus(id),
             Message::Refresh if allowed && !custom && matches!(dialog.phase, Phase::Managed) => {
@@ -264,17 +335,9 @@ impl Workspace {
                     Err(error) => Phase::Unavailable(error),
                 };
             }
-            Message::Add if custom => {
-                if let Some(draft) = dialog
-                    .edit()
-                    .filter(|draft| draft.sources.len() < MAX_SOURCES)
-                {
-                    draft.sources.push(SourceDraft {
-                        kind: SourceKind::File,
-                        location: String::new(),
-                        enabled: true,
-                        interval: DEFAULT_CHECK_INTERVAL_MINUTES.to_string(),
-                    });
+            Message::Select(index) => {
+                if matches!(&dialog.phase, Phase::Editing(draft) if index < draft.sources.len()) {
+                    dialog.selected = Some(index);
                 }
             }
             Message::AddJavaSource(index) if custom => {
@@ -296,24 +359,6 @@ impl Workspace {
                     draft.default_interval = value;
                 }
             }
-            Message::SourceType(index, kind) if custom => {
-                if let Some(source) = dialog.edit().and_then(|draft| draft.sources.get_mut(index))
-                    && source.kind != kind
-                {
-                    source.kind = kind;
-                    source.location.clear();
-                }
-            }
-            Message::Location(index, value) if custom && value.len() <= MAX_LOCATION_BYTES => {
-                if let Some(source) = dialog.edit().and_then(|draft| draft.sources.get_mut(index)) {
-                    source.location = value;
-                }
-            }
-            Message::Interval(index, value) if custom && interval_text(&value) => {
-                if let Some(source) = dialog.edit().and_then(|draft| draft.sources.get_mut(index)) {
-                    source.interval = value;
-                }
-            }
             Message::Enable(index, enabled) if custom => {
                 if let Some(source) = dialog.edit().and_then(|draft| draft.sources.get_mut(index)) {
                     source.enabled = enabled;
@@ -322,6 +367,8 @@ impl Workspace {
             Message::Remove(index) if custom => {
                 if let Some(draft) = dialog.edit().filter(|draft| index < draft.sources.len()) {
                     draft.sources.remove(index);
+                    dialog.selected = (!draft.sources.is_empty())
+                        .then_some(index.min(draft.sources.len().saturating_sub(1)));
                 }
             }
             Message::Save if custom => return dialog.save(),
@@ -357,12 +404,197 @@ impl Workspace {
         Task::none()
     }
 
+    fn open_teamwork_source(&mut self, owner: window::Id, index: Option<usize>) -> Task<Desktop> {
+        if !self.custom_teamwork_sources_allowed() {
+            return Task::none();
+        }
+        let Some(dialog) = self
+            .teamwork_settings
+            .0
+            .as_ref()
+            .filter(|dialog| dialog.id == owner)
+        else {
+            return Task::none();
+        };
+        if let Some(child) = &dialog.child {
+            return window::gain_focus(child.id);
+        }
+        let Phase::Editing(draft) = &dialog.phase else {
+            return Task::none();
+        };
+        let value = match index {
+            Some(index) => {
+                let Some(source) = draft.sources.get(index) else {
+                    return Task::none();
+                };
+                source.clone()
+            }
+            None if draft.sources.len() < MAX_SOURCES => SourceDraft::new(),
+            None => return Task::none(),
+        };
+        let (id, opened) = self.open_owned_placed_dialog(
+            owner,
+            Kind::TeamworkSourceEdit,
+            window::Settings {
+                size: Size::new(597.0, 219.0),
+                min_size: Some(Size::new(420.0, 210.0)),
+                exit_on_close_request: false,
+                ..Default::default()
+            },
+            Some(focus),
+        );
+        self.teamwork_settings
+            .0
+            .as_mut()
+            .expect("current Teamwork settings")
+            .child = Some(SourceEditor {
+            id,
+            index,
+            value,
+            picker: None,
+            problem: None,
+        });
+        opened
+    }
+
+    fn update_teamwork_source(&mut self, id: window::Id, message: Message) -> Task<Desktop> {
+        let allowed = self.custom_teamwork_sources_allowed();
+        let Some(dialog) = self.teamwork_settings.0.as_mut() else {
+            return Task::none();
+        };
+        let Some(child) = dialog.child.as_mut().filter(|child| child.id == id) else {
+            return Task::none();
+        };
+        if matches!(message, Message::Focus) {
+            return window::gain_focus(id);
+        }
+        if let Message::SourcePicked(ticket, path) = &message {
+            if child
+                .picker
+                .as_ref()
+                .is_some_and(|pending| Arc::ptr_eq(pending, ticket))
+            {
+                child.picker = None;
+                if allowed
+                    && child.value.kind == SourceKind::File
+                    && let Some(path) = path
+                        .as_ref()
+                        .filter(|path| path.is_absolute())
+                        .and_then(|path| path.to_str())
+                        .filter(|path| {
+                            path.len() <= MAX_LOCATION_BYTES
+                                && !crate::ssh_dialog::unsafe_text(path)
+                        })
+                {
+                    child.value.location = path.to_owned();
+                    child.problem = None;
+                }
+            }
+            return Task::none();
+        }
+        if !allowed || child.picker.is_some() {
+            return Task::none();
+        }
+        match message {
+            Message::SourceType(kind) if child.value.kind != kind => {
+                child.value.kind = kind;
+                child.value.location.clear();
+                child.problem = None;
+            }
+            Message::Location(value) if value.len() <= MAX_LOCATION_BYTES => {
+                child.value.location = value;
+                child.problem = None;
+            }
+            Message::Interval(value) if interval_text(&value) => {
+                child.value.interval = value;
+                child.problem = None;
+            }
+            Message::SourceEnabled(value) => child.value.enabled = value,
+            Message::BrowseSource if child.value.kind == SourceKind::File => {
+                let ticket = Arc::new(());
+                child.picker = Some(Arc::clone(&ticket));
+                let current = PathBuf::from(&child.value.location);
+                return window::run(id, move |owner| {
+                    let mut picker = rfd::AsyncFileDialog::new()
+                        .set_parent(owner)
+                        .set_title("Choose shared connections XML file")
+                        .add_filter("XML connections", &["xml"]);
+                    if let Some(parent) = current
+                        .parent()
+                        .filter(|path| path.is_absolute() && path.is_dir())
+                    {
+                        picker = picker.set_directory(parent);
+                    }
+                    picker.pick_file()
+                })
+                .then(Task::future)
+                .map(move |file| {
+                    Desktop::TeamworkSettings(
+                        id,
+                        Message::SourcePicked(
+                            Arc::clone(&ticket),
+                            file.map(|file| file.path().to_owned()),
+                        ),
+                    )
+                });
+            }
+            Message::ApplySource => {
+                let candidate = match child.value.candidate() {
+                    Ok(candidate) => candidate,
+                    Err(error) => {
+                        child.problem = Some(error);
+                        return Task::none();
+                    }
+                };
+                let Phase::Editing(draft) = &mut dialog.phase else {
+                    return Task::none();
+                };
+                let origin = candidate.origin().expect("validated Teamwork source");
+                if draft.sources.iter().enumerate().any(|(index, source)| {
+                    Some(index) != child.index
+                        && source
+                            .candidate()
+                            .and_then(|source| source.origin().map_err(|error| error.to_string()))
+                            .is_ok_and(|value| value == origin)
+                }) {
+                    child.problem = Some("This Teamwork source is already in the list.".into());
+                    return Task::none();
+                }
+                let value = SourceDraft {
+                    kind: candidate.kind,
+                    location: candidate.location,
+                    enabled: candidate.enabled,
+                    interval: candidate.check_interval_minutes.to_string(),
+                };
+                let index = if let Some(index) = child.index {
+                    let Some(source) = draft.sources.get_mut(index) else {
+                        return Task::none();
+                    };
+                    *source = value;
+                    index
+                } else if draft.sources.len() < MAX_SOURCES {
+                    draft.sources.push(value);
+                    draft.sources.len() - 1
+                } else {
+                    return Task::none();
+                };
+                draft.problem = None;
+                dialog.selected = Some(index);
+                let owner = dialog.id;
+                dialog.child = None;
+                return self.close_placed_dialog_and_focus(id, owner);
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
     fn open_teamwork_settings(&mut self, owner: window::Id) -> Task<Desktop> {
         if self.exiting || !self.windows.contains_key(&owner) || !self.teamwork_sync_allowed() {
             return Task::none();
         }
         if let Some(dialog) = &self.teamwork_settings.0 {
-            return window::gain_focus(dialog.id);
+            return window::gain_focus(dialog.child.as_ref().map_or(dialog.id, |child| child.id));
         }
         if let Some((dialog, _)) = self.owner_dialog(owner) {
             return window::gain_focus(dialog);
@@ -371,7 +603,7 @@ impl Workspace {
             owner,
             Kind::TeamworkSettings,
             window::Settings {
-                size: Size::new(730.0, 430.0),
+                size: Size::new(604.0, 463.0),
                 min_size: Some(Size::new(440.0, 245.0)),
                 position: window::Position::Centered,
                 exit_on_close_request: false,
@@ -388,6 +620,8 @@ impl Workspace {
             } else {
                 Phase::Managed
             },
+            selected: None,
+            child: None,
         });
         if custom {
             Task::batch([opened, load(id)])
@@ -397,11 +631,22 @@ impl Workspace {
     }
 
     pub(super) fn teamwork_settings_title(&self, id: window::Id) -> Option<&'static str> {
-        self.teamwork_settings
-            .0
-            .as_ref()
-            .filter(|dialog| dialog.id == id)
-            .map(|_| TITLE)
+        let dialog = self.teamwork_settings.0.as_ref()?;
+        if dialog.id == id {
+            Some(TITLE)
+        } else {
+            dialog
+                .child
+                .as_ref()
+                .filter(|child| child.id == id)
+                .map(|child| {
+                    if child.index.is_some() {
+                        "Edit source"
+                    } else {
+                        "Add source"
+                    }
+                })
+        }
     }
 
     pub(super) fn teamwork_settings_for_owner(&self, owner: window::Id) -> Option<window::Id> {
@@ -413,11 +658,20 @@ impl Workspace {
     }
 
     pub(super) fn close_teamwork_settings(&mut self, id: window::Id) -> Option<Task<Desktop>> {
-        let dialog = self
-            .teamwork_settings
-            .0
-            .as_mut()
-            .filter(|dialog| dialog.id == id)?;
+        let dialog = self.teamwork_settings.0.as_mut()?;
+        if let Some(child) = &dialog.child {
+            if child.id == id {
+                let owner = dialog.id;
+                dialog.child = None;
+                return Some(self.close_placed_dialog_and_focus(id, owner));
+            }
+            if dialog.id == id {
+                return Some(window::gain_focus(child.id));
+            }
+        }
+        if dialog.id != id {
+            return None;
+        }
         match &dialog.phase {
             Phase::Saving(..) | Phase::ConfirmDiscard(_) => Some(Task::none()),
             Phase::Editing(draft) if draft.dirty() => {
@@ -429,13 +683,20 @@ impl Workspace {
     }
 
     pub(super) fn teamwork_settings_closed(&mut self, id: window::Id) {
-        if self.teamwork_settings_title(id).is_some() {
-            self.teamwork_settings.0 = None;
+        if let Some(dialog) = &mut self.teamwork_settings.0 {
+            if dialog.id == id {
+                self.teamwork_settings.0 = None;
+            } else if dialog.child.as_ref().is_some_and(|child| child.id == id) {
+                dialog.child = None;
+            }
         }
     }
 
     pub(super) fn guard_teamwork_settings_quit(&mut self) -> Option<Task<Desktop>> {
         let dialog = self.teamwork_settings.0.as_ref()?;
+        if let Some(child) = &dialog.child {
+            return Some(window::gain_focus(child.id));
+        }
         let pending = match &dialog.phase {
             Phase::Editing(draft) => draft.dirty(),
             Phase::Saving(..) | Phase::ConfirmDiscard(_) => true,
@@ -457,11 +718,16 @@ impl Workspace {
     }
 
     pub(super) fn teamwork_settings_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
-        let dialog = self
-            .teamwork_settings
-            .0
-            .as_ref()
-            .filter(|dialog| dialog.id == id)?;
+        let dialog = self.teamwork_settings.0.as_ref()?;
+        if let Some(child) = dialog.child.as_ref().filter(|child| child.id == id) {
+            return Some(
+                source_editor(child, self.custom_teamwork_sources_allowed())
+                    .map(move |message| Desktop::TeamworkSettings(id, message)),
+            );
+        }
+        if dialog.id != id {
+            return None;
+        }
         let allowed = self.teamwork_sync_allowed();
         let custom = self.custom_teamwork_sources_allowed();
         let managed = &self.clipboard.policy.teamwork_sources;
@@ -504,7 +770,7 @@ impl Workspace {
             Phase::Editing(draft) => {
                 let validation = draft.candidate();
                 let valid = validation.is_ok() && custom;
-                let mut body = sources(draft, custom);
+                let mut body = sources(draft, dialog.selected, custom && dialog.child.is_none());
                 if custom && let Some(java) = &self.window_settings.java_teamwork {
                     body = body.push(java_proposals(draft, java));
                 }
@@ -535,7 +801,8 @@ impl Workspace {
                 .spacing(8),
             ),
             Phase::Saving(draft, _) => (
-                sources(draft, false).push(text("Saving Teamwork settings…").size(13)),
+                sources(draft, dialog.selected, false)
+                    .push(text("Saving Teamwork settings…").size(13)),
                 row![button("Cancel"), button("Save")].spacing(8),
             ),
         };
@@ -547,8 +814,8 @@ impl Workspace {
         }
         let content: Element<'_, Message> = container(
             column![
-                text("Teamwork sources").size(21),
-                scrollable(body.width(Length::Fill))
+                container(text("Configure shared connection sources (Git or shared file) and refresh interval.").size(15)).padding([10, 12]).width(Length::Fill).style(dialog_design::header),
+                scrollable(container(body.width(Length::Fill)).padding([0, 8]))
                     .width(Length::Fill)
                     .height(Length::Fill),
                 container(
@@ -563,7 +830,7 @@ impl Workspace {
             .spacing(12)
             .height(Length::Fill),
         )
-        .padding(16)
+        .padding(12)
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
@@ -579,66 +846,174 @@ impl Workspace {
     }
 }
 
-fn sources(draft: &Draft, editable: bool) -> Column<'_, Message> {
-    let can_add = editable && draft.sources.len() < MAX_SOURCES;
-    let mut body = column![
-        text("Add a shared file or a Git repository. Connections from enabled sources appear in the Connection Manager.").size(14).wrapping(Wrapping::WordOrGlyph),
-        interval_input("Default check interval", &draft.default_interval, editable, Message::DefaultInterval),
-        text("Save checks enabled sources now. Interval changes take effect the next time kortty starts.").size(13).wrapping(Wrapping::WordOrGlyph),
-        button("Add source").on_press_maybe(can_add.then_some(Message::Add)),
-    ].spacing(10);
-    if draft.sources.is_empty() {
-        return body.push(text("No custom sources configured.").size(14));
-    }
-    for (index, source) in draft.sources.iter().enumerate() {
-        let kind: Element<'_, Message> = if editable {
-            pick_list(
-                [SourceKind::File, SourceKind::Git],
-                Some(source.kind),
-                move |kind| Message::SourceType(index, kind),
-            )
-            .into()
+fn source_editor(child: &SourceEditor, allowed: bool) -> Element<'_, Message> {
+    let enabled = allowed && child.picker.is_none();
+    let value = &child.value;
+    let kind: Element<'_, Message> = if enabled {
+        pick_list(
+            [SourceKind::Git, SourceKind::File],
+            Some(value.kind),
+            Message::SourceType,
+        )
+        .text_size(13)
+        .padding([5, 8])
+        .style(dialog_design::form_select)
+        .width(160)
+        .into()
+    } else {
+        text(value.kind.to_string()).size(13).into()
+    };
+    let placeholder = match value.kind {
+        SourceKind::File => "Absolute path or file URL",
+        SourceKind::Git => "Git repository URL",
+    };
+    let validation = child.problem.clone().or_else(|| {
+        if value.location.is_empty() {
+            None
         } else {
-            text(source.kind.to_string()).size(14).into()
-        };
-        let placeholder = match source.kind {
-            SourceKind::File => "Absolute path or file URL",
-            SourceKind::Git => "Git repository URL",
-        };
-        let mut location = text_input(placeholder, &source.location).width(Length::Fill);
-        if editable {
-            location = location.on_input(move |value| Message::Location(index, value));
+            value.candidate().err()
         }
-        let mut enabled = checkbox(source.enabled).label("Enabled");
-        if editable {
-            enabled = enabled.on_toggle(move |value| Message::Enable(index, value));
-        }
-        body = body.push(
-            container(
-                column![
-                    row![text(format!("Source {}", index + 1)).size(14), kind]
-                        .spacing(12)
-                        .align_y(Alignment::Center),
-                    location,
-                    interval_input("Check interval", &source.interval, editable, move |value| {
-                        Message::Interval(index, value)
-                    }),
-                    row![
-                        enabled,
-                        button("Remove").on_press_maybe(editable.then_some(Message::Remove(index))),
-                    ]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .wrap(),
-                ]
-                .spacing(7),
+    });
+    let body = column![
+        row![text("Type").size(13).width(112), kind]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        row![
+            text("Location").size(13).width(112),
+            text_input(placeholder, &value.location)
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
+                .on_input_maybe(enabled.then_some(Message::Location)),
+            dialog_design::secondary_action("Browse…").on_press_maybe(
+                (enabled && value.kind == SourceKind::File).then_some(Message::BrowseSource)
             )
-            .padding(8)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        interval_input(
+            "Check interval (min)",
+            &value.interval,
+            enabled,
+            Message::Interval
+        ),
+        row![
+            space::horizontal().width(112),
+            checkbox(value.enabled)
+                .label("Enabled")
+                .size(15)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
+                .on_toggle_maybe(enabled.then_some(Message::SourceEnabled))
+        ]
+        .spacing(8),
+        validation.map(|problem| text(problem).size(12)),
+        (!allowed).then(|| text(
+            "Custom Teamwork sources are unavailable under the current policy."
+        )
+        .size(12)),
+    ]
+    .spacing(9);
+    column![
+        scrollable(container(body).padding([0, 8])).height(Length::Fill),
+        row![
+            space::horizontal(),
+            dialog_design::secondary_action("Cancel").on_press(Message::Close),
+            button(text("OK").size(13)).padding([6, 12]).on_press_maybe(
+                (enabled && value.candidate().is_ok()).then_some(Message::ApplySource)
+            )
+        ]
+        .spacing(8),
+    ]
+    .height(Length::Fill)
+    .padding(12)
+    .spacing(8)
+    .into()
+}
+
+fn sources(draft: &Draft, selected: Option<usize>, editable: bool) -> Column<'_, Message> {
+    let can_add = editable && draft.sources.len() < MAX_SOURCES;
+    let selected = selected.filter(|index| *index < draft.sources.len());
+    let heading = |label, width: f32| {
+        text(label)
+            .size(13)
+            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+            .width(width)
+    };
+    let header = container(
+        row![
+            heading("Type", 86.0),
+            text("Location")
+                .size(13)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .width(Length::Fill),
+            heading("Interval", 72.0),
+            heading("Enabled", 63.0)
+        ]
+        .spacing(8),
+    )
+    .padding([6, 8])
+    .width(Length::Fill)
+    .style(dialog_design::header);
+    let list: Element<'_, Message> = if draft.sources.is_empty() {
+        container(text("No custom sources configured.").size(13))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
+    } else {
+        let rows = column(draft.sources.iter().enumerate().map(|(index, source)| {
+            let checked = selected == Some(index);
+            button(
+                row![
+                    text(source.kind.to_string()).size(13).width(86),
+                    container(
+                        text(&source.location)
+                            .size(13)
+                            .width(Length::Fill)
+                            .wrapping(Wrapping::None),
+                    )
+                    .width(Length::Fill)
+                    .clip(true),
+                    text(&source.interval).size(13).width(72),
+                    text(if source.enabled { "Yes" } else { "No" })
+                        .size(13)
+                        .width(63),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
             .width(Length::Fill)
-            .style(container::bordered_box),
-        );
-    }
-    body
+            .padding([6, 8])
+            .style(move |theme, state| dialog_design::table_button(theme, state, checked))
+            .on_press_maybe(editable.then_some(Message::Select(index)))
+            .into()
+        }))
+        .spacing(1);
+        scrollable(rows).height(Length::Fill).into()
+    };
+    let table = scrollable(
+        container(column![header, list].height(Length::Fill))
+            .width(540)
+            .height(Length::Fill),
+    )
+    .direction(scrollable::Direction::Horizontal(
+        scrollable::Scrollbar::new().width(8).scroller_width(8),
+    ))
+    .height(178)
+    .width(Length::Fill);
+    column![
+        text("Sources").size(13),
+        table,
+        row![
+            dialog_design::secondary_action("Add").on_press_maybe(can_add.then_some(Message::Add)),
+            dialog_design::secondary_action("Edit").on_press_maybe((editable && selected.is_some()).then_some(Message::EditSource)),
+            dialog_design::secondary_action("Delete").on_press_maybe(selected.filter(|_| editable).map(Message::Remove)),
+            dialog_design::secondary_action("Enable/Disable").on_press_maybe(selected.filter(|_| editable).map(|index| Message::Enable(index, !draft.sources[index].enabled))),
+        ].spacing(6).wrap(),
+        rule::horizontal(1),
+        interval_input("Default check interval", &draft.default_interval, editable, Message::DefaultInterval),
+        text("Save checks enabled sources now. Interval changes take effect the next time kortty starts.").size(12).wrapping(Wrapping::WordOrGlyph),
+    ].spacing(10)
 }
 
 fn managed_sources(sources: &[ManagedSource]) -> Column<'_, Message> {
@@ -680,31 +1055,26 @@ fn interval_input<'a>(
     change: impl Fn(String) -> Message + Copy + 'a,
 ) -> Column<'a, Message> {
     let interval = minutes(value);
-    let mut input = text_input("1–1440", value).width(96);
-    if editable {
-        input = input.on_input(change);
-    }
-    let decrease = interval
-        .filter(|&value| editable && value > 1)
-        .map(|value| change(value.saturating_sub(INTERVAL_STEP).max(1).to_string()));
-    let increase = interval
-        .filter(|&value| editable && value < MAX_CHECK_INTERVAL_MINUTES)
-        .map(|value| {
-            change(
-                (value + INTERVAL_STEP)
-                    .min(MAX_CHECK_INTERVAL_MINUTES)
-                    .to_string(),
-            )
-        });
+    let input = text_input("1–1440", value)
+        .size(13)
+        .padding([5, 8])
+        .width(96)
+        .style(dialog_design::form_input)
+        .on_input_maybe(editable.then_some(change));
     column![
-        text(label).size(14),
         row![
-            button("−").on_press_maybe(decrease),
-            input,
-            button("+").on_press_maybe(increase),
-            text("minutes").size(13),
+            text(label).size(13).width(112),
+            dialog_design::number_input(
+                input,
+                value,
+                1..=i64::from(MAX_CHECK_INTERVAL_MINUTES),
+                i64::from(INTERVAL_STEP),
+                editable.then_some(change),
+                96.0
+            ),
+            text("minutes").size(13)
         ]
-        .spacing(5)
+        .spacing(8)
         .align_y(Alignment::Center)
         .wrap(),
         (editable && interval.is_none()).then(|| text("Enter 1–1440 minutes.").size(12)),
@@ -714,8 +1084,10 @@ fn interval_input<'a>(
 
 fn footer(can_save: bool) -> Row<'static, Message> {
     row![
-        button("Cancel").on_press(Message::Close),
-        button("Save").on_press_maybe(can_save.then_some(Message::Save)),
+        dialog_design::secondary_action("Cancel").on_press(Message::Close),
+        button(text("OK").size(13))
+            .padding([6, 13])
+            .on_press_maybe(can_save.then_some(Message::Save)),
     ]
     .spacing(8)
 }
@@ -875,6 +1247,18 @@ mod tests {
             .to_owned()
     }
 
+    fn child_id(workspace: &Workspace) -> window::Id {
+        workspace
+            .teamwork_settings
+            .0
+            .as_ref()
+            .unwrap()
+            .child
+            .as_ref()
+            .unwrap()
+            .id
+    }
+
     #[test]
     fn teamwork_settings_is_owner_modal_and_keeps_failed_or_cancelled_edits() {
         let mut workspace = Workspace::default();
@@ -891,15 +1275,71 @@ mod tests {
         assert!(workspace.owner_dialog(other).is_none());
         let _ = workspace.update_teamwork_settings(id, Message::Loaded(Ok(Settings::default())));
         let _ = workspace.update_teamwork_settings(id, Message::Add);
-        let _ = workspace.update_teamwork_settings(id, Message::Save);
-        let Phase::Editing(draft) = &workspace.teamwork_settings.0.as_ref().unwrap().phase else {
-            panic!("an empty source must stay in the editable draft");
+        let child = child_id(&workspace);
+        assert_eq!(workspace.placed_dialog_owner(child), Some(id));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
+        let dialog = workspace.teamwork_settings.0.as_ref().unwrap();
+        let Phase::Editing(draft) = &dialog.phase else {
+            panic!("source editor must retain parent draft");
         };
-        assert!(draft.problem.is_some());
-
+        assert!(draft.sources.is_empty());
+        assert!(dialog.child.as_ref().unwrap().problem.is_some());
+        let _ = workspace.update_teamwork_settings(child, Message::Close);
+        assert!(
+            workspace
+                .teamwork_settings
+                .0
+                .as_ref()
+                .unwrap()
+                .child
+                .is_none()
+        );
+        let _ = workspace.update_teamwork_settings(id, Message::Add);
+        let child = child_id(&workspace);
         let path = location(1);
-        let _ = workspace.update_teamwork_settings(id, Message::Location(0, path.clone()));
-        let _ = workspace.update_teamwork_settings(id, Message::Enable(0, false));
+        let _ = workspace.update_teamwork_settings(child, Message::SourceType(SourceKind::File));
+        let _ = workspace.update_teamwork_settings(child, Message::Location(path.clone()));
+        let _ = workspace.update_teamwork_settings(child, Message::SourceEnabled(false));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
+        let _ = workspace.update_teamwork_settings(id, Message::EditSource);
+        let child = child_id(&workspace);
+        let ticket = Arc::new(());
+        workspace
+            .teamwork_settings
+            .0
+            .as_mut()
+            .unwrap()
+            .child
+            .as_mut()
+            .unwrap()
+            .picker = Some(Arc::clone(&ticket));
+        let _ = workspace.update_teamwork_settings(child, Message::Close);
+        let _ = workspace.update_teamwork_settings(
+            child,
+            Message::SourcePicked(ticket, Some(PathBuf::from(location(2)))),
+        );
+        let _ = workspace.update_teamwork_settings(id, Message::Add);
+        let child = child_id(&workspace);
+        let _ = workspace.update_teamwork_settings(child, Message::SourceType(SourceKind::File));
+        let _ = workspace.update_teamwork_settings(child, Message::Location(path.clone()));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
+        let dialog = workspace.teamwork_settings.0.as_ref().unwrap();
+        assert!(
+            dialog
+                .child
+                .as_ref()
+                .unwrap()
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("already in the list")
+        );
+        let Phase::Editing(draft) = &dialog.phase else {
+            panic!("duplicate remains local to the source editor");
+        };
+        assert_eq!(draft.sources.len(), 1);
+        assert_eq!(draft.sources[0].location, path);
+        let _ = workspace.update_teamwork_settings(child, Message::Close);
         // Exercise the state transitions without polling the profile-writing task.
         let _ = workspace.update_teamwork_settings(id, Message::Save);
         let _ = workspace.close_teamwork_settings(id);
@@ -996,7 +1436,13 @@ mod tests {
             })),
         );
         let _ = workspace.update_teamwork_settings(id, Message::Add);
-        let _ = workspace.update_teamwork_settings(id, Message::Location(0, location(1)));
+        let dialog = workspace.teamwork_settings.0.as_ref().unwrap();
+        let child = dialog.child.as_ref().unwrap();
+        assert_eq!(child.value.kind, SourceKind::Git);
+        let child = child.id;
+        let _ = workspace.update_teamwork_settings(child, Message::SourceType(SourceKind::File));
+        let _ = workspace.update_teamwork_settings(child, Message::Location(location(1)));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
         let Phase::Editing(draft) = &workspace.teamwork_settings.0.as_ref().unwrap().phase else {
             panic!("new source is editable");
         };
@@ -1022,15 +1468,31 @@ mod tests {
         );
 
         let _ = workspace.update_teamwork_settings(id, Message::DefaultInterval("55".into()));
-        let _ = workspace.update_teamwork_settings(id, Message::Interval(0, "0".into()));
-        let _ = workspace.update_teamwork_settings(id, Message::Save);
-        let Phase::Editing(draft) = &workspace.teamwork_settings.0.as_ref().unwrap().phase else {
-            panic!("zero source interval is invalid");
+        let _ = workspace.update_teamwork_settings(id, Message::EditSource);
+        let child = child_id(&workspace);
+        let _ = workspace.update_teamwork_settings(child, Message::Interval("0".into()));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
+        let dialog = workspace.teamwork_settings.0.as_ref().unwrap();
+        let Phase::Editing(draft) = &dialog.phase else {
+            panic!("zero source interval leaves the parent editable");
         };
-        assert_eq!(draft.sources[0].interval, "0");
-        assert!(draft.problem.as_deref().unwrap().contains("source 1"));
-
-        let _ = workspace.update_teamwork_settings(id, Message::Interval(0, "1440".into()));
+        assert_eq!(
+            draft.sources[0].interval,
+            DEFAULT_CHECK_INTERVAL_MINUTES.to_string()
+        );
+        assert_eq!(dialog.child.as_ref().unwrap().value.interval, "0");
+        assert!(
+            dialog
+                .child
+                .as_ref()
+                .unwrap()
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("check interval")
+        );
+        let _ = workspace.update_teamwork_settings(child, Message::Interval("1440".into()));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
         // Inspect the committed candidate without polling the profile-writing task.
         let _ = workspace.update_teamwork_settings(id, Message::Save);
         let Phase::Saving(_, candidate) = &workspace.teamwork_settings.0.as_ref().unwrap().phase
@@ -1086,23 +1548,29 @@ mod tests {
         let _ = workspace.open_teamwork_settings(owner);
         let id = workspace.teamwork_settings_for_owner(owner).unwrap();
         let _ = workspace.update_teamwork_settings(id, Message::Loaded(Ok(saved.clone())));
-        let _ = workspace.update_teamwork_settings(id, Message::SourceType(0, SourceKind::File));
+        let _ = workspace.update_teamwork_settings(id, Message::Select(0));
+        let _ = workspace.update_teamwork_settings(id, Message::EditSource);
+        let child = child_id(&workspace);
+        let _ = workspace.update_teamwork_settings(child, Message::SourceType(SourceKind::File));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
         let Phase::Editing(draft) = &workspace.teamwork_settings.0.as_ref().unwrap().phase else {
             panic!("legacy source is editable");
         };
         assert!(!draft.dirty());
         assert_eq!(draft.candidate().unwrap(), saved);
-
-        let _ = workspace.update_teamwork_settings(id, Message::SourceType(0, SourceKind::Git));
-        let Phase::Editing(draft) = &workspace.teamwork_settings.0.as_ref().unwrap().phase else {
-            panic!("switching types keeps the draft open");
+        let _ = workspace.update_teamwork_settings(id, Message::EditSource);
+        let child = child_id(&workspace);
+        let _ = workspace.update_teamwork_settings(child, Message::SourceType(SourceKind::Git));
+        let dialog = workspace.teamwork_settings.0.as_ref().unwrap();
+        let Phase::Editing(draft) = &dialog.phase else {
+            panic!("switching types keeps the parent draft open");
         };
-        assert!(draft.dirty());
-        assert!(draft.sources[0].location.is_empty());
-        assert!(draft.candidate().is_err());
-
+        assert!(!draft.dirty());
+        assert!(dialog.child.as_ref().unwrap().value.location.is_empty());
+        assert!(dialog.child.as_ref().unwrap().value.candidate().is_err());
         let url = "https://git.example.test/team/custom.git";
-        let _ = workspace.update_teamwork_settings(id, Message::Location(0, url.into()));
+        let _ = workspace.update_teamwork_settings(child, Message::Location(url.into()));
+        let _ = workspace.update_teamwork_settings(child, Message::ApplySource);
         let _ = workspace.update_teamwork_settings(id, Message::Save);
         let Phase::Saving(_, candidate) = &workspace.teamwork_settings.0.as_ref().unwrap().phase
         else {
@@ -1130,7 +1598,7 @@ mod tests {
             Message::Retry,
             Message::Loaded(Ok(Settings::default())),
             Message::Add,
-            Message::SourceType(0, SourceKind::File),
+            Message::SourceType(SourceKind::File),
             Message::Remove(0),
             Message::Save,
         ] {

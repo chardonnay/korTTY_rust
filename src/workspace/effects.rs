@@ -490,8 +490,8 @@ impl Workspace {
             owner,
             DialogKind::TerminalEffects,
             window::Settings {
-                size: Size::new(930.0, 480.0),
-                min_size: Some(Size::new(760.0, 340.0)),
+                size: Size::new(916.0, 496.0),
+                min_size: Some(Size::new(710.0, 340.0)),
                 exit_on_close_request: false,
                 ..window::Settings::default()
             },

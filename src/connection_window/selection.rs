@@ -46,10 +46,12 @@ impl Selection {
         })
     }
 
-    pub(super) fn serials(&self) -> impl Iterator<Item = u64> + '_ {
-        self.rows.iter().filter_map(|row| match row {
-            RowKey::Serial(id) => Some(*id),
-            _ => None,
+    pub(super) fn has_native_non_ssh(&self) -> bool {
+        self.rows.iter().any(|row| {
+            matches!(
+                row,
+                RowKey::Serial(_) | RowKey::Telnet(_) | RowKey::Local(_)
+            )
         })
     }
 
@@ -65,6 +67,15 @@ impl Selection {
     pub(super) fn single_group(&self) -> Option<&str> {
         if self.rows.len() == 1
             && let Some(RowKey::Group(path)) = self.rows.first()
+        {
+            return Some(path);
+        }
+        None
+    }
+
+    pub(super) fn single_shared_group(&self) -> Option<&str> {
+        if self.rows.len() == 1
+            && let Some(RowKey::SharedGroup(path)) = self.rows.first()
         {
             return Some(path);
         }
@@ -257,8 +268,12 @@ impl ConnectionWindow {
                 .filter(|row| match row {
                     VisualRow::Connection(connection, _) => search.manager(connection),
                     VisualRow::Serial(profile, _) => search.serial(profile),
-                    VisualRow::Telnet(profile, _) => search.telnet(profile),
-                    VisualRow::Local(profile, _) => search.local(profile),
+                    VisualRow::Telnet(profile, _) => {
+                        search.telnet(profile, self.profile_tag(profile.id).unwrap_or_default())
+                    }
+                    VisualRow::Local(profile, _) => {
+                        search.local(profile, self.profile_tag(profile.id).unwrap_or_default())
+                    }
                     VisualRow::Shared(entry, _) => search.manager(&entry.connection),
                     VisualRow::Group { .. } | VisualRow::SharedGroup { .. } => false,
                 })

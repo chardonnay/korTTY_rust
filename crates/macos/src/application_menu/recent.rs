@@ -24,6 +24,7 @@ enum Row {
         title: String,
         event: NativeEvent,
         enabled: bool,
+        checked: bool,
     },
     Separator,
 }
@@ -33,12 +34,14 @@ pub(super) enum Kind {
     Closed,
     Open,
     Jobs,
+    Highlighting,
 }
 
 thread_local! {
     static CLOSED: RefCell<Option<RecentMenu>> = const { RefCell::new(None) };
     static OPEN: RefCell<Option<RecentMenu>> = const { RefCell::new(None) };
     static JOBS: RefCell<Option<RecentMenu>> = const { RefCell::new(None) };
+    static HIGHLIGHTING: RefCell<Option<RecentMenu>> = const { RefCell::new(None) };
 }
 
 impl Kind {
@@ -47,6 +50,7 @@ impl Kind {
             Self::Closed => &CLOSED,
             Self::Open => &OPEN,
             Self::Jobs => &JOBS,
+            Self::Highlighting => &HIGHLIGHTING,
         }
     }
 
@@ -55,6 +59,7 @@ impl Kind {
             Self::Closed => "No closed tabs",
             Self::Open => "No recent connections or projects",
             Self::Jobs => "Jobs: none",
+            Self::Highlighting => "Highlighting unavailable",
         }
     }
 }
@@ -94,6 +99,7 @@ pub fn sync_recently_closed_menu(
             title: title.clone(),
             event: NativeEvent::RecentlyClosed(*id),
             enabled: can_reopen,
+            checked: false,
         })
         .collect();
     if menu_rows.is_empty() {
@@ -106,6 +112,7 @@ pub fn sync_recently_closed_menu(
                 title: "Clear List".into(),
                 event: NativeEvent::Menu(clear_action),
                 enabled: true,
+                checked: false,
             },
         ]);
     }
@@ -129,6 +136,7 @@ pub fn sync_open_recent_menu(rows: &[OpenRecentMenuRow<'_>], enabled: bool) {
                 title: (*title).into(),
                 event: NativeEvent::OpenRecent(*id),
                 enabled,
+                checked: false,
             },
             OpenRecentMenuRow::Separator => Row::Separator,
         })
@@ -180,6 +188,7 @@ pub fn sync_jobs_menu(title: Option<&str>, rows: &[JobMenuRow<'_>]) {
                 title: "Open JobScheduler…".into(),
                 event: NativeEvent::Menu(*action),
                 enabled: *enabled,
+                checked: false,
             },
             JobMenuRow::Label(title) => Row::Heading((*title).into()),
             JobMenuRow::Cancel {
@@ -190,11 +199,62 @@ pub fn sync_jobs_menu(title: Option<&str>, rows: &[JobMenuRow<'_>]) {
                 title: (*title).into(),
                 event: NativeEvent::CancelScheduledRun(*run),
                 enabled: *enabled,
+                checked: false,
             },
             JobMenuRow::Separator => Row::Separator,
         })
         .collect();
     sync(Kind::Jobs, menu_rows);
+}
+
+/// The focused terminal's highlighting submenu, with current checked states.
+pub enum HighlightMenuRow<'a> {
+    Action {
+        title: &'a str,
+        action: u16,
+        enabled: bool,
+        checked: bool,
+    },
+    Set {
+        title: &'a str,
+        token: u64,
+        enabled: bool,
+        checked: bool,
+    },
+    Separator,
+}
+
+/// Updates the native highlighting submenu with the application's current rule-set tokens.
+pub fn sync_highlighting_menu(rows: &[HighlightMenuRow<'_>]) {
+    let rows = rows
+        .iter()
+        .map(|row| match row {
+            HighlightMenuRow::Action {
+                title,
+                action,
+                enabled,
+                checked,
+            } => Row::Item {
+                title: (*title).into(),
+                event: NativeEvent::Menu(*action),
+                enabled: *enabled,
+                checked: *checked,
+            },
+            HighlightMenuRow::Set {
+                title,
+                token,
+                enabled,
+                checked,
+            } => Row::Item {
+                title: (*title).into(),
+                event: NativeEvent::HighlightSet(*token),
+                enabled: *enabled,
+                checked: *checked,
+            },
+            HighlightMenuRow::Separator => Row::Separator,
+        })
+        .collect();
+    sync(Kind::Highlighting, rows);
 }
 
 fn sync(kind: Kind, rows: Vec<Row>) {
@@ -249,10 +309,14 @@ fn sync(kind: Kind, rows: Vec<Row>) {
                 title,
                 event,
                 enabled,
+                checked,
             } => {
                 let item = menu_item(main, &NSString::from_str(title), enabled.then(selector));
                 // SAFETY: Enabled items target the installed main-thread delegate.
                 unsafe {
+                    if *checked {
+                        item.setState(objc2_app_kit::NSControlStateValueOn);
+                    }
                     if *enabled {
                         item.setTarget(Some(target));
                     } else {
@@ -315,7 +379,7 @@ extern "C" fn choose(_target: &AnyObject, _selector: Sel, sender: Option<&AnyObj
     let Some(sender) = sender.filter(|_| MainThreadMarker::new().is_some()) else {
         return;
     };
-    let event = [Kind::Closed, Kind::Open, Kind::Jobs]
+    let event = [Kind::Closed, Kind::Open, Kind::Jobs, Kind::Highlighting]
         .into_iter()
         .find_map(|kind| {
             kind.state().with_borrow(|recent| {

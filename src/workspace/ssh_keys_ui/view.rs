@@ -3,7 +3,9 @@ use std::fmt;
 use iced::widget::{
     button, column, container, pick_list, row, scrollable, space, text, text_input,
 };
-use iced::{Alignment, Element, Length, Theme};
+use iced::{Alignment, Element, Length};
+
+use crate::workspace::dialog_design;
 
 use super::*;
 
@@ -84,17 +86,15 @@ impl Manager {
             };
             let checked = self.selected == Some(key.id);
             list = list.push(
-                button(text(format!("{name} {location}")).wrapping(text::Wrapping::None))
-                    .width(Length::Fill)
-                    .padding([6, 8])
-                    .style(move |theme: &Theme, state| {
-                        if checked {
-                            button::primary(theme, state)
-                        } else {
-                            button::text(theme, state)
-                        }
-                    })
-                    .on_press_maybe(interactive.then_some(Message::Select(key.id))),
+                button(
+                    text(format!("{name} {location}"))
+                        .size(13)
+                        .wrapping(text::Wrapping::None),
+                )
+                .width(Length::Fill)
+                .padding([6, 8])
+                .style(move |theme, state| dialog_design::table_button(theme, state, checked))
+                .on_press_maybe(interactive.then_some(Message::Select(key.id))),
             );
         }
         if count == 0 {
@@ -105,19 +105,20 @@ impl Manager {
             } else {
                 "No SSH keys match this search."
             };
-            list = list.push(container(text(message).size(14)).padding(8));
+            list = list.push(container(text(message).size(13)).padding(8));
         }
         let list = container(scrollable(list).width(Length::Fill).height(Length::Fill))
-            .style(container::bordered_box)
+            .style(dialog_design::page)
             .height(Length::Fill)
             .width(Length::Fill);
         let controls = row![
-            button("Add").on_press_maybe(interactive.then_some(Message::Add)),
-            button("Edit")
+            dialog_design::secondary_action("Add")
+                .on_press_maybe(interactive.then_some(Message::Add)),
+            dialog_design::secondary_action("Edit")
                 .on_press_maybe((interactive && selected.is_some()).then_some(Message::Edit)),
-            button("Delete")
+            dialog_design::secondary_action("Delete")
                 .on_press_maybe((interactive && selected.is_some()).then_some(Message::Delete)),
-            button("Copy to User Directory").on_press_maybe(
+            dialog_design::secondary_action("Copy to User Directory").on_press_maybe(
                 (interactive
                     && selected.is_some_and(|key| !key.path.managed()
                         && !matches!(key.path, PathEdit::Copy(_))
@@ -127,22 +128,35 @@ impl Manager {
             space::horizontal(),
             (count > PAGE).then(|| pagination(self.page, count, Message::Page)),
         ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        column![
-            text("Manage your private SSH keys").size(22),
-            row![text("Search:"), text_input("Search by name or path… (* as wildcard)", &self.filter.query)
-                .on_input_maybe(interactive.then_some(Message::Search))].spacing(10).align_y(Alignment::Center),
-            text("Stored SSH Keys:"),
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .wrap();
+        let body = column![
+            row![text("Search:").size(13), text_input("Search by name or path… (* as wildcard)", &self.filter.query)
+                .size(13).padding([5, 8]).style(dialog_design::form_input)
+                .on_input_maybe(interactive.then_some(Message::Search))].spacing(8).align_y(Alignment::Center),
+            text("Stored SSH Keys:").size(13),
             list,
             controls,
             text("Copy keys to the kortty user directory to take them with you when moving to another computer. Passphrases are stored encrypted in the vault.").size(13),
             self.status.as_ref().map(|status| text(status).size(13)),
             row![space::horizontal(),
-                button(if self.saving { "Saving…" } else { "OK" }).on_press_maybe(interactive.then_some(Message::Accept)),
-                button("Cancel").on_press_maybe((!self.saving && self.child.is_none()).then_some(Message::Cancel)),
+                dialog_design::secondary_action("Cancel").on_press_maybe((!self.saving && self.child.is_none()).then_some(Message::Cancel)),
+                button(text(if self.saving { "Saving…" } else { "OK" }).size(13)).padding([6, 10]).on_press_maybe(interactive.then_some(Message::Accept)),
             ].spacing(8),
-        ].spacing(12).padding(20).height(Length::Fill).into()
+        ].spacing(8).height(Length::Fill);
+        column![
+            container(text("Manage your private SSH keys").size(15))
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(dialog_design::header),
+            container(body)
+                .padding(12)
+                .height(Length::Fill)
+                .width(Length::Fill),
+        ]
+        .height(Length::Fill)
+        .into()
     }
 }
 
@@ -191,30 +205,40 @@ impl Form {
             .cloned();
         let passphrase = row![
             pick_list(choices, selected, |choice| Message::Credential(choice.id))
+                .text_size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_select)
                 .width(Length::Fill),
-            (!ready).then(|| button("Open Vault…").on_press(Message::OpenVault)),
+            (!ready).then(
+                || dialog_design::secondary_action("Open Vault…").on_press(Message::OpenVault)
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         let secret = text_input("Passphrase (optional)", &self.new_passphrase)
+            .size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_input)
             .secure(true)
             .on_input_maybe(ready.then_some(|value| Message::Passphrase(Password::new(value))));
-        column![
-            text(if self.key.is_some() {
-                "Edit SSH Key"
-            } else {
-                "Add New SSH Key"
-            })
-            .size(22),
+        let body = column![
             field(
                 "Name:",
-                text_input("Name for this key", &self.name).on_input(Message::Name)
+                text_input("Name for this key", &self.name)
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
+                    .on_input(Message::Name)
             ),
             field(
                 "Key Path:",
                 row![
-                    text_input("Path to private SSH key", &self.path).on_input(Message::Path),
-                    button("…").on_press(Message::Browse)
+                    text_input("Path to private SSH key", &self.path)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
+                        .on_input(Message::Path),
+                    dialog_design::secondary_action("…").on_press(Message::Browse)
                 ]
                 .spacing(8)
             ),
@@ -223,15 +247,30 @@ impl Form {
                 "Description:",
                 text_editor(&self.description)
                     .placeholder("Description (optional)")
-                    .height(90)
+                    .size(13)
+                    .height(70)
                     .on_action(Message::Description)
             ),
             self.problem.as_ref().map(|problem| text(problem).size(13)),
-            space::vertical(),
-            actions(Message::Accept, Message::Cancel),
         ]
-        .spacing(10)
-        .padding(20)
+        .spacing(8);
+        column![
+            container(
+                text(if self.key.is_some() {
+                    "Edit SSH Key"
+                } else {
+                    "Add New SSH Key"
+                })
+                .size(15)
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(dialog_design::header),
+            scrollable(container(body).padding(12).width(Length::Fill)).height(Length::Fill),
+            container(actions(Message::Accept, Message::Cancel))
+                .padding([8, 12])
+                .width(Length::Fill),
+        ]
         .height(Length::Fill)
         .into()
     }
@@ -253,8 +292,8 @@ impl Form {
                 };
                 let valid = matches!(entry.kind, EntryKind::Directory | EntryKind::File);
                 list = list.push(
-                    button(text(title))
-                        .style(button::text)
+                    button(text(title).size(13))
+                        .style(|theme, state| dialog_design::table_button(theme, state, false))
                         .width(Length::Fill)
                         .on_press_maybe(
                             valid.then_some(Message::BrowseEntry(self.browse_revision, index)),
@@ -265,13 +304,15 @@ impl Form {
             list = list.push(text("Loading folder…"));
         }
         column![
-            text("Select Private SSH Key").size(22),
+            text("Select Private SSH Key").size(15),
             row![
-                button("Parent folder").on_press_maybe(
+                dialog_design::secondary_action("Parent folder").on_press_maybe(
                     (!browser.loading && browser.folder.parent().is_some())
                         .then_some(Message::BrowseUp)
                 ),
-                text(browser.folder.to_string_lossy()).wrapping(text::Wrapping::None)
+                text(browser.folder.to_string_lossy())
+                    .size(13)
+                    .wrapping(text::Wrapping::None)
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -280,7 +321,7 @@ impl Form {
                 .as_ref()
                 .map(|problem| text(problem.clone()).size(13)),
             row![
-                button("Cancel").on_press(Message::BrowseBack),
+                dialog_design::secondary_action("Cancel").on_press(Message::BrowseBack),
                 space::horizontal(),
                 browser
                     .result
@@ -294,8 +335,8 @@ impl Form {
             ]
             .align_y(Alignment::Center),
         ]
-        .spacing(10)
-        .padding(20)
+        .spacing(8)
+        .padding(12)
         .height(Length::Fill)
         .into()
     }
@@ -303,8 +344,8 @@ impl Form {
 
 fn delete_view(name: &str) -> Element<'_, Message> {
     column![
-        text("Delete SSH Key").size(22),
-        text(format!("Do you really want to delete '{name}'?")),
+        text("Delete SSH Key").size(15),
+        text(format!("Do you really want to delete '{name}'?")).size(13),
         space::vertical(),
         actions(Message::Accept, Message::Cancel),
     ]
@@ -316,12 +357,13 @@ fn delete_view(name: &str) -> Element<'_, Message> {
 
 fn discard_view() -> Element<'static, Message> {
     column![
-        text("Discard SSH key changes?").size(22),
+        text("Discard SSH key changes?").size(15),
         space::vertical(),
         row![
             space::horizontal(),
-            button("Keep Editing").on_press(Message::KeepEditing),
-            button("Discard")
+            dialog_design::secondary_action("Keep Editing").on_press(Message::KeepEditing),
+            button(text("Discard").size(13))
+                .padding([6, 10])
                 .style(button::danger)
                 .on_press(Message::Discard)
         ]
@@ -334,7 +376,7 @@ fn discard_view() -> Element<'static, Message> {
 }
 
 fn field<'a>(label: &'static str, input: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![text(label).width(110), input.into()]
+    row![text(label).size(13).width(100), input.into()]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
@@ -343,8 +385,10 @@ fn field<'a>(label: &'static str, input: impl Into<Element<'a, Message>>) -> Ele
 fn actions(accept: Message, cancel: Message) -> Element<'static, Message> {
     row![
         space::horizontal(),
-        button("OK").on_press(accept),
-        button("Cancel").on_press(cancel)
+        dialog_design::secondary_action("Cancel").on_press(cancel),
+        button(text("OK").size(13))
+            .padding([6, 10])
+            .on_press(accept),
     ]
     .spacing(8)
     .into()
@@ -357,9 +401,11 @@ fn pagination<'a>(
 ) -> Element<'a, Message> {
     let pages = count.div_ceil(PAGE);
     row![
-        button("‹").on_press_maybe((current > 0).then_some(message(false))),
+        dialog_design::secondary_action("‹")
+            .on_press_maybe((current > 0).then_some(message(false))),
         text(format!("{} / {pages}", current + 1)).size(13),
-        button("›").on_press_maybe((current + 1 < pages).then_some(message(true))),
+        dialog_design::secondary_action("›")
+            .on_press_maybe((current + 1 < pages).then_some(message(true))),
     ]
     .spacing(5)
     .align_y(Alignment::Center)

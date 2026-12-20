@@ -200,6 +200,7 @@ pub(super) struct Dialog {
     ssh: SshDialog,
     local_logging: crate::terminal_logging::Form,
     serial_logging: crate::terminal_logging::Form,
+    telnet_logging: crate::terminal_logging::Form,
     serial: SerialDialog,
     ibm: PendingIbm,
     appearance: appearance::Draft,
@@ -272,6 +273,7 @@ impl Dialog {
             ssh: blank_ssh(profile, minimum_isolation),
             local_logging: crate::terminal_logging::Form::new(Default::default()),
             serial_logging: crate::terminal_logging::Form::new(Default::default()),
+            telnet_logging: crate::terminal_logging::Form::new(Default::default()),
             serial: SerialDialog::new(serial_id, SerialConnection::default(), profile),
             ibm: new_ibm(IbmKind::Tn3270e),
             appearance: appearance::Draft::default(),
@@ -345,6 +347,12 @@ impl Dialog {
             self.telnet_encoding = store
                 .editor_settings(id)
                 .and_then(|settings| settings.terminal.encoding);
+            self.telnet_logging = crate::terminal_logging::Form::new(
+                store
+                    .editor_settings(id)
+                    .map(|settings| settings.logging.clone())
+                    .unwrap_or_default(),
+            );
             self.telnet_startup = StartupFields::new(saved.startup);
             self.protocol = Protocol::Telnet;
         } else if let Some(saved) = store.local(id)
@@ -407,7 +415,7 @@ impl Dialog {
             Section::ConnectionSettings => self.protocol.ibm_models().is_none(),
             Section::Logging => matches!(
                 self.protocol,
-                Protocol::Ssh | Protocol::Local | Protocol::Serial
+                Protocol::Ssh | Protocol::Local | Protocol::Serial | Protocol::Telnet
             ),
             Section::Appearance => self.protocol != Protocol::Sftp,
             Section::Effect => self.protocol != Protocol::Sftp,
@@ -1563,6 +1571,10 @@ impl Workspace {
                 .expect("validated Telnet startup");
             let mut common = crate::connection_store::protocol::EditorSettings {
                 terminal_effect: selected_effect,
+                logging: dialog
+                    .logging_form()
+                    .config()
+                    .expect("validated Telnet log settings"),
                 ..Default::default()
             };
             common.terminal.encoding = dialog.telnet_encoding;
@@ -1797,12 +1809,18 @@ impl Workspace {
                     .telnet_startup
                     .options()
                     .expect("validated Telnet startup");
-                let runtime = saved.zip(dialog.store.as_ref()).map(|(profile, store)| {
-                    let mut runtime =
-                        super::profile_tools::RuntimePreferences::telnet(profile, store);
-                    runtime.settings.terminal.encoding = dialog.telnet_encoding;
-                    runtime
+                let mut runtime = saved.zip(dialog.store.as_ref()).map(|(profile, store)| {
+                    super::profile_tools::RuntimePreferences::telnet(profile, store)
                 });
+                let logging = dialog
+                    .logging_form()
+                    .config()
+                    .expect("validated Telnet log settings");
+                if runtime.is_some() || logging.enabled() {
+                    let preferences = runtime.get_or_insert_default();
+                    preferences.settings.terminal.encoding = dialog.telnet_encoding;
+                    preferences.settings.logging = logging;
+                }
                 self.open_telnet(
                     owner,
                     telnet,

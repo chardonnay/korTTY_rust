@@ -6,13 +6,14 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use iced::{Size, Task, window};
+use iced::{Size, Task, keyboard::Modifiers, window};
 use kortty_ssh::{ImportReport, ImportReview, KnownHostsFile, TrustedHost};
 
 use crate::clipboard_policy::ClipboardPolicy;
 use crate::profile;
 use crate::sftp_window::{Directory, list_local};
 use crate::ssh_connection::trust_store;
+use crate::workspace::dialog_design::table_sort::SortColumns;
 use crate::workspace::dialog_placement::Kind as DialogKind;
 
 use super::{Message as Desktop, Workspace, tool_tabs};
@@ -29,6 +30,7 @@ pub enum Message {
     Reload,
     Loaded(Result<Vec<TrustedHost>, String>),
     Search(String),
+    Sort(SortColumn),
     Page(bool),
     Select(TrustedHost),
     Remove,
@@ -73,6 +75,8 @@ pub(super) struct KnownHosts {
     query: String,
     page: usize,
     selected: Option<usize>,
+    sort: SortColumns<SortColumn>,
+    modifiers: Modifiers,
     mode: Mode,
     work: Option<Work>,
     reload_after_work: bool,
@@ -86,6 +90,27 @@ struct Row {
     algorithm: String,
     fingerprint: String,
     date: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SortColumn {
+    Host,
+    Port,
+    Algorithm,
+    Fingerprint,
+    TrustedSince,
+}
+
+impl SortColumn {
+    fn compare(self, left: &Row, right: &Row) -> std::cmp::Ordering {
+        match self {
+            Self::Host => left.pin.endpoint.host().cmp(right.pin.endpoint.host()),
+            Self::Port => left.pin.endpoint.port().cmp(&right.pin.endpoint.port()),
+            Self::Algorithm => left.algorithm.cmp(&right.algorithm),
+            Self::Fingerprint => left.fingerprint.cmp(&right.fingerprint),
+            Self::TrustedSince => left.pin.trusted_since.cmp(&right.pin.trusted_since),
+        }
+    }
 }
 
 enum Mode {
@@ -108,6 +133,8 @@ impl KnownHosts {
             query: String::new(),
             page: 0,
             selected: None,
+            sort: SortColumns::empty(),
+            modifiers: Modifiers::default(),
             mode: Mode::Table,
             work: None,
             reload_after_work: false,
@@ -162,21 +189,45 @@ impl KnownHosts {
         self.work = None;
         match pins {
             Ok(pins) => {
-                let previous = self.selected.and_then(|index| self.entries.get(index));
-                self.selected =
-                    previous.and_then(|row| pins.iter().position(|pin| row.pin == *pin));
+                let previous = self
+                    .selected
+                    .and_then(|index| self.entries.get(index))
+                    .map(|row| row.pin.clone());
                 let zone = jiff::tz::TimeZone::system();
                 self.entries = pins.into_iter().map(|pin| Row::new(pin, &zone)).collect();
+                self.order_entries(previous);
                 self.load_error = None;
-                self.page = self
-                    .page
-                    .min(self.visible_count().saturating_sub(1) / PAGE_SIZE);
             }
             Err(error) => {
                 self.entries.clear();
                 self.selected = None;
                 self.load_error = Some(error);
             }
+        }
+    }
+
+    fn order_entries(&mut self, selected: Option<TrustedHost>) {
+        let sort = &self.sort;
+        self.entries.sort_by(|left, right| {
+            sort.compare(|column| column.compare(left, right))
+                .then_with(|| left.pin.endpoint.cmp(&right.pin.endpoint))
+        });
+        self.selected = selected.and_then(|pin| self.entries.iter().position(|row| row.pin == pin));
+        self.page = self
+            .page
+            .min(self.visible_count().saturating_sub(1) / PAGE_SIZE);
+        if !matches!(self.mode, Mode::Table) {
+            return;
+        }
+        let needle = self.query.trim().to_ascii_lowercase();
+        if let Some(index) = self.selected.and_then(|selected| {
+            self.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.matches(&needle))
+                .position(|(index, _)| index == selected)
+        }) {
+            self.page = index / PAGE_SIZE;
         }
     }
 
@@ -237,6 +288,17 @@ impl Row {
 }
 
 impl Workspace {
+    pub(super) fn known_hosts_modifiers(&mut self, window: window::Id, modifiers: Modifiers) {
+        if let Some(tool) = self.known_hosts.get_mut(&window) {
+            tool.modifiers = modifiers;
+        }
+        for hosted in self.hosted_tools_in(window) {
+            if let Some(tool) = self.known_hosts.get_mut(&hosted.instance) {
+                tool.modifiers = modifiers;
+            }
+        }
+    }
+
     fn show_known_hosts(&mut self, owner: window::Id) -> Task<Desktop> {
         if self.exiting || self.scheduler_draining || !self.windows.contains_key(&owner) {
             return Task::none();
@@ -255,8 +317,8 @@ impl Workspace {
                 owner,
                 DialogKind::KnownHosts,
                 window::Settings {
-                    size: Size::new(1060.0, 480.0),
-                    min_size: Some(Size::new(850.0, 340.0)),
+                    size: Size::new(1060.0, 476.0),
+                    min_size: Some(Size::new(690.0, 340.0)),
                     position: window::Position::Centered,
                     exit_on_close_request: false,
                     ..window::Settings::default()
@@ -419,6 +481,15 @@ impl Workspace {
                 }
                 tool.query = query;
                 tool.page = 0;
+            }
+            Message::Sort(column) if tool.ready() && matches!(tool.mode, Mode::Table) => {
+                let selected = tool
+                    .selected
+                    .and_then(|index| tool.entries.get(index))
+                    .map(|row| row.pin.clone());
+                tool.sort.select(column, tool.modifiers.shift());
+                tool.page = 0;
+                tool.order_entries(selected);
             }
             Message::Page(forward) => {
                 tool.page = if forward {
@@ -744,6 +815,50 @@ mod tests {
         let _ = workspace.update_known_hosts(id, Message::Back);
         let _ = workspace.update_known_hosts(id, Message::Select(original));
         assert_eq!(workspace.known_hosts[&id].selected, None);
+    }
+
+    #[test]
+    fn known_hosts_sort_preserves_the_exact_selected_pin_and_typed_values() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.update_known_hosts(owner, Message::Open);
+        let id = workspace.known_hosts_for_owner(owner).unwrap();
+        let mut selected = pin("alpha.example", 100);
+        selected.trusted_since = Some(3);
+        let mut first = pin("alpha.example", 22);
+        first.trusted_since = Some(12);
+        let mut other = pin("zeta.example", 22);
+        other.trusted_since = Some(1);
+        let entries = vec![selected.clone(), other.clone(), first.clone()];
+        let _ = workspace.update_known_hosts(id, Message::Loaded(Ok(entries.clone())));
+        let _ = workspace.update_known_hosts(id, Message::Select(selected.clone()));
+        let _ = workspace.update_known_hosts(id, Message::Sort(SortColumn::Port));
+        let tool = &workspace.known_hosts[&id];
+        assert_eq!(
+            tool.entries
+                .iter()
+                .map(|row| row.pin.endpoint.port())
+                .collect::<Vec<_>>(),
+            vec![22, 22, 100]
+        );
+        assert_eq!(tool.entries[tool.selected.unwrap()].pin, selected);
+        let _ = workspace.update_known_hosts(id, Message::Sort(SortColumn::TrustedSince));
+        let tool = &workspace.known_hosts[&id];
+        assert_eq!(
+            tool.entries
+                .iter()
+                .map(|row| row.pin.trusted_since)
+                .collect::<Vec<_>>(),
+            vec![Some(1), Some(3), Some(12)]
+        );
+        let _ = workspace.refresh_known_hosts();
+        let _ = workspace.update_known_hosts(id, Message::Loaded(Ok(entries)));
+        let tool = &workspace.known_hosts[&id];
+        assert_eq!(tool.entries[tool.selected.unwrap()].pin, selected);
+        let _ = workspace.update_known_hosts(id, Message::Remove);
+        assert!(
+            matches!(&workspace.known_hosts[&id].mode, Mode::Remove(reviewed) if *reviewed == selected)
+        );
     }
 
     #[test]

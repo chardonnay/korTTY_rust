@@ -360,6 +360,7 @@ fn local_shell_integration_xml_round_trip_retains_opt_in_and_native_presets() {
         .map(|profile| LocalEntry {
             profile,
             group: "Shells",
+            tag: "",
         })
         .collect::<Vec<_>>();
     let data = encode_profiles(
@@ -441,10 +442,12 @@ fn local_shell_xml_round_trip_keeps_java_compatible_and_exact_rust_launches() {
         LocalEntry {
             profile: &java,
             group: "Development",
+            tag: "Console",
         },
         LocalEntry {
             profile: &rust,
             group: "Development",
+            tag: "Build",
         },
     ];
     let ssh = fixture();
@@ -506,10 +509,16 @@ fn local_shell_xml_round_trip_keeps_java_compatible_and_exact_rust_launches() {
     let mut store = Store::open(store_path).unwrap();
     assert_eq!(store.connections().len(), 1);
     assert_eq!(store.local_profiles().len(), 2);
-    for (saved, mut expected) in store.local_profiles().iter().zip([java, rust]) {
+    for ((saved, mut expected), tag) in store
+        .local_profiles()
+        .iter()
+        .zip([java, rust])
+        .zip(["Console", "Build"])
+    {
         expected.id = saved.id;
         assert_eq!(saved, &expected);
         assert_eq!(store.group_of(saved.id), Some("Development"));
+        assert_eq!(store.profile_tag(saved.id), Some(tag));
     }
     assert_eq!(preview.apply(&mut store).unwrap().already_saved, 3);
 }

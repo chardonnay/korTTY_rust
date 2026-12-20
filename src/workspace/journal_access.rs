@@ -25,7 +25,7 @@ use super::journal_appearance::{Content, controls};
 use super::journal_appearance_access::{
     Page as AppearancePage, Target as AppearanceTarget, page_text,
 };
-use super::{Message as Desktop, Workspace, tool_tabs::Kind};
+use super::{Message as Desktop, Workspace, dialog_design, tool_tabs::Kind};
 
 pub(super) mod actions;
 pub(in crate::workspace) mod agent_chat_view;
@@ -62,6 +62,13 @@ pub(super) const TITLE: &str = "Session Journals";
 const PAGE_ROWS: usize = 64;
 const MAX_DETAIL: usize = 8192;
 const COMPACT_HEIGHT: f32 = 360.0;
+const MANAGER_COMPACT_HEIGHT: f32 = 470.0;
+const SUMMARY_ACTION_PADDING: iced::Padding = iced::Padding {
+    top: 6.0,
+    right: 12.0,
+    bottom: 0.0,
+    left: 12.0,
+};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -699,8 +706,8 @@ impl Workspace {
         }
         let view: Element<'_, Message> = match &surface.mode {
             Mode::Manager(manager) => column![
-                self.journal_summary_controls(manager),
-                self.journal_question_button(id, true),
+                container(self.journal_summary_controls(id, manager))
+                    .padding(SUMMARY_ACTION_PADDING),
                 self.automation_journal_status()
                     .map(|status| text(status).size(13)),
                 manager.view(
@@ -742,13 +749,14 @@ impl Workspace {
                     row![
                         self.journal_question_button(id, false),
                         self.journal_summary_live_ready(&viewer.source).then(|| {
-                            button("Summarize now").on_press_maybe(
+                            dialog_design::secondary_action("Summarize now").on_press_maybe(
                                 viewer_interactive
                                     .then_some(Message::Summary(summaries::Event::SummarizeNow)),
                             )
                         }),
                     ]
                     .spacing(6)
+                    .padding(SUMMARY_ACTION_PADDING)
                     .wrap(),
                     viewer_keys::wrap(
                         viewer.view(
@@ -767,7 +775,19 @@ impl Workspace {
                 .into()
             }
         };
-        Some(view.map(move |message| Desktop::SessionJournal(id, message)))
+        let body = view.map(move |message| Desktop::SessionJournal(id, message));
+        if surface.native_owner.is_none()
+            && self.window_settings.appearance.design().palette().is_none()
+        {
+            Some(
+                iced::widget::themer(Some(dialog_design::normal_theme()), body)
+                    .background(|theme| theme.palette().background.into())
+                    .text_color(|theme| theme.palette().text)
+                    .into(),
+            )
+        } else {
+            Some(body)
+        }
     }
 
     pub(super) fn remove_closed_journal_windows(&mut self, owner: window::Id) -> Task<Desktop> {
@@ -1011,7 +1031,8 @@ impl Workspace {
             } else {
                 DialogKind::JournalViewer
             };
-            let (id, opened) = self.open_placed_dialog(
+            let (id, opened) = self.open_modeless_placed_dialog(
+                owner,
                 dialog_kind,
                 window::Settings {
                     size,
@@ -1020,7 +1041,7 @@ impl Workspace {
                     ..window::Settings::default()
                 },
             );
-            (id, opened.map(|_| Desktop::Noop), Some(owner))
+            (id, opened, Some(owner))
         };
         self.journals.insert(id, Surface { native_owner, mode });
         (id, task)
@@ -1469,7 +1490,7 @@ impl Manager {
     ) -> Element<'_, Message> {
         responsive(move |size| {
             self.catalog_view(
-                size.height < COMPACT_HEIGHT,
+                size.height < MANAGER_COMPACT_HEIGHT,
                 rename_allowed,
                 saving,
                 rename_managed,
@@ -1517,7 +1538,9 @@ impl Manager {
         let mut path = text_input(
             "Absolute journal folder",
             folder.as_deref().unwrap_or(&self.folder),
-        );
+        )
+        .size(13)
+        .style(dialog_design::form_input);
         if self.locked_root.is_none() {
             path = path.on_input(Message::Folder).on_submit(Message::Refresh);
         }
@@ -1536,7 +1559,7 @@ impl Manager {
                 })
             })
         });
-        let rename = button("Rename").on_press_maybe(
+        let rename = dialog_design::secondary_action("Rename").on_press_maybe(
             self.selected()
                 .filter(|_| rename_allowed && !saving)
                 .map(|row| {
@@ -1556,7 +1579,7 @@ impl Manager {
         } else {
             rename.into()
         };
-        let delete = button("Delete").on_press_maybe(
+        let delete = dialog_design::secondary_action("Delete").on_press_maybe(
             delete_available.then_some(Message::Actions(actions::Message::DeleteSelected)),
         );
         let delete: Element<'_, Message> = if delete_managed {
@@ -1570,9 +1593,10 @@ impl Manager {
             delete.into()
         };
         let footer = row![
-            button("Open").on_press_maybe(self.selected().map(|_| Message::OpenSelected)),
+            dialog_design::secondary_action("Open")
+                .on_press_maybe(self.selected().map(|_| Message::OpenSelected)),
             rename,
-            button("Merge…").on_press_maybe(
+            dialog_design::secondary_action("Merge…").on_press_maybe(
                 self.can_merge()
                     .then_some(Message::Merge(merge::Message::Open))
             ),
@@ -1584,28 +1608,40 @@ impl Manager {
             ),
             delete,
             text(format!("{count} journals")).size(13),
-            space::horizontal(),
-            button("Options…")
-                .style(button::secondary)
-                .on_press(Message::Options),
-            button("Close").on_press(Message::Close)
+            dialog_design::secondary_action("Options…").on_press(Message::Options),
         ]
         .spacing(8)
-        .align_y(iced::Alignment::Center);
+        .align_y(iced::Alignment::Center)
+        .wrap();
+        let close = row![
+            space::horizontal(),
+            dialog_design::secondary_action("Close").on_press(Message::Close)
+        ];
         let mut body = column![
-            text(TITLE).size(21),
-            row![path, button("Refresh").on_press(Message::Refresh)].spacing(8),
             row![
                 text_input("Filter by title, connection or host", &self.query)
+                    .size(13)
+                    .style(dialog_design::form_input)
                     .id(self.query_input.clone())
                     .on_input(Message::Search),
-                pick_list(tree::Filter::ALL, Some(self.filter), Message::Filter),
+                pick_list(tree::Filter::ALL, Some(self.filter), Message::Filter)
+                    .text_size(13)
+                    .style(dialog_design::form_select)
+                    .keyboard_navigation(iced::widget::Id::new("journal-manager-filter")),
                 checkbox(self.content_search.enabled)
                     .label("Search contents")
+                    .text_size(13)
+                    .size(16)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle(Message::SearchContents),
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center),
+            row![
+                path,
+                dialog_design::secondary_action("Refresh").on_press(Message::Refresh)
+            ]
+            .spacing(8),
             self.keyword_chips(),
             container(rows).height(if compact {
                 Length::Fixed(220.0)
@@ -1631,6 +1667,7 @@ impl Manager {
         }
         let editable = self.selected().is_some() && !saving;
         let mut description = text_editor(&self.description)
+            .size(13)
             .placeholder("Description")
             .height(64);
         if editable && let Some(target) = self.description_target.clone() {
@@ -1644,7 +1681,7 @@ impl Manager {
                     text("Description").size(13),
                     description,
                     row![
-                        button("Save description").on_press_maybe(
+                        dialog_design::secondary_action("Save description").on_press_maybe(
                             self.description_target
                                 .clone()
                                 .filter(|_| editable)
@@ -1661,11 +1698,11 @@ impl Manager {
                 .spacing(4),
             );
         if compact {
-            container(column![compact_scroll(body), footer].spacing(8))
-                .padding(14)
+            container(column![compact_scroll(body), footer, close].spacing(6))
+                .padding(12)
                 .into()
         } else {
-            container(body.push(footer)).padding(14).into()
+            container(body.push(footer).push(close)).padding(12).into()
         }
     }
 }
@@ -2024,30 +2061,30 @@ impl Viewer {
         let content = appearance.content;
         let compact = viewport.height < COMPACT_HEIGHT * content.scale.max(1.0);
         let toolbar = row![
-            button("Timeline")
+            dialog_design::secondary_action("Timeline")
                 .on_press_maybe((!self.entry_flow.saving()).then_some(Message::ShowCapture(false))),
-            button("Capture log").on_press_maybe(
+            dialog_design::secondary_action("Capture log").on_press_maybe(
                 (self.document.is_some()
                     && self.export_range.is_none()
                     && !self.entry_flow.saving())
                 .then_some(Message::ShowCapture(true))
             ),
             export_menu(self.export_range.is_none() && self.export_summary().is_some()),
-            button("Open in Browser…").on_press_maybe(
+            dialog_design::secondary_action("Open in Browser…").on_press_maybe(
                 (self.export_range.is_none() && self.export_summary().is_some())
                     .then_some(Message::Export(export_dialog::Message::OpenBrowser)),
             ),
-            button("Pick an export time range").on_press_maybe(
+            dialog_design::secondary_action("Pick an export time range").on_press_maybe(
                 (self.export_range.is_none()
                     && self.export_summary().is_some()
                     && self.can_pick_export_range())
                 .then_some(Message::Export(export_dialog::Message::BeginRange)),
             ),
-            button("Edit")
+            dialog_design::secondary_action("Edit")
                 .style(if self.entry_editor.is_open() {
                     button::primary
                 } else {
-                    button::secondary
+                    dialog_design::secondary_button
                 })
                 .on_press_maybe(
                     entry_controls
@@ -2056,8 +2093,6 @@ impl Viewer {
                 ),
             appearance.appearance_button(Message::Appearance),
             self.refresh_button(),
-            space::horizontal(),
-            button("Close").on_press(Message::Close)
         ]
         .spacing(8)
         .wrap();
@@ -2113,6 +2148,10 @@ impl Viewer {
             }
             _ => page(viewport),
         };
+        let close = row![
+            space::horizontal(),
+            dialog_design::secondary_action("Close").on_press(Message::Close)
+        ];
         let body = column![
             toolbar,
             self.entry_flow.status_view(),
@@ -2124,9 +2163,11 @@ impl Viewer {
         .spacing(8)
         .height(body_height(compact));
         if compact {
-            container(compact_scroll(body)).padding(14).into()
+            container(column![compact_scroll(body), close].spacing(6))
+                .padding(12)
+                .into()
         } else {
-            container(body).padding(14).into()
+            container(body.push(close)).padding(12).into()
         }
     }
 
@@ -2144,10 +2185,18 @@ impl Viewer {
             .document
             .as_ref()
             .map_or(&self.name, |doc| &doc.summary.title);
+        let title_font = if content.ui_font == Font::DEFAULT {
+            dialog_design::ui_font(iced::font::Weight::Bold)
+        } else {
+            Font {
+                weight: iced::font::Weight::Bold,
+                ..content.ui_font
+            }
+        };
         let title: Element<'a, Message> =
             if rename_allowed && !self.loading && self.document.is_some() {
                 tooltip(
-                    mouse_area(page_text(content, label(title, 140), 21.0))
+                    mouse_area(page_text(content, label(title, 140), 21.0).font(title_font))
                         .on_double_click(Message::Metadata(metadata::Message::Rename))
                         .on_right_press(Message::Metadata(metadata::Message::TitleMenu)),
                     "Double-click to rename the journal",
@@ -2155,20 +2204,24 @@ impl Viewer {
                 )
                 .into()
             } else {
-                page_text(content, label(title, 140), 21.0).into()
+                page_text(content, label(title, 140), 21.0)
+                    .font(title_font)
+                    .into()
             };
-        let mut body = column![
-            row![
-                title,
-                space::horizontal(),
-                appearance.page_controls(Message::Appearance)
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .wrap()
-        ]
-        .spacing(10)
-        .height(body_height(compact));
+        let controls = appearance.page_controls(Message::Appearance);
+        let heading: Element<'_, Message> = if viewport.width >= 780.0 * content.scale {
+            row![container(title).width(Length::Fill), controls]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            row![title, controls]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .wrap()
+                .into()
+        };
+        let mut body = column![heading].spacing(10).height(body_height(compact));
         if self.title_menu && rename_allowed {
             body = body.push(
                 row![
@@ -2248,41 +2301,82 @@ impl Viewer {
                 &[]
             };
             let [date, marker, title] = Projection::row_fields(entry);
-            let trigger = button(
-                row![
-                    row_field(date, Length::Fixed(date_width), 0, hits, active, content),
-                    container(
-                        row![
-                            entry.marker_color.map(|[r, g, b]| {
-                                container(space().width(8).height(8)).style(move |_| {
-                                    container::Style::default()
-                                        .background(Color::from_rgb8(r, g, b))
-                                })
+            let title_row = row![
+                row_field(date, Length::Fixed(date_width), 0, hits, active, content),
+                container(
+                    row![
+                        entry.marker_color.map(|[r, g, b]| {
+                            container(space().width(8).height(8)).style(move |_| {
+                                container::Style::default().background(Color::from_rgb8(r, g, b))
+                            })
+                        }),
+                        row_field(marker, Length::Fill, 1, hits, active, content),
+                    ]
+                    .width(Length::Fill)
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                )
+                .width(marker_width)
+                .clip(true),
+                row_field(title, Length::Fill, 2, hits, active, content),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            let mut card = column![title_row];
+            for (field, excerpt) in Projection::preview_fields(entry).into_iter().enumerate() {
+                if let Some(excerpt) = excerpt {
+                    let mut excerpt = page_text(content, label(excerpt, 256), 13.0)
+                        .wrapping(text::Wrapping::None);
+                    if field >= 2 {
+                        excerpt = excerpt.font(content.mono_font).color(if field == 2 {
+                            content.palette.colors.input.color()
+                        } else {
+                            content.palette.colors.output.color()
+                        });
+                    }
+                    card = card.push(
+                        container(excerpt)
+                            .padding(iced::padding::left(6))
+                            .height(self.navigation.preview_line_height())
+                            .width(Length::Fill)
+                            .center_y(self.navigation.preview_line_height())
+                            .clip(true),
+                    );
+                }
+            }
+            let marked = searching && self.navigation.is_marker_target(index);
+            let trigger = button(card)
+                .width(Length::Fill)
+                .padding([content.size(4.0), content.size(6.0)])
+                .height(self.navigation.row_height() + self.navigation.preview_height(entry))
+                .style(move |_, status| {
+                    let colors = content.palette.colors;
+                    button::Style {
+                        background: Some(
+                            if highlighted
+                                || matches!(
+                                    status,
+                                    button::Status::Hovered | button::Status::Pressed
+                                )
+                            {
+                                colors.surface2.color().into()
+                            } else {
+                                colors.surface.color().into()
+                            },
+                        ),
+                        border: iced::border::rounded(5)
+                            .width(1)
+                            .color(if highlighted || marked {
+                                colors.accent.color()
+                            } else {
+                                colors.border.color()
                             }),
-                            row_field(marker, Length::Fill, 1, hits, active, content),
-                        ]
-                        .width(Length::Fill)
-                        .spacing(4)
-                        .align_y(Alignment::Center)
-                    )
-                    .width(marker_width)
-                    .clip(true),
-                    row_field(title, Length::Fill, 2, hits, active, content),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .height(self.navigation.row_height())
-            .style(if highlighted {
-                button::primary
-            } else if searching && self.navigation.is_marker_target(index) {
-                button::secondary
-            } else {
-                button::text
-            })
-            .on_press_maybe(select)
-            .into();
+                        text_color: colors.text.color(),
+                        ..button::Style::default()
+                    }
+                })
+                .on_press_maybe(select)
+                .into();
             let header = self.entry_flow.timeline_row(
                 trigger,
                 index,
@@ -2355,6 +2449,11 @@ impl Viewer {
         };
         let mut body = column![
             page_text(content, source_details, 13.0),
+            (!summary.description.is_empty()).then(|| page_text(
+                content,
+                label(&summary.description, 512),
+                13.0
+            )),
             page_text(
                 content,
                 format!(
@@ -2374,18 +2473,20 @@ impl Viewer {
         .spacing(8)
         .height(body_height(compact));
         if searching && !self.loading {
-            body = body.push(
-                row![
-                    button(page_text(content, "Search journal", 13.0))
-                        .on_press(viewer_navigation::message(Navigation::OpenFind)),
-                    button(page_text(content, "Markers", 13.0)).on_press_maybe(
-                        self.navigation
-                            .has_markers()
-                            .then(|| { viewer_navigation::message(Navigation::ToggleMarkers) })
-                    ),
-                ]
-                .spacing(8),
-            );
+            body =
+                body.push(
+                    row![
+                        button(page_text(content, "Search journal", 13.0))
+                            .style(button::secondary)
+                            .on_press(viewer_navigation::message(Navigation::OpenFind)),
+                        button(page_text(content, "Markers", 13.0))
+                            .style(button::secondary)
+                            .on_press_maybe(self.navigation.has_markers().then(|| {
+                                viewer_navigation::message(Navigation::ToggleMarkers)
+                            })),
+                    ]
+                    .spacing(8),
+                );
             if self.navigation.find_open() {
                 body = body.push(self.navigation.find_view(
                     content.ui_font,
@@ -2577,7 +2678,12 @@ impl Viewer {
         }
         let query = text_input("Search the capture log", &self.query)
             .font(content.ui_font)
-            .size(content.size(13.0));
+            .size(content.size(13.0))
+            .style(move |theme, status| {
+                let mut style = text_input::default(theme, status);
+                style.placeholder = content.palette.colors.muted.color();
+                style
+            });
         let query = if self.loading {
             query
         } else {
@@ -2589,10 +2695,13 @@ impl Viewer {
             row![
                 query,
                 button(page_text(content, "Find", 13.0))
+                    .style(button::secondary)
                     .on_press_maybe((!self.loading).then_some(Message::SearchCapture)),
-                button(page_text(content, "Show entire log", 13.0)).on_press_maybe(
-                    (self.range.is_some() && !self.loading).then_some(Message::ResetRange)
-                ),
+                button(page_text(content, "Show entire log", 13.0))
+                    .style(button::secondary)
+                    .on_press_maybe(
+                        (self.range.is_some() && !self.loading).then_some(Message::ResetRange)
+                    ),
             ]
             .spacing(8),
             journal_rows(rows, compact),
@@ -2629,9 +2738,14 @@ fn export_menu(available: bool) -> Element<'static, Message> {
             Message::Export(export_dialog::Message::Open(format))
         })
         .placeholder("Export")
+        .width(96)
+        .menu_width(218)
+        .text_size(13)
+        .style(dialog_design::form_select)
+        .keyboard_navigation(iced::widget::Id::new("journal-export-format"))
         .into()
     } else {
-        button("Export").into()
+        dialog_design::secondary_action("Export").width(96).into()
     }
 }
 
@@ -2731,8 +2845,10 @@ fn read_task<T: Send + Sync + 'static>(
 fn page_buttons<'a>(previous: bool, next: bool, content: Content) -> Element<'a, Message> {
     row![
         button(page_text(content, "Previous", 13.0))
+            .style(button::secondary)
             .on_press_maybe(previous.then_some(Message::Page(false))),
         button(page_text(content, "Next", 13.0))
+            .style(button::secondary)
             .on_press_maybe(next.then_some(Message::Page(true))),
     ]
     .spacing(8)
@@ -2742,7 +2858,12 @@ fn page_buttons<'a>(previous: bool, next: bool, content: Content) -> Element<'a,
 fn timestamp(value: Option<Timestamp>) -> String {
     value.map_or_else(
         || "—".into(),
-        |timestamp| timestamp.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+        |timestamp| {
+            timestamp
+                .to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%F %T")
+                .to_string()
+        },
     )
 }
 

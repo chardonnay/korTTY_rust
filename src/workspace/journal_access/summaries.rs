@@ -54,7 +54,9 @@ mod progress;
 mod tests;
 mod vision;
 
-pub(in crate::workspace) use basics::{BasicsDraft, BasicsSave, interval as summary_interval};
+pub(in crate::workspace) use basics::{
+    BasicsDraft, BasicsSave, interval as summary_interval, max_lines as summary_max_lines,
+};
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -2612,6 +2614,7 @@ impl Workspace {
 
     pub(super) fn journal_summary_controls(
         &self,
+        id: window::Id,
         manager: &Manager,
     ) -> Element<'_, JournalMessage> {
         let event = JournalMessage::Summary;
@@ -2622,11 +2625,13 @@ impl Workspace {
             .is_some_and(|catalog| !manager.tree.selected_indices(catalog).is_empty());
         let state = &self.journal_summaries;
         let mut buttons = row![
-            button("Re-evaluate with AI…")
+            self.journal_question_button(id, true),
+            crate::workspace::dialog_design::secondary_action("Re-evaluate with AI…")
                 .on_press_maybe((allowed && selected).then_some(event(Event::Review(false)))),
-            button("Catch up summaries…")
+            crate::workspace::dialog_design::secondary_action("Catch up summaries…")
                 .on_press_maybe(allowed.then_some(event(Event::Review(true)))),
-            button("Summary settings…").on_press_maybe(allowed.then_some(event(Event::Settings))),
+            crate::workspace::dialog_design::secondary_action("Summary settings…")
+                .on_press_maybe(allowed.then_some(event(Event::Settings))),
         ]
         .spacing(6);
         let active = state
@@ -2634,20 +2639,29 @@ impl Workspace {
             .as_ref()
             .filter(|active| !active.stop.load(Ordering::Acquire));
         if state.current_receipt().is_some() {
-            buttons = buttons.push(button("Show progress…").on_press(event(Event::ShowProgress)));
+            buttons = buttons.push(
+                crate::workspace::dialog_design::secondary_action("Show progress…")
+                    .on_press(event(Event::ShowProgress)),
+            );
         }
         let status = if let Some(active) = active {
-            buttons = buttons.push(button("Cancel summary").on_press(event(Event::Cancel)));
+            buttons = buttons.push(
+                crate::workspace::dialog_design::secondary_action("Cancel summary")
+                    .on_press(event(Event::Cancel)),
+            );
             Some(state.progress_status(active, Instant::now()))
         } else {
             if !state.paused.is_empty() {
                 buttons = buttons.push(
-                    button("Retry saved pass")
+                    crate::workspace::dialog_design::secondary_action("Retry saved pass")
                         .on_press_maybe(allowed.then_some(event(Event::Retry))),
                 );
             }
             if !state.queue.pending().is_empty() {
-                buttons = buttons.push(button("Cancel saved pass").on_press(event(Event::Cancel)));
+                buttons = buttons.push(
+                    crate::workspace::dialog_design::secondary_action("Cancel saved pass")
+                        .on_press(event(Event::Cancel)),
+                );
             }
             state.status.clone()
         };

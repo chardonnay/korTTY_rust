@@ -38,7 +38,7 @@ pub(in crate::workspace) fn appearance_button<'a, Message: Clone + 'a>(
     enabled: bool,
     on_event: impl Fn(Event) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    let trigger = button("Appearance")
+    let trigger = crate::workspace::dialog_design::secondary_action("Appearance")
         .on_press_maybe(enabled.then(|| on_event(Event::Toggle)))
         .into();
     attach_appearance(
@@ -69,7 +69,9 @@ pub(in crate::workspace) fn page_controls<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let zoom = |caption, title, amount| {
         tooltip(
-            button(caption).on_press_maybe(enabled.then(|| on_event(Event::Zoom(amount)))),
+            button(text(caption).size(13))
+                .style(button::secondary)
+                .on_press_maybe(enabled.then(|| on_event(Event::Zoom(amount)))),
             text(title).size(12),
             tooltip::Position::Bottom,
         )
@@ -85,7 +87,9 @@ pub(in crate::workspace) fn page_controls<'a, Message: Clone + 'a>(
         zoom("A", "Reset font size", Zoom::Reset),
         zoom("A+", "Larger font", Zoom::Larger),
         tooltip(
-            button("◐").on_press_maybe((enabled && !fixed).then(|| on_event(Event::CycleTheme))),
+            button(text("◐").size(13))
+                .style(button::secondary)
+                .on_press_maybe((enabled && !fixed).then(|| on_event(Event::CycleTheme))),
             text(theme).size(12),
             tooltip::Position::Bottom,
         ),

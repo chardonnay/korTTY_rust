@@ -26,6 +26,7 @@ pub enum Section {
     Font,
     Split,
     Effects,
+    Highlighting,
     Ai,
     AgentRun,
 }
@@ -34,7 +35,7 @@ impl Section {
     fn parent(self) -> Option<Self> {
         match self {
             Self::Root => None,
-            Self::Extras | Self::Effects | Self::Ai => Some(Self::Root),
+            Self::Extras | Self::Effects | Self::Highlighting | Self::Ai => Some(Self::Root),
             Self::Font | Self::Split => Some(Self::Extras),
             Self::AgentRun => Some(Self::Ai),
         }
@@ -47,6 +48,7 @@ impl Section {
             Self::Font => "Font Size",
             Self::Split => "Split Terminal",
             Self::Effects => "Terminal Effect",
+            Self::Highlighting => "Highlighting",
             Self::Ai => "AI",
             Self::AgentRun => "Last agent run",
         }
@@ -111,6 +113,9 @@ pub enum Action {
     Broadcast,
     MultiExec,
     TerminalEffect(Option<Effect>),
+    HighlightToggle,
+    HighlightSet(u64),
+    ManageHighlightRules,
     ShowCommandTimestamps,
     ShowMenuBar,
     Agent(chrome::Action),
@@ -151,6 +156,9 @@ impl Action {
             Self::Broadcast => "Broadcast Mode",
             Self::MultiExec => "Multi-exec: Include This Pane",
             Self::TerminalEffect(effect) => effect.map_or("None", Effect::name),
+            Self::HighlightToggle => "Highlighting On",
+            Self::HighlightSet(_) => "Highlight rule set",
+            Self::ManageHighlightRules => "Manage Rule Sets…",
             Self::ShowCommandTimestamps => "Show Command Timestamps",
             Self::ShowMenuBar => "Show Menu Bar",
             Self::Agent(action) => action.title(),
@@ -454,6 +462,15 @@ impl Workspace {
             TerminalEffect(effect) => {
                 self.update(Desktop::SetTerminalEffect(owner, session, effect))
             }
+            HighlightToggle => {
+                self.toggle_highlight_session(session);
+                Task::none()
+            }
+            HighlightSet(token) => {
+                self.choose_highlight_session_set(session, token);
+                Task::none()
+            }
+            ManageHighlightRules => self.update_highlight(super::highlight::Message::Open(owner)),
             ShowCommandTimestamps => {
                 if self.visible_pane(owner, session) == Some(pane) {
                     self.update(Desktop::ToggleCommandTimestamps(owner))
@@ -702,6 +719,9 @@ impl Workspace {
                     }
                     None => {}
                 }
+                if pane.frame.ibm.is_none() {
+                    entries.extend([Separator, Branch(Section::Highlighting)]);
+                }
                 if self.terminal_effects_enabled() {
                     entries.extend([Separator, Branch(Section::Effects)]);
                 }
@@ -732,6 +752,17 @@ impl Workspace {
                 Separator,
                 Item(CloseSplit),
             ],
+            Section::Highlighting => {
+                let mut entries = vec![Item(HighlightToggle), Separator];
+                for (token, _, _, separator) in self.highlight_session_sets(Some(session)) {
+                    if separator {
+                        entries.push(Separator);
+                    }
+                    entries.push(Item(HighlightSet(token)));
+                }
+                entries.extend([Separator, Item(ManageHighlightRules)]);
+                entries
+            }
             Section::Effects => std::iter::once(Item(TerminalEffect(None)))
                 .chain(
                     Effect::ALL
@@ -854,6 +885,8 @@ impl Workspace {
             Item(SplitRight | SplitDown) => self.same_server_split_allowed(owner, session),
             Item(SplitRightNew | SplitDownNew) => self.split_connection_allowed(owner, session),
             Item(CloseSplit) => tab.grid.len() >= 2,
+            Item(HighlightToggle | HighlightSet(_)) => self.highlight_session_enabled(session),
+            Item(ManageHighlightRules) => self.clipboard.policy.problem.is_none(),
             Item(Broadcast) => self.broadcast_menu_enabled(owner),
             Item(MultiExec) => {
                 self.multi_exec_available(Some(owner), MultiExecAction::PaneAt(session))
@@ -923,6 +956,13 @@ impl Workspace {
                 Item(ShowFinishedAgentRun(_, selected)) => {
                     (self.agent_run_choice_label(selected), None)
                 }
+                Item(HighlightSet(token)) => (
+                    self.highlight_session_sets(Some(menu.session))
+                        .into_iter()
+                        .find(|row| row.0 == token)
+                        .map_or_else(String::new, |row| row.1.to_owned()),
+                    None,
+                ),
                 Item(action) => (action.label().to_owned(), None),
                 Branch(child) => (child.label().to_owned(), Some(child)),
                 Separator => continue,
@@ -935,6 +975,11 @@ impl Workspace {
                     self.multi_exec_checked(menu.owner, MultiExecAction::PaneAt(menu.session))
                 }
                 Item(ShowCommandTimestamps) => tab.command_timestamps,
+                Item(HighlightToggle) => self.highlight_session_checked(menu.session),
+                Item(HighlightSet(token)) => self
+                    .highlight_session_sets(Some(menu.session))
+                    .into_iter()
+                    .any(|row| row.0 == token && row.2),
                 Item(TerminalEffect(effect)) => {
                     self.pane_effect(menu.session)
                         .map(|active| active.selection.effect)

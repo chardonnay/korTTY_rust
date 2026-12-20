@@ -5,7 +5,7 @@ use kortty_terminal::TerminalProfile;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Store, StoreLock, invalid, normalize_host, read_document, startup_options, valid_text,
+    Search, Store, StoreLock, invalid, normalize_host, read_document, startup_options, valid_text,
 };
 
 pub(crate) const DEFAULT_PORT: u16 = 23;
@@ -115,6 +115,16 @@ impl TelnetProfile {
 }
 
 impl Store {
+    pub(crate) fn search_telnet<'a>(
+        &'a self,
+        query: &str,
+    ) -> impl Iterator<Item = &'a TelnetProfile> + use<'a> {
+        let query = Search::new(query);
+        self.telnet_profiles().iter().filter(move |profile| {
+            query.telnet(profile, self.profile_tag(profile.id).unwrap_or_default())
+        })
+    }
+
     pub(crate) fn recent_telnet_since(
         &self,
         cutoff: u64,

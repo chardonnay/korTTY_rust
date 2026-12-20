@@ -95,21 +95,20 @@ impl Workspace {
         let (id, opened, placement) = if hosted {
             (window::Id::unique(), Task::none(), Placement::Hosted)
         } else {
-            let (id, opened) = self.open_placed_dialog(
+            let owner = self.hosted_tool_owner(source).unwrap_or(source);
+            let (id, opened) = self.open_owned_placed_dialog(
+                owner,
                 DialogKind::OpenPgpRecipients,
                 window::Settings {
-                    size: Size::new(730.0, 545.0),
+                    size: Size::new(700.0, 586.0),
                     min_size: Some(Size::new(510.0, 400.0)),
                     position: window::Position::Centered,
                     exit_on_close_request: false,
                     ..window::Settings::default()
                 },
+                None,
             );
-            (
-                id,
-                opened.map(|_| Desktop::Noop),
-                Placement::Standalone { source },
-            )
+            (id, opened, Placement::Standalone { source })
         };
         let token = self.allocate();
         self.openpgp.insert(
@@ -384,7 +383,7 @@ impl Workspace {
                     .max_by_key(|(_, window)| (window.focused, window.number))
                     .map_or_else(Task::none, |(&id, _)| window::gain_focus(id))
             };
-        Task::batch([self.close_placed_dialog(id), after])
+        self.close_placed_dialog(id).chain(after)
     }
 
     pub(super) fn hosted_openpgp_busy(&self, id: window::Id) -> bool {

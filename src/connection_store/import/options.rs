@@ -323,6 +323,12 @@ pub(super) fn merge_java_backup(
             .copied()
             .unwrap_or_default(),
         last_used: source.library.used_at.get(&id).copied().unwrap_or_default(),
+        history: source
+            .library
+            .usage_history
+            .get(&id)
+            .cloned()
+            .unwrap_or_default(),
     };
     let entries: Vec<_> = source
         .connections
@@ -361,6 +367,11 @@ pub(super) fn merge_java_backup(
             ImportedLocal {
                 group: group(profile.id),
                 java_usage: usage(profile.id),
+                tag: source
+                    .protocol_history
+                    .get(&profile.id)
+                    .and_then(super::super::protocol::History::settings)
+                    .map_or_else(String::new, |settings| settings.tag.clone()),
                 profile,
                 java_memory_id: None,
                 java_favorite_id: None,
@@ -644,12 +655,12 @@ impl Inserted<'_> {
 
     fn restore_usage(&self, library: &mut library::Library) {
         let usage = match self {
-            Self::Ssh(entry, _) => entry.java_usage,
-            Self::Local(entry, _) => entry.java_usage,
-            Self::Serial(entry, _) => entry.java_usage,
-            Self::Telnet(entry, _) => entry.java_usage,
+            Self::Ssh(entry, _) => &entry.java_usage,
+            Self::Local(entry, _) => &entry.java_usage,
+            Self::Serial(entry, _) => &entry.java_usage,
+            Self::Telnet(entry, _) => &entry.java_usage,
         };
-        library.restore_use(self.ids().1, usage.count, usage.last_used);
+        library.restore_use(self.ids().1, usage.count, usage.last_used, &usage.history);
     }
 }
 
@@ -800,6 +811,17 @@ pub(super) fn stage_with_insertions(
                 .membership
                 .insert(profile.id, entry.group.clone());
         }
+        if !entry.tag.is_empty() {
+            candidate.protocol_history.insert(
+                profile.id,
+                super::super::protocol::History::settings_only(
+                    super::super::protocol::EditorSettings {
+                        tag: entry.tag.clone(),
+                        ..Default::default()
+                    },
+                ),
+            );
+        }
         let row = Inserted::Local(entry, &profile);
         row.restore_usage(&mut candidate.library);
         inserted(row);
@@ -916,9 +938,9 @@ mod tests {
     fn java_backup_use_history_follows_new_profiles_without_overwriting_local_counts() {
         let xml = br#"
             <connections>
-              <connection id="ssh"><name>Remote</name><host>example.test</host><username>fixture</username><usageCount>7</usageCount><lastUsed>1700000000000</lastUsed></connection>
-              <connection id="shell"><name>Shell</name><protocol>LOCAL_SHELL</protocol><usageCount>2</usageCount><lastUsed>1700000000123</lastUsed></connection>
-              <connection id="private"><name>Private</name><host>private.example.test</host><username>fixture</username><incognito>true</incognito><usageCount>9</usageCount><lastUsed>1700000000124</lastUsed></connection>
+              <connection id="ssh"><name>Remote</name><host>example.test</host><username>fixture</username><usageCount>7</usageCount><lastUsed>1700000000000</lastUsed><usageHistory>2023-10-01=4;2023-11-13=2;2023-11-14=1;2023-11-14=1;invalid=3</usageHistory></connection>
+              <connection id="shell"><name>Shell</name><protocol>LOCAL_SHELL</protocol><usageCount>2</usageCount><lastUsed>1700000000123</lastUsed><usageHistory>2023-11-14=2</usageHistory></connection>
+              <connection id="private"><name>Private</name><host>private.example.test</host><username>fixture</username><incognito>true</incognito><usageCount>9</usageCount><lastUsed>1700000000124</lastUsed><usageHistory>2023-11-14=9</usageHistory></connection>
               <connection id="bad"><name>Invalid history</name><host>bad.example.test</host><username>fixture</username><usageCount>-1</usageCount><lastUsed>9223372036854775807</lastUsed></connection>
             </connections>"#;
         let (source, imported) = Preview::java_backup(xml)
@@ -952,14 +974,31 @@ mod tests {
         assert_eq!(reopened.use_count(recent[0]), Some(2));
         assert_eq!(reopened.use_count(remote), Some(7));
         assert_eq!(reopened.last_used_at(remote), 1_700_000_000_000);
+        let day = "2023-11-14".parse::<jiff::civil::Date>().unwrap();
+        let history = reopened.usage_history(remote).unwrap().days_ending(day);
+        assert_eq!(history[12].1, 2);
+        assert_eq!(history[13].1, 2);
+        assert_eq!(
+            reopened.usage_history(recent[0]).unwrap().days_ending(day)[13].1,
+            2
+        );
+        let private = reopened
+            .connections()
+            .iter()
+            .find(|row| row.name == "Private")
+            .unwrap()
+            .id;
+        assert!(reopened.usage_history(private).is_none());
         reopened.record_used_at(remote, 1_700_000_000_200).unwrap();
         assert_eq!(reopened.use_count(remote), Some(8));
+        let native_history = reopened.usage_history(remote).unwrap().clone();
         let local = std::fs::read(reopened.path()).unwrap();
         assert!(
             merge_java_backup(Some(&local), &source, &BTreeMap::new(), &BTreeMap::new())
                 .unwrap()
                 .is_none()
         );
+        assert_eq!(profile.store().usage_history(remote), Some(&native_history));
 
         let plain_profile = Profile::new();
         let mut ordinary = plain_profile.store();
@@ -968,6 +1007,7 @@ mod tests {
         assert_eq!(staged.outcome().imported, 4);
         staged.apply(&mut ordinary).unwrap();
         assert!(ordinary.document.library.use_counts.is_empty());
+        assert!(ordinary.document.library.usage_history.is_empty());
         assert_eq!(ordinary.recent_ids().count(), 0);
     }
 

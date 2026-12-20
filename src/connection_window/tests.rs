@@ -932,7 +932,8 @@ fn teamwork_tree_collapses_read_only_folders_and_reveals_matching_routes() {
     };
     let nested = identity("nested");
     let direct = RowKey::Shared(identity("direct"));
-    let ungrouped = RowKey::Shared(identity("root"));
+    let root_identity = identity("root");
+    let ungrouped = RowKey::Shared(root_identity.clone());
     let branch = RowKey::SharedGroup(String::new());
     let ops = RowKey::SharedGroup("ops".into());
     let west = RowKey::SharedGroup("ops/west".into());
@@ -958,6 +959,19 @@ fn teamwork_tree_collapses_read_only_folders_and_reveals_matching_routes() {
     let _ = manager.update(Message::OpenTreeContext(ops.clone(), Point::ORIGIN));
     assert!(manager.selection.contains(&ops));
     assert!(manager.active_group().is_none());
+    let sources = manager.overview_sources().unwrap();
+    assert_eq!(sources.all.len(), 3);
+    assert_eq!(sources.selected.len(), 2);
+    assert!(
+        sources
+            .selected
+            .contains(&overview::OverviewId::Shared(nested.clone()))
+    );
+    assert!(
+        !sources
+            .selected
+            .contains(&overview::OverviewId::Shared(root_identity))
+    );
 
     let _ = manager.update(Message::ToggleSharedGroup(String::new()));
     assert_eq!(manager.visible_row_keys(), std::slice::from_ref(&branch));
@@ -1071,13 +1085,19 @@ fn overview_distinguishes_folder_selection_filtered_rows_and_all_connections() {
     let _ = manager.update(Message::Scope(Scope::Group(folder)));
     let _ = manager.update(Message::Search("web".into()));
     let sources = manager.overview_sources().unwrap();
-    assert_eq!(sources.selected, [db, web]);
-    assert_eq!(sources.shown, [web]);
-    assert_eq!(sources.all, [unrelated, db, web]);
+    assert_eq!(sources.selected, [db, web].map(overview::OverviewId::Saved));
+    assert_eq!(sources.shown, [overview::OverviewId::Saved(web)]);
+    assert_eq!(
+        sources.all,
+        [unrelated, db, web].map(overview::OverviewId::Saved)
+    );
     assert_eq!(manager.export_connections_sources().unwrap().1, [db, web]);
 
     let _ = manager.update(Message::Select(web));
-    assert_eq!(manager.overview_sources().unwrap().selected, [web]);
+    assert_eq!(
+        manager.overview_sources().unwrap().selected,
+        [overview::OverviewId::Saved(web)]
+    );
     assert_eq!(manager.export_connections_sources().unwrap().1, [web]);
     let _ = manager.update(Message::EditSelected);
     assert!(manager.overview_sources().is_none());
@@ -1133,9 +1153,15 @@ fn custom_symbol_resolves_in_manager_and_overview_and_keeps_dormant_reference() 
     let parts = [Part::OsBadge].into_iter().collect();
     let overview = |manager: &ConnectionWindow| {
         let sources = manager.overview_sources().unwrap();
-        Snapshot::capture(sources.store, sources.custom_badges, |_| None, |_| None)
-            .render(&[id], &parts, Format::Json)
-            .unwrap()
+        Snapshot::capture(
+            sources.store,
+            sources.custom_badges,
+            &sources.shared,
+            |_| None,
+            |_| None,
+        )
+        .render(&[overview::OverviewId::Saved(id)], &parts, Format::Json)
+        .unwrap()
     };
     assert!(overview(&manager).contains(r#""osBadge": "Primary rack""#));
 

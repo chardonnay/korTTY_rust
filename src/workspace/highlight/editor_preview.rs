@@ -9,6 +9,13 @@ use crate::terminal_theme::Appearance;
 
 use super::Desktop;
 
+pub(super) const DEFAULT_SAMPLE: &str = "Oct  3 09:14:02 web01 nginx[812]: GET /health HTTP/1.1 200 0.004s\n\
+Oct  3 09:14:05 web01 nginx[812]: GET /api/orders HTTP/1.1 502 1.203s\n\
+Oct  3 09:14:07 web01 cron[90]: WARNING: /etc/cron.d/backup uses a deprecated option\n\
+Oct  3 09:14:09 web01 app[4711]: ERROR upstream timed out while connecting to 192.0.2.17:8080\n\
+Traceback (most recent call last): ValueError: invalid literal for int()\n\
+GigabitEthernet1/0/1 is up, line protocol is up; Gi1/0/2 is down (err-disabled)\n\
+inet6 fe80::1%eth0/64  ether 00:1a:2b:3c:4d:5e  peer 2001:db8::10 established";
 const MAX_BYTES: usize = 4096;
 const MAX_ROWS: u16 = 100;
 
@@ -21,11 +28,9 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(sample: &str) -> Self {
         Self {
-            input: text_editor::Content::with_text(
-                "error: connection refused\nwarning at 192.0.2.10\nGi1/0/1 down; fe80::1%eth0/64",
-            ),
+            input: text_editor::Content::with_text(sample),
             result: None,
             warning: None,
             rows: 0,

@@ -7,6 +7,147 @@ use crate::connection_window::local::Edit as Local;
 use crate::ssh_dialog::StartupField;
 
 #[test]
+fn mixed_protocol_tag_search_folder_counts_and_library_actions_share_saved_profiles() {
+    use crate::connection_store::{LocalProfile, TelnetProfile, protocol::EditorSettings};
+    use crate::connection_window::tree_context::{Message as Context, Page};
+
+    let directory = Profile::new();
+    let mut store = Store::open(directory.path()).unwrap();
+    let group = store.create_group(None, "Mixed").unwrap();
+    let ssh = store
+        .save_in_group(connection("Remote", ""), Some(&group))
+        .unwrap();
+    let telnet = store
+        .save_protocol(
+            None,
+            SavedProfile::Telnet(Box::new(TelnetProfile {
+                id: 0,
+                name: "Console".into(),
+                host: "127.0.0.1".into(),
+                port: 2323,
+                emulation: "xterm-256color".into(),
+                startup: Default::default(),
+            })),
+            Vec::new(),
+            Some(&group),
+            Some(EditorSettings {
+                command_timestamps: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    let local = store
+        .save_local_in_group(
+            LocalProfile {
+                id: 0,
+                name: "Shell".into(),
+                shell: Default::default(),
+                command: None,
+                working_directory: None,
+                isolation: Default::default(),
+                shell_integration: false,
+                emulation: "xterm-256color".into(),
+                terminal_effect: None,
+                terminal: Default::default(),
+            },
+            Some(&group),
+        )
+        .unwrap();
+    assert_eq!(
+        store.profile_ids().collect::<Vec<_>>(),
+        [ssh, telnet, local]
+    );
+    let mut manager = ConnectionWindow::open(directory.path()).unwrap();
+    assert_eq!(manager.folder_profile_count(&group), 3);
+    let _ = manager.update(Message::Scope(Scope::Group(group.clone())));
+    manager.set_open_counts(OpenCounts {
+        saved: BTreeMap::from([(telnet, 1), (local, 2)]),
+        ..Default::default()
+    });
+    let _ = manager.update(Message::Select(ssh));
+    manager.set_modifiers(Modifiers::COMMAND);
+    let _ = manager.update(Message::SelectTelnet(telnet));
+    manager.set_modifiers(Modifiers::empty());
+    assert_eq!(manager.selected_profile_ids(), [ssh, telnet]);
+    let sources = manager.overview_sources().unwrap();
+    assert_eq!(
+        sources.selected,
+        [ssh, telnet].map(overview::OverviewId::Saved)
+    );
+    assert_eq!(
+        sources.all,
+        [ssh, telnet, local].map(overview::OverviewId::Saved)
+    );
+    assert_eq!(
+        manager.export_connections_sources().unwrap().1,
+        [ssh, telnet]
+    );
+    assert!(manager.connect_selection().is_none());
+    let _ = manager.update(Message::OpenTreeContext(
+        RowKey::Telnet(telnet),
+        Point::ORIGIN,
+    ));
+    let _ = manager.update(Message::TreeContext(Context::Activate(Page::Root, 5)));
+    let _ = manager.update(Message::TreeContext(Context::Tag("Bench".into())));
+    complete_persisted(&mut manager, Message::TreeContext(Context::SaveTag));
+    assert_eq!(manager.profile_tag(ssh), Some("Bench"));
+    assert_eq!(manager.profile_tag(telnet), Some("Bench"));
+    let _ = manager.update(Message::Select(ssh));
+    let _ = manager.update(Message::OpenTreeContext(
+        RowKey::Connection(ssh),
+        Point::ORIGIN,
+    ));
+    complete_persisted(
+        &mut manager,
+        Message::TreeContext(Context::Activate(Page::Root, 7)),
+    );
+    assert_eq!(manager.profile_tag(ssh), Some(""));
+    let _ = manager.update(Message::SelectLocal(local));
+    let _ = manager.update(Message::OpenTreeContext(
+        RowKey::Local(local),
+        Point::ORIGIN,
+    ));
+    let _ = manager.update(Message::TreeContext(Context::Activate(Page::Root, 4)));
+    let _ = manager.update(Message::TreeContext(Context::Tag("Bench".into())));
+    complete_persisted(&mut manager, Message::TreeContext(Context::SaveTag));
+    assert_eq!(manager.profile_tag(local), Some("Bench"));
+    assert_eq!(
+        manager
+            .store
+            .editor_settings(telnet)
+            .unwrap()
+            .command_timestamps,
+        Some(true)
+    );
+    assert_eq!(manager.store.search_telnet("B*ch").count(), 1);
+    assert_eq!(manager.store.search_local("bench").count(), 1);
+    let _ = manager.update(Message::Scope(Scope::Tag("bench".into())));
+    assert_eq!(
+        manager.visible_row_keys(),
+        [RowKey::Telnet(telnet), RowKey::Local(local)]
+    );
+    let _ = manager.update(Message::Scope(Scope::Open));
+    assert_eq!(
+        manager.visible_row_keys(),
+        [RowKey::Telnet(telnet), RowKey::Local(local)]
+    );
+
+    let _ = manager.update(Message::SelectTelnet(telnet));
+    let _ = manager.update(Message::Delete);
+    assert_eq!(manager.confirming_delete, [telnet]);
+    let mut other = Store::open(directory.path()).unwrap();
+    other.set_connection_tags(&[telnet], "Changed").unwrap();
+    manager.update_store(other);
+    assert!(manager.confirming_delete.is_empty());
+    let _ = manager.update(Message::Scope(Scope::Tag("bench".into())));
+    assert_eq!(manager.visible_row_keys(), [RowKey::Local(local)]);
+    assert_eq!(
+        manager.library_tags().collect::<Vec<_>>(),
+        ["Changed", "Bench"]
+    );
+}
+
+#[test]
 fn connection_editor_persists_telnet_startup_without_altering_retained_ssh_options() {
     let directory = Profile::new();
     let mut store = Store::open(directory.path()).unwrap();

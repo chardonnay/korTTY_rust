@@ -59,6 +59,15 @@ configurations with fresh encoders for each chord. The native Rust checks
 cover the host's exact horizontal-arrow bindings and supported eight-bit
 controls.
 
+`ansi-unknown-charset.tsv` records fallback from an unknown single-byte
+94-character set designation to ASCII in G0 through G3. Each row gives
+the case name, affected slot, input hex and visible text captured from the
+pinned Java core. The Java test uses the upstream VtEmulatorTest's
+Shift Out setting for the G1 cases and restores that property afterward.
+The G0/G1 cases cover all ten ANSI profiles. G2/G3 cover the eight profiles
+with four graphic sets. The Rust test checks whole and partitioned input,
+including whether the other designated slots retain their mapping.
+
 `ansi-newline-keys.tsv` covers Return and Backspace across all ten ANSI
 profiles. Each row has an incremental host sequence in hex (or a dash for
 startup), followed by Return and Backspace bytes in Shift/Alt/Control

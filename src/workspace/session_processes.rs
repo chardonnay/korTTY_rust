@@ -4,31 +4,48 @@ use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt as _, stream::BoxStream};
 use iced::widget::{button, column, container, row, rule, scrollable, space, text, tooltip};
-use iced::{Alignment, Color, Element, Length, Size, Subscription, Task, window};
+use iced::{
+    Alignment, Color, Element, Length, Size, Subscription, Task, keyboard::Modifiers, window,
+};
 
 use crate::ssh_worker::monitor::{self, Id, Sample};
 use crate::workspace::dialog_placement::Kind as DialogKind;
 
-use super::{Message as Desktop, Workspace, tool_tabs};
+use super::{
+    Message as Desktop, Workspace,
+    dialog_design::{self, table_sort::SortColumns},
+    tool_tabs,
+};
 
 mod ssh_connections;
 
 pub(super) const TITLE: &str = "Session Processes";
 const INTERVAL: Duration = Duration::from_secs(2);
 const BUSY_CPU_PERCENT: f64 = 90.0;
-const COLUMNS: [(&str, u16); 6] = [
-    ("Connection", 4),
-    ("PID", 1),
-    ("Isolation", 2),
-    ("Memory", 1),
-    ("CPU", 1),
-    ("Running for", 2),
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkerColumn {
+    Connection,
+    Pid,
+    Isolation,
+    Memory,
+    Cpu,
+    RunningFor,
+}
+
+const COLUMNS: [(WorkerColumn, &str, u16); 6] = [
+    (WorkerColumn::Connection, "Connection", 4),
+    (WorkerColumn::Pid, "PID", 1),
+    (WorkerColumn::Isolation, "Isolation", 2),
+    (WorkerColumn::Memory, "Memory", 2),
+    (WorkerColumn::Cpu, "CPU", 1),
+    (WorkerColumn::RunningFor, "Running for", 2),
 ];
 
 #[derive(Clone, Debug)]
 pub enum Message {
     Page(Page),
     Select(Id),
+    Sort(WorkerColumn),
     End(Id),
     Ended(Id, Instant, Result<(), String>),
     Close,
@@ -62,6 +79,8 @@ pub(super) struct Dialog {
     application_memory: Option<u64>,
     zone: jiff::tz::TimeZone,
     rows: Vec<Row>,
+    sort: SortColumns<WorkerColumn>,
+    modifiers: Modifiers,
     selected: Option<Id>,
     ending: Option<Id>,
     received_sample: bool,
@@ -83,6 +102,8 @@ impl Dialog {
             application_memory: None,
             zone: jiff::tz::TimeZone::system(),
             rows: Vec::new(),
+            sort: SortColumns::empty(),
+            modifiers: Modifiers::default(),
             selected: None,
             ending: None,
             received_sample: false,
@@ -118,9 +139,37 @@ impl Dialog {
                 }
             })
             .collect();
+        self.order_rows();
         if self.selected.is_some_and(|id| !self.contains(id)) {
             self.selected = None;
         }
+    }
+
+    fn order_rows(&mut self) {
+        let sort = &self.sort;
+        self.rows.sort_by(|first, second| {
+            sort.compare(|column| match column {
+                WorkerColumn::Connection => first
+                    .sample
+                    .label
+                    .to_lowercase()
+                    .cmp(&second.sample.label.to_lowercase()),
+                WorkerColumn::Pid => first.sample.pid.cmp(&second.sample.pid),
+                WorkerColumn::Isolation => first.sample.sandbox.cmp(&second.sample.sandbox),
+                WorkerColumn::Memory => first
+                    .sample
+                    .resident_bytes
+                    .cmp(&second.sample.resident_bytes),
+                WorkerColumn::Cpu => first
+                    .cpu_percent
+                    .unwrap_or(f64::NEG_INFINITY)
+                    .total_cmp(&second.cpu_percent.unwrap_or(f64::NEG_INFINITY)),
+                WorkerColumn::RunningFor => {
+                    first.sample.running_for.cmp(&second.sample.running_for)
+                }
+            })
+            .then_with(|| first.sample.id.cmp(&second.sample.id))
+        });
     }
 
     fn contains(&self, id: Id) -> bool {
@@ -137,12 +186,9 @@ impl Dialog {
 
     fn view<'a>(&'a self, workspace: &'a Workspace) -> Element<'a, Desktop> {
         let switch = |page, label: &'static str| {
-            button(label)
-                .style(if self.page == page {
-                    button::primary
-                } else {
-                    button::secondary
-                })
+            button(text(label).size(13))
+                .padding([9, 15])
+                .style(move |theme, status| dialog_design::tab(theme, status, self.page == page))
                 .on_press(Desktop::SessionProcesses(self.id, Message::Page(page)))
         };
         let nav = container(
@@ -165,8 +211,22 @@ impl Dialog {
     fn worker_view(&self) -> Element<'_, Desktop> {
         let send = |message| Desktop::SessionProcesses(self.id, message);
         let mut header = row![].spacing(8);
-        for (label, weight) in COLUMNS {
-            header = header.push(text(label).width(Length::FillPortion(weight)));
+        for (key, label, weight) in COLUMNS {
+            let caption = self
+                .sort
+                .indicator(key, None)
+                .map_or_else(|| label.to_owned(), |mark| format!("{label} {mark}"));
+            header = header.push(
+                button(
+                    text(caption)
+                        .size(13)
+                        .font(dialog_design::ui_font(iced::font::Weight::Bold)),
+                )
+                .padding([4, 0])
+                .style(button::text)
+                .width(Length::FillPortion(weight))
+                .on_press(send(Message::Sort(key))),
+            );
         }
         let mut rows = column![].spacing(1).width(Length::Fill);
         for row in &self.rows {
@@ -189,19 +249,15 @@ impl Dialog {
                 duration(sample.running_for),
             ];
             let mut cells = iced::widget::row![].spacing(8).align_y(Alignment::Center);
-            for (value, (_, weight)) in value.into_iter().zip(COLUMNS) {
-                cells = cells.push(text(value).width(Length::FillPortion(weight)));
+            for (value, (_, _, weight)) in value.into_iter().zip(COLUMNS) {
+                cells = cells.push(text(value).size(13).width(Length::FillPortion(weight)));
             }
             let selected = self.selected == Some(sample.id);
             let busy = row.cpu_percent.is_some_and(|cpu| cpu >= BUSY_CPU_PERCENT);
             let item = button(cells)
                 .width(Length::Fill)
                 .style(move |theme, status| {
-                    let mut style = if selected {
-                        button::primary(theme, status)
-                    } else {
-                        button::text(theme, status)
-                    };
+                    let mut style = dialog_design::table_button(theme, status, selected);
                     if busy && !selected {
                         style = style.with_background(Color::from_rgba(0.96, 0.62, 0.04, 0.25));
                     }
@@ -219,29 +275,47 @@ impl Dialog {
             }
         }
         let list: Element<'_, Desktop> = if self.rows.is_empty() {
-            container(text(if self.received_sample {
-                "No session runs in a process of its own."
-            } else {
-                "Reading session processes…"
-            }))
+            container(
+                text(if self.received_sample {
+                    "No session runs in a process of its own."
+                } else {
+                    "Reading session processes…"
+                })
+                .size(13),
+            )
             .center(Length::Fill)
             .into()
         } else {
             scrollable(rows).height(Length::Fill).into()
         };
         let mut body = column![
-            text("Terminal sessions that run in a process of their own").size(18),
-            container(header).padding([4, 8]),
-            rule::horizontal(1),
+            container(text("Terminal sessions that run in a process of their own").size(15))
+                .padding([10, 12])
+                .width(Length::Fill)
+                .style(dialog_design::header),
+            container(header)
+                .padding([2, 8])
+                .width(Length::Fill)
+                .style(dialog_design::header),
             list,
             rule::horizontal(1),
             row![
-                button(if self.ending.is_some() {
-                    "Ending process…"
-                } else {
-                    "End Process"
-                })
-                .style(button::danger)
+                button(
+                    text(if self.ending.is_some() {
+                        "Ending process…"
+                    } else {
+                        "End Process"
+                    })
+                    .size(13)
+                )
+                .padding([6, 10])
+                .style(
+                    move |theme, state| if self.selected.is_some() && self.ending.is_none() {
+                        button::danger(theme, state)
+                    } else {
+                        dialog_design::secondary_button(theme, state)
+                    }
+                )
                 .on_press_maybe(
                     self.selected
                         .filter(|_| self.ending.is_none())
@@ -249,11 +323,14 @@ impl Dialog {
                 ),
                 text("Ending a process cuts its session. The tab then offers to reconnect.")
                     .size(13),
-                space::horizontal(),
-                button("Close").on_press(send(Message::Close)),
             ]
             .spacing(12)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .wrap(),
+            row![
+                space::horizontal(),
+                dialog_design::secondary_action("Close").on_press(send(Message::Close))
+            ],
         ]
         .padding(12)
         .spacing(8)
@@ -316,10 +393,11 @@ impl Workspace {
             self.session_processes.insert(id, Dialog::new(id, None));
             return self.host_tool(owner, kind, id);
         }
-        let (id, opened) = self.open_placed_dialog(
+        let (id, opened) = self.open_modeless_placed_dialog(
+            owner,
             DialogKind::SessionProcesses,
             window::Settings {
-                size: Size::new(855.0, 430.0),
+                size: Size::new(844.0, 467.0),
                 min_size: Some(Size::new(610.0, 285.0)),
                 exit_on_close_request: false,
                 ..window::Settings::default()
@@ -327,7 +405,18 @@ impl Workspace {
         );
         self.session_processes
             .insert(id, Dialog::new(id, Some(owner)));
-        opened.map(|_| Desktop::Noop)
+        opened
+    }
+
+    pub(super) fn session_process_modifiers(&mut self, window: window::Id, modifiers: Modifiers) {
+        if let Some(dialog) = self.session_processes.get_mut(&window) {
+            dialog.modifiers = modifiers;
+        }
+        for hosted in self.hosted_tools_in(window) {
+            if let Some(dialog) = self.session_processes.get_mut(&hosted.instance) {
+                dialog.modifiers = modifiers;
+            }
+        }
     }
 
     pub(super) fn session_process_subscription(&self) -> Subscription<Desktop> {
@@ -420,6 +509,10 @@ impl Workspace {
         };
         match message {
             Message::Page(page) => dialog.page = page,
+            Message::Sort(column) if dialog.page == Page::Workers => {
+                dialog.sort.select(column, dialog.modifiers.shift());
+                dialog.order_rows();
+            }
             Message::Select(process)
                 if dialog.page == Page::Workers && dialog.contains(process) =>
             {
@@ -521,6 +614,46 @@ mod tests {
         assert_eq!(listeners(&workspace), 1);
         let _ = workspace.update_session_processes(second_tool, Message::Close);
         assert_eq!(listeners(&workspace), 0);
+    }
+
+    #[test]
+    fn worker_sort_uses_typed_values_and_preserves_the_selected_worker_on_refresh() {
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.open_session_processes(owner);
+        let id = *workspace.session_processes.keys().next().unwrap();
+        let alpha = Id::fixture(1);
+        let beta = Id::fixture(2);
+        let sample = |id, pid, bytes| Sample {
+            id,
+            pid: Some(pid),
+            label: format!("Worker {pid}"),
+            sandbox: true,
+            running_for: Duration::from_secs(2),
+            cpu_time: Some(Duration::ZERO),
+            resident_bytes: Some(bytes),
+        };
+        let when = Instant::now();
+        let _ = workspace.update_session_process_feed(Feed::Sampled(
+            when,
+            vec![sample(alpha, 12, 9), sample(beta, 2, 100)],
+            None,
+        ));
+        let _ = workspace.update_session_processes(id, Message::Select(alpha));
+        let _ = workspace.update_session_processes(id, Message::Sort(WorkerColumn::Pid));
+        let dialog = &workspace.session_processes[&id];
+        assert_eq!(dialog.rows[0].sample.id, beta);
+        assert_eq!(dialog.selected, Some(alpha));
+        let _ = workspace.update_session_processes(id, Message::Sort(WorkerColumn::Memory));
+        assert_eq!(workspace.session_processes[&id].rows[0].sample.id, alpha);
+        let _ = workspace.update_session_process_feed(Feed::Sampled(
+            when + Duration::from_secs(1),
+            vec![sample(alpha, 12, 200), sample(beta, 2, 100)],
+            None,
+        ));
+        let dialog = &workspace.session_processes[&id];
+        assert_eq!(dialog.rows[0].sample.id, beta);
+        assert_eq!(dialog.selected, Some(alpha));
     }
 
     #[test]

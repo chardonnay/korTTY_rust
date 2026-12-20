@@ -838,7 +838,7 @@ fn validate(record: &Record, id: &str) -> io::Result<()> {
                 && record.turns.len() <= MAX_TURNS
                 && turns.is_some_and(|(first, rest)| {
                     first.is_native_pair()
-                        && first.context().is_some()
+                        && (record.agent_run_id().is_none() || first.context().is_some())
                         && first.valid_initial()
                         && rest
                             .iter()
@@ -912,6 +912,21 @@ mod tests {
             )],
             attachment: None,
         }
+    }
+
+    #[test]
+    fn agent_chat_seed_requires_its_terminal_context() -> io::Result<()> {
+        let profile = crate::snippets::tests::Profile::new();
+        let root = &profile.0;
+        let mut draft = agent_draft();
+        draft.turns[0] =
+            Turn::from_parts(None, "Inspect the build".into(), "The build passed.".into());
+        assert!(matches!(
+            open_or_seed_agent(root, RUN_ID, "Agent chat".into(), draft),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData
+        ));
+        assert!(list(root)?.chats.is_empty());
+        Ok(())
     }
 
     #[test]

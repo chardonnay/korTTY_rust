@@ -130,6 +130,7 @@ fn serial_profiles_share_store_ids_and_merge_usage_without_touching_ssh() {
     assert_eq!(saved.line(), "115200 7E2");
     assert_eq!(tracker.search_serial("com*").next(), Some(&saved));
     tracker.record_serial_used_at(&saved, 12).unwrap();
+    let day = usage::local_date(12).unwrap();
 
     let mut updated = saved.clone();
     updated.name = "Console".into();
@@ -138,10 +139,15 @@ fn serial_profiles_share_store_ids_and_merge_usage_without_touching_ssh() {
     assert_eq!(store.recent_serial_since(0).next(), Some((&updated, 12)));
     tracker.record_serial_used_at(&saved, 20).unwrap();
     assert_eq!(tracker.recent_serial_since(13).count(), 0);
+    assert_eq!(
+        tracker.usage_history(serial).unwrap().days_ending(day)[13],
+        (day, 1)
+    );
 
     tracker.delete_connections(&[serial]).unwrap();
     let reopened = directory.store();
     assert!(reopened.serial(serial).is_none());
+    assert!(reopened.usage_history(serial).is_none());
     assert!(reopened.recent_ids().next().is_none());
     assert!(reopened.get(ssh).is_some());
 }
@@ -909,10 +915,20 @@ fn open_recent_connection_times_filter_without_erasing_quick_connect_history() {
     assert_eq!(reopened.recent_since(40).count(), 0);
     assert_eq!(reopened.use_count(first), Some(3));
     assert_eq!(reopened.use_count(second), Some(2));
+    let day = usage::local_date(40).unwrap();
+    assert_eq!(
+        reopened.usage_history(first).unwrap().days_ending(day)[13],
+        (day, 3)
+    );
+    assert_eq!(
+        reopened.usage_history(second).unwrap().days_ending(day)[13],
+        (day, 2)
+    );
 
     let mut legacy = reopened.document.clone();
     legacy.library.used_at.clear();
     legacy.library.use_counts.clear();
+    legacy.library.usage_history.clear();
     reopened.write(&legacy).unwrap();
     let legacy = dir.store();
     assert_eq!(
@@ -925,6 +941,7 @@ fn open_recent_connection_times_filter_without_erasing_quick_connect_history() {
     assert_eq!(legacy.recent_since(1).count(), 0);
     assert_eq!(legacy.recent().count(), 2);
     assert_eq!(legacy.use_count(first), None);
+    assert!(legacy.usage_history(first).is_none());
 }
 
 #[test]
@@ -948,6 +965,13 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
         15
     );
     assert_eq!(editor.use_count(ids[0]), Some(1));
+    let first_use = editor.last_used_at(ids[0]);
+    assert!(first_use > 0);
+    let day = usage::local_date(first_use).unwrap();
+    assert_eq!(
+        editor.usage_history(ids[0]).unwrap().days_ending(day)[13],
+        (day, 1)
+    );
 
     let mut stale_route = dir.store();
     let mut edited = editor.get(ids[0]).unwrap().clone();
@@ -956,6 +980,11 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
     stale_route.record_used(ids[0]).unwrap();
     assert!(!stale_route.recent().any(|entry| entry.id == ids[0]));
     assert_eq!(stale_route.use_count(ids[0]), Some(1));
+    assert_eq!(stale_route.last_used_at(ids[0]), first_use);
+    assert_eq!(
+        stale_route.usage_history(ids[0]),
+        editor.usage_history(ids[0])
+    );
 
     let mut stale_privacy = dir.store();
     let mut edited = editor.get(ids[1]).unwrap().clone();
@@ -965,8 +994,14 @@ fn concurrent_recent_updates_merge_and_never_record_a_changed_route_or_incognito
     assert!(!stale_privacy.recent().any(|entry| entry.id == ids[1]));
     assert!(stale_privacy.get(ids[1]).unwrap().incognito);
     assert_eq!(stale_privacy.use_count(ids[1]), Some(1));
+    assert_eq!(
+        stale_privacy.usage_history(ids[1]),
+        editor.usage_history(ids[1])
+    );
     stale_privacy.delete(ids[0]).unwrap();
     assert_eq!(dir.store().use_count(ids[0]), None);
+    assert!(dir.store().usage_history(ids[0]).is_none());
+    assert_eq!(dir.store().last_used_at(ids[0]), 0);
 }
 
 #[test]

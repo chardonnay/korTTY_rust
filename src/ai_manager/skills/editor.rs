@@ -144,6 +144,7 @@ pub(in crate::ai_manager) struct Editor {
     show_hidden: bool,
     sort: Sort,
     library: LibraryView,
+    initial_selection_done: bool,
     skill_creation_override: Option<bool>,
     form: Option<Form>,
     confirmation: Option<Confirmation>,
@@ -643,6 +644,21 @@ impl Editor {
         Task::none()
     }
 
+    pub(in crate::ai_manager) fn select_initial(&mut self, store: &Store) {
+        if std::mem::replace(&mut self.initial_selection_done, true) || self.form.is_some() {
+            return;
+        }
+        let first = store
+            .skills
+            .iter()
+            .filter(|(_, skill)| !skill.hidden && LibraryView::for_skill(skill) == self.library)
+            .min_by_key(|(_, skill)| skill.name.to_lowercase())
+            .map(|(&id, _)| id);
+        if let Some(id) = first {
+            self.select(store, id);
+        }
+    }
+
     fn select(&mut self, store: &Store, id: u64) {
         self.form = store.skills.get(&id).map(|skill| Form::new(id, skill));
         if let Some(form) = &self.form {
@@ -998,50 +1014,78 @@ impl Editor {
         if self.file == Some(FileAction::Export) {
             return self.export_view(store);
         }
+        responsive(move |size| self.editor_view(store, shorten_available, reveal, size.height))
+            .into()
+    }
+
+    fn editor_view<'a>(
+        &'a self,
+        store: &'a Store,
+        shorten_available: bool,
+        reveal: &'a Reveal,
+        height: f32,
+    ) -> Element<'a, Message> {
         let action = |control, button| reveal.action(Setting::Control(control), button);
         let option = |control, checkbox| reveal.action(Setting::Control(control), checkbox);
-        let preferences = column![
+        let preferences = [
             option(
                 Control::SkillsEnabled,
                 checkbox(store.enabled)
                     .label("Enable AI skills")
+                    .size(18)
                     .text_size(13)
-                    .on_toggle(Message::EnableLibrary)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(Message::EnableLibrary),
             ),
             option(
                 Control::SkillAutoSelect,
                 checkbox(store.auto_detect)
                     .label("Automatically select relevant skills")
+                    .size(18)
                     .text_size(13)
-                    .on_toggle(Message::AutoDetect)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(Message::AutoDetect),
             ),
             option(
                 Control::LearnInSkills,
                 checkbox(
                     self.skill_creation_override
-                        .unwrap_or(store.learned_rules_enabled)
+                        .unwrap_or(store.learned_rules_enabled),
                 )
                 .label("Allow saving learned rules in skills")
+                .size(18)
                 .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .on_toggle_maybe(
                     self.skill_creation_override
                         .is_none()
-                        .then_some(Message::LearnedRulesEnabled)
-                )
+                        .then_some(Message::LearnedRulesEnabled),
+                ),
             ),
             option(
                 Control::SkillUsage,
                 checkbox(store.statistics_enabled(self.statistics_policy))
                     .label("Record local skill statistics")
+                    .size(18)
                     .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle_maybe(
                         self.statistics_policy
                             .is_none()
-                            .then_some(Message::UsageStatistics)
-                    )
+                            .then_some(Message::UsageStatistics),
+                    ),
             ),
-        ]
-        .spacing(6);
+        ];
+        // A short editor has enough horizontal room for the library settings,
+        // but stacking them above the list can leave no height for any rows.
+        let (top_preferences, library_preferences): (
+            Option<Element<'_, Message>>,
+            Option<Element<'_, Message>>,
+        ) = if height < 350.0 {
+            (Some(row(preferences).spacing(8).wrap().into()), None)
+        } else {
+            (None, Some(column(preferences).spacing(6).into()))
+        };
         let mut imported = column![].spacing(4);
         if !self.imported_preferences.is_empty() {
             imported = imported.push(
@@ -1101,23 +1145,41 @@ impl Editor {
         let mut items = column![].spacing(2).width(Length::Fill);
         let selected = self.form.as_ref().map(|form| form.id);
         for &(id, skill) in &visible {
-            let marker = if skill.hidden {
-                "Hidden · "
+            let status = if skill.hidden {
+                "Hidden"
             } else if !skill.enabled {
-                "Disabled · "
+                "Disabled"
             } else {
-                ""
+                "Enabled"
             };
-            let name = format!("{marker}{}", skill.name);
+            let source = if skill.builtin.is_some() {
+                "Built-in"
+            } else if skill.external.is_some() {
+                "External"
+            } else {
+                "Personal"
+            };
+            let details = format!("{} · {status} · {source}", skill.target);
             items = items.push(
-                button(text(name).size(13))
+                button(
+                    container(
+                        column![
+                            text(&skill.name).size(13).wrapping(text::Wrapping::None),
+                            text(details).size(12).wrapping(text::Wrapping::None),
+                        ]
+                        .spacing(3),
+                    )
                     .width(Length::Fill)
-                    .style(if selected == Some(*id) {
-                        button::primary
-                    } else {
-                        button::text
-                    })
-                    .on_press(Message::Select(*id)),
+                    .clip(true),
+                )
+                .padding([5, 8])
+                .width(Length::Fill)
+                .style(if selected == Some(*id) {
+                    dialog_design::secondary_button
+                } else {
+                    button::text
+                })
+                .on_press(Message::Select(*id)),
             );
         }
         let library_search = Setting::Control(Control::SkillLibraryQuery);
@@ -1149,6 +1211,7 @@ impl Editor {
             Setting::Control(Control::SkillLibrarySort),
             pick_list([Sort::Name, Sort::Status], Some(self.sort), Message::Sort)
                 .text_size(13)
+                .style(dialog_design::form_select)
                 .dismiss_on_escape(),
         );
         let delete = action(
@@ -1213,18 +1276,23 @@ impl Editor {
                 .padding(8)
                 .into()
         } else {
-            scrollable(items).height(Length::Fill).into()
+            scrollable(items)
+                .id(skill_library_rows(reveal))
+                .height(Length::Fill)
+                .into()
         };
         let library = column![
-            preferences,
+            library_preferences,
             switch,
             row![
                 sort,
                 option(
                     Control::ShowHiddenSkills,
                     checkbox(self.show_hidden)
-                        .label("Show hidden")
-                        .text_size(13)
+                        .label("Show hidden built-in skills")
+                        .size(16)
+                        .text_size(12)
+                        .style(dialog_design::form_checkbox)
                         .on_toggle(Message::ShowHidden)
                 ),
                 action(
@@ -1245,6 +1313,7 @@ impl Editor {
                     true,
                     text_input("Search skills…", &self.search)
                         .size(13)
+                        .style(dialog_design::form_input)
                         .on_input(Message::Search)
                 )
             ),
@@ -1255,7 +1324,7 @@ impl Editor {
             actions.spacing(6).wrap(),
         ]
         .width(340)
-        .spacing(8);
+        .spacing(6);
         let body: Element<'_, Message> = if self.shortening.is_some() {
             column![
                 text("Shortening skill with the local model…"),
@@ -1273,11 +1342,26 @@ impl Editor {
             Self::form_view(form, shorten_available, reveal)
         } else {
             column![
-                field("Skill name", text_input("", "").size(13).width(360)),
-                field("Description", text_input("", "").size(13).width(360)),
+                field(
+                    "Skill name",
+                    text_input("", "")
+                        .size(13)
+                        .width(Length::Fill)
+                        .style(dialog_design::form_input)
+                ),
+                field(
+                    "Description",
+                    text_input("", "")
+                        .size(13)
+                        .width(Length::Fill)
+                        .style(dialog_design::form_input)
+                ),
                 field(
                     "Tags",
-                    text_input("Comma-separated tags", "").size(13).width(360)
+                    text_input("Comma-separated tags", "")
+                        .size(13)
+                        .width(Length::Fill)
+                        .style(dialog_design::form_input)
                 ),
                 field(
                     "Target",
@@ -1313,6 +1397,7 @@ impl Editor {
             )
             .size(13)
             .wrapping(text::Wrapping::WordOrGlyph)),
+            top_preferences,
             layout,
             self.notice.as_deref().map(|notice| text(notice).size(13))
         ]
@@ -1443,22 +1528,35 @@ impl Editor {
     }
 
     fn form_fields<'a>(form: &'a Form, height: f32, reveal: &Reveal) -> Element<'a, Message> {
-        let input = |control, label, input| {
+        let input = |control, label, input: iced::widget::TextInput<'a, Message>| {
             let setting = Setting::Control(control);
-            reveal.wrap(setting, field(label, reveal.input(setting, true, input)))
+            reveal.wrap(
+                setting,
+                field(
+                    label,
+                    reveal.input(
+                        setting,
+                        true,
+                        input
+                            .size(13)
+                            .width(Length::Fill)
+                            .style(dialog_design::form_input),
+                    ),
+                ),
+            )
         };
         let action = |control, button| reveal.action(Setting::Control(control), button);
         let skill = &form.skill;
         let builtin = skill.builtin.as_ref().map(|_| {
             row![
-                text("Bundled skill").width(Length::Fill),
+                text("Built-in skill shipped with korTTY. Unmodified skills update with new releases.").size(12).width(Length::Fill),
                 action(
                     Control::RestoreBundledSkill,
-                    button("Restore bundled version…").on_press(Message::Reset)
+                    dialog_design::secondary_action("Restore bundled version…").on_press(Message::Reset)
                 ),
                 action(
                     Control::ToggleBundledSkill,
-                    button(if skill.hidden { "Unhide" } else { "Hide" })
+                    dialog_design::secondary_action(if skill.hidden { "Unhide" } else { "Hide" })
                         .on_press(Message::Hide(!skill.hidden))
                 )
             ]
@@ -1486,24 +1584,30 @@ impl Editor {
             ),
             row![
                 reveal.action(
-                    Setting::Control(Control::SkillActive),
-                    checkbox(skill.enabled)
-                        .label("Enabled")
-                        .on_toggle(Message::EnableSkill)
-                ),
-                reveal.action(
                     Setting::Control(Control::SkillTarget),
                     row![
-                        text("Target").size(13),
+                        text("Target").size(13).width(76),
                         pick_list(Target::ALL, Some(skill.target), Message::EditTarget)
+                            .text_size(13)
+                            .style(dialog_design::form_select)
                             .dismiss_on_escape()
                     ]
-                    .spacing(6)
+                    .spacing(8)
                     .align_y(Alignment::Center)
+                ),
+                reveal.action(
+                    Setting::Control(Control::SkillActive),
+                    checkbox(skill.enabled)
+                        .label("Active")
+                        .size(18)
+                        .text_size(13)
+                        .style(dialog_design::form_checkbox)
+                        .on_toggle(Message::EnableSkill)
                 )
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .wrap(),
             column![
                 row![
                     reveal.wrap(
@@ -1512,7 +1616,8 @@ impl Editor {
                     ),
                     reveal.action(
                         Setting::Control(Control::FindSkill),
-                        button("Find…").on_press(Message::Find(document_find::Message::Open))
+                        dialog_design::secondary_action("Find…")
+                            .on_press(Message::Find(document_find::Message::Open))
                     ),
                 ]
                 .align_y(Alignment::Center),
@@ -1522,6 +1627,7 @@ impl Editor {
             form.find.bind(
                 text_editor(&form.markdown)
                     .height(Length::Fill)
+                    .size(13)
                     .font(Font::MONOSPACE)
                     .on_action(Message::EditContent),
                 Message::Find,
@@ -1532,16 +1638,21 @@ impl Editor {
             ),
             text_editor(&form.rules)
                 .height(85)
+                .size(13)
                 .on_action(Message::EditRules),
         ]
         .spacing(8)
         .width(Length::Fill)
         .height(height);
-        scrollable(fields)
+        scrollable(container(fields).padding(iced::padding::right(14)))
             .id(reveal.viewport.clone())
             .height(Length::Fill)
             .into()
     }
+}
+
+fn skill_library_rows(reveal: &Reveal) -> iced::widget::Id {
+    iced::widget::Id::from(format!("{:?}/skills/library", reveal.content_scope))
 }
 
 const MAX_NEW_NAME_ATTEMPTS: usize = super::MAX_SKILLS + 1;
@@ -1605,7 +1716,7 @@ fn confirmation_view(confirmation: Confirmation) -> Element<'static, Message> {
 }
 
 fn field<'a>(label: &'static str, input: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![text(label).size(13).width(94), input.into()]
+    row![text(label).size(13).width(76), input.into()]
         .spacing(8)
         .align_y(Alignment::Center)
         .into()
@@ -1654,6 +1765,30 @@ fn edit_document(content: &mut text_editor::Content, action: text_editor::Action
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn first_skill_page_selection_is_read_only_and_preserves_a_later_selection() {
+        use super::{Editor, Store};
+
+        let store = Store::default();
+        let initial = store.clone();
+        let mut editor = Editor::default();
+        editor.select_initial(&store);
+        let form = editor.form.as_ref().unwrap();
+        assert_eq!(form.skill.name, "Ansible");
+        assert!(!form.dirty);
+        let id = store
+            .skills
+            .iter()
+            .find(|(_, skill)| skill.name == "Bash")
+            .map(|(&id, _)| id)
+            .unwrap();
+        editor.select(&store, id);
+        editor.select_initial(&store);
+        assert_eq!(editor.form.as_ref().unwrap().id, id);
+        assert!(!editor.pending_edit());
+        assert!(store.same_definitions(&initial));
+    }
+
     #[test]
     fn skill_library_search_focuses_the_filter_and_keeps_the_active_form() {
         use crate::ai_manager::search::Target as SearchTarget;
@@ -2072,6 +2207,61 @@ mod tests {
     }
 
     #[test]
+    fn skill_library_has_selectable_rows_in_compact_manager() {
+        use iced::advanced::widget::{Operation, operation};
+        use iced::{Rectangle, Vector};
+        use iced_runtime::{UserInterface, user_interface::Cache};
+
+        struct Rows {
+            id: iced::widget::Id,
+            height: Option<f32>,
+        }
+
+        impl Operation for Rows {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                bounds: Rectangle,
+                _: Rectangle,
+                _: Vector,
+                _: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&self.id) {
+                    self.height = Some(bounds.height);
+                }
+            }
+        }
+
+        let store = Store::default();
+        let mut editor = Editor::default();
+        editor.select_initial(&store);
+        let reveal = Reveal::default();
+        let mut renderer = Renderer::new(Font::DEFAULT, Pixels(13.0));
+        for size in [Size::new(736.0, 250.0), Size::new(950.0, 440.0)] {
+            let mut ui = UserInterface::build(
+                editor.view(&store, false, &reveal, &[]),
+                size,
+                Cache::default(),
+                &mut renderer,
+            );
+            let mut rows = Rows {
+                id: skill_library_rows(&reveal),
+                height: None,
+            };
+            ui.operate(&renderer, &mut rows);
+            assert!(
+                rows.height.is_some_and(|height| height >= 45.0),
+                "{size:?}: {:?}",
+                rows.height
+            );
+        }
+    }
+
+    #[test]
     fn skill_markdown_grows_and_actions_stay_visible_in_compact_forms() {
         let store = Store::default();
         let (&id, skill) = store.skills.first_key_value().unwrap();
@@ -2098,7 +2288,8 @@ mod tests {
                 let fields = sections.next().unwrap();
                 let actions = sections.next().unwrap();
                 let viewport = fields.children().next().unwrap();
-                let form = viewport.children().next().unwrap();
+                let padded_form = viewport.children().next().unwrap();
+                let form = padded_form.children().next().unwrap();
                 let mut fields = form.children();
                 let markdown = fields.nth(6).unwrap().bounds();
                 let rules = fields.nth(1).unwrap().bounds();

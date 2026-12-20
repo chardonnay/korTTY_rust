@@ -7,6 +7,7 @@ use crate::snippets::MAX_NAME_BYTES;
 use crate::snippets::recipients::{
     Action, CertificateInfo, Change, Choice, JavaRecipient, Management,
 };
+use crate::workspace::dialog_design;
 
 const MAX_FINGERPRINT_BYTES: usize = 128;
 const MAX_CERTIFICATE_PATH_BYTES: usize = 8192;
@@ -436,11 +437,12 @@ impl Page {
     pub(crate) fn view(&self) -> Element<'_, Message> {
         if self.confirm_close {
             return column![
-                text("Discard unsaved recipient edits?").size(21),
-                text("The draft will be discarded when you close this window."),
+                text("Discard unsaved recipient edits?").size(15),
+                text("The draft will be discarded when you close this window.").size(13),
                 row![
-                    button("Keep Editing").on_press(Message::KeepEditing),
-                    button("Discard and Close")
+                    dialog_design::secondary_action("Keep Editing").on_press(Message::KeepEditing),
+                    button(text("Discard and Close").size(13))
+                        .padding([6, 10])
                         .style(button::danger)
                         .on_press(Message::DiscardAndClose),
                 ]
@@ -457,22 +459,23 @@ impl Page {
                 Operation::Delete => "Removing OpenPGP recipient…",
                 Operation::Preview(_) => "Inspecting public certificate…",
             };
-            return column![text("OpenPGP recipients").size(22), text(progress)]
+            return column![text("OpenPGP recipients").size(15), text(progress).size(13)]
                 .padding(20)
                 .spacing(12)
                 .into();
         }
         if let Some(choice) = &self.confirm_delete {
             return column![
-                text("Remove saved OpenPGP recipient?").size(21),
-                text(choice.name()),
+                text("Remove saved OpenPGP recipient?").size(15),
+                text(choice.name()).size(13),
                 text(choice.fingerprint())
                     .font(iced::Font::MONOSPACE)
                     .wrapping(text::Wrapping::Glyph)
                     .size(13),
                 row![
-                    button("Cancel").on_press(Message::CancelDelete),
-                    button("Remove Recipient")
+                    dialog_design::secondary_action("Cancel").on_press(Message::CancelDelete),
+                    button(text("Remove Recipient").size(13))
+                        .padding([6, 10])
                         .style(button::danger)
                         .on_press(Message::Delete),
                 ]
@@ -484,15 +487,16 @@ impl Page {
         }
         if let Some(imported) = &self.confirm_delete_java {
             return column![
-                text("Remove imported recipient reference?").size(21),
-                text(imported.name()),
+                text("Remove imported recipient reference?").size(15),
+                text(imported.name()).size(13),
                 text(imported.fingerprint())
                     .font(iced::Font::MONOSPACE)
                     .wrapping(text::Wrapping::Glyph)
                     .size(13),
                 row![
-                    button("Cancel").on_press(Message::CancelDelete),
-                    button("Remove Reference")
+                    dialog_design::secondary_action("Cancel").on_press(Message::CancelDelete),
+                    button(text("Remove Reference").size(13))
+                        .padding([6, 10])
                         .style(button::danger)
                         .on_press(Message::Delete),
                 ]
@@ -515,6 +519,7 @@ impl Page {
             let label = column![
                 row![
                     text(choice.name())
+                        .size(13)
                         .width(Length::Fill)
                         .wrapping(text::Wrapping::WordOrGlyph),
                     choice.revoked().then(|| text("Revoked").size(13)),
@@ -533,11 +538,8 @@ impl Page {
             entries = entries.push(
                 button(label)
                     .width(Length::Fill)
-                    .style(if selected {
-                        button::primary
-                    } else {
-                        button::text
-                    })
+                    .padding([6, 8])
+                    .style(move |theme, state| dialog_design::table_button(theme, state, selected))
                     .on_press(Message::Select(choice.clone())),
             );
         }
@@ -547,13 +549,15 @@ impl Page {
             } else {
                 "The saved recipients could not be loaded."
             };
-            entries = entries.push(text(empty).size(14));
+            entries = entries.push(text(empty).size(13));
         }
         if !self.pending_java.is_empty() {
-            entries = entries.push(text("Imported Java references").size(16));
+            entries = entries.push(text("Imported Java references").size(15));
             for imported in &self.pending_java {
                 let label = column![
-                    text(imported.name()).wrapping(text::Wrapping::WordOrGlyph),
+                    text(imported.name())
+                        .size(13)
+                        .wrapping(text::Wrapping::WordOrGlyph),
                     text(imported.fingerprint())
                         .width(Length::Fill)
                         .font(iced::Font::MONOSPACE)
@@ -565,34 +569,37 @@ impl Page {
                 entries = entries.push(
                     row![
                         label,
-                        button("Attach Certificate…")
+                        dialog_design::secondary_action("Attach Certificate…")
                             .on_press(Message::AttachJava(imported.clone())),
-                        button("Remove…").on_press(Message::AskDeleteJava(imported.clone())),
+                        dialog_design::secondary_action("Remove…")
+                            .on_press(Message::AskDeleteJava(imported.clone())),
                     ]
                     .spacing(8)
-                    .align_y(Alignment::Center),
+                    .align_y(Alignment::Center)
+                    .wrap(),
                 );
             }
         }
         let has_selection = self.selected_choice().is_some();
-        column![
-            text("OpenPGP recipients").size(22),
-            text("Saved recipients"),
+        let body = column![
+            text("Saved recipients").size(13),
             container(scrollable(entries).height(Length::Fill))
-                .style(container::bordered_box)
+                .style(dialog_design::page)
                 .padding(8)
                 .height(Length::Fill)
                 .width(Length::Fill),
             row![
-                button("Add…").on_press_maybe(self.loaded.then_some(Message::New)),
-                button("Edit…").on_press_maybe(has_selection.then_some(Message::Edit)),
-                button("Remove…").on_press_maybe(has_selection.then_some(Message::AskDelete)),
-                button("Reload").on_press(Message::Reload),
-                space::horizontal(),
-                button("Done").on_press(Message::Done),
+                dialog_design::secondary_action("Add…")
+                    .on_press_maybe(self.loaded.then_some(Message::New)),
+                dialog_design::secondary_action("Edit…")
+                    .on_press_maybe(has_selection.then_some(Message::Edit)),
+                dialog_design::secondary_action("Remove…")
+                    .on_press_maybe(has_selection.then_some(Message::AskDelete)),
+                dialog_design::secondary_action("Reload").on_press(Message::Reload),
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .wrap(),
             text(
                 "Recipients are enrolled by a verified full fingerprint and a public certificate."
             )
@@ -601,8 +608,23 @@ impl Page {
                 .as_deref()
                 .map(|error| text(error).size(13).style(text::danger)),
         ]
-        .padding(20)
-        .spacing(12)
+        .spacing(8)
+        .height(Length::Fill);
+        column![
+            container(text("Manage public OpenPGP certificates for encrypted exports").size(15))
+                .padding([10, 14])
+                .width(Length::Fill)
+                .style(dialog_design::header),
+            container(body)
+                .padding(12)
+                .height(Length::Fill)
+                .width(Length::Fill),
+            row![
+                space::horizontal(),
+                dialog_design::secondary_action("Done").on_press(Message::Done)
+            ]
+            .padding([8, 12])
+        ]
         .height(Length::Fill)
         .into()
     }
@@ -628,9 +650,12 @@ impl Page {
                     },
                     &form.certificate,
                 )
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
                 .on_input(Message::Certificate),
-                button("Browse…").on_press(Message::Browse),
-                button("Inspect Certificate").on_press_maybe(
+                dialog_design::secondary_action("Browse…").on_press(Message::Browse),
+                dialog_design::secondary_action("Inspect Certificate").on_press_maybe(
                     form.certificate_path()
                         .is_some()
                         .then_some(Message::PreviewCertificate),
@@ -638,6 +663,7 @@ impl Page {
             ]
             .spacing(8)
             .align_y(Alignment::Center)
+            .wrap()
         });
         let preview = form.preview.as_ref().map(|preview| {
             column![
@@ -666,15 +692,11 @@ impl Page {
             ].spacing(5)
         });
         let body = column![
-            text(if editing {
-                "Edit OpenPGP Recipient"
-            } else if form.imported.is_some() {
-                "Attach Public Certificate"
-            } else {
-                "Import Public Certificate"
-            })
-            .size(22),
-            text_input("Display name", &form.name).on_input(Message::Name),
+            text_input("Display name", &form.name)
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
+                .on_input(Message::Name),
             form.previous.as_ref().map(|previous| {
                 text(format!("Enrolled fingerprint: {}", previous.fingerprint()))
                     .font(iced::Font::MONOSPACE)
@@ -693,25 +715,45 @@ impl Page {
             can_confirm.then(|| column![
                 text("Confirm the complete fingerprint independently with the recipient.").size(13),
                 text_input("Independently verified full fingerprint", &form.fingerprint)
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
                     .on_input(Message::Fingerprint),
             ]
             .spacing(5)),
             self.error
                 .as_deref()
                 .map(|error| text(error).size(13).style(text::danger)),
+        ]
+        .spacing(8);
+        column![
+            container(
+                text(if editing {
+                    "Edit OpenPGP Recipient"
+                } else if form.imported.is_some() {
+                    "Attach Public Certificate"
+                } else {
+                    "Import Public Certificate"
+                })
+                .size(15)
+            )
+            .padding([10, 14])
+            .width(Length::Fill)
+            .style(dialog_design::header),
+            scrollable(container(body).padding(12).width(Length::Fill)).height(Length::Fill),
             row![
                 space::horizontal(),
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(Message::Discard),
-                button("Save Recipient").on_press_maybe(form.can_save().then_some(Message::Save)),
+                dialog_design::secondary_action("Cancel").on_press(Message::Discard),
+                button(text("Save Recipient").size(13))
+                    .padding([6, 10])
+                    .on_press_maybe(form.can_save().then_some(Message::Save)),
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .padding([8, 12]),
         ]
-        .padding(20)
-        .spacing(12);
-        scrollable(body).height(Length::Fill).into()
+        .height(Length::Fill)
+        .into()
     }
 }
 

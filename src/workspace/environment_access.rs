@@ -30,6 +30,7 @@ struct OpenDialog {
     owner: window::Id,
     path: Option<PathBuf>,
     editor: Dialog,
+    prompt_id: Option<window::Id>,
 }
 
 pub(super) struct Mark<'a> {
@@ -91,7 +92,7 @@ impl Workspace {
             return Task::none();
         }
         if let Some(dialog) = &self.environments.open {
-            return window::gain_focus(dialog.id);
+            return window::gain_focus(dialog.prompt_id.unwrap_or(dialog.id));
         }
         // The unlocked vault keeps the profile's exclusive vault lock while
         // this window is open. Read the catalog again after acquiring that lock.
@@ -113,44 +114,53 @@ impl Workspace {
                 )),
             ),
         };
-        let (id, opened) = self.open_placed_dialog(
+        let (id, opened) = self.open_owned_placed_dialog(
+            owner,
             DialogKind::Environments,
             window::Settings {
-                size: Size::new(770.0, 450.0),
-                min_size: Some(Size::new(600.0, 365.0)),
+                size: Size::new(606.0, 566.0),
+                min_size: Some(Size::new(480.0, 390.0)),
                 position: window::Position::Centered,
                 exit_on_close_request: false,
                 ..window::Settings::default()
             },
+            None,
         );
         self.environments.open = Some(OpenDialog {
             id,
             owner,
             path,
             editor: Dialog::new(self.environments.catalog.clone(), error),
+            prompt_id: None,
         });
-        opened.map(|_| Desktop::Noop)
+        opened
     }
 
     pub(super) fn environment_title(&self, id: window::Id) -> Option<&'static str> {
-        self.environments
-            .open
-            .as_ref()
-            .filter(|dialog| dialog.id == id)
-            .map(|_| "Manage Environments")
+        let dialog = self.environments.open.as_ref()?;
+        if dialog.id == id {
+            Some("Environments")
+        } else if dialog.prompt_id == Some(id) {
+            dialog.editor.prompt_title()
+        } else {
+            None
+        }
     }
 
     pub(super) fn environment_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
-        let dialog = self
-            .environments
-            .open
-            .as_ref()
-            .filter(|dialog| dialog.id == id)?;
+        let dialog = self.environments.open.as_ref()?;
         let usage = dialog
             .editor
             .selected()
             .and_then(|entry| self.vault.as_ref()?.environment_usage(entry.id));
-        Some(dialog.editor.view(usage).map(move |message| {
+        let content = if dialog.id == id {
+            dialog.editor.view(usage)
+        } else if dialog.prompt_id == Some(id) {
+            dialog.editor.prompt_view(usage)?
+        } else {
+            return None;
+        };
+        Some(content.map(move |message| {
             Desktop::Vault(
                 dialog.owner,
                 vault_window::Message::Environment(id, message),
@@ -166,38 +176,85 @@ impl Workspace {
             .map(|dialog| dialog.id)
     }
 
-    pub(super) fn close_environment(&mut self, id: window::Id) -> Option<Task<Desktop>> {
-        let dialog = self
-            .environments
+    pub(super) fn environment_focus_for_vault(&self, owner: window::Id) -> Option<window::Id> {
+        self.environments
             .open
             .as_ref()
-            .filter(|dialog| dialog.id == id)?;
+            .filter(|dialog| dialog.owner == owner)
+            .map(|dialog| dialog.prompt_id.unwrap_or(dialog.id))
+    }
+
+    pub(super) fn environment_modal(&self, owner: window::Id) -> Option<(window::Id, Desktop)> {
+        let dialog = self.environments.open.as_ref()?;
+        let id = if dialog.owner == owner {
+            dialog.prompt_id.unwrap_or(dialog.id)
+        } else if dialog.id == owner {
+            dialog.prompt_id?
+        } else {
+            return None;
+        };
+        Some((
+            id,
+            Desktop::Vault(dialog.owner, vault_window::Message::Focus),
+        ))
+    }
+
+    pub(super) fn close_environment(&mut self, id: window::Id) -> Option<Task<Desktop>> {
+        let dialog = self.environments.open.as_mut()?;
+        if dialog.prompt_id == Some(id) {
+            dialog.editor.update(Message::CancelEdit, None);
+            dialog.prompt_id = None;
+            let parent = dialog.id;
+            return Some(self.close_placed_dialog_and_focus(id, parent));
+        }
+        if dialog.id != id {
+            return None;
+        }
+        if let Some(child) = dialog.prompt_id {
+            return Some(window::gain_focus(child));
+        }
         let owner = dialog.owner;
         self.environments.open = None;
-        Some(Task::batch([
-            self.close_placed_dialog(id),
-            window::gain_focus(owner),
-        ]))
+        Some(self.close_placed_dialog_and_focus(id, owner))
     }
 
     pub(super) fn close_environment_owner(&mut self, owner: window::Id) -> Task<Desktop> {
-        let Some(id) = self.environment_for_vault(owner) else {
+        if self.environment_for_vault(owner).is_none() {
+            return Task::none();
+        }
+        let dialog = self.environments.open.take().unwrap();
+        let parent = self.close_placed_dialog(dialog.id);
+        if let Some(id) = dialog.prompt_id {
+            Task::batch([self.close_placed_dialog(id), parent])
+        } else {
+            parent
+        }
+    }
+
+    pub(super) fn environment_window_closed(&mut self, id: window::Id) -> Task<Desktop> {
+        let Some(dialog) = &mut self.environments.open else {
             return Task::none();
         };
-        self.environments.open = None;
-        self.close_placed_dialog(id)
+        if dialog.prompt_id == Some(id) {
+            dialog.editor.update(Message::CancelEdit, None);
+            dialog.prompt_id = None;
+        } else if dialog.id == id {
+            let child = dialog.prompt_id;
+            self.environments.open = None;
+            if let Some(child) = child {
+                return self.close_placed_dialog(child);
+            }
+        }
+        Task::none()
     }
 
     pub(super) fn update_environment(&mut self, id: window::Id, message: Message) -> Task<Desktop> {
         if matches!(message, Message::Cancel) {
             return self.close_environment(id).unwrap_or_else(Task::none);
         }
-        let Some(dialog) = self
-            .environments
-            .open
-            .as_mut()
-            .filter(|dialog| dialog.id == id && self.vault_id == Some(dialog.owner))
-        else {
+        let Some(dialog) = self.environments.open.as_mut().filter(|dialog| {
+            (dialog.id == id || dialog.prompt_id == Some(id)) && self.vault_id == Some(dialog.owner)
+        }) else {
             return Task::none();
         };
         let Some(vault) = self
@@ -207,6 +264,20 @@ impl Workspace {
         else {
             return Task::none();
         };
+        let prompt_action = matches!(
+            message,
+            Message::Name(_) | Message::ApplyName | Message::ConfirmDelete(_) | Message::CancelEdit
+        );
+        if let Some(child) = dialog.prompt_id {
+            if child != id {
+                return window::gain_focus(child);
+            }
+            if !prompt_action {
+                return Task::none();
+            }
+        } else if prompt_action {
+            return Task::none();
+        }
         if matches!(message, Message::Save) {
             if !dialog.editor.ready() {
                 return Task::none();
@@ -240,7 +311,32 @@ impl Workspace {
             .selected()
             .and_then(|entry| vault.environment_usage(entry.id));
         dialog.editor.update(message, usage);
-        Task::none()
+        match (dialog.prompt_id, dialog.editor.prompt_title()) {
+            (Some(child), None) => {
+                dialog.prompt_id = None;
+                let parent = dialog.id;
+                self.close_placed_dialog_and_focus(child, parent)
+            }
+            (None, Some(_)) => {
+                let parent = dialog.id;
+                let scope = dialog.editor.prompt_scope.clone();
+                let (child, opened) = self.open_owned_placed_dialog(
+                    parent,
+                    DialogKind::EnvironmentEdit,
+                    window::Settings {
+                        size: Size::new(350.0, 180.0),
+                        min_size: Some(Size::new(280.0, 160.0)),
+                        position: window::Position::Centered,
+                        exit_on_close_request: false,
+                        ..window::Settings::default()
+                    },
+                    None,
+                );
+                self.environments.open.as_mut().unwrap().prompt_id = Some(child);
+                opened.chain(super::chrome::focus_dialog_field(scope, dialog::NAME_INPUT))
+            }
+            _ => Task::none(),
+        }
     }
 
     pub(super) fn connection_color_mark(&self, session: SessionId) -> Option<Mark<'_>> {
@@ -392,12 +488,72 @@ mod tests {
         assert!(!layout.contains(&credential));
         assert!(!layout.contains(&id));
         let update = |workspace: &mut Workspace, message| {
+            let target = if matches!(
+                message,
+                Message::Name(_)
+                    | Message::ApplyName
+                    | Message::ConfirmDelete(_)
+                    | Message::CancelEdit
+            ) {
+                workspace
+                    .environments
+                    .open
+                    .as_ref()
+                    .and_then(|dialog| dialog.prompt_id)
+                    .unwrap_or(dialog)
+            } else {
+                dialog
+            };
             let _ =
-                workspace.update_vault(owner, vault_window::Message::Environment(dialog, message));
+                workspace.update_vault(owner, vault_window::Message::Environment(target, message));
         };
         update(&mut workspace, Message::Add);
+        let child = workspace
+            .environments
+            .open
+            .as_ref()
+            .unwrap()
+            .prompt_id
+            .unwrap();
+        assert_eq!(workspace.placed_dialog_owner(child), Some(dialog));
+        assert_eq!(workspace.environment_title(child), Some("Add environment"));
+        assert!(workspace.environment_view(child).is_some());
+        assert_eq!(workspace.environment_focus_for_vault(owner), Some(child));
+        let _ = workspace.update_environment(dialog, Message::Name("Stale parent edit".into()));
+        let _ = workspace.update_environment(dialog, Message::Save);
+        assert_eq!(
+            Catalog::read(&path).unwrap().entries().count(),
+            catalog.entries().count()
+        );
+        update(&mut workspace, Message::Name("Discarded fixture".into()));
+        let _ = workspace.close_environment(child);
+        assert!(workspace.environment_title(child).is_none());
+        assert_eq!(workspace.environment_focus_for_vault(owner), Some(dialog));
+        assert!(
+            workspace
+                .environments
+                .open
+                .as_ref()
+                .unwrap()
+                .editor
+                .draft
+                .entries()
+                .all(|entry| entry.label != "Discarded fixture")
+        );
+        update(&mut workspace, Message::Add);
+        let next_child = workspace
+            .environments
+            .open
+            .as_ref()
+            .unwrap()
+            .prompt_id
+            .unwrap();
+        assert_ne!(child, next_child);
+        let _ = workspace.update_environment(child, Message::Name("Stale prompt".into()));
         update(&mut workspace, Message::Name("Temporary".into()));
         update(&mut workspace, Message::ApplyName);
+        assert!(workspace.environment_title(next_child).is_none());
+        assert_eq!(workspace.environment_focus_for_vault(owner), Some(dialog));
         let added = workspace
             .environments
             .open

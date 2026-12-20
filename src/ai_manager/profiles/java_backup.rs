@@ -182,6 +182,8 @@ pub(in crate::ai_manager) struct Report {
     pub(in crate::ai_manager) omitted: usize,
     pub(in crate::ai_manager) keys_omitted: usize,
     pub(in crate::ai_manager) pricing_omitted: usize,
+    pub(in crate::ai_manager) quota_omitted: usize,
+    pub(in crate::ai_manager) usage_history_omitted: usize,
     pub(in crate::ai_manager) default_reasoning_omitted: usize,
     pub(in crate::ai_manager) web_hints: usize,
     pub(in crate::ai_manager) web_hints_omitted: usize,
@@ -293,7 +295,8 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
                 continue;
             }
         };
-        let Ok((mut profile, pricing_omitted, default_reasoning_omitted)) = read_profile(node)
+        let Ok((mut profile, pricing_omitted, quota_omitted, default_reasoning_omitted)) =
+            read_profile(node)
         else {
             report.omitted += 1;
             continue;
@@ -330,6 +333,22 @@ pub(in crate::ai_manager) fn decode(bytes: &[u8]) -> io::Result<(Catalog, Report
             _ => report.web_hints_omitted += 1,
         }
         report.pricing_omitted += usize::from(pricing_omitted);
+        report.quota_omitted += usize::from(quota_omitted);
+        // A Java aggregate does not identify native dispatch reservations.
+        // Retain the quota settings, but report historical usage separately.
+        report.usage_history_omitted += usize::from(
+            [
+                "usedPromptTokens",
+                "usedCompletionTokens",
+                "usedTotalTokens",
+            ]
+            .into_iter()
+            .any(|field| match scalar(node, field) {
+                Ok(None | Some("")) => false,
+                Ok(Some(value)) => value.parse::<i64>() != Ok(0),
+                Err(()) => true,
+            }),
+        );
         report.default_reasoning_omitted += usize::from(default_reasoning_omitted);
         profile.java_source = source_id
             .map(|id| JavaProfileSource::for_draft(id, &profile))
@@ -847,7 +866,6 @@ impl Profile {
     fn is_java_draft(&self) -> bool {
         let explicit_or_delegated = local_ai::valid_model(&self.model)
             || self.uses_server_default_model() && self.model.is_empty();
-        let default_budget = UsageBudget::default();
         let supported_route = if self.is_cli() {
             self.cli
                 .as_ref()
@@ -892,15 +910,11 @@ impl Profile {
             && !unsafe_text(&self.name)
             && !unsafe_text(&self.model)
             && supported_route
-            && self.usage_budget.token_limit.is_none()
-            && self.usage_budget.reset_days == default_budget.reset_days
-            && self.usage_budget.yellow_percent == default_budget.yellow_percent
-            && self.usage_budget.red_percent == default_budget.red_percent
             && self.validate().is_ok()
     }
 }
 
-fn read_profile(node: Node<'_, '_>) -> Result<(Profile, bool, bool), ()> {
+fn read_profile(node: Node<'_, '_>) -> Result<(Profile, bool, bool, bool), ()> {
     let name = scalar(node, "name")?
         .filter(|name| !unsafe_text(name))
         .ok_or(())?;
@@ -943,7 +957,8 @@ fn read_profile(node: Node<'_, '_>) -> Result<(Profile, bool, bool), ()> {
         None | Some("HTTP_API") => read_http_profile(node, &mut profile)?,
         _ => return Err(()),
     }
-    let (budget, pricing_omitted) = read_pricing(node);
+    let (mut budget, pricing_omitted) = read_pricing(node);
+    let quota_omitted = read_quota(node, &mut budget).is_err();
     profile.usage_budget = budget;
     let default_reasoning_omitted =
         profile.uses_server_default_model() && profile.reasoning != Reasoning::Default;
@@ -952,8 +967,48 @@ fn read_profile(node: Node<'_, '_>) -> Result<(Profile, bool, bool), ()> {
     }
     profile
         .is_java_draft()
-        .then_some((profile, pricing_omitted, default_reasoning_omitted))
+        .then_some((
+            profile,
+            pricing_omitted,
+            quota_omitted,
+            default_reasoning_omitted,
+        ))
         .ok_or(())
+}
+
+fn read_quota(node: Node<'_, '_>, budget: &mut UsageBudget) -> Result<(), ()> {
+    let mut configured = budget.clone();
+    let value = |field| scalar(node, field).map(|text| text.filter(|text| !text.is_empty()));
+    let number = |field, default| {
+        value(field)?.map_or(Ok(default), |text| text.parse::<u32>().map_err(|_| ()))
+    };
+    let multiplier = match value("tokenLimitUnit")? {
+        None | Some("THOUSANDS") => 1_000,
+        Some("MILLIONS") => 1_000_000,
+        _ => return Err(()),
+    };
+    let amount = value("tokenLimitAmount")?
+        .map(|text| text.parse::<i64>().map_err(|_| ()))
+        .transpose()?;
+    configured.token_limit = match amount {
+        Some(amount) if amount > 0 => Some(
+            u64::try_from(amount)
+                .map_err(|_| ())?
+                .checked_mul(multiplier)
+                .ok_or(())?,
+        ),
+        _ => None,
+    };
+    configured.reset_days = u16::try_from(number("tokenResetPeriodDays", 30)?).map_err(|_| ())?;
+    configured.yellow_percent =
+        u8::try_from(number("tokenWarningYellowPercent", 75)?).map_err(|_| ())?;
+    configured.red_percent = u8::try_from(number("tokenWarningRedPercent", 90)?).map_err(|_| ())?;
+    configured.reset_anchor =
+        UsageBudget::parse_reset_anchor(value("tokenResetAnchorDate")?.unwrap_or_default())
+            .ok_or(())?;
+    configured.validate().map_err(|_| ())?;
+    *budget = configured;
+    Ok(())
 }
 
 fn read_pricing(node: Node<'_, '_>) -> (UsageBudget, bool) {
@@ -1785,9 +1840,44 @@ mod tests {
         assert_eq!(profile.usage_budget.input_micros_per_million, None);
         assert_eq!(profile.usage_budget.output_micros_per_million, Some(0));
         assert_eq!(profile.usage_budget.currency, "EUR");
-        profile.usage_budget.token_limit = Some(100);
+        profile.usage_budget.token_limit = Some(0);
         profile.java_source = Some(JavaProfileSource::for_draft("java-prices", profile).unwrap());
         assert!(catalog.validate_java_profiles().is_err());
+    }
+
+    #[test]
+    fn java_quota_anchor_and_settings_import_as_reviewable_budget_without_usage_history() {
+        let xml = |fields: &str| {
+            format!(
+                "<globalSettings><aiProfiles><profile><id>java-quota</id><name>Quota</name>\
+             <apiUrl>https://api.openai.com/v1/chat/completions</apiUrl><model>fixture</model>\
+             {fields}</profile></aiProfiles></globalSettings>"
+            )
+        };
+        let fields = "<tokenLimitAmount>2</tokenLimitAmount><tokenLimitUnit>MILLIONS</tokenLimitUnit>\
+                      <tokenResetPeriodDays>7</tokenResetPeriodDays><tokenResetAnchorDate>2028-02-29</tokenResetAnchorDate>\
+                      <tokenWarningYellowPercent>70</tokenWarningYellowPercent><tokenWarningRedPercent>95</tokenWarningRedPercent>\
+                      <usedTotalTokens>90000</usedTotalTokens>";
+        let (catalog, report) = decode(xml(fields).as_bytes()).unwrap();
+        assert_eq!(report.quota_omitted, 0);
+        assert_eq!(report.usage_history_omitted, 1);
+        let profile = &catalog.profiles[0];
+        assert!(profile.restore_review);
+        assert_eq!(profile.usage_budget.token_limit, Some(2_000_000));
+        assert_eq!(profile.usage_budget.reset_days, 7);
+        assert_eq!(
+            profile.usage_budget.reset_anchor,
+            Some(jiff::civil::date(2028, 2, 29))
+        );
+        assert_eq!(profile.usage_budget.yellow_percent, 70);
+        assert_eq!(profile.usage_budget.red_percent, 95);
+        assert!(catalog.validate_java_profiles().is_ok());
+        assert!(!serde_json::to_string(&catalog).unwrap().contains("90000"));
+        let invalid = fields.replace("2028-02-29", "2027-02-29");
+        let (catalog, report) = decode(xml(&invalid).as_bytes()).unwrap();
+        assert_eq!(report.quota_omitted, 1);
+        assert!(catalog.profiles[0].usage_budget.is_default());
+        assert!(catalog.validate_java_profiles().is_ok());
     }
 
     #[test]

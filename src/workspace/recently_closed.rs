@@ -191,6 +191,7 @@ impl Workspace {
                             profile,
                             encoding: settings.and_then(|settings| settings.terminal.encoding),
                             store: Some(store.path().to_owned()),
+                            ad_hoc_logging: None,
                         };
                         (Origin::Telnet(connection, None), name)
                     } else {

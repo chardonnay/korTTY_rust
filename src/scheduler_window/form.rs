@@ -553,8 +553,7 @@ impl Draft {
             let request = LocalRequest { target, mode };
             let message = Message::BrowseLocalPath(request);
             crate::workspace::dialog_design::keyboard_table::action_with_id(
-                button(mode.label())
-                    .style(button::secondary)
+                crate::workspace::dialog_design::secondary_action(mode.label())
                     .on_press(message.clone())
                     .into(),
                 Some(message),
@@ -3454,6 +3453,9 @@ impl Draft {
             && self.imported_privileged.is_none();
         let all_days = checkbox(self.days.len() == DAYS.len())
             .label("All")
+            .size(16)
+            .text_size(13)
+            .style(crate::workspace::dialog_design::form_checkbox)
             .on_toggle(Message::AllWeekdays);
         let weekdays = DAYS
             .into_iter()
@@ -3461,6 +3463,9 @@ impl Draft {
                 row.push(
                     checkbox(self.days.contains(&day))
                         .label(label)
+                        .size(16)
+                        .text_size(13)
+                        .style(crate::workspace::dialog_design::form_checkbox)
                         .on_toggle(move |checked| Message::Weekday(day, checked)),
                 )
             });
@@ -3474,7 +3479,7 @@ impl Draft {
         let name_focus = iced::widget::Id::from("scheduler-job-name");
         column![
             accessibility::keyboard_press(
-                checkbox(enabled).label("Enabled").on_toggle_maybe(enable).into(),
+                checkbox(enabled).label("Enabled").size(16).text_size(13).style(crate::workspace::dialog_design::form_checkbox).on_toggle_maybe(enable).into(),
                 735,
                 accessibility::checked(Role::CheckBox, "Enabled", enabled),
                 iced::widget::Id::from("scheduler-job-enabled"),
@@ -3505,6 +3510,9 @@ impl Draft {
             )),
             checkbox(self.schedule_enabled)
                 .label("Run automatically")
+                .size(16)
+                .text_size(13)
+                .style(crate::workspace::dialog_design::form_checkbox)
                 .on_toggle(Message::ScheduleEnabled),
             self.date_entry(Endpoint::From, scope, view.calendar),
             self.date_entry(Endpoint::Until, scope, view.calendar),
@@ -3655,7 +3663,9 @@ impl Draft {
             .can_open_target_picker()
             .then_some(Message::TargetPicker(Event::Open));
         let select = accessibility::keyboard_press(
-            button("Select…").on_press_maybe(open.clone()).into(),
+            crate::workspace::dialog_design::secondary_action("Select…")
+                .on_press_maybe(open.clone())
+                .into(),
             OPENER_NODE,
             accessibility::named(Role::Button, OPENER_LABEL),
             opener_id(),
@@ -3668,7 +3678,7 @@ impl Draft {
             "Details…"
         };
         let toggle = accessibility::keyboard_press(
-            button(label)
+            crate::workspace::dialog_design::secondary_action(label)
                 .on_press(Message::ToggleConnectionDetails)
                 .into(),
             738,
@@ -3679,9 +3689,19 @@ impl Draft {
         );
         column![
             row![
-                text(summary)
-                    .width(Length::Fill)
-                    .wrapping(text::Wrapping::WordOrGlyph),
+                iced::widget::container(
+                    text(summary)
+                        .size(13)
+                        .width(Length::Fill)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                )
+                .width(Length::Fill)
+                .padding([6, 8])
+                .style(|theme| crate::workspace::dialog_design::page(theme).border(
+                    iced::border::rounded(4)
+                        .width(1)
+                        .color(crate::workspace::dialog_design::form_outline(theme))
+                )),
                 select,
                 toggle,
             ]
@@ -4823,8 +4843,7 @@ impl Draft {
                 scope,
                 "Action type",
                 pick_list(Source::ALL, Some(self.source), Message::CommandSource)
-                    .width(Length::Fill)
-                    .menu_height(240),
+                    .width(Length::Fill),
             ),
         )]
         .spacing(8);
@@ -5671,27 +5690,27 @@ impl Source {
         Self::Command,
         Self::Script,
         Self::Snippet,
-        Self::RemoteMkdir,
+        Self::AgentDiagnostics,
+        Self::SwarmDiagnostics,
+        Self::RemoteUpload,
+        Self::RemoteUploadFolder,
+        Self::PrivilegedTreeUpload,
+        Self::RemoteDownload,
+        Self::RemoteDownloadFolder,
+        Self::PrivilegedTreeDownload,
+        Self::SyncUpload,
+        Self::SyncDownload,
+        Self::RemoteDelete,
         Self::RemoteRename,
+        Self::RemoteMkdir,
         Self::RemoteChmod,
         Self::RemoteChown,
         Self::RemoteCopy,
         Self::RemoteArchive,
-        Self::RemoteDelete,
-        Self::RemoteUpload,
-        Self::RemoteDownload,
-        Self::RemoteUploadFolder,
-        Self::RemoteDownloadFolder,
-        Self::SyncUpload,
-        Self::SyncDownload,
-        Self::PrivilegedTreeUpload,
-        Self::PrivilegedTreeDownload,
-        Self::RsyncDownload,
-        Self::RsyncDownloadTree,
         Self::RsyncUpload,
         Self::RsyncUploadTree,
-        Self::AgentDiagnostics,
-        Self::SwarmDiagnostics,
+        Self::RsyncDownload,
+        Self::RsyncDownloadTree,
     ];
 
     fn is_remote(self) -> bool {
@@ -5998,7 +6017,7 @@ fn form_row<'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     row![
-        iced::widget::container(text(label).size(14))
+        iced::widget::container(text(label).size(13))
             .padding([5, 0])
             .width(170),
         control.into(),
@@ -6014,6 +6033,8 @@ fn input<'a>(
     value: &'a str,
 ) -> iced::widget::TextInput<'a, Message> {
     text_input(placeholder, value)
+        .size(13)
+        .style(crate::workspace::dialog_design::form_input)
         .width(Length::Fill)
         .on_input(move |value| Message::Edit(field, value))
 }
