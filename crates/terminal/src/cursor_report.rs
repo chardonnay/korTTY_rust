@@ -80,7 +80,7 @@ impl Model {
             *set = match (sizes & (1 << index) != 0, designation) {
                 (true, b"A") => CharacterSet::Latin1,
                 (false, b"%5") => CharacterSet::SupplementalGraphics,
-                (false, [selector]) => CharacterSet::from_94_designator(*selector, true)?,
+                (false, [selector]) => CharacterSet::from_94_designator(*selector)?,
                 _ => return None,
             };
             designations = rest;

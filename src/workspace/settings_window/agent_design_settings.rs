@@ -30,10 +30,9 @@ mod picker_overlay_tests;
 mod preview;
 
 const TABLE_TEXT_SIZE: f32 = 13.0;
-const TABLE_HEADER_FONT: Font = Font {
-    weight: iced::font::Weight::Bold,
-    ..Font::DEFAULT
-};
+fn table_header_font() -> Font {
+    crate::workspace::dialog_design::ui_font(iced::font::Weight::Bold)
+}
 
 #[derive(Clone, Debug)]
 pub(crate) enum Edit {
@@ -454,7 +453,8 @@ impl Editor {
                 )))
                 .keyboard_navigation(combination_picker_id(id))
                 .width(260)
-                .text_size(13),
+                .text_size(13)
+                .style(crate::workspace::dialog_design::form_select),
                 text(Preset::from_id(selected).map_or("Custom combination", Preset::description))
                     .size(13),
                 tooltip::Position::Top,
@@ -559,10 +559,13 @@ impl Editor {
                         module.role()
                     };
                     last_role = module.role();
-                    let choose = checkbox(active).size(17).on_toggle_maybe(
-                        (!active && (custom || catalog.can_duplicate()))
-                            .then_some(move |_| msg(Edit::Module(selected.into(), module))),
-                    );
+                    let choose = checkbox(active)
+                        .size(17)
+                        .style(crate::workspace::dialog_design::form_checkbox)
+                        .on_toggle_maybe(
+                            (!active && (custom || catalog.can_duplicate()))
+                                .then_some(move |_| msg(Edit::Module(selected.into(), module))),
+                        );
                     let preview = button(module_row(
                         role,
                         module.number(),
@@ -591,8 +594,12 @@ impl Editor {
             let table = column![
                 container(
                     row![
-                        container(text("Active").size(TABLE_TEXT_SIZE).font(TABLE_HEADER_FONT))
-                            .center_x(54),
+                        container(
+                            text("Active")
+                                .size(TABLE_TEXT_SIZE)
+                                .font(table_header_font())
+                        )
+                        .center_x(54),
                         rule::vertical(1),
                         module_row("Role", "No.", "Design".into(), "Description", true),
                     ]
@@ -627,8 +634,8 @@ impl Editor {
                 id,
             );
             const GAP: f32 = 12.0;
-            const TABLE_MIN_WIDTH: f32 = 470.0;
-            const PREVIEW_MIN_WIDTH: f32 = 280.0;
+            const TABLE_MIN_WIDTH: f32 = 420.0;
+            const PREVIEW_MIN_WIDTH: f32 = 300.0;
             if size.width < TABLE_MIN_WIDTH + PREVIEW_MIN_WIDTH + GAP {
                 column![table, preview].spacing(GAP).into()
             } else {
@@ -688,7 +695,7 @@ fn module_row<'a>(
     let cell = |label: String, width: Length| {
         let label = text(label)
             .size(TABLE_TEXT_SIZE)
-            .font_maybe(header.then_some(TABLE_HEADER_FONT))
+            .font_maybe(header.then(table_header_font))
             .wrapping(text::Wrapping::None);
         let align = if header {
             Alignment::Center
@@ -728,7 +735,7 @@ fn module_row<'a>(
         rule::vertical(1),
         cell(number.to_owned(), Length::Fixed(39.0)),
         rule::vertical(1),
-        cell(name, Length::Fixed(163.0)),
+        cell(name, Length::Fixed(150.0)),
         rule::vertical(1),
         description,
     ]

@@ -1,12 +1,21 @@
 use std::path::Path;
 
-use iced::widget::{button, column, container, row, rule, scrollable, space, text, text_input};
-use iced::{Alignment, Color, Element, Font, Length, Theme, window};
+use iced::widget::{
+    button, column, container, responsive, row, rule, scrollable, space, text, text_input,
+};
+use iced::{Alignment, Element, Font, Length, window};
 use kortty_ssh::{ImportConflict, ImportReport, TrustedHost};
 
 use crate::sftp_window::{Directory, EntryKind, EntryName, Location};
+use crate::workspace::dialog_design;
 
-use super::{Desktop, KnownHosts, Message, Mode, PAGE_SIZE, Workspace, wrap};
+use super::{Desktop, KnownHosts, Message, Mode, PAGE_SIZE, SortColumn, Workspace, wrap};
+
+const MIN_TABLE_WIDTH: f32 = 1000.0;
+const HOST_WIDTH: f32 = 180.0;
+const PORT_WIDTH: f32 = 60.0;
+const ALGORITHM_WIDTH: f32 = 152.0;
+const DATE_WIDTH: f32 = 133.0;
 
 impl Workspace {
     pub(in crate::workspace) fn known_hosts_view(
@@ -49,7 +58,8 @@ impl KnownHosts {
         content
             .push(row![
                 space::horizontal(),
-                button("Close").on_press_maybe((!self.writing()).then_some(Message::Close)),
+                dialog_design::secondary_action("Close")
+                    .on_press_maybe((!self.writing()).then_some(Message::Close)),
             ])
             .padding(12)
             .height(Length::Fill)
@@ -57,6 +67,10 @@ impl KnownHosts {
     }
 
     fn table(&self, locked: bool, can_import: bool) -> Element<'_, Message> {
+        responsive(move |size| self.table_body(locked, can_import, size.width)).into()
+    }
+
+    fn table_body(&self, locked: bool, can_import: bool, width: f32) -> Element<'_, Message> {
         let needle = self.query.trim().to_ascii_lowercase();
         let mut lines = column![].spacing(1);
         let rows = self
@@ -67,26 +81,30 @@ impl KnownHosts {
         let mut count = 0;
         for (index, item) in rows.skip(self.page * PAGE_SIZE).take(PAGE_SIZE) {
             let columns = table_row(
-                text(item.pin.endpoint.host()).wrapping(text::Wrapping::None),
-                text(item.pin.endpoint.port()),
-                text(&item.algorithm),
+                text(item.pin.endpoint.host())
+                    .size(13)
+                    .wrapping(text::Wrapping::None),
+                text(item.pin.endpoint.port()).size(13),
+                text(&item.algorithm).size(13),
                 text(&item.fingerprint)
                     .font(Font::MONOSPACE)
                     .size(13)
                     .wrapping(text::Wrapping::None),
-                text(&item.date),
+                text(&item.date).size(13),
             );
             let selected = self.selected == Some(index);
             lines = lines.push(
                 button(columns)
                     .width(Length::Fill)
                     .padding([6, 8])
-                    .style(move |theme, status| row_style(theme, status, selected))
+                    .style(move |theme, status| {
+                        dialog_design::table_button(theme, status, selected)
+                    })
                     .on_press_maybe(self.ready().then(|| Message::Select(item.pin.clone()))),
             );
             count += 1;
         }
-        if count == 0 && self.load_error.is_none() {
+        let body: Element<'_, Message> = if count == 0 && self.load_error.is_none() {
             let label = if self.busy() {
                 "Loading trusted SSH host keys…"
             } else if self.entries.is_empty() {
@@ -94,43 +112,92 @@ impl KnownHosts {
             } else {
                 "No trusted host keys match this search."
             };
-            lines = lines.push(container(text(label).size(14)).padding(12));
-        }
-        let header = container(table_row(
-            text("Host"),
-            text("Port"),
-            text("Algorithm"),
-            text("SHA-256 fingerprint"),
-            text("Trusted since"),
-        ))
+            container(text(label).size(13))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into()
+        } else {
+            scrollable(lines)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        };
+        let header = container(
+            row![
+                self.header_cell(SortColumn::Host, "Host", HOST_WIDTH),
+                self.header_cell(SortColumn::Port, "Port", PORT_WIDTH),
+                self.header_cell(SortColumn::Algorithm, "Algorithm", ALGORITHM_WIDTH),
+                self.header_cell(SortColumn::Fingerprint, "SHA-256 Fingerprint", Length::Fill),
+                self.header_cell(SortColumn::TrustedSince, "Trusted Since", DATE_WIDTH),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        )
         .padding([7, 8])
         .width(Length::Fill)
-        .style(|_| container::Style::default().background(Color::from_rgb8(48, 48, 48)));
-        let grid = column![
-            header,
-            scrollable(lines).width(Length::Fill).height(Length::Fill)
-        ]
-        .height(Length::Fill);
+        .style(dialog_design::header);
+        let grid = column![header, body].height(Length::Fill);
+        let grid: Element<'_, Message> = if width < MIN_TABLE_WIDTH {
+            scrollable(container(grid).width(MIN_TABLE_WIDTH).height(Length::Fill))
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(8).scroller_width(8),
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else {
+            grid.into()
+        };
         let controls = row![
-            button("Import from known_hosts…")
-                .on_press_maybe((self.ready() && can_import).then_some(Message::Import)),
-            button("Remove…").on_press_maybe(
+            dialog_design::secondary_action("Remove…").on_press_maybe(
                 (self.ready() && !locked && self.selected.is_some()).then_some(Message::Remove)
             ),
-            button("Reload").on_press_maybe((!self.busy()).then_some(Message::Reload)),
+            dialog_design::secondary_action("Import from known_hosts…")
+                .on_press_maybe((self.ready() && can_import).then_some(Message::Import)),
+            dialog_design::secondary_action("Reload")
+                .on_press_maybe((!self.busy()).then_some(Message::Reload)),
             space::horizontal(),
             self.pagination(),
         ]
         .spacing(8)
-        .align_y(Alignment::Center);
+        .align_y(Alignment::Center)
+        .wrap();
         column![
             text_input("Search host, port, algorithm or fingerprint", &self.query)
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
                 .on_input(Message::Search),
             grid,
             controls,
         ]
         .spacing(8)
         .height(Length::Fill)
+        .into()
+    }
+
+    fn header_cell(
+        &self,
+        column: SortColumn,
+        label: &'static str,
+        width: impl Into<Length>,
+    ) -> Element<'_, Message> {
+        button(
+            row![
+                text(label)
+                    .size(13)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold)),
+                self.sort
+                    .indicator(column, None)
+                    .map(|indicator| text(indicator).size(13)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .width(width)
+        .style(button::text)
+        .on_press_maybe(self.ready().then_some(Message::Sort(column)))
         .into()
     }
 
@@ -141,8 +208,10 @@ impl KnownHosts {
             text(pin.key.algorithm()),
             text(pin.key.fingerprint()).font(Font::MONOSPACE),
             row![
-                button("Cancel").on_press_maybe((!self.busy()).then_some(Message::Back)),
-                button("Remove trusted key")
+                dialog_design::secondary_action("Cancel")
+                    .on_press_maybe((!self.busy()).then_some(Message::Back)),
+                button(text("Remove trusted key").size(13))
+                    .padding([6, 10])
                     .style(button::danger)
                     .on_press_maybe((self.ready() && !locked).then_some(Message::ConfirmRemoval)),
             ]
@@ -160,19 +229,23 @@ impl KnownHosts {
         let open_directory = parent.map(|path| Message::Browse(path.to_path_buf()));
         let fields = row![
             text_input("Absolute path to an OpenSSH known_hosts file", path)
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
                 .on_input(Message::SourcePath)
                 .on_submit_maybe((absolute && self.ready()).then_some(Message::Preview)),
-            button("Browse…").on_press_maybe(open_directory.filter(|_| !self.busy())),
+            dialog_design::secondary_action("Browse…")
+                .on_press_maybe(open_directory.filter(|_| !self.busy())),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let mut body = column![text("Import from known_hosts").size(20), fields].spacing(8);
+        let mut body = column![text("Import from known_hosts").size(15), fields].spacing(8);
         if let Some(directory) = browse
             && let Location::Local(base) = &directory.path
         {
             let mut choices = column![
                 text(directory.path.display()).size(13),
-                button("Parent folder").on_press_maybe(
+                dialog_design::secondary_action("Parent folder").on_press_maybe(
                     base.parent()
                         .filter(|_| !self.busy())
                         .map(|path| Message::Browse(path.to_path_buf()))
@@ -202,9 +275,9 @@ impl KnownHosts {
                     entry.display.clone()
                 };
                 choices = choices.push(
-                    button(text(label))
+                    button(text(label).size(13))
                         .width(Length::Fill)
-                        .style(button::text)
+                        .style(|theme, state| dialog_design::table_button(theme, state, false))
                         .on_press_maybe(action.filter(|_| !self.busy())),
                 );
             }
@@ -214,8 +287,10 @@ impl KnownHosts {
         }
         body.push(
             row![
-                button("Cancel").on_press_maybe((!self.busy()).then_some(Message::Back)),
-                button("Review file")
+                dialog_design::secondary_action("Cancel")
+                    .on_press_maybe((!self.busy()).then_some(Message::Back)),
+                button(text("Review file").size(13))
+                    .padding([6, 10])
                     .on_press_maybe((absolute && self.ready()).then_some(Message::Preview)),
             ]
             .spacing(8),
@@ -310,16 +385,18 @@ impl KnownHosts {
         )
         .spacing(8);
         let mut controls = row![
-            button(if preview.is_some() { "Cancel" } else { "Back" })
+            dialog_design::secondary_action(if preview.is_some() { "Cancel" } else { "Back" })
                 .on_press_maybe((!self.busy()).then_some(Message::Back))
         ]
         .spacing(8);
         if let Some(can_import) = preview {
             controls = controls.push(
-                button("Import verified keys").on_press_maybe(
-                    (can_import && self.ready() && !report.added.is_empty())
-                        .then_some(Message::ApplyImport),
-                ),
+                button(text("Import verified keys").size(13))
+                    .padding([6, 10])
+                    .on_press_maybe(
+                        (can_import && self.ready() && !report.added.is_empty())
+                            .then_some(Message::ApplyImport),
+                    ),
             );
         }
         controls = controls.push(space::horizontal()).push(self.pagination());
@@ -339,10 +416,10 @@ impl KnownHosts {
             return space::horizontal().width(0).into();
         }
         row![
-            button("‹")
+            dialog_design::secondary_action("‹")
                 .on_press_maybe((!self.busy() && self.page > 0).then_some(Message::Page(false))),
             text(format!("{} / {pages}", self.page + 1)).size(13),
-            button("›").on_press_maybe(
+            dialog_design::secondary_action("›").on_press_maybe(
                 (!self.busy() && self.page + 1 < pages).then_some(Message::Page(true))
             ),
         ]
@@ -386,24 +463,13 @@ fn table_row<'a>(
     date: text::Text<'a>,
 ) -> Element<'a, Message> {
     row![
-        host.width(180),
-        port.width(60),
-        algorithm.width(152),
+        host.width(HOST_WIDTH),
+        port.width(PORT_WIDTH),
+        algorithm.width(ALGORITHM_WIDTH),
         fingerprint.width(Length::Fill),
-        date.width(133),
+        date.width(DATE_WIDTH),
     ]
     .spacing(6)
     .align_y(Alignment::Center)
     .into()
-}
-
-fn row_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
-    let color = if selected {
-        Color::from_rgb8(46, 63, 86)
-    } else if status == button::Status::Hovered {
-        Color::from_rgb8(53, 55, 58)
-    } else {
-        Color::from_rgb8(38, 38, 38)
-    };
-    button::text(theme, status).with_background(color)
 }

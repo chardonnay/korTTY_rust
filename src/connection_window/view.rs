@@ -11,7 +11,7 @@ use crate::ai_manager::ProfileRef;
 use crate::clipboard_policy::PasteWarningMode;
 use crate::connection_store::teamwork;
 use crate::connection_store::{
-    Auth, Connection, JavaGroupColor, LocalProfile, SerialProfile, Store,
+    Auth, Connection, JavaGroupColor, LocalProfile, SerialProfile, Store, UsageHistory,
 };
 use crate::session_security::{
     IsolationChoice, IsolationLevel, IsolationSource, resolve_isolation,
@@ -20,6 +20,7 @@ use crate::ssh_dialog::KeyChoice;
 use crate::terminal_agent::design::Choice as AgentDesignChoice;
 use crate::terminal_effects::Effect;
 use crate::terminal_theme::Themes;
+use crate::workspace::dialog_design;
 
 use super::color::ColorDraft;
 use super::folder_moves::{DragZone, Profile as MovableProfile};
@@ -501,14 +502,23 @@ impl ConnectionWindow {
             };
             let save_action = (!self.draft_conflict && valid).then_some(Message::Save);
             default_save = save_action.clone();
-            let save = button("Save").on_press_maybe(save_action.clone());
+            let save = button(text("Save").size(13))
+                .width(64)
+                .padding([7, 10])
+                .on_press_maybe(save_action.clone());
             let cancel_label = if self.draft.as_ref().is_some_and(|draft| draft.changed) {
                 "Discard draft"
             } else {
                 "Cancel"
             };
-            let cancel = button(cancel_label)
-                .style(button::secondary)
+            let cancel = button(text(cancel_label).size(13))
+                .width(if cancel_label == "Cancel" {
+                    Length::Fixed(72.0)
+                } else {
+                    Length::Shrink
+                })
+                .padding([7, 10])
+                .style(dialog_design::secondary_button)
                 .on_press(Message::CancelEdit);
             let (save, cancel) = if focus_scope.is_some() {
                 use crate::workspace::dialog_design::accessibility;
@@ -640,6 +650,16 @@ impl ConnectionWindow {
                 .width(Length::Fill)
                 .wrapping(text::Wrapping::WordOrGlyph),
             self.navigation.action(
+                "Close",
+                button(container(text("Close").size(13)).center_x(Length::Fill))
+                    .width(76)
+                    .padding([7, 5])
+                    .style(dialog_design::secondary_button)
+                    .on_press(Message::Close)
+                    .into(),
+                self.can_browse().then_some(Message::Close)
+            ),
+            self.navigation.action(
                 "Connect",
                 button(container(text("Connect").size(13)).center_x(Length::Fill))
                     .width(82)
@@ -647,16 +667,6 @@ impl ConnectionWindow {
                     .on_press_maybe(selected.then_some(Message::Connect(false)))
                     .into(),
                 (selected && self.can_browse()).then_some(Message::Connect(false))
-            ),
-            self.navigation.action(
-                "Close",
-                button(container(text("Close").size(13)).center_x(Length::Fill))
-                    .width(76)
-                    .padding([7, 5])
-                    .style(button::secondary)
-                    .on_press(Message::Close)
-                    .into(),
-                self.can_browse().then_some(Message::Close)
             ),
         ]
         .spacing(10)
@@ -962,7 +972,6 @@ impl ConnectionWindow {
     }
 
     fn sidebar<'a>(&'a self, zone: &DragZone<'a>) -> Element<'a, Message> {
-        let profiles = self.store.connections();
         let shared_count = self.shared_entries().count();
         let mut items = column![
             sidebar_heading("Library"),
@@ -970,10 +979,7 @@ impl ConnectionWindow {
                 Scope::All,
                 Icon::ViewList,
                 "All connections",
-                profiles.len()
-                    + self.store.serial_profiles().len()
-                    + self.store.local_profiles().len()
-                    + shared_count,
+                self.store.profile_ids().count() + shared_count,
                 0
             ),
             self.scope_item(
@@ -998,22 +1004,10 @@ impl ConnectionWindow {
                     Scope::Open,
                     Icon::Tab,
                     "Open now",
-                    profiles
-                        .iter()
-                        .filter(|entry| self.open_count(entry.id) > 0)
+                    self.store
+                        .profile_ids()
+                        .filter(|id| self.open_count(*id) > 0)
                         .count()
-                        + self
-                            .store
-                            .serial_profiles()
-                            .iter()
-                            .filter(|entry| self.open_count(entry.id) > 0)
-                            .count()
-                        + self
-                            .store
-                            .local_profiles()
-                            .iter()
-                            .filter(|entry| self.open_count(entry.id) > 0)
-                            .count()
                         + self
                             .shared_entries()
                             .filter(|entry| self.shared_open_count(entry.identity()) > 0)
@@ -1022,14 +1016,7 @@ impl ConnectionWindow {
                 ),
             );
         }
-        let counts = group_counts(
-            &self.store,
-            profiles
-                .iter()
-                .map(|entry| entry.id)
-                .chain(self.store.serial_profiles().iter().map(|entry| entry.id))
-                .chain(self.store.local_profiles().iter().map(|entry| entry.id)),
-        );
+        let counts = group_counts(&self.store, self.store.profile_ids());
         let mut folders: Vec<_> = self.store.groups().collect();
         folders.sort_by_cached_key(|path| path.to_lowercase());
         if !folders.is_empty() {
@@ -1159,7 +1146,13 @@ impl ConnectionWindow {
                 .unwrap_or(tag.as_str()),
         };
         let summary = row![
-            container(text(scope).size(19).wrapping(text::Wrapping::None)).clip(true),
+            container(
+                text(scope)
+                    .size(15)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .wrapping(text::Wrapping::None)
+            )
+            .clip(true),
             text(format!(
                 "{count} {}",
                 if count == 1 {
@@ -1180,22 +1173,44 @@ impl ConnectionWindow {
             row![
                 self.navigation.action(
                     "List",
-                    button("List")
-                        .style(selectable(!self.network_map.visible))
-                        .on_press_maybe(self.can_browse().then_some(Message::MapView(false)))
-                        .into(),
+                    button(
+                        row![
+                            Icon::ViewList.widget(14, self.can_browse()),
+                            text("List").size(13)
+                        ]
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                    )
+                    .style(move |theme, status| dialog_design::segment(
+                        theme,
+                        status,
+                        !self.network_map.visible
+                    ))
+                    .on_press_maybe(self.can_browse().then_some(Message::MapView(false)))
+                    .into(),
                     self.can_browse().then_some(Message::MapView(false))
                 ),
                 self.navigation.action(
                     "Map",
-                    button("Map")
-                        .style(selectable(self.network_map.visible))
-                        .on_press_maybe(self.can_browse().then_some(Message::MapView(true)))
-                        .into(),
+                    button(
+                        row![
+                            Icon::ViewMap.widget(14, self.can_browse()),
+                            text("Map").size(13)
+                        ]
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                    )
+                    .style(move |theme, status| dialog_design::segment(
+                        theme,
+                        status,
+                        self.network_map.visible
+                    ))
+                    .on_press_maybe(self.can_browse().then_some(Message::MapView(true)))
+                    .into(),
                     self.can_browse().then_some(Message::MapView(true))
                 ),
             ]
-            .spacing(3),
+            .spacing(1),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -1472,19 +1487,7 @@ impl ConnectionWindow {
                     endpoint.username, endpoint.host, endpoint.port
                 )),
                 text(format!("Source  {}", entry.source())).size(13),
-                fact("Open tabs", open.to_string()),
                 blocked.map(|(host, port)| text(server_policy_note(host, port)).size(13)),
-                entry.last_used_at.map(|millis| {
-                    let when = jiff::Timestamp::from_millisecond(millis as i64).map_or_else(
-                        |_| format!("{millis} ms since Unix epoch"),
-                        |time| {
-                            time.to_zoned(jiff::tz::TimeZone::system())
-                                .strftime("%Y-%m-%d %H:%M")
-                                .to_string()
-                        },
-                    );
-                    fact("Source last used", when)
-                }),
                 row![
                     button("Connect")
                         .on_press_maybe(blocked.is_none().then_some(Message::Connect(false))),
@@ -1497,6 +1500,13 @@ impl ConnectionWindow {
                 ]
                 .spacing(5)
                 .align_y(Alignment::Center),
+                usage_section(
+                    "SOURCE USAGE · 14 DAYS",
+                    Some(&entry.usage_history),
+                    entry.use_count,
+                    entry.last_used_at.unwrap_or_default(),
+                    open,
+                ),
             ]
             .spacing(10)
             .into()
@@ -1507,6 +1517,12 @@ impl ConnectionWindow {
                 text("Telnet (plaintext)").size(13),
                 fact("Host", profile.host.clone()),
                 fact("Port", profile.port.to_string()),
+                self.store
+                    .group_of(profile.id)
+                    .map(|group| fact("Folder", group.to_owned())),
+                self.profile_tag(profile.id)
+                    .filter(|tag| !tag.is_empty())
+                    .map(|tag| fact("Tag", tag.to_owned())),
                 blocked.then(|| text(server_policy_note(&profile.host, profile.port)).size(13)),
                 row![
                     button("Connect").on_press_maybe(
@@ -1516,6 +1532,7 @@ impl ConnectionWindow {
                     favorite_tool(self.store.is_favorite(profile.id), true),
                 ]
                 .spacing(7),
+                self.usage_section(profile.id),
             ]
             .spacing(9)
             .into()
@@ -1549,9 +1566,16 @@ impl ConnectionWindow {
                     profile.profile().unwrap_or_default().to_string()
                 ),
                 fact("Isolation", format!("{isolation} · {source}")),
+                self.store
+                    .group_of(profile.id)
+                    .map(|group| fact("Folder", group.to_owned())),
+                self.profile_tag(profile.id)
+                    .filter(|tag| !tag.is_empty())
+                    .map(|tag| fact("Tag", tag.to_owned())),
                 self.native_launch_actions(),
                 favorite_tool(self.store.is_favorite(profile.id), self.can_browse()),
                 self.java_favorite_review(profile.id),
+                self.usage_section(profile.id),
             ]
             .spacing(10)
             .into()
@@ -1586,6 +1610,7 @@ impl ConnectionWindow {
                 ]
                 .spacing(6),
                 self.java_favorite_review(profile.id),
+                self.usage_section(profile.id),
             ]
             .spacing(10)
             .into()
@@ -1614,6 +1639,16 @@ impl ConnectionWindow {
         ]
         .spacing(6)
         .into()
+    }
+
+    fn usage_section(&self, id: u64) -> Element<'static, Message> {
+        usage_section(
+            "USAGE · 14 DAYS",
+            self.store.usage_history(id),
+            self.store.use_count(id).unwrap_or_default(),
+            self.store.last_used_at(id),
+            self.open_count(id),
+        )
     }
 
     fn shared_group_row<'a>(
@@ -1806,6 +1841,7 @@ impl ConnectionWindow {
         indent: usize,
     ) -> Element<'_, Message> {
         let key = RowKey::Telnet(profile.id);
+        let open = self.open_count(profile.id);
         let line = row![
             space::horizontal().width((10 + indent * 20) as u32),
             tile(Icon::Tab, 20, 29),
@@ -1816,9 +1852,13 @@ impl ConnectionWindow {
                 text("Telnet (plaintext)").size(13).style(text::secondary),
             ]
             .spacing(1),
+            self.profile_tag(profile.id)
+                .filter(|tag| !tag.is_empty())
+                .map(|tag| chip(Icon::Tag, tag)),
             self.store
                 .is_favorite(profile.id)
                 .then(|| Icon::Star.widget(16, true)),
+            (open > 0).then(|| text(format!("{open} open")).size(12)),
         ]
         .spacing(9)
         .align_y(Alignment::Center);
@@ -1846,6 +1886,9 @@ impl ConnectionWindow {
                 text("Local shell").size(13).style(text::secondary),
             ]
             .spacing(1),
+            self.profile_tag(profile.id)
+                .filter(|tag| !tag.is_empty())
+                .map(|tag| chip(Icon::Tag, tag)),
             self.store
                 .is_favorite(profile.id)
                 .then(|| Icon::Star.widget(16, true)),
@@ -1941,6 +1984,8 @@ impl ConnectionWindow {
         let mut chips = row![].spacing(6);
         if let Some(group) = self.store.group_of(entry.id) {
             chips = chips.push(chip(Icon::Folder, basename(group)));
+        } else {
+            chips = chips.push(chip(Icon::Folder, "No folder"));
         }
         if !entry.tag.is_empty() {
             chips = chips.push(chip(Icon::Tag, &entry.tag));
@@ -1985,8 +2030,14 @@ impl ConnectionWindow {
         route = route.push(text(&entry.name).size(13));
         let mut body = column![
             row![
-                server_tile(badge, 31, 55, 24),
-                column![text(&entry.name).size(23), chips.wrap()].spacing(5),
+                server_tile(badge, 27, 48, 24),
+                column![
+                    text(&entry.name)
+                        .size(18)
+                        .font(dialog_design::ui_font(iced::font::Weight::Bold)),
+                    chips.wrap()
+                ]
+                .spacing(4),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -2017,7 +2068,7 @@ impl ConnectionWindow {
             .spacing(5)
             .wrap(),
             button("Connect in New Window")
-                .style(button::secondary)
+                .style(dialog_design::secondary_button)
                 .on_press_maybe(connect.then_some(Message::ConnectInNewWindow)),
             blocked.map(|(host, port)| text(server_policy_note(host, port)).size(13)),
             heading("CONNECTION"),
@@ -2031,33 +2082,13 @@ impl ConnectionWindow {
             ]
             .spacing(4),
             self.java_favorite_review(id),
-            self.store.java_badge_hint(id).map(|hint| {
-                column![
-                    text("Review imported Java OS symbol").size(14),
-                    text(hint.name.as_deref().unwrap_or(&hint.reference)).size(13),
-                    hint.name.as_ref().map(|_| text(&hint.reference).size(12)),
-                    hint.file
-                        .as_ref()
-                        .map(|file| text(format!("Original image: {file}")).size(13)),
-                    text("Choose a local symbol, or add an image through Manage symbols.").size(13),
-                ]
-                .spacing(4)
-            }),
-            os_badge::picker(
-                badge,
-                &self.custom_badges,
-                self.badge_picker == Some(id),
-                browsing.then_some(Message::ToggleOsBadgePicker(id)),
-                browsing.then_some(Message::ManageOsBadges),
-                move |badge| Message::SetOsBadge(id, badge),
-            ),
             heading("ROUTE"),
             route.wrap(),
             heading("SECURITY"),
             fact("Isolation", format!("{isolation} · {source}")),
             fact("Host key", "Verify before authentication"),
         ]
-        .spacing(10);
+        .spacing(6);
         if !entry.tunnels.is_empty() {
             body = body.push(heading("SSH TUNNELS"));
             for tunnel in &entry.tunnels {
@@ -2071,20 +2102,7 @@ impl ConnectionWindow {
                 ));
             }
         }
-        let open = self.open_count(entry.id);
-        let recent = self
-            .store
-            .recent()
-            .any(|connection| connection.id == entry.id);
-        if self.open_counts.is_some() || recent {
-            body = body.push(heading("USAGE"));
-            if self.open_counts.is_some() {
-                body = body.push(fact("Open tabs", open.to_string()));
-            }
-            if recent {
-                body = body.push(text("Recently used").size(13));
-            }
-        }
+        body = body.push(self.usage_section(entry.id));
         let name = self
             .quick
             .as_ref()
@@ -2095,9 +2113,13 @@ impl ConnectionWindow {
             .map_or(entry.tag.as_str(), |quick| &quick.tag);
         let mut name_field = text_input("Connection name", name)
             .id(self.navigation.field_id("quick-name"))
+            .size(13)
+            .style(dialog_design::form_input)
             .on_input(Message::QuickName);
         let mut tag_field = text_input("Optional tag", tag)
             .id(self.navigation.field_id("quick-tag"))
+            .size(13)
+            .style(dialog_design::form_input)
             .on_input(Message::QuickTag);
         if !self.draft_conflict {
             name_field =
@@ -2116,7 +2138,27 @@ impl ConnectionWindow {
                 true,
             ));
         }
-        body.into()
+        body.push(self.store.java_badge_hint(id).map(|hint| {
+            column![
+                text("Review imported Java OS symbol").size(14),
+                text(hint.name.as_deref().unwrap_or(&hint.reference)).size(13),
+                hint.name.as_ref().map(|_| text(&hint.reference).size(12)),
+                hint.file
+                    .as_ref()
+                    .map(|file| text(format!("Original image: {file}")).size(13)),
+                text("Choose a local symbol, or add an image through Manage symbols.").size(13),
+            ]
+            .spacing(4)
+        }))
+        .push(os_badge::picker(
+            badge,
+            &self.custom_badges,
+            self.badge_picker == Some(id),
+            browsing.then_some(Message::ToggleOsBadgePicker(id)),
+            browsing.then_some(Message::ManageOsBadges),
+            move |badge| Message::SetOsBadge(id, badge),
+        ))
+        .into()
     }
 
     fn java_favorite_review(&self, id: u64) -> Option<Element<'_, Message>> {
@@ -2322,6 +2364,116 @@ fn basename(path: &str) -> &str {
 
 fn depth(path: &str) -> usize {
     path.split('/').count()
+}
+
+fn usage_section(
+    title: &'static str,
+    history: Option<&UsageHistory>,
+    count: u64,
+    last_used: u64,
+    open: usize,
+) -> Element<'static, Message> {
+    let now = jiff::Zoned::now();
+    let empty = UsageHistory::default();
+    let days = history.unwrap_or(&empty).days_ending(now.date());
+    let maximum = days
+        .iter()
+        .map(|(_, count)| *count)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let mut bars = row![].spacing(4).align_y(Alignment::End).height(42);
+    for (day, uses) in days {
+        let height = if uses == 0 {
+            3.0
+        } else {
+            6.0 + 36.0 * (uses as f64 / maximum as f64) as f32
+        };
+        let color = if uses == 0 {
+            Color::from_rgba8(128, 128, 128, 0.28)
+        } else {
+            Color::from_rgba8(54, 138, 245, 0.8)
+        };
+        bars = bars.push(tooltip(
+            container(space::horizontal())
+                .width(Length::Fill)
+                .height(Length::Fixed(height))
+                .style(move |_| {
+                    container::Style::default()
+                        .background(color)
+                        .border(iced::border::rounded(2))
+                }),
+            text(format!(
+                "{}: {}",
+                day.strftime("%b %d, %Y"),
+                connection_count_label(uses)
+            ))
+            .size(13),
+            tooltip::Position::Top,
+        ));
+    }
+    let last = i64::try_from(last_used)
+        .ok()
+        .filter(|value| *value > 0)
+        .and_then(|value| jiff::Timestamp::from_millisecond(value).ok())
+        .map(|timestamp| timestamp.to_zoned(now.time_zone().clone()));
+    let mut summary = if count == 0 && last_used == 0 && history.is_none_or(UsageHistory::is_empty)
+    {
+        "Never connected yet".to_owned()
+    } else if let Some(last) = &last {
+        format!(
+            "{} · last {}",
+            connection_count_label(count),
+            relative_use_time(last, &now)
+        )
+    } else {
+        format!("{} · last use unknown", connection_count_label(count))
+    };
+    if open > 0 {
+        summary.push_str(&format!(" · {open} open"));
+    }
+    let label = text(summary).size(13).wrapping(text::Wrapping::WordOrGlyph);
+    let label: Element<'static, Message> = if let Some(last) = last {
+        tooltip(
+            label,
+            text(last.strftime("%b %d, %Y %H:%M").to_string()).size(13),
+            tooltip::Position::Top,
+        )
+        .into()
+    } else {
+        label.into()
+    };
+    column![heading(title), bars, label].spacing(8).into()
+}
+
+fn connection_count_label(count: u64) -> String {
+    let noun = if count == 1 {
+        "connection"
+    } else {
+        "connections"
+    };
+    format!("{count} {noun}")
+}
+
+fn relative_use_time(last: &jiff::Zoned, now: &jiff::Zoned) -> String {
+    let minutes = (now
+        .timestamp()
+        .as_millisecond()
+        .saturating_sub(last.timestamp().as_millisecond())
+        / 60_000)
+        .max(0);
+    let days = now
+        .date()
+        .since(last.date())
+        .map_or(7, |span| span.get_days());
+    match (minutes, days) {
+        (0, _) => "just now".into(),
+        (1..=59, _) => format!("{minutes} min ago"),
+        (_, 0) => format!("{} h ago", (minutes / 60).max(1)),
+        (_, 1) => "yesterday".into(),
+        (_, 2..=6) => format!("{days} days ago"),
+        _ => last.date().strftime("%b %d, %Y").to_string(),
+    }
 }
 
 fn tool_group<'a, const N: usize>(

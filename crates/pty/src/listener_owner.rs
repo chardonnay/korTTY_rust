@@ -115,7 +115,10 @@ mod tests {
         assert_exclusive_owner(|| owns_loopback_connection(pid, local, remote));
         assert!(!owns_loopback_connection(other.0.id(), local, remote).unwrap());
         assert!(other.0.try_wait().unwrap().is_none());
+        let stopped = other.0.id();
         assert!(other.0.wait().unwrap().success());
+        assert!(!owns_loopback_listener(stopped, local).unwrap());
+        assert!(!owns_loopback_connection(stopped, local, remote).unwrap());
 
         let unused = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         assert!(!owns_loopback_connection(pid, local, ipv4(unused.local_addr().unwrap())).unwrap());

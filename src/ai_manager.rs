@@ -3925,9 +3925,13 @@ impl Dialog {
                 return self.load_profile_usage();
             }
             Message::Profiles(profiles::Message::UsageLoaded(result)) => {
-                let current = self.profile_usage_key().is_some_and(|(reference, days)| {
-                    reference == result.reference && days == result.reset_days
-                });
+                let current = self
+                    .profile_usage_key()
+                    .is_some_and(|(reference, days, anchor)| {
+                        reference == result.reference
+                            && days == result.reset_days
+                            && anchor == result.reset_anchor
+                    });
                 if self.profiles.finish_usage_load(result, current) {
                     return self.load_profile_usage();
                 }
@@ -4821,6 +4825,9 @@ impl Dialog {
         self.local.close_knowledge_settings();
         self.local.close_default_menu();
         self.page = target.page();
+        if self.editable() && target == search::Target::Page(Page::Skills) {
+            self.skills.select_initial(&self.skill_store);
+        }
         self.search.clear();
         self.search_selection = 0;
         self.revealed.setting = match target {
@@ -5245,16 +5252,20 @@ impl Dialog {
         )
     }
 
-    fn profile_usage_key(&self) -> Option<(ProfileRef, u16)> {
+    fn profile_usage_key(&self) -> Option<(ProfileRef, u16, Option<jiff::civil::Date>)> {
         if self.page != Page::Profiles || !self.search.trim().is_empty() {
             return None;
         }
         let profile = self.profiles.usage_profile()?;
-        Some((profile.reference(), profile.usage_budget.reset_days))
+        Some((
+            profile.reference(),
+            profile.usage_budget.reset_days,
+            profile.usage_budget.reset_anchor,
+        ))
     }
 
     fn load_profile_usage(&mut self) -> Task<Message> {
-        let Some((reference, reset_days)) = self.profile_usage_key() else {
+        let Some((reference, reset_days, reset_anchor)) = self.profile_usage_key() else {
             return Task::none();
         };
         if !self.editable() || !self.profiles.begin_usage_load() {
@@ -5268,6 +5279,7 @@ impl Dialog {
             .and_then(|saved| {
                 let mut budget = saved.usage_budget.clone();
                 budget.reset_days = reset_days;
+                budget.reset_anchor = reset_anchor;
                 self.saved
                     .profiles
                     .usage_account(saved, &self.profile_dir, budget)
@@ -5282,6 +5294,7 @@ impl Dialog {
                 Arc::new(profiles::UsageLoaded {
                     reference,
                     reset_days,
+                    reset_anchor,
                     result,
                 })
             },
@@ -6064,7 +6077,7 @@ impl Dialog {
                         .then_some(Message::Setup(setup::Message::Open(role)));
                     let setup = self.revealed.button(
                         search::Setting::LocalPreference(search::LocalPreference::EmbeddingSetup),
-                        button("Set up an embedding model…"),
+                        dialog_design::secondary_action("Set up an embedding model…"),
                         message,
                     );
                     column![content, setup]
@@ -6129,14 +6142,18 @@ impl Dialog {
                 let selected = self.local_section == section;
                 self.root_action(
                     button(text(section.title()).size(13))
-                        .padding([7, 14])
+                        .padding([9, 14])
                         .style(move |theme, status| dialog_design::tab(theme, status, selected))
                         .on_press(Message::LocalSection(section)),
                     Some(Message::LocalSection(section)),
                 )
             }));
             column![
-                tabs,
+                container(tabs)
+                    .width(Length::Fill)
+                    .padding(iced::padding::horizontal(5))
+                    .style(|theme: &iced::Theme| container::Style::default()
+                        .background(theme.palette().background)),
                 iced::widget::rule::horizontal(1),
                 container(
                     scrollable(container(content).padding([12, 10]))
@@ -6268,7 +6285,8 @@ impl Dialog {
                     text(summary).size(13),
                     self.revealed.keyboard_action(
                         setting,
-                        button(setting.title()).on_press_maybe(action.clone()),
+                        dialog_design::secondary_action(setting.title())
+                            .on_press_maybe(action.clone()),
                         action,
                         true,
                     ),
@@ -6280,8 +6298,12 @@ impl Dialog {
         };
         let mut features = checkbox(self.general.features_enabled)
             .label(Features.title())
-            .text_size(13);
-        let mut timeout = text_input("0–1440", &self.timeout).width(80);
+            .text_size(13)
+            .size(18)
+            .style(dialog_design::form_checkbox);
+        let mut timeout = text_input("0–1440", &self.timeout)
+            .size(13)
+            .style(dialog_design::form_input);
         if self.editable() {
             features = features.on_toggle(Message::Features);
             timeout = timeout.on_input(Message::Timeout);
@@ -6292,10 +6314,14 @@ impl Dialog {
                 Some(self.general.code_text_language),
                 Message::CodeTextLanguage,
             )
+            .width(Length::Fill)
+            .text_size(13)
             .keyboard_navigation(self.revealed.control_id(search::Setting::CodeTextLanguage))
             .dismiss_on_escape()
         } else {
-            text(self.general.code_text_language.to_string()).into()
+            text(self.general.code_text_language.to_string())
+                .size(13)
+                .into()
         };
         let language_setting = search::Setting::CodeTextLanguage;
         let terminal_actions_setting = search::Setting::ChatTerminalActions;
@@ -6310,7 +6336,9 @@ impl Dialog {
             .keyboard_navigation(self.revealed.control_id(terminal_actions_setting))
             .dismiss_on_escape()
         } else {
-            text(self.general.chat_terminal_actions.to_string()).into()
+            text(self.general.chat_terminal_actions.to_string())
+                .size(13)
+                .into()
         };
         let triage_setting = search::Setting::AgentTriage;
         let run_presentation_setting = search::Setting::AgentRunPresentation;
@@ -6321,10 +6349,11 @@ impl Dialog {
                 Some(run_presentation),
                 Message::AgentRunPresentation,
             )
+            .text_size(13)
             .keyboard_navigation(self.revealed.control_id(run_presentation_setting))
             .dismiss_on_escape()
         } else {
-            text(run_presentation.to_string()).into()
+            text(run_presentation.to_string()).size(13).into()
         };
         let triage = self.managed_triage.unwrap_or(self.general.agent_triage);
         let triage_control: Element<'_, Message> =
@@ -6334,22 +6363,40 @@ impl Dialog {
                     Some(triage),
                     Message::AgentTriage,
                 )
+                .text_size(13)
                 .keyboard_navigation(self.revealed.control_id(triage_setting))
                 .dismiss_on_escape()
             } else if self.managed_triage.is_some() {
-                text(format!("{triage} (managed by policy)")).into()
+                text(format!("{triage} (managed by policy)"))
+                    .size(13)
+                    .into()
             } else {
-                text(triage.to_string()).into()
+                text(triage.to_string()).size(13).into()
             };
         let shortcut_setting = search::Setting::AgentShortcut;
         let shortcut_name = search::Setting::AgentShortcutName;
         let shortcut_case = search::Setting::AgentShortcutCase;
         let setup_setting = search::Setting::ShowAgentSetup;
         let shortcut = &self.general.agent_shortcut;
-        let mut enabled = checkbox(shortcut.enabled).label(shortcut_setting.title());
-        let mut name = text_input(shortcut::DEFAULT_ALIAS, &shortcut.name).width(200);
-        let mut case = checkbox(shortcut.case_insensitive).label(shortcut_case.title());
-        let mut show_setup = checkbox(self.general.show_agent_setup).label(setup_setting.title());
+        let mut enabled = checkbox(shortcut.enabled)
+            .label(shortcut_setting.title())
+            .text_size(13)
+            .size(18)
+            .style(dialog_design::form_checkbox);
+        let mut name = text_input(shortcut::DEFAULT_ALIAS, &shortcut.name)
+            .size(13)
+            .style(dialog_design::form_input)
+            .width(200);
+        let mut case = checkbox(shortcut.case_insensitive)
+            .label(shortcut_case.title())
+            .text_size(13)
+            .size(18)
+            .style(dialog_design::form_checkbox);
+        let mut show_setup = checkbox(self.general.show_agent_setup)
+            .label(setup_setting.title())
+            .text_size(13)
+            .size(18)
+            .style(dialog_design::form_checkbox);
         if self.editable() {
             enabled = enabled.on_toggle(Message::AgentShortcutEnabled);
             name = name.on_input(Message::AgentShortcutName);
@@ -6390,16 +6437,19 @@ impl Dialog {
             let selected = self.general_section == section;
             self.root_action(
                 button(text(section.title()).size(13))
-                    .padding([7, 14])
+                    .padding([9, 14])
                     .style(move |theme, status| dialog_design::tab(theme, status, selected))
                     .on_press(Message::GeneralSection(section)),
                 Some(Message::GeneralSection(section)),
             )
         }));
+        fn aligned<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+            row![space::horizontal().width(198), content.into()].into()
+        }
         let page: Element<'_, Message> = match self.general_section {
             GeneralSection::Features => column![
                 row![
-                    space::horizontal().width(212),
+                    space::horizontal().width(198),
                     column![
                         self.revealed.wrap(Features, features),
                         text("AI features use configured profiles. Local diagram generation remains available.").size(12),
@@ -6411,19 +6461,20 @@ impl Dialog {
                     ].spacing(8),
                 ],
                 iced::widget::rule::horizontal(1),
-            self.revealed.wrap(search::Setting::ConfirmBeforeSend,
+            aligned(self.revealed.wrap(search::Setting::ConfirmBeforeSend,
                 column![
                     self.revealed.keyboard_action(
                         search::Setting::ConfirmBeforeSend,
                         checkbox(self.general.confirm_before_send)
                             .label(search::Setting::ConfirmBeforeSend.title())
+                            .text_size(13).size(18).style(dialog_design::form_checkbox)
                             .on_toggle_maybe(self.editable().then_some(Message::ConfirmBeforeSend)),
                         self.editable().then_some(Message::ConfirmBeforeSend(!self.general.confirm_before_send)),
                         false,
                     ),
                     text("When off, Summarize, Summarize Recent Output and Solve Problem can send their initial terminal selection directly. Ask and follow-up questions still open the editor. Files, included memory, web tools and configured CLI requests still require review.").size(12),
                 ].spacing(6),
-            ),
+            )),
             suggested.confirm_before_send.map(|enabled| imported_control(
                 ImportedGeneral::ConfirmBeforeSend,
                 format!("Imported from Java: confirmation before sending {}", if enabled { "on" } else { "off" }),
@@ -6431,7 +6482,7 @@ impl Dialog {
             )),
             self.revealed.wrap(
                 terminal_actions_setting,
-                row![text("AI chat code blocks in the terminal:").size(13).width(212), terminal_actions]
+                row![text("AI chat code blocks in the terminal:").size(13).width(198), terminal_actions]
                     .align_y(Alignment::Center)
                     .wrap(),
             ),
@@ -6441,88 +6492,98 @@ impl Dialog {
                 Message::ChatTerminalActions(actions),
             )),
             iced::widget::rule::horizontal(1),
-            self.revealed.wrap(search::Setting::AgentDebugMessages,
+            aligned(self.revealed.wrap(search::Setting::AgentDebugMessages,
                 self.revealed.keyboard_action(
                     search::Setting::AgentDebugMessages,
                     checkbox(self.general.agent_debug_messages)
                         .label(search::Setting::AgentDebugMessages.title())
+                        .text_size(13).size(18).style(dialog_design::form_checkbox)
                         .on_toggle_maybe(self.editable().then_some(Message::AgentDebugMessages)),
                     self.editable().then_some(Message::AgentDebugMessages(!self.general.agent_debug_messages)),
                     false,
                 ),
-            ),
-            self.revealed.wrap(search::Setting::AgentRuntimeMessages,
+            )),
+            aligned(self.revealed.wrap(search::Setting::AgentRuntimeMessages,
                 self.revealed.keyboard_action(
                     search::Setting::AgentRuntimeMessages,
                     checkbox(self.general.agent_runtime_messages)
                         .label(search::Setting::AgentRuntimeMessages.title())
+                        .text_size(13).size(18).style(dialog_design::form_checkbox)
                         .on_toggle_maybe(self.editable().then_some(Message::AgentRuntimeMessages)),
                     self.editable().then_some(Message::AgentRuntimeMessages(!self.general.agent_runtime_messages)),
                     false,
                 ),
-            ),
+            )),
             ].spacing(10).into(),
             GeneralSection::Agent => column![
-            self.revealed.wrap(
-                run_presentation_setting,
-                row![text(run_presentation_setting.title()), run_presentation_control]
-                    .spacing(12).align_y(Alignment::Center).wrap(),
-            ),
-            self.revealed.wrap(
-                triage_setting,
-                row![text(triage_setting.title()), triage_control]
-                    .spacing(12).align_y(Alignment::Center).wrap(),
-            ),
-            self.revealed.wrap(search::Setting::AgentConfirmation,
-                self.revealed.keyboard_action(
-                    search::Setting::AgentConfirmation,
-                    checkbox(self.general.agent_confirm_mutating).label("Require approval for mutating Agent command sets")
-                        .on_toggle_maybe(self.editable().then_some(Message::AgentConfirmMutating)),
-                    self.editable().then_some(Message::AgentConfirmMutating(!self.general.agent_confirm_mutating)),
-                    false,
-                )),
-            text("When unchecked, a command review can explicitly approve future ordinary commands for that run and target. Managed confirmation policy overrides this choice. Elevation and password requests keep their separate approvals.").size(13),
-            self.saved.java_agent_confirm_mutating.map(|enabled| self.revealed.wrap(
-                search::Setting::ImportedGeneral(ImportedGeneral::AgentConfirmation),
-                row![
-                    text(format!("Imported from Java: command confirmation {}", if enabled { "on" } else { "off" })).size(13),
-                    self.revealed.keyboard_action(
-                        search::Setting::ImportedGeneral(ImportedGeneral::AgentConfirmation),
-                        button("Use imported confirmation preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentConfirmation)),
-                        self.editable().then_some(Message::AdoptJavaAgentConfirmation),
-                        true,
-                    ),
-                ].spacing(8).wrap(),
-            )),
-            self.revealed.wrap(search::Setting::AgentExecution,
+            aligned(self.revealed.wrap(search::Setting::AgentExecution,
                 self.revealed.keyboard_action(
                     search::Setting::AgentExecution,
-                    checkbox(self.general.agent_execution_enabled).label("Allow Agent command execution")
+                    checkbox(self.general.agent_execution_enabled).label("Allow Agent command execution").size(18).text_size(13).style(dialog_design::form_checkbox)
                         .on_toggle_maybe(self.editable().then_some(Message::AgentExecutionEnabled)),
                     self.editable().then_some(Message::AgentExecutionEnabled(!self.general.agent_execution_enabled)),
                     false,
-                )),
-            text("Disabling execution blocks Agent Run, executing AI Swarm and scheduled Agent diagnostics. Ask, planning and ordinary snippets remain available, subject to policy. Existing Agent operations stop when their permissions are rechecked.").size(13),
+                ))),
+            aligned(text("Disabling execution blocks Agent Run, executing AI Swarm and scheduled Agent diagnostics. Ask, planning and ordinary snippets remain available, subject to policy. Existing Agent operations stop when their permissions are rechecked.").size(12)),
             self.saved.java_agent_execution_enabled.map(|enabled| self.revealed.wrap(
                 search::Setting::ImportedGeneral(ImportedGeneral::AgentExecution),
                 row![
                     text(format!("Imported from Java: Agent execution {}", if enabled { "on" } else { "off" })).size(13),
                     self.revealed.keyboard_action(
                         search::Setting::ImportedGeneral(ImportedGeneral::AgentExecution),
-                        button("Use imported execution preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentExecution)),
+                        dialog_design::secondary_action("Use imported execution preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentExecution)),
                         self.editable().then_some(Message::AdoptJavaAgentExecution),
                         true,
                     ),
                 ].spacing(8).wrap(),
             )),
+            aligned(self.revealed.wrap(search::Setting::AgentConfirmation,
+                self.revealed.keyboard_action(
+                    search::Setting::AgentConfirmation,
+                    checkbox(self.general.agent_confirm_mutating).label("Require approval for mutating Agent command sets").size(18).text_size(13).style(dialog_design::form_checkbox)
+                        .on_toggle_maybe(self.editable().then_some(Message::AgentConfirmMutating)),
+                    self.editable().then_some(Message::AgentConfirmMutating(!self.general.agent_confirm_mutating)),
+                    false,
+                ))),
+            aligned(text("When unchecked, a command review can explicitly approve future ordinary commands for that run and target. Managed confirmation policy overrides this choice. Elevation and password requests keep their separate approvals.").size(12)),
+            self.saved.java_agent_confirm_mutating.map(|enabled| self.revealed.wrap(
+                search::Setting::ImportedGeneral(ImportedGeneral::AgentConfirmation),
+                row![
+                    text(format!("Imported from Java: command confirmation {}", if enabled { "on" } else { "off" })).size(13),
+                    self.revealed.keyboard_action(
+                        search::Setting::ImportedGeneral(ImportedGeneral::AgentConfirmation),
+                        dialog_design::secondary_action("Use imported confirmation preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentConfirmation)),
+                        self.editable().then_some(Message::AdoptJavaAgentConfirmation),
+                        true,
+                    ),
+                ].spacing(8).wrap(),
+            )),
+            aligned(self.revealed.wrap(
+                setup_setting,
+                column![
+                    show_setup,
+                    text("When unchecked, a submitted Run or Ask alias with a task can skip setup when the required details are available. Run still opens the environment probe review.").size(12),
+                ].spacing(6),
+            )),
+            self.revealed.wrap(
+                triage_setting,
+                row![text(triage_setting.title()).size(13).width(190), triage_control]
+                    .spacing(8).align_y(Alignment::Center),
+            ),
+            self.revealed.wrap(
+                run_presentation_setting,
+                row![text(run_presentation_setting.title()).size(13).width(190), run_presentation_control]
+                    .spacing(8).align_y(Alignment::Center),
+            ),
+            iced::widget::rule::horizontal(1),
             column![
-                self.revealed.wrap(shortcut_setting, enabled),
+                aligned(self.revealed.wrap(shortcut_setting, enabled)),
                 self.revealed.wrap(
                     shortcut_name,
-                    row![text(shortcut_name.title()), self.revealed.input(shortcut_name, self.editable(), name)]
-                        .spacing(8).align_y(Alignment::Center).wrap(),
+                    row![text(shortcut_name.title()).size(13).width(190), self.revealed.input(shortcut_name, self.editable(), name)]
+                        .spacing(8).align_y(Alignment::Center),
                 ),
-                self.revealed.wrap(shortcut_case, case),
+                aligned(self.revealed.wrap(shortcut_case, case)),
                 self.saved.java_agent_shortcut.as_ref().map(|imported| self.revealed.wrap(
                     search::Setting::ImportedGeneral(ImportedGeneral::AgentShortcut),
                     column![
@@ -6531,30 +6592,24 @@ impl Dialog {
                             imported.case_insensitive.map_or("not specified", |value| if value { "on" } else { "off" }))).size(13),
                         self.revealed.keyboard_action(
                         search::Setting::ImportedGeneral(ImportedGeneral::AgentShortcut),
-                        button("Use imported command preferences").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentShortcut)),
+                        dialog_design::secondary_action("Use imported command preferences").on_press_maybe(self.editable().then_some(Message::AdoptJavaAgentShortcut)),
                         self.editable().then_some(Message::AdoptJavaAgentShortcut),
                         true,
                     ),
                         text("Adoption preserves whether terminal agent shortcuts are enabled. Save to apply the name to local and SSH shell prompts.").size(13),
                     ].spacing(4),
                 )),
-                text("Type the base command, or add -ask or -plan, at a shell prompt with OSC 133 integration. Tab offers variants or recent prompts. Enter submits the alias.").size(13),
-                text("For local terminals, enable automatic shell integration in Quick Connect or the saved shell profile. For SSH, install the matching snippet on the remote host and reconnect. Right-click the terminal → Set Up Shell Integration… shows shortcut readiness.").size(13),
+                aligned(text("Type the base command, or add -ask or -plan, at a shell prompt with OSC 133 integration. Tab offers variants or recent prompts. Enter submits the alias.").size(12)),
+                aligned(text("For local terminals, enable automatic shell integration in Quick Connect or the saved shell profile. For SSH, install the matching snippet on the remote host and reconnect. Right-click the terminal → Set Up Shell Integration… shows shortcut readiness.").size(12)),
             ].spacing(6),
-            self.revealed.wrap(
-                setup_setting,
-                column![
-                    show_setup,
-                    text("When unchecked, a submitted Run or Ask alias with a task can skip setup when the required details are available. Run still opens the environment probe review.").size(13),
-                ].spacing(6),
-            ),
             self.agent_history_limit_view(),
             ].spacing(10).into(),
             GeneralSection::Defaults => column![
+            aligned(text("The default profile is selected in Profiles. Text, Coding, Terminal agent and Journal role assignments are under Local AI.").size(12)),
             self.revealed.wrap(
                 search::Setting::SecurityProfile,
                 row![
-                    text("Security-check profile:").size(13).width(212),
+                    text("Security-check profile:").size(13).width(190),
                     container(local::profile_role_picker(
                         &self.local_state, self.profiles.catalog(), local::Role::Security,
                         self.editable(), &self.revealed, search::Setting::SecurityProfile,
@@ -6563,7 +6618,7 @@ impl Dialog {
                         search::Setting::ClearSecurityProfile,
                         self.revealed.keyboard_action(
                             search::Setting::ClearSecurityProfile,
-                            button("Clear").on_press_maybe(
+                            dialog_design::secondary_action("Clear").on_press_maybe(
                                 (self.editable() && self.local_state.profile(local::Role::Security).is_some())
                                     .then_some(Message::Local(local::Message::Role(local::Role::Security, None))),
                             ),
@@ -6574,38 +6629,42 @@ impl Dialog {
                     ),
                 ].spacing(8).align_y(Alignment::Center),
             ),
-            text("Dedicated AI profile for snippet security checks. Use default to follow the regular profile selection.").size(12),
+            aligned(text("Dedicated AI profile for snippet security checks. Use default to follow the regular profile selection.").size(12)),
             iced::widget::rule::horizontal(1),
             self.revealed.wrap(
                 GlobalTimeout,
-                row![text(GlobalTimeout.title()), self.revealed.input(GlobalTimeout, self.editable(), timeout)]
-                    .spacing(12).align_y(Alignment::Center),
+                row![text(GlobalTimeout.title()).size(13).width(190), dialog_design::number_input(
+                    self.revealed.input(GlobalTimeout, self.editable(), timeout),
+                    &self.timeout,
+                    0..=i64::from(MAX_TIMEOUT_MINUTES), 1,
+                    self.editable().then_some(Message::Timeout), 90.0,
+                )]
+                    .spacing(8).align_y(Alignment::Center),
             ),
-            text("Use 0 to turn off the profile request timeout. Workflow, connection and CLI limits still apply.").size(13),
+            aligned(text("Use 0 to turn off the profile request timeout. Workflow, connection and CLI limits still apply.").size(12)),
             self.revealed.wrap(
                 language_setting,
-                row![text(language_setting.title()), code_text_language]
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .wrap(),
+                row![text(language_setting.title()).size(13).width(190), code_text_language]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
             ),
             self.snippet_defaults_view(),
-            self.revealed.wrap(search::Setting::JournalSemanticSearch,
+            aligned(self.revealed.wrap(search::Setting::JournalSemanticSearch,
                 self.revealed.keyboard_action(
                     search::Setting::JournalSemanticSearch,
-                    checkbox(self.general.journal_semantic_search).label("Use local semantic ranking when preparing cross-journal questions")
+                    checkbox(self.general.journal_semantic_search).label("Use local semantic ranking when preparing cross-journal questions").size(18).text_size(13).style(dialog_design::form_checkbox)
                         .on_toggle_maybe(self.editable().then_some(Message::JournalSemanticSearch)),
                     self.editable().then_some(Message::JournalSemanticSearch(!self.general.journal_semantic_search)),
                     false,
-                )),
-            text("Preparing a cross-journal question sends its masked text and new or changed search cards to the configured local embedding model. Lexical ranking is used if no model is available. Answer requests still require review.").size(13),
+                ))),
+            aligned(text("Preparing a cross-journal question sends its masked text and new or changed search cards to the configured local embedding model. Lexical ranking is used if no model is available. Answer requests still require review.").size(12)),
             self.saved.java_journal_semantic_search.map(|enabled| self.revealed.wrap(
                 search::Setting::ImportedGeneral(ImportedGeneral::JournalSearch),
                 row![
                     text(format!("Imported from Java: semantic search {}", if enabled { "on" } else { "off" })).size(13),
                     self.revealed.keyboard_action(
                         search::Setting::ImportedGeneral(ImportedGeneral::JournalSearch),
-                        button("Use imported search preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaJournalSemanticSearch)),
+                        dialog_design::secondary_action("Use imported search preference").on_press_maybe(self.editable().then_some(Message::AdoptJavaJournalSemanticSearch)),
                         self.editable().then_some(Message::AdoptJavaJournalSemanticSearch),
                         true,
                     ),
@@ -6617,7 +6676,9 @@ impl Dialog {
         column![
             container(tab_row)
                 .width(Length::Fill)
-                .style(dialog_design::sidebar),
+                .padding(iced::padding::horizontal(5))
+                .style(|theme: &iced::Theme| container::Style::default()
+                    .background(theme.palette().background)),
             scrollable(container(page).padding([12, 14]).width(Length::Fill))
                 .id(self.revealed.viewport.clone())
                 .height(Length::Fill),
@@ -7991,6 +8052,32 @@ mod tests {
         );
         let reopened = dialog.update(Message::Page(Page::Profiles));
         let _ = dialog.update(completed(reopened, (2, 7)));
+
+        let invalid = dialog.update(Message::Profiles(ProfileMessage::EditUsage(
+            UsageField::Anchor,
+            "2027-02-29".into(),
+        )));
+        assert!(iced_runtime::task::into_stream(invalid).is_none());
+        assert!(dialog.profile_usage_key().is_none());
+        assert!(
+            iced_runtime::task::into_stream(
+                dialog.update(Message::Profiles(ProfileMessage::LoadUsage,))
+            )
+            .is_none()
+        );
+        let valid = dialog.update(Message::Profiles(ProfileMessage::EditUsage(
+            UsageField::Anchor,
+            "2028-02-29".into(),
+        )));
+        assert_eq!(
+            dialog.profile_usage_key(),
+            Some((
+                ProfileRef::Numeric(2),
+                7,
+                Some(jiff::civil::date(2028, 2, 29))
+            ))
+        );
+        let _ = dialog.update(completed(valid, (2, 7)));
     }
 
     #[test]

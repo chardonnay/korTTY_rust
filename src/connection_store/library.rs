@@ -8,6 +8,7 @@ use crate::session_security::IsolationLevel;
 use super::{
     Connection, TabColor, invalid,
     teamwork::{Favorites, HiddenEntries},
+    usage::{UsageHistory, local_date},
     valid_text,
 };
 
@@ -83,6 +84,8 @@ pub(super) struct Library {
     pub used_at: BTreeMap<u64, u64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub use_counts: BTreeMap<u64, u64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub usage_history: BTreeMap<u64, UsageHistory>,
 }
 
 impl Library {
@@ -158,6 +161,7 @@ impl Library {
             && self.recent.is_empty()
             && self.used_at.is_empty()
             && self.use_counts.is_empty()
+            && self.usage_history.is_empty()
     }
 
     pub fn validate(&self, connections: &BTreeSet<u64>) -> io::Result<()> {
@@ -226,11 +230,14 @@ impl Library {
             || self
                 .used_at
                 .iter()
-                .any(|(id, time)| *time == 0 || !self.recent.contains(id))
+                .any(|(id, time)| *time == 0 || !connections.contains(id))
             || self
                 .use_counts
                 .iter()
                 .any(|(id, count)| *count == 0 || !connections.contains(id))
+            || self.usage_history.iter().any(|(id, history)| {
+                !connections.contains(id) || history.is_empty() || !history.is_valid()
+            })
         {
             return Err(invalid("invalid saved connection library"));
         }
@@ -309,6 +316,7 @@ impl Library {
         self.recent.retain(|id| !ids.contains(id));
         self.used_at.retain(|id, _| !ids.contains(id));
         self.use_counts.retain(|id, _| !ids.contains(id));
+        self.usage_history.retain(|id, _| !ids.contains(id));
     }
 
     pub(super) fn set_os_badge(&mut self, id: u64, badge: Option<&str>) {
@@ -322,15 +330,21 @@ impl Library {
     pub(super) fn record_use(&mut self, id: u64, time: u64) {
         let count = self.use_counts.entry(id).or_default();
         *count = count.saturating_add(1);
+        if let Some(day) = local_date(time) {
+            self.usage_history.entry(id).or_default().record(day);
+        }
         self.set_last_used(id, time);
     }
 
-    pub(super) fn restore_use(&mut self, id: u64, count: u64, time: u64) {
+    pub(super) fn restore_use(&mut self, id: u64, count: u64, time: u64, history: &UsageHistory) {
         if count > 0 {
             self.use_counts.insert(id, count);
         }
         if time > 0 {
             self.set_last_used(id, time);
+        }
+        if !history.is_empty() {
+            self.usage_history.insert(id, history.clone());
         }
     }
 
@@ -347,7 +361,6 @@ impl Library {
         self.recent.insert(position, id);
         self.recent.truncate(RECENT_LIMIT);
         self.used_at.insert(id, time);
-        self.used_at.retain(|id, _| self.recent.contains(id));
     }
 }
 
@@ -437,15 +450,17 @@ impl Search {
             || self.matches(&profile.tag)
     }
 
-    pub(crate) fn telnet(&self, profile: &super::TelnetProfile) -> bool {
+    pub(crate) fn telnet(&self, profile: &super::TelnetProfile, tag: &str) -> bool {
         self.matches(&profile.display_name())
             || self.matches(&profile.host)
             || self.matches("Telnet")
+            || self.matches(tag)
     }
 
-    pub(crate) fn local(&self, profile: &super::LocalProfile) -> bool {
+    pub(crate) fn local(&self, profile: &super::LocalProfile, tag: &str) -> bool {
         self.matches(&profile.name)
             || self.matches("Local Shell")
+            || self.matches(tag)
             || profile
                 .command
                 .as_ref()

@@ -328,12 +328,9 @@ fn scope_title(window: &ConnectionWindow) -> String {
         Scope::Group(path) => path.replace('/', " / "),
         Scope::Tag(tag) => {
             let display = window
-                .store
-                .connections()
-                .iter()
-                .chain(window.shared_entries().map(|entry| &entry.connection))
-                .find(|entry| entry.tag.to_lowercase() == *tag)
-                .map_or(tag.as_str(), |entry| &entry.tag);
+                .library_tags()
+                .find(|value| value.to_lowercase() == *tag)
+                .unwrap_or(tag.as_str());
             format!("Tag: {display}")
         }
     }

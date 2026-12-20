@@ -14,7 +14,8 @@ use crate::{EVENTS, NativeEvent};
 
 mod recent;
 pub use recent::{
-    JobMenuRow, OpenRecentMenuRow, sync_jobs_menu, sync_open_recent_menu, sync_recently_closed_menu,
+    HighlightMenuRow, JobMenuRow, OpenRecentMenuRow, sync_highlighting_menu, sync_jobs_menu,
+    sync_open_recent_menu, sync_recently_closed_menu,
 };
 
 thread_local! {
@@ -48,6 +49,9 @@ pub enum ApplicationMenuEntry<'a> {
         visibility_key: u16,
     },
     RecentlyClosed {
+        title: &'a str,
+    },
+    Highlighting {
         title: &'a str,
     },
     OpenRecent {
@@ -227,6 +231,9 @@ fn dropdown(
             }),
             RecentlyClosed { title } => Some(recent::dropdown(main, title, recent::Kind::Closed)),
             OpenRecent { title } => Some(recent::dropdown(main, title, recent::Kind::Open)),
+            ApplicationMenuEntry::Highlighting { title } => {
+                Some(recent::dropdown(main, title, recent::Kind::Highlighting))
+            }
             ApplicationMenuEntry::JobsStatus => None,
             Separator => {
                 separator = !items.is_empty();

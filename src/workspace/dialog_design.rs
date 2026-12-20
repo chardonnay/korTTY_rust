@@ -20,6 +20,7 @@ pub(crate) mod accessibility;
 pub(crate) mod focus;
 pub(crate) mod keyboard_table;
 pub(crate) mod scroll;
+pub(crate) mod table_sort;
 
 pub(crate) const TAB_LABEL_SIZE: f32 = 13.0;
 
@@ -120,7 +121,7 @@ pub(super) fn normal_theme() -> Theme {
     NORMAL.clone()
 }
 
-pub(in crate::workspace) fn is_normal(theme: &Theme) -> bool {
+pub(crate) fn is_normal(theme: &Theme) -> bool {
     theme.name() == NAME
 }
 
@@ -175,6 +176,17 @@ pub(crate) fn table_row(theme: &Theme, selected: bool, alternate: bool) -> conta
     } else {
         sidebar(theme)
     }
+}
+
+pub(crate) fn table_button(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+    if selected && !is_normal(theme) {
+        return button::primary(theme, status);
+    }
+    let mut style = button::text(theme, status);
+    if selected {
+        style.background = table_row(theme, true, false).background;
+    }
+    style
 }
 
 pub(crate) fn form_input(theme: &Theme, status: text_input::Status) -> text_input::Style {

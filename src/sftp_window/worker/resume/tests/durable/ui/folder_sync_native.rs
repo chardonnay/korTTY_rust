@@ -327,13 +327,15 @@ fn openssh_reviewed_folder_download_uses_file_modes_and_ordinary_directories() {
     for (relative, payload, mode) in sources {
         let source = remote.join(relative);
         private_file(&source, payload).unwrap();
-        fs::set_permissions(&source, fs::Permissions::from_mode(mode)).unwrap();
         fs::File::options()
             .write(true)
             .open(&source)
             .unwrap()
             .set_modified(modified + Duration::from_millis(573))
             .unwrap();
+        // BSD file creation can inherit a group the test user cannot use for set-group-ID.
+        std::os::unix::fs::chown(&source, None, Some(rustix::process::getegid().as_raw())).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(mode)).unwrap();
         assert_eq!(
             fs::metadata(source).unwrap().permissions().mode() & 0o7777,
             mode

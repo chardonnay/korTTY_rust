@@ -17,7 +17,7 @@ use kortty_ssh::sftp::RemoteText;
 
 use crate::clipboard_policy::RemoteEditorPolicy;
 use crate::session::SessionId;
-use crate::workspace::SshTarget;
+use crate::workspace::{SshTarget, dialog_design};
 
 mod account_names;
 mod archive;
@@ -93,7 +93,7 @@ pub(crate) use worker::sync::{
 const PAGE_SIZE: usize = 160;
 const SERVER_COPY_PAGE_SIZE: usize = 16;
 const HISTORY_LIMIT: usize = 32;
-const BROWSER_CHROME_HEIGHT: f32 = 380.0;
+const BROWSER_CHROME_HEIGHT: f32 = 264.0;
 const BROWSER_MIN_LIST_HEIGHT: f32 = 144.0;
 pub(crate) const MAX_SELECTION: usize = 256;
 
@@ -2921,7 +2921,9 @@ impl SftpWindow {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         desktop_drag: bool,
     ) -> Element<'_, Message> {
-        let mut top = row![text(self.target.label()).size(18)].spacing(8);
+        let mut top = row![text(self.target.label()).size(13)]
+            .spacing(5)
+            .align_y(Alignment::Center);
         let disconnected = self.worker.as_ref().is_none_or(worker::Worker::is_closed);
         if disconnected {
             let label = if self.attached_to.is_some() {
@@ -2930,7 +2932,7 @@ impl SftpWindow {
                 "Reconnect…"
             };
             top = top.push(
-                button(label).on_press_maybe(
+                browser_action(label).on_press_maybe(
                     self.desktop_drop
                         .local_job
                         .is_none()
@@ -2940,7 +2942,7 @@ impl SftpWindow {
         }
         if let Some((job, _)) = &self.desktop_drop.local_job {
             top = top.push(
-                button("Cancel local copy")
+                browser_action("Cancel local copy")
                     .on_press_maybe((!job.stopping()).then_some(Message::CancelDesktopLocalCopy)),
             );
         }
@@ -2956,13 +2958,14 @@ impl SftpWindow {
             } else {
                 "Cancel transfer"
             };
-            top = top.push(button(label).on_press(Message::CancelTransfer));
+            top = top.push(browser_action(label).on_press(Message::CancelTransfer));
         }
         if self.measurement_running() {
-            top = top.push(button("Cancel calculation").on_press(Message::CancelMeasurement));
+            top =
+                top.push(browser_action("Cancel calculation").on_press(Message::CancelMeasurement));
         } else if self.comparison_running() {
             top = top.push(
-                button(if self.search_running() {
+                browser_action(if self.search_running() {
                     "Cancel search"
                 } else {
                     "Cancel comparison"
@@ -2972,19 +2975,20 @@ impl SftpWindow {
         }
         if let Some(busy) = self.busy.as_ref().filter(|busy| busy.deleting.is_some()) {
             top = top.push(
-                button("Stop deletion")
+                browser_action("Stop deletion")
                     .on_press_maybe((!busy.cancelled).then_some(Message::CancelDeletion)),
             );
         }
         if self.ownership_running() {
-            top = top.push(button("Stop ownership change").on_press(Message::CancelOwnership));
+            top = top
+                .push(browser_action("Stop ownership change").on_press(Message::CancelOwnership));
         }
         if self.transfer_allowed {
             let can_compare = !self.transport_busy()
                 && self.queue_available()
                 && self.folder_pair(None).is_some();
             top = top.push(
-                button("Compare shown folders…")
+                browser_action("Compare shown folders…")
                     .on_press_maybe(can_compare.then_some(Message::CompareFolders(None))),
             );
         }
@@ -2993,7 +2997,7 @@ impl SftpWindow {
             && self.editor_policy != RemoteEditorPolicy::Deny
         {
             top = top.push(
-                button("External editor settings…").on_press_maybe(
+                browser_action("External editor settings…").on_press_maybe(
                     self.can_open_external()
                         .then_some(Message::ExternalEdit(external_edit::Message::Configure)),
                 ),
@@ -3002,7 +3006,7 @@ impl SftpWindow {
         if let Some(label) = self.idle_label(std::time::Instant::now()) {
             top = top.push(text(label).size(13));
         }
-        top = top.push(button("Close").on_press(Message::Close));
+        top = top.push(browser_action("Close").on_press(Message::Close));
         let panels = row![
             self.panel_view(
                 Side::Local,
@@ -3019,11 +3023,11 @@ impl SftpWindow {
                 desktop_drag
             )
         ]
-        .spacing(12);
+        .spacing(8);
         let mut content = column![panels]
             .padding(iced::Padding {
                 top: 0.0,
-                ..12.into()
+                ..8.into()
             })
             .spacing(8);
         if let Some((job, _)) = &self.desktop_drop.local_job {
@@ -3053,7 +3057,7 @@ impl SftpWindow {
             content = content.push(
                 row![
                     text(partial.label()).size(13),
-                    button(if partial.is_upload() {
+                    browser_action(if partial.is_upload() {
                         "Resume upload"
                     } else {
                         "Resume download"
@@ -3062,7 +3066,7 @@ impl SftpWindow {
                         (idle && !disconnected && self.transfer_allowed)
                             .then_some(Message::ResumeDownload)
                     ),
-                    button("Discard partial").on_press_maybe(
+                    browser_action("Discard partial").on_press_maybe(
                         (idle && (!partial.is_upload() || !disconnected && self.transfer_allowed))
                             .then_some(Message::DiscardPartial)
                     ),
@@ -3077,7 +3081,7 @@ impl SftpWindow {
             && self.resume_profile.is_some()
         {
             content = content.push(
-                button("Find interrupted transfer").on_press_maybe(
+                browser_action("Find interrupted transfer").on_press_maybe(
                     (!self.transport_busy() && !disconnected)
                         .then_some(Message::FindInterruptedDownload),
                 ),
@@ -3099,7 +3103,10 @@ impl SftpWindow {
                             ConflictDefault::ALL,
                             Some(default),
                             Message::SetConflictDefault
-                        ),
+                        )
+                        .text_size(13)
+                        .padding([3, 6])
+                        .style(dialog_design::form_select),
                     ]
                     .align_y(Alignment::Center)
                     .spacing(8),
@@ -3124,8 +3131,8 @@ impl SftpWindow {
         }
         column![
             container(top.wrap()).padding(iced::Padding {
-                bottom: 8.0,
-                ..12.into()
+                bottom: 5.0,
+                ..8.into()
             }),
             scrollable(content).height(Length::Fill),
         ]
@@ -3187,8 +3194,8 @@ impl SftpWindow {
             Side::Remote => &self.remote_path_input,
         };
         let paths = row![
-            button("Home").on_press_maybe(available.then_some(Message::Home(side))),
-            button("Up").on_press_maybe(
+            browser_action("Home").on_press_maybe(available.then_some(Message::Home(side))),
+            browser_action("Up").on_press_maybe(
                 (available
                     && panel
                         .directory
@@ -3197,19 +3204,31 @@ impl SftpWindow {
                 .then_some(Message::Up(side))
             ),
             text_input("Path", &panel.path)
+                .size(13)
+                .padding([3, 5])
+                .style(dialog_design::form_input)
                 .id(path_id.clone())
                 .on_input(move |path| Message::Path(side, path))
                 .on_submit_maybe(available.then_some(Message::Go(side))),
-            button("Go").on_press_maybe(available.then_some(Message::Go(side)))
+            browser_action("Go").on_press_maybe(available.then_some(Message::Go(side)))
         ]
         .spacing(4);
         let mut actions = row![
-                button("Open").on_press_maybe(
+                browser_action(if side == Side::Local {
+                    "Upload"
+                } else {
+                    "Download"
+                })
+                .on_press_maybe(transfer.then_some(Message::Transfer(side))),
+                browser_action("Open").on_press_maybe(
                     (available && selected.is_some_and(|entry| entry.kind == EntryKind::Directory))
                         .then_some(Message::Open(side))
                 ),
-                button("Refresh").on_press_maybe(available.then_some(Message::Refresh(side))),
-                button("Calculate folder size").on_press_maybe(
+                browser_action("Refresh")
+                    .on_press_maybe(available.then_some(Message::Refresh(side))),
+                browser_action("Compare files…")
+                    .on_press_maybe(compare.then_some(Message::CompareFiles(side))),
+                browser_action("Calculate folder size").on_press_maybe(
                     (change_available
                         && panel.entries().any(|entry| {
                             entry.kind == EntryKind::Directory
@@ -3217,46 +3236,39 @@ impl SftpWindow {
                         }))
                     .then_some(Message::MeasureFolders(side)),
                 ),
-                button("Compare files…")
-                    .on_press_maybe(compare.then_some(Message::CompareFiles(side))),
-                button("Compare folders…")
+                browser_action("Compare folders…")
                     .on_press_maybe(compare_folders.then_some(Message::CompareFolders(Some(side)))),
-                button("New folder").on_press_maybe(
+                browser_action("New folder").on_press_maybe(
                     change_available.then_some(Message::Change(side, Change::NewFolder))
                 ),
-                button("Rename").on_press_maybe(
+                browser_action("Rename").on_press_maybe(
                     can_change_selection.then_some(Message::Change(side, Change::Rename))
                 ),
-                button("Delete").on_press_maybe(
-                    can_delete.then_some(Message::Change(side, Change::Delete))
+                browser_action("Delete")
+                    .on_press_maybe(can_delete.then_some(Message::Change(side, Change::Delete))),
+                browser_action("Remove transfer parts…").on_press_maybe(
+                    (available
+                        && panel.entries().any(|entry| {
+                            partials::candidate(entry).is_some_and(|name| !partials::active(name))
+                        }))
+                    .then_some(Message::CleanPartialFiles(side))
                 ),
-                button("Remove transfer parts…").on_press_maybe(
-                    (available && panel.entries().any(|entry| {
-                        partials::candidate(entry).is_some_and(|name| !partials::active(name))
-                    })).then_some(Message::CleanPartialFiles(side))
-                ),
-                button("Rights").on_press_maybe(
+                browser_action("Rights").on_press_maybe(
                     (change_available
                         && selected.is_some_and(
                             |entry| entry.mode.is_some() && entry.kind != EntryKind::Link
                         ))
                     .then_some(Message::Change(side, Change::Permissions))
                 ),
-                button(if side == Side::Local {
-                    "Upload"
-                } else {
-                    "Download"
-                })
-                .on_press_maybe(transfer.then_some(Message::Transfer(side))),
             ]
         .spacing(4);
         actions = actions.push(
-            button("Open image").on_press_maybe(
+            browser_action("Open image").on_press_maybe(
                 self.can_open_image(side)
                     .then_some(Message::OpenImage(side)),
             ),
         );
-        actions = actions.push(button("Create archive…").on_press_maybe(
+        actions = actions.push(browser_action("Create archive…").on_press_maybe(
             self.can_begin_archive(side).then_some(match side {
                 Side::Local => Message::CreateLocalArchive,
                 Side::Remote => Message::CreateServerArchive,
@@ -3279,7 +3291,7 @@ impl SftpWindow {
                 .collect();
             if !names.is_empty() && names.len() == panel.selected.len() {
                 let handle = container(text("Drag selection to desktop").size(13))
-                    .padding([5, 8])
+                    .padding([3, 5])
                     .style(container::bordered_box);
                 actions = actions.push(drag::external::grip(
                     handle.into(),
@@ -3297,7 +3309,7 @@ impl SftpWindow {
             }
             actions = actions.push(self.extract_action());
             actions = actions.push(
-                button("Copy on server…").on_press_maybe(
+                browser_action("Copy on server…").on_press_maybe(
                     (change_available
                         && self.browser_available()
                         && self.server_copy_source().is_some())
@@ -3308,7 +3320,7 @@ impl SftpWindow {
                 && self.editor_policy != RemoteEditorPolicy::Deny
                 && selected.is_some_and(|entry| entry.kind == EntryKind::File);
             actions = actions.push(
-                button(if self.editor_policy == RemoteEditorPolicy::ReadOnly {
+                browser_action(if self.editor_policy == RemoteEditorPolicy::ReadOnly {
                     "View text"
                 } else {
                     "Edit text"
@@ -3320,14 +3332,14 @@ impl SftpWindow {
                 && self.editor_policy != RemoteEditorPolicy::Deny
             {
                 actions = actions.push(
-                    button("Edit externally…").on_press_maybe(
+                    browser_action("Edit externally…").on_press_maybe(
                         (can_edit && self.can_open_external())
                             .then_some(Message::ExternalEdit(external_edit::Message::ReviewOpen)),
                     ),
                 );
                 if self.editor_policy == RemoteEditorPolicy::Allow {
                     actions =
-                        actions.push(button("Edit as root…").on_press_maybe(
+                        actions.push(browser_action("Edit as root…").on_press_maybe(
                             (can_edit && self.can_open_root()).then_some(Message::ExternalEdit(
                                 external_edit::Message::ReviewRoot,
                             )),
@@ -3340,10 +3352,13 @@ impl SftpWindow {
         } else {
             "Server"
         };
-        let mut filter = row![
+        let filter = row![
             text_input("Filter names or wildcard", panel.filter.input())
+                .size(13)
+                .padding([3, 5])
+                .style(dialog_design::form_input)
                 .on_input(move |query| Message::Filter(side, query)),
-            button(if panel.hide_hidden {
+            browser_action(if panel.hide_hidden {
                 "Show hidden"
             } else {
                 "Hide hidden"
@@ -3351,18 +3366,20 @@ impl SftpWindow {
             .on_press(Message::Hidden(side)),
         ]
         .spacing(4);
+        let mut file_tools = row![].spacing(3);
         if side == Side::Remote {
-            filter = filter.push(button("Search subfolders…").on_press_maybe(
+            file_tools = file_tools.push(browser_action("Search subfolders…").on_press_maybe(
                 (change_available && self.browser_available()).then_some(Message::SearchRemote),
             ));
         }
         if side == Side::Remote || cfg!(unix) {
-            filter = filter.push(button("Ownership and permissions…").on_press_maybe(
-                self.can_begin_ownership(side).then_some(match side {
-                    Side::Local => Message::ChangeLocalOwnership,
-                    Side::Remote => Message::ChangeOwnership,
-                }),
-            ));
+            file_tools =
+                file_tools.push(browser_action("Ownership and permissions…").on_press_maybe(
+                    self.can_begin_ownership(side).then_some(match side {
+                        Side::Local => Message::ChangeLocalOwnership,
+                        Side::Remote => Message::ChangeOwnership,
+                    }),
+                ));
         }
         let content = container(
             column![
@@ -3371,10 +3388,14 @@ impl SftpWindow {
                 } else {
                     header.into()
                 })
-                .size(19),
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13),
                 paths,
                 browser::breadcrumbs_view(panel.directory.as_ref(), available),
-                filter.wrap(),
+                filter,
+                scrollable(file_tools).direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(5).scroller_width(5)
+                )),
                 listing_keys::wrap(
                     self.panel_listing(side, available, page, zone, listing_height),
                     side,
@@ -3383,18 +3404,19 @@ impl SftpWindow {
                     can_delete,
                 ),
                 row![
-                    button("Previous")
+                    browser_action("Previous")
                         .on_press_maybe((page > 0).then_some(Message::Page(side, false))),
-                    text(format!("{count}/{total} · page {}", page + 1)),
-                    button("Next")
+                    text(format!("{count}/{total} · page {}", page + 1)).size(12),
+                    browser_action("Next")
                         .on_press_maybe((page < last_page).then_some(Message::Page(side, true)))
                 ]
-                .spacing(4),
+                .spacing(4)
+                .align_y(Alignment::Center),
                 scrollable(actions).direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::new()
+                    scrollable::Scrollbar::new().width(5).scroller_width(5)
                 )),
             ]
-            .spacing(6),
+            .spacing(3),
         )
         .width(Length::Fill)
         .into();
@@ -3421,15 +3443,17 @@ impl SftpWindow {
                 .flatten();
             let account_labels = panel.account_labels();
             let timezone = jiff::tz::TimeZone::system();
-            let mut rows = column![].spacing(3);
+            let mut rows = column![].spacing(1);
             if page == 0 && directory.is_some_and(|directory| directory.path.parent().is_some()) {
                 rows = rows.push(
                     row![
                         space::horizontal().width(22),
-                        button("..")
-                            .style(button::secondary)
+                        button(text("..").size(13))
+                            .style(|theme, status| dialog_design::table_button(
+                                theme, status, false
+                            ))
                             .width(Length::Fill)
-                            .padding([3, 4])
+                            .padding([2, 4])
                             .on_press_maybe(available.then_some(Message::Up(side))),
                     ]
                     .spacing(5),
@@ -3445,49 +3469,52 @@ impl SftpWindow {
                 let selectable = entry.batch_selectable();
                 let toggle =
                     available && selectable && (selected || panel.selected.len() < MAX_SELECTION);
-                let item =
-                    row![
-                        container(checkbox(selected && selectable).on_toggle_maybe(
-                            toggle.then_some(move |checked| Message::ToggleSelection(
-                                side,
-                                entry.name.clone(),
-                                checked
-                            )),
+                let item = row![
+                    container(
+                        checkbox(selected && selectable)
+                            .size(14)
+                            .style(dialog_design::form_checkbox)
+                            .on_toggle_maybe(toggle.then_some(move |checked| {
+                                Message::ToggleSelection(side, entry.name.clone(), checked)
+                            }),)
+                    )
+                    .width(22),
+                    zone.item(
+                        button(listing::columns(
+                            entry,
+                            panel.folder_sizes.get(&entry.name).copied(),
+                            panel.measurement == Some(browser::Measurement::Allocated),
+                            directory.and_then(|directory| directory.modified(entry)),
+                            &timezone,
+                            account_labels,
                         ))
-                        .width(22),
-                        zone.item(
-                            button(listing::columns(
-                                entry,
-                                panel.folder_sizes.get(&entry.name).copied(),
-                                panel.measurement == Some(browser::Measurement::Allocated),
-                                directory.and_then(|directory| directory.modified(entry)),
-                                &timezone,
-                                account_labels,
-                            ))
-                            .style(if selected {
-                                button::primary
+                        .style(move |theme, status| {
+                            if selected {
+                                button::primary(theme, status)
                             } else {
-                                button::secondary
-                            })
-                            .width(Length::Fill)
-                            .padding([3, 4])
-                            .on_press_maybe(
-                                available.then(|| Message::Select(side, entry.name.clone())),
-                            ),
-                            drag_view.as_ref().map(|view| view.row(entry)).or_else(|| {
-                                (entry.kind == EntryKind::Directory && desktop_listing.is_some())
-                                    .then(|| {
-                                        drag::Item::desktop(
-                                            side,
-                                            desktop_listing,
-                                            Some(entry.name.clone()),
-                                        )
-                                    })
-                            })
+                                dialog_design::table_button(theme, status, false)
+                            }
+                        })
+                        .width(Length::Fill)
+                        .padding([2, 4])
+                        .on_press_maybe(
+                            available.then(|| Message::Select(side, entry.name.clone())),
                         ),
-                    ]
-                    .spacing(5)
-                    .align_y(Alignment::Center);
+                        drag_view.as_ref().map(|view| view.row(entry)).or_else(|| {
+                            (entry.kind == EntryKind::Directory && desktop_listing.is_some()).then(
+                                || {
+                                    drag::Item::desktop(
+                                        side,
+                                        desktop_listing,
+                                        Some(entry.name.clone()),
+                                    )
+                                },
+                            )
+                        })
+                    ),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center);
                 rows = rows.push(item);
             }
             let header = row![
@@ -3498,7 +3525,8 @@ impl SftpWindow {
                         .header(side, self.busy.is_none() && directory.is_some())
                 )
                 .width(Length::Fill)
-                .padding([0, 4]),
+                .padding([0, 4])
+                .style(dialog_design::header),
             ]
             .spacing(5);
             let table = column![
@@ -3511,12 +3539,15 @@ impl SftpWindow {
                     )),
                 )
             ]
-            .spacing(6)
+            .spacing(3)
             .height(Length::Fill);
+            let table = container(table)
+                .width(Length::Fill)
+                .style(dialog_design::sidebar);
             if bounds.width < listing::MIN_TABLE_WIDTH {
-                scrollable(container(table).width(listing::MIN_TABLE_WIDTH))
+                scrollable(table.width(listing::MIN_TABLE_WIDTH))
                     .direction(scrollable::Direction::Horizontal(
-                        scrollable::Scrollbar::new(),
+                        scrollable::Scrollbar::new().width(5).scroller_width(5),
                     ))
                     .height(Length::Fill)
                     .into()
@@ -3864,6 +3895,10 @@ impl SftpWindow {
     }
 }
 
+fn browser_action(label: &str) -> button::Button<'_, Message> {
+    dialog_design::secondary_action(label).padding([3, 6])
+}
+
 fn bounded(value: String) -> String {
     if value.len() <= 4096 {
         value
@@ -3930,7 +3965,11 @@ mod tests {
         window.history.push_back("Finished transfer".into());
 
         let renderer = Renderer::new(Font::DEFAULT, 16.0.into());
-        for size in [Size::new(700.0, 380.0), Size::new(1140.0, 710.0)] {
+        for size in [
+            Size::new(700.0, 330.0),
+            Size::new(700.0, 380.0),
+            Size::new(1140.0, 710.0),
+        ] {
             let mut view = window.view(
                 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 false,

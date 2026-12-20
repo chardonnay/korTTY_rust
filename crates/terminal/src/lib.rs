@@ -1221,11 +1221,11 @@ enum CharacterSet {
 }
 
 impl CharacterSet {
-    fn from_94_designator(selector: u8, supplemental: bool) -> Option<Self> {
+    fn from_94_designator(selector: u8) -> Option<Self> {
         Some(match selector {
             b'B' | b'1' => Self::Ascii,
             b'0' | b'2' => Self::DecGraphics,
-            b'<' | b'U' if supplemental => Self::Supplemental,
+            b'<' | b'U' => Self::Supplemental,
             b'A' | b'4' | b'C' | b'5' | b'R' | b'Q' | b'9' | b'K' | b'Y' | b'E' | b'6' | b'Z'
             | b'H' | b'7' | b'=' | b'`' => Self::National(selector),
             _ => return None,
@@ -2402,10 +2402,12 @@ impl Perform for Model {
             ([slot @ (b'(' | b')' | b'*' | b'+')], selector) => {
                 let slot = usize::from(*slot - b'(');
                 let four_sets = self.allows_four_sets();
-                if (slot < 2 || four_sets)
-                    && let Some(charset) = CharacterSet::from_94_designator(selector, four_sets)
-                {
-                    self.charsets[slot] = charset;
+                if slot < 2 || four_sets {
+                    match CharacterSet::from_94_designator(selector) {
+                        Some(CharacterSet::Supplemental) if !four_sets => {}
+                        // The reference falls back to ASCII on an unknown designation.
+                        charset => self.charsets[slot] = charset.unwrap_or_default(),
+                    }
                 }
             }
             ([slot @ (b'(' | b')' | b'*' | b'+'), b'%'], b'5') if self.dec_mode.level >= 3 => {

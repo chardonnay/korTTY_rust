@@ -9,11 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use iced::futures::{StreamExt, stream::BoxStream};
-use iced::widget::{
-    button, checkbox, column, pick_list, row, rule, scrollable, space, text, text_editor,
-    text_input,
-};
-use iced::{Element, Length, Subscription, Task, window};
+use iced::widget::text_editor;
+use iced::{Subscription, Task, window};
 
 use crate::connection_window::HighlightChoices;
 use crate::session::{Frame, SessionId};
@@ -24,8 +21,9 @@ use crate::terminal_highlight::{
 use super::{Message as Desktop, Workspace, dialog_placement};
 
 mod editor_preview;
+mod view;
 
-pub(super) const TITLE: &str = "Terminal Highlighting";
+pub(super) const TITLE: &str = "Highlight Rule Sets";
 static NEXT_WATCH: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -51,11 +49,14 @@ pub(super) struct State {
     configuration: Configuration,
     sets: HashMap<String, Arc<CompiledSet>>,
     ordered_sets: Vec<(String, String)>,
+    menu_tokens: Vec<u64>,
+    next_menu_token: u64,
     revision: u64,
     ticket: u64,
     worker: Option<Worker>,
     panes: HashMap<SessionId, Pane>,
     dialogs: HashMap<window::Id, Dialog>,
+    preview_sample: String,
     triggers: HashMap<SessionId, Trigger>,
 }
 
@@ -65,11 +66,14 @@ impl Default for State {
             configuration: Configuration::default(),
             sets: HashMap::new(),
             ordered_sets: Vec::new(),
+            menu_tokens: Vec::new(),
+            next_menu_token: 0,
             revision: 0,
             ticket: 0,
             worker: None,
             panes: HashMap::new(),
             dialogs: HashMap::new(),
+            preview_sample: editor_preview::DEFAULT_SAMPLE.into(),
             triggers: HashMap::new(),
         };
         state.compile();
@@ -151,6 +155,7 @@ pub(crate) enum Edit {
     Save,
     Discard,
     Keep,
+    Options(bool),
     Select(String),
     New,
     Duplicate,
@@ -250,6 +255,7 @@ struct Dialog {
     invalid_sets: HashMap<String, String>,
     notice: Option<String>,
     confirm_close: bool,
+    show_options: bool,
 }
 
 impl Dialog {
@@ -330,9 +336,12 @@ impl State {
     fn compile(&mut self) {
         self.sets.clear();
         self.ordered_sets.clear();
+        self.menu_tokens.clear();
         for set in self.configuration.all_sets() {
             if let Ok(compiled) = set.compile() {
                 self.ordered_sets.push((set.id.clone(), set.name));
+                self.next_menu_token = self.next_menu_token.wrapping_add(1);
+                self.menu_tokens.push(self.next_menu_token);
                 self.sets.insert(set.id, Arc::new(compiled));
             }
         }
@@ -463,14 +472,6 @@ impl State {
             .is_some_and(|pane| pane.missed_history)
     }
 
-    pub(super) fn enabled_for(&self, session: SessionId) -> bool {
-        self.configuration.enabled
-            && self
-                .panes
-                .get(&session)
-                .is_some_and(|pane| pane.set.is_some())
-    }
-
     pub(super) fn is_open(&self) -> bool {
         !self.dialogs.is_empty()
     }
@@ -522,6 +523,147 @@ fn clock() -> BoxStream<'static, Desktop> {
 impl Workspace {
     fn saved_highlight_set<'a>(&'a self, pane: &'a super::PaneSession) -> Option<&'a str> {
         self.terminal_overrides(pane)?.highlight_set.as_deref()
+    }
+
+    fn menu_highlight_session(&self, owner: window::Id) -> Option<SessionId> {
+        let session = self.windows.get(&owner)?.tab()?.focused_session()?;
+        let source = self.sessions.get(&session)?;
+        source.frame.ibm.is_none().then_some(session)
+    }
+
+    fn effective_highlight_set(
+        &self,
+        session: SessionId,
+        inherit: bool,
+    ) -> Option<Arc<CompiledSet>> {
+        let source = self.sessions.get(&session)?;
+        let choice = (!inherit)
+            .then(|| self.highlight.panes.get(&session)?.choice.as_deref())
+            .flatten();
+        self.highlight
+            .resolved(choice, self.saved_highlight_set(source))
+    }
+
+    pub(super) fn highlight_session_enabled(&self, session: SessionId) -> bool {
+        self.highlight.configuration.enabled
+            && self
+                .sessions
+                .get(&session)
+                .is_some_and(|pane| pane.frame.ibm.is_none())
+    }
+
+    pub(super) fn highlight_menu_enabled(&self, owner: window::Id) -> bool {
+        self.menu_highlight_session(owner)
+            .is_some_and(|session| self.highlight_session_enabled(session))
+    }
+
+    pub(super) fn highlight_session_checked(&self, session: SessionId) -> bool {
+        self.highlight_session_enabled(session)
+            && self.effective_highlight_set(session, false).is_some()
+    }
+
+    pub(super) fn highlight_menu_checked(&self, owner: window::Id) -> bool {
+        self.menu_highlight_session(owner)
+            .is_some_and(|session| self.highlight_session_checked(session))
+    }
+
+    pub(super) fn highlight_menu_sets(
+        &self,
+        owner: Option<window::Id>,
+    ) -> Vec<(u64, &str, bool, bool)> {
+        self.highlight_session_sets(owner.and_then(|owner| self.menu_highlight_session(owner)))
+    }
+
+    pub(super) fn highlight_session_sets(
+        &self,
+        session: Option<SessionId>,
+    ) -> Vec<(u64, &str, bool, bool)> {
+        let shown = session.and_then(|session| self.effective_highlight_set(session, false));
+        let mut rows = vec![(0, "None", shown.is_none(), false)];
+        let mut previous_builtin = None;
+        for ((id, name), token) in self
+            .highlight
+            .ordered_sets
+            .iter()
+            .zip(&self.highlight.menu_tokens)
+        {
+            let builtin = id.starts_with("builtin.");
+            let separator = previous_builtin != Some(builtin);
+            rows.push((
+                *token,
+                name,
+                shown.as_ref().is_some_and(|set| set.id == *id),
+                separator,
+            ));
+            previous_builtin = Some(builtin);
+        }
+        rows
+    }
+
+    pub(super) fn choose_highlight_menu_set(&mut self, owner: window::Id, token: u64) -> bool {
+        self.menu_highlight_session(owner)
+            .is_some_and(|session| self.choose_highlight_session_set(session, token))
+    }
+
+    pub(super) fn choose_highlight_session_set(&mut self, session: SessionId, token: u64) -> bool {
+        if !self.highlight_session_enabled(session) {
+            return false;
+        }
+        let choice = if token == 0 {
+            "none".into()
+        } else {
+            let Some(index) = self
+                .highlight
+                .menu_tokens
+                .iter()
+                .position(|&id| id == token)
+            else {
+                return false;
+            };
+            self.highlight.ordered_sets[index].0.clone()
+        };
+        let previous = self
+            .effective_highlight_set(session, false)
+            .map(|set| set.id.clone());
+        let pane = self.highlight.panes.entry(session).or_default();
+        if previous.is_some() {
+            pane.previous = previous;
+        }
+        pane.choice = Some(choice);
+        self.refresh_highlight(session);
+        #[cfg(target_os = "macos")]
+        self.sync_native_menus();
+        true
+    }
+
+    pub(super) fn toggle_highlight_session(&mut self, session: SessionId) {
+        if !self.highlight_session_enabled(session) {
+            return;
+        }
+        let current = self.effective_highlight_set(session, false);
+        let inherited = self.effective_highlight_set(session, true);
+        let previous = self
+            .highlight
+            .panes
+            .get(&session)
+            .and_then(|pane| pane.previous.as_deref())
+            .filter(|id| self.highlight.has_set(id));
+        let selection = if current.is_some() {
+            Some("none".into())
+        } else {
+            let target = previous
+                .or_else(|| inherited.as_ref().map(|set| set.id.as_str()))
+                .unwrap_or("builtin.errors");
+            (inherited.as_ref().is_none_or(|set| set.id != target)).then(|| target.to_owned())
+        };
+        let pane = self.highlight.panes.entry(session).or_default();
+        if let Some(set) = current {
+            pane.previous = Some(set.id.clone());
+        }
+        pane.choice = selection;
+        self.refresh_highlight(session);
+        #[cfg(target_os = "macos")]
+        self.sync_native_menus();
     }
 
     pub(super) fn commit_highlight_preferences(
@@ -610,15 +752,19 @@ impl Workspace {
             .panes
             .get(&session)
             .and_then(|pane| pane.choice.as_deref());
-        let set = if source.frame.ibm.is_none()
-            && (!source.frame.screen.alternate_screen
-                || self.highlight.configuration.alternate_screen)
-        {
-            self.highlight.resolved(choice, connection)
-        } else {
-            None
-        };
+        let effective = source
+            .frame
+            .ibm
+            .is_none()
+            .then(|| self.highlight.resolved(choice, connection))
+            .flatten();
+        let show =
+            !source.frame.screen.alternate_screen || self.highlight.configuration.alternate_screen;
         let pane = self.highlight.panes.entry(session).or_default();
+        if let Some(set) = &effective {
+            pane.previous = Some(set.id.clone());
+        }
+        let set = effective.filter(|_| show);
         let set_id = set.as_ref().map(|set| set.id.clone());
         let size = (source.frame.screen.columns, source.frame.screen.rows);
         let epoch = source
@@ -707,12 +853,16 @@ impl Workspace {
             return Some(Task::none());
         }
         let owner = dialog.owner;
-        self.highlight.dialogs.remove(&id);
+        if let Some(dialog) = self.highlight.dialogs.remove(&id) {
+            self.highlight.preview_sample = dialog.preview.input.text();
+        }
         Some(self.close_placed_dialog_and_focus(id, owner))
     }
 
     pub(super) fn highlight_window_closed(&mut self, id: window::Id) {
-        self.highlight.dialogs.remove(&id);
+        if let Some(dialog) = self.highlight.dialogs.remove(&id) {
+            self.highlight.preview_sample = dialog.preview.input.text();
+        }
     }
 
     pub(super) fn update_highlight(&mut self, message: Message) -> Task<Desktop> {
@@ -747,13 +897,16 @@ impl Workspace {
                     owner,
                     dialog_placement::Kind::HighlightRules,
                     window::Settings {
-                        size: iced::Size::new(920.0, 780.0),
+                        size: iced::Size::new(980.0, 865.0),
                         min_size: Some(iced::Size::new(520.0, 380.0)),
                         exit_on_close_request: false,
                         ..Default::default()
                     },
                     None,
                 );
+                let selected = session
+                    .and_then(|session| self.effective_highlight_set(session, false))
+                    .map_or_else(|| "builtin.errors".into(), |set| set.id.clone());
                 let configuration = self.highlight.configuration.clone();
                 let mut dialog = Dialog {
                     builtins: engine::builtins(),
@@ -762,14 +915,15 @@ impl Workspace {
                     session,
                     base: configuration.clone(),
                     draft: configuration,
-                    selected: "builtin.errors".into(),
+                    selected,
                     rule: 0,
                     path: String::new(),
                     format: FileFormat::Json,
-                    preview: editor_preview::Preview::new(),
+                    preview: editor_preview::Preview::new(&self.highlight.preview_sample),
                     invalid_sets: HashMap::new(),
                     notice: None,
                     confirm_close: false,
+                    show_options: false,
                 };
                 dialog.refresh_preview();
                 self.highlight.dialogs.insert(id, dialog);
@@ -779,27 +933,8 @@ impl Workspace {
                 .highlight_title(id)
                 .map_or_else(Task::none, |_| window::gain_focus(id)),
             Message::Toggle(owner) => {
-                if let Some(session) = self
-                    .windows
-                    .get(&owner)
-                    .and_then(|window| window.tab())
-                    .and_then(|tab| tab.focused_session())
-                {
-                    let current = self
-                        .highlight
-                        .panes
-                        .get(&session)
-                        .and_then(|pane| pane.set.clone());
-                    let pane = self.highlight.panes.entry(session).or_default();
-                    pane.choice = Some(if let Some(current) = current {
-                        pane.previous = Some(current);
-                        "none".into()
-                    } else {
-                        pane.previous
-                            .clone()
-                            .unwrap_or_else(|| "builtin.errors".into())
-                    });
-                    self.refresh_highlight(session);
+                if let Some(session) = self.menu_highlight_session(owner) {
+                    self.toggle_highlight_session(session);
                 }
                 Task::none()
             }
@@ -1087,6 +1222,7 @@ impl Workspace {
         );
         match edit {
             Edit::Keep => dialog.confirm_close = false,
+            Edit::Options(value) => dialog.show_options = value,
             Edit::Select(value) => {
                 dialog.selected = value;
                 dialog.rule = 0;
@@ -1341,342 +1477,6 @@ impl Workspace {
         }
     }
 
-    pub(super) fn highlight_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
-        let dialog = self.highlight.dialogs.get(&id)?;
-        let send = move |edit| Desktop::Highlight(Message::Edit(id, edit));
-        if dialog.confirm_close {
-            return Some(
-                column![
-                    text("Discard unsaved highlighting changes?"),
-                    button("Keep editing").on_press(send(Edit::Keep)),
-                    button("Discard").on_press(send(Edit::Discard))
-                ]
-                .padding(20)
-                .spacing(12)
-                .into(),
-            );
-        }
-        let choices: Vec<_> = dialog
-            .choices(false)
-            .into_iter()
-            .filter(|choice| choice.id != "none")
-            .collect();
-        let selected = choices
-            .iter()
-            .find(|choice| choice.id == dialog.selected)
-            .cloned();
-        let defaults = dialog.choices(true);
-        let mut body = column![].spacing(10);
-        if !dialog.from_settings {
-            let default = defaults
-                .iter()
-                .find(|choice| Some(choice.id.as_str()) == dialog.draft.default_set.as_deref())
-                .cloned()
-                .or_else(|| defaults.first().cloned());
-            body = body.push(
-                column![
-                    checkbox(dialog.draft.enabled)
-                        .label("Enable terminal highlighting")
-                        .on_toggle(move |value| send(Edit::Enabled(value))),
-                    checkbox(dialog.draft.alternate_screen)
-                        .label("Highlight full-screen applications")
-                        .on_toggle(move |value| send(Edit::Alternate(value))),
-                    checkbox(dialog.draft.triggers_enabled)
-                        .label("Allow rule notifications and reviewed snippet requests")
-                        .on_toggle_maybe(
-                            self.clipboard
-                                .policy
-                                .terminal_triggers_allowed
-                                .then_some(move |value| send(Edit::Triggers(value)))
-                        ),
-                    row![
-                        text("Default set").width(120),
-                        pick_list(defaults.clone(), default, move |choice: Choice| send(
-                            Edit::Default(choice.id)
-                        ))
-                    ]
-                    .spacing(8),
-                ]
-                .spacing(10),
-            );
-        }
-        if self
-            .highlight
-            .panes
-            .values()
-            .any(|pane| pane.missed_history)
-        {
-            body = body.push(text("Some output exceeded the highlighting scan limit. Trigger coverage was reset at that point."));
-        }
-        if let Some(session) = dialog.session {
-            let choice = self
-                .highlight
-                .panes
-                .get(&session)
-                .and_then(|pane| pane.choice.as_deref())
-                .unwrap_or("");
-            let selected = defaults
-                .iter()
-                .find(|row| row.id == choice)
-                .cloned()
-                .or_else(|| defaults.first().cloned());
-            body = body.push(
-                row![
-                    text("This pane").width(120),
-                    pick_list(defaults, selected, move |choice: Choice| send(Edit::Pane(
-                        choice.id
-                    )))
-                ]
-                .spacing(8),
-            );
-        }
-        body = body.push(rule::horizontal(1)).push(
-            row![
-                pick_list(choices, selected, move |choice: Choice| send(Edit::Select(
-                    choice.id
-                )))
-                .width(Length::Fill),
-                button("New").on_press(send(Edit::New)),
-                button("Duplicate").on_press(send(Edit::Duplicate)),
-                button("Delete").on_press_maybe(
-                    (!dialog.selected.starts_with("builtin.")).then(|| send(Edit::Delete))
-                ),
-            ]
-            .spacing(8),
-        );
-        if let Some(set) = dialog.selected() {
-            let editable = !set.id.starts_with("builtin.");
-            body = body.push(
-                text_input("Rule set name", &set.name)
-                    .on_input_maybe(editable.then_some(move |value| send(Edit::Name(value)))),
-            );
-            let mut rules = column![
-                row![
-                    text("Rule · priority order").width(Length::Fill),
-                    text("Scope").width(60),
-                    text("Action").width(80),
-                    text("Hits").width(40),
-                    text("Check").width(55),
-                ]
-                .spacing(6)
-            ]
-            .spacing(4);
-            for (index, rule) in set.rules.iter().enumerate() {
-                let name = if rule.name.is_empty() {
-                    &rule.pattern
-                } else {
-                    &rule.name
-                };
-                let checked = dialog.preview.rule(index);
-                let status = if checked.is_some_and(|check| check.problem.is_some()) {
-                    "Invalid"
-                } else if !rule.enabled {
-                    "Off"
-                } else {
-                    "OK"
-                };
-                let hits = checked.map_or(0, |check| check.hits);
-                let action = match rule.action {
-                    Action::None => "—",
-                    Action::Notify => "Notify",
-                    Action::RunSnippet(_) => "Snippet",
-                };
-                rules = rules.push(
-                    row![
-                        button(text(format!("{}. {}", index + 1, name)).size(13))
-                            .style(if index == dialog.rule {
-                                button::primary
-                            } else {
-                                button::secondary
-                            })
-                            .on_press(send(Edit::Rule(index)))
-                            .width(Length::Fill),
-                        text(if rule.whole_line { "Line" } else { "Match" })
-                            .size(13)
-                            .width(60),
-                        text(action).size(13).width(80),
-                        text(hits.to_string()).size(13).width(40),
-                        text(status).size(13).width(55),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Alignment::Center),
-                );
-            }
-            body = body.push(scrollable(rules).height(145));
-            body = body.push(
-                row![
-                    button("Add rule").on_press_maybe(
-                        (editable && set.rules.len() < engine::MAX_RULES)
-                            .then(|| send(Edit::AddRule))
-                    ),
-                    button("Remove rule").on_press_maybe(
-                        (editable && !set.rules.is_empty()).then(|| send(Edit::DeleteRule))
-                    ),
-                    button("Move up").on_press_maybe(
-                        (editable && dialog.rule > 0).then(|| send(Edit::MoveRule(true)))
-                    ),
-                    button("Move down").on_press_maybe(
-                        (editable && dialog.rule + 1 < set.rules.len())
-                            .then(|| send(Edit::MoveRule(false)))
-                    ),
-                ]
-                .spacing(5)
-                .wrap(),
-            );
-            if let Some(rule) = set.rules.get(dialog.rule) {
-                if editable {
-                    body = body
-                        .push(
-                            text_input("Rule name", &rule.name)
-                                .on_input(move |value| send(Edit::RuleName(value))),
-                        )
-                        .push(
-                            text_input("Literal text or bounded regular expression", &rule.pattern)
-                                .on_input(move |value| send(Edit::Pattern(value))),
-                        )
-                        .push(
-                            row![
-                                text_input(
-                                    "Foreground: ansi:1 or #RRGGBB",
-                                    rule.foreground.as_deref().unwrap_or("")
-                                )
-                                .on_input(move |value| send(Edit::Foreground(value))),
-                                text_input(
-                                    "Background: keep original",
-                                    rule.background.as_deref().unwrap_or("")
-                                )
-                                .on_input(move |value| send(Edit::Background(value))),
-                            ]
-                            .spacing(8),
-                        );
-                    for (flag, label, value) in [
-                        (Flag::Enabled, "Rule enabled", rule.enabled),
-                        (
-                            Flag::Regex,
-                            if rule.regex && rule.java_regex {
-                                "Java regular expression"
-                            } else {
-                                "Regular expression"
-                            },
-                            rule.regex,
-                        ),
-                        (Flag::IgnoreCase, "Ignore case", rule.ignore_case),
-                        (Flag::WholeWord, "Whole word", rule.whole_word),
-                        (Flag::WholeLine, "Entire logical line", rule.whole_line),
-                        (Flag::Bold, "Bold", rule.bold),
-                        (Flag::Italic, "Italic", rule.italic),
-                        (Flag::Underline, "Underline", rule.underline),
-                        (
-                            Flag::NotifyWithText,
-                            "Include matched text in notifications",
-                            rule.notify_with_text,
-                        ),
-                    ] {
-                        body = body.push(
-                            checkbox(value)
-                                .label(label)
-                                .on_toggle(move |value| send(Edit::Flag(flag, value))),
-                        );
-                    }
-                    let action = match &rule.action {
-                        Action::None => TriggerAction::None,
-                        Action::Notify => TriggerAction::Notify,
-                        Action::RunSnippet(_) => TriggerAction::Snippet,
-                    };
-                    body = body.push(pick_list(
-                        [
-                            TriggerAction::None,
-                            TriggerAction::Notify,
-                            TriggerAction::Snippet,
-                        ],
-                        Some(action),
-                        move |value| send(Edit::Action(value)),
-                    ));
-                    if let Action::RunSnippet(snippet) = &rule.action {
-                        body = body.push(
-                            text_input("Snippet ID to review", snippet)
-                                .on_input(move |value| send(Edit::Snippet(value))),
-                        );
-                    }
-                } else {
-                    body = body
-                        .push(text(format!("{}\n{}", rule.name, rule.pattern)))
-                        .push(text("Duplicate this built-in set to edit its rules."));
-                }
-            }
-            if let Some(problem) = dialog
-                .preview
-                .rule(dialog.rule)
-                .and_then(|check| check.problem.as_deref())
-            {
-                body = body.push(text(problem));
-            }
-            let appearance = dialog
-                .session
-                .filter(|session| self.sessions.contains_key(session))
-                .map_or_else(
-                    || self.terminal_base_appearance(None),
-                    |session| self.pane_appearance(session),
-                );
-            body = body
-                .push(text(format!("Set ID: {}", set.id)))
-                .push(text("Test text"))
-                .push(
-                    text_editor(&dialog.preview.input)
-                        .height(94)
-                        .on_action(move |action| send(Edit::Preview(action))),
-                );
-            if let Some(warning) = dialog.preview.warning {
-                body = body.push(text(warning));
-            }
-            if dialog.preview.truncated() {
-                body = body.push(text("Preview shows the first 100 terminal rows."));
-            }
-            if let Some(preview) = dialog.preview.view(appearance) {
-                body = body
-                    .push(text("Preview"))
-                    .push(scrollable(preview).height(130));
-            }
-        }
-        body = body
-            .push(rule::horizontal(1))
-            .push(text(
-                "Import native JSON or Java globalSettings XML into the draft for review. Export creates a new file.",
-            ))
-            .push(
-                text_input("Absolute import or export path", &dialog.path)
-                    .on_input(move |value| send(Edit::Path(value))),
-            )
-            .push(
-                row![
-                    pick_list([FileFormat::Json, FileFormat::Java], Some(dialog.format), move |format| send(Edit::Format(format))),
-                    button("Import draft").on_press(send(Edit::Import)),
-                    button("Export draft").on_press(send(Edit::Export))
-                ]
-                .spacing(8),
-            );
-        if let Some(notice) = &dialog.notice {
-            body = body.push(text(notice));
-        }
-        Some(
-            column![
-                scrollable(body).height(Length::Fill),
-                rule::horizontal(1),
-                row![
-                    dialog.problem().map(|problem| text(problem).size(13)),
-                    space::horizontal(),
-                    button("Cancel").on_press(send(Edit::Close)),
-                    button("Save")
-                        .on_press_maybe(dialog.problem().is_none().then(|| send(Edit::Save)))
-                ]
-                .spacing(8)
-            ]
-            .padding(14)
-            .spacing(10)
-            .into(),
-        )
-    }
-
     pub(super) fn request_highlight_quit(&mut self) -> Option<Task<Desktop>> {
         let (&id, dialog) = self
             .highlight
@@ -1699,6 +1499,78 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_highlight_sets_and_toggle_keep_pane_identity_and_inheritance() {
+        let mut workspace = Workspace::default();
+        workspace.highlight.configuration.default_set = Some("builtin.network".into());
+        workspace.highlight.compile();
+        let configuration = workspace.highlight.configuration.clone();
+        let (owner, _) = workspace.open_window(false);
+        let (other, _) = workspace.open_window(false);
+        let grid = crate::session::GridSize::default();
+        let session = |workspace: &mut Workspace, owner| {
+            let terminal = crate::session::Session::ssh(
+                None,
+                grid,
+                kortty_terminal::TerminalProfile::Xterm,
+                true,
+                None,
+            )
+            .unwrap();
+            let id = workspace.store_session(terminal, grid, 14);
+            workspace.add_tab(owner, id);
+            id
+        };
+        let first = session(&mut workspace, owner);
+        let second = session(&mut workspace, other);
+        let tokens = workspace.highlight_menu_sets(Some(owner));
+        let errors = tokens
+            .iter()
+            .find(|row| row.1 == "Errors and warnings")
+            .unwrap()
+            .0;
+        assert!(
+            tokens
+                .iter()
+                .any(|row| row.1 == "Network addresses" && row.2)
+        );
+        assert!(workspace.choose_highlight_menu_set(owner, errors));
+        assert_eq!(
+            workspace.effective_highlight_set(first, false).unwrap().id,
+            "builtin.errors"
+        );
+        assert_eq!(
+            workspace.effective_highlight_set(second, false).unwrap().id,
+            "builtin.network"
+        );
+        workspace.toggle_highlight_session(first);
+        assert!(!workspace.highlight_session_checked(first));
+        workspace.toggle_highlight_session(first);
+        assert_eq!(
+            workspace.effective_highlight_set(first, false).unwrap().id,
+            "builtin.errors"
+        );
+        assert!(workspace.choose_highlight_session_set(second, 0));
+        workspace.toggle_highlight_session(second);
+        assert!(workspace.highlight.panes[&second].choice.is_none());
+        assert!(workspace.highlight_session_checked(second));
+        assert_eq!(workspace.highlight.configuration, configuration);
+        let _ = workspace.update_highlight(Message::Open(owner));
+        assert!(
+            workspace
+                .highlight
+                .dialogs
+                .values()
+                .any(|dialog| dialog.selected == "builtin.errors")
+        );
+        workspace.highlight.compile();
+        assert!(!workspace.choose_highlight_session_set(second, errors));
+        workspace.highlight.configuration.enabled = false;
+        assert!(!workspace.choose_highlight_session_set(second, 0));
+        workspace.toggle_highlight_session(second);
+        assert!(workspace.highlight.panes[&second].choice.is_none());
+    }
 
     #[test]
     fn highlight_editor_checks_rules_and_counts_multiline_preview_without_saving() {

@@ -169,4 +169,18 @@ fn ssh_keys_search_matches_name_or_path_and_anchors_globs() {
     assert!(Filter::new("*/deploy+*".into()).matches(&key));
     assert!(!Filter::new("deploy*".into()).matches(&key));
     assert!(!Filter::new("description".into()).matches(&key));
+
+    let mut unicode = key;
+    unicode.name = "Équipe build".into();
+    assert!(Filter::new("équipe".into()).matches(&unicode));
+    assert!(!Filter::new("équipe*".into()).matches(&unicode));
+    assert!(Filter::new("Équipe*".into()).matches(&unicode));
+    unicode.name = "Build\u{2028}production".into();
+    assert!(!Filter::new("Build*production".into()).matches(&unicode));
+    unicode.name = "Build?production".into();
+    assert!(Filter::new("Build?*".into()).matches(&unicode));
+    assert!(!Filter::new("Build?*".into()).matches(&Key {
+        name: "BuildXproduction".into(),
+        ..unicode
+    }));
 }

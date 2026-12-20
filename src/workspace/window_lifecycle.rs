@@ -501,6 +501,9 @@ fn native_stream(events: &NativeEvents) -> iced::futures::stream::BoxStream<'sta
             NativeEvent::RecentlyClosed(id) => Message::NativeRecentlyClosed(id),
             NativeEvent::OpenRecent(id) => Message::NativeOpenRecent(id),
             NativeEvent::OpenRecentShowing => Message::NativeOpenRecentShowing,
+            NativeEvent::HighlightSet(token) => {
+                Message::Chrome(super::chrome::Message::ChooseNativeHighlightSet(token))
+            }
             NativeEvent::CancelScheduledRun(id) => {
                 Message::Chrome(super::chrome::Message::CancelNativeJob(id))
             }
@@ -961,16 +964,26 @@ fn restore_placement(size: Size, saved: Option<SavedPosition>) -> (Size, window:
     restore_macos_placement(size, MIN_SIZE, saved)
 }
 
-pub(super) fn fit_dialog_settings(settings: &mut window::Settings, saved: Option<SavedPosition>) {
+pub(super) fn fit_dialog_settings(
+    settings: &mut window::Settings,
+    saved: Option<SavedPosition>,
+    center_on_owner: bool,
+) {
     let minimum = settings.min_size.unwrap_or(Size::new(320.0, 200.0));
     settings.size = Size::new(
         settings.size.width.max(minimum.width),
         settings.size.height.max(minimum.height),
     );
     #[cfg(target_os = "macos")]
-    fit_dialog_on_screens(settings, minimum, saved, &macos_work_areas());
+    fit_dialog_on_screens(
+        settings,
+        minimum,
+        saved,
+        &macos_work_areas(),
+        center_on_owner,
+    );
     #[cfg(not(target_os = "macos"))]
-    let _ = saved;
+    let _ = (saved, center_on_owner);
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -979,9 +992,10 @@ fn fit_dialog_on_screens(
     minimum: Size,
     saved: Option<SavedPosition>,
     screens: &[WorkArea],
+    center_on_owner: bool,
 ) {
     let saved = saved.filter(|point| point.scale_factor.is_none());
-    let Some((area, _)) = select_work_area(saved, screens) else {
+    let Some((area, same_monitor)) = select_work_area(saved, screens) else {
         return;
     };
     let available = Size::new(area.size.width, (area.size.height - 32.0).max(1.0));
@@ -990,8 +1004,9 @@ fn fit_dialog_on_screens(
         minimum.height.min(available.height),
     );
     settings.min_size = Some(minimum);
-    if let Some((size, position)) =
-        saved.and_then(|point| place_on_screens(settings.size, minimum, point, screens))
+    if let Some((size, position)) = saved
+        .filter(|_| same_monitor || !center_on_owner)
+        .and_then(|point| place_on_screens(settings.size, minimum, point, screens))
     {
         settings.size = size;
         settings.position = window::Position::Specific(position);

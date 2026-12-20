@@ -282,17 +282,17 @@ impl StartupPassword {
             .style(|theme, status| {
                 let mut style = text_input::default(theme, status);
                 let focused = matches!(status, text_input::Status::Focused { .. });
-                style.background = Color::from_rgb8(16, 21, 28).into();
+                style.background = Color::from_rgb8(47, 156, 255).into();
                 style.border = border::rounded(6)
                     .color(if focused {
-                        Color::from_rgb8(47, 130, 255)
+                        Color::from_rgb8(121, 196, 255)
                     } else {
-                        Color::from_rgb8(56, 67, 82)
+                        Color::from_rgb8(47, 156, 255)
                     })
-                    .width(1);
-                style.placeholder = Color::from_rgb8(151, 164, 180);
-                style.value = Color::from_rgb8(231, 238, 248);
-                style.selection = Color::from_rgb8(46, 83, 128);
+                    .width(1.5);
+                style.placeholder = Color::from_rgba8(0, 0, 0, 0.65);
+                style.value = Color::BLACK;
+                style.selection = Color::from_rgb8(121, 196, 255);
                 style
             });
         if editable {
@@ -311,8 +311,8 @@ impl StartupPassword {
         };
         let mut form = iced::widget::column![
             text("Enter Master Password")
-                .size(16)
-                .color(Color::from_rgb8(162, 175, 190))
+                .size(13)
+                .color(Color::from_rgb8(241, 245, 251))
                 .font(HEADING_FONT),
             container(password).width(Length::Fill).max_width(278),
             text(status)
@@ -402,8 +402,14 @@ fn startup_action(
     message: Option<Message>,
     primary: bool,
 ) -> Element<'static, Message> {
+    let label_text = text(label).center().size(13);
+    let label_text = if primary {
+        label_text.font(HEADING_FONT)
+    } else {
+        label_text
+    };
     crate::workspace::dialog_design::keyboard_table::action_with_id(
-        button(text(label).center().size(13))
+        button(label_text)
             .width(100)
             .padding([8, 12])
             .style(move |theme, status| login_button(theme, status, primary))
@@ -418,12 +424,9 @@ fn startup_action(
 fn login_button(theme: &iced::Theme, status: button::Status, primary: bool) -> button::Style {
     let style = button::secondary(theme, status);
     let (background, outline) = if primary {
-        (
-            Color::from_rgb8(31, 108, 230),
-            Color::from_rgb8(31, 108, 230),
-        )
+        (Color::from_rgb8(22, 50, 74), Color::from_rgb8(47, 156, 255))
     } else {
-        (Color::from_rgb8(22, 28, 36), Color::from_rgb8(48, 57, 70))
+        (Color::from_rgb8(16, 16, 16), Color::from_rgb8(64, 72, 84))
     };
     button::Style {
         text_color: Color::from_rgb8(231, 238, 248),

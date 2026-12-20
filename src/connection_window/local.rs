@@ -10,7 +10,7 @@ use kortty_terminal::TerminalProfile;
 use crate::connection_store::LocalProfile;
 use crate::session_security::{IsolationLevel, LocalIsolation};
 use crate::terminal_effects::{Effect, editor::EffectDraft};
-use crate::workspace::dialog_design::{accessibility, keyboard_table};
+use crate::workspace::dialog_design::{self, accessibility, keyboard_table};
 
 use super::{ConnectionWindow, Message, Persisted, Scope, terminal_overrides};
 
@@ -231,6 +231,7 @@ impl Draft {
                 accessibility::text_value(
                     text_input("Executable path or name", &self.program)
                         .id(self.program_field.clone())
+                        .style(dialog_design::form_input)
                         .size(13)
                         .width(430)
                         .on_input_maybe(program_edit)
@@ -255,6 +256,7 @@ impl Draft {
                         accessibility::text_value(
                             text_input("Argument", value)
                                 .id(field.input.clone())
+                                .style(dialog_design::form_input)
                                 .size(13)
                                 .on_input_maybe(edit)
                                 .into(),
@@ -295,6 +297,7 @@ impl Draft {
                 accessibility::text_value(
                     text_input("Absolute path (optional)", &self.directory)
                         .id(self.directory_field.clone())
+                        .style(dialog_design::form_input)
                         .size(13)
                         .width(430)
                         .on_input_maybe(enabled.then_some(Edit::Directory))
@@ -571,6 +574,9 @@ impl ConnectionWindow {
                 Scope::Favorites => self.store.is_favorite(profile.id),
                 Scope::Open => self.open_count(profile.id) > 0,
                 Scope::Group(ref path) => self.store.is_in_group(profile.id, path),
+                Scope::Tag(ref tag) => self
+                    .profile_tag(profile.id)
+                    .is_some_and(|value| value.to_lowercase() == *tag),
                 _ => false,
             })
             .collect();

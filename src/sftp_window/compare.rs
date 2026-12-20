@@ -9,6 +9,7 @@ use kortty_ssh::sftp::{Attributes, FileKind, Sftp};
 
 use crate::clipboard_policy::RemoteEditorPolicy;
 use crate::snippet_window::compare as lines;
+use crate::workspace::dialog_design;
 
 use super::{
     Directory, Entry, EntryKind, LocalSource, Location, Message as WindowMessage, SftpWindow, Side,
@@ -643,28 +644,38 @@ impl FileView {
                 .map(|event| Message::Ai(self.ticket, event));
         }
         column![
-            text("Compare files").size(18),
-            self.notice.as_ref().map(text),
+            text("Compare files")
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(15),
+            self.notice.as_ref().map(|note| text(note).size(12)),
             text(if self.same_bytes {
                 "Files are byte-identical"
             } else {
                 "File bytes differ. The line view decodes text and normalizes line endings."
-            }),
+            })
+            .size(12),
             row![
-                button("Explain differences with AI…").on_press_maybe(
-                    (self.refresh.is_none() && !self.stale)
-                        .then_some(Message::Ai(self.ticket, ai::Event::Open(ai::Mode::Explain)))
-                ),
-                button("Draft new file with AI…").on_press_maybe(
-                    (self.refresh.is_none() && !self.stale)
-                        .then_some(Message::Ai(self.ticket, ai::Event::Open(ai::Mode::Draft)))
-                ),
+                dialog_design::secondary_action("Explain differences with AI…")
+                    .padding([3, 7])
+                    .on_press_maybe(
+                        (self.refresh.is_none() && !self.stale).then_some(Message::Ai(
+                            self.ticket,
+                            ai::Event::Open(ai::Mode::Explain)
+                        ))
+                    ),
+                dialog_design::secondary_action("Draft new file with AI…")
+                    .padding([3, 7])
+                    .on_press_maybe(
+                        (self.refresh.is_none() && !self.stale)
+                            .then_some(Message::Ai(self.ticket, ai::Event::Open(ai::Mode::Draft)))
+                    ),
             ]
-            .spacing(8),
-            self.diff.view().map(Message::Files),
+            .spacing(6)
+            .wrap(),
+            self.diff.compact_view().map(Message::Files),
         ]
-        .padding(12)
-        .spacing(6)
+        .padding(8)
+        .spacing(4)
         .height(Length::Fill)
         .into()
     }

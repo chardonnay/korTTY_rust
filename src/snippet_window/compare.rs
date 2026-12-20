@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::snippet_analysis::model::{ApplyRun, ChangeReason, Record};
 use crate::snippets::Snippet;
+use crate::workspace::dialog_design;
 
 pub(crate) const TITLE: &str = "Compare snippets";
 const MAX_LINES: usize = 16_384;
@@ -554,13 +555,20 @@ impl View {
         .into()
     }
 
+    pub(crate) fn compact_view(&self) -> Element<'_, Message> {
+        match &self.comparison {
+            Some(Ok(diff)) => self.diff(diff, None, true),
+            _ => self.view(),
+        }
+    }
+
     pub(crate) fn review_body(&self) -> Element<'_, Message> {
         self.review_body_with_font(None)
     }
 
     pub(crate) fn review_body_with_font(&self, font_size: Option<u8>) -> Element<'_, Message> {
         match &self.comparison {
-            Some(Ok(diff)) => self.diff(diff, font_size),
+            Some(Ok(diff)) => self.diff(diff, font_size, false),
             Some(Err(error)) => container(text(*error)).center(Length::Fill).into(),
             None => container(text("Comparing saved snippets…"))
                 .center(Length::Fill)
@@ -568,7 +576,12 @@ impl View {
         }
     }
 
-    fn diff<'a>(&'a self, diff: &'a Comparison, font_size: Option<u8>) -> Element<'a, Message> {
+    fn diff<'a>(
+        &'a self,
+        diff: &'a Comparison,
+        font_size: Option<u8>,
+        compact: bool,
+    ) -> Element<'a, Message> {
         let pages = self.pages();
         let rows = diff
             .rows
@@ -602,31 +615,54 @@ impl View {
                     rows.push(cells)
                 }
             });
+        let label_size = if compact { 12 } else { 16 };
+        let previous = self.page.checked_sub(1).map(Message::Page);
+        let next = (self.page + 1 < pages).then_some(Message::Page(self.page + 1));
+        let pager = if compact {
+            row![
+                dialog_design::secondary_action("Previous")
+                    .padding([3, 6])
+                    .on_press_maybe(previous),
+                text(format!("{} / {pages}", self.page + 1)).size(12),
+                dialog_design::secondary_action("Next")
+                    .padding([3, 6])
+                    .on_press_maybe(next),
+                space::horizontal(),
+                dialog_design::secondary_action("Close")
+                    .padding([3, 7])
+                    .on_press(Message::Close),
+            ]
+        } else {
+            row![
+                button("Previous").on_press_maybe(previous),
+                text(format!("{} / {pages}", self.page + 1)),
+                button("Next").on_press_maybe(next),
+            ]
+        };
         column![
             row![
-                text(&diff.left.source.label).width(Length::FillPortion(1)),
-                text(&diff.right.source.label).width(Length::FillPortion(1)),
+                text(&diff.left.source.label)
+                    .size(label_size)
+                    .width(Length::FillPortion(1)),
+                text(&diff.right.source.label)
+                    .size(label_size)
+                    .width(Length::FillPortion(1)),
             ]
             .spacing(6),
             text(if diff.changes == 0 {
                 "No line differences".into()
             } else {
                 format!("{} differing rows", diff.changes)
-            }),
+            })
+            .size(label_size),
             scrollable(rows)
                 .id(self.scroll.clone())
                 .height(Length::Fill),
-            row![
-                button("Previous").on_press_maybe(self.page.checked_sub(1).map(Message::Page)),
-                text(format!("{} / {pages}", self.page + 1)),
-                button("Next").on_press_maybe(
-                    (self.page + 1 < pages).then_some(Message::Page(self.page + 1))
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            pager
+                .spacing(if compact { 6 } else { 8 })
+                .align_y(Alignment::Center),
         ]
-        .spacing(8)
+        .spacing(if compact { 4 } else { 8 })
         .height(Length::Fill)
         .into()
     }

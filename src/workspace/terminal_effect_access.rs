@@ -1,17 +1,19 @@
 use iced::widget::{
-    button, canvas, checkbox, column, container, responsive, row, rule, scrollable, space, stack,
-    text,
+    button, canvas, checkbox, column, container, responsive, row, scrollable, space, stack, text,
+    tooltip,
 };
 use iced::{
     Alignment, Element, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, mouse,
     window,
 };
 
+use super::dialog_design;
 use crate::terminal_effects::{Effect, Preferences, Selection, Speed};
 
 pub(super) const TITLE: &str = "Terminal Effects";
-const ACTIVE_WIDTH: f32 = 76.0;
-const NAME_WIDTH: f32 = 144.0;
+const ACTIVE_WIDTH: f32 = 78.0;
+const NAME_WIDTH: f32 = 170.0;
+const MIN_TABLE_WIDTH: f32 = 505.0;
 const PREVIEW_WIDTH: f32 = 360.0;
 const PREVIEW_HEIGHT: f32 = 220.0;
 
@@ -75,37 +77,51 @@ impl Manager {
         clock: f32,
         size: Size,
     ) -> Element<'a, Action> {
-        let compact = size.width < 780.0;
-        let active_width = if compact { 54.0 } else { ACTIVE_WIDTH };
-        let name_width = if compact {
-            Length::Fill
-        } else {
-            Length::Fixed(NAME_WIDTH)
-        };
+        let compact = size.width < 820.0;
         let preview_width = if compact {
-            (size.width * 0.49).clamp(124.0, PREVIEW_WIDTH)
+            (size.width * 0.47).clamp(124.0, PREVIEW_WIDTH)
         } else {
             PREVIEW_WIDTH
         };
         let preview_height = (size.height - 100.0).clamp(82.0, PREVIEW_HEIGHT);
-        let rows = column(self.effects.iter().map(|&effect| {
-            self.effect_row(preferences, effect, active_width, name_width, !compact)
-        }))
-        .spacing(2);
-        let mut heading = row![
-            container(text("Active").size(13)).center_x(active_width),
-            text("Name").size(13).width(name_width),
-        ];
-        if !compact {
-            heading = heading.push(text("Description").size(13));
-        }
-        let table = column![
-            heading,
-            rule::horizontal(1),
-            scrollable(rows).height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .spacing(6);
+        let rows = column(
+            self.effects
+                .iter()
+                .map(|&effect| self.effect_row(preferences, effect)),
+        )
+        .spacing(1);
+        let heading = container(row![
+            container(
+                text("Active")
+                    .size(13)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+            )
+            .center_x(ACTIVE_WIDTH),
+            text("Name")
+                .size(13)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .width(NAME_WIDTH),
+            text("Description")
+                .size(13)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .width(Length::Fill),
+        ])
+        .padding([6, 4])
+        .style(dialog_design::header);
+        let table = column![heading, scrollable(rows).height(Length::Fill)]
+            .width(Length::Fill)
+            .height(Length::Fill);
+        let table: Element<'_, Action> = if size.width - preview_width - 36.0 < MIN_TABLE_WIDTH {
+            scrollable(container(table).width(MIN_TABLE_WIDTH).height(Length::Fill))
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(8).scroller_width(8),
+                ))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else {
+            table.into()
+        };
 
         let preview: Element<'_, Action> = match self.selected_preview(preferences) {
             Some(effect) => stack![
@@ -128,9 +144,12 @@ impl Manager {
         };
         let mut body = column![
             checkbox(preferences.enabled())
+                .size(15)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
                 .label("Enable terminal effects")
                 .on_toggle(Action::SetEnabled),
-            row![table, column![text("Preview").size(14), preview].spacing(6)]
+            row![table, column![text("Preview").size(13), preview].spacing(6)]
                 .height(Length::Fill)
                 .spacing(12),
         ]
@@ -142,7 +161,7 @@ impl Manager {
         }
         body.push(row![
             space::horizontal(),
-            button("Close").on_press(Action::Close)
+            dialog_design::secondary_action("Close").on_press(Action::Close)
         ])
         .into()
     }
@@ -152,38 +171,42 @@ impl Manager {
         self.selected.filter(|_| preferences.enabled())
     }
 
-    fn effect_row(
-        &self,
-        preferences: &Preferences,
-        effect: Effect,
-        active_width: f32,
-        name_width: Length,
-        show_description: bool,
-    ) -> Element<'_, Action> {
+    fn effect_row(&self, preferences: &Preferences, effect: Effect) -> Element<'_, Action> {
         let active = checkbox(preferences.effect_enabled(effect))
-            .size(16)
+            .size(15)
+            .style(dialog_design::form_checkbox)
             .on_toggle_maybe(
                 preferences
                     .enabled()
                     .then_some(move |enabled| Action::SetEffectEnabled(effect, enabled)),
             );
         let selected = preferences.enabled() && self.selected == Some(effect);
-        let mut label = row![text(effect.name()).size(14).width(name_width)];
-        if show_description {
-            label = label.push(text(effect.description()).size(13).width(Length::Fill));
-        }
+        let label = row![
+            text(effect.name())
+                .size(13)
+                .width(NAME_WIDTH - 4.0)
+                .wrapping(text::Wrapping::None),
+            text(effect.description())
+                .size(13)
+                .width(Length::Fill)
+                .wrapping(text::Wrapping::None),
+        ];
         let select = button(label.align_y(Alignment::Center))
-            .padding([7, 4])
+            .padding([4, 4])
             .width(Length::Fill)
-            .style(if selected {
-                button::primary
-            } else {
-                button::text
-            })
+            .style(move |theme, state| dialog_design::table_button(theme, state, selected))
             .on_press_maybe(preferences.enabled().then_some(Action::Select(effect)));
-        row![container(active).center_x(active_width), select]
-            .align_y(Alignment::Center)
-            .into()
+        row![
+            container(active).center_x(ACTIVE_WIDTH),
+            tooltip(
+                select,
+                text(effect.description()).size(12),
+                tooltip::Position::Bottom,
+            )
+            .style(container::rounded_box),
+        ]
+        .align_y(Alignment::Center)
+        .into()
     }
 }
 

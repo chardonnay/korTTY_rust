@@ -430,9 +430,10 @@ mod serial;
 pub(crate) struct OverviewSources<'a> {
     pub(crate) store: &'a Store,
     pub(crate) custom_badges: &'a Catalog,
-    pub(crate) selected: Vec<u64>,
-    pub(crate) shown: Vec<u64>,
-    pub(crate) all: Vec<u64>,
+    pub(crate) shared: Vec<&'a teamwork::Entry>,
+    pub(crate) selected: Vec<overview::OverviewId>,
+    pub(crate) shown: Vec<overview::OverviewId>,
+    pub(crate) all: Vec<overview::OverviewId>,
 }
 
 impl ConnectionWindow {
@@ -713,28 +714,9 @@ impl ConnectionWindow {
 
     fn favorite_count(&self) -> usize {
         self.store
-            .connections()
-            .iter()
-            .filter(|entry| self.store.is_favorite(entry.id))
+            .profile_ids()
+            .filter(|id| self.store.is_favorite(*id))
             .count()
-            + self
-                .store
-                .serial_profiles()
-                .iter()
-                .filter(|entry| self.store.is_favorite(entry.id))
-                .count()
-            + self
-                .store
-                .telnet_profiles()
-                .iter()
-                .filter(|entry| self.store.is_favorite(entry.id))
-                .count()
-            + self
-                .store
-                .local_profiles()
-                .iter()
-                .filter(|entry| self.store.is_favorite(entry.id))
-                .count()
             + self
                 .shared_entries()
                 .filter(|entry| self.store.is_teamwork_favorite(entry.identity()))
@@ -780,10 +762,7 @@ impl ConnectionWindow {
     }
 
     pub(crate) fn connect_selection(&self) -> Option<&Connection> {
-        if !self.can_browse()
-            || self.selection.serials().next().is_some()
-            || self.selection.single_telnet().is_some()
-        {
+        if !self.can_browse() || self.selection.has_native_non_ssh() {
             return None;
         }
         if let Some(connection) = self.single_connection() {
@@ -813,20 +792,18 @@ impl ConnectionWindow {
     }
 
     fn visible_telnet(&self) -> Vec<&crate::connection_store::TelnetProfile> {
-        let search = Search::new(&self.query);
         let mut profiles: Vec<_> = self
             .store
-            .telnet_profiles()
-            .iter()
-            .filter(|profile| {
-                search.telnet(profile)
-                    && match &self.scope {
-                        Scope::All => true,
-                        Scope::Open => self.open_count(profile.id) > 0,
-                        Scope::Favorites => self.store.is_favorite(profile.id),
-                        Scope::Group(path) => self.store.is_in_group(profile.id, path),
-                        _ => false,
-                    }
+            .search_telnet(&self.query)
+            .filter(|profile| match &self.scope {
+                Scope::All => true,
+                Scope::Open => self.open_count(profile.id) > 0,
+                Scope::Favorites => self.store.is_favorite(profile.id),
+                Scope::Group(path) => self.store.is_in_group(profile.id, path),
+                Scope::Tag(tag) => self
+                    .profile_tag(profile.id)
+                    .is_some_and(|value| value.to_lowercase() == *tag),
+                _ => false,
             })
             .collect();
         profiles.sort_by_cached_key(|profile| profile.display_name().to_lowercase());
@@ -877,29 +854,21 @@ impl ConnectionWindow {
             .filter_map(|row| match row {
                 selection::VisualRow::Connection(entry, _) => Some(entry.id),
                 selection::VisualRow::Serial(entry, _) => Some(entry.id),
+                selection::VisualRow::Telnet(entry, _) => Some(entry.id),
+                selection::VisualRow::Local(entry, _) => Some(entry.id),
                 _ => None,
             })
             .collect()
     }
 
     fn profile_tag(&self, id: u64) -> Option<&str> {
-        self.store
-            .get(id)
-            .map(|entry| entry.tag.as_str())
-            .or_else(|| self.store.serial(id).map(|entry| entry.tag.as_str()))
+        self.store.profile_tag(id)
     }
 
     fn library_tags(&self) -> impl Iterator<Item = &str> {
         self.store
-            .connections()
-            .iter()
-            .map(|entry| entry.tag.as_str())
-            .chain(
-                self.store
-                    .serial_profiles()
-                    .iter()
-                    .map(|entry| entry.tag.as_str()),
-            )
+            .profile_ids()
+            .filter_map(|id| self.store.profile_tag(id))
             .chain(
                 self.shared_entries()
                     .map(|entry| entry.connection.tag.as_str()),
@@ -925,36 +894,78 @@ impl ConnectionWindow {
     }
 
     pub(crate) fn overview_sources(&self) -> Option<OverviewSources<'_>> {
+        use overview::OverviewId;
         if !self.can_export_overview() {
             return None;
         }
+        let shared: Vec<_> = self.shared_entries().collect();
+        let mut selected: Vec<_> = self
+            .selected_export_ids()
+            .into_iter()
+            .map(OverviewId::Saved)
+            .collect();
+        if let Some(path) = self.selection.single_shared_group() {
+            selected.extend(
+                shared
+                    .iter()
+                    .filter(|entry| {
+                        let group = entry.group.to_lowercase();
+                        path.is_empty()
+                            || group == path
+                            || group
+                                .strip_prefix(path)
+                                .is_some_and(|suffix| suffix.starts_with('/'))
+                    })
+                    .map(|entry| OverviewId::Shared(entry.identity.clone())),
+            );
+        } else {
+            selected.extend(
+                self.visible_shared()
+                    .into_iter()
+                    .filter(|entry| {
+                        self.selection
+                            .contains(&RowKey::Shared(entry.identity.clone()))
+                    })
+                    .map(|entry| OverviewId::Shared(entry.identity.clone())),
+            );
+        }
+        let shown = self
+            .visible_entries()
+            .into_iter()
+            .filter_map(|row| match row {
+                selection::VisualRow::Connection(entry, _) => Some(OverviewId::Saved(entry.id)),
+                selection::VisualRow::Serial(entry, _) => Some(OverviewId::Saved(entry.id)),
+                selection::VisualRow::Telnet(entry, _) => Some(OverviewId::Saved(entry.id)),
+                selection::VisualRow::Local(entry, _) => Some(OverviewId::Saved(entry.id)),
+                selection::VisualRow::Shared(entry, _) => {
+                    Some(OverviewId::Shared(entry.identity.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let all = self
+            .store
+            .profile_ids()
+            .map(OverviewId::Saved)
+            .chain(
+                shared
+                    .iter()
+                    .map(|entry| OverviewId::Shared(entry.identity.clone())),
+            )
+            .collect();
         Some(OverviewSources {
             store: &self.store,
             custom_badges: &self.custom_badges,
-            selected: self
-                .selected_export_ids()
-                .into_iter()
-                .filter(|id| self.store.get(*id).is_some())
-                .collect(),
-            shown: self
-                .visible_entries()
-                .into_iter()
-                .filter_map(|row| match row {
-                    selection::VisualRow::Connection(connection, _) => Some(connection.id),
-                    _ => None,
-                })
-                .collect(),
-            all: self
-                .store
-                .connections()
-                .iter()
-                .map(|connection| connection.id)
-                .collect(),
+            shared,
+            selected,
+            shown,
+            all,
         })
     }
 
     fn can_export_overview(&self) -> bool {
-        self.can_browse() && !self.store.connections().is_empty()
+        self.can_browse()
+            && (self.store.profile_ids().next().is_some() || self.shared_entries().next().is_some())
     }
 
     pub(crate) fn can_import_connections(&self) -> bool {
@@ -970,15 +981,7 @@ impl ConnectionWindow {
     }
 
     fn can_export_connections(&self) -> bool {
-        self.can_browse()
-            && (self.selection.single_local().is_some()
-                || self.selection.single_telnet().is_some()
-                || self.selection.serials().next().is_some()
-                || self.selection.connections().next().is_some()
-                || self
-                    .selection
-                    .single_group()
-                    .is_some_and(|path| self.folder_profile_count(path) != 0))
+        self.can_browse() && !self.selected_export_ids().is_empty()
     }
 
     fn selected_export_ids(&self) -> Vec<u64> {
@@ -997,20 +1000,18 @@ impl ConnectionWindow {
             .single_group()
             .map(|path| {
                 self.store
-                    .in_group(path)
-                    .map(|entry| entry.id)
-                    .chain(self.store.serial_in_group(path).map(|entry| entry.id))
-                    .chain(self.store.telnet_in_group(path).map(|entry| entry.id))
+                    .profile_ids()
+                    .filter(|id| self.store.is_in_group(*id, path))
                     .collect()
             })
             .unwrap_or_default()
     }
 
     fn folder_profile_count(&self, path: &str) -> usize {
-        self.store.in_group(path).count()
-            + self.store.serial_in_group(path).count()
-            + self.store.local_in_group(path).count()
-            + self.store.telnet_in_group(path).count()
+        self.store
+            .profile_ids()
+            .filter(|id| self.store.is_in_group(*id, path))
+            .count()
     }
 
     fn visible_connections(&self) -> Vec<&Connection> {
@@ -1146,7 +1147,9 @@ impl ConnectionWindow {
         if self.confirming_delete.iter().any(|&id| {
             self.store.get(id) != store.get(id)
                 || self.store.serial(id) != store.serial(id)
+                || self.store.telnet(id) != store.telnet(id)
                 || self.store.local(id) != store.local(id)
+                || self.store.editor_settings(id) != store.editor_settings(id)
                 || self.store.group_of(id) != store.group_of(id)
         }) {
             self.confirming_delete.clear();
@@ -1169,8 +1172,17 @@ impl ConnectionWindow {
                     .eq(store.serial_in_group(path))
                 || !self
                     .store
+                    .telnet_in_group(path)
+                    .eq(store.telnet_in_group(path))
+                || !self
+                    .store
                     .local_in_group(path)
-                    .eq(store.local_in_group(path)))
+                    .eq(store.local_in_group(path))
+                || self
+                    .store
+                    .profile_ids()
+                    .filter(|id| self.store.is_in_group(*id, path))
+                    .any(|id| self.store.editor_settings(id) != store.editor_settings(id)))
         {
             self.folder = None;
             self.notice =

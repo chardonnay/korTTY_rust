@@ -20,6 +20,7 @@ pub(super) struct Connection {
     pub(super) profile: TelnetProfile,
     pub(super) encoding: Option<TextEncoding>,
     pub(super) store: Option<PathBuf>,
+    pub(super) ad_hoc_logging: Option<crate::terminal_logging::Config>,
 }
 
 impl Connection {
@@ -152,6 +153,10 @@ impl Workspace {
             .effect
             .or_else(|| runtime.and_then(|runtime| runtime.settings.terminal_effect.map(Some)));
         let connection = Connection {
+            ad_hoc_logging: (!incognito && profile.id == 0)
+                .then(|| runtime.map(|runtime| runtime.settings.logging.clone()))
+                .flatten()
+                .filter(crate::terminal_logging::Config::enabled),
             profile,
             encoding: options
                 .encoding
@@ -250,7 +255,16 @@ impl Workspace {
     ) -> Result<Option<RuntimePreferences>, String> {
         let profile = &connection.profile;
         if profile.id == 0 {
-            return Ok(None);
+            return Ok(connection
+                .ad_hoc_logging
+                .clone()
+                .map(|logging| RuntimePreferences {
+                    settings: crate::connection_store::protocol::EditorSettings {
+                        logging,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }));
         }
         let path = match &connection.store {
             Some(path) => path.clone(),
@@ -387,6 +401,7 @@ mod tests {
             profile: profile.clone(),
             encoding: None,
             store: Some(path),
+            ad_hoc_logging: None,
         };
         let workspace = Workspace::default();
         assert!(

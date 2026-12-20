@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::horizontal_divider::{self, Grow};
 use crate::snippet_analysis::store::overview::{Kind, Overview, Status};
 use crate::snippets::{Snippet, SnippetId};
+use crate::workspace::dialog_design;
 
 use super::Message;
 
@@ -37,6 +38,7 @@ pub enum Column {
 impl Column {
     const ALL: [Self; 11] = [
         Self::Name,
+        Self::AnalysisStatus,
         Self::Language,
         Self::Category,
         Self::OperatingSystem,
@@ -46,7 +48,6 @@ impl Column {
         Self::LineCount,
         Self::LastModified,
         Self::UsageCount,
-        Self::AnalysisStatus,
     ];
 
     fn title(self) -> &'static str {
@@ -61,7 +62,7 @@ impl Column {
             Self::LineCount => "Lines",
             Self::LastModified => "Modified (UTC)",
             Self::UsageCount => "Uses",
-            Self::AnalysisStatus => "Analysis status",
+            Self::AnalysisStatus => "Analysis",
         }
     }
 
@@ -77,7 +78,7 @@ impl Column {
             Self::LineCount => (48, 56),
             Self::LastModified => (104, 142),
             Self::UsageCount => (52, 75),
-            Self::AnalysisStatus => (72, 160),
+            Self::AnalysisStatus => (72, 110),
         }
     }
 
@@ -296,13 +297,24 @@ pub(super) fn header<'a>(
             .height(HEADER_HEIGHT);
             headers.push(
                 row![
-                    button(text(sort.label(column)).size(13).wrapping(Wrapping::None))
-                        .padding([0, 6])
-                        .width(width - horizontal_divider::WIDTH)
-                        .height(HEADER_HEIGHT)
-                        .clip(true)
-                        .style(button::text)
-                        .on_press(Message::SortLibrary(column)),
+                    button(
+                        text(sort.label(column))
+                            .size(13)
+                            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                            .wrapping(Wrapping::None)
+                    )
+                    .padding([0, 6])
+                    .width(width - horizontal_divider::WIDTH)
+                    .height(HEADER_HEIGHT)
+                    .clip(true)
+                    .style(|theme, status| {
+                        let mut style = button::text(theme, status);
+                        if dialog_design::is_normal(theme) {
+                            style.background = dialog_design::header(theme).background;
+                        }
+                        style
+                    })
+                    .on_press(Message::SortLibrary(column)),
                     grip,
                 ]
                 .align_y(Alignment::Center),

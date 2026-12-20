@@ -166,6 +166,12 @@ impl History {
         }
     }
 
+    pub(super) fn set_tag(&mut self, tag: &str) {
+        if self.settings.is_some() || !tag.is_empty() {
+            tag.clone_into(&mut self.settings.get_or_insert_with(Default::default).tag);
+        }
+    }
+
     pub(super) fn validate(&self, id: u64, active: Kind) -> io::Result<()> {
         let mut kinds = BTreeSet::new();
         if (self.profiles.is_empty() && self.settings.is_none())

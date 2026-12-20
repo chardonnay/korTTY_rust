@@ -22,7 +22,7 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    pub(crate) const ALL: [Self; 4] = [Self::Kortty, Self::Mtputty, Self::Mobaxterm, Self::PuttyCm];
+    pub(crate) const ALL: [Self; 4] = [Self::Kortty, Self::Mobaxterm, Self::Mtputty, Self::PuttyCm];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -57,6 +57,7 @@ pub(crate) struct Entry<'a> {
 pub(crate) struct LocalEntry<'a> {
     pub(crate) profile: &'a LocalProfile,
     pub(crate) group: &'a str,
+    pub(crate) tag: &'a str,
 }
 
 pub(crate) struct SerialEntry<'a> {

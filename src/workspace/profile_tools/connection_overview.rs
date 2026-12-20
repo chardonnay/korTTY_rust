@@ -4,21 +4,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::widget::{
-    button, checkbox, column, container, radio, row, rule, scrollable, space, text, text_input,
+    button, checkbox, column, container, radio, responsive, row, rule, scrollable, space, text,
+    text_input,
 };
-use iced::{Element, Font, Length, Size, Task, window};
+use iced::{Alignment, Element, Font, Length, Size, Task, window};
 
 use crate::connection_window::{
     network_map::{layout::Topology, pdf},
-    overview::{Format, Part, Snapshot},
+    overview::{Format, OverviewId, Part, Snapshot},
 };
 use crate::session_journal::export_branding::PdfBranding;
 use crate::vault_window::Kind;
 
-use super::super::dialog_placement;
 use super::super::journal_access::export_dialog::browser::{
     Browser, Event as FileEvent, ReviewedSelection,
 };
+use super::super::{dialog_design, dialog_placement};
 use super::{Message, Workspace};
 
 #[cfg(test)]
@@ -42,7 +43,7 @@ impl Scope {
         match self {
             Self::Selected => "Selected connections",
             Self::Shown => "What the manager shows now",
-            Self::All => "All connections",
+            Self::All => "All connections, Teamwork included",
         }
     }
 }
@@ -91,7 +92,7 @@ enum Content {
 
 struct Servers {
     snapshot: Arc<Snapshot>,
-    sources: [Vec<u64>; 3],
+    sources: [Vec<OverviewId>; 3],
     scope: Scope,
     format: Format,
     parts: std::collections::BTreeSet<Part>,
@@ -120,7 +121,7 @@ enum SaveState {
 }
 
 impl Servers {
-    fn selected(&self) -> &[u64] {
+    fn selected(&self) -> &[OverviewId] {
         &self.sources[self.scope as usize]
     }
 
@@ -216,94 +217,188 @@ impl Dialog {
     }
 
     fn options(&self) -> Element<'_, Event> {
-        let content = match &self.content {
-            Content::Servers(servers) => Self::server_options(servers),
-            Content::Map(map) => column![
-                text(MAP_TITLE).size(20),
-                text(format!(
-                    "{} · {} in this view",
-                    map.snapshot.scope, map.snapshot.connection_count
-                ))
-                .size(14),
-                rule::horizontal(1),
-                text("Page orientation").size(14),
-                row![
-                    radio("A4 landscape", true, Some(map.landscape), Event::Landscape),
-                    radio("A4 portrait", false, Some(map.landscape), Event::Landscape),
-                ]
-                .spacing(16),
-                text("Title").size(14),
-                text_input(pdf::DEFAULT_TITLE, &map.title).on_input(Event::MapTitle),
-            ]
-            .spacing(10)
-            .padding(16)
-            .into(),
+        let (header, content): (&str, Element<'_, Event>) = match &self.content {
+            Content::Servers(servers) => (
+                "An inventory of your servers as JSON, YAML, TOML or XML",
+                responsive(move |size| {
+                    let preview_height = (size.height - 320.0).max(160.0);
+                    scrollable(
+                        container(Self::server_options(servers, preview_height))
+                            .padding(iced::padding::right(10)),
+                    )
+                    .height(Length::Fill)
+                    .into()
+                })
+                .into(),
+            ),
+            Content::Map(map) => (
+                MAP_TITLE,
+                scrollable(
+                    column![
+                        text(format!(
+                            "{} · {} in this view",
+                            map.snapshot.scope, map.snapshot.connection_count
+                        ))
+                        .size(13),
+                        rule::horizontal(1),
+                        text("Page orientation")
+                            .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                            .size(13),
+                        row![
+                            radio("A4 landscape", true, Some(map.landscape), Event::Landscape)
+                                .size(16)
+                                .text_size(13)
+                                .style(dialog_design::form_radio),
+                            radio("A4 portrait", false, Some(map.landscape), Event::Landscape)
+                                .size(16)
+                                .text_size(13)
+                                .style(dialog_design::form_radio),
+                        ]
+                        .spacing(12)
+                        .wrap(),
+                        row![
+                            text("Title").size(13).width(90),
+                            text_input(pdf::DEFAULT_TITLE, &map.title)
+                                .size(13)
+                                .padding([5, 8])
+                                .style(dialog_design::form_input)
+                                .on_input(Event::MapTitle)
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                    ]
+                    .spacing(10)
+                    .padding(12),
+                )
+                .height(Length::Fill)
+                .into(),
+            ),
         };
         column![
-            scrollable(content).height(Length::Fill),
+            container(
+                text(header)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .size(15)
+            )
+            .padding([10, 14])
+            .style(dialog_design::header)
+            .width(Length::Fill),
+            content,
             rule::horizontal(1),
             row![
                 space::horizontal(),
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(Event::Close),
-                button("Export…")
+                dialog_design::secondary_action("Cancel").on_press(Event::Close),
+                button(text("Export…").size(13))
+                    .padding([6, 12])
                     .on_press_maybe((self.count() != 0).then_some(Event::ChooseDestination)),
             ]
             .spacing(8)
-            .padding([8, 16]),
+            .padding([8, 12]),
         ]
         .height(Length::Fill)
         .into()
     }
 
-    fn server_options(servers: &Servers) -> Element<'_, Event> {
+    fn server_options(servers: &Servers, preview_height: f32) -> Element<'_, Event> {
+        let caption = |label: &'static str| {
+            text(label)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13)
+                .width(84)
+        };
         let mut scopes = column![].spacing(5);
         for scope in Scope::ALL {
             let count = servers.sources[scope as usize].len();
-            let caption = format!("{} ({count})", scope.label());
+            let label = format!("{} ({count})", scope.label());
             if count == 0 {
-                scopes = scopes.push(text(caption).size(14).style(text::secondary));
+                scopes = scopes.push(text(label).size(13).style(text::secondary));
             } else {
-                scopes =
-                    scopes.push(radio(caption, scope, Some(servers.scope), Event::Scope).size(15));
+                scopes = scopes.push(
+                    radio(label, scope, Some(servers.scope), Event::Scope)
+                        .size(16)
+                        .text_size(13)
+                        .style(dialog_design::form_radio),
+                );
             }
         }
         let formats = row(Format::ALL.into_iter().map(|format| {
-            button(text(format.to_string()))
-                .style(if servers.format == format {
-                    button::primary
-                } else {
-                    button::secondary
-                })
+            let selected = servers.format == format;
+            button(text(format.to_string()).size(13))
+                .padding([5, 10])
+                .style(move |theme, status| dialog_design::table_button(theme, status, selected))
                 .on_press(Event::Format(format))
                 .into()
         }))
-        .spacing(5);
-        let mut parts =
-            row![checkbox(true).label("Name, host, port, user, protocol (always)")].spacing(10);
+        .spacing(5)
+        .wrap();
+        let mut parts = row![
+            checkbox(true)
+                .label("Name, host, port, user, protocol (always)")
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
+        ]
+        .spacing(10);
         for part in Part::ALL {
             parts = parts.push(
                 checkbox(servers.parts.contains(&part))
                     .label(part.label())
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle(move |enabled| Event::Part(part, enabled)),
             );
         }
-        column![
-            text(OVERVIEW_TITLE).size(20),
-            text("An inventory of your servers as JSON, YAML, TOML or XML. For documentation and scripts.").size(14),
-            rule::horizontal(1),
-            text("Connections").size(14),
-            scopes,
-            text("Format").size(14),
-            formats,
-            text("Parts").size(14),
+        let parts = column![
             parts.wrap(),
-            row![button("All").on_press(Event::AllParts(true)), button("None").on_press(Event::AllParts(false))].spacing(8),
-            text("Passwords, passphrases and keys are never exported.").size(13).style(text::secondary),
-            text("Preview (first connection)").size(14),
-            container(text(&servers.preview).font(Font::MONOSPACE).size(13)).padding(8).width(Length::Fill).style(container::bordered_box),
-        ].spacing(8).padding(16).into()
+            row![
+                dialog_design::secondary_action("All").on_press(Event::AllParts(true)),
+                dialog_design::secondary_action("None").on_press(Event::AllParts(false))
+            ]
+            .spacing(6),
+            text("Passwords, passphrases and keys are never exported.")
+                .size(12)
+                .style(text::secondary),
+            servers
+                .snapshot
+                .contains_local_shell(servers.selected())
+                .then(|| text(
+                    "Review local shell commands and working directories before sharing."
+                )
+                .size(12)
+                .style(text::secondary)),
+        ]
+        .spacing(7)
+        .width(Length::Fill);
+        column![
+            row![caption("Connections"), scopes.width(Length::Fill)].spacing(8),
+            row![caption("Format"), formats]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            row![caption("Parts"), parts].spacing(8),
+            text("Preview (first connection)")
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13),
+            container(
+                scrollable(
+                    container(
+                        text(&servers.preview)
+                            .font(Font::MONOSPACE)
+                            .size(13)
+                            .wrapping(text::Wrapping::Glyph)
+                    )
+                    .padding(8)
+                    .width(Length::Fill)
+                )
+                .height(Length::Fill)
+            )
+            .style(dialog_design::sidebar)
+            .width(Length::Fill)
+            .height(preview_height),
+        ]
+        .spacing(10)
+        .padding(12)
+        .into()
     }
 
     fn update(&mut self, event: Event) -> Task<Message> {
@@ -515,6 +610,7 @@ impl Workspace {
         let snapshot = Snapshot::capture(
             sources.store,
             sources.custom_badges,
+            &sources.shared,
             |id| {
                 credentials
                     .iter()
@@ -582,7 +678,7 @@ impl Workspace {
         let (kind, size, min_size) = match &content {
             Content::Servers(_) => (
                 dialog_placement::Kind::ConnectionOverview,
-                Size::new(780.0, 700.0),
+                Size::new(760.0, 628.0),
                 Size::new(460.0, 360.0),
             ),
             Content::Map(_) => (

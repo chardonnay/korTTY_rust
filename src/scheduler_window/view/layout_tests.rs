@@ -847,7 +847,7 @@ fn wrapped_controls_and_long_status_leave_room_for_job_rows() {
             &mut renderer,
         );
         let mut geometry = Viewports {
-            jobs: view.layout.job_scroll.clone(),
+            jobs: view.layout.job_horizontal.clone(),
             actions: view.layout.action_scroll.clone(),
             bounds: [None, None],
         };
@@ -855,7 +855,15 @@ fn wrapped_controls_and_long_status_leave_room_for_job_rows() {
         let [Some(jobs), Some(actions)] = geometry.bounds else {
             panic!("Both panes must remain scrollable");
         };
-        assert!(jobs.height >= size.height * 0.25, "{size:?}: {jobs:?}");
+        let mut inner = Viewports {
+            jobs: view.layout.job_scroll.clone(),
+            actions: view.layout.action_scroll.clone(),
+            bounds: [None, None],
+        };
+        ui.operate(&renderer, &mut inner);
+        let rows = inner.bounds[0].unwrap();
+        assert!(rows.height >= size.height * 0.25, "{size:?}: {rows:?}");
+        assert!(rows.width >= MIN_JOB_TABLE_WIDTH && rows.width > jobs.width);
         assert!(
             jobs.width > 0.0 && jobs.width <= size.width,
             "The job table must fit the pane: {jobs:?}"
@@ -1195,6 +1203,14 @@ fn short_hosted_journal_keeps_a_whole_run_and_readable_detail() {
     let [rows, detail] = geometry.bounds.map(Option::unwrap);
     assert!(rows.height >= 32.0, "row viewport: {rows:?}");
     assert!(detail.height >= 19.0, "detail viewport: {detail:?}");
+    let mut horizontal = Viewports {
+        jobs: view.layout.journal_horizontal.clone(),
+        actions: view.layout.journal_detail.clone(),
+        bounds: [None, None],
+    };
+    ui.operate(&renderer, &mut horizontal);
+    let viewport = horizontal.bounds[0].unwrap();
+    assert!(viewport.width <= 552.0 && rows.width > viewport.width);
 
     let mut toolbar = ToolbarBounds {
         tools: view.layout.journal_tools.clone(),

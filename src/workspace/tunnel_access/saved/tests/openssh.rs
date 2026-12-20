@@ -343,13 +343,33 @@ fn closing_an_ssh_split_moves_approved_local_and_remote_forwards_to_its_live_pee
     let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Stop(window, stop)));
     let _ = workspace.update(WorkspaceMessage::Tunnel(Message::Close(window)));
 
-    let _ = workspace.update(WorkspaceMessage::ClosePane(window, primary_pane));
+    let close = |workspace: &mut Workspace, pane, session| {
+        let tab = workspace.windows[&window].tab().unwrap().id;
+        let _ = workspace.update(WorkspaceMessage::ClosePane(window, pane));
+        let Some((
+            request,
+            crate::workspace::SerialClose::Pane {
+                tab: target_tab,
+                pane: target_pane,
+                session: target_session,
+            },
+        )) = workspace.windows[&window].pending_serial_close
+        else {
+            panic!("expected a close confirmation for the running SSH pane");
+        };
+        assert_eq!(
+            (target_tab, target_pane, target_session),
+            (tab, pane, session)
+        );
+        let _ = workspace.update(WorkspaceMessage::ConfirmSerialClose(window, request, true));
+    };
+    close(&mut workspace, primary_pane, primary);
     assert!(!workspace.sessions.contains_key(&primary));
     assert_eq!(
         workspace.windows[&window].tab().unwrap().tunnel_owner,
         Some(intermediate)
     );
-    let _ = workspace.update(WorkspaceMessage::ClosePane(window, intermediate_pane));
+    close(&mut workspace, intermediate_pane, intermediate);
     assert_eq!(
         workspace.windows[&window].tab().unwrap().tunnel_owner,
         Some(peer)
@@ -371,7 +391,7 @@ fn closing_an_ssh_split_moves_approved_local_and_remote_forwards_to_its_live_pee
     service.join().unwrap();
     assert!(TcpStream::connect(explicitly_stopped).is_err());
 
-    let _ = workspace.update(WorkspaceMessage::ClosePane(window, peer_pane));
+    close(&mut workspace, peer_pane, peer);
     assert!(
         workspace.windows[&window]
             .tab()
@@ -845,6 +865,11 @@ fn openssh_reopen_closed_ssh_verifies_the_pin_and_starts_a_fresh_saved_session()
         .unwrap();
     wait_for(|| contains(&workspace, source, "old-reopen-output"));
     let _ = workspace.update(WorkspaceMessage::CloseTab(owner, closed_tab));
+    if let Some((request, action)) = workspace.windows[&owner].pending_serial_close {
+        assert!(matches!(action, crate::workspace::SerialClose::Tab(tab) if tab == closed_tab));
+        let _ = workspace.update(WorkspaceMessage::ConfirmSerialClose(owner, request, true));
+    }
+    assert!(!workspace.sessions.contains_key(&source));
     original_server.join().unwrap();
     let entry = workspace.recently_closed_menu_rows()[0].0;
 

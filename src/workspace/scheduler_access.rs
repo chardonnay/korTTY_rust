@@ -311,7 +311,8 @@ impl Workspace {
             return Task::batch([placed, self.refresh_scheduler_journal_stats()])
                 .chain(self.focus_opened_running_web(id));
         }
-        let (id, opened) = self.open_placed_dialog(
+        let (id, opened) = self.open_modeless_placed_dialog(
+            source,
             DialogKind::JobScheduler,
             window::Settings {
                 size: Size::new(1360.0, 800.0),
@@ -322,10 +323,7 @@ impl Workspace {
         );
         self.scheduler_views.insert(id, view);
         self.scheduler_owners.insert(id, source);
-        Task::batch([
-            opened.map(|_| Message::Noop),
-            self.refresh_scheduler_journal_stats(),
-        ])
+        Task::batch([opened, self.refresh_scheduler_journal_stats()])
     }
 
     pub(super) fn is_scheduler_window(&self, id: window::Id) -> bool {
@@ -384,9 +382,21 @@ impl Workspace {
                     cancel,
                 )
             });
-        Some(view.with_running_web_panel(panel, body, move |backwards| {
+        let body = view.with_running_web_panel(panel, body, move |backwards| {
             Message::Scheduler(id, scheduler_window::Message::Traverse(backwards))
-        }))
+        });
+        if !self.is_scheduler_window(id)
+            && self.window_settings.appearance.design().palette().is_none()
+        {
+            Some(
+                iced::widget::themer(Some(super::dialog_design::normal_theme()), body)
+                    .background(|theme| theme.palette().background.into())
+                    .text_color(|theme| theme.palette().text)
+                    .into(),
+            )
+        } else {
+            Some(body)
+        }
     }
 
     pub(super) fn focus_opened_running_web(&self, id: window::Id) -> Task<Message> {
@@ -4349,6 +4359,8 @@ mod tests {
             scheduler: Some(SchedulerWindow::open(path.clone()).unwrap()),
             ..Workspace::default()
         };
+        workspace.window_settings.appearance.design =
+            Some(super::super::appearance::Design::Normal);
         let (owner, _) = workspace.open_window(false);
         let (other_owner, _) = workspace.open_window(false);
         let _ = workspace.show_scheduler(owner);
@@ -4358,6 +4370,12 @@ mod tests {
             panic!("each request should create its own native Scheduler window");
         };
         let (first, second) = (*first, *second);
+        for id in [first, second] {
+            assert_eq!(workspace.placed_dialog_owner(id), Some(owner));
+            assert!(super::super::dialog_design::is_normal(
+                &workspace.window_theme(id)
+            ));
+        }
         assert_eq!(workspace.native_scheduler_close_targets(None), targets);
         assert!(
             workspace

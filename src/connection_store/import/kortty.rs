@@ -496,8 +496,16 @@ fn local_profile(
         terminal: terminal_overrides(node, supports_own_settings, false)?.0,
     };
     profile.validate()?;
+    let tag = raw_scalar(node, "tag")?
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if !crate::connection_store::valid_text(&tag, 96, true) {
+        return Err(invalid("invalid local shell tag"));
+    }
     Ok(ImportedLocal {
         profile,
+        tag,
         java_usage: JavaUsage::default(),
         group,
         java_memory_id: None,
@@ -1192,7 +1200,7 @@ fn boolean(node: Node<'_, '_>, field: &str) -> io::Result<bool> {
     Ok(optional_boolean(node, field)?.unwrap_or(false))
 }
 
-fn backup_usage(node: Node<'_, '_>) -> JavaUsage {
+pub(super) fn backup_usage(node: Node<'_, '_>) -> JavaUsage {
     if !matches!(boolean(node, "incognito"), Ok(false)) {
         return JavaUsage::default();
     }
@@ -1206,7 +1214,17 @@ fn backup_usage(node: Node<'_, '_>) -> JavaUsage {
         .flatten()
         .filter(|&value| value > 0 && jiff::Timestamp::from_millisecond(value).is_ok())
         .unwrap_or_default() as u64;
-    JavaUsage { count, last_used }
+    let history = raw_scalar(node, "usageHistory")
+        .ok()
+        .flatten()
+        .map_or_else(super::super::UsageHistory::default, |value| {
+            super::super::UsageHistory::from_java(&value)
+        });
+    JavaUsage {
+        count,
+        last_used,
+        history,
+    }
 }
 
 fn number<T: std::str::FromStr>(node: Node<'_, '_>, field: &str) -> io::Result<Option<T>> {

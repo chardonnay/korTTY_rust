@@ -1,9 +1,10 @@
 use std::ops::Range;
 
-use super::super::screenshot_access;
-use super::{Journal, PAGE_ROWS, State};
+use super::super::{TimelineEntry, screenshot_access};
+use super::{Journal, PAGE_ROWS, Projection, State};
 
 const BASE_THUMBNAIL_HEIGHT: f32 = 112.0;
+const BASE_PREVIEW_LINE_HEIGHT: f32 = 22.0;
 
 pub(in crate::workspace::journal_access) struct Layout {
     start: usize,
@@ -58,6 +59,21 @@ impl State {
         BASE_THUMBNAIL_HEIGHT * f32::from(self.scale) / 100.0
     }
 
+    pub(in crate::workspace::journal_access) fn preview_line_height(&self) -> f32 {
+        BASE_PREVIEW_LINE_HEIGHT * f32::from(self.scale) / 100.0
+    }
+
+    pub(in crate::workspace::journal_access) fn preview_height(
+        &self,
+        entry: &TimelineEntry,
+    ) -> f32 {
+        Projection::preview_fields(entry)
+            .into_iter()
+            .flatten()
+            .count() as f32
+            * self.preview_line_height()
+    }
+
     pub(super) fn row_step(&self) -> f32 {
         self.row_height() + self.row_spacing()
     }
@@ -77,7 +93,10 @@ impl State {
             let index = filtered.map_or(ordinal, |matches| matches[ordinal]);
             let thumbnail = screenshot_access::reference(&document.timeline[index])
                 .map_or(0.0, |_| self.thumbnail_height());
-            offsets[row + 1] = offsets[row] + self.row_step() + thumbnail;
+            offsets[row + 1] = offsets[row]
+                + self.row_step()
+                + self.preview_height(&document.timeline[index])
+                + thumbnail;
         }
         Layout {
             start,

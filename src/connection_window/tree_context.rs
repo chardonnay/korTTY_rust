@@ -338,24 +338,53 @@ impl ConnectionWindow {
                 }
                 RowKey::Telnet(_) => {
                     let enabled = self.selected_telnet().is_some();
+                    let ids = self.selected_profile_ids();
+                    let any = !ids.is_empty();
+                    let tags = any && self.selection.shared().next().is_none();
                     vec![
                         Entry::item("Edit", A::Edit, enabled),
                         Entry::item("Duplicate", A::Duplicate, enabled),
-                        Entry::item("Favorite on/off", A::Favorite, enabled),
+                        Entry::item("Favorite on/off", A::Favorite, any),
                         Entry::item("Export", A::Export, self.can_export_connections()),
-                        Entry::item("Delete", A::Delete, enabled),
+                        Separator,
+                        Entry::item("Assign Tag", A::AssignTag, tags),
+                        Entry::item(
+                            "Remove Tag",
+                            A::RemoveTag,
+                            tags && ids
+                                .iter()
+                                .any(|id| self.profile_tag(*id).is_some_and(|tag| !tag.is_empty())),
+                        ),
+                        Separator,
+                        Entry::item("Delete", A::Delete, any),
                     ]
                 }
-                RowKey::Local(_) => vec![
-                    Entry::item("Edit", A::Edit, self.selected_local().is_some()),
-                    Entry::item("Export", A::Export, self.can_export_connections()),
-                    Entry::item("Delete", A::Delete, self.selected_local().is_some()),
-                ],
+                RowKey::Local(_) => {
+                    let ids = self.selected_profile_ids();
+                    let any = !ids.is_empty();
+                    let tags = any && self.selection.shared().next().is_none();
+                    vec![
+                        Entry::item("Edit", A::Edit, self.selected_local().is_some()),
+                        Entry::item("Favorite on/off", A::Favorite, any),
+                        Entry::item("Export", A::Export, self.can_export_connections()),
+                        Separator,
+                        Entry::item("Assign Tag", A::AssignTag, tags),
+                        Entry::item(
+                            "Remove Tag",
+                            A::RemoveTag,
+                            tags && ids
+                                .iter()
+                                .any(|id| self.profile_tag(*id).is_some_and(|tag| !tag.is_empty())),
+                        ),
+                        Separator,
+                        Entry::item("Delete", A::Delete, any),
+                    ]
+                }
                 RowKey::Connection(_) => {
                     let ids = self.selected_profile_ids();
                     let any = !ids.is_empty();
                     let tags = any && self.selection.shared().next().is_none();
-                    let network_only = any && self.selection.serials().next().is_none();
+                    let network_only = any && ids.iter().all(|id| self.store.get(*id).is_some());
                     let tagged = tags
                         && ids
                             .iter()
@@ -643,7 +672,7 @@ impl ConnectionWindow {
             Action::Badge(badge) => {
                 let ids = self.selected_connection_ids();
                 if ids.is_empty()
-                    || self.selection.serials().next().is_some()
+                    || self.selection.has_native_non_ssh()
                     || !self.valid_os_badge(badge.as_deref())
                 {
                     return Task::none();
@@ -662,13 +691,9 @@ impl ConnectionWindow {
         let targets: Vec<_> = match group {
             Some(path) => self
                 .store
-                .in_group(path)
-                .map(|entry| (entry.id, entry.tag.as_str()))
-                .chain(
-                    self.store
-                        .serial_in_group(path)
-                        .map(|entry| (entry.id, entry.tag.as_str())),
-                )
+                .profile_ids()
+                .filter(|id| self.store.is_in_group(*id, path))
+                .filter_map(|id| self.profile_tag(id).map(|tag| (id, tag)))
                 .collect(),
             None => {
                 if self.selection.shared().next().is_some() {

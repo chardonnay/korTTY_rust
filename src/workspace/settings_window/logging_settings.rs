@@ -35,6 +35,9 @@ pub enum Edit {
     JournalAiEnabled(bool),
     JournalAiSummaries(bool),
     SummaryInterval(String),
+    SummaryMaxLines(String),
+    SummaryFullOutput(bool),
+    SummaryAutomaticTitle(bool),
     SummaryRecording(Box<Choice>),
     SummaryAutomation(Box<AutomationChoice>),
     JournalScreenshotAnalysis(bool),
@@ -291,6 +294,22 @@ impl Workspace {
             Edit::SummaryInterval(value) if summary_editable && value.len() <= 4 => {
                 dialog.logging.summary.interval = Some(value);
             }
+            Edit::SummaryMaxLines(value) if summary_editable && value.len() <= 7 => {
+                dialog.logging.summary.max_lines = Some(value);
+            }
+            Edit::SummaryFullOutput(value) if summary_editable => {
+                dialog.logging.summary.full_output = Some(value);
+            }
+            Edit::SummaryAutomaticTitle(value)
+                if summary_editable
+                    && self
+                        .clipboard
+                        .policy
+                        .terminal_logging
+                        .journal_rename_allowed() =>
+            {
+                dialog.logging.summary.automatic_title = Some(value);
+            }
             Edit::SummaryRecording(choice) if summary_editable => {
                 dialog.logging.summary.recording = Some(*choice);
             }
@@ -475,7 +494,7 @@ impl Workspace {
         ].spacing(12).max_width(900).into()
     }
 
-    fn journal_settings<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Desktop> {
+    pub(super) fn journal_settings<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Desktop> {
         let policy = &self.clipboard.policy.terminal_logging;
         let enabled = self.clipboard.policy.problem.is_none();
         let managed = policy.journal_directory();
@@ -489,18 +508,32 @@ impl Workspace {
             settings.directory.as_str().into()
         };
         let id = dialog.id;
+        let browse =
+            (editable && dialog.folder_picker.is_none()).then(|| wrap(id, Edit::BrowseJournal));
+        let browse = if dialog.journal_options {
+            keyboard_table::action(
+                dialog_design::secondary_action("Browse…")
+                    .on_press_maybe(browse.clone())
+                    .into(),
+                browse,
+                true,
+            )
+        } else {
+            folder_picker::browse_button(browse)
+        };
         let folder: Row<'_, Desktop> = row![
-            text("Storage folder").width(190),
+            text("Storage folder").size(13).width(190),
             dialog.reveal_input(
                 Setting::JournalDirectory,
                 editable,
-                text_input("Use the default journal folder", &directory).on_input_maybe(
-                    editable.then_some(move |value| wrap(id, Edit::JournalDirectory(value)))
-                ),
+                text_input("Use the default journal folder", &directory)
+                    .size(13)
+                    .style(dialog_design::form_input)
+                    .on_input_maybe(
+                        editable.then_some(move |value| wrap(id, Edit::JournalDirectory(value)))
+                    ),
             ),
-            folder_picker::browse_button(
-                (editable && dialog.folder_picker.is_none()).then(|| wrap(id, Edit::BrowseJournal))
-            ),
+            browse,
             managed
                 .is_some()
                 .then(|| text("Managed by policy").size(13)),
@@ -537,12 +570,15 @@ impl Workspace {
             pick_list(LogFormat::ALL, Some(format), move |value| {
                 wrap(id, Edit::JournalLogFormat(value))
             })
+            .text_size(13)
+            .style(dialog_design::form_select)
+            .keyboard_navigation(dialog.control_id(Setting::JournalLogFormat, true))
             .into()
         } else {
-            text(format.name()).into()
+            text(format.name()).size(13).into()
         };
         let format: Row<'_, Desktop> = row![
-            text("Capture log format").width(190),
+            text("Capture log format").size(13).width(190),
             format_control,
             managed_format
                 .is_some()
@@ -565,43 +601,97 @@ impl Workspace {
             true,
             Some(summary_options_id(id)),
         );
-        column![
-            section_title("Session Journal"),
-            highlighted(dialog, Setting::JournalDirectory, folder),
-            default.map(|directory| text(directory).size(12).style(text::secondary)),
-            highlighted(
-                dialog,
-                Setting::JournalAiSummaries,
-                dialog.toggle_maybe(
-                    Setting::JournalAiSummaries,
-                    summaries,
-                    topic_ai_settings::allowed(&self.clipboard.policy)
-                        .then_some(move |enabled| wrap(id, Edit::JournalAiSummaries(enabled)))
-                ),
-            ),
-            highlighted(dialog, Setting::JournalClickableLinks, links),
-            self.summary_basics(
-                dialog,
-                summaries
-                    && self.journal_summary_basics_allowed()
-                    && dialog.folder_picker.is_none()
-            ),
-            review,
-            self.journal_ai_settings(dialog),
+        let format = column![
             format,
             text("The format applies to new recordings.")
                 .size(12)
                 .style(text::secondary),
-            self.journal_vision_settings(dialog),
         ]
-        .spacing(8)
-        .into()
+        .spacing(4);
+        let format = highlighted(dialog, Setting::JournalLogFormat, format);
+        let storage = column![
+            highlighted(dialog, Setting::JournalDirectory, folder),
+            default.map(|directory| text(directory).size(12).style(text::secondary)),
+        ]
+        .spacing(8);
+        let summary_toggle = highlighted(
+            dialog,
+            Setting::JournalAiSummaries,
+            dialog.toggle_maybe(
+                Setting::JournalAiSummaries,
+                summaries,
+                topic_ai_settings::allowed(&self.clipboard.policy)
+                    .then_some(move |enabled| wrap(id, Edit::JournalAiSummaries(enabled))),
+            ),
+        );
+        let links = highlighted(dialog, Setting::JournalClickableLinks, links);
+        let basics = self.summary_basics(
+            dialog,
+            summaries && self.journal_summary_basics_allowed() && dialog.folder_picker.is_none(),
+        );
+        let ai = self.journal_ai_settings(dialog);
+        let vision = self.journal_vision_settings(dialog);
+        let content = if dialog.journal_options {
+            column![
+                format,
+                summary_toggle,
+                basics,
+                review,
+                vision,
+                text("Semantic journal ranking is configured in AI Manager, General, Defaults.")
+                    .size(12)
+                    .style(text::secondary),
+                storage,
+                links,
+                ai,
+            ]
+        } else {
+            column![
+                section_title("Session Journal"),
+                storage,
+                summary_toggle,
+                links,
+                basics,
+                review,
+                ai,
+                format,
+                vision,
+            ]
+        };
+        content.spacing(8).into()
     }
 
     fn summary_basics<'a>(&'a self, dialog: &'a Dialog, editable: bool) -> Element<'a, Desktop> {
         let id = dialog.id;
         let catalog = self.journal_summary_catalog(self.journal_summary_basics_allowed());
         let draft = &dialog.logging.summary;
+        let saved = self.journal_summary_basic_preferences();
+        let limits = saved.evidence_limits.unwrap_or_default();
+        let lines = draft
+            .max_lines
+            .as_deref()
+            .map_or_else(|| limits.max_lines_per_direction.to_string(), str::to_owned);
+        let full_output = draft.full_output.unwrap_or(saved.full_output);
+        let automatic_title = draft.automatic_title.unwrap_or(saved.automatic_title);
+        let title_editable = editable
+            && self
+                .clipboard
+                .policy
+                .terminal_logging
+                .journal_rename_allowed();
+        let change_lines = editable.then_some(move |value| wrap(id, Edit::SummaryMaxLines(value)));
+        let lines_input = dialog_design::number_input(
+            dialog.reveal_input(
+                Setting::JournalSummaryMaxLines,
+                editable,
+                text_input("Lines", &lines).on_input_maybe(change_lines),
+            ),
+            &lines,
+            0..=1_000_000,
+            1,
+            change_lines,
+            100.0,
+        );
         let recording_choice = draft.recording.clone().unwrap_or(catalog.recording);
         let automation_choice = draft.automation.clone().unwrap_or(catalog.automation);
         let saved_minutes = self.journal_summaries.default_interval();
@@ -632,6 +722,7 @@ impl Workspace {
             )
             .width(270)
             .text_size(13)
+            .style(dialog_design::form_select)
             .keyboard_navigation(dialog.control_id(Setting::JournalRecordingProfile, true))
             .into()
         } else {
@@ -648,6 +739,7 @@ impl Workspace {
             )
             .width(iced::Length::Fill)
             .text_size(13)
+            .style(dialog_design::form_select)
             .keyboard_navigation(dialog.control_id(Setting::JournalAutomationProfile, true))
             .into()
         } else {
@@ -657,6 +749,26 @@ impl Workspace {
                 .into()
         };
         column![
+            highlighted(
+                dialog,
+                Setting::JournalSummaryMaxLines,
+                row![
+                    text("Maximum terminal lines per AI evaluation")
+                        .size(13)
+                        .width(190),
+                    lines_input,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            ),
+            text("A value of 0 uses the context token budget and app limits.")
+                .size(12)
+                .style(text::secondary),
+            (editable
+                && super::super::journal_access::summaries::summary_max_lines(&lines).is_none())
+            .then(|| text("Enter 0–1,000,000 lines.")
+                .size(12)
+                .style(text::danger)),
             highlighted(
                 dialog,
                 Setting::JournalSummaryInterval,
@@ -683,6 +795,30 @@ impl Workspace {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
+            ),
+            highlighted(
+                dialog,
+                Setting::JournalSummaryFullOutput,
+                dialog.toggle_maybe(
+                    Setting::JournalSummaryFullOutput,
+                    full_output,
+                    editable.then_some(move |value| wrap(id, Edit::SummaryFullOutput(value)))
+                )
+            ),
+            (full_output).then(|| text(
+                "Full output can require many requests, consume more tokens and take longer."
+            )
+            .size(12)
+            .style(text::secondary)),
+            highlighted(
+                dialog,
+                Setting::JournalSummaryAutomaticTitle,
+                dialog.toggle_maybe(
+                    Setting::JournalSummaryAutomaticTitle,
+                    automatic_title,
+                    title_editable
+                        .then_some(move |value| wrap(id, Edit::SummaryAutomaticTitle(value)))
+                )
             ),
             highlighted(
                 dialog,
@@ -1294,6 +1430,48 @@ mod tests {
     }
 
     #[test]
+    fn dedicated_journal_options_use_the_same_isolated_settings_draft() -> io::Result<()> {
+        let scratch = Scratch::new()?;
+        let path = scratch.0.join("window-settings.json");
+        let mut workspace = Workspace::default();
+        let (owner, _) = workspace.open_window(false);
+        let _ = workspace.open_journal_options(owner);
+        let id = workspace.settings.for_owner(owner).unwrap();
+        assert_eq!(
+            workspace.settings.title(id),
+            Some("Session Journal Options")
+        );
+        assert_eq!(workspace.placed_dialog_owner(id), Some(owner));
+        assert!(workspace.settings_view(id).is_some());
+        let _ = workspace.update_settings(Message::Section(id, Section::Font));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().section,
+            Section::Logging
+        );
+        let _ =
+            workspace.update_settings(Message::Logging(id, Edit::JournalLogFormat(LogFormat::Xml)));
+        let _ = workspace.update_settings(Message::Cancel(id));
+        assert_eq!(
+            workspace.window_settings.session_journal.log_format,
+            LogFormat::Json
+        );
+        let _ = workspace.open_journal_options(owner);
+        let id = workspace.settings.for_owner(owner).unwrap();
+        let _ = workspace.update_settings(Message::Logging(
+            id,
+            Edit::JournalLogFormat(LogFormat::Yaml),
+        ));
+        let _ = workspace.save_settings_to(id, |preferences| preferences.save(&path));
+        assert!(workspace.settings.title(id).is_none());
+        let saved: super::super::WindowSettings = serde_json::from_slice(&fs::read(&path)?)?;
+        assert_eq!(saved.session_journal.log_format, LogFormat::Yaml);
+        assert_eq!(saved, workspace.window_settings);
+        let global = open(&mut workspace, owner);
+        assert_eq!(workspace.settings.title(global), Some(super::super::TITLE));
+        Ok(())
+    }
+
+    #[test]
     fn journal_settings_capture_format_saves_and_preserves_user_preference_under_policy()
     -> io::Result<()> {
         let scratch = Scratch::new()?;
@@ -1609,10 +1787,27 @@ mod tests {
         let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("19".into())));
         let _ = workspace.update_settings(Message::Logging(
             id,
+            Edit::SummaryMaxLines("1000001".into()),
+        ));
+        let _ =
+            workspace.save_settings_to(id, |_| panic!("invalid evidence lines must block Save"));
+        assert_eq!(
+            workspace.settings.0.as_ref().unwrap().revealed,
+            Some(Setting::JournalSummaryMaxLines)
+        );
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryMaxLines("0".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryFullOutput(true)));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryAutomaticTitle(true)));
+        let _ = workspace.update_settings(Message::Logging(
+            id,
             Edit::SummaryAutomation(Box::new(AutomationChoice::Local)),
         ));
         let _ = workspace.update_settings(Message::Cancel(id));
-        assert_eq!(Queue::load(&scratch.0)?.preferences().interval_minutes, 5);
+        let cancelled = Queue::load(&scratch.0)?;
+        assert_eq!(cancelled.preferences().interval_minutes, 5);
+        assert_eq!(cancelled.preferences().evidence_limits, None);
+        assert!(!cancelled.preferences().full_output);
+        assert!(!cancelled.preferences().automatic_title);
         assert!(
             Queue::load(&scratch.0)?
                 .preferences()
@@ -1622,6 +1817,9 @@ mod tests {
 
         let id = open(&mut workspace, owner);
         let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryInterval("21".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryMaxLines("0".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryFullOutput(true)));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryAutomaticTitle(true)));
         let _ = workspace.update_settings(Message::Logging(
             id,
             Edit::SummaryAutomation(Box::new(AutomationChoice::Local)),
@@ -1635,6 +1833,16 @@ mod tests {
         });
         let saved = Queue::load(&scratch.0)?;
         assert_eq!(saved.preferences().interval_minutes, 21);
+        assert_eq!(
+            saved
+                .preferences()
+                .evidence_limits
+                .unwrap()
+                .max_lines_per_direction,
+            0
+        );
+        assert!(saved.preferences().full_output);
+        assert!(saved.preferences().automatic_title);
         assert_eq!(
             saved.preferences().automation_profile,
             Some(AutomationProfile::Local)
@@ -1709,6 +1917,34 @@ mod tests {
         assert!(editor.summary.recording.is_none());
         assert_eq!(editor.retention.as_deref(), Some("18"));
         assert_eq!(workspace.window_settings.app_logging.retention_days, 7);
+
+        let previous = saved.preferences().clone();
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryMaxLines("37".into())));
+        let _ = workspace.update_settings(Message::Logging(id, Edit::SummaryFullOutput(true)));
+        let _ =
+            workspace.save_settings_to(id, |_| panic!("changed outbound evidence requires review"));
+        assert!(workspace.journal_summaries.has_review(id));
+        let _ = workspace.update_settings(Message::Escape(id));
+        assert_eq!(Queue::load(&scratch.0)?.preferences(), &previous);
+        let _ =
+            workspace.save_settings_to(id, |_| panic!("cancelled review did not approve evidence"));
+        let _ = workspace.update_journal_summary_review(id, Event::SaveSettings);
+        let amended = Queue::load(&scratch.0)?;
+        assert_eq!(
+            amended
+                .preferences()
+                .evidence_limits
+                .unwrap()
+                .max_lines_per_direction,
+            37
+        );
+        assert!(amended.preferences().full_output);
+        let grant = amended.preferences().reviewed_grant().unwrap();
+        assert_eq!(grant.evidence_limits, amended.preferences().evidence_limits);
+        assert_eq!(
+            grant.title_since,
+            previous.reviewed_grant().unwrap().title_since
+        );
         Ok(())
     }
 

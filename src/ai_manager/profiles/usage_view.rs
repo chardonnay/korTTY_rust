@@ -16,6 +16,7 @@ use super::{Message, Profile, ProfileId, ProfileRef};
 pub(crate) enum Field {
     Limit,
     Days,
+    Anchor,
     Yellow,
     Red,
     InputPrice,
@@ -28,6 +29,7 @@ impl Field {
         match self {
             Self::Limit => "Token quota (blank for unlimited)",
             Self::Days => "Reset period in days",
+            Self::Anchor => "Token reset anchor date",
             Self::Yellow => "First warning (%)",
             Self::Red => "Second warning (%)",
             Self::InputPrice => "Input price per million tokens",
@@ -40,6 +42,7 @@ impl Field {
 pub(crate) struct Loaded {
     pub(crate) reference: ProfileRef,
     pub(crate) reset_days: u16,
+    pub(crate) reset_anchor: Option<jiff::civil::Date>,
     pub(crate) result: Result<UsageSnapshot, String>,
 }
 
@@ -54,6 +57,12 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn invalid(&self) -> bool {
         !self.invalid.is_empty()
+    }
+
+    pub(super) fn valid_period(&self, profile: &Profile) -> bool {
+        profile.usage_budget.valid_reset_period()
+            && !self.invalid.contains_key(&(profile.id, Field::Anchor))
+            && !self.invalid.contains_key(&(profile.id, Field::Days))
     }
 
     pub(super) fn forget(&mut self, id: ProfileId) {
@@ -116,23 +125,55 @@ impl Editor {
     ) -> Element<'a, Message> {
         let defaults = UsageBudget::default();
         let budget = profile.map_or(&defaults, |profile| &profile.usage_budget);
+        let valid_period = profile.is_none_or(|profile| self.valid_period(profile));
         let input = |field: Field, value: String, width: u32| -> Element<'a, Message> {
-            let value = profile
-                .and_then(|profile| self.invalid.get(&(profile.id, field)))
-                .map_or(value.as_str(), String::as_str);
+            let invalid = profile.and_then(|profile| self.invalid.get(&(profile.id, field)));
+            let invalid_field =
+                invalid.is_some() || (field == Field::Anchor && !budget.valid_reset_period());
+            let value = invalid.map_or(value.as_str(), String::as_str);
             let setting = Setting::Profile(ProfileSetting::Usage(field));
-            let field_input = text_input("", value)
+            let placeholder = if field == Field::Anchor {
+                "YYYY-MM-DD"
+            } else {
+                ""
+            };
+            let enabled = profile.is_some() && editable;
+            let field_input = text_input(placeholder, value)
                 .size(13)
                 .width(width)
-                .style(dialog_design::form_input)
-                .on_input_maybe(
-                    (profile.is_some() && editable)
-                        .then_some(move |value| Message::EditUsage(field, value)),
-                );
-            if profile.is_some() {
-                reveal.action(setting, reveal.input(setting, editable, field_input))
+                .style(move |theme, status| {
+                    let mut style = dialog_design::form_input(theme, status);
+                    if invalid_field {
+                        style.border.color = theme.palette().danger;
+                    }
+                    style
+                })
+                .on_input_maybe(enabled.then_some(move |value| Message::EditUsage(field, value)));
+            let field_input = if profile.is_some() {
+                reveal.input(setting, editable, field_input)
             } else {
-                field_input.into()
+                field_input
+            };
+            let bounds = match field {
+                Field::Days => Some(1..=3660),
+                Field::Yellow | Field::Red => Some(0..=100),
+                _ => None,
+            };
+            let field_input: Element<'a, Message> = match bounds {
+                Some(bounds) => dialog_design::number_input(
+                    field_input,
+                    value,
+                    bounds,
+                    1,
+                    enabled.then_some(move |value| Message::EditUsage(field, value)),
+                    width as f32 - 24.0,
+                ),
+                None => field_input.into(),
+            };
+            if profile.is_some() {
+                reveal.action(setting, field_input)
+            } else {
+                field_input
             }
         };
         let label = |caption| text(caption).size(13).width(116);
@@ -168,10 +209,22 @@ impl Editor {
                 label("Reset"),
                 input(Field::Days, budget.reset_days.to_string(), 96),
                 text("days").size(13),
+                text("Anchor date").size(13),
+                input(
+                    Field::Anchor,
+                    budget
+                        .reset_anchor
+                        .map_or_else(String::new, |date| date.to_string()),
+                    126
+                ),
+                text("Blank uses first use").size(12),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
             .wrap(),
+            (!valid_period).then(|| text("Enter a valid reset length and calendar date (YYYY-MM-DD), or leave the anchor blank.")
+                .size(12)
+                .style(text::danger)),
             row![
                 label("Price per 1M tokens"),
                 text("Input").size(13),
@@ -207,8 +260,12 @@ impl Editor {
     ) -> Element<'a, Message> {
         let budget = &profile.usage_budget;
         let reference = profile.reference();
+        let valid_period = self.valid_period(profile);
         let snapshot = self.loaded.as_ref().filter(|loaded| {
-            loaded.reference == reference && loaded.reset_days == budget.reset_days
+            valid_period
+                && loaded.reference == reference
+                && loaded.reset_days == budget.reset_days
+                && loaded.reset_anchor == budget.reset_anchor
         });
         column![
             reveal.button(
@@ -219,8 +276,10 @@ impl Editor {
                     "Refresh recorded usage"
                 })
                 .style(button::secondary),
-                (can_load && !self.loading).then_some(Message::LoadUsage),
+                (can_load && !self.loading && valid_period).then_some(Message::LoadUsage),
             ),
+            (!valid_period)
+                .then(|| text("Correct the reset settings to preview recorded usage.").size(13)),
             snapshot.map(|loaded| match &loaded.result {
                 Ok(snapshot) => summary(budget, *snapshot),
                 Err(error) => column![text(error).size(13)].into(),
@@ -246,6 +305,7 @@ fn update(budget: &mut UsageBudget, field: Field, value: &str) -> Option<()> {
                 .ok()
                 .filter(|value| (1..=3660).contains(value))?
         }
+        Field::Anchor => budget.reset_anchor = UsageBudget::parse_reset_anchor(value)?,
         Field::Yellow => {
             budget.yellow_percent = value.parse::<u8>().ok().filter(|value| *value <= 100)?
         }
@@ -384,6 +444,7 @@ mod tests {
             Arc::new(Loaded {
                 reference: ProfileRef::Numeric(1),
                 reset_days,
+                reset_anchor: None,
                 result: Ok(usage_fixture()),
             })
         };
@@ -395,6 +456,30 @@ mod tests {
         assert!(editor.begin());
         assert!(!editor.finish(loaded(7), true));
         assert_eq!(editor.loaded.as_ref().unwrap().reset_days, 7);
+    }
+
+    #[test]
+    fn quota_anchor_edit_retains_invalid_draft_and_round_trips_valid_date() {
+        let mut editor = Editor::default();
+        let mut profile = Profile::default();
+        editor.edit(&mut profile, Field::Anchor, "2028-02-29".into());
+        assert!(!editor.invalid());
+        assert!(editor.valid_period(&profile));
+        let expected = Some(jiff::civil::date(2028, 2, 29));
+        assert_eq!(profile.usage_budget.reset_anchor, expected);
+        editor.edit(&mut profile, Field::Anchor, "2027-02-29".into());
+        assert!(editor.invalid());
+        assert!(!editor.valid_period(&profile));
+        assert_eq!(profile.usage_budget.reset_anchor, expected);
+        let serialized = serde_json::to_vec(&profile.usage_budget).unwrap();
+        let reopened: UsageBudget = serde_json::from_slice(&serialized).unwrap();
+        assert_eq!(reopened.reset_anchor, expected);
+        editor.edit(&mut profile, Field::Anchor, "9999-12-31".into());
+        assert!(!editor.valid_period(&profile));
+        editor.edit(&mut profile, Field::Anchor, String::new());
+        assert!(!editor.invalid());
+        assert!(profile.usage_budget.reset_anchor.is_none());
+        assert!(editor.valid_period(&profile));
     }
 
     #[test]

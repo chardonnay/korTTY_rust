@@ -5,6 +5,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 use crate::local_ai::{self, Client, Profile};
+use crate::workspace::dialog_design;
 
 use super::Message as Parent;
 use super::picture::{self, Size};
@@ -276,14 +277,17 @@ impl State {
             && !self.subject.trim().is_empty()
             && (managed.is_some() || !self.model.trim().is_empty());
         let subject = text_input("Subject, e.g. a lighthouse by the sea", &self.subject)
+            .size(13)
+            .style(dialog_design::form_input)
             .on_input_maybe(editable.then_some(|value| Parent::Ai(Message::Subject(value))))
             .on_submit_maybe(generate.then_some(Parent::Ai(Message::Generate(false))))
             .width(Length::Fill);
         let route: Element<'_, Parent> = if let Some(profile) = managed {
             row![
-                text(format!("Managed llama.cpp · {}", profile.model)).width(Length::Fill),
-                button("Use local API")
-                    .style(button::secondary)
+                text(format!("Managed llama.cpp · {}", profile.model))
+                    .size(13)
+                    .width(Length::Fill),
+                dialog_design::secondary_action("Use local API")
                     .on_press_maybe(editable.then_some(Parent::Ai(Message::UseLocalApi))),
             ]
             .spacing(8)
@@ -291,11 +295,15 @@ impl State {
         } else {
             row![
                 text_input("127.0.0.1:11434", &self.endpoint)
+                    .size(13)
+                    .style(dialog_design::form_input)
                     .on_input_maybe(
                         editable.then_some(|value| Parent::Ai(Message::Endpoint(value)))
                     )
                     .width(156),
                 text_input("Installed local model", &self.model)
+                    .size(13)
+                    .style(dialog_design::form_input)
                     .on_input_maybe(editable.then_some(|value| Parent::Ai(Message::Model(value))))
                     .width(Length::Fill),
             ]
@@ -306,9 +314,11 @@ impl State {
             pick_list(Size::ALL, Some(self.size), |value| {
                 Parent::Ai(Message::Size(value))
             })
+            .text_size(13)
+            .style(dialog_design::form_select)
             .into()
         } else {
-            text(self.size.to_string()).into()
+            text(self.size.to_string()).size(13).into()
         };
         let status = if !allowed {
             "AI is disabled by policy."
@@ -318,7 +328,7 @@ impl State {
             &self.status
         };
         let cancel: Element<'_, _> = if self.busy() {
-            button("Cancel generation")
+            dialog_design::secondary_action("Cancel generation")
                 .on_press(Parent::Ai(Message::Cancel))
                 .into()
         } else {
@@ -331,18 +341,19 @@ impl State {
         };
         column![
             row![
-                text("Subject"),
+                text("Subject").size(13),
                 subject,
                 size,
-                button("Generate")
+                button(text("Generate").size(13))
+                    .padding([6, 10])
                     .on_press_maybe(generate.then_some(Parent::Ai(Message::Generate(false))))
             ]
             .spacing(8)
             .align_y(Alignment::Center),
             row![
-                text("Local AI"),
+                text("Local AI").size(13),
                 route,
-                button("Retry").on_press_maybe(
+                dialog_design::secondary_action("Retry").on_press_maybe(
                     (generate && self.output.is_some())
                         .then_some(Parent::Ai(Message::Generate(true)))
                 )

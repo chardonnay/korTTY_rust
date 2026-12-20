@@ -90,6 +90,7 @@ struct ImportedProfile {
 #[derive(Clone)]
 struct ImportedLocal {
     profile: LocalProfile,
+    tag: String,
     java_usage: JavaUsage,
     group: String,
     java_memory_id: Option<String>,
@@ -114,10 +115,11 @@ struct ImportedTelnet {
     java_favorite_id: Option<String>,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct JavaUsage {
     count: u64,
     last_used: u64,
+    history: super::UsageHistory,
 }
 
 impl ImportedProfile {

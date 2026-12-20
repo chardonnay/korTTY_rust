@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use iced::widget::{
-    button, checkbox, column, pick_list, radio, row, rule, scrollable, text, text_input,
+    checkbox, column, container, pick_list, radio, row, rule, scrollable, text, text_input,
 };
-use iced::{Element, Length};
+use iced::{Alignment, Element, Length};
 
 use crate::connection_store::MAX_GROUP_PATH_BYTES;
 use crate::connection_store::import::{
@@ -14,6 +14,7 @@ use crate::connection_store::import::{
 use crate::connection_window::CredentialChoice;
 use crate::ssh_dialog::KeyChoice;
 use crate::vault_window::{Kind as CredentialKind, VaultWindow};
+use crate::workspace::dialog_design;
 
 use super::LoadedPreview;
 
@@ -263,48 +264,80 @@ impl Draft {
 
     pub(super) fn view<'a>(
         &'a self,
-        loaded: &'a LoadedPreview,
+        loaded: Option<&'a LoadedPreview>,
         choices: &Choices<'_>,
         ready: bool,
     ) -> Element<'a, Edit> {
-        let groups = loaded.preview.source_groups();
-        let mut body = column![
-            text("Source folders").size(16),
-            checkbox(self.fields.source_groups.is_some())
-                .label("Import only selected folders")
-                .on_toggle_maybe((ready && !groups.is_empty()).then_some(Edit::Filter)),
-        ]
-        .spacing(6);
-        if let Some(selected) = &self.fields.source_groups {
-            let items = column(groups.into_iter().map(|group| {
+        let groups = loaded
+            .map(|loaded| loaded.preview.source_groups())
+            .unwrap_or_default();
+        let selected = self.fields.source_groups.as_ref();
+        let group_list: Element<'_, Edit> = if groups.is_empty() {
+            container(
+                text(if loaded.is_some() {
+                    "No source folders"
+                } else {
+                    "Preview a file to see its folders"
+                })
+                .size(12)
+                .style(text::secondary),
+            )
+            .center(Length::Fill)
+            .into()
+        } else {
+            let items = column(groups.iter().cloned().map(|group| {
                 let label = match &group {
                     SourceGroup::Ungrouped => "Ungrouped connections".to_owned(),
-                    SourceGroup::Named(name) => format!("Folder {name}"),
+                    SourceGroup::Named(name) => name.clone(),
                 };
-                checkbox(selected.contains(&group))
+                checkbox(selected.is_some_and(|selected| selected.contains(&group)))
                     .label(label)
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle_maybe(
-                        ready.then_some(move |value| Edit::Group(group.clone(), value)),
+                        (ready && selected.is_some())
+                            .then_some(move |value| Edit::Group(group.clone(), value)),
                     )
                     .into()
             }))
             .spacing(4);
-            body = body
-                .push(
-                    row![
-                        button("Select all folders")
-                            .on_press_maybe(ready.then_some(Edit::AllGroups(true))),
-                        button("Deselect all")
-                            .on_press_maybe(ready.then_some(Edit::AllGroups(false))),
-                    ]
-                    .spacing(8),
-                )
-                .push(scrollable(items).height(100));
-        }
-
-        body = body
-            .push(rule::horizontal(1))
-            .push(text("Fields to import").size(16));
+            scrollable(items).height(Length::Fill).into()
+        };
+        let heading = |label: &'static str| {
+            text(label)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13)
+        };
+        let mut body = column![
+            heading("Source folders"),
+            checkbox(selected.is_some())
+                .label("Import only selected folders")
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_checkbox)
+                .on_toggle_maybe((ready && !groups.is_empty()).then_some(Edit::Filter)),
+            row![
+                text("Folders from file").size(13).width(125),
+                container(group_list)
+                    .style(dialog_design::sidebar)
+                    .width(Length::Fill)
+                    .height(100),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            (selected.is_some()).then(|| row![
+                dialog_design::secondary_action("Select all folders")
+                    .on_press_maybe(ready.then_some(Edit::AllGroups(true))),
+                dialog_design::secondary_action("Deselect all")
+                    .on_press_maybe(ready.then_some(Edit::AllGroups(false))),
+            ]
+            .spacing(6)
+            .wrap()),
+            rule::horizontal(1),
+            heading("Fields to import"),
+        ]
+        .spacing(6);
         for (field, enabled, label) in [
             (Field::Username, self.fields.include_username, "Usernames"),
             (Field::Password, self.fields.include_password, "Passwords"),
@@ -318,62 +351,101 @@ impl Draft {
             body = body.push(
                 checkbox(enabled)
                     .label(label)
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
                     .on_toggle_maybe(ready.then_some(move |value| Edit::Field(field, value))),
             );
         }
-
-        body = body
-            .push(rule::horizontal(1))
-            .push(text("Local authentication replacements").size(16))
-            .push(text("The profile keeps its imported authentication method.").size(13))
-            .push(
-                checkbox(self.replace_credential)
-                    .label("Use a local stored credential")
-                    .on_toggle_maybe(
-                        (ready && (self.replace_credential || !choices.passwords.is_empty()))
-                            .then_some(Edit::ReplaceCredential),
-                    ),
-            );
-        if self.replace_credential && !choices.passwords.is_empty() && ready {
-            let selected = choices
-                .passwords
-                .iter()
-                .find(|choice| self.credential.as_deref() == Some(choice.id.as_str()))
-                .cloned();
-            body = body.push(
+        let credential: Element<'_, Edit> =
+            if self.replace_credential && !choices.passwords.is_empty() && ready {
+                let selected = choices
+                    .passwords
+                    .iter()
+                    .find(|choice| self.credential.as_deref() == Some(choice.id.as_str()))
+                    .cloned();
                 pick_list(choices.passwords.to_vec(), selected, |choice| {
                     Edit::Credential(choice.id)
                 })
                 .placeholder("Select a stored credential")
-                .width(Length::Fill),
-            );
-        }
-        body = body.push(
-            checkbox(self.replace_key)
-                .label("Use a registered SSH key")
-                .on_toggle_maybe(
-                    (ready && (self.replace_key || !choices.keys.is_empty()))
-                        .then_some(Edit::ReplaceKey),
-                ),
-        );
-        if self.replace_key && !choices.keys.is_empty() && ready {
+                .text_size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_select)
+                .width(Length::Fill)
+                .into()
+            } else {
+                text_input("Select a stored credential", "")
+                    .size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_input)
+                    .width(Length::Fill)
+                    .into()
+            };
+        let key: Element<'_, Edit> = if self.replace_key && !choices.keys.is_empty() && ready {
             let selected = choices
                 .keys
                 .iter()
                 .find(|choice| Some(choice.id) == self.key)
                 .cloned();
-            body = body.push(
-                pick_list(choices.keys.to_vec(), selected, |choice| {
-                    Edit::Key(choice.id)
-                })
-                .placeholder("Select a registered SSH key")
-                .width(Length::Fill),
-            );
-        }
-
+            pick_list(choices.keys.to_vec(), selected, |choice| {
+                Edit::Key(choice.id)
+            })
+            .placeholder("Select a registered SSH key")
+            .text_size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_select)
+            .width(Length::Fill)
+            .into()
+        } else {
+            text_input("Select a registered SSH key", "")
+                .size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_input)
+                .width(Length::Fill)
+                .into()
+        };
         body = body
             .push(rule::horizontal(1))
-            .push(text("Destination folder").size(16));
+            .push(heading("Local authentication replacements"))
+            .push(
+                text("The profile keeps its imported authentication method.")
+                    .size(12)
+                    .style(text::secondary),
+            )
+            .push(
+                checkbox(self.replace_credential)
+                    .label("Use a local stored credential")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle_maybe(
+                        (ready && (self.replace_credential || !choices.passwords.is_empty()))
+                            .then_some(Edit::ReplaceCredential),
+                    ),
+            )
+            .push(
+                row![text("Stored credential").size(13).width(125), credential]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+            .push(
+                checkbox(self.replace_key)
+                    .label("Use a registered SSH key")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle_maybe(
+                        (ready && (self.replace_key || !choices.keys.is_empty()))
+                            .then_some(Edit::ReplaceKey),
+                    ),
+            )
+            .push(
+                row![text("Stored SSH key").size(13).width(125), key]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+            .push(rule::horizontal(1))
+            .push(heading("Destination folder"));
         if ready {
             for (mode, label) in [
                 (DestinationMode::Preserve, "Keep source folders"),
@@ -383,32 +455,51 @@ impl Draft {
                     "Create a folder and use it for this import",
                 ),
             ] {
-                body = body.push(radio(
-                    label,
-                    mode,
-                    Some(self.destination),
-                    Edit::Destination,
-                ));
+                body = body.push(
+                    radio(label, mode, Some(self.destination), Edit::Destination)
+                        .size(16)
+                        .text_size(13)
+                        .style(dialog_design::form_radio),
+                );
             }
+        } else {
+            body = body.push(text("Keep source folders").size(13).style(text::secondary));
         }
         match self.destination {
-            DestinationMode::Preserve => {}
             DestinationMode::Existing if ready => {
-                body = body.push(
-                    pick_list(
-                        loaded.store.groups().map(str::to_owned).collect::<Vec<_>>(),
-                        self.existing_folder.clone(),
-                        Edit::ExistingFolder,
-                    )
-                    .placeholder("Select an existing folder")
-                    .width(Length::Fill),
-                );
+                if let Some(loaded) = loaded {
+                    body = body.push(
+                        row![
+                            text("Destination folder").size(13).width(125),
+                            pick_list(
+                                loaded.store.groups().map(str::to_owned).collect::<Vec<_>>(),
+                                self.existing_folder.clone(),
+                                Edit::ExistingFolder
+                            )
+                            .placeholder("Select an existing folder")
+                            .text_size(13)
+                            .padding([5, 8])
+                            .style(dialog_design::form_select)
+                            .width(Length::Fill),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                    );
+                }
             }
             DestinationMode::New => {
                 body = body.push(
-                    text_input("New folder or nested path", &self.new_folder)
-                        .on_input_maybe(ready.then_some(Edit::NewFolder))
-                        .width(Length::Fill),
+                    row![
+                        text("New folder").size(13).width(125),
+                        text_input("New folder or nested path", &self.new_folder)
+                            .size(13)
+                            .padding([5, 8])
+                            .style(dialog_design::form_input)
+                            .on_input_maybe(ready.then_some(Edit::NewFolder))
+                            .width(Length::Fill),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
                 );
             }
             _ => {}

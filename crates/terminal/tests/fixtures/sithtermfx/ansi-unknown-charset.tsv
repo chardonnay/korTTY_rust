@@ -1,0 +1,9 @@
+G0 graphics and a valid redesignation	0	1b2830711b2858711b283071	─q─
+G0 national set and G1 left untouched	0	1b2841231b29301b2857230e710f71	£#─q
+G1 active during redesignation	1	1b29300e711b2958710f71	─qq
+G1 inactive during redesignation	1	1b29300e710f1b29580e710f71	─qq
+G2 single shift	2	1b2a301b4e711b2a581b4e7151	─qQ
+G2 locking shift	2	1b2a301b6e711b2a58710f71	─qq
+G3 single shift	3	1b2b301b4f711b2b581b4f7151	─qQ
+G3 locking shift	3	1b2b301b6f711b2b58710f71	─qq
+G3 redesignation leaves G2 intact	3	1b2a301b2b301b2b581b4e711b4f7151	─qQ

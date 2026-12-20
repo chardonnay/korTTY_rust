@@ -80,6 +80,10 @@ struct CachedEntry {
     default_auth_eligible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_used_at: Option<u64>,
+    #[serde(default)]
+    use_count: u64,
+    #[serde(default, skip_serializing_if = "super::super::UsageHistory::is_empty")]
+    usage_history: super::super::UsageHistory,
 }
 
 /// Keep the shared route and presentation data independent of the local store schema.
@@ -245,6 +249,9 @@ impl Catalog {
             let mut entries = Vec::new();
             for row in source.entries {
                 validate_entry(&row.id, &row.group, row.badge.as_deref(), row.last_used_at)?;
+                if !row.usage_history.is_valid() {
+                    return Err(invalid("Invalid Teamwork cache usage history."));
+                }
                 if !ids.insert(row.id.clone()) {
                     return Err(invalid("Duplicate Teamwork cache connection ID."));
                 }
@@ -262,6 +269,8 @@ impl Catalog {
                             default_auth_eligible: cache.version == VERSION
                                 && row.default_auth_eligible,
                             last_used_at: row.last_used_at,
+                            use_count: row.use_count,
+                            usage_history: row.usage_history,
                         },
                     ));
                 }
@@ -309,6 +318,9 @@ impl Catalog {
             for entry in snapshot.entries.iter() {
                 let id = entry.identity.id.as_ref();
                 validate_entry(id, &entry.group, entry.badge.as_deref(), entry.last_used_at)?;
+                if !entry.usage_history.is_valid() {
+                    return Err(invalid("Invalid Teamwork cache usage history."));
+                }
                 if entry.source() != origin.as_ref() || !ids.insert(id) {
                     return Err(invalid("Inconsistent Teamwork cache connection identity."));
                 }
@@ -320,6 +332,8 @@ impl Catalog {
                     connection: (&entry.connection).into(),
                     default_auth_eligible: entry.default_auth_eligible,
                     last_used_at: entry.last_used_at,
+                    use_count: entry.use_count,
+                    usage_history: entry.usage_history.clone(),
                 });
             }
             sources.push(CachedSource {
@@ -400,7 +414,8 @@ mod tests {
     const SNAPSHOT: &str = r#"<connections schemaVersion="2"><connection id="shared-id">
         <name>Production</name><group>Ops/Production</group><osBadge>debian</osBadge>
         <host>ssh.example.org</host><port>22</port><username>ops</username>
-        <lastUsed>1700000000000</lastUsed>
+        <lastUsed>1700000000000</lastUsed><usageCount>4</usageCount>
+        <usageHistory>2023-11-13=1;2023-11-14=3;bad=2</usageHistory>
         <jumpServer><enabled>true</enabled><host>jump.example.org</host><username>ops</username></jumpServer>
         </connection></connections>"#;
 
@@ -479,6 +494,10 @@ mod tests {
         assert_eq!(entry.group, "Ops/Production");
         assert_eq!(entry.badge.as_deref(), Some("debian"));
         assert_eq!(entry.last_used_at, Some(1_700_000_000_000));
+        assert_eq!(entry.use_count, 4);
+        let day = "2023-11-14".parse::<jiff::civil::Date>().unwrap();
+        assert_eq!(entry.usage_history.days_ending(day)[12].1, 1);
+        assert_eq!(entry.usage_history.days_ending(day)[13].1, 3);
 
         settings.sources[0].location = scratch.0.join("relocated.xml").to_str().unwrap().into();
         assert_eq!(
@@ -567,6 +586,8 @@ mod tests {
         let entry = legacy["sources"][0]["entries"][0].as_object_mut().unwrap();
         entry.remove("default_auth_eligible");
         entry.remove("last_used_at");
+        entry.remove("use_count");
+        entry.remove("usage_history");
         scratch.replace_document(&legacy);
 
         let loaded = Catalog::load_cached(&scratch.0, &enabled).unwrap();

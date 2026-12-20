@@ -124,6 +124,26 @@ impl<'a> Projection<'a> {
         [timestamp(entry.created_at), label(marker, 25), title]
     }
 
+    pub(in crate::workspace::journal_access) fn preview_fields(
+        entry: &TimelineEntry,
+    ) -> [Option<&str>; 4] {
+        [
+            Some(entry.text.as_str()),
+            Some(entry.note.as_str()),
+            entry
+                .input
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .map(String::as_str),
+            entry
+                .output
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .map(String::as_str),
+        ]
+        .map(|value| value.filter(|line| !line.trim().is_empty()))
+    }
+
     pub(super) fn into_fields(self) -> Vec<Cow<'a, str>> {
         self.row
             .into_iter()

@@ -361,6 +361,7 @@ impl State {
                 Message::HuggingFace(Action::Token(token))
             })
             .placeholder("Select Hugging Face access")
+            .text_size(13)
             .keyboard_navigation(control_id)
             .dismiss_on_escape()
         } else {
@@ -368,6 +369,7 @@ impl State {
                 || "Unlock Vault to use the selected token".into(),
                 ToString::to_string,
             ))
+            .size(13)
             .into()
         };
         (authentication, selected.is_some())

@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
-use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{
+    button, column, container, pick_list, row, scrollable, space, text, text_input,
+};
 use iced::{Alignment, Element, Length, Size, Task, window};
 use kortty_vault::Secret;
 
@@ -16,6 +18,7 @@ use crate::profile;
 use crate::sftp_window::{Directory, EntryKind, Location, list_local};
 use crate::snippets::archive::ZipSettings;
 use crate::vault_window::Kind as CredentialKind;
+use crate::workspace::dialog_design;
 use crate::workspace::dialog_placement::Kind as DialogKind;
 
 use super::{Message, Workspace, WorkspaceMessage as Desktop, focus_dialog_field, wrap};
@@ -332,59 +335,100 @@ impl Dialog {
         let can_preview = ready && usable_path(&self.path).is_some();
         let path = text_input("Absolute path to a connection file", &self.path)
             .id(PATH_INPUT)
+            .size(13)
+            .padding([5, 8])
+            .style(dialog_design::form_input)
             .on_input_maybe(ready.then_some(Event::Path))
             .on_submit_maybe(can_preview.then_some(Event::InspectPath));
-        let mut body = column![
-            text(TITLE).size(22),
-            text("Connection profiles from XML, PuTTY CM CSV, MobaXterm sessions, ZIP or OpenPGP"),
+        let fields = column![
+            text("XML, PuTTY CM CSV, MobaXterm sessions, ZIP or OpenPGP").size(13),
             row![
+                text("Import file").size(13),
                 path.width(Length::Fill),
-                button("Browse…")
+                dialog_design::secondary_action("Browse…")
                     .on_press_maybe(ready.then_some(Event::Browse(BrowseTarget::Archive))),
-                button("Preview").on_press_maybe(can_preview.then_some(Event::InspectPath)),
+                dialog_design::secondary_action("Preview")
+                    .on_press_maybe(can_preview.then_some(Event::InspectPath)),
             ]
             .align_y(Alignment::Center)
-            .spacing(8),
+            .spacing(6),
         ]
-        .spacing(12);
-        if let Some(list) = &self.browsing {
-            body = body.push(self.browser_view(list));
+        .spacing(6);
+        let content: Element<'_, Event> = if let Some(list) = &self.browsing {
+            self.browser_view(list)
         } else if let Some(preview) = &self.preview {
-            body = body.push(self.preview_view(preview, &choices));
+            self.preview_view(preview, &choices)
         } else if ready && self.unlock != Unlock::None {
-            body = body.push(self.unlock_view(archive_passwords));
-        } else {
-            body = body.push(text(if ready {
-                "Choose a connection file to review its profiles before saving."
-            } else {
-                "Reading and verifying…"
-            }));
-        }
-        if let Some(problem) = &self.problem {
-            body = body.push(text(problem));
-        }
-        body = body.push(
-            row![
-                button("Cancel")
-                    .on_press_maybe((self.phase != Phase::Saving).then_some(Event::Cancel)),
-                button(if self.phase == Phase::Saving {
-                    "Importing…"
-                } else {
-                    "Import"
-                })
-                .on_press_maybe(
-                    (ready && self.preview.is_some() && self.options.can_import(&choices))
-                        .then_some(Event::Import(self.generation, self.options.revision()))
-                ),
-            ]
-            .spacing(8),
-        );
-        let view: Element<'_, Event> = container(body)
-            .id(self.focus_scope.clone())
-            .padding(16)
-            .width(Length::Fill)
+            scrollable(
+                container(self.unlock_view(archive_passwords)).padding(iced::padding::right(8)),
+            )
             .height(Length::Fill)
-            .into();
+            .into()
+        } else {
+            let initial = column![
+                text(if ready {
+                    "Choose a connection file to review its profiles before saving."
+                } else {
+                    "Reading and verifying…"
+                })
+                .size(13),
+                self.options
+                    .view(None, &choices, false)
+                    .map(move |edit| Event::Options(self.generation, edit)),
+            ]
+            .spacing(8);
+            scrollable(container(initial).padding(iced::padding::right(10)))
+                .height(Length::Fill)
+                .into()
+        };
+        let view: Element<'_, Event> = container(
+            column![
+                container(
+                    text("Import connections from file")
+                        .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                        .size(15)
+                )
+                .padding([10, 14])
+                .style(dialog_design::header)
+                .width(Length::Fill),
+                container(
+                    column![
+                        fields,
+                        content,
+                        self.problem.as_ref().map(|problem| text(problem).size(13)),
+                    ]
+                    .spacing(8)
+                    .height(Length::Fill)
+                )
+                .padding(12)
+                .height(Length::Fill),
+                row![
+                    space::horizontal(),
+                    dialog_design::secondary_action("Cancel")
+                        .on_press_maybe((self.phase != Phase::Saving).then_some(Event::Cancel)),
+                    button(
+                        text(if self.phase == Phase::Saving {
+                            "Importing…"
+                        } else {
+                            "Import"
+                        })
+                        .size(13)
+                    )
+                    .padding([6, 12])
+                    .on_press_maybe(
+                        (ready && self.preview.is_some() && self.options.can_import(&choices))
+                            .then_some(Event::Import(self.generation, self.options.revision()))
+                    ),
+                ]
+                .spacing(8)
+                .padding([8, 12]),
+            ]
+            .height(Length::Fill),
+        )
+        .id(self.focus_scope.clone())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
         view.map(move |action| event(id, action))
     }
 
@@ -406,10 +450,14 @@ impl Dialog {
                 row![
                     text_input("Absolute path to the OpenPGP private key", &self.key_path)
                         .id(KEY_INPUT)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .on_input(Event::KeyPath)
                         .on_submit_maybe(unlock.clone())
                         .width(Length::Fill),
-                    button("Browse key…").on_press(Event::Browse(BrowseTarget::PrivateKey)),
+                    dialog_design::secondary_action("Browse key…")
+                        .on_press(Event::Browse(BrowseTarget::PrivateKey)),
                 ]
                 .align_y(Alignment::Center)
                 .spacing(8),
@@ -427,7 +475,11 @@ impl Dialog {
                 pick_list(passwords, saved.clone(), move |choice| {
                     Event::SavedPassword(generation, (!choice.id.is_empty()).then_some(choice.id))
                 })
-                .placeholder("Select a saved archive password…"),
+                .placeholder("Select a saved archive password…")
+                .text_size(13)
+                .padding([5, 8])
+                .style(dialog_design::form_select)
+                .width(Length::Fill),
             );
         }
         let placeholder = if self.unlock == Unlock::Zip {
@@ -440,13 +492,16 @@ impl Dialog {
                 row![
                     text_input(placeholder, &self.password)
                         .id(PASSWORD_INPUT)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input_maybe(saved.is_none().then_some(move |value| {
                             Event::Password(generation, PasswordInput(Secret::new(value)))
                         }))
                         .on_submit_maybe(unlock.clone())
                         .width(Length::Fill),
-                    button("Unlock and preview").on_press_maybe(unlock),
+                    dialog_design::secondary_action("Unlock and preview").on_press_maybe(unlock),
                 ]
                 .align_y(Alignment::Center)
                 .spacing(8),
@@ -464,7 +519,7 @@ impl Dialog {
                 entry.display.clone()
             };
             rows = rows.push(
-                button(text(label))
+                button(text(label).size(13))
                     .style(button::text)
                     .on_press(Event::Select(self.generation, index)),
             );
@@ -479,16 +534,22 @@ impl Dialog {
         }
         let parent = matches!(&list.path, Location::Local(path) if path.parent().is_some());
         column![
-            text(list.path.display()),
+            text(list.path.display()).size(13),
             row![
-                button("Back").on_press(Event::Back),
-                button("Parent folder").on_press_maybe(parent.then_some(Event::Parent)),
-                button("Previous").on_press_maybe((self.page > 0).then_some(Event::Page(false))),
-                button("Next")
+                dialog_design::secondary_action("Back").on_press(Event::Back),
+                dialog_design::secondary_action("Parent folder")
+                    .on_press_maybe(parent.then_some(Event::Parent)),
+                dialog_design::secondary_action("Previous")
+                    .on_press_maybe((self.page > 0).then_some(Event::Page(false))),
+                dialog_design::secondary_action("Next")
                     .on_press_maybe((self.page < self.max_page()).then_some(Event::Page(true))),
             ]
-            .spacing(8),
-            scrollable(rows).height(Length::Fill),
+            .spacing(6)
+            .wrap(),
+            container(scrollable(rows).height(Length::Fill))
+                .style(dialog_design::sidebar)
+                .width(Length::Fill)
+                .height(Length::Fill),
         ]
         .spacing(6)
         .height(Length::Fill)
@@ -564,11 +625,11 @@ impl Dialog {
             .map(|plan| plan.outcome())
             .unwrap_or_default();
         let mut summary = column![
-            text(preview.format().label()),
+            text(preview.format().label()).font(dialog_design::ui_font(iced::font::Weight::Bold)).size(14),
             text(format!(
                 "{} profiles ready · {} unsupported protocols · {} invalid rows · {} duplicate rows",
                 outcome.imported, preview.unsupported, preview.invalid, preview.duplicates
-            )),
+            )).size(13),
         ];
         if self
             .options
@@ -621,13 +682,19 @@ impl Dialog {
             )
             .push(
                 self.options
-                    .view(loaded, choices, self.phase == Phase::Ready)
+                    .view(Some(loaded), choices, self.phase == Phase::Ready)
                     .map(move |edit| Event::Options(self.generation, edit)),
             )
-            .push(text("Selected profiles").size(16))
+            .push(
+                text("Selected profiles")
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .size(13),
+            )
             .push(rows)
             .spacing(8);
-        scrollable(content).height(Length::Fill).into()
+        scrollable(container(content).padding(iced::padding::right(10)))
+            .height(Length::Fill)
+            .into()
     }
 }
 
@@ -666,7 +733,7 @@ impl Workspace {
             owner,
             DialogKind::ConnectionImport,
             window::Settings {
-                size: Size::new(760.0, 525.0),
+                size: Size::new(564.0, 778.0),
                 min_size: Some(Size::new(520.0, 385.0)),
                 position: window::Position::Centered,
                 exit_on_close_request: false,

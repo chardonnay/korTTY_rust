@@ -786,6 +786,10 @@ mod tests {
     #[test]
     fn prompt_shortcuts_are_fixed_primary_shift_arrows() {
         let mut bindings = Bindings::default();
+        let unrelated = Chord::primary('y', true);
+        bindings
+            .update(Action::OpenProject, Some(unrelated))
+            .unwrap();
         for (action, arrow) in [
             (Action::PreviousPrompt, Named::ArrowUp),
             (Action::NextPrompt, Named::ArrowDown),
@@ -804,11 +808,18 @@ mod tests {
                 assert!(Bindings::rejection(chord, platform).is_some());
             }
             assert!(bindings.update(action, None).is_err());
+            let chord = entry.default_chord().unwrap();
+            assert!(bindings.update(Action::SaveProject, Some(chord)).is_err());
             assert_eq!(
                 bindings.action_for(&Key::Named(arrow), Modifiers::COMMAND | Modifiers::SHIFT),
                 Some(action)
             );
         }
+        assert_eq!(
+            bindings.shortcut(command(Action::OpenProject).unwrap()),
+            Some(unrelated)
+        );
+        assert!(bindings.conflicts().is_empty());
     }
 
     #[test]

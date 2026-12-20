@@ -170,8 +170,7 @@ impl Workspace {
 
     pub(super) fn logfile_view(&self, id: window::Id) -> Option<Element<'_, Desktop>> {
         self.logfiles.0.get(&id).map(|tool| {
-            let owner = self.hosted_tool_owner(id).unwrap_or(id);
-            let [r, g, b, _] = self.window_theme(owner).palette().text.into_rgba8();
+            let [r, g, b, _] = self.window_theme(id).palette().text.into_rgba8();
             let preferences = &self.window_settings.logfile_presentation;
             let (options, rules) = self.highlight.logfile_styles(&preferences.keyword_set);
             tool.view(

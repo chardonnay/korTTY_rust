@@ -19,6 +19,8 @@ pub(crate) struct TeamworkEntry {
     pub(crate) badge: Option<String>,
     pub(crate) default_auth_eligible: bool,
     pub(crate) last_used_at: Option<u64>,
+    pub(crate) use_count: u64,
+    pub(crate) usage_history: super::super::UsageHistory,
 }
 
 pub(crate) fn read_teamwork(path: &Path) -> io::Result<Vec<TeamworkEntry>> {
@@ -100,6 +102,7 @@ fn parse(content: &str) -> io::Result<Vec<TeamworkEntry>> {
             .and_then(|value| value.trim().parse::<i64>().ok())
             .filter(|&value| value > 0)
             .map(|value| value as u64);
+        let usage = kortty::backup_usage(node);
         entries.push(TeamworkEntry {
             id: id.to_owned(),
             connection: profile.connection,
@@ -107,6 +110,8 @@ fn parse(content: &str) -> io::Result<Vec<TeamworkEntry>> {
             badge: profile.badge,
             default_auth_eligible,
             last_used_at,
+            use_count: usage.count,
+            usage_history: usage.history,
         });
     }
     Ok(entries)

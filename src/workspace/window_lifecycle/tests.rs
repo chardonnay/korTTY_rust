@@ -225,10 +225,38 @@ fn dialog_defaults_fit_a_small_work_area_before_the_first_open() {
         origin: Point::new(0.0, 24.0),
         size: Size::new(900.0, 660.0),
     };
-    fit_dialog_on_screens(&mut settings, minimum, None, &[screen]);
+    fit_dialog_on_screens(&mut settings, minimum, None, &[screen], false);
     assert_eq!(settings.size, Size::new(900.0, 628.0));
     assert_eq!(settings.min_size, Some(settings.size));
     assert!(matches!(settings.position, window::Position::Centered));
+}
+
+#[test]
+fn settings_on_a_removed_monitor_leave_position_to_the_owner() {
+    let minimum = Size::new(620.0, 450.0);
+    let size = Size::new(800.0, 600.0);
+    let mut settings = window::Settings {
+        size,
+        min_size: Some(minimum),
+        position: window::Position::Centered,
+        ..window::Settings::default()
+    };
+    fit_dialog_on_screens(
+        &mut settings,
+        minimum,
+        SavedPosition::new(-5000.0, 190.0),
+        &[PRIMARY],
+        true,
+    );
+    assert_eq!(settings.size, size);
+    assert!(matches!(settings.position, window::Position::Centered));
+
+    let saved = SavedPosition::new(-1000.0, 80.0);
+    fit_dialog_on_screens(&mut settings, minimum, saved, &[PRIMARY, SECONDARY], true);
+    assert!(
+        matches!(settings.position, window::Position::Specific(point)
+        if point == Point::new(-1000.0, 80.0))
+    );
 }
 
 #[test]

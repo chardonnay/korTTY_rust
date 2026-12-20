@@ -21,6 +21,7 @@ use crate::connection_store::Store;
 use crate::profile;
 use crate::snippets::recipients::Choice;
 use crate::terminal_theme::Themes;
+use crate::workspace::dialog_design;
 use crate::workspace::dialog_placement::Kind;
 use crate::workspace::journal_access::export_dialog::browser::{
     Browser, Event as FileEvent, ReviewedSelection,
@@ -308,6 +309,9 @@ impl Dialog {
                 tree = tree.push(
                     checkbox(all)
                         .label(label)
+                        .size(16)
+                        .text_size(13)
+                        .style(dialog_design::form_checkbox)
                         .on_toggle(move |selected| Event::Folder(folder.to_owned(), selected)),
                 );
             } else {
@@ -318,6 +322,9 @@ impl Dialog {
                     container(
                         checkbox(self.selected.contains(&id))
                             .label(label)
+                            .size(16)
+                            .text_size(13)
+                            .style(dialog_design::form_checkbox)
                             .on_toggle(move |selected| Event::Select(id, selected)),
                     )
                     .padding([0, 20]),
@@ -337,6 +344,9 @@ impl Dialog {
                     container(
                         checkbox(self.selected.contains(&id))
                             .label(name)
+                            .size(16)
+                            .text_size(13)
+                            .style(dialog_design::form_checkbox)
                             .on_toggle(move |selected| Event::Select(id, selected)),
                     )
                     .padding([0, 20]),
@@ -355,10 +365,10 @@ impl Dialog {
             container(scrollable(tree).height(180))
                 .padding(8)
                 .width(Length::Fill)
-                .style(container::bordered_box),
+                .style(dialog_design::sidebar),
             row![
-                button("Select all").on_press(Event::All(true)),
-                button("Deselect all").on_press(Event::All(false))
+                dialog_design::secondary_action("Select all").on_press(Event::All(true)),
+                dialog_design::secondary_action("Deselect all").on_press(Event::All(false))
             ]
             .spacing(8),
         ]
@@ -367,76 +377,114 @@ impl Dialog {
     }
 
     fn manager_options<'a>(&'a self, manager: &'a ManagerSelection) -> Element<'a, Event> {
-        let mut view = column![text(format!(
-            "{} connections to export",
-            self.selection().len()
-        ))]
-        .spacing(8);
+        let heading = |label: &'static str| {
+            text(label)
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13)
+        };
+        let mut view = column![].spacing(6);
         if !manager.tags.is_empty() {
-            view = view.push(radio(
-                format!("Selected connections ({})", self.selected.len()),
-                false,
-                Some(manager.by_tags),
-                Event::ByTags,
-            ));
-            view = view.push(radio(
-                "Connections with selected tags",
-                true,
-                Some(manager.by_tags),
-                Event::ByTags,
-            ));
+            view = view.push(heading("Selection"));
+            view = view.push(
+                radio(
+                    format!("Selected connections ({})", self.selected.len()),
+                    false,
+                    Some(manager.by_tags),
+                    Event::ByTags,
+                )
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_radio),
+            );
+            view = view.push(
+                radio(
+                    "Connections with selected tags",
+                    true,
+                    Some(manager.by_tags),
+                    Event::ByTags,
+                )
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_radio),
+            );
             if manager.by_tags {
                 let tags = column(manager.tags.iter().map(|tag| {
                     checkbox(manager.selected_tags.contains(tag))
-                        .label(tag.as_str())
+                        .label(tag)
+                        .size(16)
+                        .text_size(13)
+                        .style(dialog_design::form_checkbox)
                         .on_toggle(move |selected| Event::Tag(tag.to_owned(), selected))
                         .into()
                 }))
                 .spacing(5);
-                view = view.push(scrollable(tags).height(115));
+                view = view.push(
+                    container(scrollable(tags).height(100))
+                        .style(dialog_design::sidebar)
+                        .width(Length::Fill),
+                );
             }
         }
-        view = view.push(rule::horizontal(1));
-        view = view.push(text("Profile fields").size(16));
-        view = view.push(
-            checkbox(self.options.include_username)
-                .label("Include usernames")
-                .on_toggle(Event::IncludeUsername),
-        );
+        view = view
+            .push(rule::horizontal(1))
+            .push(heading("Authentication data"))
+            .push(
+                checkbox(self.options.include_username)
+                    .label("Include usernames")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(Event::IncludeUsername),
+            );
         if !self.options.include_username {
-            view = view.push(text("A username must be added to each profile before it can be imported into kortty.").size(13));
+            view = view.push(text("A username must be added to each profile before it can be imported into kortty.").size(12).style(text::secondary));
         }
-        view = view.push(
-            checkbox(self.options.include_tunnels)
-                .label("Include tunnels")
-                .on_toggle(Event::IncludeTunnels),
-        );
-        view.push(
-            checkbox(self.options.include_jump_server)
-                .label("Include jump servers")
-                .on_toggle(Event::IncludeJumpServer),
-        )
-        .into()
+        view.push(heading("Additional information"))
+            .push(
+                checkbox(self.options.include_tunnels)
+                    .label("Include SSH tunnels")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(Event::IncludeTunnels),
+            )
+            .push(
+                checkbox(self.options.include_jump_server)
+                    .label("Include jump servers")
+                    .size(16)
+                    .text_size(13)
+                    .style(dialog_design::form_checkbox)
+                    .on_toggle(Event::IncludeJumpServer),
+            )
+            .into()
     }
 
     fn encryption_options(&self) -> Element<'_, Event> {
         let selected = self.encryption;
         let mut encryption = column![
-            text("Encryption").size(16),
+            text("Encryption")
+                .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                .size(13),
             radio(
                 "No encryption",
                 Encryption::None,
                 Some(selected),
                 Event::Encryption
-            ),
+            )
+            .size(16)
+            .text_size(13)
+            .style(dialog_design::form_radio),
             radio(
                 "Password-protected ZIP",
                 Encryption::Password,
                 Some(selected),
                 Event::Encryption
-            ),
+            )
+            .size(16)
+            .text_size(13)
+            .style(dialog_design::form_radio),
         ]
-        .spacing(8);
+        .spacing(6);
         if self.recipients.is_empty() {
             encryption = encryption.push(
                 text("OpenPGP requires a verified recipient.")
@@ -444,23 +492,34 @@ impl Dialog {
                     .style(text::secondary),
             );
         } else {
-            encryption = encryption.push(radio(
-                "OpenPGP",
-                Encryption::OpenPgp,
-                Some(selected),
-                Event::Encryption,
-            ));
+            encryption = encryption.push(
+                radio(
+                    "OpenPGP",
+                    Encryption::OpenPgp,
+                    Some(selected),
+                    Event::Encryption,
+                )
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_radio),
+            );
         }
         match selected {
             Encryption::None => {}
             Encryption::Password => {
                 encryption = encryption.push(
                     text_input("Archive password", &self.password)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|input| Event::Password(PasswordInput(Secret::new(input)))),
                 );
                 encryption = encryption.push(
                     text_input("Confirm password", &self.confirm)
+                        .size(13)
+                        .padding([5, 8])
+                        .style(dialog_design::form_input)
                         .secure(true)
                         .on_input(|input| {
                             Event::ConfirmPassword(PasswordInput(Secret::new(input)))
@@ -477,7 +536,11 @@ impl Dialog {
                         self.recipient.as_ref(),
                         Event::Recipient,
                     )
-                    .placeholder("Select a verified recipient"),
+                    .placeholder("Select a verified recipient")
+                    .text_size(13)
+                    .padding([5, 8])
+                    .style(dialog_design::form_select)
+                    .width(Length::Fill),
                 );
             }
         }
@@ -486,48 +549,51 @@ impl Dialog {
 
     fn options(&self) -> Element<'_, Event> {
         let (locals, rust_only) = self.local_selection();
+        let count = self.selection().len();
+        let title = if self.manager.is_some() {
+            format!(
+                "{count} {} to export",
+                if count == 1 {
+                    "connection"
+                } else {
+                    "connections"
+                }
+            )
+        } else {
+            TITLE.to_owned()
+        };
         let body = column![
-            text(TITLE).size(20),
-            row![
-                text("Format"),
-                pick_list(Format::ALL, Some(self.format), Event::Format)
-            ]
-            .spacing(10)
-            .align_y(iced::Alignment::Center),
-            rule::horizontal(1),
-            self.manager
-                .as_ref()
-                .map_or_else(|| self.tree(), |manager| self.manager_options(manager)),
-            (locals != 0 && self.format != Format::Kortty)
-                .then(|| text("Select kortty XML to export local shell profiles.").size(13)),
-            (self.serial_selected() && self.format != Format::Kortty)
-                .then(|| text("Select kortty XML to export serial profiles.").size(13)),
-            (rust_only != 0 && self.format == Format::Kortty).then(|| {
-                text(format!("{rust_only} selected local shell profile(s) require the Rust version to import their exact arguments or shell preset.")).size(13)
-            }),
-            (locals != 0).then(|| {
-                text("Local profiles include executable paths, arguments and working directories.").size(13)
-            }),
-            rule::horizontal(1),
+            row![text("Export format").size(13).width(90), pick_list(Format::ALL, Some(self.format), Event::Format)
+                .text_size(13).padding([5,8]).style(dialog_design::form_select).width(Length::Fill)]
+                .spacing(8).align_y(iced::Alignment::Center),
+            self.manager.as_ref().map_or_else(|| self.tree(), |manager| self.manager_options(manager)),
+            (locals != 0 && self.format != Format::Kortty).then(|| text("Select kortty XML to export local shell profiles.").size(13)),
+            (self.serial_selected() && self.format != Format::Kortty).then(|| text("Select kortty XML to export serial profiles.").size(13)),
+            (rust_only != 0 && self.format == Format::Kortty).then(|| text(format!("{rust_only} selected local shell profile(s) require the Rust version to import their exact arguments or shell preset.")).size(13)),
+            (locals != 0).then(|| text("Local profiles include executable paths, arguments and working directories.").size(13)),
             self.manager.is_none().then(|| self.encryption_options()),
-            text("Passwords, stored credentials and private keys are excluded from the export.")
-                .size(13)
-                .style(text::secondary),
-        ]
-        .padding(16)
-        .spacing(10);
+            text("Passwords, stored credentials and private keys are excluded from the export.").size(12).style(text::secondary),
+        ].padding([8,12]).spacing(10);
         column![
-            scrollable(body).height(Length::Fill),
+            container(
+                text(title)
+                    .font(dialog_design::ui_font(iced::font::Weight::Bold))
+                    .size(15)
+            )
+            .padding([10, 14])
+            .style(dialog_design::header)
+            .width(Length::Fill),
+            scrollable(container(body).padding(iced::padding::right(10))).height(Length::Fill),
             rule::horizontal(1),
             row![
                 space::horizontal(),
-                button("Cancel")
-                    .style(button::secondary)
-                    .on_press(Event::Close),
-                button("Export…").on_press_maybe(self.can_choose().then_some(Event::Choose)),
+                dialog_design::secondary_action("Cancel").on_press(Event::Close),
+                button(text("Export…").size(13))
+                    .padding([6, 12])
+                    .on_press_maybe(self.can_choose().then_some(Event::Choose)),
             ]
             .spacing(8)
-            .padding([8, 16]),
+            .padding([8, 12]),
         ]
         .height(Length::Fill)
         .into()
@@ -592,6 +658,7 @@ impl Dialog {
                     .map(|profile| LocalEntry {
                         profile,
                         group: store.group_of(profile.id).unwrap_or_default(),
+                        tag: store.profile_tag(profile.id).unwrap_or_default(),
                     })
                     .collect::<Vec<_>>();
                 let serials = store
@@ -649,7 +716,7 @@ impl Dialog {
                 let warning = review.0.publish_bytes(&output)?;
                 Ok(Arc::new(Receipt {
                     path: review.0.path().to_owned(),
-                    count: entries.len() + locals.len() + serials.len(),
+                    count: entries.len() + locals.len() + serials.len() + telnet.len(),
                     warning,
                 }))
             },
@@ -913,7 +980,11 @@ impl Workspace {
         let recipients = self.backup_recipient_choices();
         let recipient = recipients.first().cloned();
         let settings = window::Settings {
-            size: Size::new(660.0, 710.0),
+            size: if manager.is_some() {
+                Size::new(538.0, 439.0)
+            } else {
+                Size::new(660.0, 710.0)
+            },
             min_size: Some(Size::new(460.0, 365.0)),
             position: window::Position::Centered,
             exit_on_close_request: false,

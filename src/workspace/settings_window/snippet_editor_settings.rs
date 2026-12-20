@@ -566,7 +566,7 @@ pub(super) fn view(dialog: &Dialog, managed_content_limit: Option<usize>) -> Ele
         highlighted(dialog, Setting::SnippetAiAdditionalInstructions,
             dialog.toggle(Setting::SnippetAiAdditionalInstructions, dialog.draft.preferences.snippet_ai_additional_instructions(), move |enabled| Desktop::Settings(Message::SnippetAiAdditionalInstructions(id, enabled)))
         ),
-    ].spacing(10).into()
+    ].spacing(8).into()
 }
 
 #[cfg(test)]

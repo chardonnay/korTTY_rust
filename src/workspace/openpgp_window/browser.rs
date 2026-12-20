@@ -7,6 +7,7 @@ use iced::widget::{button, column, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task, window};
 
 use crate::sftp_window::{Directory, EntryKind, Location, list_local};
+use crate::workspace::dialog_design;
 
 use super::{Desktop, Message as Parent, PageMessage, Window, Workspace, file_task, wrap};
 
@@ -79,8 +80,8 @@ impl Browser {
                         entry.display.clone()
                     };
                     entries = entries.push(
-                        button(text(name))
-                            .style(button::text)
+                        button(text(name).size(13))
+                            .style(|theme, state| dialog_design::table_button(theme, state, false))
                             .width(Length::Fill)
                             .on_press_maybe(
                                 entry
@@ -93,23 +94,24 @@ impl Browser {
             }
         }
         column![
-            text("Choose a public certificate").size(20),
+            text("Choose a public certificate").size(15),
             row![
-                button("Parent folder").on_press_maybe(
+                dialog_design::secondary_action("Parent folder").on_press_maybe(
                     (self.listing.is_some() && self.folder.parent().is_some())
                         .then_some(Message::Parent)
                 ),
-                text(Location::Local(self.folder.clone()).display()).size(14),
+                text(Location::Local(self.folder.clone()).display()).size(13),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
             scrollable(entries).height(Length::Fill),
             row![
-                button("Previous").on_press_maybe((self.page > 0).then_some(Message::Page(false))),
-                button("Next")
+                dialog_design::secondary_action("Previous")
+                    .on_press_maybe((self.page > 0).then_some(Message::Page(false))),
+                dialog_design::secondary_action("Next")
                     .on_press_maybe((self.page < self.max_page()).then_some(Message::Page(true))),
                 space::horizontal(),
-                button("Back").on_press(Message::Back),
+                dialog_design::secondary_action("Back").on_press(Message::Back),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

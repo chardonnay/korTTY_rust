@@ -8,6 +8,8 @@ use iced::{
     Alignment, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Task, Theme, window,
 };
 
+use crate::workspace::dialog_design;
+
 use super::view::icons::Icon;
 use super::{ConnectionWindow, Message, RowKey, folder_moves::Profile};
 
@@ -124,33 +126,51 @@ impl ConnectionWindow {
         }
         let enabled = self.can_browse();
         let map = &self.network_map;
-        let layers = row![
-            checkbox(map.jumps)
-                .label("Jump routes")
-                .on_toggle_maybe(enabled.then_some(Message::MapJumpRoutes)),
-            checkbox(map.tunnels)
-                .label("Tunnels")
-                .on_toggle_maybe(enabled.then_some(Message::MapTunnels)),
-            button("PDF…").on_press_maybe(enabled.then_some(Message::ExportMapPdf)),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .wrap();
         let preview = responsive(move |size| {
+            let layers = row![
+                checkbox(map.jumps)
+                    .label("Jump routes")
+                    .size(15)
+                    .text_size(13)
+                    .on_toggle_maybe(enabled.then_some(Message::MapJumpRoutes)),
+                checkbox(map.tunnels)
+                    .label("Tunnels")
+                    .size(15)
+                    .text_size(13)
+                    .on_toggle_maybe(enabled.then_some(Message::MapTunnels)),
+                button(text("PDF…").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press_maybe(enabled.then_some(Message::ExportMapPdf)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .wrap();
             let layout = layout::build(self, size.width - 16.0);
             let graph = graph_size(&layout);
+            let toolbar_height = if size.width >= 440.0 { 32.0 } else { 64.0 };
             let scale = map.zoom.resolve(
-                Size::new(size.width - 12.0, (size.height - 43.0).max(0.0)),
+                Size::new(size.width - 12.0, (size.height - toolbar_height).max(0.0)),
                 graph,
             );
             let zoom = row![
-                button("−").on_press_maybe(enabled.then_some(Message::MapZoom(scale / ZOOM_STEP))),
+                button(text("−").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press_maybe(enabled.then_some(Message::MapZoom(scale / ZOOM_STEP))),
                 text(format!("{:.0}%", scale * 100.0)).size(13),
-                button("+").on_press_maybe(enabled.then_some(Message::MapZoom(scale * ZOOM_STEP))),
-                button("Fit").on_press_maybe(enabled.then_some(Message::MapFit)),
+                button(text("+").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press_maybe(enabled.then_some(Message::MapZoom(scale * ZOOM_STEP))),
+                button(text("Fit").size(13))
+                    .style(dialog_design::secondary_button)
+                    .on_press_maybe(enabled.then_some(Message::MapFit)),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
+            let toolbar = row![layers, zoom]
+                .spacing(14)
+                .align_y(Alignment::Center)
+                .wrap()
+                .vertical_spacing(6);
             let canvas = canvas(MapCanvas {
                 window: self,
                 layout,
@@ -160,7 +180,7 @@ impl ConnectionWindow {
             .width(graph.width * scale)
             .height(graph.height * scale);
             column![
-                zoom,
+                toolbar,
                 scrollable(canvas)
                     .direction(scrollable::Direction::Both {
                         vertical: scrollable::Scrollbar::new(),
@@ -173,8 +193,7 @@ impl ConnectionWindow {
             .height(Length::Fill)
             .into()
         });
-        column![layers, preview]
-            .spacing(6)
+        container(preview)
             .padding([8, 12])
             .height(Length::Fill)
             .into()
@@ -366,11 +385,6 @@ impl canvas::Program<Message> for MapCanvas<'_> {
             }
         });
         frame.scale(self.scale);
-        frame.fill_rectangle(
-            Point::ORIGIN,
-            graph_size(&self.layout),
-            palette.background.base.color,
-        );
         for zone in &self.layout.zones {
             let hover = destination.is_some_and(|target| std::ptr::eq(target, zone));
             let color = if hover {

@@ -1,11 +1,11 @@
 //! Scoped keyboard navigation for logfile tools and their confirmations.
 
 use iced::keyboard::{Key, Modifiers, key::Named};
-use iced::widget::{Id, button, container};
+use iced::widget::{Id, container};
 use iced::{Element, Length, Task};
 
 use super::{Manager, Message, Mode, Prompt, Window};
-use crate::workspace::dialog_design::{focus, keyboard_table, scroll};
+use crate::workspace::dialog_design::{focus, keyboard_table, scroll, secondary_action};
 use keyboard_table::TableKey;
 
 pub(super) struct Navigation {
@@ -55,7 +55,9 @@ impl Navigation {
     ) -> Element<'a, Message> {
         let message = enabled.then_some(message);
         keyboard_table::action_with_id(
-            button(label).on_press_maybe(message.clone()).into(),
+            secondary_action(label)
+                .on_press_maybe(message.clone())
+                .into(),
             message,
             true,
             Some(self.action_id(label)),
@@ -173,14 +175,22 @@ impl Window {
         }
         if *key == Key::Named(Named::Tab) && (modifiers.is_empty() || modifiers == Modifiers::SHIFT)
         {
-            return Some(focus::cycle(
-                if self.badge_close.is_some() || self.pending.is_none() && self.prompt.is_some() {
-                    self.navigation.prompt.clone()
-                } else {
-                    self.navigation.scope.clone()
-                },
-                modifiers.shift(),
-            ));
+            let in_prompt =
+                self.badge_close.is_some() || self.pending.is_none() && self.prompt.is_some();
+            let scope = if in_prompt {
+                self.navigation.prompt.clone()
+            } else {
+                self.navigation.scope.clone()
+            };
+            let traversal = focus::cycle(scope, modifiers.shift());
+            return Some(if !in_prompt && matches!(self.mode, Mode::Manager(_)) {
+                traversal.chain(scroll::reveal_focused_in_table(
+                    self.navigation.scope.clone(),
+                    self.navigation.table.clone(),
+                ))
+            } else {
+                traversal
+            });
         }
         None
     }

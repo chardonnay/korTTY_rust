@@ -126,7 +126,12 @@ pub(super) fn kortty(
         );
         xml.push_str("  </connection>\n");
     }
-    for LocalEntry { profile, group } in locals {
+    for LocalEntry {
+        profile,
+        group,
+        tag,
+    } in locals
+    {
         // Java skips this separate element when its command tokenizer cannot
         // represent the exact launch or when the profile uses a Rust preset.
         let compatible = java_local_profile(profile);
@@ -195,6 +200,9 @@ pub(super) fn kortty(
         }
         if !group.is_empty() {
             field(&mut xml, "    ", "group", group);
+        }
+        if !tag.is_empty() {
+            field(&mut xml, "    ", "tag", tag);
         }
         terminal_settings(&mut xml, &profile.terminal, None, None, themes, false);
         let _ = writeln!(xml, "  </{node}>");

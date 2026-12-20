@@ -57,9 +57,14 @@ const NAMED: &[(&str, Kind)] = &[
         "de.kortty.ui.CredentialManagementDialog",
         Kind::CredentialVault,
     ),
+    ("de.kortty.ui.CredentialEditDialog", Kind::CredentialEditor),
     (
         "de.kortty.ui.TeamworkSettingsDialog",
         Kind::TeamworkSettings,
+    ),
+    (
+        "de.kortty.ui.TeamworkSourceEditDialog",
+        Kind::TeamworkSourceEdit,
     ),
     ("de.kortty.ui.RestoreTeamworkDialog", Kind::TeamworkRestore),
     ("de.kortty.ui.OsBadgeManagerDialog", Kind::OsBadgeManager),

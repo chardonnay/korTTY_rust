@@ -453,23 +453,50 @@ mod tests {
         };
         peer.set_read_timeout(Some(Duration::from_millis(450)))
             .unwrap();
+        // Consume the client's initial Telnet negotiation before checking
+        // whether terminal key presses produce any application bytes.
+        let mut negotiation = [0; 12];
+        peer.read_exact(&mut negotiation).unwrap();
+        assert_eq!(
+            negotiation,
+            [255, 253, 1, 255, 253, 3, 255, 251, 3, 255, 251, 31]
+        );
 
         let mut workspace = Workspace::default();
         let (owner, _) = workspace.open_window(false);
         let session = workspace.store_session(terminal, grid, 14);
         workspace.add_tab(owner, session);
-        let wait_for = |workspace: &mut Workspace, matches: &dyn Fn(&Frame) -> bool| {
+        // Telnet starts without shell integration. Enable the pane preference
+        // explicitly for this controlled peer that supplies OSC 133 marks.
+        workspace.apply_prompt_navigation();
+        let wait_for = |workspace: &mut Workspace,
+                        reason: &str,
+                        matches: &dyn Fn(&Frame) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(5);
-            while !matches(&workspace.sessions[&session].session.frame()) {
+            loop {
+                let frame = workspace.sessions[&session].session.frame();
+                if matches(&frame) {
+                    break;
+                }
                 assert!(
                     Instant::now() < deadline,
-                    "terminal fixture frame timed out"
+                    "terminal fixture frame timed out: {reason}; status: {:?}, marks: {}, offset: {}, rows: {:?}",
+                    frame.status,
+                    frame.has_prompt_marks,
+                    frame.scroll_offset,
+                    (0..frame.screen.rows)
+                        .filter_map(|row| frame.screen.row(row))
+                        .map(|row| row
+                            .iter()
+                            .map(|cell| cell.text.as_str())
+                            .collect::<String>())
+                        .collect::<Vec<_>>(),
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
             let _ = workspace.update(Desktop::SessionUpdate(session));
         };
-        wait_for(&mut workspace, &|frame| {
+        wait_for(&mut workspace, "connected", &|frame| {
             frame.status == crate::session::Status::Running
         });
 
@@ -507,9 +534,11 @@ mod tests {
         };
         expect_normal_key(&mut workspace, &mut peer);
 
-        peer.write_all(b"\x1b]133;A\x07prompt-one\r\n\r\n\r\n\r\n\r\n\x1b]133;A\x07prompt-two\r\n\r\n\r\n\r\n\r\nlive")
+        // Mark command output so the last prompt is a completed input boundary,
+        // rather than the current prompt that Previous Prompt should skip.
+        peer.write_all(b"\x1b]133;A\x07prompt-one\x1b]133;C\x07\r\n\r\n\r\n\r\n\r\n\x1b]133;A\x07prompt-two\x1b]133;C\x07\r\n\r\n\r\n\r\n\r\nlive")
             .unwrap();
-        wait_for(&mut workspace, &|frame| {
+        wait_for(&mut workspace, "prompt marks and live output", &|frame| {
             frame.has_prompt_marks
                 && frame.screen.row(3).is_some_and(|cells| {
                     cells
@@ -521,7 +550,7 @@ mod tests {
         });
         for expected in ["prompt-two", "prompt-one"] {
             press(&mut workspace, Named::ArrowUp);
-            wait_for(&mut workspace, &|frame| {
+            wait_for(&mut workspace, expected, &|frame| {
                 frame.scroll_offset > 0
                     && frame.screen.row(0).is_some_and(|cells| {
                         cells
@@ -535,13 +564,19 @@ mod tests {
         }
         press(&mut workspace, Named::ArrowDown);
         press(&mut workspace, Named::ArrowDown);
-        wait_for(&mut workspace, &|frame| frame.scroll_offset == 0);
+        wait_for(&mut workspace, "return to live output", &|frame| {
+            frame.scroll_offset == 0
+        });
 
         peer.write_all(b"\x1b[?1049h").unwrap();
-        wait_for(&mut workspace, &|frame| frame.screen.alternate_screen);
+        wait_for(&mut workspace, "enter alternate screen", &|frame| {
+            frame.screen.alternate_screen
+        });
         expect_normal_key(&mut workspace, &mut peer);
         peer.write_all(b"\x1b[?1049l").unwrap();
-        wait_for(&mut workspace, &|frame| !frame.screen.alternate_screen);
+        wait_for(&mut workspace, "leave alternate screen", &|frame| {
+            !frame.screen.alternate_screen
+        });
 
         workspace.window_settings.prompt_navigation_enabled = false;
         expect_normal_key(&mut workspace, &mut peer);

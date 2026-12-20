@@ -29,11 +29,11 @@ mod tab_drag;
 pub mod text_drop;
 mod window_chrome;
 pub use application_menu::{
-    ApplicationMenu, ApplicationMenuEntry, JobMenuRow, OpenRecentMenuRow,
+    ApplicationMenu, ApplicationMenuEntry, HighlightMenuRow, JobMenuRow, OpenRecentMenuRow,
     install_application_menus, sync_application_menu_command_key,
     sync_application_menu_command_option_key, sync_application_menu_items,
-    sync_application_submenu_visibility, sync_jobs_menu, sync_open_recent_menu,
-    sync_recently_closed_menu,
+    sync_application_submenu_visibility, sync_highlighting_menu, sync_jobs_menu,
+    sync_open_recent_menu, sync_recently_closed_menu,
 };
 pub use clipboard::write_clipboard_png;
 pub use desktop_notifications::{initialize_desktop_notifications, send_desktop_notification};
@@ -69,6 +69,7 @@ pub enum NativeEvent {
     RecentlyClosed(u64),
     OpenRecent(u64),
     OpenRecentShowing,
+    HighlightSet(u64),
     CancelScheduledRun(u64),
 }
 

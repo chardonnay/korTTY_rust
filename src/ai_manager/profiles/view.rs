@@ -155,18 +155,29 @@ impl Editor {
                 if profile.restore_review && profile.java_embedded_model.is_some() {
                     label.push_str(" · Needs model review");
                 }
+                let selected = self.selected == Some(profile.id);
                 list.push(
-                    button(text(label).wrapping(text::Wrapping::WordOrGlyph))
+                    button(text(label).size(13).wrapping(text::Wrapping::WordOrGlyph))
                         .width(Length::Fill)
-                        .style(if self.selected == Some(profile.id) {
-                            button::primary
-                        } else {
-                            button::secondary
+                        .padding([5, 8])
+                        .style(move |theme, status| {
+                            if dialog_design::is_normal(theme) {
+                                let mut style = button::text(theme, status);
+                                if selected {
+                                    style.background =
+                                        dialog_design::table_row(theme, true, false).background;
+                                }
+                                style
+                            } else if selected {
+                                button::primary(theme, status)
+                            } else {
+                                button::secondary(theme, status)
+                            }
                         })
                         .on_press(Message::Select(profile.id)),
                 )
             });
-        let list = scrollable(list).height(Length::Fill).width(150);
+        let list = scrollable(list).height(Length::Fill).width(175);
         let body: Element<'_, Message> = match self.selected() {
             Some(profile) if let Some(definition) = profile.policy_definition() => self
                 .policy_profile_form(
@@ -221,6 +232,8 @@ impl Editor {
         let name = disabled_value("", Length::Fill);
         let default = checkbox(false)
             .label(ProfileSetting::Default.title())
+            .size(16)
+            .style(dialog_design::form_checkbox)
             .text_size(13);
         let header = profile_heading(name, Some(default.into()));
         let form = match self.section {
@@ -235,6 +248,8 @@ impl Editor {
                     "",
                     checkbox(false)
                         .label("Trust this local endpoint with an API key")
+                        .size(16)
+                        .style(dialog_design::form_checkbox)
                         .text_size(13)
                 ),
             ]
@@ -540,6 +555,8 @@ impl Editor {
             } else {
                 ProfileSetting::Default.title()
             })
+            .size(16)
+            .style(dialog_design::form_checkbox)
             .text_size(13);
         if editable && self.can_set_default(profile.id) {
             let id = profile.id;
@@ -1094,7 +1111,11 @@ impl Editor {
         reveal: &Reveal,
     ) -> Element<'a, Message> {
         let override_row = |setting, number, value: Option<u32>, default| {
-            let mut toggle = checkbox(value.is_some()).label("Override");
+            let mut toggle = checkbox(value.is_some())
+                .label("Override")
+                .size(16)
+                .text_size(13)
+                .style(dialog_design::form_checkbox);
             if editable {
                 toggle = toggle.on_toggle(move |enabled| Message::Override(number, enabled));
             }
@@ -1110,8 +1131,13 @@ impl Editor {
                 Some(toggle_id),
             );
             let input_editable = editable && value.is_some();
-            let input = self.number(profile.id, number, value.unwrap_or(default), input_editable);
-            let input = reveal.input(Setting::Profile(setting), input_editable, input);
+            let input = self.number(
+                profile.id,
+                number,
+                value.unwrap_or(default),
+                input_editable,
+                reveal,
+            );
             field(
                 reveal,
                 setting,
@@ -1119,7 +1145,7 @@ impl Editor {
             )
         };
         column![
-            text_field(reveal, ProfileSetting::SelectionLimit, editable, self.number(profile.id, Number::Selection, profile.selection_limit, editable)),
+            field(reveal, ProfileSetting::SelectionLimit, self.number(profile.id, Number::Selection, profile.selection_limit, editable, reveal)),
             override_row(ProfileSetting::Timeout, Number::Timeout, profile.timeout_minutes, 1),
             (!profile.is_cli()).then(|| override_row(ProfileSetting::OutputLimit, Number::OutputTokens, profile.max_output_tokens, 16_000)),
             (profile.remote_protocol().is_some() && profile.policy_definition().is_none()).then(||
@@ -1152,15 +1178,38 @@ impl Editor {
         number: Number,
         value: u32,
         editable: bool,
-    ) -> iced::widget::TextInput<'_, Message> {
+        reveal: &Reveal,
+    ) -> Element<'_, Message> {
+        let (setting, bounds) = match number {
+            Number::Selection => (
+                ProfileSetting::SelectionLimit,
+                1..=i64::from(super::MAX_SELECTION_CHARS),
+            ),
+            Number::Timeout => (
+                ProfileSetting::Timeout,
+                0..=i64::from(super::MAX_TIMEOUT_MINUTES),
+            ),
+            Number::OutputTokens => (ProfileSetting::OutputLimit, 256..=1_048_576),
+        };
         let fallback = value.to_string();
         let value = self
             .invalid
             .get(&(id, number))
             .map_or(fallback.as_str(), String::as_str);
-        text_input("Enter a number", value)
-            .width(125)
-            .on_input_maybe(editable.then_some(move |value| Message::Number(number, value)))
+        let input = reveal.input(
+            Setting::Profile(setting),
+            editable,
+            text_input("Enter a number", value)
+                .on_input_maybe(editable.then_some(move |value| Message::Number(number, value))),
+        );
+        dialog_design::number_input(
+            input,
+            value,
+            bounds,
+            1,
+            editable.then_some(move |value| Message::Number(number, value)),
+            101.0,
+        )
     }
 
     fn reasoning(
@@ -1391,7 +1440,7 @@ fn section(
         .on_press(Message::Section(target))
 }
 
-fn field<'a>(
+pub(super) fn field<'a>(
     reveal: &Reveal,
     setting: ProfileSetting,
     input: impl Into<Element<'a, Message>>,

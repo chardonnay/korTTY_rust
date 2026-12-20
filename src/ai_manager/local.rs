@@ -195,7 +195,7 @@ impl Role {
 
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Text => "Text profile",
+            Self::Text => "Text and translation profile",
             Self::Coding => "Coding profile",
             Self::Agent => "Terminal agent profile",
             Self::Journal => "Session journal profile",
@@ -5544,7 +5544,7 @@ pub(super) fn profile_role_picker(
     let default_label = if setting == Setting::SecurityProfile {
         "Use default profile"
     } else {
-        "Use default"
+        "Use default AI profile"
     };
     let options: Vec<_> = std::iter::once(Choice(None, default_label.into()))
         .chain(
@@ -5597,13 +5597,25 @@ fn profile_roles(
     editable: bool,
     reveal: &Reveal,
 ) -> Element<'static, Message> {
-    let mut content = column![text("Choose which profile handles each AI role.").size(13)]
+    let mut content = column![text("Choose which profiles korTTY uses for text, coding, agent and journal tasks. Empty assignments use the applicable default profile.").size(13).wrapping(text::Wrapping::WordOrGlyph)]
         .spacing(8)
         .width(Length::Fill);
     for role in Role::ALL {
         let setting = Setting::Role(role);
         let picker = profile_role_picker(state, profiles, role, editable, reveal, setting);
         content = content.push(reveal.wrap(setting, preference_field(role.label(), picker)));
+        let hint = match role {
+            Role::Agent => Some(
+                "Used for terminal agent runs. An empty assignment uses the Coding profile, then the default profile. A connection or run can specify its own profile.",
+            ),
+            Role::Journal => Some(
+                "Used for journal questions and summaries. Recording and automation summaries can have separately reviewed profiles.",
+            ),
+            _ => None,
+        };
+        if let Some(hint) = hint {
+            content = content.push(preference_hint(hint));
+        }
     }
     content.into()
 }
@@ -5636,7 +5648,9 @@ fn embedding_preference(
                     reveal.input(
                         setting,
                         editable,
-                        text_input("Installed embedding model", &state.embedding)
+                        text_input("Installed local embedding model", &state.embedding)
+                            .size(13)
+                            .style(dialog_design::form_input)
                             .on_input_maybe(editable.then_some(Message::Embedding)),
                     ),
                 )
@@ -5658,7 +5672,7 @@ fn runtime_preferences(
 
     let can_edit = editable && runtime_downloads_allowed;
     let mode: Element<_> = if !runtime_downloads_allowed {
-        text(runtime_policy::Mode::Off.to_string()).into()
+        text(runtime_policy::Mode::Off.to_string()).size(13).into()
     } else if can_edit {
         pick_list(
             runtime_policy::Mode::ALL,
@@ -5666,12 +5680,13 @@ fn runtime_preferences(
             Message::RuntimeUpdateMode,
         )
         .width(Length::Fill)
+        .text_size(13)
         .keyboard_navigation(reveal.control_id(Setting::LocalPreference(
             LocalPreference::RuntimeUpdatePolicy,
         )))
         .dismiss_on_escape()
     } else {
-        text(settings.mode.to_string()).into()
+        text(settings.mode.to_string()).size(13).into()
     };
     let backends = runtime_policy::Backend::choices();
     let backend: Element<_> = if can_edit {
@@ -5681,12 +5696,13 @@ fn runtime_preferences(
             Message::RuntimeUpdateBackend,
         )
         .width(Length::Fill)
+        .text_size(13)
         .keyboard_navigation(
             reveal.control_id(Setting::LocalPreference(LocalPreference::RuntimeBackend)),
         )
         .dismiss_on_escape()
     } else {
-        text(settings.backend.to_string()).into()
+        text(settings.backend.to_string()).size(13).into()
     };
     let imported_choice = |label: String, message: Option<Message>| {
         dialog_design::keyboard_table::action(
@@ -5701,7 +5717,7 @@ fn runtime_preferences(
     column![
         reveal.wrap(
             Setting::LocalPreference(LocalPreference::RuntimeUpdatePolicy),
-            preference_field("Runtime updates", mode),
+            preference_field("Runtime updates (llama.cpp & MLX)", mode),
         ),
         imported.mode.filter(|mode| *mode != settings.mode).map(|mode| {
             imported_choice(
@@ -5711,7 +5727,7 @@ fn runtime_preferences(
         }),
         reveal.wrap(
             Setting::LocalPreference(LocalPreference::RuntimeBackend),
-            preference_field("Preferred backend", backend),
+            preference_field("Preferred runtime backend", backend),
         ),
         imported.backend.filter(|backend| *backend != settings.backend).map(|backend| {
             if !backends.contains(&backend) {
@@ -5724,7 +5740,7 @@ fn runtime_preferences(
             }
         }),
         preference_hint(if runtime_downloads_allowed {
-            "Notify and Automatic Stable check for signed releases on startup and daily. Automatic Stable installs compatible packages when managed models are idle."
+            "Notify and Automatic Stable check for signed releases on startup and daily. Automatic Stable installs compatible packages when managed models are idle. Automatic backend selection retains an installed compatible backend."
         } else {
             crate::clipboard_policy::AI_RUNTIME_DOWNLOADS_DISABLED
         }),
@@ -5739,16 +5755,17 @@ fn preference_field<'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     row![
-        text(label).size(13).width(166),
+        text(label).size(13).width(160),
         container(control).width(320)
     ]
+    .spacing(8)
     .align_y(Alignment::Center)
     .into()
 }
 
 fn preference_hint<'a>(hint: impl Into<String>) -> Element<'a, Message> {
     row![
-        iced::widget::space::horizontal().width(166),
+        iced::widget::space::horizontal().width(168),
         text(hint.into())
             .size(12)
             .wrapping(text::Wrapping::WordOrGlyph)
@@ -5848,9 +5865,10 @@ fn embedding_picker(
         })
         .keyboard_navigation(control_id)
         .width(Length::Fill)
+        .text_size(13)
         .dismiss_on_escape()
     } else {
-        text(selected.label).into()
+        text(selected.label).size(13).into()
     }
 }
 

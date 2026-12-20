@@ -7,6 +7,7 @@ impl Dialog {
         match self.protocol {
             Protocol::Local => &self.local_logging,
             Protocol::Serial => &self.serial_logging,
+            Protocol::Telnet => &self.telnet_logging,
             _ => self.ssh.logging_form(),
         }
     }
@@ -15,6 +16,7 @@ impl Dialog {
         match self.protocol {
             Protocol::Local => &mut self.local_logging,
             Protocol::Serial => &mut self.serial_logging,
+            Protocol::Telnet => &mut self.telnet_logging,
             _ => self.ssh.logging_form_mut(),
         }
     }
@@ -23,6 +25,7 @@ impl Dialog {
         self.ssh.logging_form_mut().cancel_folder_picker();
         self.local_logging.cancel_folder_picker();
         self.serial_logging.cancel_folder_picker();
+        self.telnet_logging.cancel_folder_picker();
     }
 
     pub(super) fn selected_incognito(&self) -> bool {
@@ -186,6 +189,59 @@ mod tests {
     }
 
     #[test]
+    fn quick_telnet_logging_captures_output_and_retains_reconnect_preferences() {
+        use std::net::TcpListener;
+
+        let scratch = crate::snippets::tests::Profile::new();
+        let folder = scratch.0.join("logs");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut workspace = Workspace::default();
+        let (owner, id) = open(&mut workspace, Protocol::Telnet);
+        enable(&mut workspace, id, &folder);
+        for message in [
+            Message::TelnetHost("127.0.0.1".into()),
+            Message::TelnetPort(listener.local_addr().unwrap().port().to_string()),
+        ] {
+            let _ = workspace.update_quick_connect(id, message);
+        }
+        let expected = workspace
+            .quick_connect
+            .as_ref()
+            .unwrap()
+            .logging_form()
+            .config()
+            .unwrap();
+        let _ = workspace.update_quick_connect(id, Message::Connect);
+        assert!(workspace.quick_connect.is_none());
+        let session = workspace.windows[&owner]
+            .tab()
+            .unwrap()
+            .focused_session()
+            .unwrap();
+        let mut peer = None;
+        wait(|| {
+            peer = listener.accept().ok().map(|(stream, _)| stream);
+            peer.is_some()
+        });
+        let mut peer = peer.unwrap();
+        peer.write_all(b"QUICK TELNET FIRST\r\n").unwrap();
+        wait(|| output(&workspace, session, "QUICK TELNET FIRST"));
+        let connection = workspace.sessions[&session]
+            .telnet
+            .as_ref()
+            .unwrap()
+            .clone();
+        let runtime = workspace
+            .telnet_reconnect_preferences(&connection, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(runtime.settings.logging, expected);
+        stop(&mut workspace, session);
+        assert!(log(&folder).contains("QUICK TELNET FIRST"));
+    }
+
+    #[test]
     fn quick_logging_drafts_and_saved_common_settings_are_protocol_specific() {
         let scratch = crate::snippets::tests::Profile::new();
         let mut workspace = Workspace::default();
@@ -228,6 +284,25 @@ mod tests {
                 .unwrap(),
             Config::default()
         );
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Telnet));
+        assert_eq!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .logging_form()
+                .config()
+                .unwrap(),
+            Config::default()
+        );
+        enable(&mut workspace, id, &scratch.0.join("telnet"));
+        let telnet = workspace
+            .quick_connect
+            .as_ref()
+            .unwrap()
+            .native_editor_settings()
+            .unwrap()
+            .logging;
         let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Ssh));
         assert_eq!(
             workspace
@@ -250,11 +325,22 @@ mod tests {
                 .unwrap(),
             local
         );
+        let _ = workspace.update_quick_connect(id, Message::Protocol(Protocol::Telnet));
+        assert_eq!(
+            workspace
+                .quick_connect
+                .as_ref()
+                .unwrap()
+                .logging_form()
+                .config()
+                .unwrap(),
+            telnet
+        );
     }
 
     #[test]
     fn private_native_profiles_refuse_logging_edits_and_save_before_launch() {
-        use crate::connection_store::{SerialProfile, Store, protocol::Profile};
+        use crate::connection_store::{SerialProfile, Store, TelnetProfile, protocol::Profile};
         use crate::session::SerialConnection;
         use kortty_terminal::TerminalProfile;
 
@@ -285,9 +371,18 @@ mod tests {
             ..Default::default()
         };
         let mut store = Store::open(path.clone()).unwrap();
+        let telnet = TelnetProfile {
+            id: 0,
+            name: "Private Telnet".into(),
+            host: "127.0.0.1".into(),
+            port: 23,
+            emulation: "xterm-256color".into(),
+            startup: Default::default(),
+        };
         for profile in [
             Profile::Local(Box::new(local)),
             Profile::Serial(Box::new(serial)),
+            Profile::Telnet(Box::new(telnet)),
         ] {
             store
                 .save_protocol(None, profile, Vec::new(), None, Some(settings.clone()))
@@ -305,6 +400,11 @@ mod tests {
                 2,
                 Protocol::Serial,
                 "A private terminal cannot save a serial profile.",
+            ),
+            (
+                3,
+                Protocol::Telnet,
+                "A private terminal cannot save a Telnet profile.",
             ),
         ] {
             let _ = workspace.update_quick_connect(id, Message::Select(saved));

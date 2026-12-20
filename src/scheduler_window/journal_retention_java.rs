@@ -3,7 +3,7 @@
 use std::io::{self, Read as _};
 use std::path::Path;
 
-use iced::widget::{Id, button, column, row, text, text_input};
+use iced::widget::{Id, column, row, text, text_input};
 use iced::{Element, Task};
 use iced_runtime::accessibility::{self as native, Live, NodeId, Role};
 use roxmltree::{Document, ParsingOptions};
@@ -48,7 +48,9 @@ impl Control {
         action: Option<Action>,
     ) -> Element<'a, Action> {
         accessibility::keyboard_press(
-            button(label).on_press_maybe(action.clone()).into(),
+            dialog_design::secondary_action(label)
+                .on_press_maybe(action.clone())
+                .into(),
             self as u64,
             accessibility::named(Role::Button, label),
             self.widget_id(scope),
@@ -274,6 +276,8 @@ impl Editor {
                     polite_status(RETENTION_HELP, help),
                     accessibility::text_value(
                         text_input("Absolute XML file path", &location.path)
+                            .size(13)
+                            .style(dialog_design::form_input)
                             .id(focus.clone())
                             .on_input_maybe(edit)
                             .on_submit_maybe(enabled.then_some(Action::Start))

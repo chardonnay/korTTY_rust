@@ -4,6 +4,7 @@ use iced::widget::{Button, button, row, svg, text};
 use iced::{Alignment, Theme};
 
 use super::Message;
+use crate::workspace::dialog_design;
 
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
@@ -48,7 +49,9 @@ impl Icon {
             .height(15)
             .style(move |theme: &Theme, _| {
                 let palette = theme.extended_palette();
-                let mut color = if primary {
+                let mut color = if !primary && dialog_design::is_normal(theme) {
+                    theme.palette().text
+                } else if primary {
                     palette.primary.base.text
                 } else {
                     palette.secondary.base.text
@@ -59,14 +62,15 @@ impl Icon {
                 svg::Style { color: Some(color) }
             });
         button(
-            row![icon, text(label)]
+            row![icon, text(label).size(13)]
                 .spacing(6)
                 .align_y(Alignment::Center),
         )
+        .padding([6, 10])
         .style(if primary {
             button::primary
         } else {
-            button::secondary
+            dialog_design::secondary_button
         })
         .on_press_maybe(action)
     }

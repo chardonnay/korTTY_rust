@@ -21,9 +21,7 @@ use super::{Report, Span};
 const DEFAULT_WIDTH: f32 = super::DEFAULT_WIDTH as f32;
 const MIN_PANEL: f32 = super::MIN_WIDTH as f32;
 const MAX_PANEL: f32 = super::MAX_WIDTH as f32;
-const MIN_EDITOR: f32 = 180.0;
 const DIVIDER: f32 = 6.0;
-const STACK_WIDTH: f32 = MIN_PANEL + MIN_EDITOR + horizontal_divider::WIDTH;
 const MIN_SECTION_HEIGHT: f32 = 76.0;
 const COLLAPSED_OUTLINE_HEIGHT: f32 = 32.0;
 const OUTLINE_RATIO: f32 = 0.34;
@@ -195,7 +193,9 @@ impl Panel {
                 self.filter = filter;
             }
             Message::Resize { available, width }
-                if available.is_finite() && available >= STACK_WIDTH && width.is_finite() =>
+                if available.is_finite()
+                    && available >= super::STACK_WIDTH
+                    && width.is_finite() =>
             {
                 let width = width.clamp(MIN_PANEL, maximum_width(available));
                 if width != self.fitted_width(available) {
@@ -272,7 +272,7 @@ impl Panel {
         code: impl Fn() -> Element<'a, SnippetMessage> + 'a,
     ) -> Element<'a, SnippetMessage> {
         responsive(move |size| {
-            if size.width < STACK_WIDTH {
+            if size.width < super::STACK_WIDTH {
                 return column![
                     container(self.body(report, revision, size.width))
                         .height(Length::FillPortion(3)),
@@ -839,7 +839,7 @@ fn outline_id(node: &Node) -> OutlineId {
 }
 
 fn maximum_width(available: f32) -> f32 {
-    (available - MIN_EDITOR - horizontal_divider::WIDTH).clamp(MIN_PANEL, MAX_PANEL)
+    (available - super::MIN_EDITOR_WIDTH - horizontal_divider::WIDTH).clamp(MIN_PANEL, MAX_PANEL)
 }
 
 fn name_matches(name: &str, filter: &str) -> bool {
@@ -1021,9 +1021,11 @@ mod tests {
     fn fitting_to_a_small_window_preserves_the_requested_width_until_resized() {
         let mut panel = Panel::default();
         panel.set_width(480.0);
-        let available = 420.0;
+        // The Java structure row reserves 280 logical pixels for the source editor.
+        let available = 520.0;
         let fitted = panel.fitted_width(available);
         assert_eq!(fitted, 232.0);
+        assert_eq!(panel.fitted_width(600.0), 312.0);
 
         panel.update(
             Message::Resize {

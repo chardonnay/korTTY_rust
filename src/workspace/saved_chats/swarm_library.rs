@@ -4,13 +4,13 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{button, column, container, row, scrollable, space, text};
 use iced::{Element, Length};
 
 use crate::terminal_agent::swarm::Status;
 use crate::workspace::terminal_agent::swarm::status_strip;
 
-use super::{Message, TITLE, cell, date, swarm};
+use super::{Message, cell, date, dialog_design, heading, swarm};
 
 pub(super) enum Request {
     List(u64),
@@ -190,10 +190,10 @@ impl Library {
         let normal = editable && self.delete.is_none();
         let selected = normal && self.selected.is_some();
         let header = row![
-            cell("Title", 5),
-            cell("Profile", 3),
-            cell("Targets", 1),
-            cell("Updated", 3)
+            heading("Title", 5),
+            heading("Active Profile", 3),
+            heading("Targets", 1),
+            heading("Last Updated", 3)
         ]
         .spacing(8);
         let rows = column(self.rows.iter().map(|entry| {
@@ -216,10 +216,13 @@ impl Library {
                 .spacing(8),
             )
             .width(Length::Fill)
-            .style(if self.selected.as_deref() == Some(&entry.id) {
-                button::primary
-            } else {
-                button::secondary
+            .padding([6, 8])
+            .style(move |theme, state| {
+                dialog_design::table_button(
+                    theme,
+                    state,
+                    self.selected.as_deref() == Some(&entry.id),
+                )
             })
             .on_press_maybe(normal.then(|| Message::Select(entry.id.clone())))
             .into()
@@ -243,32 +246,35 @@ impl Library {
             .into()
         } else {
             row![
-                button("Open")
+                dialog_design::secondary_action("Open")
                     .on_press_maybe((selected && can_open).then_some(Message::OpenSelected)),
-                button("Delete")
-                    .style(button::secondary)
+                dialog_design::secondary_action("Delete")
                     .on_press_maybe(selected.then_some(Message::Delete)),
-                button("Refresh")
-                    .style(button::secondary)
+                dialog_design::secondary_action("Refresh")
                     .on_press_maybe(normal.then_some(Message::Refresh)),
             ]
             .spacing(8)
             .wrap()
             .into()
         };
+        let body: Element<'_, Message> = if self.rows.is_empty() && !pending {
+            container(text("No saved Swarm conversations.").size(13))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into()
+        } else {
+            scrollable(rows)
+                .height(Length::Fill)
+                .width(Length::Fill)
+                .into()
+        };
         column![
-            text(TITLE).size(19),
             super::library_buttons(true, normal),
-            container(header).padding([0, 6]),
-            scrollable(
-                column![
-                    (self.rows.is_empty() && !pending)
-                        .then(|| text("No saved Swarm conversations.")),
-                    rows,
-                ]
-                .spacing(8)
-            )
-            .height(Length::Fill),
+            container(header)
+                .padding([6, 8])
+                .width(Length::Fill)
+                .style(dialog_design::header),
+            body,
             (!can_open).then(|| text(
                 "Opening Swarm conversations is unavailable under the current settings."
             )),
@@ -280,6 +286,10 @@ impl Library {
             .size(13)),
             (!notice.is_empty()).then(|| text(notice).size(13)),
             actions,
+            row![
+                space::horizontal(),
+                dialog_design::secondary_action("Close").on_press(Message::Close)
+            ],
         ]
         .spacing(10)
         .padding(14)

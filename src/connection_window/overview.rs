@@ -1,4 +1,4 @@
-//! Allowlisted inventory of saved connections. A profile is never serialized directly.
+//! Allowlisted inventory of saved and shared connections. A profile is never serialized directly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -7,8 +7,13 @@ use jiff::Timestamp;
 use serde::{Serialize, Serializer, ser::SerializeMap};
 
 use crate::connection_store::custom_os_badges::Catalog;
-use crate::connection_store::{Auth, Connection, SavedLogin, Store, TunnelConfig, TunnelTarget};
+use crate::connection_store::{
+    Auth, Connection, LocalProfile, OsBadge, SavedLogin, SerialProfile, Store, TelnetProfile,
+    TunnelConfig, TunnelTarget, protocol::EditorSettings, teamwork,
+};
+use crate::session::SerialFlowControl;
 use crate::session_security::IsolationLevel;
+use crate::terminal_effects::Selection as TerminalEffect;
 
 const GENERATOR: &str = "kortty";
 const NOTE: &str = "kortty connection overview for inventory use.";
@@ -81,8 +86,8 @@ impl Part {
             Self::Tunnels => "Tunnels",
             Self::Terminal => "Terminal settings",
             Self::Security => "Isolation, incognito, host key check",
-            Self::Usage => "Last used",
-            Self::Source => "Source",
+            Self::Usage => "Usage (last used, count)",
+            Self::Source => "Source (local or Teamwork)",
             Self::OsBadge => "OS symbol",
         }
     }
@@ -95,52 +100,87 @@ impl Part {
     }
 }
 
+/// Shared connections have source-scoped identities independent of saved profile IDs.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum OverviewId {
+    Saved(u64),
+    Shared(teamwork::Identity),
+}
+
 /// Captured when the export opens so that preview and file use the same metadata.
 pub(crate) struct Snapshot {
     exported_at: Timestamp,
-    entries: BTreeMap<u64, Entry>,
+    entries: BTreeMap<OverviewId, Entry>,
 }
 
 impl Snapshot {
     pub(crate) fn capture(
         store: &Store,
         custom_badges: &Catalog,
+        shared: &[&teamwork::Entry],
         credential_name: impl Fn(&str) -> Option<String>,
         ssh_key_name: impl Fn(u64) -> Option<String>,
     ) -> Self {
-        let used_at: BTreeMap<_, _> = store
-            .recent_since(0)
-            .filter_map(|(connection, millis)| {
-                let millis = i64::try_from(millis).ok().filter(|&value| value > 0)?;
-                Some((connection.id, Timestamp::from_millisecond(millis).ok()?))
-            })
-            .collect();
+        let saved = store.connections().iter().map(|connection| {
+            (
+                OverviewId::Saved(connection.id),
+                Entry::ssh(
+                    connection,
+                    Metadata::saved(store, connection.id, connection.incognito, custom_badges),
+                    &credential_name,
+                    &ssh_key_name,
+                ),
+            )
+        });
+        let serial = store.serial_profiles().iter().map(|profile| {
+            (
+                OverviewId::Saved(profile.id),
+                Entry::serial(profile, store, custom_badges),
+            )
+        });
+        let telnet = store.telnet_profiles().iter().map(|profile| {
+            (
+                OverviewId::Saved(profile.id),
+                Entry::telnet(profile, store, custom_badges),
+            )
+        });
+        let local = store.local_profiles().iter().map(|profile| {
+            (
+                OverviewId::Saved(profile.id),
+                Entry::local(profile, store, custom_badges),
+            )
+        });
+        let shared = shared.iter().map(|entry| {
+            (
+                OverviewId::Shared(entry.identity.clone()),
+                Entry::ssh(
+                    &entry.connection,
+                    Metadata::shared(store, entry, custom_badges),
+                    &credential_name,
+                    &ssh_key_name,
+                ),
+            )
+        });
         Self {
             exported_at: Timestamp::now(),
-            entries: store
-                .connections()
-                .iter()
-                .map(|connection| {
-                    (
-                        connection.id,
-                        Entry::capture(
-                            connection,
-                            store,
-                            custom_badges,
-                            &credential_name,
-                            &ssh_key_name,
-                            used_at.get(&connection.id).copied(),
-                        ),
-                    )
-                })
+            entries: saved
+                .chain(serial)
+                .chain(telnet)
+                .chain(local)
+                .chain(shared)
                 .collect(),
         }
+    }
+
+    pub(crate) fn contains_local_shell(&self, ids: &[OverviewId]) -> bool {
+        ids.iter()
+            .any(|id| self.entries.get(id).is_some_and(|entry| entry.local_shell))
     }
 
     /// Renders entries in the order given by the caller.
     pub(crate) fn render(
         &self,
-        ids: &[u64],
+        ids: &[OverviewId],
         parts: &BTreeSet<Part>,
         format: Format,
     ) -> Result<String, serde_json::Error> {
@@ -175,19 +215,185 @@ impl Snapshot {
     }
 }
 
+struct Metadata {
+    parts: BTreeMap<Part, Fields>,
+}
+
+impl Metadata {
+    fn saved(store: &Store, id: u64, incognito: bool, badges: &Catalog) -> Self {
+        let color = store
+            .get(id)
+            .and_then(|connection| connection.tab_color)
+            .or_else(|| {
+                store
+                    .editor_settings(id)
+                    .and_then(|settings| settings.tab_color)
+            });
+        let folder = folder_fields(
+            store.group_of(id),
+            store.profile_tag(id),
+            color,
+            store.is_favorite(id),
+        );
+        let usage = usage_fields(
+            incognito,
+            store.last_used_at(id),
+            store.use_count(id).unwrap_or_default(),
+        );
+        Self {
+            parts: BTreeMap::from([
+                (Part::Folder, folder),
+                (Part::Usage, usage),
+                (
+                    Part::Source,
+                    section("source", Fields(vec![("origin", Value::text("local"))])),
+                ),
+                (
+                    Part::OsBadge,
+                    badge_fields(store.os_badge(id), store.os_badge_id(id), badges),
+                ),
+            ]),
+        }
+    }
+
+    fn shared(store: &Store, entry: &teamwork::Entry, badges: &Catalog) -> Self {
+        let connection = &entry.connection;
+        let folder = folder_fields(
+            Some(&entry.group),
+            Some(&connection.tag),
+            connection.tab_color,
+            store.is_teamwork_favorite(entry.identity()),
+        );
+        let usage = usage_fields(
+            connection.incognito,
+            entry.last_used_at.unwrap_or_default(),
+            entry.use_count,
+        );
+        Self {
+            parts: BTreeMap::from([
+                (Part::Folder, folder),
+                (Part::Usage, usage),
+                (
+                    Part::Source,
+                    section(
+                        "source",
+                        Fields(vec![
+                            ("origin", Value::text("teamwork")),
+                            ("teamworkSource", Value::text(entry.source().to_string())),
+                        ]),
+                    ),
+                ),
+                (
+                    Part::OsBadge,
+                    badge_fields(
+                        entry.badge.as_deref().and_then(OsBadge::find),
+                        entry.badge.as_deref(),
+                        badges,
+                    ),
+                ),
+            ]),
+        }
+    }
+}
+
+fn folder_fields(
+    group: Option<&str>,
+    tag: Option<&str>,
+    color: Option<crate::connection_store::TabColor>,
+    favorite: bool,
+) -> Fields {
+    let mut fields = Fields::default();
+    fields.text("folder", group);
+    fields.text("tag", tag);
+    if let Some(color) = color {
+        fields.0.push(("tabColor", Value::text(color.to_string())));
+    }
+    if favorite {
+        fields.0.push(("favorite", Value::Flag(true)));
+    }
+    fields
+}
+
+fn usage_fields(incognito: bool, last_used: u64, count: u64) -> Fields {
+    if incognito {
+        return Fields::default();
+    }
+    let mut fields = Fields::default();
+    if let Some(timestamp) = i64::try_from(last_used)
+        .ok()
+        .filter(|&millis| millis > 0)
+        .and_then(|millis| Timestamp::from_millisecond(millis).ok())
+    {
+        fields.0.push(("lastUsed", Value::Time(timestamp)));
+    }
+    fields.0.push(("usageCount", Value::Number(count)));
+    section("usage", fields)
+}
+
+fn badge_fields(builtin: Option<OsBadge>, reference: Option<&str>, badges: &Catalog) -> Fields {
+    let name = builtin
+        .map(|badge| badge.name())
+        .or_else(|| reference.and_then(|id| badges.find(id).map(|badge| badge.name())));
+    let mut fields = Fields::default();
+    fields.text("osBadge", name);
+    fields
+}
+
+fn section(key: &'static str, fields: Fields) -> Fields {
+    Fields(vec![(key, Value::Map(fields))])
+}
+
+fn terminal_fields(
+    emulation: &str,
+    encoding: Option<kortty_terminal::TextEncoding>,
+    highlight: Option<&str>,
+    effect: Option<TerminalEffect>,
+) -> Fields {
+    let mut fields = Fields(vec![("emulation", Value::text(emulation))]);
+    if let Some(encoding) = encoding {
+        fields
+            .0
+            .push(("encoding", Value::text(encoding.to_string())));
+    }
+    fields.text("highlightRuleSetId", highlight);
+    if let Some(effect) = effect
+        && let Ok(serde_json::Value::String(id)) = serde_json::to_value(effect.effect)
+    {
+        fields.0.push(("terminalEffectPluginId", Value::text(id)));
+    }
+    fields
+}
+
+fn security_fields(isolation: &str, incognito: bool, ssh: bool, strict: Option<bool>) -> Fields {
+    let mut fields = Fields(vec![
+        ("isolationLevel", Value::text(isolation)),
+        ("incognito", Value::Flag(incognito)),
+    ]);
+    if ssh {
+        fields.0.push(("hostKeyCheck", Value::text("default")));
+    }
+    if let Some(strict) = strict {
+        fields.0.push(("strictTerminalMode", Value::Flag(strict)));
+    }
+    fields
+}
+
+fn isolation_label(isolation: Option<IsolationLevel>) -> &'static str {
+    isolation.map_or("inherit", IsolationLevel::id)
+}
+
 struct Entry {
     basics: Fields,
-    parts: [(Part, Fields); Part::ALL.len()],
+    parts: BTreeMap<Part, Fields>,
+    local_shell: bool,
 }
 
 impl Entry {
-    fn capture(
+    fn ssh(
         connection: &Connection,
-        store: &Store,
-        custom_badges: &Catalog,
+        metadata: Metadata,
         credential_name: &impl Fn(&str) -> Option<String>,
         ssh_key_name: &impl Fn(u64) -> Option<String>,
-        used_at: Option<Timestamp>,
     ) -> Self {
         let login = &connection.login;
         let mut basics = Fields(vec![
@@ -195,16 +401,6 @@ impl Entry {
             ("protocol", Value::text("sshTcp")),
         ]);
         basics.extend(endpoint(login));
-        let mut folder = Fields::default();
-        folder.text("folder", store.group_of(connection.id));
-        folder.text("tag", Some(&connection.tag));
-        if let Some(color) = connection.tab_color {
-            folder.0.push(("tabColor", Value::text(color.to_string())));
-        }
-        if store.is_favorite(connection.id) {
-            folder.0.push(("favorite", Value::Flag(true)));
-        }
-
         let mut authentication = Fields(vec![("method", Value::text(auth_method(login)))]);
         match &login.auth {
             Auth::VaultPassword(id) => {
@@ -258,15 +454,12 @@ impl Entry {
             Fields(vec![("tunnels", Value::List(tunnels))])
         };
 
-        let mut terminal = Fields(vec![(
-            "emulation",
-            Value::text(connection.emulation.clone()),
-        )]);
-        if let Some(effect) = connection.terminal_effect
-            && let Ok(serde_json::Value::String(id)) = serde_json::to_value(effect.effect)
-        {
-            terminal.0.push(("terminalEffectPluginId", Value::text(id)));
-        }
+        let mut terminal = terminal_fields(
+            &connection.emulation,
+            connection.terminal.encoding,
+            connection.terminal.highlight_set.as_deref(),
+            connection.terminal_effect,
+        );
         terminal.0.extend([
             (
                 "connectionTimeoutSeconds",
@@ -277,66 +470,187 @@ impl Entry {
                 Value::Number(connection.startup.attempts().max(1).into()),
             ),
         ]);
-
-        let security = Fields(vec![
+        let security = security_fields(
+            isolation_label(connection.isolation_override()),
+            connection.incognito,
+            true,
+            connection.terminal.strict_terminal_mode,
+        );
+        let mut parts = metadata.parts;
+        parts.extend([
             (
-                "isolationLevel",
-                Value::text(match connection.isolation_override() {
-                    None => "inherit",
-                    Some(IsolationLevel::None) => "none",
-                    Some(IsolationLevel::Process) => "process",
-                    Some(IsolationLevel::Sandbox) => "sandbox",
-                }),
+                Part::Authentication,
+                section("authentication", authentication),
             ),
-            ("incognito", Value::Flag(connection.incognito)),
-            ("hostKeyCheck", Value::text("default")),
+            (Part::JumpServer, jump),
+            (Part::Tunnels, tunnels),
+            (Part::Terminal, section("terminal", terminal)),
+            (Part::Security, section("security", security)),
         ]);
-
-        let usage = used_at.map_or_else(Fields::default, |used_at| {
-            Fields(vec![(
-                "usage",
-                Value::Map(Fields(vec![("lastUsed", Value::Time(used_at))])),
-            )])
-        });
-        let mut os_badge = Fields::default();
-        let name = store
-            .os_badge(connection.id)
-            .map(|badge| badge.name())
-            .or_else(|| {
-                let reference = store.os_badge_id(connection.id)?;
-                custom_badges.find(reference).map(|badge| badge.name())
-            });
-        os_badge.text("osBadge", name);
-
         Self {
             basics,
-            parts: [
-                (Part::Folder, folder),
-                (
-                    Part::Authentication,
-                    Fields(vec![("authentication", Value::Map(authentication))]),
-                ),
-                (Part::JumpServer, jump),
-                (Part::Tunnels, tunnels),
-                (
-                    Part::Terminal,
-                    Fields(vec![("terminal", Value::Map(terminal))]),
-                ),
-                (
-                    Part::Security,
-                    Fields(vec![("security", Value::Map(security))]),
-                ),
-                (Part::Usage, usage),
-                (
-                    Part::Source,
-                    Fields(vec![(
-                        "source",
-                        Value::Map(Fields(vec![("origin", Value::text("local"))])),
-                    )]),
-                ),
-                (Part::OsBadge, os_badge),
-            ],
+            parts,
+            local_shell: false,
         }
+    }
+
+    fn native(
+        basics: Fields,
+        metadata: Metadata,
+        terminal: Fields,
+        security: Fields,
+        local_shell: bool,
+    ) -> Self {
+        let mut parts = metadata.parts;
+        parts.extend([
+            (
+                Part::Authentication,
+                section(
+                    "authentication",
+                    Fields(vec![("method", Value::text("none"))]),
+                ),
+            ),
+            (Part::Terminal, section("terminal", terminal)),
+            (Part::Security, section("security", security)),
+        ]);
+        Self {
+            basics,
+            parts,
+            local_shell,
+        }
+    }
+
+    fn serial(profile: &SerialProfile, store: &Store, badges: &Catalog) -> Self {
+        let defaults = EditorSettings::default();
+        let settings = store.editor_settings(profile.id).unwrap_or(&defaults);
+        let mut basics = Fields(vec![
+            ("name", Value::text(profile.display_name())),
+            ("protocol", Value::text("serial")),
+        ]);
+        basics.text("serialPort", profile.connection.device.to_str());
+        basics.0.extend([
+            ("serialLine", Value::text(profile.line())),
+            (
+                "serialFlowControl",
+                Value::text(match profile.connection.settings.flow_control {
+                    SerialFlowControl::None => "NONE",
+                    SerialFlowControl::RtsCts => "RTS_CTS",
+                    SerialFlowControl::XonXoff => "XON_XOFF",
+                    SerialFlowControl::DsrDtr => "DSR_DTR",
+                }),
+            ),
+        ]);
+        let terminal = terminal_fields(
+            &profile.emulation,
+            profile.connection.encoding,
+            profile.highlight_set.as_deref(),
+            profile.terminal_effect,
+        );
+        let security = security_fields(
+            isolation_label((!settings.inherit_isolation).then_some(settings.isolation)),
+            settings.incognito,
+            false,
+            profile.strict_terminal_mode,
+        );
+        Self::native(
+            basics,
+            Metadata::saved(store, profile.id, settings.incognito, badges),
+            terminal,
+            security,
+            false,
+        )
+    }
+
+    fn telnet(profile: &TelnetProfile, store: &Store, badges: &Catalog) -> Self {
+        let defaults = EditorSettings::default();
+        let settings = store.editor_settings(profile.id).unwrap_or(&defaults);
+        let basics = Fields(vec![
+            ("name", Value::text(profile.display_name())),
+            ("protocol", Value::text("telnet")),
+            ("host", Value::text(&profile.host)),
+            ("port", Value::Number(profile.port.into())),
+        ]);
+        let mut terminal = terminal_fields(
+            &profile.emulation,
+            settings.terminal.encoding,
+            settings.terminal.highlight_set.as_deref(),
+            settings.terminal_effect,
+        );
+        terminal.0.extend([
+            (
+                "connectionTimeoutSeconds",
+                Value::Number(profile.startup.seconds().into()),
+            ),
+            (
+                "retryCount",
+                Value::Number(profile.startup.attempts().max(1).into()),
+            ),
+        ]);
+        let security = security_fields(
+            isolation_label((!settings.inherit_isolation).then_some(settings.isolation)),
+            settings.incognito,
+            false,
+            settings.terminal.strict_terminal_mode,
+        );
+        Self::native(
+            basics,
+            Metadata::saved(store, profile.id, settings.incognito, badges),
+            terminal,
+            security,
+            false,
+        )
+    }
+
+    fn local(profile: &LocalProfile, store: &Store, badges: &Catalog) -> Self {
+        let defaults = EditorSettings::default();
+        let settings = store.editor_settings(profile.id).unwrap_or(&defaults);
+        let mut basics = Fields(vec![
+            ("name", Value::text(profile.display_name())),
+            ("protocol", Value::text("localShell")),
+        ]);
+        if let Some(command) = &profile.command {
+            // Preserve each argument's display boundaries, including quotes and whitespace.
+            let command = command
+                .iter()
+                .map(|arg| serde_json::to_string(arg).expect("serialize an argument string"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            basics.text("localShellCommand", Some(&command));
+        }
+        if !profile.shell.is_default() {
+            basics.text("localShellPreset", Some(profile.shell.id()));
+        }
+        basics.text(
+            "localShellWorkingDirectory",
+            profile
+                .working_directory
+                .as_deref()
+                .and_then(|path| path.to_str()),
+        );
+        let terminal = terminal_fields(
+            &profile.emulation,
+            profile.terminal.encoding,
+            profile.terminal.highlight_set.as_deref(),
+            profile.terminal_effect,
+        );
+        let isolation = if profile.isolation.is_global() {
+            "global"
+        } else {
+            isolation_label(profile.isolation.level())
+        };
+        let security = security_fields(
+            isolation,
+            settings.incognito,
+            false,
+            profile.terminal.strict_terminal_mode,
+        );
+        Self::native(
+            basics,
+            Metadata::saved(store, profile.id, settings.incognito, badges),
+            terminal,
+            security,
+            true,
+        )
     }
 
     fn fields(&self, parts: &BTreeSet<Part>) -> Fields {

@@ -1203,7 +1203,8 @@ impl Chat {
             let turn = restored.with_reasoning(reasoning).with_web_sources(sources);
             let valid = if index == 0 {
                 initial_context_chars = turn.context().map_or(0, |text| text.chars().count());
-                turn.valid_initial() && (imported || turn.context().is_some())
+                turn.valid_initial()
+                    && (imported || agent_run_id.is_none() || turn.context().is_some())
             } else {
                 turn.valid_follow_up()
             };

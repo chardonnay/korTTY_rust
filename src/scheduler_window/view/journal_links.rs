@@ -58,8 +58,8 @@ pub(super) fn action<'a>(
         node.set_description(description);
     }
     accessibility::keyboard_press(
-        button(iced::widget::text(visible_label.into()))
-            .style(button::secondary)
+        button(iced::widget::text(visible_label.into()).size(13))
+            .style(crate::workspace::dialog_design::secondary_button)
             .on_press_maybe(message.clone())
             .into(),
         id.0,

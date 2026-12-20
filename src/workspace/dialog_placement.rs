@@ -55,9 +55,12 @@ pub(in crate::workspace) enum Kind {
     ConnectionOverview,
     ConnectionMapPdf,
     TeamworkSettings,
+    TeamworkSourceEdit,
     TeamworkRestore,
     OsBadgeManager,
     CredentialVault,
+    CredentialEditor,
+    CredentialDelete,
     CloseAll,
     LogfileManager,
     LogfileViewer,
@@ -78,6 +81,7 @@ pub(in crate::workspace) enum Kind {
     VideoReplay,
     JournalManager,
     JournalViewer,
+    JournalOptions,
     JournalSummaryProgress,
     JournalMarkerManager,
     JournalScreenshotEditor,
@@ -107,6 +111,7 @@ pub(in crate::workspace) enum Kind {
     SnippetAiImprovement,
     SnippetLanguageMigration,
     Environments,
+    EnvironmentEdit,
     RemoteHide,
     RemoteChooser,
     RemoteTransferConfirm,
@@ -119,6 +124,47 @@ pub(in crate::workspace) enum Kind {
 }
 
 impl Kind {
+    fn centers_on_owner(self) -> bool {
+        matches!(
+            self,
+            Self::GlobalSettings
+                | Self::QuickConnect
+                | Self::ConnectionManager
+                | Self::ConnectionEditor
+                | Self::ConnectionImport
+                | Self::ConnectionExport
+                | Self::ConnectionOverview
+                | Self::ConnectionMapPdf
+                | Self::AiManager
+                | Self::KnowledgeStoreSettings
+                | Self::JobScheduler
+                | Self::CredentialVault
+                | Self::CredentialEditor
+                | Self::CredentialDelete
+                | Self::SshKeyManager
+                | Self::SshKeyEdit
+                | Self::SshKeyDelete
+                | Self::KnownHosts
+                | Self::OpenPgpRecipients
+                | Self::LogfileManager
+                | Self::LogfileViewer
+                | Self::VideoManager
+                | Self::AsciiArt
+                | Self::JournalManager
+                | Self::JournalViewer
+                | Self::JournalOptions
+                | Self::HighlightRules
+                | Self::TerminalEffects
+                | Self::SavedChats
+                | Self::TeamworkSettings
+                | Self::TeamworkSourceEdit
+                | Self::SessionProcesses
+                | Self::OsBadgeManager
+                | Self::Environments
+                | Self::EnvironmentEdit
+        )
+    }
+
     pub(super) const fn key(self) -> &'static str {
         match self {
             Self::About => "about",
@@ -153,9 +199,12 @@ impl Kind {
             Self::ConnectionOverview => "connection-overview",
             Self::ConnectionMapPdf => "connection-map-pdf",
             Self::TeamworkSettings => "teamwork-settings",
+            Self::TeamworkSourceEdit => "teamwork-source-edit",
             Self::TeamworkRestore => "teamwork-restore",
             Self::OsBadgeManager => "os-badge-manager",
             Self::CredentialVault => "credential-vault",
+            Self::CredentialEditor => "credential-editor",
+            Self::CredentialDelete => "credential-delete",
             Self::CloseAll => "close-all",
             Self::LogfileManager => "logfile-manager",
             Self::LogfileViewer => "logfile-viewer",
@@ -176,6 +225,7 @@ impl Kind {
             Self::VideoReplay => "video-replay",
             Self::JournalManager => "journal-manager",
             Self::JournalViewer => "journal-viewer",
+            Self::JournalOptions => "journal-options",
             Self::JournalSummaryProgress => "journal-summary-progress",
             Self::JournalMarkerManager => "journal-marker-manager",
             Self::JournalScreenshotEditor => "journal-screenshot-editor",
@@ -205,6 +255,7 @@ impl Kind {
             Self::SnippetAiImprovement => "snippet-ai-improvement",
             Self::SnippetLanguageMigration => "snippet-language-migration",
             Self::Environments => "environments",
+            Self::EnvironmentEdit => "environment-edit",
             Self::RemoteHide => "remote-hide",
             Self::RemoteChooser => "remote-chooser",
             Self::RemoteTransferConfirm => "remote-transfer-confirm",
@@ -784,6 +835,7 @@ impl Workspace {
             },
             kind,
             settings,
+            None,
             focus,
         )
     }
@@ -794,6 +846,16 @@ impl Workspace {
         kind: Kind,
         settings: window::Settings,
     ) -> (window::Id, Task<Message>) {
+        self.open_modeless_placed_dialog_with_fallback(owner, kind, settings, None)
+    }
+
+    pub(super) fn open_modeless_placed_dialog_with_fallback(
+        &mut self,
+        owner: window::Id,
+        kind: Kind,
+        settings: window::Settings,
+        fallback: Option<WindowPlacement>,
+    ) -> (window::Id, Task<Message>) {
         self.open_associated_dialog(
             Owner {
                 window: owner,
@@ -801,6 +863,7 @@ impl Workspace {
             },
             kind,
             settings,
+            fallback,
             None,
         )
     }
@@ -810,6 +873,7 @@ impl Workspace {
         owner: Owner,
         kind: Kind,
         settings: window::Settings,
+        fallback: Option<WindowPlacement>,
         focus: Option<fn(window::Id) -> Message>,
     ) -> (window::Id, Task<Message>) {
         #[cfg(target_os = "windows")]
@@ -828,7 +892,7 @@ impl Workspace {
             minimizable: settings.minimizable && !owner.modal,
             ..settings
         };
-        let (id, opened) = self.open_placed_dialog_from(kind, settings, None, Some(owner));
+        let (id, opened) = self.open_placed_dialog_from(kind, settings, fallback, Some(owner));
         self.dialog_placement
             .open
             .get_mut(&id)
@@ -845,6 +909,15 @@ impl Workspace {
             .open
             .get(&id)?
             .owner
+            .map(|owner| owner.window)
+    }
+
+    pub(super) fn placed_dialog_modal_owner(&self, id: window::Id) -> Option<window::Id> {
+        self.dialog_placement
+            .open
+            .get(&id)?
+            .owner
+            .filter(|owner| owner.modal)
             .map(|owner| owner.window)
     }
 
@@ -929,7 +1002,7 @@ impl Workspace {
         #[cfg(target_os = "macos")]
         {
             let center_on_owner =
-                placement.kind == Kind::GlobalSettings && placement.restored_position.is_none();
+                placement.kind.centers_on_owner() && placement.restored_position.is_none();
             placement
                 .native_above_owner
                 .store(association.modal || !quit_review, Ordering::Relaxed);
@@ -1077,7 +1150,7 @@ impl Workspace {
         {
             settings.platform_specific.application_id = kortty_windowing::desktop_app_id().into();
         }
-        window_lifecycle::fit_dialog_settings(&mut settings, position);
+        window_lifecycle::fit_dialog_settings(&mut settings, position, kind.centers_on_owner());
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         let probe_desktop = self.dialog_placement.writer.is_some();
         #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -1674,10 +1747,13 @@ mod tests {
             <window key="de.kortty.ui.QuickConnectDialog">
               <geometry><width>1050</width><height>500</height><x>40</x><y>90</y></geometry>
             </window>
+            <window key="de.kortty.ui.SettingsDialog">
+              <geometry><width>1120</width><height>800</height><x>120</x><y>40</y></geometry>
+            </window>
           </windowGeometries>
         </globalSettings>"#;
         let imported = portable_java_preferences(xml, None).unwrap();
-        assert_eq!((imported.count, imported.omitted), (3, 0));
+        assert_eq!((imported.count, imported.omitted), (4, 0));
         let imported = imported.contents.unwrap();
         let native = br#"{"appearance":{"ui_font_scale_percent":125,"ui_font_scale_auto":true}}"#;
         let merged = merge_java_window_settings(Some(native), &imported, &Default::default())
@@ -1701,6 +1777,7 @@ mod tests {
             (Kind::AiManager, (1100.0, 780.0), (150.0, 85.0)),
             (Kind::JournalViewer, (930.0, 700.0), (100.0, 70.0)),
             (Kind::QuickConnect, (1050.0, 500.0), (40.0, 90.0)),
+            (Kind::GlobalSettings, (1120.0, 800.0), (120.0, 40.0)),
         ] {
             for (height, expected) in [(1800.0, expected_size), (1080.0, (860.0, 620.0))] {
                 workspace.ui_display_size = Some(Size::new(2400.0, height));

@@ -105,6 +105,34 @@ fn journal_vision_options_open_settings_for_the_visible_manager_owner() {
 }
 
 #[test]
+fn native_journal_windows_share_the_normal_dialog_theme_and_owning_workspace() {
+    let scratch = Scratch::new();
+    let (root, directory) = scratch.seed("owned");
+    let mut workspace = Workspace::default();
+    workspace.window_settings.appearance.design = Some(super::super::appearance::Design::Normal);
+    workspace.window_settings.open_tool_windows_as_tabs = false;
+    set_root(&mut workspace, &root);
+    let (owner, _) = workspace.open_window(false);
+    let (other, _) = workspace.open_window(false);
+    let manager = open(&mut workspace, owner);
+    let document = session_journal::read(&directory).unwrap();
+    let source = ViewerSource::catalog(&document.summary).unwrap();
+    let _ = workspace.open_journal_viewer(other, source, "Owned".into());
+    let viewer = *workspace
+        .journals
+        .keys()
+        .find(|&&id| id != manager)
+        .unwrap();
+    for (id, owner) in [(manager, owner), (viewer, other)] {
+        assert_eq!(workspace.placed_dialog_owner(id), Some(owner));
+        assert!(super::super::dialog_design::is_normal(
+            &workspace.window_theme(id)
+        ));
+        assert!(workspace.journal_view(id).is_some());
+    }
+}
+
+#[test]
 fn journal_viewer_accepts_only_the_current_visible_link_with_permission() {
     let scratch = Scratch::new();
     let capture =

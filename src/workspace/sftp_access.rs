@@ -770,7 +770,7 @@ impl Workspace {
         id: window::Id,
         state: &'a SftpWindow,
     ) -> Element<'a, Message> {
-        if let Some(pending) = self.sftp_logins.get(&id) {
+        let body: Element<'a, Message> = if let Some(pending) = self.sftp_logins.get(&id) {
             let mut content = column![self.ssh_dialog_view(id, pending)];
             if let Some(status) = state.status() {
                 content = content.push(text(status).size(13));
@@ -790,6 +790,16 @@ impl Workspace {
                     desktop_drag,
                 )
                 .map(move |message| Message::Sftp(id, message))
+        };
+        if self.hosted_tool_owner(id).is_some()
+            && self.window_settings.appearance.design().palette().is_none()
+        {
+            iced::widget::themer(Some(super::dialog_design::normal_theme()), body)
+                .background(|theme| theme.palette().background.into())
+                .text_color(|theme| theme.palette().text)
+                .into()
+        } else {
+            body
         }
     }
 
